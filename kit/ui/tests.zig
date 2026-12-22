@@ -54,7 +54,7 @@ test "a row puts children side by side, with gaps and padding" {
 test "a column puts children one under the other, and stretches them" {
     loadThemes();
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    ui.title("t");
+    ui.title("T");
     const a = ui.box().height(10);
     const b = ui.box().height(5).width(40);
     ui.add(.{ui.column().paddingX(.small).gap(.small).children(.{ a, b })});
@@ -181,12 +181,12 @@ test "an input draws what drawTextField draws, and the bars what the widgets dra
         field.setText("ter");
         expected.clear(theme.background);
         widgets.drawTextField(&expected, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", "ter");
-        widgets.drawTitleBar(&expected, theme, "find", .{});
-        widgets.drawHintBar(&expected, theme, &.{.{ .key = "ent", .action = "open" }}, .{ .count = 2, .current = 1 });
+        widgets.drawTitleBar(&expected, theme, "Find", .{});
+        widgets.drawHintBar(&expected, theme, &.{.{ .key = "Ent", .action = "Open" }}, .{ .count = 2, .current = 1 });
         canvas.clear(theme.background);
         var ui: Ui = .begin(&canvas, context(theme));
-        ui.title("find");
-        ui.hint("ent", "open");
+        ui.title("Find");
+        ui.hint("Ent", "Open");
         ui.pages(2, 1);
         ui.add(ui.input(&field, "~$"));
         ui.end();
@@ -197,7 +197,7 @@ test "an input draws what drawTextField draws, and the bars what the widgets dra
 test "hints that don't fit are left out from the end" {
     loadThemes();
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    for (0..6) |_| ui.hint("fn+h", "help");
+    for (0..6) |_| ui.hint("Fn+H", "Help");
     try std.testing.expectEqual(3, ui.fittingHints().len);
     ui.end();
 }
@@ -212,8 +212,8 @@ test "every component renders in both themes" {
             field.setText("\u{4f60}\u{597d} ok");
             const list_state: ui_module.ListState = .{ .selected = 3, .rows = 2 };
             const tabs_state: ui_module.TabsState = .{ .selected = 1, .disabled = disabled };
-            ui.title("components");
-            ui.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+            ui.title("Components");
+            ui.hints(&.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } });
             ui.add(.{
                 ui.input(&field, "~$"),
                 ui.row().gap(.small).children(.{
@@ -259,8 +259,8 @@ test "centring needs no offsets: a line box sits in the middle of a row" {
     var ui: Ui = .begin(&canvas, context(&default_theme));
     const label = ui.text("Mute");
     const centred = ui.column().grow().center().child(label);
-    ui.title("t");
-    ui.hint("ent", "go");
+    ui.title("T");
+    ui.hint("Ent", "Go");
     ui.add(.{centred});
     ui.end();
     // The content box is 312 by 130 at 4, 22, and the line box 32 by 13.
@@ -291,8 +291,8 @@ test "a dialog is centred between the bars, and a notification sits at the top" 
     loadThemes();
     var focus: ui_module.TabsState = .{};
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    ui.title("t");
-    ui.hint("ent", "go");
+    ui.title("T");
+    ui.hint("Ent", "Go");
     const behind = ui.box().height(ui_module.row_height).background(.tile);
     ui.add(behind);
     ui.dialog("Discard?", &.{ "Discard", "Keep" }, &focus);
@@ -357,7 +357,7 @@ test "random trees: what fits lies inside its parent, and nothing panics" {
     var checked: usize = 0;
     for (0..2000) |_| {
         var ui: Ui = .begin(&canvas, context(if (random.boolean()) &default_theme else &orange_theme));
-        if (random.boolean()) ui.title("random");
+        if (random.boolean()) ui.title("Random");
         const top = if (random.boolean()) ui.row() else ui.column();
         randomTree(&ui, random, top, 4);
         ui.add(.{top});
@@ -417,8 +417,8 @@ test "a row's value can have a colour of its own, and a tab a count" {
 test "dense rows are 16 pixels, so eight fit between the bars with room for a line" {
     loadThemes();
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    ui.title("t");
-    ui.hint("esc", "back");
+    ui.title("T");
+    ui.hint("Esc", "Back");
     const names = [_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8" };
     const list = ui.list(&.{ .selected = 7 }, &names, .{ .dense = true, .compact = true });
     ui.add(list);
@@ -435,11 +435,11 @@ const documents = struct {
     const App = struct {
         rows: kit.ListState = .{},
 
-        const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "open") });
+        const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "Open") });
 
         pub fn view(self: *const App, b: kit.Builder) kit.Screen {
             return .{
-                .title = "find",
+                .title = "Find",
                 .body = b.column(.{
                     b.list(&self.rows, &names, .{ .scroll_bar = true }),
                     b.text("3 apps").color(.highlight).paddingX(.small),
@@ -664,10 +664,10 @@ test "a title too long for the bar ends in ~ before the device status" {
     loadThemes();
     canvas.clear(default_theme.background);
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    ui.title("calc / tools: a title that would run into the clock");
+    ui.title("Calc / Tools: a Title That Would Run Into the Clock");
     ui.end();
     expected.clear(default_theme.background);
-    widgets.drawTitleBar(&expected, &default_theme, "calc / tools: a title~", .{});
+    widgets.drawTitleBar(&expected, &default_theme, "Calc / Tools: a Title~", .{});
     try std.testing.expectEqualSlices(canvases.Color, expected.pixels[0 .. 19 * canvases.width], canvas.pixels[0 .. 19 * canvases.width]);
     // Nothing of the title is drawn in the gap before the signal strength.
     const end = 5 + font.mono.advance * @as(i32, ui_module.title_room);
@@ -683,7 +683,7 @@ const HeldKeys = @import("../held_keys.zig").HeldKeys;
 fn frameOfElements(count: usize) std.EnumSet(limits.Limit) {
     _ = limits.take();
     var ui: Ui = .begin(&canvas, context(&default_theme));
-    ui.title("many");
+    ui.title("Many");
     // The root is one element, so the frame holds count of them in all.
     for (0..count - 1) |_| ui.add(ui.box());
     ui.end();
@@ -710,9 +710,9 @@ test "frame text, hints, layers and text fields each say when they are full" {
     try std.testing.expect(!ui.limits_reached.contains(.frame_text));
     _ = b.text(line);
     try std.testing.expect(ui.limits_reached.contains(.frame_text));
-    for (0..ui_module.max_hints) |_| ui.hint("x", "y");
+    for (0..ui_module.max_hints) |_| ui.hint("X", "Y");
     try std.testing.expect(!ui.limits_reached.contains(.hints));
-    ui.hint("x", "one too many");
+    ui.hint("X", "One Too Many");
     try std.testing.expect(ui.limits_reached.contains(.hints));
     ui.end();
     try std.testing.expect(limits.take().contains(.frame_text));
@@ -741,16 +741,16 @@ test "a hint bar that has no room for all keeps the last hint, and says so" {
     _ = limits.take();
     var ui: Ui = .begin(&canvas, context(&default_theme));
     ui.hints(&.{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "fn+f/x", .action = "history" },
-        .{ .key = "tab", .action = "tools" },
-        .{ .key = "ctrl+u", .action = "clear" },
-        .{ .key = "esc", .action = "quit" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "Fn+F/X", .action = "History" },
+        .{ .key = "Tab", .action = "Tools" },
+        .{ .key = "Ctrl+U", .action = "Clear" },
+        .{ .key = "Esc", .action = "Quit" },
     });
     ui.pages(3, 0);
     const shown = ui.fittingHints();
-    try std.testing.expectEqualStrings("esc", shown[shown.len - 1].key);
-    try std.testing.expectEqualStrings("ent", shown[0].key);
+    try std.testing.expectEqualStrings("Esc", shown[shown.len - 1].key);
+    try std.testing.expectEqualStrings("Ent", shown[0].key);
     // No badge reaches the page dots.
     var right: i32 = 4;
     for (shown) |each| right += widgets.hintWidth(each);
@@ -759,12 +759,12 @@ test "a hint bar that has no room for all keeps the last hint, and says so" {
     try std.testing.expect(limits.take().contains(.hint_room));
     // Hints that fit are all shown, in order, and nothing is reported.
     var fits: Ui = .begin(&canvas, context(&default_theme));
-    fits.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+    fits.hints(&.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } });
     try std.testing.expectEqual(2, fits.fittingHints().len);
     fits.end();
     try std.testing.expectEqual(0, limits.take().count());
     // Tighter gaps make room for more.
-    const four = [_]widgets.Hint{ .{ .key = "spc", .action = "pause" }, .{ .key = "z/c", .action = "skip" }, .{ .key = "ent", .action = "songs" }, .{ .key = "s", .action = "source" } };
+    const four = [_]widgets.Hint{ .{ .key = "Spc", .action = "Pause" }, .{ .key = "Z/C", .action = "Skip" }, .{ .key = "Ent", .action = "Songs" }, .{ .key = "S", .action = "Source" } };
     for ([_]bool{ false, true }) |is_tight| {
         var bar: Ui = .begin(&canvas, context(&default_theme));
         bar.hints(&four);

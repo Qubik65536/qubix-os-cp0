@@ -80,13 +80,13 @@ impl Page for Counter {
             .column()
             .children([
                 b.text(b.format(format_args!("{}", self.count.value))).font(Font::Clock),
-                b.text("count").color(Role::MUTED),
+                b.text("Count").color(Role::MUTED),
             ])
             .gap(Space::Medium)
             .center()
             .grow();
-        Screen::new("counter", body)
-            .hints(KEYS.group(Command::Less, Command::More, "count").hints())
+        Screen::new("Counter", body)
+            .hints(KEYS.group(Command::Less, Command::More, "Count").hints())
             .modal(self.question.as_ref().map(|question| b.question(question)))
     }
 }
@@ -103,9 +103,9 @@ A view returns a struct with named fields. Methods return the element, so calls 
 ```cpp
 qubix::Screen Counter::view(qubix::Builder &b) const {
     return {
-        .title = "counter",
+        .title = "Counter",
         .body = b.column()
-                    .children(b.text(b.format("{}", count.value)).font(qubix::Font::clock), b.text("count").color(qubix::Role::muted))
+                    .children(b.text(b.format("{}", count.value)).font(qubix::Font::clock), b.text("Count").color(qubix::Role::muted))
                     .gap(qubix::Space::medium)
                     .center()
                     .grow(),
@@ -128,9 +128,9 @@ action. So a test can keep the model from before a key.
 ```ocaml
 let view b model =
   let count = Builder.text b (string_of_int model.count) |> Ui.font Clock in
-  let label = Builder.text b "count" |> Ui.color Muted in
+  let label = Builder.text b "Count" |> Ui.color Muted in
   let body = Ui.column () |> Ui.children [ count; label ] |> Ui.gap Medium |> Ui.center |> Ui.grow in
-  Screen.make ~title:"counter" ~body ~hints:(Bindings.hints keys) ?modal:(Option.map (Builder.dialog b) model.question) ()
+  Screen.make ~title:"Counter" ~body ~hints:(Bindings.hints keys) ?modal:(Option.map (Builder.dialog b) model.question) ()
 ```
 
 The functions take the element last, so they chain with `|>`, and options are optional arguments,
@@ -154,8 +154,8 @@ qubix::ListState rows;
 constexpr std::string_view names[] = {"files", "gps", "ssh"};
 
 void view(qubix::Ui &ui) {  // C++: qubix::use_view<view>();
-    ui.title("find");
-    ui.hint("ent", "open");
+    ui.title("Find");
+    ui.hint("Ent", "Open");
     ui.add(ui.list(rows, names, {.scroll_bar = true}),
            ui.text("3 apps").color(qubix::Role::highlight).padding_x(qubix::Space::small));
 }
@@ -168,8 +168,8 @@ static NAMES: [&str; 3] = ["files", "gps", "ssh"];
 
 fn view(ui: &mut Ui) {
     // Rust: qubix::use_view(view);
-    ui.title("find");
-    ui.hint("ent", "open");
+    ui.title("Find");
+    ui.hint("Ent", "Open");
     ui.add([
         ui.list(&ROWS, &NAMES, ListOptions { scroll_bar: true, ..ListOptions::default() }),
         ui.text("3 apps").color(Role::Highlight).padding_x(Space::Small),
@@ -184,8 +184,8 @@ let names = [| "files"; "gps"; "ssh" |]
 
 let view () = (* OCaml: Qubix.Ui.use_view view *)
   let open Qubix.Ui in
-  title "find";
-  hint "ent" "open";
+  title "Find";
+  hint "Ent" "Open";
   list ~scroll_bar:true rows names |> add;
   text "3 apps" |> color Highlight |> padding_x Small |> add
 ```

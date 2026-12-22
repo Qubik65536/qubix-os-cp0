@@ -30,24 +30,24 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  title "parts";
+  title "Parts";
   hints
-    (if !confirming then [ ("ent", "reset"); ("esc", "keep") ] else [ ("f/x", "part"); ("z/c", "-/+"); ("bksp", "reset") ]);
+    (if !confirming then [ ("Ent", "Reset"); ("Esc", "Keep") ] else [ ("F/X", "Part"); ("Z/C", "-/+"); ("Bksp", "Reset") ]);
   let items = Array.mapi (fun index name -> item name ~value:(string_of_int counts.(index))) parts in
   add (list_items rows items);
-  add (text (Printf.sprintf "%d parts in total" (Array.fold_left ( + ) 0 counts)) |> padding Small);
+  add (text (Printf.sprintf "%d Parts in Total" (Array.fold_left ( + ) 0 counts)) |> padding Small);
   if !confirming then dialog "Reset all counts?" [| "Reset" |] reset_focus
 
 let demo =
   Demo.of_view
     {
-      name = "Parts counter";
+      name = "Parts Counter";
       category = Recipes;
       kind = Recipe;
       file = "parts_counter";
       api = [ "ui.list"; "ListState"; "ui.dialog" ];
       terms = [ "counter"; "confirm"; "inventory" ];
-      use_case = "A list, values that change in place, and a question before losing data.";
+      use_case = "Change values in place in a list, and ask before data is lost.";
       keys = "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.";
       result = "Cancelling keeps every count. The total follows each change.";
     }

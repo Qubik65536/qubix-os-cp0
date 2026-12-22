@@ -21,9 +21,9 @@ const Moment = struct {
 };
 
 const moments = std.EnumArray(Beat, Moment).init(.{
-    .opening = .{ .target = "hi", .title = "qubix / welcome", .hint = "Say hi to Qubix", .reply = "First face lit!", .label = "01 Welcome" },
-    .halfway = .{ .target = "Q", .title = "qubix / halfway", .hint = "A capital Q", .reply = "Two faces lit!", .label = "02 Halfway" },
-    .finale = .{ .target = "Hi Qubix!", .title = "qubix / finale", .hint = "One last hello", .reply = "Cube complete!", .label = "03 Finale" },
+    .opening = .{ .target = "hi", .title = "Qubix / Welcome", .hint = "Say hi to Qubix.", .reply = "The first face is lit!", .label = "01 Welcome" },
+    .halfway = .{ .target = "Q", .title = "Qubix / Halfway", .hint = "Type a capital Q.", .reply = "Two faces are lit!", .label = "02 Halfway" },
+    .finale = .{ .target = "Hi Qubix!", .title = "Qubix / Finale", .hint = "Say one last hello.", .reply = "The cube is complete!", .label = "03 Finale" },
 });
 
 /// Each face has nine stickers, one for each character of the longest greeting.
@@ -39,8 +39,8 @@ pub const Typing = struct {
     /// Correct characters so far.
     typed: usize = 0,
     wrong: bool = false,
-    /// Where Esc leaves to, for its hint: "setup", "home" or "end".
-    leave: []const u8 = "home",
+    /// Where Esc leaves to, for its hint: "Setup", "Home" or "End".
+    leave: []const u8 = "Home",
 
     pub const Outcome = enum {
         none,
@@ -113,16 +113,16 @@ pub const Typing = struct {
         const goal_now = self.goal();
         ui.title(moment_now.title);
         if (goal_now != null) {
-            ui.hints(&.{ .{ .key = "bksp", .action = "undo" }, .{ .key = "tab", .action = "skip" }, .{ .key = "esc", .action = self.leave } });
-        } else ui.hints(&.{ .{ .key = "ent", .action = "next" }, .{ .key = "bksp", .action = "undo" }, .{ .key = "esc", .action = self.leave } });
+            ui.hints(&.{ .{ .key = "Bksp", .action = "Undo" }, .{ .key = "Tab", .action = "Skip" }, .{ .key = "Esc", .action = self.leave } });
+        } else ui.hints(&.{ .{ .key = "Ent", .action = "Next" }, .{ .key = "Bksp", .action = "Undo" }, .{ .key = "Esc", .action = self.leave } });
         var buffer: [16]u8 = undefined;
         const keys = self.nextPress(&buffer);
         const help = if (self.wrong)
-            ui.textf("Try {s} again", .{keys}).color(.highlight)
+            ui.textf("Try {s} again.", .{keys}).color(.highlight)
         else if (goal_now == null)
-            ui.text(if (self.beat == .opening) "Enter for keyboard guide" else "Enter to continue").color(.name)
+            ui.text(if (self.beat == .opening) "Enter opens the keyboard guide." else "Press Enter to continue.").color(.name)
         else if (goal_now.? == '!' or std.ascii.isUpper(goal_now.?))
-            ui.text(ui.keepBytes(keys)).color(.name)
+            ui.textf("Press {s}.", .{keys}).color(.name)
         else
             ui.textf("Next: {s}", .{keys}).color(.name);
         const target_length = moment_now.target.len;

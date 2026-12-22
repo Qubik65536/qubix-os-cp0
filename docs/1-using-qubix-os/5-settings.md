@@ -25,15 +25,15 @@ zone, ADB and updates change the system itself.
 2. Select yours and press **Enter**.
 3. Type its password and press **Enter**. It shows as stars, and **Ctrl+P** shows what you typed. A saved or an open
    network needs none.
-4. The network moves to the top and shows `connected`.
+4. The network moves to the top and shows `Connected`.
 
 | The Mark | What It Means |
 | --- | --- |
-| `saved` | The device knows its password. |
-| `open` | It has no password. |
-| `login` | It needs a user name, as in offices. Join it with `nmcli` in Terminal. |
-| `old` | Its protection, WEP, is too old to join. |
-| `away` | It is saved, but not in range. |
+| `Saved` | The device knows its password. |
+| `Open` | It has no password. |
+| `Login` | It needs a user name, as in offices. Join it with `nmcli` in Terminal. |
+| `Old` | Its protection, WEP, is too old to join. |
+| `Away` | It is saved, but not in range. |
 
 **Tab** opens a menu with Join or Disconnect, Forget, **Join a Hidden Network** for one that doesn't show its name, and Look
 Again.
@@ -47,7 +47,7 @@ This is how to pair headphones, a speaker or a keyboard:
 1. In **Wireless**, turn **Bluetooth** on with **C**. Then open **Bluetooth Devices**.
 2. Make the other device visible. Its manual calls this pairing mode.
 3. Wait until it is in the list, select it and press **Enter**.
-4. Answer the question, if there is one, such as whether both show the same number. It then shows `connected`.
+4. Answer the question, if there is one, such as whether both show the same number. It then shows `Connected`.
 
 - **Let a phone or computer find this device:** Press **C** on **Visible to Others**. It lasts three minutes and ends when
   you leave this page.
@@ -74,11 +74,12 @@ For the time zone, open **Time Zone**, type a city and press **Enter**.
 
 ## Update the System
 
-![Updates lists seven updates, by the name of their package.](../pictures/settings-updates.png)
+![Updates lists seven updates, with Update All in the first row.](../pictures/settings-updates.png)
 
 1. Connect the charger. Updates can take long.
 2. Open **Device**, then **Updates**, and press **Enter** to look for them.
-3. Press **Enter** again to install them, and confirm.
+3. Press **Enter** on **Update All** to install all of them, or on one package to update only that one.
+4. Choose **Update** in the question. **Not Now** is selected at first.
 
 Don't turn the device off until they have ended. You may leave Settings meanwhile. A newer Qubix OS comes as a package:
 see [Update](1-install.md#update).

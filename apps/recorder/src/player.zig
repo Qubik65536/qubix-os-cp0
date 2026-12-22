@@ -95,7 +95,7 @@ pub const Player = struct {
                 .full => return,
                 .ready => {},
                 .closed => {
-                    self.problem = "The sound stopped: is another app using it?";
+                    self.problem = "The sound ended. Is an app using it?";
                     self.output.close();
                     return self.closeFile();
                 },
@@ -132,7 +132,7 @@ pub const Player = struct {
         var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return;
         defer folder.close(io);
         self.openFile(folder, name, from_ms) catch {
-            self.problem = "Can't read the recording.";
+            self.problem = "The recording can't be read.";
             return;
         };
         self.output.rate = self.info.rate;
@@ -142,7 +142,7 @@ pub const Player = struct {
         self.closeFile();
         if (self.output.kind() != .clip) return;
         writeClip(io, folder, name, from_ms) catch {
-            self.problem = "Can't prepare the recording to play.";
+            self.problem = "The clip to play can't be saved.";
             return;
         };
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);

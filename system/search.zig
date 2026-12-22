@@ -24,11 +24,11 @@ const page: isize = visible_rows;
 
 /// The keys of search that only the help lists.
 const others = [_]kit.widgets.Hint{
-    .{ .key = "fn+f/x", .action = "move" },
-    .{ .key = "ctrl+spc", .action = "input language" },
+    .{ .key = "Fn+F/X", .action = "Move" },
+    .{ .key = "Ctrl+Spc", .action = "Input Language" },
 };
 /// With a hidden app selected, its Tab has the room of the page keys in the hint bar.
-const others_with_page = [_]kit.widgets.Hint{.{ .key = "fn+l/m", .action = "page" }} ++ others;
+const others_with_page = [_]kit.widgets.Hint{.{ .key = "Fn+L/M", .action = "Page" }} ++ others;
 
 /// The walkthrough again, at any time: the launcher tour or the keyboard guide.
 pub const Guide = enum {
@@ -37,8 +37,8 @@ pub const Guide = enum {
 
     fn label(self: Guide) []const u8 {
         return switch (self) {
-            .tour => "Launcher tour",
-            .keyboard => "Keyboard guide",
+            .tour => "Launcher Tour",
+            .keyboard => "Keyboard Guide",
         };
     }
 };
@@ -51,9 +51,10 @@ pub const Result = union(enum) {
     setting: Setting,
     guide: Guide,
 
-    pub fn name(self: *const Result) []const u8 {
+    /// What shows. The title of an app may lie in the buffer.
+    pub fn name(self: *const Result, buffer: *[apps.max_name]u8) []const u8 {
         return switch (self.*) {
-            .app, .hidden => |*app| app.name,
+            .app, .hidden => |*app| app.title(buffer),
             .setting => |setting| setting.label(),
             .guide => |guide| guide.label(),
         };
@@ -63,10 +64,19 @@ pub const Result = union(enum) {
     pub fn key(self: *const Result) []const u8 {
         return switch (self.*) {
             .app, .hidden => |*app| app.key(),
-            .setting, .guide => self.name(),
+            .setting => |setting| setting.label(),
+            .guide => |guide| guide.label(),
         };
     }
 };
+
+/// Where the query is in the title of an app or in the name of its folder, whichever has it sooner.
+fn positionIn(app: *const App, query: []const u8) ?usize {
+    var buffer: [apps.max_name]u8 = undefined;
+    const in_name = std.ascii.findIgnoreCase(app.name, query);
+    const in_title = std.ascii.findIgnoreCase(app.title(&buffer), query) orelse return in_name;
+    return @min(in_title, in_name orelse in_title);
+}
 
 const guide_count = std.meta.fieldNames(Guide).len;
 pub const max_results = apps.max_apps + std.meta.fieldNames(Setting).len + guide_count;
@@ -86,8 +96,9 @@ fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.
     };
     var place_buffer: [32]u8 = undefined;
     var value_buffer: [16]u8 = undefined;
+    var name_buffer: [apps.max_name]u8 = undefined;
     const detail = switch (result.*) {
-        .app => |*app| b.text(if (app.isOfficial()) "Official app" else "App"),
+        .app => |*app| b.text(if (app.isOfficial()) "Official App" else "App"),
         .hidden => b.text("Hidden"),
         .guide => b.text("Guide"),
         .setting => |setting| b.row(.{
@@ -95,7 +106,7 @@ fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.
             b.text(values.describeSetting(setting, &value_buffer)).color(b.selectedRole(is_selected, .highlight)),
         }),
     };
-    const lines = b.column(.{ b.text(result.name()), detail.color(b.selectedRole(is_selected, .text)) }).gap(.tiny).grow();
+    const lines = b.column(.{ b.text(result.name(&name_buffer)), detail.color(b.selectedRole(is_selected, .text)) }).gap(.tiny).grow();
     const row = b.row(.{ icon.color(b.selectedRole(is_selected, .icon)), lines })
         .height(row_height).alignment(.center).gap(.large).paddingLeft(.px(11)).paddingRight(.px(10));
     return b.selectable(row, is_selected);
@@ -114,15 +125,15 @@ pub const Search = struct {
         .down = .repeatable(.{ .named = .down }, ""),
         .page_up = .repeatable(.pgup, ""),
         .page_down = .repeatable(.pgdn, ""),
-        .open = .press(.enter, "open"),
-        .back = .press(.esc, "back"),
-    }).group(.page_up, .page_down, "page");
+        .open = .press(.enter, "Open"),
+        .back = .press(.esc, "Back"),
+    }).group(.page_up, .page_down, "Page");
 
     /// The system passes Tab's tap on, since holding it locks.
     const hidden_hints = [_]kit.widgets.Hint{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "tab", .action = "show on home" },
-        .{ .key = "esc", .action = "back" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "Tab", .action = "Show on Home" },
+        .{ .key = "Esc", .action = "Back" },
     };
 
     /// What a key did that concerns the system: leave search, or open a result.
@@ -143,13 +154,13 @@ pub const Search = struct {
         return self.field.text();
     }
 
-    /// Finds the apps, settings and guides whose names contain the query. Names that start with it
-    /// come first.
+    /// Finds the apps, settings and guides whose names contain the query, apps also by the name of their
+    /// folder. Names that start with it come first.
     pub fn matches(self: *const Search, layout: *const Layout, buffer: *[max_results]Result) []const Result {
         var count: usize = 0;
         for ([_]bool{ true, false }) |at_start| {
             for (layout.apps, 0..) |app, index| {
-                const position = std.ascii.findIgnoreCase(app.name, self.query()) orelse continue;
+                const position = positionIn(&app, self.query()) orelse continue;
                 if ((position == 0) != at_start) continue;
                 buffer[count] = if (layout.hidden.isSet(index)) .{ .hidden = app } else .{ .app = app };
                 count += 1;
@@ -220,11 +231,11 @@ pub const Search = struct {
         var rows: [visible_rows]kit.Element = undefined;
         for (in_view, rows[0..in_view.len], first..) |*result, *row, index| row.* = resultRow(b, result, values, index == self.selected);
         return .{
-            .title = b.format("find {s}", .{self.field.language().label()}),
+            .title = b.format("Find {s}", .{self.field.language().label()}),
             .focus = &self.field,
             .body = b.column(.{
                 b.input(&self.field, "~$"),
-                if (found.len == 0) b.emptyState("nothing has this in its name", .{}) else b.column(rows[0..in_view.len]),
+                if (found.len == 0) b.emptyState("Nothing has this in its name.", .{}) else b.column(rows[0..in_view.len]),
             }).gap(.screen),
             .hints = if (is_hidden) .of(&hidden_hints) else keys.hints(),
         };
@@ -264,7 +275,7 @@ fn press(search: *Search, named: kit.NamedKey) ?Result {
 
 fn names(search: *const Search, buffer: *[max_results]Result) [max_results][]const u8 {
     var found: [max_results][]const u8 = @splat("");
-    for (search.matches(&layouts.initial, buffer), 0..) |*result, index| found[index] = result.name();
+    for (search.matches(&layouts.initial, buffer), 0..) |*result, index| found[index] = result.key();
     return found;
 }
 
@@ -274,7 +285,7 @@ test "names that start with the query come first, apps before settings" {
     var buffer: [max_results]Result = undefined;
     const found = names(&search, &buffer);
     // Apps in the order Home starts with, then settings, then names with an s further in.
-    const at_start = [_][]const u8{ "settings", "ssh", "scope", "store", "satellites", "Screen timeout", "Set by network", "Storage", "Start with", "Stock launcher" };
+    const at_start = [_][]const u8{ "settings", "ssh", "scope", "store", "satellites", "Screen Timeout", "Set by Network", "Storage", "Start With", "Stock Launcher" };
     for (at_start, found[0..at_start.len]) |expected, name| try std.testing.expectEqualStrings(expected, name);
     try std.testing.expectEqualStrings("files", found[at_start.len]); // has an s at its end
 }
@@ -314,6 +325,19 @@ test "an official app is found by its name, not by its id" {
     search = .{};
     typeText(&search, "example");
     try std.testing.expectEqual(0, search.matches(&layout, &buffer).len);
+}
+
+test "an app is found by its title and by the name of its folder" {
+    const list = apps.bundled ++ [_]App{.{ .name = "pet", .own_title = "Tide Pool" }};
+    const layout = Layout.arrange(&list, "").layout;
+    var buffer: [max_results]Result = undefined;
+    for ([_][2][]const u8{ .{ "bank shot", "bank-shot" }, .{ "bank-shot", "bank-shot" }, .{ "tide p", "pet" }, .{ "pet", "pet" } }) |case| {
+        var search: Search = .{};
+        for (case[0]) |character| _ = search.handleKey(.{ .key = if (character == ' ') .{ .named = .space } else .{ .character = character }, .down = true }, &layout);
+        const found = search.matches(&layout, &buffer);
+        try std.testing.expectEqual(1, found.len);
+        try std.testing.expectEqualStrings(case[1], found[0].key());
+    }
 }
 
 test "the word quick finds Quick Controls" {
@@ -405,9 +429,9 @@ test "ctrl+space types Pinyin into the query, and enter keeps the letters withou
 test "the title shows the input language" {
     var search: Search = .{};
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("find EN", search.field.title("find", &buffer));
+    try std.testing.expectEqualStrings("Find EN", search.field.title("Find", &buffer));
     search = .init(.chinese);
-    try std.testing.expectEqualStrings("find CN", search.field.title("find", &buffer));
+    try std.testing.expectEqualStrings("Find CN", search.field.title("Find", &buffer));
 }
 /// The screen as it was drawn before the kit built it, to check that both give the same
 /// pixels.
@@ -431,7 +455,8 @@ const by_hand = struct {
         icon.draw(canvas, rect.x + 11, rect.y + @divTrunc(rect.h - icon_size, 2), if (filled) theme.text_on_main else theme.icon);
         const first_line = rect.y + 5;
         const second_line = rect.y + 20;
-        kit.mono.draw(canvas, rect.x + name_left, first_line, result.name(), if (filled) theme.text_on_main else theme.name);
+        var name_buffer: [apps.max_name]u8 = undefined;
+        kit.mono.draw(canvas, rect.x + name_left, first_line, result.name(&name_buffer), if (filled) theme.text_on_main else theme.name);
         const detail_color = if (filled) theme.text_on_main else theme.text;
         switch (result.*) {
             .app => kit.mono.draw(canvas, rect.x + name_left, second_line, "App", detail_color),
@@ -455,18 +480,18 @@ const by_hand = struct {
         for (found[first..@min(first + visible_rows, found.len)], 0..) |*result, row| {
             drawResult(canvas, theme, result, values, row, first + row == search.selected);
         }
-        if (found.len == 0) kit.mono.draw(canvas, 12, 58, "nothing has this in its name", theme.text);
+        if (found.len == 0) kit.mono.draw(canvas, 12, 58, "Nothing has this in its name.", theme.text);
         search.field.draw(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$");
         var title: [16]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, search.field.title("find", &title), context.status);
+        kit.widgets.drawTitleBar(canvas, theme, search.field.title("Find", &title), context.status);
         kit.widgets.drawHintBar(canvas, theme, search.field.hints() orelse if (is_hidden) &.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "tab", .action = "show on home" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Tab", .action = "Show on Home" },
+            .{ .key = "Esc", .action = "Back" },
         } else &.{
-            .{ .key = "fn+l/m", .action = "page" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Fn+L/M", .action = "Page" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Esc", .action = "Back" },
         }, null);
     }
 };

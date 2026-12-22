@@ -14,13 +14,13 @@ that pass `./qubix check`. **It has no server yet**, so nobody can send an app t
 
 ```console
 $ ./qubix check my-app
-correct  app.conf needs these lines, with your own text: version = 1.0.0 | summary = What the app does, in a sentence. | author = Ada | licence = Apache-2.0
-correct  the icon is still the one of the example. Draw your own in icon.txt.
-correct  README.md still describes the example. Say what your app does, its keys and what it needs.
-correct  there is no LICENSE file. Without one nobody may share or change the app.
-ok       no key, address or home folder is in the files
+Correct  app.conf needs the lines version = 1.0.0 | summary = What the app does, in a sentence. | author = Ada | licence = Apache-2.0, with your own text.
+Correct  The icon is still the one of the example. Draw your own in icon.txt.
+Correct  README.md still describes the example. Say what your app does, its keys and what it needs.
+Correct  There is no LICENSE file. Without one nobody may share or change the app.
+OK       No key, address or home folder is in the files.
 
-Not ready: 4 to correct. The tests and the build come after that.
+It isn't ready. There are 4 things to correct. The tests and the build come after that.
 ```
 
 This is what a new app gets. `check` changes nothing in your files. Each line starts with one of
@@ -28,15 +28,15 @@ these words:
 
 | Word | What It Means |
 | --- | --- |
-| `ok` | This is fine. |
-| `correct` | The app can't go into the Store like this. |
-| `look` | Something may be private, such as an e-mail address, an address of your network or your home folder. Decide yourself. It doesn't stop the check. |
+| `OK` | This is fine. |
+| `Correct` | The app can't go into the Store like this. |
+| `Look` | Something may be private, such as an e-mail address, an address of your network or your home folder. Decide yourself. It doesn't stop the check. |
 
 1. Correct what it names, and run it again.
 2. When nothing is left, it runs the tests, builds the app for the device and packs it.
 3. At the end it lists what only you can judge.
 
-**The lines of `app.conf`** have limits: `title`, the name that the Store shows, has up to 32 bytes,
+**The lines of `app.conf`** have limits: `title`, the name on Home and in the Store, has up to 32 bytes,
 `summary` 160 and `version` 24. A version starts with a digit, such as `1.0.0`. Without a `title`,
 `my-app` is shown as `My App`.
 
@@ -62,7 +62,7 @@ cd emulator
 QUBIX_STORE=../apps/my-app/zig-out/store cargo run
 ```
 
-Open the Store and press Tab for `store / qubix`. You can install the app there, but it doesn't
+Open the Store and press Tab for `Store / Qubix`. You can install the app there, but it doesn't
 start on a computer: the program in the package is for the device.
 
 - **For an update,** give the app a higher `version`.

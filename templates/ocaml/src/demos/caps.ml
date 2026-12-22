@@ -2,13 +2,13 @@
 
 (* Each cap, in the order the status numbers them: its name and what it unlocks. *)
 let caps =
-  [| ("no cap", "Network, SSH and the other tools"); ("LoRa cap", "Messages, Radio and GPS"); ("CC1101 cap", "Sub-GHz listener and NFC") |]
+  [| ("No Cap", "Network, SSH and the Other Tools"); ("LoRa Cap", "Messages, Radio and GPS"); ("CC1101 Cap", "Sub-GHz Listener and NFC") |]
 
 let handle_key (key : Qubix.key) : Demo.reply = if key.down && Qubix.is key Qubix.Key.esc then Leave else Stay
 
 let view () =
   let open Qubix.Ui in
-  hint "esc" "back";
+  hint "Esc" "Back";
   let current = (Qubix.status ()).cap in
   let shown index (name, unlocks) =
     column () |> children [ text name |> color (if index = current then Highlight else Name); text unlocks |> font Small ]

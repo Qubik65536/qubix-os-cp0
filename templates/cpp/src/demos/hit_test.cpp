@@ -16,9 +16,9 @@ struct Target {
 };
 /// Areas on the screen, in screen pixels, as a pointer would see them.
 constexpr Target targets[] = {
-    {"save", {20, 40, 80, 30}},
-    {"cancel", {120, 40, 80, 30}},
-    {"list", {20, 84, 180, 40}},
+    {"Save", {20, 40, 80, 30}},
+    {"Cancel", {120, 40, 80, 30}},
+    {"List", {20, 84, 180, 40}},
 };
 constexpr int step = 6;
 /// The arms of the cross reach this far from the point.
@@ -65,11 +65,11 @@ struct HitTest {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"fxzc", "move"},
-            {"esc", "back"},
+            {"FXZC", "Move"},
+            {"Esc", "Back"},
         });
         auto index = hit_at(point);
-        std::string_view hit = index ? targets[*index].name : "nothing";
+        std::string_view hit = index ? targets[*index].name : "Nothing";
         // The readout sits right of the areas, which keep their screen places.
         ui.add(ui.row().grow().children(
             ui.paint<draw_targets>(point).grow(),
@@ -85,7 +85,7 @@ constexpr std::string_view terms[] = {"Rect", "pointer", "mouse"};
 
 extern constexpr Demo demo = Demo::of<HitTest>({
     .info = {
-        .name = "Hit test",
+        .name = "Hit Test",
         .category = Category::drawing,
         .kind = Kind::recipe,
         .api = api,

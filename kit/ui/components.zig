@@ -238,7 +238,7 @@ pub fn toggleSwitch(ui: *Ui, on: bool, options: struct { label: []const u8 = "",
         ui.box().size(36, 16).border(.main).disabled(options.disabled)
             .background(if (on and !options.disabled) .main else .tile)
             .child(ui.box().size(12, 12).at(if (on) .top_right else .top_left, .tiny, .tiny).background(if (options.disabled) .muted else .highlight)),
-        ui.text(if (on) "on" else "off").color(.text),
+        ui.text(if (on) "On" else "Off").color(.text),
     });
 }
 

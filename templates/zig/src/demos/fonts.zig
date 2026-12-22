@@ -7,9 +7,9 @@ const Reply = @import("../demo.zig").Reply;
 /// A font, a sample that it can draw whole, and the characters it has.
 const Choice = struct { name: []const u8, font: kit.ui.Font, sample: []const u8, has: []const u8 };
 const fonts = [_]Choice{
-    .{ .name = "kit.small", .font = .small, .sample = "14:07 Qubix", .has = "has ASCII and Chinese" },
-    .{ .name = "kit.mono", .font = .mono, .sample = "14:07 Qubix", .has = "has ASCII and Chinese" },
-    .{ .name = "kit.clock", .font = .clock, .sample = "14:07", .has = "has 0 to 9 and : only" },
+    .{ .name = "kit.small", .font = .small, .sample = "14:07 Qubix", .has = "has ASCII and Chinese." },
+    .{ .name = "kit.mono", .font = .mono, .sample = "14:07 Qubix", .has = "has ASCII and Chinese." },
+    .{ .name = "kit.clock", .font = .clock, .sample = "14:07", .has = "has 0 to 9 and : only." },
 };
 
 const Fonts = struct {
@@ -28,8 +28,8 @@ const Fonts = struct {
 
     pub fn view(self: *const Fonts, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "font" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Font" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const choice = fonts[self.chosen];
         const face = choice.font.face();
@@ -37,8 +37,8 @@ const Fonts = struct {
             ui.text(choice.sample).font(choice.font).color(.name),
             ui.column().gap(.small).children(.{
                 ui.textf("{s}, {s}", .{ choice.name, choice.has }).color(.highlight),
-                ui.textf("advance {d}  cap height {d}", .{ face.advance, face.cap_height }),
-                ui.textf("{d} characters a line", .{@divTrunc(kit.width, face.advance)}),
+                ui.textf("Advance {d}  Cap Height {d}", .{ face.advance, face.cap_height }),
+                ui.textf("{d} Characters a Line", .{@divTrunc(kit.width, face.advance)}),
             }),
         }));
     }
@@ -51,7 +51,7 @@ pub const demo = Demo.of(Fonts, .{
         .kind = .helper,
         .api = &.{ "mono", "small", "clock", "Font" },
         .terms = &.{ "measure", "text" },
-        .use = "One typeface in three sizes: small labels, body text and the big clock.",
+        .use = "Write with one typeface in three sizes: small labels, body text and the big clock.",
         .keys = "Z/C switches between small, mono and clock.",
         .result = "Mono fits 40 characters a line. Clock has digits and : only.",
     },

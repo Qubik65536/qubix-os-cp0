@@ -12,17 +12,17 @@ namespace {
 using control::Control;
 
 enum class State { normal, three_keys, disabled };
-constexpr std::string_view states[] = {"Normal", "Three keys", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Three Keys", "Disabled"};
 constexpr std::string_view two[] = {"Cancel", "Discard"};
 constexpr std::string_view three[] = {"Cancel", "Save", "Discard"};
 constexpr qubix::Hint answered_hints[] = {
-    {"ent", "ask again"},
-    {"esc", "back"},
+    {"Ent", "Ask Again"},
+    {"Esc", "Back"},
 };
 constexpr qubix::Hint asking_hints[] = {
-    {"z/c", "move"},
-    {"ent", "choose"},
-    {"esc", "cancel"},
+    {"Z/C", "Move"},
+    {"Ent", "Choose"},
+    {"Esc", "Cancel"},
 };
 
 struct Dialog {
@@ -49,7 +49,7 @@ struct Dialog {
             if (answered) return Reply::leave;
             answered = true;
             focus.selected = 0;
-            control.result = "Cancelled: edits kept";
+            control.result = "Cancelled: Edits Kept";
             return Reply::stay;
         }
         if (auto reply = control.handle_key(key)) return *reply;
@@ -77,7 +77,7 @@ struct Dialog {
         // editor's file, which shows whether the edits were kept.
         if (!answered) ui.dialog("Discard your edits?", answers(), focus);
         bool discarded = answers()[focus.selected] == "Discard";
-        auto editor = answered ? ui.list_row({.label = "notes.txt", .value = discarded ? "as saved" : "changed"}, true) : qubix::Element();
+        auto editor = answered ? ui.list_row({.label = "notes.txt", .value = discarded ? "As Saved" : "Changed"}, true) : qubix::Element();
         control.view(ui, hints, ui.column().fill_width().fill_height().child(editor));
     }
 };
@@ -93,7 +93,7 @@ extern constexpr Demo demo = Demo::of<Dialog>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A question that must be answered first, such as discarding edits.",
+        .use = "Ask what must be answered first, such as discarding edits.",
         .keys = "Z/C moves inside it, Enter chooses, Esc cancels.",
         .result = "Cancel keeps the edits and the focus.",
     },

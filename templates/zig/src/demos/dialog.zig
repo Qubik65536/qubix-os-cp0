@@ -32,7 +32,7 @@ const Dialog = struct {
             if (self.answered) return .leave;
             self.answered = true;
             self.focus.selected = 0;
-            self.control.result = "Cancelled: edits kept";
+            self.control.result = "Cancelled: Edits Kept";
             return .stay;
         }
         if (self.control.handleKey(event)) |reply| return reply;
@@ -55,18 +55,18 @@ const Dialog = struct {
 
     pub fn view(self: *const Dialog, ui: *kit.Ui) void {
         const hints: []const kit.widgets.Hint = if (self.answered) &.{
-            .{ .key = "ent", .action = "ask again" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Ask Again" },
+            .{ .key = "Esc", .action = "Back" },
         } else &.{
-            .{ .key = "z/c", .action = "move" },
-            .{ .key = "ent", .action = "choose" },
-            .{ .key = "esc", .action = "cancel" },
+            .{ .key = "Z/C", .action = "Move" },
+            .{ .key = "Ent", .action = "Choose" },
+            .{ .key = "Esc", .action = "Cancel" },
         };
         // The question covers the editor until it is answered. Then the focus is back on the
         // editor's file, which shows whether the edits were kept.
         if (!self.answered) ui.dialog("Discard your edits?", self.answers(), &self.focus);
         const discarded = std.mem.eql(u8, self.answers()[self.focus.selected], "Discard");
-        const editor = if (self.answered) ui.listRow(.{ .label = "notes.txt", .value = if (discarded) "as saved" else "changed" }, true) else null;
+        const editor = if (self.answered) ui.listRow(.{ .label = "notes.txt", .value = if (discarded) "As Saved" else "Changed" }, true) else null;
         self.control.view(ui, hints, ui.column().fillWidth().fillHeight().child(editor));
     }
 };
@@ -78,7 +78,7 @@ pub const demo = Demo.of(Dialog, .{
         .kind = .component,
         .api = &.{ "ui.dialog", "TabsState" },
         .terms = &.{ "Confirmation", "Focus trap", "modal", "question", "discard" },
-        .use = "A question that must be answered first, such as discarding edits.",
+        .use = "Ask what must be answered first, such as discarding edits.",
         .keys = "Z/C moves inside it, Enter chooses, Esc cancels.",
         .result = "Cancel keeps the edits and the focus.",
     },

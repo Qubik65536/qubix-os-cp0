@@ -115,7 +115,7 @@ struct Arithmetic {
         if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
             auto value = evaluate(line.text());
-            answer = value ? "= " + decimal(*value) : "? not an expression";
+            answer = value ? "= " + decimal(*value) : "It isn't an expression.";
             return Reply::stay;
         }
         // The line takes characters, even with Alt, Space and Backspace, and nothing else.
@@ -129,9 +129,9 @@ struct Arithmetic {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"ent", "evaluate"},
-            {"bksp", "delete"},
-            {"esc", "back"},
+            {"Ent", "Evaluate"},
+            {"Bksp", "Delete"},
+            {"Esc", "Back"},
         });
         ui.add(ui.input(line, ">"),
                ui.column().padding(Space::small).gap(Space::large).children(
@@ -151,7 +151,7 @@ extern constexpr Demo demo = Demo::of<Arithmetic>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "A line editor and a small parser: a starting point for a calculator.",
+        .use = "Start a calculator from a line editor and a small parser.",
         .keys = "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.",
         .result = "Precedence and brackets work. Invalid input is refused, not guessed.",
     },

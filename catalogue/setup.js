@@ -1,19 +1,19 @@
 // First-boot design simulator. All state stays in this page, including synthetic failures.
 const sections = {
   guide: [
-    'Keyboard guide',
+    'Keyboard Guide',
     'Learn the printed layers and the Qubix shortcuts. Use the suggested keys below the display or your keyboard.',
   ],
   zone: [
-    'Time zone',
+    'Time Zone',
     'Type part of a city or region and pick a match. The local time beside it helps you check. Summer time follows the place automatically.',
   ],
   device: [
-    'Device name',
+    'Device Name',
     'The name identifies this computer on a network. Use a generated example or try a fictional name. Use letters, digits and internal hyphens.',
   ],
   account: [
-    'Local account',
+    'Local Account',
     'Choose a Linux user name. Use a simulated password and confirmation. This page never accepts a real password.',
   ],
   network: [
@@ -21,19 +21,19 @@ const sections = {
     'Choose Wi-Fi, Ethernet or offline setup. Network examples and static settings are simulated.',
   ],
   clock: [
-    'Date and time',
+    'Date and Time',
     'Use network time when connected. Set the clock manually when offline or if synchronisation fails.',
   ],
   ssh: [
-    'Remote login',
+    'Remote Login',
     'This controls incoming SSH connections to the CardputerZero. The separate SSH app connects out to other computers.',
   ],
   look: [
-    'Theme and key sounds',
+    'Theme and Key Sounds',
     'Preview the colours and key sounds. English and Simplified Chinese Pinyin are always available. Ctrl+Space switches in place.',
   ],
   review: [
-    'Review and apply',
+    'Review and Apply',
     'Check the summary. Enter on a row returns to that section. Changes are simulated only after confirmation.',
   ],
 }
@@ -41,59 +41,59 @@ const systemSteps = ['zone', 'device', 'account', 'network', 'clock', 'ssh']
 const personal = (d) => d.source !== 0 || d.applied
 const steps = (d) => (personal(d) ? [] : [...systemSteps, 'review'])
 const lessons = [
-  ['Plain letters', 'Type abc', 'a b c', 'Plain keys type letters in a text field.'],
+  ['Plain Letters', 'Type abc.', 'a b c', 'Plain keys type letters in a text field.'],
   [
     'Hold Shift',
-    'Hold Shift and press A',
+    'Hold Shift and press A.',
     'Shift+A',
     'Hold Shift while you type. Releasing it ends the modifier.',
   ],
   [
-    'Blue symbols',
-    'Type ! @ # with Sym',
+    'Blue Symbols',
+    'Type ! @ # with Sym.',
     'Sym 1 Sym 2 Sym 3',
     'Sym selects the blue legends. Use the simulated Sym key for each symbol.',
   ],
   [
-    'Orange functions',
-    'Up, down, quieter, louder',
+    'Orange Functions',
+    'Press up, down, quieter and louder.',
     'Fn f Fn x Fn s Fn d',
     'Fn selects the orange legends. Volume changes are simulated.',
   ],
   [
     'Esc and Tab',
-    'Try tap and hold',
+    'Tap and hold each of them.',
     'Esc Hold-Esc Tab Hold-Tab',
     'Tap Esc for Back. Hold it 3 seconds for Home. Tap Tab to change fields or hold it 3 seconds to lock. These actions stay inside practice.',
   ],
-  ['Tap Shift', 'Tap Shift, then type a b', 'Shift a b', 'A single tap applies Shift to just the next key.'],
+  ['Tap Shift', 'Tap Shift, then type a b.', 'Shift a b', 'A single tap applies Shift to just the next key.'],
   [
     'Lock Shift',
-    'Tap twice, then type a b c',
+    'Tap Shift twice, then type a b c.',
     'Shift Shift a b c',
     'Double-tapping keeps Shift on until you release the lock.',
   ],
-  ['Unlock', 'Tap Shift, then type a', 'Shift a', 'Tap the locked modifier once to return to lowercase.'],
+  ['Unlock', 'Tap Shift, then type a.', 'Shift a', 'Tap the locked modifier once to return to lowercase.'],
   [
-    'Mix the layers',
+    'Mix the Layers',
     'Type Hi Qubix!',
     'Shift h i Space Shift q u b i x Sym 1',
     'Combine uppercase letters, lowercase letters, a space and a symbol.',
   ],
   [
     'Move on Home',
-    'Move right, then open Search',
+    'Move right, then open Search.',
     'c Space',
     'On Home, F/X/Z/C move the selection. Space opens Search.',
   ],
   [
     'Type in Search',
-    'Type f, then move down',
+    'Type f, then move down.',
     'f Fn x',
     'Plain letters type in Search. Fn with the same keys moves through matches.',
   ],
   [
-    'Input language',
+    'Input Language',
     'Switch to CN. Type nihao. Pick 1.',
     'Ctrl+Space n i h a o 1',
     'Ctrl+Space changes the input language. Pick the first Simplified Chinese candidate.',
@@ -120,37 +120,37 @@ const modifiers = ['Shift', 'Sym', 'Fn']
 const essentials = 5
 const allLessons = [0, lessons.length]
 const holdLesson = lessons.findIndex(([title]) => title === 'Esc and Tab')
-const pinyinLesson = lessons.findIndex(([title]) => title === 'Input language')
+const pinyinLesson = lessons.findIndex(([title]) => title === 'Input Language')
 const shortcuts = [
   ['Fn + 1 ... 0', 'F1 ... F10'],
   ['Fn + O / P', 'F11 / F12'],
   ['Fn + Backspace', 'Delete'],
-  ['Fn + Q', 'Play / pause'],
-  ['Fn + W / E', 'Previous / next'],
-  ['Fn + U / I', 'Dim / brighten'],
+  ['Fn + Q', 'Play / Pause'],
+  ['Fn + W / E', 'Previous / Next'],
+  ['Fn + U / I', 'Dim / Brighten'],
   ['Fn + A', 'Mute'],
   ['Fn + S / D', 'Volume - / +'],
-  ['Fn + F X Z C', 'Up down left right'],
+  ['Fn + F X Z C', 'Up Down Left Right'],
   ['Fn + H', 'Help'],
   ['Fn + J', 'Screenshot'],
   ['Fn + K / N', 'Home / End'],
-  ['Fn + L / M', 'Search up/down 3'],
-  ['Recorder R / Space', 'Record / save'],
-  ['Remote Tab / N', 'Remote / page'],
+  ['Fn + L / M', 'Search Up/Down 3'],
+  ['Recorder R / Space', 'Record / Save'],
+  ['Remote Tab / N', 'Remote / Page'],
   ['Fn + B', 'Insert'],
-  ['On Home, A', 'All apps'],
+  ['On Home, A', 'All Apps'],
   ['On Home, D', 'Quick Controls'],
-  ['On Home, 1-6', 'Visible tiles'],
+  ['On Home, 1-6', 'Visible Tiles'],
   ['On Home, 7-0', 'Favourites'],
-  ['On Home, Tab', 'Menu of a tile'],
-  ['Fn+Tab', 'Switch apps'],
-  ['Switcher, Del', 'Close an app'],
-  ['Files, Tab', 'N M R D keys'],
+  ['On Home, Tab', 'Menu of a Tile'],
+  ['Fn+Tab', 'Switch Apps'],
+  ['Switcher, Del', 'Close an App'],
+  ['Files, Tab', 'N M R D Keys'],
   ['Editor, Ctrl+M', 'Select'],
-  ['Ctrl+Tab', 'Editor files'],
-  ['Fn+Space', 'Keyboard modes'],
+  ['Ctrl+Tab', 'Editor Files'],
+  ['Fn+Space', 'Keyboard Modes'],
   ['Fn+Esc', 'Send Esc in Type'],
-  ['Ctrl + Space', 'EN / CN input'],
+  ['Ctrl + Space', 'EN / CN Input'],
 ]
 // Sample places for the time zone search: name, tz database region, standard offset in minutes,
 // and whether summer time applies in the north (N) or south (S).
@@ -252,7 +252,7 @@ const values = (d) => ({
   device: d.name.slice(0, 17) || 'Required',
   account: d.user.slice(0, 17) || 'Required',
   network: d.network || 'Choose',
-  clock: d.sync ? d.date + ' ' + d.time : 'Network time',
+  clock: d.sync ? d.date + ' ' + d.time : 'Network Time',
   ssh: d.ssh ? 'Allow' : 'Off',
 })
 function visit(d, view, row = 0) {
@@ -364,29 +364,29 @@ function problem(d, msg) {
 function submit(d) {
   switch (d.view) {
     case 'device':
-      if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(d.name)) return problem(d, 'Check the device name')
+      if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(d.name)) return problem(d, 'Check the device name.')
       break
     case 'account':
       if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(d.user) || d.user === 'root')
-        return problem(d, 'Check the username')
-      if (!d.password || !d.confirm) return problem(d, 'Confirm the sample password')
+        return problem(d, 'Check the username.')
+      if (!d.password || !d.confirm) return problem(d, 'Confirm the sample password.')
       break
     case 'wifiForm':
       if (d.wifi === 2 && (!d.manual || new TextEncoder().encode(d.manual).length > 32))
-        return problem(d, 'Network name needs 1 to 32 bytes')
-      if (needsPassword(d) && !d.secret) return problem(d, 'Choose the sample credential')
+        return problem(d, 'The network name needs 1 to 32 bytes.')
+      if (needsPassword(d) && !d.secret) return problem(d, 'Choose the sample credential.')
       return connect(d, 'Wi-Fi')
     case 'static':
-      if (!d.staticFields[0] || !d.staticFields[1]) return problem(d, 'Set address and gateway')
-      return connect(d, 'Ethernet / manual')
+      if (!d.staticFields[0] || !d.staticFields[1]) return problem(d, 'Set the address and the gateway.')
+      return connect(d, 'Ethernet / Manual')
     case 'zone':
-      if (d.city < 0) return problem(d, 'Pick a place from the list')
+      if (d.city < 0) return problem(d, 'Pick a place from the list.')
       break
     case 'clock':
       if (!d.sync && d.fault === 'sync') {
         d.fault = ''
         d.sync = 1
-        return problem(d, 'No sync. Set date and time.')
+        return problem(d, 'The sync failed. Set date and time.')
       }
       if (d.sync) {
         const dt = new Date(d.date + 'T00:00:00Z')
@@ -395,7 +395,7 @@ function submit(d) {
           dt.toISOString().slice(0, 10) !== d.date ||
           !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)
         )
-          return problem(d, 'Check date and time')
+          return problem(d, 'Check the date and the time.')
       }
       break
   }
@@ -416,11 +416,11 @@ function fields(d) {
     action(
       title,
       () => {
-        if (key === 'confirm' && !d.password) return problem(d, 'Set a sample password first')
+        if (key === 'confirm' && !d.password) return problem(d, 'Set a sample password first.')
         if (key === 'confirm' && d.fault === 'match') {
           d.fault = ''
           d.confirm = false
-          return problem(d, 'Mismatch. Try again.')
+          return problem(d, 'The passwords differ. Try again.')
         }
         d[key] = true
         if (key === 'password') d.confirm = false
@@ -448,7 +448,7 @@ function fields(d) {
       ]
     }
     case 'device':
-      return [field('Device name', 'name'), ok]
+      return [field('Device Name', 'name'), ok]
     case 'account':
       return [field('Username', 'user'), secret('Password', 'password'), secret('Confirm', 'confirm'), ok]
     case 'network':
@@ -458,11 +458,11 @@ function fields(d) {
           visit(d, 'wifi')
         }),
         action('Ethernet', () => visit(d, 'ether')),
-        action('Continue offline', () => connect(d, 'Offline'), 'Manual time'),
+        action('Continue Offline', () => connect(d, 'Offline'), 'Manual Time'),
       ]
     case 'wifi':
       return [
-        ...['Secured network', 'Open network', 'Hidden network'].map((s, i) =>
+        ...['Secured Network', 'Open Network', 'Hidden Network'].map((s, i) =>
           action(
             s,
             () => {
@@ -473,18 +473,18 @@ function fields(d) {
             ['Personal', 'Open', 'Manual'][i],
           ),
         ),
-        action('Enterprise network', () => problem(d, 'Unsupported. Choose another network.')),
-        action('Scan again', () => {
+        action('Enterprise Network', () => problem(d, 'It is unsupported. Choose another.')),
+        action('Scan Again', () => {
           d.row = 0
-          d.error = 'Updated sample results'
+          d.error = 'The sample results are updated.'
         }),
       ]
     case 'wifiForm':
       return [
         ...(d.wifi === 2
-          ? [field('Network name', 'manual'), select('Security', 'hiddenOpen', ['Personal', 'Open'])]
+          ? [field('Network Name', 'manual'), select('Security', 'hiddenOpen', ['Personal', 'Open'])]
           : []),
-        ...(needsPassword(d) ? [secret('Wi-Fi password', 'secret')] : []),
+        ...(needsPassword(d) ? [secret('Wi-Fi Password', 'secret')] : []),
         action('Connect', () => submit(d), needsPassword(d) ? 'Personal' : 'Open'),
       ]
     case 'ether':
@@ -494,8 +494,8 @@ function fields(d) {
       ]
     case 'static':
       return [
-        ...['Address / prefix', 'Gateway', 'DNS'].map((s, i) =>
-          choice(s, d.staticFields[i] ? 'Sample set' : i === 2 ? 'Optional' : 'Required', () => {
+        ...['Address / Prefix', 'Gateway', 'DNS'].map((s, i) =>
+          choice(s, d.staticFields[i] ? 'Sample Set' : i === 2 ? 'Optional' : 'Required', () => {
             d.staticFields[i] ^= 1
           }),
         ),
@@ -503,35 +503,35 @@ function fields(d) {
       ]
     case 'scanError':
       return [
-        action('Scan again', () => visit(d, 'wifi')),
-        action('Enter hidden network', () => {
+        action('Scan Again', () => visit(d, 'wifi')),
+        action('Enter Hidden Network', () => {
           d.wifi = 2
           d.secret = false
           visit(d, 'wifiForm')
         }),
-        action('Continue offline', () => connect(d, 'Offline')),
+        action('Continue Offline', () => connect(d, 'Offline')),
       ]
     case 'netError':
       return [
         action('Retry', () => connect(d, d.retry)),
-        action('Change connection', () => visit(d, 'network')),
-        action('Continue offline', () => connect(d, 'Offline')),
+        action('Change Connection', () => visit(d, 'network')),
+        action('Continue Offline', () => connect(d, 'Offline')),
       ]
     case 'clock':
       return [
         d.network === 'Offline'
           ? choice('Clock', 'Manual', () => {})
-          : select('Clock', 'sync', ['Network time', 'Manual']),
+          : select('Clock', 'sync', ['Network Time', 'Manual']),
         ...(d.sync ? [field('Date', 'date'), field('Time', 'time')] : []),
         ok,
       ]
     case 'ssh':
-      return [select('SSH server', 'ssh', ['Off', 'Allow inbound']), ok]
+      return [select('SSH Server', 'ssh', ['Off', 'Allow Inbound']), ok]
     case 'look':
       return [
         select('Theme', 'theme', ['Default', 'Orange']),
 
-        select('Key sounds', 'sounds', ['Off', 'On']),
+        select('Key Sounds', 'sounds', ['Off', 'On']),
         ok,
       ]
     case 'review':
@@ -549,7 +549,7 @@ function fields(d) {
             ),
           ),
         action(
-          needed(d).length ? 'Finish required steps' : 'Apply settings',
+          needed(d).length ? 'Finish Required Steps' : 'Apply Settings',
           () => {
             if (needed(d).length) {
               const first = needed(d)[0]
@@ -596,7 +596,7 @@ function practise(d, k) {
   }
   const pressed =
     { ' ': 'Space', Escape: 'Esc', ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
-  if (pressed.toLowerCase() !== goal.toLowerCase()) return problem(d, 'Try ' + goal + ' next')
+  if (pressed.toLowerCase() !== goal.toLowerCase()) return problem(d, 'Try ' + goal + ' next.')
   d.part++
 }
 function simulateApply(d) {
@@ -676,7 +676,7 @@ function handle(d, k) {
       if (k === 'Enter') {
         if (d.fault === 'restart') {
           d.fault = ''
-          return problem(d, 'Restart failed. Enter retries.')
+          return problem(d, 'The restart failed. Enter retries.')
         }
         visit(d, 'home')
       }
@@ -736,8 +736,8 @@ function practiceScreen(d) {
     ready = d.part === keys.length,
     [start, end] = d.range
   bars(
-    'keys ' + (d.lesson - start + 1) + '/' + (end - start),
-    ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|fn+h|help',
+    'Keys ' + (d.lesson - start + 1) + '/' + (end - start),
+    ready ? 'Ent|Next|Esc|Back' : 'Bksp|Undo|0|Skip|Fn+H|Help',
   )
   meter(22, d.lesson - start + Number(ready), end - start)
   // The key that types next: past the modifiers before it.
@@ -784,7 +784,7 @@ function practiceScreen(d) {
       const lit = i < d.part - first
       if (lit) rect(x, below, widths[i], 16, main)
       corners(x, below, widths[i], 16, 4, accent)
-      text(x + 4, below + 4, k.toLowerCase().replace('-', ' '), lit ? on : name)
+      text(x + 4, below + 4, k.replace('-', ' '), lit ? on : name)
       x += widths[i]
     })
   }
@@ -798,36 +798,36 @@ function practiceScreen(d) {
     'ABC',
     'a',
     'Hi Qubix!',
-    'Files selected / Search',
+    'Files Selected / Search',
     'f / Down',
-    'CN / candidate 1',
+    'CN / Candidate 1',
   ]
-  const told = task + (/[.!]$/.test(task) ? ' ' : '. ') + 'Next: ' + keys[next]
+  const told = task + ' Next: ' + keys[next]
   const sentence = d.error || (ready ? feedback[d.lesson] : !spells || told.length > 38 ? task : told)
   const said = below + 22
   centered(said, sentence, d.error ? accent : name)
-  centered(said + 16, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
+  centered(said + 16, ready ? 'It is complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
 }
 function listScreen(d, rows) {
   const selected = rows[d.row],
     editing = selected.key
   const title =
     {
-      review: 'review',
-      wifi: 'wi-fi / scan',
-      wifiForm: 'wi-fi / join',
-      ether: 'ethernet',
-      static: 'manual ipv4',
-      scanError: 'no networks found',
-      netError: 'connection failed',
-    }[d.view] || sections[d.screen][0].toLowerCase()
+      review: 'Review',
+      wifi: 'Wi-Fi / Scan',
+      wifiForm: 'Wi-Fi / Join',
+      ether: 'Ethernet',
+      static: 'Manual IPv4',
+      scanError: 'No Networks Found',
+      netError: 'Connection Failed',
+    }[d.view] || sections[d.screen][0]
   bars(
     title,
     editing
-      ? 'tab|field|ent|next|esc|back'
+      ? 'Tab|Field|Ent|Next|Esc|Back'
       : selected.change
-        ? 'z/c|change|ent|next|esc|back'
-        : 'f/x|move|ent|open|esc|back',
+        ? 'Z/C|Change|Ent|Next|Esc|Back'
+        : 'F/X|Move|Ent|Open|Esc|Back',
   )
   const start = Math.max(0, Math.min(d.row - 2, rows.length - 4))
   const i = steps(d).indexOf(d.screen)
@@ -837,8 +837,8 @@ function listScreen(d, rows) {
     editing
       ? selected.title + (d.input.cn ? '  CN' : '  EN')
       : d.view === 'review'
-        ? 'Enter edits a row'
-        : 'OS setup ' + (i + 1) + '/' + steps(d).length,
+        ? 'Enter edits a row.'
+        : 'OS Setup ' + (i + 1) + '/' + steps(d).length,
     accent,
   )
   right(24, d.row + 1 + ' / ' + rows.length, txt)
@@ -853,28 +853,28 @@ function listScreen(d, rows) {
   if (editing && (d.input.cn || /[^ -~]/.test(d[editing])))
     composeLine({ ...d.input, typed: d[editing] }, 41 + (d.row - start) * 24)
   const info = {
-    device: 'Letters, digits and hyphens',
-    account: 'Sample credentials only',
-    network: 'Wi-Fi, cable or offline',
-    ssh: 'Incoming access to this device',
-    clock: d.sync ? 'YYYY-MM-DD   HH:MM' : 'Set from the network',
+    device: 'Use letters, digits and hyphens.',
+    account: 'Use sample credentials only.',
+    network: 'Choose Wi-Fi, a cable or offline.',
+    ssh: 'SSH gives access to this device.',
+    clock: d.sync ? 'YYYY-MM-DD   HH:MM' : 'The network sets the clock.',
     zone:
       d.city < 0
-        ? placeMatches(d.place).length + (placeMatches(d.place).length === 1 ? ' match' : ' matches') + '. Tab moves to them'
+        ? placeMatches(d.place).length + (placeMatches(d.place).length === 1 ? ' place matches' : ' places match') + '. Tab moves to them.'
         : zoneId(places[d.city]) + '  ' + placeClock(places[d.city]),
-    look: 'Both EN and CN are available',
-    review: needed(d).length + ' required steps left',
-    netError: 'Sample network unavailable',
+    look: 'Both EN and CN are available.',
+    review: needed(d).length + ' Required Steps Left',
+    netError: 'The sample network is unavailable.',
   }[d.view]
-  text(8, 139, (d.error || info || 'Esc returns to the previous page').slice(0, 38), d.error ? accent : txt)
+  text(8, 139, (d.error || info || 'Esc returns to the previous page.').slice(0, 38), d.error ? accent : txt)
 }
 function tourOffer() {
-  bars('qubix@cp0:~$', 'ent|tour|esc|later')
+  bars('qubix@cp0:~$', 'Ent|Tour|Esc|Later')
   rect(16, 30, 288, 104, bg)
   box(20, 34, 280, 96, false)
-  text(34, 46, 'Home is ready', accent)
+  text(34, 46, 'Home is ready.', accent)
   text(34, 72, 'Take the launcher tour?', name)
-  text(34, 94, '7 key lessons, 24 examples', txt)
+  text(34, 94, '7 Key Lessons, 24 Examples', txt)
 }
 function paint(d, cv) {
   // Keep one rendering path: Chromium moves a canvas to the CPU after repeated reads, which changes scaled photos.
@@ -896,7 +896,7 @@ function paint(d, cv) {
     return
   }
   if (d.view === 'reference') {
-    bars('keys / reference', 'f/x|move|esc|guide')
+    bars('Keys / Reference', 'F/X|Move|Esc|Guide')
     const first = Math.max(0, Math.min(d.row - 2, shortcuts.length - 5))
     shortcuts.slice(first, first + 5).forEach(([k, v], i) => lineAt(25 + 25 * i, k, v, d.row === first + i))
     return
@@ -908,23 +908,23 @@ function paint(d, cv) {
       'Apply these choices?',
       'Create account and save settings.',
       'A restart follows setup.',
-      'ent|apply|esc|review',
+      'Ent|Apply|Esc|Review',
     ],
-    applying: ['Applying settings', 'Checking the selected changes...', 'Simulation only.', ''],
+    applying: ['Applying Settings', 'Qubix checks the selected changes.', 'This is only a simulation.', ''],
     failed: [
-      'Setup interrupted',
-      'Could not apply the changes.',
+      'Setup Interrupted',
+      'The changes could not be applied.',
       'Review settings or retry.',
-      'ent|retry|esc|review',
+      'Ent|Retry|Esc|Review',
     ],
     restart: [
-      'Setup complete',
+      'Setup Complete',
       'Restart to use Qubix.',
       d.error || 'Your settings are saved.',
-      'ent|restart',
+      'Ent|Restart',
     ],
   }[d.view]
-  bars('setup / finish', keys)
+  bars('Setup / Finish', keys)
   text(10, 37, heading, accent)
   text(10, 63, first, name)
   text(10, 86, second, txt)
@@ -994,7 +994,7 @@ function reopen(d) {
   d.password = d.confirm = d.secret = false
   d.done.delete('account')
   jump(d, needed(d)[0] || 'review')
-  d.error = 'Resumed. Credentials cleared.'
+  d.error = 'It resumed without the credentials.'
 }
 function button(parent, label, run, primary = false) {
   const el = document.createElement('button')
@@ -1031,9 +1031,9 @@ function controls(d) {
           : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
     )
     for (const k of [...launcherPad(t), 'Escape']) button('pad', keyLabel(k, t.search), () => act(d, k))
-    press('Replay launcher tour', 'tour')
-    press('Replay guide', 'guide')
-    press('Open preferences', 'look')
+    press('Replay Launcher Tour', 'tour')
+    press('Replay Guide', 'guide')
+    press('Open Preferences', 'look')
     return
   }
   const keys =
@@ -1060,16 +1060,16 @@ function controls(d) {
     const goal = target(d)[d.part]
     info(
       goal
-        ? 'Next key · ' + goal + '   /   ' + lessons[d.lesson][1]
+        ? 'Next Key · ' + goal + '   /   ' + lessons[d.lesson][1]
         : d.lesson === d.range[1] - 1
           ? 'Press Enter to finish these lessons.'
           : 'Press Enter for the next lesson.',
     )
     if (goal) press('Press ' + goal, goal, true)
     for (const k of ['Shift', 'Sym', 'Fn', 'Ctrl+Space', 'Hold-Esc', 'Hold-Tab']) if (k !== goal) press(k, k)
-    press('Key reference', 'reference')
-    press('Skip lessons', 'skip')
-    button('actions', 'Restart lesson', () => {
+    press('Key Reference', 'reference')
+    press('Skip Lessons', 'skip')
+    button('actions', 'Restart Lesson', () => {
       d.part = 0
       d.error = ''
     })
@@ -1079,13 +1079,13 @@ function controls(d) {
     row = rows[d.row]
   if (row?.key) {
     info('Type a fictional value or use the sample. Enter moves on. Backspace removes one character.')
-    press('Use sample', 'sample', true)
+    press('Use Sample', 'sample', true)
     press('Ctrl+Space', 'Ctrl+Space')
     press('Clear', 'clear')
   } else if (row?.change) {
     info('Z/C changes the selected value. F/X moves between rows. Enter moves on.')
-    press('Previous value', 'ArrowLeft')
-    press('Next value', 'ArrowRight')
+    press('Previous Value', 'ArrowLeft')
+    press('Next Value', 'ArrowRight')
   } else if (row) {
     info(
       d.view === 'review'
@@ -1094,7 +1094,7 @@ function controls(d) {
     )
     press(row.title, 'Enter', true)
     if (d.view === 'review')
-      button('actions', 'Go to last row', () => {
+      button('actions', 'Go to Last Row', () => {
         d.row = rows.length - 1
       })
   } else {
@@ -1121,12 +1121,12 @@ function render() {
       : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
   const complete = practising && d.trial.complete && !d.lock
   $('title').textContent = practising
-    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
+    ? (d.view === 'how' ? 'How To' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
       ' / ' +
       stopOf(d).title
     : d.view === 'typing'
-      ? 'Light the cube'
-      : { library: 'All topics', topics: groups[d.group], end: 'Tour summary' }[d.view] || 'First-time setup'
+      ? 'Light the Cube'
+      : { library: 'All Topics', topics: groups[d.group], end: 'Tour Summary' }[d.view] || 'First-Time Setup'
   $('title').classList.toggle('complete', !!complete)
   $('goal').hidden = d.view !== 'demo' || !!d.lock
   $('goal').textContent = $('goal').hidden ? '' : complete ? 'Next · ' + nextExample(d) : exerciseGoal(d)
@@ -1137,8 +1137,8 @@ function render() {
   if (!d.lock && canLock(d) && d.view !== 'demo') button('pad', 'Hold Tab', () => act(d, 'Hold-Tab'))
   const touring = tourViews.includes(d.view)
   const extra = ['guide', 'reference', 'look', 'home'].includes(d.view)
-  $('jump').textContent = touring ? 'Try a feature' : extra ? 'Launcher' : 'Operating system'
-  $('path').textContent = touring ? 'Explore Qubix' : extra ? 'More options' : 'Try a different path'
+  $('jump').textContent = touring ? 'Try a Feature' : extra ? 'Launcher' : 'Operating System'
+  $('path').textContent = touring ? 'Explore Qubix' : extra ? 'More Options' : 'Try a Different Path'
   if (touring) return tourPanel(d)
   $('counter').textContent =
     d.view === 'guide'
@@ -1184,7 +1184,7 @@ function render() {
     }
     if (d.view === 'guide' || d.view === 'reference') {
       $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Fn+H lists shortcuts.'
-      $('path').textContent = 'Up next'
+      $('path').textContent = 'Up Next'
       $('step').textContent = lessons[d.lesson][0]
       $('jump').textContent = 'Lessons'
       $('explain').textContent = lessons[d.lesson][3]
@@ -1206,8 +1206,8 @@ function render() {
               : 'After these lessons, set up this device. Home then offers the launcher tour.'
       return
     }
-    button('chapters', 'Launcher tour', resume)
-    button('tests', 'Try bilingual typing', () => {
+    button('chapters', 'Launcher Tour', resume)
+    button('tests', 'Try Bilingual Typing', () => {
       resume()
       d.browsing = false
       openStop(d, stopIndex('input'))
@@ -1220,14 +1220,14 @@ function render() {
       })
   } else if (!d.applied) {
     const examples = [
-      ['Fill sample and review', ''],
-      ['Apply fails once', 'apply'],
-      ['Password mismatch', 'match'],
-      ['Empty Wi-Fi scan', 'scan'],
-      ['Connection fails once', 'link'],
-      ['Offline clock', 'offline'],
-      ['Time sync fails once', 'sync'],
-      ['Restart fails once', 'restart'],
+      ['Fill Sample and Review', ''],
+      ['Apply Fails Once', 'apply'],
+      ['Password Mismatch', 'match'],
+      ['Empty Wi-Fi Scan', 'scan'],
+      ['Connection Fails Once', 'link'],
+      ['Offline Clock', 'offline'],
+      ['Time Sync Fails Once', 'sync'],
+      ['Restart Fails Once', 'restart'],
     ]
     for (const [label, kind] of examples) button('tests', label, () => scenario(d, kind)).disabled = busy
   }

@@ -110,14 +110,14 @@ uses it.
 
 - **In the emulator,** right-click the device. The
   [side panel](../3-changing-qubix-os/3-system/18-emulator.md#the-side-panel) opens and shows the log under
-  **events**.
+  **Events**.
 - **On the device,** `./qubix log` prints it on your computer. `./qubix screenshot home.png` takes a
   picture, and `./qubix key c c enter` presses keys.
   [Check the Device from Your Computer](06-qubix-command.md#check-the-device-from-your-computer) has more about these.
 - `std.log.debug` shows only in a build with `-Doptimize=debug`.
 
 **When the screen looks wrong**, read the log first. The kit says there which part didn't fit. Then
-set **resolution** to **device** in the side panel, to see the real pixels.
+set **Resolution** to **Device** in the side panel, to see the real pixels.
 
 **What the emulator can't tell you:** how fast the app is on the device, how much memory it takes
 there, and how its colours look on the real display. The device has 512 MB of memory, of which Linux

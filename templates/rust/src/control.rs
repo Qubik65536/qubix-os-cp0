@@ -11,7 +11,7 @@ use crate::ui::{self, Direction};
 use qubix::{key, Element, Hint, Key, Role, Space, TabStyle, TabsOptions, TabsState, Ui, COMPACT_HEIGHT};
 
 /// What a key does in the Disabled state, which every control has.
-pub const DISABLED_RESULT: &str = "Disabled: no change";
+pub const DISABLED_RESULT: &str = "It's disabled, so nothing changes.";
 
 /// The states of a control demo, such as Normal, Mixed and Disabled. The one named Disabled
 /// refuses every key. states! writes this for an enum.
@@ -22,7 +22,7 @@ pub trait States: Copy + PartialEq + 'static {
 }
 
 /// Declares the states of a control demo: `states!(State: Normal, NoText, Disabled);` makes an
-/// enum State with these values, in this order. The strip shows them as Normal, No text and
+/// enum State with these values, in this order. The strip shows them as Normal, No Text and
 /// Disabled.
 macro_rules! states {
     ($name:ident: $($state:ident),+ $(,)?) => {
@@ -39,7 +39,7 @@ macro_rules! states {
 }
 pub(crate) use states;
 
-/// A name such as NoText or Step5 in words, as the strip shows it: "No text", "Step 5".
+/// A name such as NoText or Step5 in words, as the strip shows it: "No Text", "Step 5".
 fn words(name: &str) -> String {
     let mut words = String::new();
     let mut previous = ' ';
@@ -47,10 +47,8 @@ fn words(name: &str) -> String {
         let starts_word = character.is_ascii_uppercase() || (character.is_ascii_digit() && !previous.is_ascii_digit());
         if index > 0 && starts_word {
             words.push(' ');
-            words.push(character.to_ascii_lowercase());
-        } else {
-            words.push(character);
         }
+        words.push(character);
         previous = character;
     }
     words
@@ -152,7 +150,7 @@ impl<S: States> Control<S> {
     /// states above the control, or at the bottom under a room kept clear at the top.
     fn frame<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>, states_below: bool) {
         ui.hints(hints);
-        ui.hint("fn+h", "state");
+        ui.hint("Fn+H", "State");
         let strip = strip(ui, &self.states, S::NAMES);
         let body = ui.column().grow().center().child(control);
         let result = ui.text(&self.result).color(Role::Highlight).padding(Space::Small);
@@ -234,7 +232,7 @@ mod tests {
     #[test]
     fn the_strip_shows_names_in_words() {
         assert_eq!(words("Normal"), "Normal");
-        assert_eq!(words("NoText"), "No text");
+        assert_eq!(words("NoText"), "No Text");
         assert_eq!(words("Step5"), "Step 5");
         assert_eq!(words("Jump100"), "Jump 100");
     }

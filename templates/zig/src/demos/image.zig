@@ -66,7 +66,7 @@ const Image = struct {
         else
             ui.paint(self.chosen, drawCover).size(side, side);
         // The cover stays in the middle; the name follows it.
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "cover" }}, ui.row().fillWidth().alignment(.center).disabled(self.control.disabled()).children(.{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "Cover" }}, ui.row().fillWidth().alignment(.center).disabled(self.control.disabled()).children(.{
             ui.spacer(),
             cover,
             ui.row().grow().paddingLeft(.large).child(ui.text(name)),
@@ -81,7 +81,7 @@ pub const demo = Demo.of(Image, .{
         .kind = .recipe,
         .api = &.{ "Canvas.image", "Canvas.fillPolygon", "ui.paint" },
         .terms = &.{ "picture", "cover", "album art", "thumbnail", "pixels" },
-        .use = "A picture, such as album art, with its name beside it.",
+        .use = "Show a picture, such as album art, with its name beside it.",
         .keys = "Z/C chooses a cover.",
         .result = "Missing art shows the name in its place. The layout stays.",
     },

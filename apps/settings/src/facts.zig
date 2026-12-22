@@ -74,15 +74,15 @@ pub const Facts = struct {
         if (status.len > 0) self.put("State", "{s}", .{status});
         if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| if (flow < -1000) {
             const minutes: u64 = @intCast(@divTrunc(now * 60, -flow));
-            self.put("Lasts about", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
+            self.put("Lasts About", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
         };
         if (number(text, "POWER_SUPPLY_VOLTAGE_NOW")) |voltage| decimal(self.add("Voltage"), @divTrunc(voltage, 1000), 2, "V");
         if (current) |flow| self.put("Current", "{d} mA", .{@divTrunc(flow, 1000)});
         if (number(text, "POWER_SUPPLY_TEMP")) |temperature| decimal(self.add("Temperature"), temperature * 100, 1, "C");
         const full = number(text, "POWER_SUPPLY_CHARGE_FULL");
-        if (full) |size| self.put("Full charge", "{d} mAh", .{@divTrunc(size, 1000)});
-        if (number(text, "POWER_SUPPLY_CHARGE_FULL_DESIGN")) |design| if (design > 0) if (full) |size| self.put("Of a new battery", "{d}%", .{@divTrunc(size * 100, design)});
-        if (number(text, "POWER_SUPPLY_CYCLE_COUNT")) |cycles| self.put("Charge cycles", "{d}", .{cycles});
+        if (full) |size| self.put("Full Charge", "{d} mAh", .{@divTrunc(size, 1000)});
+        if (number(text, "POWER_SUPPLY_CHARGE_FULL_DESIGN")) |design| if (design > 0) if (full) |size| self.put("Of a New Battery", "{d}%", .{@divTrunc(size * 100, design)});
+        if (number(text, "POWER_SUPPLY_CYCLE_COUNT")) |cycles| self.put("Charge Cycles", "{d}", .{cycles});
     }
 
     fn readBattery(self: *Facts) void {
@@ -102,7 +102,7 @@ pub const Facts = struct {
     }
 
     fn takeSpace(self: *Facts, name: []const u8, space: kit.apt.Space) void {
-        const sizes = [_]struct { []const u8, u64 }{ .{ name, space.total }, .{ "  used", space.total -| space.free }, .{ "  free", space.free } };
+        const sizes = [_]struct { []const u8, u64 }{ .{ name, space.total }, .{ "  Used", space.total -| space.free }, .{ "  Free", space.free } };
         for (sizes) |size| {
             const megabytes = size[1] / (1000 * 1000);
             const value = self.add(size[0]);
@@ -111,7 +111,7 @@ pub const Facts = struct {
     }
 
     fn readStorage(self: *Facts) void {
-        const places = [_][2][]const u8{ .{ "Card", if (self.home.len > 0) self.home else "/" }, .{ "Start partition", "/boot/firmware" } };
+        const places = [_][2][]const u8{ .{ "Card", if (self.home.len > 0) self.home else "/" }, .{ "Start Partition", "/boot/firmware" } };
         for (places) |place| {
             var folder = std.Io.Dir.cwd().openDir(self.io, place[1], .{}) catch continue;
             defer folder.close(self.io);
@@ -144,7 +144,7 @@ pub const Facts = struct {
             break;
         }
         const seconds = std.fmt.parseInt(u64, std.mem.sliceTo(self.readFile("/proc/uptime", &buffer), '.'), 10) catch return;
-        self.put("On for", "{d} h {d} min", .{ seconds / 3600, seconds / 60 % 60 });
+        self.put("On For", "{d} h {d} min", .{ seconds / 3600, seconds / 60 % 60 });
     }
 
     fn showSample(self: *Facts) void {
@@ -153,7 +153,7 @@ pub const Facts = struct {
                 "POWER_SUPPLY_CHARGE_NOW=1134000\nPOWER_SUPPLY_CHARGE_FULL=1454000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n"),
             .storage => {
                 self.takeSpace("Card", .{ .total = 30_400_000_000, .free = 20_200_000_000 });
-                self.takeSpace("Start partition", .{ .total = 528_000_000, .free = 436_000_000 });
+                self.takeSpace("Start Partition", .{ .total = 528_000_000, .free = 436_000_000 });
             },
             .about => {
                 const values = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Qubix OS", version }, .{ "Computer", "Compute Module 0" }, .{ "System", "Debian 13" }, .{ "Memory", "352 MB" } };
@@ -201,12 +201,12 @@ pub const Facts = struct {
         for (items[0..shown.len], shown) |*item, *fact| item.* = .{ .label = fact.label, .value = b.format("{s}", .{fact.value.get()}) };
         return .{
             .title = switch (self.subject) {
-                .battery => "power / battery",
-                .storage => "device / storage",
-                .about => "device / about",
+                .battery => "Power / Battery",
+                .storage => "Device / Storage",
+                .about => "Device / About",
             },
-            .body = if (self.count == 0) b.emptyState("Linux says nothing about it", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
-            .hints = .of(if (self.count > items.len) &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } } else &.{.{ .key = "esc", .action = "back" }}),
+            .body = if (self.count == 0) b.emptyState("Linux says nothing about it.", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
+            .hints = .of(if (self.count > items.len) &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Esc", .action = "Back" } } else &.{.{ .key = "Esc", .action = "Back" }}),
         };
     }
 };
@@ -219,7 +219,7 @@ fn valueOf(facts: *const Facts, label: []const u8) ?[]const u8 {
 test "the battery's readings in units that people know" {
     var facts: Facts = .{};
     facts.open(.battery);
-    const expected = [_][2][]const u8{ .{ "Charge", "78%" }, .{ "Lasts about", "5 h 20 min" }, .{ "Voltage", "3.96 V" }, .{ "Current", "-212 mA" }, .{ "Temperature", "27.1 C" }, .{ "Full charge", "1454 mAh" }, .{ "Of a new battery", "96%" }, .{ "Charge cycles", "12" } };
+    const expected = [_][2][]const u8{ .{ "Charge", "78%" }, .{ "Lasts About", "5 h 20 min" }, .{ "Voltage", "3.96 V" }, .{ "Current", "-212 mA" }, .{ "Temperature", "27.1 C" }, .{ "Full Charge", "1454 mAh" }, .{ "Of a New Battery", "96%" }, .{ "Charge Cycles", "12" } };
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
     // A charging battery lasts no time, and a silent driver gives no rows.
     facts.count = 0;
@@ -246,7 +246,7 @@ test "the device's facts come from Linux's files" {
     var root: [std.fs.max_path_bytes]u8 = undefined;
     var facts: Facts = .{ .io = io, .is_sample = false, .user = "ada", .root = root[0..try directory.dir.realPathFile(io, ".", &root)] };
     facts.open(.about);
-    const expected = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Computer", "Compute Module 0 Rev 1.0" }, .{ "System", "Debian 13 (trixie)" }, .{ "Linux", "6.18.39" }, .{ "Memory", "352 MB" }, .{ "On for", "2 h 3 min" } };
+    const expected = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Computer", "Compute Module 0 Rev 1.0" }, .{ "System", "Debian 13 (trixie)" }, .{ "Linux", "6.18.39" }, .{ "Memory", "352 MB" }, .{ "On For", "2 h 3 min" } };
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
     facts.open(.battery);
     try std.testing.expectEqualStrings("63%", valueOf(&facts, "Charge").?);

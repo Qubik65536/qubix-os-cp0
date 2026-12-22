@@ -14,7 +14,7 @@ parts='build/default.yaml build/rime_ice.* build/melt_eng.* build/radical_pinyin
 
 usage() {
   cat <<'EOF'
-usage: qubix rime-ice <command>
+Usage: qubix rime-ice <command>
 
   status            Say which Chinese dictionary is in use.
   install [file]    Download Rime-ice and use it, or take it from a file that you downloaded.
@@ -64,7 +64,7 @@ install_from() {
 }
 
 install() {
-  command -v unzip >/dev/null || fail 'This needs unzip. Type: sudo apt install unzip'
+  command -v unzip >/dev/null || fail 'This needs unzip. The command sudo apt install unzip installs it.'
   mkdir -p "$folder"
   # On the same disk, so that moving it is quick and can't stop halfway.
   work=$(mktemp -d "${folder%/rime}/rime-ice.XXXXXX")
@@ -75,8 +75,8 @@ install() {
     install_from "$1"
     return
   fi
-  command -v curl >/dev/null || fail 'This needs curl. Type: sudo apt install curl'
-  echo "Downloading Rime-ice $version, 47 MB."
+  command -v curl >/dev/null || fail 'This needs curl. The command sudo apt install curl installs it.'
+  echo "Rime-ice $version is downloading. It has 47 MB."
   curl -fL --proto '=https' --progress-bar -o "$work/file.zip" "$address" || fail 'The download failed. Check the connection and try again.'
   echo "$sum  $work/file.zip" | sha256sum --check --status || fail "The download isn't the file that it should be. Nothing has changed."
   install_from "$work/file.zip"

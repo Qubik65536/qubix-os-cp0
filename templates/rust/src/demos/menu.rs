@@ -10,12 +10,12 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.menu", "TabsState"],
     terms: &["actions", "context menu", "app menu"],
-    use_case: "The actions for one item, such as a file.",
+    use_case: "Show the actions for one item, such as a file.",
     keys: "F/X moves, Enter picks.",
     result: "The action applies to the item named beside the menu.",
 };
 
-const LONG: [&str; 3] = ["Open file", "Edit label", "Move file"];
+const LONG: [&str; 3] = ["Open File", "Edit Label", "Move File"];
 const SHORT: [&str; 3] = ["View", "Edit", "Move"];
 
 states!(State: Normal, Compact, Disabled);
@@ -60,7 +60,7 @@ impl Demo for Menu {
     fn view(&self, ui: &mut Ui) {
         self.control.view(
             ui,
-            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "pick" }],
+            &[Hint { key: "F/X", action: "Move" }, Hint { key: "Ent", action: "Pick" }],
             ui.row().fill_width().gap(Space::Large).alignment(Align::Start).children([
                 // The item the actions apply to, level with the first of them.
                 ui.row().height(COMPACT_HEIGHT).alignment(Align::Center).child(ui.text("notes.txt").color(Role::Name)),

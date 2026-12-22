@@ -28,14 +28,14 @@ struct DatePicker {
         if (step == 0 || control.refused()) return Reply::stay;
         qubix::Date before = date_of(days);
         days = std::max(0, days + step * (control.state() == State::week ? 7 : 1));
-        control.result = date_of(days).month != before.month ? "A new month" : "";
+        control.result = date_of(days).month != before.month ? "A New Month" : "";
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         qubix::Date date = date_of(days);
         // In the system font: the clock font has digits only, and a date has letters.
-        control.view(ui, {{"z/c", "day"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).disabled(control.disabled()).children(
+        control.view(ui, {{"Z/C", "Day"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).disabled(control.disabled()).children(
             ui.text(qubix::print(date)).color(Role::name),
             ui.text(qubix::weekday(date))));
     }
@@ -47,12 +47,12 @@ constexpr std::string_view terms[] = {"calendar", "day", "Date"};
 
 extern constexpr Demo demo = Demo::of<DatePicker>({
     .info = {
-        .name = "Date picker",
+        .name = "Date Picker",
         .category = Category::fields,
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "A day, such as for an event.",
+        .use = "Pick a day, such as for an event.",
         .keys = "Z/C moves a day.",
         .result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
     },

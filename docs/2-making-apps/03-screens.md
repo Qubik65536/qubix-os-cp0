@@ -12,7 +12,7 @@ tested. [C++, Rust and OCaml](12-cpp-rust-and-ocaml.md) have the same parts with
 | --- | --- |
 | `const`, `var` | They give a name to a value. With `const` the value stays, and with `var` it may change. |
 | `.none`, `.back` | Each is one of a fixed set of choices. |
-| `.{ .title = "find" }` | It is a value with named fields. Zig knows its type from the place where it stands. |
+| `.{ .title = "Find" }` | It is a value with named fields. Zig knows its type from the place where it stands. |
 | `?u32` | It is a number, or `null` for nothing. |
 | `a orelse b` | It is `a`, or `b` when `a` is `null`. |
 | `if (a) \|x\| …` | When `a` isn't `null`, its value is called `x`. |
@@ -42,8 +42,8 @@ pub const Stopwatch = struct {
     /// Enter starts or pauses, and its hint says which.
     fn keys(self: *const Stopwatch) Keys {
         return .init(.{
-            .toggle = .press(.enter, if (self.running) "pause" else "start"),
-            .back = .press(.esc, "back"),
+            .toggle = .press(.enter, if (self.running) "Pause" else "Start"),
+            .back = .press(.esc, "Back"),
         });
     }
 
@@ -68,7 +68,7 @@ pub const Stopwatch = struct {
 
     pub fn view(self: *const Stopwatch, b: kit.Builder) kit.Screen {
         return .{
-            .title = "stopwatch",
+            .title = "Stopwatch",
             .body = b.textf("{d} ms", .{self.elapsed_ms}),
             .hints = self.keys().hints(),
         };
@@ -84,7 +84,7 @@ pub const Stopwatch = struct {
 - **Time.** `tickInterval` asks for a call of `tick` every so many milliseconds. `null` asks for
   none, and the app sleeps, which saves the battery.
 - **More keys than the bar has room for?** In `view`,
-  `b.help(&.{.{ .key = "ctrl+s", .action = "save" }})` adds them to Fn+H. The hints are in it
+  `b.help(&.{.{ .key = "Ctrl+S", .action = "Save" }})` adds them to Fn+H. The hints are in it
   already.
 
 The entry file, `src/main.zig`, gives the first screen to the kit:
@@ -155,11 +155,11 @@ fn findView(self: *const Invite, b: kit.Builder) kit.Screen {
     var buffer: [guests.len][]const u8 = undefined;
     const found = matching(self.query.text(), &buffer);
     return .{
-        .title = b.format("find {s}", .{self.query.language().label()}),
+        .title = b.format("Find {s}", .{self.query.language().label()}),
         .focus = &self.query,
         .body = b.column(.{
             b.input(&self.query, "~$"),
-            b.textf("{d} of {d} guests, {d} invited", .{ found.len, guests.len, self.sent }).paddingX(.small),
+            b.textf("{d} of {d} Guests, {d} Invited", .{ found.len, guests.len, self.sent }).paddingX(.small),
             if (found.len == 0)
                 b.emptyState("No guest matches.", .{ .detail = "Backspace widens the search." })
             else
@@ -323,8 +323,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 - **Show the page.** In Zig, `.pages = .{ .count = 3, .current = self.pages.selected }` in the
   screen draws the dots.
-- **Show the keys.** `pages.hints(count)` gives `z/c switch` and `l/m page` in Zig. In the other
-  languages write `l/m page` yourself.
+- **Show the keys.** `pages.hints(count)` gives `Z/C Switch` and `L/M Page` in Zig. In the other
+  languages write `L/M Page` yourself.
 - **`wrap` off** makes the pages stop at both ends.
 - **Beside a text field** L and M must type. Give each key to the field first, and set `typing`
   while the field has the letters. Then only the arrows, Page Up and Page Down turn.
@@ -337,13 +337,13 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 <!-- from ../../kit/examples/tools/app.zig -->
 ```zig
-pub const App = kit.MenuApp("tools", .{
-    .counter = kit.page("counter", Counter),
-    .second_counter = kit.page("counter 2", Counter),
-    .inventory = kit.page("inventory", Inventory),
-    .stopwatch = kit.page("stopwatch", Stopwatch),
-    .preferences = kit.page("preferences", Preferences),
-    .contact = kit.page("contact", Contact),
+pub const App = kit.MenuApp("Tools", .{
+    .counter = kit.page("Counter", Counter),
+    .second_counter = kit.page("Counter 2", Counter),
+    .inventory = kit.page("Inventory", Inventory),
+    .stopwatch = kit.page("Stopwatch", Stopwatch),
+    .preferences = kit.page("Preferences", Preferences),
+    .contact = kit.page("Contact", Contact),
 });
 ```
 

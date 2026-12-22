@@ -4,14 +4,14 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, open_help, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Key hints",
+    name: "Key Hints",
     category: Category::Widgets,
     kind: Kind::Component,
     api: &["ui.hints", "ui.help", "help.open", "drawHintBar", "Hint"],
     terms: &["hint bar"],
-    use_case: "The keys a screen answers to, so nobody has to remember them.",
+    use_case: "Show the keys a screen answers to, so nobody has to remember them.",
     keys: "Z/C compares Home, Search and an app. Enter opens their help.",
-    result: "Short key names in badges, actions beside them, page dots at the right. The help lists all.",
+    result: "Badges show the keys, with actions beside them and page dots at the right. The help lists all.",
 };
 
 struct Screen {
@@ -28,27 +28,27 @@ const SCREENS: [Screen; 3] = [
     Screen {
         name: "Home",
         hints: &[
-            Hint { key: "ent", action: "open" },
-            Hint { key: "fxzc", action: "move" },
-            Hint { key: "spc", action: "find" },
+            Hint { key: "Ent", action: "Open" },
+            Hint { key: "FXZC", action: "Move" },
+            Hint { key: "Spc", action: "Find" },
         ],
-        others: &[Hint { key: "1-6", action: "open a tile" }, Hint { key: "d", action: "quick controls" }],
+        others: &[Hint { key: "1-6", action: "Open a Tile" }, Hint { key: "D", action: "Quick Controls" }],
         pages: Some((2, 0)),
     },
     Screen {
         name: "Search",
-        hints: &[Hint { key: "ent", action: "open" }, Hint { key: "esc", action: "back" }],
-        others: &[Hint { key: "ctrl+spc", action: "input language" }],
+        hints: &[Hint { key: "Ent", action: "Open" }, Hint { key: "Esc", action: "Back" }],
+        others: &[Hint { key: "Ctrl+Spc", action: "Input Language" }],
         pages: None,
     },
     Screen {
-        name: "An app",
+        name: "An App",
         hints: &[
-            Hint { key: "ent", action: "act" },
-            Hint { key: "f/x", action: "state" },
-            Hint { key: "fn+h", action: "help" },
+            Hint { key: "Ent", action: "Act" },
+            Hint { key: "F/X", action: "State" },
+            Hint { key: "Fn+H", action: "Help" },
         ],
-        others: &[Hint { key: "ctrl+s", action: "save" }, Hint { key: "ctrl+z", action: "undo" }],
+        others: &[Hint { key: "Ctrl+S", action: "Save" }, Hint { key: "Ctrl+Z", action: "Undo" }],
         pages: None,
     },
 ];
@@ -86,7 +86,7 @@ impl Demo for KeyHints {
                     .color(Role::Name),
             ]),
             ui.spacer(),
-            ui.text("live demo: hint bar  v").color(Role::Highlight).padding(Space::Small),
+            ui.text("Live Demo: Hint Bar  v").color(Role::Highlight).padding(Space::Small),
         ]);
     }
 }

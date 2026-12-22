@@ -68,7 +68,7 @@ impl Demo for Command {
         }
         let found = matching(self.query.text());
         if found.is_empty() {
-            self.control.result = "Nothing to run".into();
+            self.control.result = "Nothing to Run".into();
             return Reply::Stay;
         }
         match to {
@@ -86,7 +86,7 @@ impl Demo for Command {
         let hints: &[Hint] = if found.is_empty() {
             &[]
         } else {
-            &[Hint { key: "fn+f/x", action: "move" }, Hint { key: "ent", action: "run" }]
+            &[Hint { key: "Fn+F/X", action: "Move" }, Hint { key: "Ent", action: "Run" }]
         };
         self.control.view(
             ui,
@@ -125,7 +125,7 @@ mod tests {
         type_text(&mut command, "fx");
         assert_eq!(command.query.text(), "fx");
         tap(&mut command, Key::named(key::ENTER));
-        assert_eq!(command.control.result, "Nothing to run");
+        assert_eq!(command.control.result, "Nothing to Run");
         tap(&mut command, Key::named(key::BACKSPACE));
         tap(&mut command, Key::named(key::BACKSPACE));
         type_text(&mut command, "open");

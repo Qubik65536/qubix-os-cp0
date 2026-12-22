@@ -88,7 +88,7 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     std.log.info("no GPS on {s}: {t}", .{ default_port, err });
     return switch (err) {
         error.Unsupported => null,
-        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The receiver has no power. {s}.", .{power.problem().?}) catch null,
+        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The receiver has no power. {s}", .{power.problem().?}) catch null,
         else => kit.caps.deviceProblem(io, default_port, port_missing, &problem_buffer),
     };
 }

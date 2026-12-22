@@ -20,17 +20,17 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hint "esc" "back";
+  hint "Esc" "Back";
   (* Before the first key every lamp is off. *)
   let on flag = match !last with Some key -> flag key | None -> false in
   let key =
     match !last with
-    | None -> "press a key"
+    | None -> "Press a key."
     | Some (key : Qubix.key) -> (
-        let held = if key.repeat then "  held" else "" in
+        let held = if key.repeat then "  Held" else "" in
         match Qubix.character key with
-        | Some character -> Printf.sprintf "key: %c%s" character held
-        | None -> "key: " ^ Qubix.Key.name key.named ^ held)
+        | Some character -> Printf.sprintf "Key: %c%s" character held
+        | None -> "Key: " ^ String.capitalize_ascii (Qubix.Key.name key.named) ^ held)
   in
   column () |> padding Small |> gap Large
   |> children
@@ -38,11 +38,11 @@ let view () =
          row () |> gap (Px screen_gap)
          |> children
               [
-                lamp "ctrl" (on (fun key -> key.ctrl));
-                lamp "alt" (on (fun key -> key.alt));
-                lamp "shift" (on (fun key -> key.shift));
-                lamp "sym" (on (fun key -> key.sym));
-                lamp "fn" (on (fun key -> key.fn));
+                lamp "Ctrl" (on (fun key -> key.ctrl));
+                lamp "Alt" (on (fun key -> key.alt));
+                lamp "Shift" (on (fun key -> key.shift));
+                lamp "Sym" (on (fun key -> key.sym));
+                lamp "Fn" (on (fun key -> key.fn));
               ];
          text key |> color Name;
          text "Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down." |> wrap;
@@ -60,6 +60,6 @@ let demo =
       terms = [ "ctrl"; "alt"; "shift"; "sym"; "fn" ];
       use_case = "Shortcuts such as Ctrl+S check the modifier flags of a key event.";
       keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.";
-      result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.";
+      result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says Held.";
     }
     ~handle_key view

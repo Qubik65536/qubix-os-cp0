@@ -39,13 +39,13 @@ const first_number = 900001;
 
 /// Frequencies in the bands of satellites, for the numbers from first_number on.
 pub const radios =
-    \\900001 145.800 voice
-    \\900001 437.800 repeater
+    \\900001 145.800 Voice
+    \\900001 437.800 Repeater
     \\900007 436.800 FM
     \\900008 435.640 SSB
-    \\900008 435.605 beacon
+    \\900008 435.605 Beacon
     \\900009 145.950 FM
-    \\900010 137.900 pictures
+    \\900010 137.900 Pictures
 ;
 
 /// Fills a library with elements from the midnight before a time, so that they are never old.

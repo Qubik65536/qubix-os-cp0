@@ -10,12 +10,12 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.tabs", "TabsState", "TabsState.next"],
     terms: &["documents", "ctrl+tab", "pages"],
-    use_case: "Several documents or views in one place, as in Editor.",
+    use_case: "Keep several documents or views in one place, as in Editor.",
     keys: "Ctrl+Tab or Z/C switches.",
     result: "An asterisk marks a modified document.",
 };
 
-const DOCUMENTS: [&str; 3] = ["main", "notes", "log"];
+const DOCUMENTS: [&str; 3] = ["Main", "Notes", "Log"];
 
 states!(State: Normal, Modified, Disabled);
 
@@ -47,10 +47,10 @@ impl Demo for Tabs {
 
     fn view(&self, ui: &mut Ui) {
         // An asterisk marks the modified document.
-        let labels = ["main", if self.control.state() == State::Modified { "notes*" } else { "notes" }, "log"];
+        let labels = ["Main", if self.control.state() == State::Modified { "Notes*" } else { "Notes" }, "Log"];
         self.control.view(
             ui,
-            &[Hint { key: "ctrl+tab", action: "next" }, Hint { key: "z/c", action: "move" }],
+            &[Hint { key: "Ctrl+Tab", action: "Next" }, Hint { key: "Z/C", action: "Move" }],
             ui.column().fill_width().children([
                 ui.tabs(&self.documents, &labels, TabsOptions::default()),
                 ui.column()

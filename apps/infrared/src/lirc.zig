@@ -54,7 +54,7 @@ const paths = [_][:0]const u8{ "/dev/lirc0", "/dev/lirc1", "/dev/lirc2", "/dev/l
 /// has both overlays.
 pub const receiver_missing = "sudo dtoverlay gpio-ir gpio_pin=13";
 pub const transmitter_missing = "sudo dtoverlay gpio-ir-tx gpio_pin=12";
-const no_permission = "No permission for ";
+const no_permission = "No Permission for ";
 /// A frame still open after this much silence is ended, in case no timeout sample comes.
 const quiet_ms = 200;
 

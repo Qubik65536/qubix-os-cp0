@@ -120,7 +120,7 @@ test "without sound it has no problem, and a missing player is one" {
     speaker = .init(.{ .io = io, .rate = dsp.audio_rate, .choice = .{ .player = .aplay } });
     speaker.output.command = null;
     speaker.is_wanted = true;
-    speaker.problem = "No audio player";
+    speaker.problem = "There is no audio player.";
     speaker.retry_left_ms = 100;
     speaker.tick(50);
     speaker.play(&block);

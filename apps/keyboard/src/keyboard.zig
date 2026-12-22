@@ -83,7 +83,7 @@ pub const Example = struct {
 };
 
 /// What the prompt for the password says.
-const usb_purpose = "Keyboard over USB needs your password";
+const usb_purpose = "Keyboard over USB needs your password.";
 
 // Too large for the stack.
 var macros_text: [macros.max_file_size]u8 = undefined;
@@ -120,7 +120,7 @@ pub const Keyboard = struct {
 
     pub fn rowName(self: *const Keyboard, line: Row) []const u8 {
         return switch (line) {
-            .usb => "USB cable",
+            .usb => "USB Cable",
             .pair => "Bluetooth LE",
             .saved => |index| self.computers.saved[index].name(),
         };
@@ -235,7 +235,7 @@ pub const Keyboard = struct {
         self.out.transport.end();
         self.editor = null;
         self.screen = .devices;
-        self.notice = "Connection lost";
+        self.notice = "The connection is lost.";
         self.changed();
     }
 
@@ -323,7 +323,7 @@ pub const Keyboard = struct {
             .usb, .pairing, .connecting => switch (state) {
                 .connected => self.enterSession(),
                 .unavailable => self.backToDevices(self.out.transport.reason()),
-                .lost => self.backToDevices("Connection lost"),
+                .lost => self.backToDevices("The connection is lost."),
                 .needs_password => self.askPassword(),
                 .idle, .waiting => {},
             },
@@ -355,7 +355,7 @@ pub const Keyboard = struct {
             .save => {
                 const macro = editor.result().macro;
                 const nth = self.library.put(editor.nth, macro) catch |err| {
-                    editor.problem = if (err == error.TooManyMacros) "The list is full" else "Not saved";
+                    editor.problem = if (err == error.TooManyMacros) "The list is full." else "It isn't saved.";
                     return;
                 };
                 self.saveMacros();
@@ -476,7 +476,7 @@ pub const Keyboard = struct {
         self.dialog = null;
         switch (self.screen) {
             .session => self.session.interrupt(&self.out),
-            .pairing, .connecting => return self.backToDevices("Stopped when you left"),
+            .pairing, .connecting => return self.backToDevices("It stopped when you left."),
             .devices, .usb => {},
         }
         self.changed();
@@ -820,21 +820,21 @@ test "the tour's example is done when Modes goes from Type to Mouse, and only th
 test "the help on Fn+H has the keys that the hints leave out" {
     const app = startApp(0);
     connectByUsb(app);
-    try expectHelp(app, "fn+q");
+    try expectHelp(app, "Fn+Q");
     _ = hit(app, "ctrl+alt+space");
-    try expectHelp(app, "f/x");
+    try expectHelp(app, "F/X");
     _ = hit(app, "2");
-    try expectHelp(app, "r/v");
+    try expectHelp(app, "R/V");
     openMode(app, "3");
-    try expectHelp(app, "q");
+    try expectHelp(app, "Q");
     openMode(app, "4");
-    try expectHelp(app, "z/c");
+    try expectHelp(app, "Z/C");
     for (0..2) |_| _ = hit(app, "v");
-    try expectHelp(app, "f/x");
+    try expectHelp(app, "F/X");
     openMode(app, "5");
-    try expectHelp(app, "fn+space");
+    try expectHelp(app, "Fn+Space");
     _ = hit(app, "n");
-    try expectHelp(app, "ctrl+spc");
+    try expectHelp(app, "Ctrl+Spc");
     _ = hit(app, "tab");
     try expectHelp(app, "1-4");
 }
@@ -936,7 +936,7 @@ test "a drag ends with Modes, focus loss and a lost connection, and the next cli
     simulatedOf(app).drop();
     _ = send(app, "tick 10");
     try std.testing.expectEqual(Screen.devices, app.screen);
-    try std.testing.expectEqualStrings("Connection lost", app.notice.?);
+    try std.testing.expectEqualStrings("The connection is lost.", app.notice.?);
     connectByUsb(app);
     openMode(app, "2");
     try std.testing.expectEqual(null, app.session.mouse.drag);
@@ -1101,14 +1101,14 @@ test "a computer that can't come is said why, and a pairing is taken back in Blu
         _ = hit(app, "enter");
         try passWithBluez(app, 0);
         try std.testing.expectEqual(Screen.devices, app.screen);
-        try std.testing.expectEqualStrings("Bluetooth is off", app.notice.?);
+        try std.testing.expectEqualStrings("Bluetooth is off.", app.notice.?);
         try passWithBluez(app, 500);
         fake_bluez.bus.hangUp();
     }
     _ = hit(app, "d");
     _ = hit(app, "enter");
     try passWithBluez(app, 0);
-    try std.testing.expectEqualStrings("Bluetooth is off", app.notice.?);
+    try std.testing.expectEqualStrings("Bluetooth is off.", app.notice.?);
     try std.testing.expectEqual(1, app.computers.count);
     try passWithBluez(app, 500);
     fake_bluez.bus.hangUp();
@@ -1189,14 +1189,14 @@ test "browsing macros sends nothing, and Enter sends once" {
     try std.testing.expectEqual(1, app.session.selection[0]);
     try std.testing.expectEqual(1, app.session.selection[1]);
     try std.testing.expectEqual(0, simulatedOf(app).sent);
-    // Select all, sent once however long Enter is held.
+    // Select All, sent once however long Enter is held.
     _ = send(app, "key down enter\nkey repeat enter\nkey repeat enter\nkey up enter");
     try std.testing.expectEqual(2, simulatedOf(app).sent);
     try std.testing.expectEqual(hid.Modifiers{ .ctrl = true }, keyboardReport(app, 1).modifiers);
     try expectIdle(app);
 }
 
-test "Welcome is typed, then Start show is sent" {
+test "Welcome is typed, then Start Show is sent" {
     const app = startApp(0);
     connectByUsb(app);
     openMode(app, "5");
@@ -1305,7 +1305,7 @@ test "Esc discards a draft and the saved macro survives" {
     // An empty name can't be saved.
     _ = hit(app, "n");
     _ = hit(app, "ctrl+s");
-    try std.testing.expectEqualStrings("Name needed", app.editor.?.problem.?);
+    try std.testing.expectEqualStrings("It needs a name.", app.editor.?.problem.?);
     try std.testing.expectEqual(0, simulatedOf(app).sent);
 }
 
@@ -1382,7 +1382,7 @@ test "a saved phrase is edited with Ctrl+Space, and no key of the form reaches t
     _ = hit(app, "enter");
     _ = send(app, "tick 1000");
     try std.testing.expectEqual(2 * "Welcome".len, simulatedOf(app).sent);
-    try std.testing.expectEqualStrings("Typed 9 characters", app.session.status());
+    try std.testing.expectEqualStrings("Typed 9 Characters", app.session.status());
 }
 
 test "Ctrl+Shift+K is built, saved, reopened the same, and sent as Ctrl on a Mac" {
@@ -1629,7 +1629,7 @@ test "USB asks for the password, and a session starts after it" {
     try std.testing.expect(std.mem.allEqual(u8, &app.password.typed, 0));
     _ = send(app, "key down esc\nkey up esc");
     try std.testing.expectEqual(Screen.devices, app.screen);
-    try std.testing.expectEqualStrings("Password needed", app.notice.?);
+    try std.testing.expectEqualStrings("Password Needed", app.notice.?);
 
     _ = send(app, "key down enter\nkey up enter");
     try until(true);

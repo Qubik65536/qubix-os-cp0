@@ -69,13 +69,13 @@ itself.
 | What You See | What to Do |
 | --- | --- |
 | `rtl-sdr isn't installed.` | Install it, as in step 1 above. |
-| `No USB receiver.` | Plug it into the USB-A port, and set the side switch to **Host**. It starts by itself. |
+| `There is no USB receiver.` | Plug it into the USB-A port, and set the side switch to **Host**. It starts by itself. |
 | `The receiver may not be used.` | Type `sudo usermod -aG plugdev $USER` in Terminal, and restart the device. |
 | `The receiver is in use.` | Close the other program, or unplug the receiver and plug it in again. |
 | `Aircraft has the receiver.` | Only one app can use it: the one that you opened last. Close Aircraft. |
 | `The receiver is gone.` | See whether it is still plugged in. It starts again by itself. |
 | `The receiver doesn't start.` | Type `rtl_test` in Terminal. It says more. |
-| `No strong station here.` | Use a better antenna, or go to a window. |
+| `There is no strong station here.` | Use a better antenna, or go to a window. |
 | `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |
 | You see `Line`, a number and `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
 

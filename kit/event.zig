@@ -102,7 +102,7 @@ pub const KeyEvent = struct {
     ctrl: bool = false,
     alt: bool = false,
     /// Fn with a key that has nothing of its own on the Fn layer, such as Fn+Tab. Keys that do,
-    /// such as Fn+F, arrive as that key: "up".
+    /// such as Fn+F, arrive as that key: "Up".
     function: bool = false,
     /// Shift was down. A letter still arrives as its capital, so that text fields type it, and
     /// an app that sends keys on, such as Keyboard, can tell Shift+Enter from Enter.

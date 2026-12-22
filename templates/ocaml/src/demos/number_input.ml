@@ -17,7 +17,7 @@ let handle_key key : Demo.reply =
       copies := next;
       (match outcome with
       | Qubix.Ignored -> ()
-      | Used -> control.result <- (if next.disabled then Control.disabled_result else "Stays within 1 to 99")
+      | Used -> control.result <- (if next.disabled then Control.disabled_result else "It stays within 1 to 99.")
       | Changed -> control.result <- "");
       Stay
 
@@ -32,13 +32,13 @@ let view () =
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
     {
-      name = "Number input";
+      name = "Number Input";
       category = Fields;
       kind = Helper;
       file = "number_input";
       api = [ "StepperState"; "ui.button" ];
       terms = [ "stepper"; "quantity"; "spin box"; "count" ];
-      use_case = "A small quantity, such as the number of copies.";
+      use_case = "Set a small quantity, such as the number of copies.";
       keys = "Z/C changes it.";
       result = "It never leaves 1 to 99, and says so at either end.";
     }

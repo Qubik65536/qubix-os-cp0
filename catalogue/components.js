@@ -58,13 +58,13 @@ function follow(again = false) {
     button.setAttribute('aria-current', String(Number(button.dataset.id) === index))
   if (liveView) {
     $('badge').textContent = 'ZIG LAUNCHER'
-    $('status').textContent = 'Home, as the device starts it'
+    $('status').textContent = 'Home as the Device Starts It'
     about.append(paragraph('Keys', 'F/X/Z/C move, Enter opens, Space searches, Esc goes back. Device events come from the buttons below.'))
     return
   }
   if (index < 0) {
     $('badge').textContent = 'ZIG CATALOGUE'
-    $('status').textContent = 'The catalogue app'
+    $('status').textContent = 'The Catalogue App'
     about.append(
       paragraph('Keys', 'F/X/Z/C or the arrows pick a category, Enter opens it, Space searches every name.'),
       paragraph('Then', 'Enter tries a demo. F1, for Fn+H, opens its guide. Esc goes back.'),
@@ -73,24 +73,24 @@ function follow(again = false) {
   }
   const entry = entries[index]
   $('badge').textContent = entry.kindLabel.toUpperCase() + ' · ' + entry.category.toUpperCase()
-  $('status').textContent = entry.name + (guide ? ' · guide' : '')
+  $('status').textContent = entry.name + (guide ? ' · Guide' : '')
   about.append(paragraph('Use', entry.use), paragraph('Keys', entry.keys), paragraph('Check', entry.result))
   if (entry.states.length)
     about.append(paragraph('States', entry.states.join(', ') + '. Pick one in the guide (F1) with Z/C.'))
   if (entry.api.length) {
-    const names = paragraph('Public names', '')
+    const names = paragraph('Public Names', '')
     entry.api.forEach((name, at) => {
       if (at) names.append(', ')
       names.append(link(name, kitFile(name)))
     })
     about.append(names)
   }
-  if (entry.kind === 'recipe') about.append(paragraph('To reuse it', 'copy the example file; the kit has no single call for it.'))
-  if (entry.kind === 'simulation') about.append(paragraph('Note', 'the effect is pretend on the device too.'))
+  if (entry.kind === 'recipe') about.append(paragraph('To Reuse It', 'Copy the example file: the kit has no single call for it.'))
+  if (entry.kind === 'simulation') about.append(paragraph('Note', 'The effect is pretend on the device too.'))
   const sources = paragraph('Example', '')
   const chosen = languages[$('language').value]
   sources.append(link(entry.paths[chosen].replace(/^templates\/\w+\//, ''), entry.paths[chosen]))
-  sources.append(' · in ')
+  sources.append(' · In ')
   Object.entries(languages).forEach(([language, at], count) => {
     if (count) sources.append(', ')
     sources.append(link(language, entry.paths[at]))
@@ -131,7 +131,7 @@ function build() {
     const query = $('lookup').value
     const found = new Set(find(query))
     for (const button of document.querySelectorAll('[data-id]')) button.hidden = !found.has(Number(button.dataset.id))
-    $('result').textContent = found.size + ' found'
+    $('result').textContent = found.size + ' Found'
   }
   $('lookup').onkeydown = (event) => {
     if (event.key !== 'Enter') return
@@ -143,11 +143,11 @@ function build() {
     ['Battery 15%', 'battery 15'],
     ['Battery 82%', 'battery 82'],
     ['Charging', 'charging on'],
-    ['On battery', 'charging off'],
+    ['On Battery', 'charging off'],
     ['No Wi-Fi', 'wifi 0'],
     ['Wi-Fi 3', 'wifi 3'],
-    ['LoRa cap', 'cap lora'],
-    ['No cap', 'cap none'],
+    ['LoRa Cap', 'cap lora'],
+    ['No Cap', 'cap none'],
   ]
   const keys = [
     ['Fn+H (F1)', 'help'],

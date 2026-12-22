@@ -35,7 +35,7 @@ let handle_key key : Demo.reply =
       let amount = Control.row_step key + (Control.step key * visible) in
       if amount <> 0 && not (Control.refused control) then begin
         first := max 0 (min last (!first + amount));
-        control.result <- (if !first = last then "The end" else "")
+        control.result <- (if !first = last then "The End" else "")
       end;
       Stay
 
@@ -48,12 +48,12 @@ let view () =
          column () |> grow |> gap Tiny |> children (List.map (fun line -> text line |> color Name) shown);
          scroll_bar ~first:!first ~visible ~total:(Array.length lines) |> background Tile;
        ]
-  |> Control.view control ~hints:[ ("f/x", "line"); ("z/c", "page") ]
+  |> Control.view control ~hints:[ ("F/X", "Line"); ("Z/C", "Page") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
     {
-      name = "Scroll view";
+      name = "Scroll View";
       category = Navigation;
       kind = Recipe;
       file = "scroll_view";

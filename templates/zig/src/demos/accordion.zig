@@ -26,10 +26,10 @@ const Accordion = struct {
         const disabled = self.control.disabled();
         // Closed, a summary line still shows the values.
         const body = if (self.open)
-            ui.descriptionList(&.{ "Volume", "Key sounds" }, &.{ "70%", "on" }, .{})
+            ui.descriptionList(&.{ "Volume", "Key Sounds" }, &.{ "70%", "On" }, .{})
         else
-            ui.text("Volume 70%, key sounds on");
-        self.control.view(ui, &.{.{ .key = "ent", .action = if (self.open) "collapse" else "expand" }}, ui.accordion("Audio", self.open, body, .{
+            ui.text("Volume 70%, Key Sounds On");
+        self.control.view(ui, &.{.{ .key = "Ent", .action = if (self.open) "Collapse" else "Expand" }}, ui.accordion("Audio", self.open, body, .{
             .selected = !disabled,
             .disabled = disabled,
         }).fillWidth());
@@ -43,8 +43,8 @@ pub const demo = Demo.of(Accordion, .{
         .kind = .component,
         .api = &.{ "ui.accordion", "ui.descriptionList" },
         .terms = &.{ "expand", "collapse", "section", "show more" },
-        .use = "Details that most people skip, such as extra audio settings.",
-        .keys = "Enter opens or closes.",
+        .use = "Show details that most people skip, such as extra audio settings.",
+        .keys = "Enter opens or closes it.",
         .result = "Closed, a summary line still shows the values.",
     },
     .file = "accordion",

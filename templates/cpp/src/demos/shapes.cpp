@@ -50,12 +50,12 @@ struct Shapes {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "turn"},
-            {"f/x", "size"},
-            {"esc", "back"},
+            {"Z/C", "Turn"},
+            {"F/X", "Size"},
+            {"Esc", "Back"},
         });
         ui.add(ui.paint<draw_shapes>(triangle).grow(),
-               ui.text("fill  stroke  corners  polygon").padding(Space::small));
+               ui.text("Fill  Stroke  Corners  Polygon").padding(Space::small));
     }
 };
 

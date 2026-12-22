@@ -16,8 +16,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "align"); ("esc", "back") ];
-  let code = match !side with Center -> "x + (width - text width) / 2" | End -> "ends at the right edge" | Start | Between -> "starts at x" in
+  hints [ ("Z/C", "Align"); ("Esc", "Back") ];
+  let code = match !side with Center -> "x + (width - text width) / 2" | End -> "x + width - text width" | Start | Between -> "x" in
   column () |> padding Large |> gap Large
   |> children
        [
@@ -37,6 +37,6 @@ let demo =
       terms = [ "drawRightAligned"; "measure"; "centre"; "center" ];
       use_case = "Numbers line up on the right, titles on the left, single words in the middle.";
       keys = "Z/C moves the text left, centre and right.";
-      result = "measure gives the width, so centring is plain arithmetic.";
+      result = "The width comes from measure, so centring is plain arithmetic.";
     }
     ~handle_key view

@@ -63,29 +63,29 @@ fn named(comptime label: []const u8, key: kit.NamedKey, comptime echo: []const u
 }
 
 pub const lessons = [_]Lesson{
-    .{ .title = "Plain letters", .task = "Type abc", .steps = &letters("abc"), .result = "abc" },
-    .{ .title = "Hold Shift", .task = "Hold Shift and press A", .steps = &.{typed("Shift+A", 'A')}, .result = "A" },
-    .{ .title = "Blue symbols", .task = "Type ! @ # with Sym", .steps = &.{ sym, typed("1", '!'), sym, typed("2", '@'), sym, typed("3", '#') }, .result = "!@#" },
-    .{ .title = "Orange functions", .task = "Up, down, quieter, louder", .steps = &.{
+    .{ .title = "Plain Letters", .task = "Type abc.", .steps = &letters("abc"), .result = "abc" },
+    .{ .title = "Hold Shift", .task = "Hold Shift and press A.", .steps = &.{typed("Shift+A", 'A')}, .result = "A" },
+    .{ .title = "Blue Symbols", .task = "Type ! @ # with Sym.", .steps = &.{ sym, typed("1", '!'), sym, typed("2", '@'), sym, typed("3", '#') }, .result = "!@#" },
+    .{ .title = "Orange Functions", .task = "Press up, down, quieter and louder.", .steps = &.{
         function, named("f", .up, "Up "),     function, named("x", .down, "Down "),
         function, named("s", .quieter, "- "), function, named("d", .louder, "+"),
     }, .result = "Up Down - +" },
-    .{ .title = "Esc and Tab", .task = "Tap and hold each", .steps = &.{
+    .{ .title = "Esc and Tab", .task = "Tap and hold each of them.", .steps = &.{
         .{ .label = "Esc", .match = .{ .tap = .esc }, .echo = "Back " },
         .{ .label = "Hold Esc", .match = .{ .hold = .esc }, .echo = "Home " },
         .{ .label = "Tab", .match = .{ .tap = .tab }, .echo = "Tab " },
         .{ .label = "Hold Tab", .match = .{ .hold = .tab }, .echo = "Lock" },
     }, .result = "Back Home Tab Lock" },
-    .{ .title = "Tap Shift", .task = "Tap Shift, then type a b", .steps = &.{ shift, typed("a", 'A'), typed("b", 'b') }, .result = "Ab" },
-    .{ .title = "Lock Shift", .task = "Tap twice, then type a b c", .steps = &.{ shift, shift, typed("a", 'A'), typed("b", 'B'), typed("c", 'C') }, .result = "ABC" },
-    .{ .title = "Unlock", .task = "Tap Shift, then type a", .steps = &.{ shift, typed("a", 'a') }, .result = "a" },
-    .{ .title = "Mix the layers", .task = "Type Hi Qubix!", .steps = &.{
+    .{ .title = "Tap Shift", .task = "Tap Shift, then type a b.", .steps = &.{ shift, typed("a", 'A'), typed("b", 'b') }, .result = "Ab" },
+    .{ .title = "Lock Shift", .task = "Tap Shift twice, then type a b c.", .steps = &.{ shift, shift, typed("a", 'A'), typed("b", 'B'), typed("c", 'C') }, .result = "ABC" },
+    .{ .title = "Unlock", .task = "Tap Shift, then type a.", .steps = &.{ shift, typed("a", 'a') }, .result = "a" },
+    .{ .title = "Mix the Layers", .task = "Type Hi Qubix!", .steps = &.{
         shift,           typed("h", 'H'), typed("i", 'i'), space,           shift, typed("q", 'Q'),
         typed("u", 'u'), typed("b", 'b'), typed("i", 'i'), typed("x", 'x'), sym,   typed("1", '!'),
     }, .result = "Hi Qubix!" },
-    .{ .title = "Move on Home", .task = "Move right, then open Search", .steps = &.{ .{ .label = "c", .match = .{ .character = 'c' }, .echo = "Right " }, named("Space", .space, "Search") }, .result = "Files selected / Search" },
-    .{ .title = "Type in Search", .task = "Type f, then move down", .steps = &.{ typed("f", 'f'), function, named("x", .down, " Down") }, .result = "f / Down" },
-    .{ .title = "Input language", .task = "Switch to CN. Type nihao. Pick 1.", .steps = &([_]Step{.{ .label = "Ctrl+Space", .match = .ctrl_space, .echo = "CN " }} ++ letters("nihao") ++ [_]Step{typed("1", '1')}), .result = "CN / candidate 1" },
+    .{ .title = "Move on Home", .task = "Move right, then open Search.", .steps = &.{ .{ .label = "c", .match = .{ .character = 'c' }, .echo = "Right " }, named("Space", .space, "Search") }, .result = "Files Selected / Search" },
+    .{ .title = "Type in Search", .task = "Type f, then move down.", .steps = &.{ typed("f", 'f'), function, named("x", .down, " Down") }, .result = "f / Down" },
+    .{ .title = "Input Language", .task = "Switch to CN. Type nihao. Pick 1.", .steps = &([_]Step{.{ .label = "Ctrl+Space", .match = .ctrl_space, .echo = "CN " }} ++ letters("nihao") ++ [_]Step{typed("1", '1')}), .result = "CN / Candidate 1" },
 };
 
 /// The lessons before OS setup teach what setup needs. The rest open the launcher tour.
@@ -101,29 +101,29 @@ pub const shortcuts = [_]kit.ui.ListItem{
     .{ .label = "Fn+1 ... 0", .value = "F1 ... F10" },
     .{ .label = "Fn+O / P", .value = "F11 / F12" },
     .{ .label = "Fn+Backspace", .value = "Delete" },
-    .{ .label = "Fn+Q", .value = "Play / pause" },
-    .{ .label = "Fn+W / E", .value = "Prev / next" },
-    .{ .label = "Fn+U / I", .value = "Dim / bright" },
+    .{ .label = "Fn+Q", .value = "Play / Pause" },
+    .{ .label = "Fn+W / E", .value = "Prev / Next" },
+    .{ .label = "Fn+U / I", .value = "Dim / Bright" },
     .{ .label = "Fn+A", .value = "Mute" },
     .{ .label = "Fn+S / D", .value = "Volume - / +" },
     .{ .label = "Fn+F X Z C", .value = "Arrows" },
     .{ .label = "Fn+H", .value = "Help" },
     .{ .label = "Fn+J", .value = "Screenshot" },
     .{ .label = "Fn+K / N", .value = "Home / End" },
-    .{ .label = "Fn+L / M", .value = "Up / down 3" },
+    .{ .label = "Fn+L / M", .value = "Up / Down 3" },
     .{ .label = "Fn+B", .value = "Insert" },
-    .{ .label = "Home, A", .value = "All apps" },
+    .{ .label = "Home, A", .value = "All Apps" },
     .{ .label = "Home, D", .value = "Quick Controls" },
-    .{ .label = "Home, Tab", .value = "Menu of a tile" },
-    .{ .label = "Home, 1-6", .value = "Visible tiles" },
+    .{ .label = "Home, Tab", .value = "Menu of a Tile" },
+    .{ .label = "Home, 1-6", .value = "Visible Tiles" },
     .{ .label = "Home, 7-0", .value = "Favourites" },
-    .{ .label = "Fn+Tab", .value = "Switch apps" },
-    .{ .label = "Switcher, Bksp", .value = "Close an app" },
-    .{ .label = "Files, Tab", .value = "N M R D keys" },
+    .{ .label = "Fn+Tab", .value = "Switch Apps" },
+    .{ .label = "Switcher, Bksp", .value = "Close an App" },
+    .{ .label = "Files, Tab", .value = "N M R D Keys" },
     .{ .label = "Editor, Ctrl+M", .value = "Select" },
-    .{ .label = "Ctrl+Tab", .value = "Editor files" },
-    .{ .label = "Fn+Space", .value = "Keyboard modes" },
-    .{ .label = "Ctrl+Space", .value = "EN / CN input" },
+    .{ .label = "Ctrl+Tab", .value = "Editor Files" },
+    .{ .label = "Fn+Space", .value = "Keyboard Modes" },
+    .{ .label = "Ctrl+Space", .value = "EN / CN Input" },
 };
 
 /// Whether a key carries the modifier of the step before it. It reports Shift and Sym, such as
@@ -176,14 +176,11 @@ const sentence_room: usize = @intCast(@divTrunc(kit.width - 2 * kit.ui.screen_pa
 /// A key that a step asks for, and whether it is down.
 const Cap = struct { label: []const u8, lit: bool = false };
 
-/// Its label in small letters, as the hint bar writes keys, between corner marks. A key that is
-/// down is filled.
+/// Its label between corner marks. A key that is down is filled.
 fn keyCap(ui: *kit.Ui, cap: Cap) *kit.ui.Element {
-    var lower: [16]u8 = undefined;
-    const shown = cap.label[0..@min(cap.label.len, lower.len)];
     const row = ui.row().paddingX(.small).paddingY(.tiny).corners(.highlight);
     if (cap.lit) _ = row.background(.main);
-    return row.child(ui.text(ui.keepBytes(std.ascii.lowerString(&lower, shown))).color(if (cap.lit) .text_on_main else .name));
+    return row.child(ui.text(cap.label).color(if (cap.lit) .text_on_main else .name));
 }
 
 /// The keys of a step, joined by "+".
@@ -462,20 +459,19 @@ pub const Practice = struct {
     fn sentence(self: *const Practice, ui: *kit.Ui, shows_keys: bool) *kit.ui.Element {
         if (self.wrong) {
             const goal = self.steps()[@min(self.part, self.steps().len - 1)];
-            return ui.textf("Try {s} next", .{goal.label}).color(.highlight);
+            return ui.textf("Try {s} next.", .{goal.label}).color(.highlight);
         }
         if (self.isReady()) return ui.text(self.current().result).color(.name);
         const task = self.current().task;
         if (shows_keys) return ui.text(task).color(.name);
-        const separator = if (std.mem.endsWith(u8, task, ".") or std.mem.endsWith(u8, task, "!")) " " else ". ";
-        const line = ui.print("{s}{s}Next: {s}", .{ task, separator, self.steps()[self.nextKey()].label });
+        const line = ui.print("{s} Next: {s}", .{ task, self.steps()[self.nextKey()].label });
         return ui.text(if (line.len <= sentence_room) line else task).color(.name);
     }
 
     fn viewReference(self: *const Practice, ui: *kit.Ui, list: *const kit.ListState) void {
         _ = self;
-        ui.title("keys / reference");
-        ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "guide" } });
+        ui.title("Keys / Reference");
+        ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Esc", .action = "Guide" } });
         ui.add(ui.list(list, &shortcuts, .{ .compact = true, .scroll_bar = true }));
     }
 
@@ -485,11 +481,11 @@ pub const Practice = struct {
         if (self.reference) |*list| return self.viewReference(ui, list);
         const count = self.range.end - self.range.first;
         const number = self.lesson - self.range.first;
-        ui.title(ui.print("keys {d}/{d}", .{ number + 1, count }));
+        ui.title(ui.print("Keys {d}/{d}", .{ number + 1, count }));
         if (self.isReady()) {
-            ui.hints(&.{ .{ .key = "ent", .action = "next" }, .{ .key = "bksp", .action = "undo" }, .{ .key = "esc", .action = "back" } });
-        } else ui.hints(&.{ .{ .key = "bksp", .action = "undo" }, .{ .key = "0", .action = "skip" }, .{ .key = "fn+h", .action = "help" } });
-        const is_pinyin = std.mem.eql(u8, self.current().title, "Input language");
+            ui.hints(&.{ .{ .key = "Ent", .action = "Next" }, .{ .key = "Bksp", .action = "Undo" }, .{ .key = "Esc", .action = "Back" } });
+        } else ui.hints(&.{ .{ .key = "Bksp", .action = "Undo" }, .{ .key = "0", .action = "Skip" }, .{ .key = "Fn+H", .action = "Help" } });
+        const is_pinyin = std.mem.eql(u8, self.current().title, "Input Language");
         var line: [64]u8 = undefined;
         var caps: [4]Cap = undefined;
         const shows_field = is_pinyin and self.part > 0;
@@ -502,7 +498,7 @@ pub const Practice = struct {
         _ = lesson.child(if (shows_field) ui.input(&self.field, "") else capRow(ui, self.capsOf(&caps)));
         _ = lesson.children(.{
             self.sentence(ui, !shows_field),
-            ui.text(if (self.isReady()) "Complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })),
+            ui.text(if (self.isReady()) "It is complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })),
         });
         ui.add(.{ meter(ui, number + @intFromBool(self.isReady()), count), lesson });
     }

@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["Canvas.image", "Canvas.fillPolygon", "ui.paint"],
     terms: &["picture", "cover", "album art", "thumbnail", "pixels"],
-    use_case: "A picture, such as album art, with its name beside it.",
+    use_case: "Show a picture, such as album art, with its name beside it.",
     keys: "Z/C chooses a cover.",
     result: "Missing art shows the name in its place. The layout stays.",
 };
@@ -91,7 +91,7 @@ impl Demo for Image {
         // The cover stays in the middle; the name follows it.
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "cover" }],
+            &[Hint { key: "Z/C", action: "Cover" }],
             ui.row().fill_width().alignment(Align::Center).disabled(self.control.disabled()).children([
                 ui.spacer(),
                 cover,

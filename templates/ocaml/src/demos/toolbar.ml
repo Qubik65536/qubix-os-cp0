@@ -28,7 +28,7 @@ let handle_key key : Demo.reply =
         if Qubix.is key Qubix.Key.enter then begin
           let index = focus.selected in
           active.(index) <- not active.(index);
-          control.result <- (if active.(index) then "Style applied" else "Style removed")
+          control.result <- (if active.(index) then "Style Applied" else "Style Removed")
         end
       end;
       Stay
@@ -41,7 +41,7 @@ let view () =
   in
   Qubix.Ui.row () |> Qubix.Ui.gap Small
   |> Qubix.Ui.children (Array.to_list (Array.mapi shown tools))
-  |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "apply") ]
+  |> Control.view control ~hints:[ ("Z/C", "Move"); ("Ent", "Apply") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -52,7 +52,7 @@ let demo =
       file = "toolbar";
       api = [ "TabsState" ];
       terms = [ "formatting"; "tools"; "bold" ];
-      use_case = "Several actions side by side, such as text styles in Editor.";
+      use_case = "Offer several actions side by side, such as text styles in Editor.";
       keys = "Z/C moves, Enter applies or removes.";
       result = "Applied styles stay filled while the focus moves on.";
     }

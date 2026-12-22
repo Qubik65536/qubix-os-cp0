@@ -36,6 +36,9 @@ fn rowTop(box: kit.Rect, part: Part) i32 {
     return box.y + grid_top + @as(i32, @backingInt(part)) * row_pitch;
 }
 
+/// Room for a sentence of the kit on two lines, a character away from the longest step line.
+const problem_width = 16 * kit.mono.advance;
+
 /// What the cell holds, as the line below the grid writes it.
 fn cellText(cell: Cell, buffer: *[4]u8) []const u8 {
     return switch (cell) {
@@ -120,14 +123,14 @@ pub const Tracker = struct {
             if (err != error.FileNotFound) {
                 std.log.info("can't read {s}: {t}", .{ path, err });
                 self.can_save = false;
-                self.file_problem = "Can't read file";
+                self.file_problem = "Can't Read File";
             }
             return;
         };
         // Only the start of it was read, so saving would lose the rest.
         if (read.len == text.len) {
             self.can_save = false;
-            self.file_problem = "File too long";
+            self.file_problem = "File Too Long";
             return;
         }
         var line: usize = 0;
@@ -135,7 +138,7 @@ pub const Tracker = struct {
             std.log.info("{s}, line {d}: {t}. It is left as it is.", .{ path, line, err });
             self.can_save = false;
             // Short enough to sit beside the longest step line.
-            self.file_problem = if (line > 99) "File has errors" else std.fmt.bufPrint(&self.problem_buffer, "Error on line {d}", .{line}) catch unreachable;
+            self.file_problem = if (line > 99) "File Has Errors" else std.fmt.bufPrint(&self.problem_buffer, "Error on Line {d}", .{line}) catch unreachable;
             self.pattern = patterns.sample();
             return;
         };
@@ -146,7 +149,7 @@ pub const Tracker = struct {
         if (!self.can_save) return;
         saveFile(self.io, path, &self.pattern) catch |err| {
             std.log.info("can't save {s}: {t}", .{ path, err });
-            self.file_problem = "Can't save";
+            self.file_problem = "Can't Save";
             return;
         };
         self.file_problem = null;
@@ -258,18 +261,18 @@ pub const Tracker = struct {
         const problem = self.file_problem orelse if (self.player.playing) self.player.output.problem else null;
         return ui.row().paddingX(.tiny).children(.{
             ui.textf("Step {d:0>2} / {s} / {s}", .{ self.step + 1, self.part.label(), ui.keepBytes(cellText(cell, &name)) }).color(.name).grow(),
-            if (problem) |shown| ui.text(shown).color(.highlight) else ui.text(self.part.sound()).color(.main),
+            if (problem) |shown| ui.text(shown).wrap().width(problem_width).color(.highlight) else ui.text(self.part.sound()).color(.main),
         });
     }
 
     pub fn view(self: *const Tracker, ui: *kit.Ui) void {
         // The pattern and its tempo, in the title, as the device status keeps its place.
-        ui.title(ui.print("tracker / p01 {d} bpm", .{self.pattern.tempo}));
-        ui.hint("spc", if (self.player.playing) "stop" else "play");
-        ui.hint("f/x", "part");
-        ui.hint("z/c", "step");
-        ui.hint("ent", "note");
-        ui.help(&.{.{ .key = "+/-", .action = "note up or down" }});
+        ui.title(ui.print("Tracker / P01 {d} BPM", .{self.pattern.tempo}));
+        ui.hint("Spc", if (self.player.playing) "Stop" else "Play");
+        ui.hint("F/X", "Part");
+        ui.hint("Z/C", "Step");
+        ui.hint("Ent", "Note");
+        ui.help(&.{.{ .key = "+/-", .action = "Note Up or Down" }});
         ui.add(.{ ui.paint(self, drawGrid).grow().fillWidth(), self.status(ui) });
     }
 
@@ -373,7 +376,7 @@ test "a broken file is left alone and the line below the grid says where" {
     try directory.dir.createDirPath(std.testing.io, folder_name);
     try directory.dir.writeFile(std.testing.io, .{ .sub_path = folder_name ++ "/" ++ file_name, .data = "tempo 120\nlead E5\n" });
     const tracker = try startInFolder(&directory);
-    try std.testing.expectEqualStrings("Error on line 2", tracker.file_problem.?);
+    try std.testing.expectEqualStrings("Error on Line 2", tracker.file_problem.?);
     typeKeys(tracker, "\n");
     var text: [64]u8 = undefined;
     try std.testing.expectEqualStrings("tempo 120\nlead E5\n", try directory.dir.readFile(std.testing.io, folder_name ++ "/" ++ file_name, &text));
@@ -389,7 +392,7 @@ test "a file too long to read whole is left alone" {
     const long = "tempo 90\n" ++ filler ++ "tempo 200\n";
     try directory.dir.writeFile(io, .{ .sub_path = folder_name ++ "/" ++ file_name, .data = long });
     const tracker = try startInFolder(&directory);
-    try std.testing.expectEqualStrings("File too long", tracker.file_problem.?);
+    try std.testing.expectEqualStrings("File Too Long", tracker.file_problem.?);
     typeKeys(tracker, "\n");
     const stat = try directory.dir.statFile(io, folder_name ++ "/" ++ file_name, .{});
     try std.testing.expectEqual(long.len, stat.size);

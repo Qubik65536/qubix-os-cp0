@@ -4,7 +4,7 @@
    a menu and letters can type into a field. *)
 
 (* What a key does in the Disabled state, which every control has. *)
-let disabled_result = "Disabled: no change"
+let disabled_result = "It's disabled, so nothing changes."
 
 (* The frame of a control demo: its states along the top, the control in the middle, the result
    of the last key under it, and the hints. Each state comes with its name; the one named
@@ -63,7 +63,7 @@ let refused control =
 (* The control's own hints, then Fn+H while it fits, and the parts of the screen: the states
    above the control, or at the bottom under a room kept clear at the top. *)
 let frame control ~hints ~states_below element =
-  Qubix.Ui.hints (hints @ [ ("fn+h", "state") ]);
+  Qubix.Ui.hints (hints @ [ ("Fn+H", "State") ]);
   let open Qubix.Ui in
   let strip = tabs ~style:Segmented control.strip control.names in
   let body = column () |> grow |> center |> child element in

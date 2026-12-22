@@ -99,7 +99,7 @@ void typing_filters_commands_and_enter_runs_the_selected_one() {
     command.reset();
     type(command, "fx");
     tap(command, named(QUBIX_KEY_ENTER));
-    check(result(command) == "Nothing to run", test, result(command));
+    check(result(command) == "Nothing to Run", test, result(command));
     check(noted("empty_state").has_value(), test, "no empty state");
     tap(command, named(QUBIX_KEY_BACKSPACE));
     tap(command, named(QUBIX_KEY_BACKSPACE));
@@ -122,19 +122,19 @@ void a_save_takes_its_time_and_a_second_enter_starts_none() {
     tap(button, named(QUBIX_KEY_ENTER));
     check(button.tick_interval() == 100, test, "no tick during the save");
     tap(button, named(QUBIX_KEY_ENTER));
-    check(result(button) == "Busy: Enter ignored", test, result(button));
+    check(result(button) == "Busy: Enter Ignored", test, result(button));
     check(noted("spinner").has_value(), test, "no spinner during the save");
     for (int ticks = 0; ticks < 15; ticks++) button.tick(100);
     check(button.tick_interval() == -1, test, "ticks after the save");
-    check(result(button) == "Saved: 1 started", test, result(button));
+    check(result(button) == "Saved: 1 Started", test, result(button));
     tap(button, named(QUBIX_KEY_ENTER));
-    check(result(button) == "Save 2 started", test, result(button));
+    check(result(button) == "Save 2 Started", test, result(button));
     button.reset();
 }
 
 void a_virtual_list_makes_four_rows_of_a_thousand() {
     const char *test = "a virtual list makes four rows of its thousand, wherever it is";
-    const Demo &virtual_list = demo_named("Virtual list");
+    const Demo &virtual_list = demo_named("Virtual List");
     virtual_list.reset();
     for (char key : {'\n', 'z', 'f', 'c', 'x'}) {
         Reply reply = tap(virtual_list, key == '\n' ? named(QUBIX_KEY_ENTER) : character(key));
@@ -364,7 +364,7 @@ struct CatalogueTest {
         const char *test = "help ends a hold that its demo was timing";
         Catalogue catalogue;
         press(catalogue, QUBIX_KEY_SPACE);
-        type(catalogue, "Hold key");
+        type(catalogue, "Hold Key");
         press(catalogue, QUBIX_KEY_ENTER);
         repeat(catalogue, QUBIX_KEY_ENTER);
         check(catalogue.tick_interval() == -1, test, "the Enter that opened the demo started a hold");

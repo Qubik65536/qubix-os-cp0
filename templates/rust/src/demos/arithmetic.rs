@@ -9,7 +9,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["TextField", "ui.input"],
     terms: &["calculator", "parser", "expression", "repl"],
-    use_case: "A line editor and a small parser: a starting point for a calculator.",
+    use_case: "Start a calculator from a line editor and a small parser.",
     keys: "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.",
     result: "Precedence and brackets work. Invalid input is refused, not guessed.",
 };
@@ -108,7 +108,7 @@ impl Demo for Arithmetic {
         if key.is(key::ENTER) {
             self.answer = match evaluate(self.line.text()) {
                 Some(value) => format!("= {value}"),
-                None => "? not an expression".to_string(),
+                None => "It isn't an expression.".to_string(),
             };
             return Reply::Stay;
         }
@@ -121,9 +121,9 @@ impl Demo for Arithmetic {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "ent", action: "evaluate" },
-            Hint { key: "bksp", action: "delete" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Ent", action: "Evaluate" },
+            Hint { key: "Bksp", action: "Delete" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         ui.add([
             ui.input(&self.line, ">"),

@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, Role, SplitOptions, Ui};
 
 pub static INFO: Info = Info {
-    name: "Split view",
+    name: "Split View",
     category: Category::Views,
     kind: Kind::Component,
     api: &["ui.splitView"],
     terms: &["panes", "divider", "preview", "columns"],
-    use_case: "Two things side by side, such as files and a preview.",
+    use_case: "Show two things side by side, such as files and a preview.",
     keys: "Z/C moves the divider.",
     result: "Neither pane gets smaller than three tenths.",
 };
@@ -44,7 +44,7 @@ impl Demo for SplitView {
         }
         self.share = control::adjust(self.share, 1, SMALLEST, LARGEST, key);
         let reached = self.share == SMALLEST || self.share == LARGEST;
-        self.control.result = if reached { "Smallest pane reached" } else { "" }.into();
+        self.control.result = if reached { "Smallest Pane Reached" } else { "" }.into();
         Reply::Stay
     }
 
@@ -55,6 +55,6 @@ impl Demo for SplitView {
             disabled: self.control.disabled(),
         };
         let panes = ui.split_view(ui.text("Files").color(Role::Name), ui.text("Preview").color(Role::Name), options);
-        self.control.view(ui, &[Hint { key: "z/c", action: "resize" }], panes);
+        self.control.view(ui, &[Hint { key: "Z/C", action: "Resize" }], panes);
     }
 }

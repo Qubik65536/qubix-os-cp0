@@ -38,8 +38,8 @@ using qubix::Binding;
 constexpr qubix::Bindings<Command, 4> keys({{
     Binding<Command>::repeatable(Command::less, qubix::trigger::left, "-"),
     Binding<Command>::repeatable(Command::more, qubix::trigger::right, "+"),
-    Binding<Command>::press(Command::reset, qubix::trigger::enter, "reset"),
-    Binding<Command>::press(Command::leave, qubix::trigger::esc, "back"),
+    Binding<Command>::press(Command::reset, qubix::trigger::enter, "Reset"),
+    Binding<Command>::press(Command::leave, qubix::trigger::esc, "Back"),
 }});
 
 void bindings_act_and_name_their_keys() {
@@ -50,9 +50,9 @@ void bindings_act_and_name_their_keys() {
     qubix::Key shortcut = typed('c');
     shortcut.ctrl = true;
     check(!keys.match(shortcut), test, "ctrl+c");
-    check(badges(keys.hints()) == std::vector<std::string>{"z -", "c +", "ent reset", "esc back"}, test, "hints");
-    auto moved = keys.remap(Command::reset, qubix::trigger::space).group(Command::less, Command::more, "count");
-    check(badges(moved.hints()) == std::vector<std::string>{"z/c count", "spc reset", "esc back"}, test, "remapped");
+    check(badges(keys.hints()) == std::vector<std::string>{"Z -", "C +", "Ent Reset", "Esc Back"}, test, "hints");
+    auto moved = keys.remap(Command::reset, qubix::trigger::space).group(Command::less, Command::more, "Count");
+    check(badges(moved.hints()) == std::vector<std::string>{"Z/C Count", "Spc Reset", "Esc Back"}, test, "remapped");
 }
 
 void pages_turn_as_on_home() {
@@ -97,7 +97,7 @@ struct Counter {
 
     qubix::Screen view(qubix::Builder &b) const {
         return {
-            .title = b.format("count {}", count),
+            .title = b.format("Count {}", count),
             .body = b.text("parts"),
             .hints = keys.hints(),
             .modal = question ? std::optional(b.question(*question)) : std::nullopt,
@@ -111,11 +111,11 @@ void a_question_takes_every_key_and_names_its_answer() {
     Confirmation question({.message = "Reset the count?", .confirm_label = "Reset", .cancel_label = "Keep", .default_choice = Confirmation::Choice::cancel});
     check(question.handle_key(held(named(QUBIX_KEY_ENTER))) == Confirmation::Outcome::pending, test, "held enter");
     check(question.handle_key(typed('c')) == Confirmation::Outcome::pending && question.selected == Confirmation::Choice::confirm, test, "c");
-    check(badges(question.hints()) == std::vector<std::string>{"z/c move", "ent choose", "esc keep"}, test, "hints");
+    check(badges(question.hints()) == std::vector<std::string>{"Z/C Move", "Ent Choose", "Esc Keep"}, test, "hints");
     check(question.handle_key(named(QUBIX_KEY_ENTER)) == Confirmation::Outcome::confirmed, test, "enter");
     Confirmation apply({.message = "Apply?", .confirm_label = "Apply", .cancel_label = "Review", .default_choice = Confirmation::Choice::confirm, .confirm_disabled = true});
     check(apply.handle_key(named(QUBIX_KEY_ENTER)) == Confirmation::Outcome::pending, test, "disabled answer");
-    check(badges(apply.hints()) == std::vector<std::string>{"z/c move", "esc review"}, test, "no enter");
+    check(badges(apply.hints()) == std::vector<std::string>{"Z/C Move", "Esc Review"}, test, "no enter");
 }
 
 void a_page_moves_a_list_and_stops_at_its_ends() {
@@ -141,7 +141,7 @@ void controls_stay_in_their_limits() {
     constexpr std::string_view modes[] = {"Type", "Mouse", "Media"};
     qubix::ChoiceState mode{.labels = modes};
     check(mode.handle_key(typed('z')) == qubix::Outcome::changed && mode.label() == "Media", test, "choice goes round");
-    check(badges(mode.hints()) == std::vector<std::string>{"z/c choose"}, test, "choice hints");
+    check(badges(mode.hints()) == std::vector<std::string>{"Z/C Choose"}, test, "choice hints");
 }
 
 enum class Setting { volume, brightness };
@@ -158,7 +158,7 @@ void a_form_names_the_field_that_changed() {
     int brightness = std::get<qubix::SliderState>(form.control(Setting::brightness)).value;
     check(volume == 80 && brightness == 45, test, std::to_string(volume) + " " + std::to_string(brightness));
     check(form.handle_key(named(QUBIX_KEY_TAB)) == Event{Event::used} && form.focus() == Setting::volume, test, "tab goes round");
-    check(badges(form.hints()) == std::vector<std::string>{"f/x field", "z -", "c +"}, test, "hints");
+    check(badges(form.hints()) == std::vector<std::string>{"F/X Field", "Z -", "C +"}, test, "hints");
 }
 
 struct Frame {
@@ -169,7 +169,7 @@ struct Frame {
 
 void a_menu_keeps_two_counters_apart() {
     const char *test = "a menu keeps two counters apart, and back returns to it";
-    qubix::MenuApp tools("tools", qubix::page<Counter>("counter"), qubix::page<Counter>("counter 2"));
+    qubix::MenuApp tools("Tools", qubix::page<Counter>("Counter"), qubix::page<Counter>("Counter 2"));
     for (qubix::Key key : {named(QUBIX_KEY_ENTER), typed('c'), held(typed('c')), named(QUBIX_KEY_ESC)})
         check(tools.handle_key(key) == qubix::Action::stay, test, "stays");
     for (qubix::Key key : {typed('x'), named(QUBIX_KEY_ENTER), typed('z')}) tools.handle_key(key);
@@ -185,14 +185,14 @@ void a_screen_reaches_the_kit_with_its_hints() {
         Frame frame;
         qubix::render_page(counter, nullptr, frame.context);
     }
-    check(stand_ins::text() == "count 0", test, std::string(stand_ins::text()));
-    check(std::vector<std::string>(stand_ins::hints().begin(), stand_ins::hints().end()) == std::vector<std::string>{"z -", "c +", "ent reset", "esc back"}, test, "hints");
+    check(stand_ins::text() == "Count 0", test, std::string(stand_ins::text()));
+    check(std::vector<std::string>(stand_ins::hints().begin(), stand_ins::hints().end()) == std::vector<std::string>{"Z -", "C +", "Ent Reset", "Esc Back"}, test, "hints");
     counter.handle_key(named(QUBIX_KEY_ENTER));
     {
         Frame frame;
         qubix::render_page(counter, nullptr, frame.context);
     }
-    check(std::vector<std::string>(stand_ins::hints().begin(), stand_ins::hints().end()) == std::vector<std::string>{"z/c move", "ent choose", "esc keep"}, test, "question");
+    check(std::vector<std::string>(stand_ins::hints().begin(), stand_ins::hints().end()) == std::vector<std::string>{"Z/C Move", "Ent Choose", "Esc Keep"}, test, "question");
     check(qubix::quits(qubix::Action::back) && !qubix::quits(qubix::Action::stay) && qubix::interval(std::nullopt) == -1, test, "the kit's answers");
 }
 
@@ -233,7 +233,7 @@ void the_root_keeps_its_state_between_calls() {
     check(qubix_app_tick_interval() == -1, test, "no ticks");
     Frame frame;
     qubix_app_render(nullptr, &frame.context);
-    check(stand_ins::text() == "count 2", test, std::string(stand_ins::text()));
+    check(stand_ins::text() == "Count 2", test, std::string(stand_ins::text()));
     check(qubix_app_handle_key(named(QUBIX_KEY_ESC)), test, "esc");
 }
 

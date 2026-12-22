@@ -12,7 +12,7 @@ stock=APPLaunch.service
 
 usage() {
   cat <<'EOF'
-usage: qubix <command>
+Usage: qubix <command>
 
   launcher status                    Say which launcher runs, and which one starts with the device.
   launcher set qubix|stock [--now]   Choose the one that starts with the device. --now opens it at once.
@@ -33,7 +33,7 @@ if [ "$(id -u)" = 0 ]; then
       exec runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$0" "$@"
     fi
   done
-  echo "qubix: nobody is logged in on this device." >&2
+  echo "qubix: Nobody is logged in on this device." >&2
   exit 1
 fi
 
@@ -57,7 +57,7 @@ running() {
 
 need_stock() {
   if ! has_stock; then
-    echo "qubix: there is no stock launcher on this device." >&2
+    echo "qubix: There is no stock launcher on this device." >&2
     exit 1
   fi
 }
@@ -122,18 +122,18 @@ if [ "${1:-}" != launcher ]; then usage; if [ $# = 0 ] || [ "$1" = help ]; then 
 case "${2:-} ${3:-} ${4:-}" in
 "status  ")
   echo "Running    $(running)"
-  echo "Next boot  $(name_of "$(starts_with)")"
+  echo "Next Boot  $(name_of "$(starts_with)")"
   cat "$reason" 2>/dev/null || true
   ;;
 "set qubix " | "set stock " | "set qubix --now" | "set stock --now")
   if [ "$3" = stock ]; then need_stock; fi
   begin_session
   set_default "$3"
-  echo "Default is $(name_of "$3")."
+  echo "The default is $(name_of "$3")."
   if [ "${4:-}" = --now ]; then
     open_launcher "$3"
   else
-    echo "Applies on next boot."
+    echo "It applies on the next boot."
   fi
   ;;
 "open qubix " | "open stock ")

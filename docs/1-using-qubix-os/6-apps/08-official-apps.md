@@ -37,7 +37,7 @@ Apps that you had before Qubix OS aren't on Home at first.
 
 | What You See | What to Do |
 | --- | --- |
-| You see a message such as `Pocket Radio ended: exit 1`. | The app stopped as soon as it started. It may need a cap, or a password: see below. |
+| You see a message such as `Pocket Radio ended with exit 1.`. | The app stopped as soon as it started. It may need a cap, or a password: see below. |
 | The app is gone after you opened another one. | Only one official app can be open. Open it again. |
 | Holding Esc doesn't close the app. | It may run as the administrator, and then Qubix OS can't close it. Leave it with its own keys. |
 

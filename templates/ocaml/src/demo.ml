@@ -48,10 +48,10 @@ type kind =
   | Simulation
 
 let label = function
-  | Component -> "Kit component"
-  | Helper -> "Kit helper"
-  | Recipe -> "Recipe: built in this file"
-  | Simulation -> "Simulation: the effect is pretend"
+  | Component -> "Kit Component"
+  | Helper -> "Kit Helper"
+  | Recipe -> "Recipe: Built in This File"
+  | Simulation -> "Simulation: Pretend Effect"
 
 (* What the guide shows. Keep each part to a sentence or two: the screen has eight lines. *)
 type info = {
@@ -97,12 +97,10 @@ let no_tick (_ : int) = ()
 
 (* A demo that builds its screen with the kit's Ui instead of drawing it: view adds elements, and
    the kit lays them out and paints them over the background. The title bar shows the demo's name
-   in lowercase, as titles are, unless view sets another. A control demo gives its states, whose
-   guide picks them. *)
+   unless view sets another. A control demo gives its states, whose guide picks them. *)
 let of_view ?(tick_interval = resting) ?(tick = no_tick) ?states info ~handle_key view =
-  let title = String.lowercase_ascii info.name in
   let with_title () =
-    Qubix.Ui.title title;
+    Qubix.Ui.title info.name;
     view ()
   in
   { info; handle_key; view = with_title; tick_interval; tick; states }

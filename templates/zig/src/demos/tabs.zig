@@ -5,7 +5,7 @@ const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 const Control = @import("../control.zig").Control;
 
-const documents = [_][]const u8{ "main", "notes", "log" };
+const documents = [_][]const u8{ "Main", "Notes", "Log" };
 
 const Tabs = struct {
     control: Control(enum { normal, modified, disabled }) = .{},
@@ -28,10 +28,10 @@ const Tabs = struct {
 
     pub fn view(self: *const Tabs, ui: *kit.Ui) void {
         // An asterisk marks the modified document.
-        const labels = [_][]const u8{ "main", if (self.control.state() == .modified) "notes*" else "notes", "log" };
+        const labels = [_][]const u8{ "Main", if (self.control.state() == .modified) "Notes*" else "Notes", "Log" };
         self.control.view(ui, &.{
-            .{ .key = "ctrl+tab", .action = "next" },
-            .{ .key = "z/c", .action = "move" },
+            .{ .key = "Ctrl+Tab", .action = "Next" },
+            .{ .key = "Z/C", .action = "Move" },
         }, ui.column().fillWidth().children(.{
             ui.tabs(&self.documents, &labels, .{}),
             ui.column().border(.main).padding(.large).child(ui.text(documents[self.documents.selected])),
@@ -46,7 +46,7 @@ pub const demo = Demo.of(Tabs, .{
         .kind = .component,
         .api = &.{ "ui.tabs", "TabsState", "TabsState.next" },
         .terms = &.{ "documents", "ctrl+tab", "pages" },
-        .use = "Several documents or views in one place, as in Editor.",
+        .use = "Keep several documents or views in one place, as in Editor.",
         .keys = "Ctrl+Tab or Z/C switches.",
         .result = "An asterisk marks a modified document.",
     },

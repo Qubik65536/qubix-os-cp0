@@ -11,9 +11,9 @@ using qubix::Role;
 
 enum class State { normal, extended, disabled };
 constexpr std::string_view states[] = {"Normal", "Extended", "Disabled"};
-constexpr std::string_view rows[] = {"Screen timeout", "Key sounds", "Theme"};
+constexpr std::string_view rows[] = {"Screen Timeout", "Key Sounds", "Theme"};
 /// Short enough for the popover: 16 characters of the small font.
-constexpr std::string_view help[] = {"Dims the screen", "Click per key", "Screen colours"};
+constexpr std::string_view help[] = {"Dims the Screen", "Click Per Key", "Screen Colours"};
 
 struct Popover {
     Control<State> control{states};
@@ -45,12 +45,12 @@ struct Popover {
         }
         // The rows take half the width, so the popover has room beside them.
         control.view(ui, {
-            {"f/x", "move"},
-            {"ent", "explain"},
+            {"F/X", "Move"},
+            {"Ent", "Explain"},
         }, ui.row().fill_width().children(list, ui.spacer()));
         if (open) ui.popover(focused, ui.column().font(qubix::Font::small).children(
             ui.text(help[focus]),
-            control.state() == State::extended ? ui.text("Fn+H for more").color(Role::text) : qubix::Element()));
+            control.state() == State::extended ? ui.text("Fn+H for More").color(Role::text) : qubix::Element()));
     }
 };
 
@@ -65,7 +65,7 @@ extern constexpr Demo demo = Demo::of<Popover>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A short explanation of one setting, next to it.",
+        .use = "Explain one setting briefly, next to it.",
         .keys = "F/X moves, Enter shows or hides the hint.",
         .result = "Esc closes the hint, then leaves.",
     },

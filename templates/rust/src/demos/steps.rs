@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.steps"],
     terms: &["progress", "wizard", "setup", "stepper"],
-    use_case: "A sequence such as setup: done, current and still to come.",
+    use_case: "Show a sequence, such as setup: done, current and still to come.",
     keys: "Z/C moves between steps.",
     result: "An error stops you moving past it until it is fixed.",
 };
@@ -43,7 +43,7 @@ impl Demo for Steps {
             return Reply::Stay;
         }
         if step > 0 && self.control.state() == State::Error && self.current == NETWORK {
-            self.control.result = "Fix Network first".into();
+            self.control.result = "Fix Network first.".into();
             return Reply::Stay;
         }
         self.current = (self.current as i32 + step).clamp(0, NAMES.len() as i32 - 1) as usize;
@@ -56,6 +56,6 @@ impl Demo for Steps {
             failed: (self.control.state() == State::Error).then_some(NETWORK),
             disabled: self.control.disabled(),
         };
-        self.control.view(ui, &[Hint { key: "z/c", action: "step" }], ui.steps(&NAMES, self.current, options));
+        self.control.view(ui, &[Hint { key: "Z/C", action: "Step" }], ui.steps(&NAMES, self.current, options));
     }
 }

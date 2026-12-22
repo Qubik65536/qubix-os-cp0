@@ -8,9 +8,9 @@ using qubix::Binding;
 constexpr auto keys = qubix::Bindings<Command, 4>({{
     Binding<Command>::repeatable(Command::less, qubix::trigger::left, "-"),
     Binding<Command>::repeatable(Command::more, qubix::trigger::right, "+"),
-    Binding<Command>::press(Command::reset, qubix::trigger::enter, "reset"),
-    Binding<Command>::press(Command::back, qubix::trigger::esc, "back"),
-}}).group(Command::less, Command::more, "count");
+    Binding<Command>::press(Command::reset, qubix::trigger::enter, "Reset"),
+    Binding<Command>::press(Command::back, qubix::trigger::esc, "Back"),
+}}).group(Command::less, Command::more, "Count");
 
 } // namespace
 
@@ -48,9 +48,9 @@ qubix::Action Counter::handle_key(const qubix::Key &key) {
 
 qubix::Screen Counter::view(qubix::Builder &b) const {
     return {
-        .title = "counter",
+        .title = "Counter",
         .body = b.column()
-                    .children(b.text(b.format("{}", count.value)).font(qubix::Font::clock), b.text("count").color(qubix::Role::muted))
+                    .children(b.text(b.format("{}", count.value)).font(qubix::Font::clock), b.text("Count").color(qubix::Role::muted))
                     .gap(qubix::Space::medium)
                     .center()
                     .grow(),

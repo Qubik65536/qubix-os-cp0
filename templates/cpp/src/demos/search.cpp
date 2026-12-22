@@ -14,12 +14,12 @@ struct Item {
     uint32_t count;
 };
 constexpr Item items[] = {
-    {"M3 screw", 120},
-    {"M3 nut", 80},
-    {"M3 washer", 64},
-    {"LoRa antenna", 2},
-    {"USB-C cable", 3},
-    {"SD card", 5},
+    {"M3 Screw", 120},
+    {"M3 Nut", 80},
+    {"M3 Washer", 64},
+    {"LoRa Antenna", 2},
+    {"USB-C Cable", 3},
+    {"SD Card", 5},
 };
 using Matches = std::array<Item, std::size(items)>;
 
@@ -53,11 +53,11 @@ struct Search {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.title("stock");
+        ui.title("Stock");
         ui.hints({
-            {"fn+f/x", "move"},
-            {"bksp", "delete"},
-            {"esc", "back"},
+            {"Fn+F/X", "Move"},
+            {"Bksp", "Delete"},
+            {"Esc", "Back"},
         });
         Matches buffer;
         auto found = matches(query.text(), buffer);
@@ -65,7 +65,7 @@ struct Search {
         std::array<qubix::ListItem, std::size(items)> rows;
         for (size_t index = 0; index < found.size(); index++) rows[index] = {.label = found[index].name, .value = ui.print("{}", found[index].count)};
         ui.add(ui.input(query, "~$"),
-               !found.empty() ? ui.list(list, std::span(rows).first(found.size())) : ui.empty_state("nothing in stock by that name"));
+               !found.empty() ? ui.list(list, std::span(rows).first(found.size())) : ui.empty_state("Nothing in stock has that name."));
     }
 };
 
@@ -80,7 +80,7 @@ extern constexpr Demo demo = Demo::of<Search>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Text entry, a list and an empty state together: find a part in stock.",
+        .use = "Find a part in stock with text entry, a list and an empty state.",
         .keys = "Type m3, then lora, then zz. Fn+F/X moves through matches.",
         .result = "Counts stay aligned on the right. No match says so in plain words.",
     },

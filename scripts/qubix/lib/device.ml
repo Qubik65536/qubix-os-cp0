@@ -20,7 +20,7 @@ display_owner() {
 }
 pid=$(display_owner) || pid=""
 if [ -n "$pid" ]; then uid=$(stat -c %u "/proc/$pid"); else uid=${QUBIX_DEVICE_UID:-1000}; fi
-user=$(id -nu "$uid") || { echo "no user with ID $uid" >&2; exit 1; }
+user=$(id -nu "$uid") || { echo "There is no user with ID $uid." >&2; exit 1; }
 home=$(getent passwd "$user" | cut -d: -f6)
 shell=$(getent passwd "$user" | cut -d: -f7)
 dir="$home/qubix-dev"
@@ -110,7 +110,7 @@ log)
   elif [ -e "$dir/qubix.log" ]; then cat "$dir/qubix.log"
   else echo missing; fi
   ;;
-*) echo "usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> [test-copy] | remove <app> | apps | log" >&2; exit 2 ;;
+*) echo "Usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> [test-copy] | remove <app> | apps | log" >&2; exit 2 ;;
 esac
 |}
 
@@ -123,16 +123,18 @@ let frame_size = width * height * 2
 
 let ( let* ) = Result.bind
 
+let unexpected answer = Error (Printf.sprintf "The device gave an unexpected answer: \"%s\"." answer)
+
 (* The answer of where: the user's name and home folder. *)
 let parse_where text =
   match String.split_on_char ' ' (String.trim text) with
   | [ user; home ] when user <> "" && String.length home > 1 && home.[0] = '/' -> Ok (user, home)
-  | _ -> Error ("unexpected answer from the device: " ^ String.trim text)
+  | _ -> unexpected (String.trim text)
 
 (* A screenshot as a PNG, or why the frame can't be one. *)
 let screenshot_png frame =
   if String.length frame = frame_size then Ok (Png.of_rgb565 ~width ~height frame)
-  else Error (Printf.sprintf "the display gave %d bytes, not the %d of a %d x %d frame" (String.length frame) frame_size width height)
+  else Error (Printf.sprintf "The display gave %d bytes, not the %d of a %d x %d frame." (String.length frame) frame_size width height)
 
 let no_adb = "adb isn't on this computer's PATH. It is part of Android's SDK Platform-Tools; on macOS, brew install --cask android-platform-tools installs it."
 
@@ -148,7 +150,7 @@ let adb ?input arguments =
       match Unix.close_process (output, into) with
       | Unix.WEXITED 0 -> Ok text
       | Unix.WEXITED 127 when text = "" -> Error no_adb
-      | _ -> Error ("adb " ^ String.concat " " arguments ^ " failed" ^ if text = "" then "" else ":\n" ^ String.trim text))
+      | _ -> Error ("adb " ^ String.concat " " arguments ^ " failed" ^ if text = "" then "." else ":\n" ^ String.trim text))
 
 (* Whether adb devices lists one device to use, or what to do about it. adb itself uses the one
    that ANDROID_SERIAL names. *)
@@ -163,7 +165,7 @@ let parse_devices ~serial text =
   | [ (_, "device") ], _ -> Ok ()
   | [ (_, state) ], _ -> Error (Printf.sprintf "The device is on ADB, but adb calls it %s. Unplug it, plug it in again and check adb devices." state)
   | [], Some serial -> Error (Printf.sprintf "ANDROID_SERIAL names %s, which isn't on ADB. Check adb devices." serial)
-  | [], None -> Error "No device on ADB. Set the side switch to Slave, connect the right USB-C port, switch ADB on in the Settings of the device, and check adb devices."
+  | [], None -> Error "There is no device on ADB. Set the side switch to Slave, connect the right USB-C port, switch ADB on in the Settings of the device, and check adb devices."
   | _ ->
       Error
         (Printf.sprintf "More than one device is on ADB: %s. Name the CardputerZero, such as ANDROID_SERIAL=%s ./qubix push."
@@ -193,7 +195,7 @@ let build ~root =
   Sys.chdir root;
   let status = Sys.command (Filename.quote_command (List.hd command) (List.tl command)) in
   Sys.chdir here;
-  if status = 0 then Ok prefix else Error (String.concat " " command ^ " failed")
+  if status = 0 then Ok prefix else Error (String.concat " " command ^ " failed.")
 
 let for_the_device ((_, conf, _) as app) =
   if conf.App.language = "ocaml" then Error "OCaml apps have no build for the device yet." else Ok app
@@ -231,7 +233,7 @@ let send_app ?(test_copy = false) ~dir name files =
   | "running" -> Ok Running
   | "test-copy" -> Ok Test_copy
   | "installed" -> Ok Installed
-  | _ -> Error ("unexpected answer from the device: " ^ answer)
+  | _ -> unexpected answer
 
 let no_qubix = "Qubix isn't on the device yet. Install the package, or send a test copy with ./qubix push."
 
@@ -246,7 +248,7 @@ let install ~root ~cwd argument =
     | "ready" -> Ok ()
     | "missing" -> Error no_qubix
     | "built-in" -> Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix push %s sends your changes and opens it." conf.name conf.name)
-    | _ -> Error ("unexpected answer from the device: " ^ state)
+    | _ -> unexpected state
   in
   let* files = build_app app in
   let* place = send_app ~dir:(folder home) conf.name files in
@@ -259,14 +261,14 @@ let install ~root ~cwd argument =
     | Installed -> "Home shows it after the built-in pages when Qubix OS starts: choose the Qubix tile in the stock launcher.")
 
 let uninstall name =
-  if not (App.valid_name name) then Error (name ^ " is not an app name")
+  if not (App.valid_name name) then Error (name ^ " isn't an app name.")
   else
     let* _ = where () in
     let* answer = on_device [ "remove"; name ] in
     match answer with
     | "removed" -> Ok (Printf.sprintf "Uninstalled %s from the device. A running Home drops it when you open any app and leave it." name)
-    | "missing" -> Error (name ^ " is not installed on the device. ./qubix apps --device lists what is.")
-    | _ -> Error ("unexpected answer from the device: " ^ answer)
+    | "missing" -> Error (name ^ " isn't installed on the device. ./qubix apps --device lists what is.")
+    | _ -> unexpected answer
 
 (* The names of the apps installed on the device, and the folder they are in. *)
 let apps () =
@@ -274,7 +276,7 @@ let apps () =
   let* answer = on_device [ "apps" ] in
   match String.split_on_char '\n' answer with
   | folder :: names -> Ok (folder, List.filter (( <> ) "") names)
-  | [] -> Error "unexpected answer from the device"
+  | [] -> unexpected answer
 
 (* Builds, sends and opens Qubix. [app] is opened at start when given: a built-in app by its
    name, or an app of one's own, as for ./qubix run. *)
@@ -366,8 +368,8 @@ let parse_press text =
   in
   let table = if List.mem "fn" names then fn_codes @ codes else codes in
   let keys = List.map (fun key -> List.assoc_opt (String.lowercase_ascii key) table) names in
-  if hold_ms < 0 then Error ("bad hold time in " ^ text)
-  else if List.mem None keys || names = [] then Error ("unknown key in " ^ text ^ ". Keys are letters, digits, esc, tab, enter, space, backspace, up, down, left, right, f1 to f10, ctrl, shift, alt, sym and fn.")
+  if hold_ms < 0 then Error (Printf.sprintf "The hold time in %s isn't a number of milliseconds, as in esc:3200." text)
+  else if List.mem None keys || names = [] then Error ("A key in " ^ text ^ " is unknown. Keys are letters, digits, esc, tab, enter, space, backspace, up, down, left, right, f1 to f10, ctrl, shift, alt, sym and fn.")
   else Ok { keys = List.filter_map Fun.id keys; hold_ms }
 
 (* One input event as Linux reads it on a 64-bit system: a zero time, the type, the code, the value. *)
@@ -403,7 +405,7 @@ let key ?(any = false) arguments =
         Ok (presses @ [ press ]))
       (Ok []) arguments
   in
-  if presses = [] then Error "key needs keys, such as ./qubix key h i enter"
+  if presses = [] then Error "./qubix key needs keys, such as h i enter."
   else
     let* () = connected () in
     (* Keys reach whatever reads the keyboard. Without Qubix in front they would drive the stock

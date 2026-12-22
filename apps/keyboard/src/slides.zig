@@ -46,7 +46,7 @@ pub const Command = enum {
 
 pub const min_minutes = 1;
 pub const max_minutes = 180;
-/// How long Countdown shows Time up before it counts overtime.
+/// How long Countdown shows Time Up before it counts overtime.
 pub const time_up_ms = 5000;
 
 fn command(press: Press) ?Command {
@@ -76,11 +76,11 @@ pub const Slides = struct {
         return .{ .ms = self.elapsed_ms - total, .overtime = true };
     }
 
-    /// "Time up", "Overtime" or "Time left", for Countdown.
+    /// "Time Up", "Overtime" or "Time Left", for Countdown.
     pub fn countdownLabel(self: *const Slides) []const u8 {
         const left = self.countdown();
-        if (!left.overtime) return "Time left";
-        return if (left.ms < time_up_ms) "Time up" else "Overtime";
+        if (!left.overtime) return "Time Left";
+        return if (left.ms < time_up_ms) "Time Up" else "Overtime";
     }
 
     /// What T does next.
@@ -179,9 +179,9 @@ test "eight minutes into a ten-minute talk, and one minute over" {
     var buffer: [12]u8 = undefined;
     try std.testing.expectEqualStrings("08:00", formatClock(slides.elapsed_ms, false, &buffer));
     try std.testing.expectEqualStrings("02:00", formatClock(slides.countdown().ms, true, &buffer));
-    try std.testing.expectEqualStrings("Time left", slides.countdownLabel());
+    try std.testing.expectEqualStrings("Time Left", slides.countdownLabel());
     slides.tick(2 * 60_000);
-    try std.testing.expectEqualStrings("Time up", slides.countdownLabel());
+    try std.testing.expectEqualStrings("Time Up", slides.countdownLabel());
     slides.tick(60_000);
     try std.testing.expectEqualStrings("Overtime", slides.countdownLabel());
     try std.testing.expectEqualStrings("01:00", formatClock(slides.countdown().ms, false, &buffer));

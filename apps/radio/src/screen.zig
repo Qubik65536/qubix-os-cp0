@@ -241,7 +241,7 @@ pub const Radio = struct {
             .found => |hz| self.tune(hz),
             .nothing => {
                 self.tune(seek.start);
-                self.say("No strong station here.", .{});
+                self.say("There is no strong station here.", .{});
             },
         }
     }
@@ -277,7 +277,10 @@ pub const Radio = struct {
             self.take();
         }
         if (tuner.receiver.problem != before) self.is_changed = true;
-        if (tuner.receiver.problem == .taken) self.taker.set(tuner.receiver.other() orelse "");
+        if (tuner.receiver.problem == .taken) {
+            var title: [32]u8 = undefined;
+            self.taker.set(kit.appTitle(tuner.receiver.other() orelse "", &title));
+        }
         if (tuner.receiver.problem != null) {
             // Others can have the speaker, too.
             self.speaker.stop();
@@ -459,7 +462,7 @@ pub const Radio = struct {
     fn saved(self: *Radio, what: []const u8) void {
         self.page = .stations;
         if (self.save()) return self.say("{s}", .{what});
-        if (self.mistake > 0) return self.say("Not kept: see line {d} of radio.conf.", .{self.mistake});
+        if (self.mistake > 0) return self.say("Not kept. See line {d} of radio.conf.", .{self.mistake});
         self.say("{s} It couldn't be kept.", .{what});
     }
 
@@ -492,7 +495,7 @@ pub const Radio = struct {
             }
             self.list.selected = self.settings.add(.{ .hz = self.settings.hz, .mode = self.settings.mode, .name = kept }) catch {
                 self.page = .stations;
-                return self.say("Full: {d} stations are the most.", .{stations.max_stations});
+                return self.say("The list is full with {d} stations.", .{stations.max_stations});
             };
             self.list.clamp(self.settings.count + stations.bands.len);
             self.saved("Saved.");
@@ -603,20 +606,20 @@ pub const Radio = struct {
 
     /// What it is doing, in a word or two.
     fn stateText(self: *const Radio) struct { []const u8, kit.Role } {
-        if (!self.is_on) return .{ "stopped", .highlight };
-        if (self.seek != null) return .{ "seeking", .highlight };
+        if (!self.is_on) return .{ "Stopped", .highlight };
+        if (self.seek != null) return .{ "Seeking", .highlight };
         if (self.speaker.problem) |text| return .{ text, .highlight };
-        if (self.source == .tuner and !self.source.tuner.isConnected()) return .{ "starting", .text };
-        if (!self.chain.is_open and self.chain.readings > 0) return .{ "silent", .text };
-        return .{ if (self.source == .sample) "sample" else "live", .text };
+        if (self.source == .tuner and !self.source.tuner.isConnected()) return .{ "Starting", .text };
+        if (!self.chain.is_open and self.chain.readings > 0) return .{ "Silent", .text };
+        return .{ if (self.source == .sample) "Sample" else "Live", .text };
     }
 
     fn header(self: *const Radio, b: kit.Builder) Element {
         const settings = &self.settings;
         var buffer: [16]u8 = undefined;
-        const step = b.format("{s}, step {s} kHz", .{ modeName(settings.mode), stations.writeStep(settings.stepSize(), &buffer) });
+        const step = b.format("{s}, Step {s} kHz", .{ modeName(settings.mode), stations.writeStep(settings.stepSize(), &buffer) });
         const strength = if (self.chain.signal()) |db| b.format("{d:.0} dB", .{db}) else "-- dB";
-        const squelch = if (self.chain.squelch > 0) b.format("{d}", .{self.chain.squelch}) else "off";
+        const squelch = if (self.chain.squelch > 0) b.format("{d}", .{self.chain.squelch}) else "Off";
         const state, const role = self.stateText();
         const name = if (settings.current()) |station| station.name.get() else if (stations.bandOf(settings.hz)) |band| band.name else "";
         return b.column(.{
@@ -624,7 +627,7 @@ pub const Radio = struct {
                 b.paint(self, drawFrequency).grow().fillHeight(),
                 b.column(.{
                     b.row(.{ b.spacer(), b.text(step).font(.small).color(.name) }),
-                    b.row(.{ b.spacer(), b.text(b.format("{s}, squelch {s}", .{ strength, squelch })).font(.small).color(.text) }),
+                    b.row(.{ b.spacer(), b.text(b.format("{s}, Squelch {s}", .{ strength, squelch })).font(.small).color(.text) }),
                 }).width(152),
             }).height(2 * kit.small.lineHeight()),
             b.row(.{ b.text(name).grow().ellipsis().color(.name), b.text(state).color(role) }).gap(.medium),
@@ -635,7 +638,7 @@ pub const Radio = struct {
         const typing = &self.page.typing;
         return b.column(.{
             b.inputWith(&typing.field, "MHz", .{ .invalid = typing.is_wrong }),
-            b.text(if (typing.is_wrong) "It has to be from 24 to 1766 MHz." else "Such as 98.5, or 145500 in kHz.").color(if (typing.is_wrong) .highlight else .text),
+            b.text(if (typing.is_wrong) "It has to be from 24 to 1766 MHz." else "Examples are 98.5, and 145500 in kHz.").color(if (typing.is_wrong) .highlight else .text),
         });
     }
 
@@ -643,31 +646,31 @@ pub const Radio = struct {
         const is_typing = self.page == .typing;
         const known = self.problem();
         const picture_part = b.paint(self, drawPicture).grow().fillWidth();
-        const escape: Hint = .{ .key = "esc", .action = "back" };
+        const escape: Hint = .{ .key = "Esc", .action = "Back" };
         var screen: kit.Screen = .{
-            .title = "radio",
+            .title = "Radio",
             .body = b.column(.{ if (is_typing) self.typingHeader(b) else self.header(b), picture_part }).gap(.screen).fillHeight(),
         };
         if (is_typing) {
-            screen.hints = kit.Hints.of(&.{ .{ .key = "ent", .action = "tune" }, .{ .key = "esc", .action = "cancel" } });
+            screen.hints = kit.Hints.of(&.{ .{ .key = "Ent", .action = "Tune" }, .{ .key = "Esc", .action = "Cancel" } });
             screen.focus = &self.page.typing.field;
             return screen;
         }
         if (self.notice_left_ms > 0) screen.notification = self.notice.get();
-        const list: Hint = .{ .key = "ent", .action = "list" };
+        const list: Hint = .{ .key = "Ent", .action = "List" };
         if (known != null and self.is_on) {
             screen.body = b.emptyState(if (known == .taken) b.format("{s} has the receiver.", .{self.taker.get()}) else known.?.message(), .{ .detail = known.?.advice() });
             screen.hints = kit.Hints.of(&.{ list, escape });
             return screen;
         }
         if (self.source == .none) {
-            screen.body = b.emptyState("Nothing to play.", .{ .detail = "QUBIX_SDR can only be sample." });
+            screen.body = b.emptyState("There is nothing to play.", .{ .detail = "QUBIX_SDR can only be sample." });
             screen.hints = kit.Hints.of(&.{escape});
             return screen;
         }
         b.frame.tightHints();
-        b.help(&.{ .{ .key = "0-9", .action = "type a frequency" }, .{ .key = "f / x", .action = "squelch up / down" }, .{ .key = "s", .action = "next step size" }, .{ .key = "m", .action = "FM, narrow FM, AM" }, .{ .key = "w", .action = "wide or narrow picture" }, escape });
-        screen.hints = kit.Hints.of(&.{ .{ .key = "z/c", .action = "tune" }, .{ .key = "b/n", .action = "seek" }, list, .{ .key = "space", .action = if (self.is_on) "stop" else "play" } });
+        b.help(&.{ .{ .key = "0-9", .action = "Type a Frequency" }, .{ .key = "F/X", .action = "Squelch Up / Down" }, .{ .key = "S", .action = "Next Step Size" }, .{ .key = "M", .action = "FM, Narrow FM, AM" }, .{ .key = "W", .action = "Wide or Narrow Picture" }, escape });
+        screen.hints = kit.Hints.of(&.{ .{ .key = "Z/C", .action = "Tune" }, .{ .key = "B/N", .action = "Seek" }, list, .{ .key = "Spc", .action = if (self.is_on) "Stop" else "Play" } });
         return screen;
     }
 
@@ -681,31 +684,31 @@ pub const Radio = struct {
             var buffer: [16]u8 = undefined;
             if (index < settings.count) {
                 const station = &settings.stations[index];
-                item.* = .{ .label = station.name.get(), .value = b.format("{s} {t}", .{ stations.writeHz(station.hz, &buffer), station.mode }) };
+                item.* = .{ .label = station.name.get(), .value = b.format("{s} {s}", .{ stations.writeHz(station.hz, &buffer), modeName(station.mode) }) };
                 continue;
             }
             const band = &stations.bands[index - settings.count];
-            item.* = .{ .label = band.name, .value = b.format("from {s} {t}", .{ stations.writeHz(band.from, &buffer), band.mode }) };
+            item.* = .{ .label = band.name, .value = b.format("From {s} {s}", .{ stations.writeHz(band.from, &buffer), modeName(band.mode) }) };
         }
         var buffer: [16]u8 = undefined;
         const line = if (self.mistake > 0)
             b.format("Line {d} of radio.conf has a mistake.", .{self.mistake})
         else
-            b.format("N saves {s} {t}.", .{ stations.writeHz(settings.hz, &buffer), settings.mode });
+            b.format("N saves {s} {s}.", .{ stations.writeHz(settings.hz, &buffer), modeName(settings.mode) });
         const is_saved = self.list.selected < settings.count;
         var screen: kit.Screen = .{
-            .title = "radio / stations",
+            .title = "Radio / Stations",
             .body = b.column(.{
                 b.listWindow(&self.list, items[0..shown], total, .{ .density = .compact, .scroll_bar = true }),
                 b.spacer(),
                 b.text(line).color(if (self.mistake > 0) .highlight else .text),
             }).fillHeight(),
             .hints = if (is_saved)
-                kit.Hints.of(&.{ .{ .key = "ent", .action = "tune" }, .{ .key = "n", .action = "new" }, .{ .key = "r", .action = "rename" }, .{ .key = "d", .action = "delete" } })
+                kit.Hints.of(&.{ .{ .key = "Ent", .action = "Tune" }, .{ .key = "N", .action = "New" }, .{ .key = "R", .action = "Rename" }, .{ .key = "D", .action = "Delete" } })
             else
-                kit.Hints.of(&.{ .{ .key = "ent", .action = "tune" }, .{ .key = "n", .action = "new" }, .{ .key = "esc", .action = "back" } }),
+                kit.Hints.of(&.{ .{ .key = "Ent", .action = "Tune" }, .{ .key = "N", .action = "New" }, .{ .key = "Esc", .action = "Back" } }),
         };
-        b.help(&.{ .{ .key = "f/x", .action = "select" }, .{ .key = "esc", .action = "back" } });
+        b.help(&.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Esc", .action = "Back" } });
         if (self.page == .deleting) screen.modal = b.dialog(&self.page.deleting) else if (self.notice_left_ms > 0) screen.notification = self.notice.get();
         return screen;
     }
@@ -715,13 +718,13 @@ pub const Radio = struct {
         var buffer: [16]u8 = undefined;
         const hz, const mode = if (naming.index) |index| .{ self.settings.stations[index].hz, self.settings.stations[index].mode } else .{ self.settings.hz, self.settings.mode };
         return .{
-            .title = if (naming.index == null) "radio / new station" else "radio / rename",
+            .title = if (naming.index == null) "Radio / New Station" else "Radio / Rename",
             .body = b.column(.{
                 b.text(b.format("{s} MHz, {s}", .{ stations.writeHz(hz, &buffer), modeName(mode) })).color(.name),
                 b.inputWith(&naming.field, "Name", .{ .invalid = naming.is_wrong }),
                 if (naming.is_wrong) b.text("A station needs a name.").color(.highlight) else null,
             }).gap(.medium),
-            .hints = kit.Hints.of(&.{ .{ .key = "ent", .action = "save" }, .{ .key = "esc", .action = "cancel" } }),
+            .hints = kit.Hints.of(&.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } }),
             .focus = &naming.field,
         };
     }
@@ -747,7 +750,7 @@ pub const Example = enum { fm, narrow, stations, typing, missing };
 pub fn showExample(self: *Radio, io: std.Io, example: Example, tuner: *Tuner) void {
     self.init(.{ .io = io, .rate = dsp.audio_rate, .choice = .off }, 50);
     self.source = .{ .sample = .{} };
-    for ([_]stations.Station{ .{ .hz = 98_500_000, .mode = .fm, .name = .init("Sample One") }, .{ .hz = 98_800_000, .mode = .fm, .name = .init("Sample Two") }, .{ .hz = 145_500_000, .mode = .nfm, .name = .init("Calling channel") } }) |station| _ = self.settings.add(station) catch unreachable;
+    for ([_]stations.Station{ .{ .hz = 98_500_000, .mode = .fm, .name = .init("Sample One") }, .{ .hz = 98_800_000, .mode = .fm, .name = .init("Sample Two") }, .{ .hz = 145_500_000, .mode = .nfm, .name = .init("Calling Channel") } }) |station| _ = self.settings.add(station) catch unreachable;
     switch (example) {
         .fm => self.tick(5000),
         .narrow => {
@@ -842,7 +845,7 @@ test "seek finds the next station, a key ends it, and it says when there is none
     app.tick(6000);
     try std.testing.expect(app.seek == null);
     try std.testing.expectEqual(200_000_000, app.settings.hz);
-    try std.testing.expectEqualStrings("No strong station here.", app.notice.get());
+    try std.testing.expectEqualStrings("There is no strong station here.", app.notice.get());
 }
 
 test "the waterfall stays at its frequencies when the station changes" {

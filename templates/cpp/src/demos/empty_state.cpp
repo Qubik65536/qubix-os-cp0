@@ -8,7 +8,7 @@
 
 namespace empty_state {
 namespace {
-constexpr std::string_view names[] = {"settings", "files", "terminal", "network"};
+constexpr std::string_view names[] = {"Settings", "Files", "Terminal", "Network"};
 using Matches = std::array<std::string_view, std::size(names)>;
 /// The first match is always the selected one here.
 constexpr qubix::ListState first_match;
@@ -40,12 +40,12 @@ struct EmptyState {
     void view(qubix::Ui &ui) const {
         Matches buffer;
         auto found = filter(query.text(), buffer);
-        ui.title("find");
+        ui.title("Find");
         ui.hints({
-            {"bksp", "clear"},
-            {"esc", "back"},
+            {"Bksp", "Clear"},
+            {"Esc", "Back"},
         });
-        ui.add(ui.input(query, "~$"), !found.empty() ? ui.list(first_match, found) : ui.empty_state("no app has this in its name", {
+        ui.add(ui.input(query, "~$"), !found.empty() ? ui.list(first_match, found) : ui.empty_state("No app has this in its name.", {
             .detail = "Say what is missing and how to fix it: Backspace clears the filter.",
         }));
     }
@@ -57,7 +57,7 @@ constexpr std::string_view terms[] = {"empty", "no results", "nothing found"};
 
 extern constexpr Demo demo = Demo::of<EmptyState>({
     .info = {
-        .name = "Empty state",
+        .name = "Empty State",
         .category = Category::widgets,
         .kind = Kind::component,
         .api = api,

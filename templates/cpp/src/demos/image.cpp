@@ -79,7 +79,7 @@ struct Image {
         auto cover = control.state() == State::missing ? ui.box().size(side, side).border(Role::main).center().child(ui.text(name).color(Role::name))
                                                        : ui.paint<draw_cover>(chosen).size(side, side);
         // The cover stays in the middle; the name follows it.
-        control.view(ui, {{"z/c", "cover"}}, ui.row().fill_width().alignment(qubix::Align::center).disabled(control.disabled()).children(
+        control.view(ui, {{"Z/C", "Cover"}}, ui.row().fill_width().alignment(qubix::Align::center).disabled(control.disabled()).children(
             ui.spacer(),
             cover,
             ui.row().grow().padding_left(Space::large).child(ui.text(name))));
@@ -97,7 +97,7 @@ extern constexpr Demo demo = Demo::of<Image>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "A picture, such as album art, with its name beside it.",
+        .use = "Show a picture, such as album art, with its name beside it.",
         .keys = "Z/C chooses a cover.",
         .result = "Missing art shows the name in its place. The layout stays.",
     },

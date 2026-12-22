@@ -14,10 +14,10 @@ let keys =
        [
          Binding.repeatable Less Left "-";
          Binding.repeatable More Right "+";
-         Binding.press Reset Enter "reset";
-         Binding.press Leave Back "back";
+         Binding.press Reset Enter "Reset";
+         Binding.press Leave Back "Back";
        ])
-    Less More "count"
+    Less More "Count"
 
 let update model key =
   match model.question with
@@ -40,6 +40,6 @@ let update model key =
 
 let view b model =
   let count = Builder.text b (string_of_int model.count) |> Ui.font Clock in
-  let label = Builder.text b "count" |> Ui.color Muted in
+  let label = Builder.text b "Count" |> Ui.color Muted in
   let body = Ui.column () |> Ui.children [ count; label ] |> Ui.gap Medium |> Ui.center |> Ui.grow in
-  Screen.make ~title:"counter" ~body ~hints:(Bindings.hints keys) ?modal:(Option.map (Builder.dialog b) model.question) ()
+  Screen.make ~title:"Counter" ~body ~hints:(Bindings.hints keys) ?modal:(Option.map (Builder.dialog b) model.question) ()

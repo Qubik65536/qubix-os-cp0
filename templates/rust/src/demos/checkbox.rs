@@ -27,7 +27,7 @@ pub struct Checkbox {
 
 impl Default for Checkbox {
     fn default() -> Self {
-        let keys = ToggleState::DEFAULT_KEYS.relabel((), "check");
+        let keys = ToggleState::DEFAULT_KEYS.relabel((), "Check");
         Checkbox { control: Control::default(), labels: ToggleState { keys, ..ToggleState::new(false) }, mixed: false }
     }
 }
@@ -53,7 +53,7 @@ impl Demo for Checkbox {
                     self.labels.value = true;
                 }
                 self.mixed = false;
-                self.control.result = if self.labels.value { "Labels included" } else { "Labels left out" }.into();
+                self.control.result = if self.labels.value { "Labels Included" } else { "Labels Left Out" }.into();
             }
         }
         Reply::Stay
@@ -65,7 +65,7 @@ impl Demo for Checkbox {
             ui,
             &[],
             ui.checkbox(
-                "Include labels",
+                "Include Labels",
                 CheckboxOptions { checked: self.labels.value, mixed: self.mixed, disabled: self.labels.disabled },
             ),
         );

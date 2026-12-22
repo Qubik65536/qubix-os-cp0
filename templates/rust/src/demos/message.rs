@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["TabsState"],
     terms: &["chat", "bubble", "conversation", "lora"],
-    use_case: "A conversation, such as LoRa Messages.",
+    use_case: "Show a conversation, as in LoRa Messages.",
     keys: "F/X selects a message.",
     result: "Yours sit on the right. The selection shows in context.",
 };
@@ -68,6 +68,6 @@ impl Demo for Message {
             let text = if attachment { "[photo.jpg 12 KB]" } else { text };
             conversation.child(bubble(ui, text, mine, index == self.selected.selected as usize));
         }
-        self.control.view(ui, &[Hint { key: "f/x", action: "select" }], conversation);
+        self.control.view(ui, &[Hint { key: "F/X", action: "Select" }], conversation);
     }
 }

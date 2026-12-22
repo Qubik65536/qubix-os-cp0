@@ -71,11 +71,6 @@ fn drawSlider(canvas: *kit.Canvas, theme: *const kit.Theme, top: i32, percent: u
     canvas.fill(.{ .x = knob_left, .y = top + 6, .w = slider_knob_width, .h = slider_knob_height }, ink.text);
 }
 
-/// Lower case, as the names on Home.
-fn lower(text: []const u8, buffer: []u8) []const u8 {
-    return std.ascii.lowerString(buffer[0..text.len], text);
-}
-
 fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, values: *const Values, control: Control, index: usize, is_selected: bool) void {
     const top = row_top + @as(i32, @intCast(index)) * row_step;
     const rect: kit.Rect = .{ .x = row_left, .y = top, .w = kit.width - 2 * row_left, .h = row_height };
@@ -91,11 +86,9 @@ fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, values: *const Values, 
     }
     const ink = inkOf(theme, is_selected);
     const text_top = top + @divTrunc(row_height - kit.mono.cap_height, 2);
-    var label: [16]u8 = undefined;
-    kit.mono.draw(canvas, label_left, text_top, lower(control.label(), &label), ink.text);
+    kit.mono.draw(canvas, label_left, text_top, control.label(), ink.text);
     var value_buffer: [8]u8 = undefined;
-    var shown: [8]u8 = undefined;
-    kit.mono.drawRightAligned(canvas, value_right, text_top, lower(values.describe(control, &value_buffer), &shown), ink.text);
+    kit.mono.drawRightAligned(canvas, value_right, text_top, values.describe(control, &value_buffer), ink.text);
     switch (control) {
         .brightness => drawSlider(canvas, theme, top, values.brightness, ink),
         .volume => drawSlider(canvas, theme, top, values.volume, ink),
@@ -125,11 +118,11 @@ pub const Quick = struct {
     pub fn render(self: *const Quick, canvas: *kit.Canvas, context: kit.Context, values: *const Values) void {
         const theme = context.theme;
         for (values.quick_controls[0..settings.panel_rows], 0..) |control, index| drawRow(canvas, theme, values, control, index, index == self.selected);
-        kit.widgets.drawTitleBar(canvas, theme, "quick controls", context.status);
+        kit.widgets.drawTitleBar(canvas, theme, "Quick Controls", context.status);
         const hints = [_]kit.widgets.Hint{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "z/c", .action = "adjust" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Z/C", .action = "Adjust" },
+            .{ .key = "Esc", .action = "Back" },
         };
         kit.help.offer(context, &hints, &everywhere);
         kit.widgets.drawHintBar(canvas, theme, &hints, null);

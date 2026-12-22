@@ -148,7 +148,7 @@ pub const Repl = struct {
     pub fn open(self: *Repl, chosen: Language, environment: *const std.process.Environ.Map, folder: ?[]const u8) void {
         self.reset(chosen);
         if (!ptys.supported) {
-            self.problem = "The interactive prompt needs Linux or macOS.";
+            self.problem = "The prompt needs Linux or macOS.";
             return;
         }
         self.session = Session.start(self.dialect, environment, folder) catch |err| {
@@ -416,7 +416,7 @@ pub const Repl = struct {
         var left = text_x + kit.mono.measure(mark) + kit.mono.advance;
         if (state == .starting and self.editor.len == 0 and !self.input.isComposing()) {
             var buffer: [32]u8 = undefined;
-            const text = std.fmt.bufPrint(&buffer, "starting {t}", .{self.dialect.tool}) catch "starting";
+            const text = std.fmt.bufPrint(&buffer, "Starting {t}", .{self.dialect.tool}) catch "Starting";
             kit.mono.draw(canvas, left, y, text, theme.text);
             return;
         }
@@ -450,18 +450,18 @@ pub const Repl = struct {
     }
 
     fn hints(self: *const Repl) []const kit.widgets.Hint {
-        if (self.problem != null or self.session.state == .ended) return &.{.{ .key = "any key", .action = "back" }};
+        if (self.problem != null or self.session.state == .ended) return &.{.{ .key = "Any Key", .action = "Back" }};
         if (self.input.hints()) |spelling| return spelling;
-        if (self.scroll > 0) return &.{ .{ .key = "pgup", .action = "older" }, .{ .key = "pgdn", .action = "newer" } };
+        if (self.scroll > 0) return &.{ .{ .key = "PgUp", .action = "Older" }, .{ .key = "PgDn", .action = "Newer" } };
         return switch (self.session.state) {
             // There is nothing to stop yet.
-            .starting => &.{.{ .key = "^d", .action = "exit" }},
+            .starting => &.{.{ .key = "^D", .action = "Exit" }},
             // Where the interpreter can't stop an entry, Ctrl+C ends it, and the hint says so.
             .busy => if (self.dialect.interrupt_ends)
-                &.{ .{ .key = "^c", .action = "end" }, .{ .key = "^d", .action = "exit" } }
+                &.{ .{ .key = "^C", .action = "End" }, .{ .key = "^D", .action = "Exit" } }
             else
-                &.{ .{ .key = "^c", .action = "stop" }, .{ .key = "^d", .action = "exit" } },
-            else => &.{ .{ .key = "ent", .action = "run" }, .{ .key = "up", .action = "history" }, .{ .key = "^d", .action = "exit" } },
+                &.{ .{ .key = "^C", .action = "Stop" }, .{ .key = "^D", .action = "Exit" } },
+            else => &.{ .{ .key = "Ent", .action = "Run" }, .{ .key = "Up", .action = "History" }, .{ .key = "^D", .action = "Exit" } },
         };
     }
 
@@ -479,16 +479,16 @@ pub const Repl = struct {
     fn help(self: *const Repl, ui: *kit.Ui) void {
         if (self.problem != null or self.session.state == .ended) return;
         if (self.scroll > 0) {
-            ui.help(&.{.{ .key = "^d", .action = "exit" }});
-        } else if (self.rowsTotal() > visible_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "scroll" }});
+            ui.help(&.{.{ .key = "^D", .action = "Exit" }});
+        } else if (self.rowsTotal() > visible_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Scroll" }});
         // While an entry runs the hints have it, and say what it does there.
-        if (self.scroll > 0 or self.session.state != .busy) ui.help(&.{.{ .key = "^c", .action = "cancel" }});
+        if (self.scroll > 0 or self.session.state != .busy) ui.help(&.{.{ .key = "^C", .action = "Cancel" }});
         ui.help(&.{
-            .{ .key = "ctrl+spc", .action = "input language" },
-            .{ .key = "tab", .action = "indent" },
-            .{ .key = "^a/e", .action = "start or end" },
-            .{ .key = "^u", .action = "clear the line" },
-            .{ .key = "^l", .action = "clear the screen" },
+            .{ .key = "Ctrl+Spc", .action = "Input Language" },
+            .{ .key = "Tab", .action = "Indent" },
+            .{ .key = "^A/E", .action = "Start or End" },
+            .{ .key = "^U", .action = "Clear the Line" },
+            .{ .key = "^L", .action = "Clear the Screen" },
         });
     }
 
@@ -549,7 +549,7 @@ test "an entry runs, shows its answer, and goes into the history" {
     repl.* = .{};
     repl.openFake(.python, &test_fake);
     try std.testing.expectEqual(sessions.State.starting, repl.session.state);
-    for (repl.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "stop", hint.action));
+    for (repl.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "Stop", hint.action));
     // Enter waits until the interpreter is ready.
     _ = repl.handleKey(namedKey(.enter));
     repl.tick(10);

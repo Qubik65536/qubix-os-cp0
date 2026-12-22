@@ -31,7 +31,7 @@ pub const flag = "--helper";
 const watched_flag = "--helper-step";
 
 /// What a helper answers to a step that it doesn't have.
-pub const no_such_step = "No such step";
+pub const no_such_step = "There is no such step.";
 
 /// How often a waiting step looks whether a signal came.
 const signal_check_ms = 250;
@@ -103,9 +103,9 @@ pub const Helper = struct {
             if (command.child.stdout) |output| output.close(io);
         }
         self.* = .{ .root = options.root, .given = options.given };
-        if (!supported) return self.fail("Not on this system");
+        if (!supported) return self.fail("This system can't do that.");
         var own: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        const program = options.program orelse own[0 .. std.process.executablePath(io, &own) catch return self.fail("Can't find its own program")];
+        const program = options.program orelse own[0 .. std.process.executablePath(io, &own) catch return self.fail("The app can't find its own program.")];
         const words = [_][]const u8{ options.sudo, "-n", "--", program, flag, step };
         const child = std.process.spawn(io, .{
             .argv = if (options.root and !isRoot()) &words else words[3..],
@@ -117,7 +117,7 @@ pub const Helper = struct {
             .pgid = 0,
         }) catch |err| {
             std.log.info("helper {s}: {t}", .{ step, err });
-            return self.fail(if (options.root and err == error.FileNotFound) "Needs root: no sudo here" else "Can't start the helper");
+            return self.fail(if (options.root and err == error.FileNotFound) "This needs root, and there is no sudo here." else "The helper can't start.");
         };
         self.command = .{ .io = io, .child = child };
         self.state = .working;
@@ -144,11 +144,11 @@ pub const Helper = struct {
                 switch (self.state) {
                     .ending => self.state = .idle,
                     // It said nothing, so it never ran. sudo ends with 1 when it refuses.
-                    .working => if (!self.root or isRoot() or code != 1) self.fail("The helper failed") else if (self.given) self.fail("sudo refused the step") else {
-                        self.say("Needs root, and sudo asks for a password");
+                    .working => if (!self.root or isRoot() or code != 1) self.fail("The helper failed.") else if (self.given) self.fail("sudo refused the step.") else {
+                        self.say("This needs root, and sudo asks for a password.");
                         self.state = .refused;
                     },
-                    .ready => self.fail("The helper stopped"),
+                    .ready => self.fail("The helper stopped."),
                     .failed, .refused, .idle => {},
                 }
                 return self.state;
@@ -293,7 +293,7 @@ fn stepOf(arguments: []const []const u8, steps: []const Step) error{NoSuchStep}!
 fn watchOver(keeper: *Keeper, step: Step, program: []const u8) void {
     var child = std.process.spawn(keeper.io, .{ .argv = &.{ program, watched_flag, step.name } }) catch |err| {
         std.log.info("helper {s}: {t}", .{ step.name, err });
-        return keeper.failed("Can't start the helper", .{});
+        return keeper.failed("The helper can't start.", .{});
     };
     watched.store(child.id.?, .release);
     // A signal that came before there was somebody to pass it to.
@@ -302,7 +302,7 @@ fn watchOver(keeper: *Keeper, step: Step, program: []const u8) void {
     watched.store(0, .release);
     if (ended_well) return;
     std.log.info("helper {s}: it crashed or was killed, putting things right", .{step.name});
-    keeper.failed("The helper stopped", .{});
+    keeper.failed("The helper stopped.", .{});
     step.recover.?(keeper);
 }
 
@@ -320,7 +320,7 @@ pub fn serve(init: std.process.Init, steps: []const Step) !bool {
         return true;
     } orelse return false;
     if (step.root and !Helper.isRoot()) {
-        keeper.failed("Needs root", .{});
+        keeper.failed("This needs root.", .{});
         return true;
     }
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = onSignal }, .mask = std.posix.sigemptyset(), .flags = 0 };
@@ -328,7 +328,7 @@ pub fn serve(init: std.process.Init, steps: []const Step) !bool {
     if (step.recover != null and std.mem.eql(u8, words[1], flag)) {
         var own: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const length = std.process.executablePath(init.io, &own) catch {
-            keeper.failed("Can't find its own program", .{});
+            keeper.failed("The app can't find its own program.", .{});
             return true;
         };
         watchOver(&keeper, step, own[0..length]);
@@ -396,12 +396,12 @@ test "a refusal, a crash, a failure, a missing sudo and a helper that stops each
     var path: [1024]u8 = undefined;
     const Case = struct { script: []const u8, says: []const u8, state: State = .failed, given: bool = false };
     for ([_]Case{
-        .{ .script = "#!/bin/sh\nexit 1\n", .says = "Needs root, and sudo asks for a password", .state = .refused },
+        .{ .script = "#!/bin/sh\nexit 1\n", .says = "This needs root, and sudo asks for a password.", .state = .refused },
         // After the password was given, asking again would go round for ever.
-        .{ .script = "#!/bin/sh\nexit 1\n", .says = "sudo refused the step", .given = true },
-        .{ .script = "#!/bin/sh\nexit 134\n", .says = "The helper failed" },
+        .{ .script = "#!/bin/sh\nexit 1\n", .says = "sudo refused the step.", .given = true },
+        .{ .script = "#!/bin/sh\nexit 134\n", .says = "The helper failed." },
         .{ .script = "#!/bin/sh\necho 'failed USB port in use'\n", .says = "USB port in use" },
-        .{ .script = "#!/bin/sh\necho 'note 1'\necho ready\n", .says = "The helper stopped" },
+        .{ .script = "#!/bin/sh\necho 'note 1'\necho ready\n", .says = "The helper stopped." },
     }) |case| {
         const sudo = try writeScript(&directory, "sudo", case.script, &path);
         var helper: Helper = .{};
@@ -417,7 +417,7 @@ test "a refusal, a crash, a failure, a missing sudo and a helper that stops each
     var helper: Helper = .{};
     helper.start(std.testing.io, "usb", .{ .root = true, .sudo = "qubix-no-such-sudo" });
     try std.testing.expectEqual(State.failed, helper.poll());
-    try std.testing.expectEqualStrings("Needs root: no sudo here", helper.text());
+    try std.testing.expectEqualStrings("This needs root, and there is no sudo here.", helper.text());
 }
 
 test "a step waits until the app's end of the pipe closes" {
@@ -468,7 +468,7 @@ test "a step that crashes is put right, one that ends isn't touched" {
         try std.testing.expectEqual(wanted, recoveries);
     }
     var buffer: [100]u8 = undefined;
-    try std.testing.expectEqualStrings("failed The helper stopped\nfailed The helper stopped\n", try directory.dir.readFile(io, "said", &buffer));
+    try std.testing.expectEqualStrings("failed The helper stopped.\nfailed The helper stopped.\n", try directory.dir.readFile(io, "said", &buffer));
 }
 
 test "a file is given to a user, a link's target isn't" {

@@ -4,12 +4,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, ListItem, ListOptions, ListState, Nav, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Parts counter",
+    name: "Parts Counter",
     category: Category::Recipes,
     kind: Kind::Recipe,
     api: &["ui.list", "ListState", "ui.dialog"],
     terms: &["counter", "confirm", "inventory"],
-    use_case: "A list, values that change in place, and a question before losing data.",
+    use_case: "Change values in place in a list, and ask before data is lost.",
     keys: "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",
     result: "Cancelling keeps every count. The total follows each change.",
 };
@@ -61,14 +61,14 @@ impl Demo for PartsCounter {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.title("parts");
+        ui.title("Parts");
         if self.confirming {
-            ui.hints(&[Hint { key: "ent", action: "reset" }, Hint { key: "esc", action: "keep" }]);
+            ui.hints(&[Hint { key: "Ent", action: "Reset" }, Hint { key: "Esc", action: "Keep" }]);
         } else {
             ui.hints(&[
-                Hint { key: "f/x", action: "part" },
-                Hint { key: "z/c", action: "-/+" },
-                Hint { key: "bksp", action: "reset" },
+                Hint { key: "F/X", action: "Part" },
+                Hint { key: "Z/C", action: "-/+" },
+                Hint { key: "Bksp", action: "Reset" },
             ]);
         }
         let values = self.counts.map(|count| ui.print(format_args!("{count}")));
@@ -80,7 +80,7 @@ impl Demo for PartsCounter {
         let total: u32 = self.counts.iter().sum();
         ui.add([
             ui.list(&self.list, &items, ListOptions::default()),
-            ui.textf(format_args!("{total} parts in total")).padding(Space::Small),
+            ui.textf(format_args!("{total} Parts in Total")).padding(Space::Small),
         ]);
         if self.confirming {
             ui.dialog("Reset all counts?", &["Reset"], &RESET_FOCUS);

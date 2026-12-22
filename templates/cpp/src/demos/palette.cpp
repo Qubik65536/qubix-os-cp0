@@ -43,9 +43,9 @@ struct Palette {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"f/x", "role"},
-            {"z/c", "theme"},
-            {"esc", "back"},
+            {"F/X", "Role"},
+            {"Z/C", "Theme"},
+            {"Esc", "Back"},
         });
         qubix::Theme shown = qubix::builtin_theme(themes[theme]);
         auto columns = ui.row().gap(Space::large);
@@ -83,7 +83,7 @@ extern constexpr Demo demo = Demo::of<Palette>({
         .api = api,
         .terms = terms,
         .use = "Ask for a role such as main or highlight. The theme picks the colour.",
-        .keys = "F/X selects a role. Z/C switches the default and orange themes.",
+        .keys = "F/X selects a role. Z/C switches the Default and Orange themes.",
         .result = "The same role has another colour in each theme. The code stays.",
     },
     .file = "palette",

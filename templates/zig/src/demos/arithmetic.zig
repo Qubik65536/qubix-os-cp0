@@ -77,7 +77,7 @@ const Arithmetic = struct {
             const result = if (evaluate(self.line.text())) |value|
                 std.fmt.bufPrint(&self.answer, "= {d}", .{value})
             else
-                std.fmt.bufPrint(&self.answer, "? not an expression", .{});
+                std.fmt.bufPrint(&self.answer, "It isn't an expression.", .{});
             self.answer_length = (result catch unreachable).len;
             return .stay;
         }
@@ -92,9 +92,9 @@ const Arithmetic = struct {
 
     pub fn view(self: *const Arithmetic, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "ent", .action = "evaluate" },
-            .{ .key = "bksp", .action = "delete" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Evaluate" },
+            .{ .key = "Bksp", .action = "Delete" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.input(&self.line, ">"),
@@ -119,7 +119,7 @@ pub const demo = Demo.of(Arithmetic, .{
         .kind = .recipe,
         .api = &.{ "TextField", "ui.input" },
         .terms = &.{ "calculator", "parser", "expression", "repl" },
-        .use = "A line editor and a small parser: a starting point for a calculator.",
+        .use = "Start a calculator from a line editor and a small parser.",
         .keys = "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.",
         .result = "Precedence and brackets work. Invalid input is refused, not guessed.",
     },

@@ -141,14 +141,14 @@ function resize() {
 
 $('scale').onclick = () => {
   zoom = 5 - zoom
-  $('scale').textContent = zoom === 4 ? 'Device pixels' : 'Monitor pixels'
+  $('scale').textContent = zoom === 4 ? 'Device Pixels' : 'Monitor Pixels'
   $('scale').blur()
   resize()
   draw()
 }
 $('theme').onclick = () => {
   orange = !orange
-  $('theme').textContent = orange ? 'Default theme' : 'Orange theme'
+  $('theme').textContent = orange ? 'Default Theme' : 'Orange Theme'
   $('theme').blur()
   appSend('theme ' + (orange ? 'orange' : 'default'))
   send('theme ' + (orange ? 'orange' : 'default'))

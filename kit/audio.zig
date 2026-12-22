@@ -218,7 +218,7 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
     var input: Input = .{ .io = io, .rate = rate };
     const text = spec_text orelse {
         if (builtin.os.tag != .linux) {
-            input.problem = "No microphone here. Set QUBIX_AUDIO_IN.";
+            input.problem = "There is no microphone.";
             return input;
         }
         input.source = .{ .device = openDevice(io, rate, device_name) catch |err| {
@@ -390,7 +390,7 @@ pub const Output = struct {
     /// starts with each clip.
     pub fn open(self: *Output) void {
         self.close();
-        self.problem = if (self.choice == .off) "Sound off" else null;
+        self.problem = if (self.choice == .off) "The sound is off." else null;
         for (self.candidates()) |player| {
             if (player == .afplay) {
                 self.running = .afplay;
@@ -405,7 +405,7 @@ pub const Output = struct {
         }
         if (self.choice != .off) {
             std.log.info("no audio player: sound goes through pacat or aplay on Linux, and play (sox) or afplay on macOS", .{});
-            self.problem = "No audio player";
+            self.problem = "There is no audio player.";
         }
     }
 
@@ -418,7 +418,7 @@ pub const Output = struct {
             const piece = samples[at..@min(samples.len, at + bytes.len / 2)];
             command.write(wav.encode(piece, &bytes)) catch |err| {
                 std.log.info("the audio player stopped: {t}", .{err});
-                return self.fail("Player stopped");
+                return self.fail("The audio player stopped.");
             };
             at += piece.len;
         }
@@ -429,11 +429,11 @@ pub const Output = struct {
         self.stop();
         wav.writeFile(self.io, self.clip_path, self.rate, samples) catch |err| {
             std.log.info("can't write {s}: {t}", .{ self.clip_path, err });
-            return self.fail("Can't write clip");
+            return self.fail("The clip can't be saved.");
         };
         self.command = self.start(.afplay, self.clip_path) catch |err| {
             std.log.info("can't start afplay: {t}", .{err});
-            return self.fail("No audio player");
+            return self.fail("There is no audio player.");
         };
     }
 
@@ -448,7 +448,7 @@ pub const Output = struct {
             self.problem = null;
             return true;
         }
-        self.problem = "No audio player";
+        self.problem = "There is no audio player.";
         return false;
     }
 
@@ -549,7 +549,7 @@ test "sound off makes no sound and says so, and a missing player is no crash" {
     var output: Output = .{ .io = std.testing.io, .rate = 44100, .choice = .off };
     output.open();
     try std.testing.expectEqual(Kind.discard, output.kind());
-    try std.testing.expectEqualStrings("Sound off", output.problem.?);
+    try std.testing.expectEqualStrings("The sound is off.", output.problem.?);
     output.write(&.{ 1, 2, 3 });
     try std.testing.expect(!output.playFile("song.wav"));
     output.close();

@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.select", "TabsState"],
     terms: &["dropdown", "combo box", "picker", "list box"],
-    use_case: "One of many choices, such as a theme.",
+    use_case: "Choose one of many, such as a theme.",
     keys: "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
     result: "Cancelling keeps the saved choice. Esc leaves only when closed.",
 };
@@ -82,12 +82,12 @@ impl Demo for Select {
         let disabled = self.control.disabled();
         let hints: &[Hint] = if self.open {
             &[
-                Hint { key: "f/x", action: "move" },
-                Hint { key: "ent", action: "save" },
-                Hint { key: "esc", action: "cancel" },
+                Hint { key: "F/X", action: "Move" },
+                Hint { key: "Ent", action: "Save" },
+                Hint { key: "Esc", action: "Cancel" },
             ]
         } else {
-            &[Hint { key: "ent", action: "open" }]
+            &[Hint { key: "Ent", action: "Open" }]
         };
         let names = if self.control.state() == State::ShortNames { SHORT } else { LONG };
         let options = SelectOptions { open: self.open.then_some(&self.choice), disabled };

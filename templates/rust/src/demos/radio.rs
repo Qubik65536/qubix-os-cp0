@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.radio", "TabsState"],
     terms: &["Choices", "option", "single choice", "radio button"],
-    use_case: "One of a few choices, all visible, such as the angle unit.",
+    use_case: "Choose one of a few, all visible, such as the angle unit.",
     keys: "F/X picks the one above or below.",
     result: "Exactly one is chosen. Fewer choices keep a valid one.",
 };
@@ -68,6 +68,6 @@ impl Demo for Radio {
             let chosen = index == self.chosen.selected as usize;
             choices.child(ui.radio(unit, RadioOptions { chosen, disabled: self.chosen.disabled }));
         }
-        self.control.view(ui, &[Hint { key: "f/x", action: "choose" }], choices);
+        self.control.view(ui, &[Hint { key: "F/X", action: "Choose" }], choices);
     }
 }

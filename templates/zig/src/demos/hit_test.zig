@@ -8,9 +8,9 @@ const Reply = @import("../demo.zig").Reply;
 const Target = struct { name: []const u8, rect: kit.Rect };
 /// Areas on the screen, in screen pixels, as a pointer would see them.
 const targets = [_]Target{
-    .{ .name = "save", .rect = .{ .x = 20, .y = 40, .w = 80, .h = 30 } },
-    .{ .name = "cancel", .rect = .{ .x = 120, .y = 40, .w = 80, .h = 30 } },
-    .{ .name = "list", .rect = .{ .x = 20, .y = 84, .w = 180, .h = 40 } },
+    .{ .name = "Save", .rect = .{ .x = 20, .y = 40, .w = 80, .h = 30 } },
+    .{ .name = "Cancel", .rect = .{ .x = 120, .y = 40, .w = 80, .h = 30 } },
+    .{ .name = "List", .rect = .{ .x = 20, .y = 84, .w = 180, .h = 40 } },
 };
 const step = 6;
 /// The arms of the cross reach this far from the point.
@@ -54,10 +54,10 @@ const HitTest = struct {
 
     pub fn view(self: *const HitTest, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "FXZC", .action = "Move" },
+            .{ .key = "Esc", .action = "Back" },
         });
-        const hit = if (hitAt(self.point)) |index| targets[index].name else "nothing";
+        const hit = if (hitAt(self.point)) |index| targets[index].name else "Nothing";
         // The readout sits right of the areas, which keep their screen places.
         ui.add(ui.row().grow().children(.{
             ui.paint(self.point, drawTargets).grow(),
@@ -71,7 +71,7 @@ const HitTest = struct {
 
 pub const demo = Demo.of(HitTest, .{
     .info = .{
-        .name = "Hit test",
+        .name = "Hit Test",
         .category = .drawing,
         .kind = .recipe,
         .api = &.{ "Rect.contains", "Canvas.fill", "ui.paint" },

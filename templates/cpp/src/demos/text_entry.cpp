@@ -43,9 +43,9 @@ struct TextEntry {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"ent", "commit"},
-            {"bksp", "delete"},
-            {"ctrl+u", "clear"},
+            {"Ent", "Commit"},
+            {"Bksp", "Delete"},
+            {"Ctrl+U", "Clear"},
         });
         auto lines = ui.column().gap(Space::small);
         for (size_t index = 0; index < count; index++) lines.child(ui.text(committed[index]).color(index == 0 ? Role::name : Role::text));
@@ -62,12 +62,12 @@ constexpr std::string_view terms[] = {"typing", "field"};
 
 extern constexpr Demo demo = Demo::of<TextEntry>({
     .info = {
-        .name = "Text entry",
+        .name = "Text Entry",
         .category = Category::input,
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Typing into a field. Plain letters type, so they cannot move.",
+        .use = "Type into a field. Plain letters type, so they cannot move.",
         .keys = "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.",
         .result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
     },

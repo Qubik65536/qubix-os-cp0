@@ -10,7 +10,7 @@
 //! impl Page for Counter {
 //!     fn handle_key(&mut self, key: &Key) -> Action { ... }
 //!     fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
-//!         Screen::new("parts", b.textf(format_args!("{}", self.count))).hints(KEYS.hints())
+//!         Screen::new("Parts", b.textf(format_args!("{}", self.count))).hints(KEYS.hints())
 //!     }
 //! }
 //!
@@ -121,7 +121,7 @@ static ASCII: [u8; 128] = {
     let mut all = [0u8; 128];
     let mut index = 0;
     while index < 128 {
-        all[index] = index as u8;
+        all[index] = (index as u8).to_ascii_uppercase();
         index += 1;
     }
     all
@@ -170,7 +170,7 @@ impl Trigger {
         }
     }
 
-    /// The key as the hint bar names it, such as "ent" or "fn+l".
+    /// The key as the hint bar names it, such as "Ent" or "Fn+L".
     pub fn badge(self) -> &'static str {
         let one = |character: u8| {
             let at = usize::from(character.min(127));
@@ -180,17 +180,43 @@ impl Trigger {
             Trigger::Character(character) if character >= 128 => "?",
             Trigger::Character(character) => one(character),
             Trigger::Named(named) => match named {
-                key::ENTER => "ent",
-                key::SPACE => "spc",
-                key::BACKSPACE => "bksp",
-                key::DELETE => "del",
-                key::INSERT => "ins",
-                key::UP => "fn+f",
-                key::DOWN => "fn+x",
-                key::LEFT => "fn+z",
-                key::RIGHT => "fn+c",
-                key::PGUP => "fn+l",
-                key::PGDN => "fn+m",
+                key::ENTER => "Ent",
+                key::SPACE => "Spc",
+                key::BACKSPACE => "Bksp",
+                key::DELETE => "Del",
+                key::INSERT => "Ins",
+                key::UP => "Fn+F",
+                key::DOWN => "Fn+X",
+                key::LEFT => "Fn+Z",
+                key::RIGHT => "Fn+C",
+                key::PGUP => "Fn+L",
+                key::PGDN => "Fn+M",
+                key::ESC => "Esc",
+                key::TAB => "Tab",
+                key::HOME => "Home",
+                key::END => "End",
+                key::HELP => "Help",
+                key::MUTE => "Mute",
+                key::QUIETER => "Quieter",
+                key::LOUDER => "Louder",
+                key::DARKER => "Darker",
+                key::BRIGHTER => "Brighter",
+                key::SCREENSHOT => "Screenshot",
+                key::PLAY => "Play",
+                key::PREVIOUS => "Previous",
+                key::NEXT => "Next",
+                key::F1 => "F1",
+                key::F2 => "F2",
+                key::F3 => "F3",
+                key::F4 => "F4",
+                key::F5 => "F5",
+                key::F6 => "F6",
+                key::F7 => "F7",
+                key::F8 => "F8",
+                key::F9 => "F9",
+                key::F10 => "F10",
+                key::F11 => "F11",
+                key::F12 => "F12",
                 other => key::name(other),
             },
             direction => one(direction.letter().unwrap_or(b'?')),
@@ -234,7 +260,7 @@ impl<A> Binding<A> {
     }
 }
 
-/// The keys a hint names: text of the app's own, one key, or two in one badge, such as "f/x".
+/// The keys a hint names: text of the app's own, one key, or two in one badge, such as "F/X".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HintKeys<'a> {
     Text(&'a str),
@@ -258,7 +284,7 @@ impl std::ops::Deref for Badge {
 
 impl HintKeys<'_> {
     /// The badge: two keys share what their names start with, so Page Up and Page Down give
-    /// "fn+l/m".
+    /// "Fn+L/M".
     pub fn badge(&self) -> Badge {
         let text = match *self {
             HintKeys::Text(text) => text.to_string(),
@@ -361,11 +387,11 @@ impl<'a> Hints<'a> {
 /// The bindings of a screen, in order: match_key gives the action of the first one a key acts
 /// on, and hints names them for the hint bar, so a hint can't name a key that does something
 /// else. A remap changes the key and its hint together; a new label or a group, such as
-/// "f/x select" for two directions, changes only what the bar shows.
+/// "F/X Select" for two directions, changes only what the bar shows.
 #[derive(Clone, Copy, Debug)]
 pub struct Bindings<A, const N: usize> {
     table: [Binding<A>; N],
-    /// The binding whose key shares this one's hint, as X shares F's in "f/x select".
+    /// The binding whose key shares this one's hint, as X shares F's in "F/X Select".
     partner: [Option<usize>; N],
 }
 
@@ -412,7 +438,7 @@ impl<A: Copy + PartialEq, const N: usize> Bindings<A, N> {
         self
     }
 
-    /// The same bindings, with one hint for two actions, such as "f/x select".
+    /// The same bindings, with one hint for two actions, such as "F/X Select".
     pub fn group(mut self, first: A, second: A, label: &'static str) -> Self {
         if let (Some(one), Some(other)) = (self.index(first), self.index(second)) {
             self.table[one].label = label;
@@ -734,7 +760,6 @@ pub struct Confirmation {
     message: String,
     confirm_label: String,
     cancel_label: String,
-    cancel_hint: String,
     confirm_first: bool,
     confirm_disabled: bool,
     pub keys: Bindings<QuestionKey, 4>,
@@ -743,15 +768,16 @@ pub struct Confirmation {
 }
 
 impl Confirmation {
-    /// Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer.
+    /// Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer,
+    /// such as "Esc Keep".
     pub fn default_keys() -> Bindings<QuestionKey, 4> {
         Bindings::new([
             Binding::repeatable(QuestionKey::Previous, Trigger::Left, ""),
             Binding::repeatable(QuestionKey::Next, Trigger::Right, ""),
-            Binding::press(QuestionKey::Choose, Trigger::ENTER, "choose"),
+            Binding::press(QuestionKey::Choose, Trigger::ENTER, "Choose"),
             Binding::press(QuestionKey::Cancel, Trigger::ESC, ""),
         ])
-        .group(QuestionKey::Previous, QuestionKey::Next, "move")
+        .group(QuestionKey::Previous, QuestionKey::Next, "Move")
     }
 
     /// A question whose cancel answer shows first. Every caller names the answer that starts
@@ -762,13 +788,10 @@ impl Confirmation {
         confirm: impl Into<String>,
         starting: Choice,
     ) -> Self {
-        let cancel_label = cancel.into();
-        let cancel_hint = cancel_label.chars().take(16).collect::<String>().to_lowercase();
         Confirmation {
             message: message.into(),
             confirm_label: confirm.into(),
-            cancel_label,
-            cancel_hint,
+            cancel_label: cancel.into(),
             confirm_first: false,
             confirm_disabled: false,
             keys: Confirmation::default_keys(),
@@ -841,7 +864,11 @@ impl Confirmation {
         }
         if shown.get(QuestionKey::Cancel).is_some_and(|cancel| cancel.label.is_empty()) {
             let esc = shown.get(QuestionKey::Cancel).map_or(Trigger::ESC, |cancel| cancel.key);
-            hints.push(HintItem { keys: HintKeys::One(esc), action: &self.cancel_hint });
+            let mut cut = self.cancel_label.len().min(16);
+            while !self.cancel_label.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            hints.push(HintItem { keys: HintKeys::One(esc), action: &self.cancel_label[..cut] });
         }
         hints
     }
@@ -930,7 +957,7 @@ pub struct ToggleState {
 }
 
 impl ToggleState {
-    pub const DEFAULT_KEYS: Bindings<(), 1> = Bindings::new([Binding::press((), Trigger::ENTER, "toggle")]);
+    pub const DEFAULT_KEYS: Bindings<(), 1> = Bindings::new([Binding::press((), Trigger::ENTER, "Toggle")]);
 
     pub fn new(value: bool) -> Self {
         ToggleState { value, disabled: false, keys: Self::DEFAULT_KEYS }
@@ -979,7 +1006,7 @@ impl ChoiceState {
             Binding::repeatable(ChoiceKey::Previous, Trigger::Left, ""),
             Binding::repeatable(ChoiceKey::Next, Trigger::Right, ""),
         ])
-        .group(ChoiceKey::Previous, ChoiceKey::Next, "choose")
+        .group(ChoiceKey::Previous, ChoiceKey::Next, "Choose")
     }
 
     pub fn new(labels: &'static [&'static str]) -> Self {
@@ -1115,7 +1142,7 @@ impl<N: Copy + PartialEq> Form<N> {
             Binding::repeatable(FormKey::Next, Trigger::Down, ""),
             Binding::press(FormKey::Tab, Trigger::TAB, ""),
         ])
-        .group(FormKey::Previous, FormKey::Next, "field")
+        .group(FormKey::Previous, FormKey::Next, "Field")
     }
 
     pub fn new(fields: impl IntoIterator<Item = (N, &'static str, Control)>) -> Self {
@@ -1524,8 +1551,8 @@ mod tests {
     const KEYS: Bindings<Command, 4> = Bindings::new([
         Binding::repeatable(Command::Less, Trigger::Left, "-"),
         Binding::repeatable(Command::More, Trigger::Right, "+"),
-        Binding::press(Command::Reset, Trigger::ENTER, "reset"),
-        Binding::press(Command::Leave, Trigger::ESC, "back"),
+        Binding::press(Command::Reset, Trigger::ENTER, "Reset"),
+        Binding::press(Command::Leave, Trigger::ESC, "Back"),
     ]);
 
     fn badges(hints: &Hints) -> Vec<String> {
@@ -1545,19 +1572,19 @@ mod tests {
 
     #[test]
     fn hints_follow_a_remap_a_new_label_and_a_group() {
-        assert_eq!(badges(&KEYS.hints()), ["z -", "c +", "ent reset", "esc back"]);
-        let moved = KEYS.remap(Command::Reset, Trigger::SPACE).relabel(Command::Leave, "quit");
+        assert_eq!(badges(&KEYS.hints()), ["Z -", "C +", "Ent Reset", "Esc Back"]);
+        let moved = KEYS.remap(Command::Reset, Trigger::SPACE).relabel(Command::Leave, "Quit");
         assert_eq!(moved.match_key(&Key::named(key::SPACE)), Some(Command::Reset));
-        assert_eq!(badges(&moved.hints()), ["z -", "c +", "spc reset", "esc quit"]);
-        let grouped = KEYS.group(Command::Less, Command::More, "count");
-        assert_eq!(badges(&grouped.hints()), ["z/c count", "ent reset", "esc back"]);
+        assert_eq!(badges(&moved.hints()), ["Z -", "C +", "Spc Reset", "Esc Quit"]);
+        let grouped = KEYS.group(Command::Less, Command::More, "Count");
+        assert_eq!(badges(&grouped.hints()), ["Z/C Count", "Ent Reset", "Esc Back"]);
         let pages = Bindings::new([
             Binding::press(Command::Less, Trigger::Named(key::PGUP), ""),
             Binding::press(Command::More, Trigger::Named(key::PGDN), ""),
         ])
-        .group(Command::Less, Command::More, "page");
-        assert_eq!(badges(&pages.hints()), ["fn+l/m page"]);
-        assert_eq!(badges(&KEYS.arrows_only().hints())[0], "fn+z -");
+        .group(Command::Less, Command::More, "Page");
+        assert_eq!(badges(&pages.hints()), ["Fn+L/M Page"]);
+        assert_eq!(badges(&KEYS.arrows_only().hints())[0], "Fn+Z -");
     }
 
     #[test]
@@ -1568,13 +1595,13 @@ mod tests {
         assert_eq!(question.handle_key(&Key::typed('c')), Outcome::Pending);
         assert_eq!(question.selected, Choice::Confirm);
         assert_eq!(question.handle_key(&Key { ctrl: true, ..Key::typed('q') }), Outcome::Pending);
-        assert_eq!(badges(&question.hints()), ["z/c move", "ent choose", "esc keep"]);
+        assert_eq!(badges(&question.hints()), ["Z/C Move", "Ent Choose", "Esc Keep"]);
         assert_eq!(question.handle_key(&enter), Outcome::Confirmed);
         let mut kept = Confirmation::new("Reset the count?", "Keep", "Reset", Choice::Cancel);
         assert_eq!(kept.handle_key(&enter), Outcome::Cancelled);
         let mut esc = Confirmation::new("Apply?", "Review", "Apply", Choice::Confirm).confirm_disabled(true);
         assert_eq!(esc.handle_key(&enter), Outcome::Pending);
-        assert_eq!(badges(&esc.hints()), ["z/c move", "esc review"]);
+        assert_eq!(badges(&esc.hints()), ["Z/C Move", "Esc Review"]);
         assert_eq!(esc.handle_key(&Key::named(key::ESC)), Outcome::Cancelled);
     }
 
@@ -1595,7 +1622,7 @@ mod tests {
         let mut mode = ChoiceState::new(&["Type", "Mouse", "Media"]);
         assert_eq!(mode.handle_key(&Key::typed('z')), FieldOutcome::Changed);
         assert_eq!(mode.label(), "Media");
-        assert_eq!(badges(&mode.hints()), ["z/c choose"]);
+        assert_eq!(badges(&mode.hints()), ["Z/C Choose"]);
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1623,7 +1650,7 @@ mod tests {
         assert_eq!(form.handle_key(&Key::named(key::TAB)), FormEvent::Used);
         assert_eq!(form.focus(), Setting::Volume);
         assert_eq!(form.handle_key(&Key::named(key::ESC)), FormEvent::Ignored);
-        assert_eq!(badges(&form.hints()), ["f/x field", "z -", "c +"]);
+        assert_eq!(badges(&form.hints()), ["F/X Field", "Z -", "C +"]);
         let mut other = settings();
         other.reject(Setting::Brightness);
         assert_eq!((other.focus(), form.control(Setting::Volume).number()), (Setting::Brightness, 80));
@@ -1659,7 +1686,7 @@ mod tests {
         }
 
         fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
-            Screen::new(b.format(format_args!("count {}", self.count)), b.text("parts"))
+            Screen::new(b.format(format_args!("Count {}", self.count)), b.text("parts"))
                 .hints(KEYS.hints())
                 .modal(self.question.as_ref().map(|question| b.question(question)))
         }
@@ -1668,8 +1695,8 @@ mod tests {
     #[test]
     fn a_menu_keeps_two_counters_apart_and_back_returns_to_it() {
         let mut tools = MenuApp::new(
-            "tools",
-            vec![("counter", Box::new(Counter::default())), ("counter 2", Box::new(Counter::default()))],
+            "Tools",
+            vec![("Counter", Box::new(Counter::default())), ("Counter 2", Box::new(Counter::default()))],
         );
         let enter = Key::named(key::ENTER);
         let esc = Key::named(key::ESC);
@@ -1686,7 +1713,7 @@ mod tests {
             let screen = tools.view(ui);
             ui.show(screen);
         });
-        assert!(built(|frame| frame.calls.contains(&"title count -1".to_string())));
+        assert!(built(|frame| frame.calls.contains(&"title Count -1".to_string())));
         assert_eq!(tools.handle_key(&esc), Action::Stay);
         assert_eq!(tools.selected(), 1);
         tools.handle_key(&Key::typed('f'));
@@ -1695,7 +1722,7 @@ mod tests {
             let screen = tools.view(ui);
             ui.show(screen);
         });
-        assert!(built(|frame| frame.calls.contains(&"title count 2".to_string())));
+        assert!(built(|frame| frame.calls.contains(&"title Count 2".to_string())));
         tools.handle_key(&esc);
         assert_eq!(tools.handle_key(&esc), Action::Back);
         assert!(quits(Action::Back) && quits(Action::Quit) && !quits(Action::Stay));
@@ -1712,9 +1739,9 @@ mod tests {
             ui.show(screen);
         });
         let calls = built(|frame| frame.calls.clone());
-        assert!(calls.contains(&"title count 0".to_string()));
-        assert!(calls.contains(&"hint esc keep".to_string()));
-        assert!(!calls.contains(&"hint ent reset".to_string()));
+        assert!(calls.contains(&"title Count 0".to_string()));
+        assert!(calls.contains(&"hint Esc Keep".to_string()));
+        assert!(!calls.contains(&"hint Ent Reset".to_string()));
         assert!(calls.contains(&"modal Reset? Keep,Reset".to_string()));
     }
 }
@@ -1776,7 +1803,7 @@ mod registration {
         assert!(!qubix_app_handle_key(Key::typed('c')));
         assert_eq!(qubix_app_tick_interval(), -1);
         unsafe { qubix_app_render(std::ptr::null_mut(), &context(&THEME)) };
-        assert!(crate::stand_ins::built(|frame| frame.calls.contains(&"title count 2".to_string())));
+        assert!(crate::stand_ins::built(|frame| frame.calls.contains(&"title Count 2".to_string())));
         assert!(qubix_app_handle_key(Key::named(key::ESC)));
     }
 

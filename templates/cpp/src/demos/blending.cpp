@@ -41,8 +41,8 @@ struct Blending {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "opacity"},
-            {"esc", "back"},
+            {"Z/C", "Opacity"},
+            {"Esc", "Back"},
         });
         ui.add(ui.row().grow().children(
             ui.paint<draw_squares>(alpha).grow(),

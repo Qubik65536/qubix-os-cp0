@@ -246,7 +246,7 @@ pub const Recorder = struct {
         };
         const target = if (is_open) &self.transcript else &Static.other;
         target.parse(self.speech.text());
-        recordings.saveTranscript(self.io, self.folder(), done_name, target, &self.text_buffer) catch self.say("Can't save the transcript.");
+        recordings.saveTranscript(self.io, self.folder(), done_name, target, &self.text_buffer) catch self.say("The transcript can't be saved.");
         self.list.read(self.io, self.folder());
         if (is_open) {
             self.transcription = if (target.count > 0) .done else .empty;
@@ -265,7 +265,7 @@ pub const Recorder = struct {
         const now = @divTrunc(std.Io.Clock.real.now(self.io).toMilliseconds(), 1000);
         self.take = recordings.Take.begin(self.io, self.folder(), recordings.nameAt(self.zone.local(now), &wanted)) catch {
             input.close();
-            return self.say("Can't write to the recordings folder.");
+            return self.say("Recorder can't write to ~/recordings.");
         };
         self.input = input;
         self.click_left = if (input.source == .device) click_samples else 0;
@@ -308,12 +308,12 @@ pub const Recorder = struct {
         var saved_name: [recordings.max_name]u8 = undefined;
         const saved = take.save(&saved_name) catch {
             self.screen = .notes;
-            return self.say("Can't save the take.");
+            return self.say("The take can't be saved.");
         };
         self.saved += 1;
         self.list.read(self.io, self.folder());
         self.open(saved);
-        self.say("Saved.");
+        self.say("The take is saved.");
         self.startTranscription();
     }
 
@@ -325,10 +325,10 @@ pub const Recorder = struct {
         take.discard();
         self.discarded += 1;
         self.screen = if (self.name() != null) .notes else .list;
-        self.say("Take discarded.");
+        self.say("The take is discarded.");
     }
 
-    /// Saves a take that ends by itself, and says why rather than "Saved."
+    /// Saves a take that ends by itself, and says why rather than only that it is saved.
     fn endTake(self: *Recorder, reason: []const u8) void {
         const saved = self.saved;
         self.saveTake();
@@ -501,7 +501,7 @@ pub const Recorder = struct {
                 self.discardTake();
                 return self.say(problem);
             }
-            if (self.recorded_ms >= max_take_ms) self.endTake("Saved: a take ends after 30 minutes.");
+            if (self.recorded_ms >= max_take_ms) self.endTake("A take is saved after 30 minutes.");
         }
         if (self.playing) {
             const had_sound = self.player.problem == null;
@@ -599,13 +599,13 @@ pub const Recorder = struct {
         } else null;
         const now = if (self.transcription == .none) missing orelse .none else self.transcription;
         const message: [2][]const u8 = switch (now) {
-            .none => .{ "No transcript yet.", "Press T to transcribe." },
-            .running => .{ ui.print("Transcribing... {s}", .{clockText(ui, self.speech.elapsed_ms)}), "Esc cancels it. The audio plays meanwhile." },
-            .done, .empty => .{ "No speech found in this recording.", "" },
-            .missing_program => .{ "No speech-to-text program.", "Install whisper-cli from whisper.cpp, then press T to transcribe." },
-            .missing_model => .{ "No speech model found.", "Put ggml-base.en.bin in ~/.local/share/whisper, then press T." },
-            .failed => .{ "Transcription failed.", "Press T to try again." },
-            .cancelled => .{ "Transcription cancelled.", "Press T to start it again." },
+            .none => .{ "There is no transcript yet.", "Press T to transcribe." },
+            .running => .{ ui.print("Transcribing {s}", .{clockText(ui, self.speech.elapsed_ms)}), "Esc cancels it. The audio plays meanwhile." },
+            .done, .empty => .{ "There is no speech in this recording.", "" },
+            .missing_program => .{ "There is no speech-to-text program.", "Install whisper-cli from whisper.cpp, then press T to transcribe." },
+            .missing_model => .{ "There is no speech model.", "Put ggml-base.en.bin in ~/.local/share/whisper, then press T." },
+            .failed => .{ "The transcription failed.", "Press T to try again." },
+            .cancelled => .{ "The transcription is cancelled.", "Press T to start it again." },
         };
         const state = ui.emptyState(message[0], .{ .detail = message[1] }).grow();
         if (self.transcription != .running) return state;
@@ -614,7 +614,7 @@ pub const Recorder = struct {
     }
 
     fn notesScreen(self: *const Recorder, ui: *kit.Ui) void {
-        const current = self.name() orelse return ui.add(ui.emptyState("No recordings yet.", .{ .detail = "Press R or Space to record." }));
+        const current = self.name() orelse return ui.add(ui.emptyState("There are no recordings yet.", .{ .detail = "Press R or Space to record." }));
         const times = ui.print("{s} / {s}", .{ clockText(ui, self.position_ms), clockText(ui, self.duration_ms) });
         ui.add(.{
             heading(ui, titleText(ui, current), times, .text),
@@ -625,63 +625,63 @@ pub const Recorder = struct {
 
     fn recordingScreen(self: *const Recorder, ui: *kit.Ui) void {
         ui.add(.{
-            heading(ui, "New recording", clockText(ui, self.recorded_ms), .highlight),
+            heading(ui, "New Recording", clockText(ui, self.recorded_ms), .highlight),
             ui.paint(self, drawTake).height(live_height).fillWidth().background(.tile),
             ui.column().paddingX(.medium).gap(.small).children(.{
-                ui.text("Recording audio").color(.highlight),
+                ui.text("Recording Audio").color(.highlight),
                 ui.text(if (self.speech.missing()) |outcome| switch (outcome) {
-                    .missing_program => "Audio only: no speech-to-text program",
-                    else => "Audio only: no speech model",
-                } else "Transcribe after saving"),
+                    .missing_program => "Audio Only: No Speech-to-Text Program",
+                    else => "Audio Only: No Speech Model",
+                } else "Transcribe After Saving"),
             }),
         });
         if (self.asking) ui.confirmation(&self.question);
     }
 
     fn listScreen(self: *const Recorder, ui: *kit.Ui) void {
-        if (self.list.count == 0) return ui.add(ui.emptyState("No recordings yet.", .{ .detail = "Press R or Space to record." }));
+        if (self.list.count == 0) return ui.add(ui.emptyState("There are no recordings yet.", .{ .detail = "Press R or Space to record." }));
         const first = self.browse.first(self.list.count);
         var rows: [visible_entries]kit.ui.ListItem = undefined;
         const shown = @min(visible_entries, self.list.count - first);
         for (rows[0..shown], self.list.entries[first..][0..shown]) |*row, *entry| {
             const duration = clockText(ui, entry.duration_ms);
-            row.* = .{ .label = titleText(ui, entry.name()), .value = if (entry.has_transcript) ui.print("notes {s}", .{duration}) else duration };
+            row.* = .{ .label = titleText(ui, entry.name()), .value = if (entry.has_transcript) ui.print("Notes {s}", .{duration}) else duration };
         }
         ui.add(ui.listWindow(&self.browse, rows[0..shown], self.list.count, .{ .scroll_bar = true }));
     }
 
     /// The hints go to the Ui here: some name what Enter does now, so they can't be constant.
     fn hints(self: *const Recorder, ui: *kit.Ui) void {
-        const play = if (self.playing) "pause" else "play";
+        const play = if (self.playing) "Pause" else "Play";
         ui.hints(switch (self.screen) {
             // The question gives its own.
             .recording => if (self.asking)
                 &.{}
             else
-                &.{ .{ .key = "r/spc", .action = "save" }, .{ .key = "esc", .action = "cancel" } },
-            .list => &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "r/spc", .action = "rec" } },
+                &.{ .{ .key = "R/Spc", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } },
+            .list => &.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "R/Spc", .action = "Rec" } },
             .notes => if (self.name() == null)
-                &.{ .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "R/Spc", .action = "Rec" }, .{ .key = "B", .action = "List" }, .{ .key = "Esc", .action = "Back" } }
             else if (self.hasLines())
-                &.{ .{ .key = "f/x", .action = "line" }, .{ .key = "ent", .action = play }, .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" } }
+                &.{ .{ .key = "F/X", .action = "Line" }, .{ .key = "Ent", .action = play }, .{ .key = "R/Spc", .action = "Rec" }, .{ .key = "B", .action = "List" } }
             else
                 // The message on the screen names T, and the help has it.
-                &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = play }, .{ .key = "r", .action = "rec" }, .{ .key = "b", .action = "list" } },
+                &.{ .{ .key = "Z/C", .action = "Seek" }, .{ .key = "Ent", .action = play }, .{ .key = "R", .action = "Rec" }, .{ .key = "B", .action = "List" } },
         });
     }
 
     /// The keys that the hint bar doesn't show, for the help.
     fn help(self: *const Recorder, ui: *kit.Ui) void {
         if (self.screen != .notes or self.name() == null) return;
-        if (self.transcription != .running) ui.help(&.{.{ .key = "t", .action = "transcribe" }});
-        ui.help(if (self.hasLines()) &.{.{ .key = "z/c", .action = "seek" }} else &.{.{ .key = "spc", .action = "record" }});
+        if (self.transcription != .running) ui.help(&.{.{ .key = "T", .action = "Transcribe" }});
+        ui.help(if (self.hasLines()) &.{.{ .key = "Z/C", .action = "Seek" }} else &.{.{ .key = "Spc", .action = "Record" }});
     }
 
     pub fn view(self: *const Recorder, ui: *kit.Ui) void {
         ui.title(switch (self.screen) {
-            .notes => "recorder",
-            .recording => "recorder / rec",
-            .list => "recorder / list",
+            .notes => "Recorder",
+            .recording => "Recorder / Rec",
+            .list => "Recorder / List",
         });
         self.hints(ui);
         switch (self.screen) {
@@ -690,7 +690,7 @@ pub const Recorder = struct {
             .list => self.listScreen(ui),
         }
         self.help(ui);
-        // A short message, such as "Saved.", shows over the top for a few seconds.
+        // A short message, such as "The take is saved.", shows over the top for a few seconds.
         if (self.message) |message| ui.notification(message);
     }
 
@@ -796,9 +796,9 @@ test "a take is recorded, saved and played by sentence" {
     test_frame.end();
     const hints_shown = test_frame.fittingHints();
     try std.testing.expectEqual(4, hints_shown.len);
-    try std.testing.expectEqualStrings("rec", hints_shown[2].action);
-    try expectHelp(recorder, "t");
-    try expectHelp(recorder, "spc");
+    try std.testing.expectEqualStrings("Rec", hints_shown[2].action);
+    try expectHelp(recorder, "T");
+    try expectHelp(recorder, "Spc");
 
     // A transcript arrives: here, written by hand.
     recorder.transcript.parse(transcripts.sample);
@@ -808,7 +808,7 @@ test "a take is recorded, saved and played by sentence" {
     try std.testing.expect(recorder.list.entries[0].has_transcript);
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(recorder.hasLines());
-    try expectHelp(recorder, "z/c");
+    try expectHelp(recorder, "Z/C");
     _ = press(recorder, .{ .character = 'x' });
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(recorder.playing);
@@ -865,7 +865,7 @@ test "a held key counts once, and Esc asks before discarding" {
     ticks(recorder, 5, 100);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(.cancel, recorder.question.selected);
-    try std.testing.expectEqualStrings("discard", recorder.question.hints().slice()[2].action);
+    try std.testing.expectEqualStrings("Discard", recorder.question.hints().slice()[2].action);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(null, recorder.take);
     try std.testing.expectEqual(0, try expectWholeRecordings(recorder));

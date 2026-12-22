@@ -33,26 +33,26 @@ pub const Error = error{
 /// What to show for an error.
 pub fn describe(err: Error) []const u8 {
     return switch (err) {
-        error.Syntax => "not an expression",
-        error.UnknownName => "unknown name",
-        error.UnknownUnit => "unknown unit",
-        error.DivisionByZero => "division by zero",
-        error.NotReal => "no real result",
-        error.NotPlain => "needs a plain number",
-        error.Overflow => "too large",
-        error.NotWhole => "needs a whole number",
-        error.TooLarge => "too large to be exact",
-        error.Shift => "shift by 0 to 63",
-        error.Mismatch => "units don't match",
-        error.UnitPower => "units need a whole power",
-        error.Offset => "degC and degF only convert",
-        error.Range => "empty range",
-        error.TooDeep => "nested too deeply",
-        error.Full => "no room for more names",
-        error.BuiltIn => "that name is built in",
-        error.TooLong => "too long",
-        error.Width => "a width is 1 to 53 bits",
-        error.Fit => "doesn't fit the width",
+        error.Syntax => "Not an Expression",
+        error.UnknownName => "Unknown Name",
+        error.UnknownUnit => "Unknown Unit",
+        error.DivisionByZero => "Division by Zero",
+        error.NotReal => "No Real Result",
+        error.NotPlain => "Needs a Plain Number",
+        error.Overflow => "Too Large",
+        error.NotWhole => "Needs a Whole Number",
+        error.TooLarge => "Too Large to Be Exact",
+        error.Shift => "Shift by 0 to 63",
+        error.Mismatch => "Units Don't Match",
+        error.UnitPower => "Units Need a Whole Power",
+        error.Offset => "degC and degF Only Convert",
+        error.Range => "Empty Range",
+        error.TooDeep => "Nested Too Deeply",
+        error.Full => "No Room for More Names",
+        error.BuiltIn => "That Name Is Built In",
+        error.TooLong => "Too Long",
+        error.Width => "A Width Is 1 to 53 Bits",
+        error.Fit => "Doesn't Fit the Width",
     };
 }
 
@@ -380,7 +380,7 @@ pub fn bitNot(a: Value) Error!Value {
 /// Writes a number with up to ten significant digits, or seven to nine below 1, and in
 /// scientific notation when it is very large or very small.
 pub fn format(value: f64, buffer: *[32]u8) []const u8 {
-    if (std.math.isInf(value)) return "too large";
+    if (std.math.isInf(value)) return "Too Large";
     const plain = if (value == 0) 0 else value; // no -0
     const size = @abs(plain);
     if (size != 0 and (size >= 1e12 or size < 1e-6)) {
@@ -495,7 +495,7 @@ test "results are written plainly" {
     try std.testing.expectEqualStrings("0", format(-0.0, &buffer));
     try std.testing.expectEqualStrings("3.141592654", format(std.math.pi, &buffer));
     try std.testing.expectEqualStrings("1.000000e12", format(1e12, &buffer));
-    try std.testing.expectEqualStrings("too large", format(std.math.inf(f64), &buffer));
+    try std.testing.expectEqualStrings("Too Large", format(std.math.inf(f64), &buffer));
     try std.testing.expectEqualStrings("0.785398163", format(std.math.pi / 4.0, &buffer));
     // A small number keeps its digits after the zeros.
     try std.testing.expectEqualStrings("0.000001234568", format(1.23456789e-6, &buffer));

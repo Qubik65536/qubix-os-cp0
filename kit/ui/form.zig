@@ -116,7 +116,7 @@ pub fn Form(comptime declaration: anytype) type {
             .previous = .repeatable(.up, ""),
             .next = .repeatable(.down, ""),
             .tab = .press(.tab, ""),
-        }).group(.previous, .next, "field");
+        }).group(.previous, .next, "Field");
 
         pub const labels: std.EnumArray(Name, []const u8) = labels: {
             var all: std.EnumArray(Name, []const u8) = undefined;
@@ -296,12 +296,12 @@ test "two forms keep their own values and focus" {
 
 test "the hints follow the focus, and a label of one slider changes only its own" {
     var form: Levels = .{};
-    form.control(.brightness).keys = controls.SliderState.default_keys.relabel(.more, "brighter");
+    form.control(.brightness).keys = controls.SliderState.default_keys.relabel(.more, "Brighter");
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("f/x", bindings.badge(form.hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("F/X", bindings.badge(form.hints().slice()[0].keys, &buffer));
     try std.testing.expectEqualStrings("+", form.hints().slice()[2].action);
     _ = tap(&form, 'x');
-    try std.testing.expectEqualStrings("brighter", form.hints().slice()[2].action);
+    try std.testing.expectEqualStrings("Brighter", form.hints().slice()[2].action);
 }
 
 const Contact = Form(.{
@@ -316,7 +316,7 @@ test "in a text field the letters type, the arrows move, and leaving drops a hal
     try std.testing.expectEqualStrings("x", form.value(.name));
     try std.testing.expect(form.textFocus() == form.controlConst(.name));
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("fn+f/x", bindings.badge(form.hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Fn+F/X", bindings.badge(form.hints().slice()[0].keys, &buffer));
     // Pinyin: switch, spell a word, then move on before it is chosen.
     const switch_key: KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
     _ = form.handleKey(switch_key);

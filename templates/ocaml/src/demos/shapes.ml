@@ -36,9 +36,9 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "turn"); ("f/x", "size"); ("esc", "back") ];
+  hints [ ("Z/C", "Turn"); ("F/X", "Size"); ("Esc", "Back") ];
   add (paint (draw_shapes !angle !side) |> grow);
-  add (text "fill  stroke  corners  polygon" |> padding Small)
+  add (text "Fill  Stroke  Corners  Polygon" |> padding Small)
 
 let demo =
   Demo.of_view

@@ -15,13 +15,13 @@ using qubix::Space;
 
 enum class State { normal, compact, disabled };
 constexpr std::string_view states[] = {"Normal", "Compact", "Disabled"};
-constexpr std::string_view long_names[] = {"Open file", "Edit label", "Move file"};
+constexpr std::string_view long_names[] = {"Open File", "Edit Label", "Move File"};
 constexpr std::string_view short_names[] = {"View", "Edit", "Move"};
 
 struct Menu {
     Control<State> control{states};
     qubix::TabsState focus{.vertical = true};
-    /// The result line, such as "Picked Edit label".
+    /// The result line, such as "Picked Edit Label".
     std::string printed;
 
     std::span<const std::string_view> actions() const {
@@ -44,8 +44,8 @@ struct Menu {
 
     void view(qubix::Ui &ui) const {
         control.view(ui, {
-            {"f/x", "move"},
-            {"ent", "pick"},
+            {"F/X", "Move"},
+            {"Ent", "Pick"},
         }, ui.row().fill_width().gap(Space::large).alignment(qubix::Align::start).children(
             // The item the actions apply to, level with the first of them.
             ui.row().height(qubix::compact_height).alignment(qubix::Align::center).child(ui.text("notes.txt").color(Role::name)),
@@ -64,7 +64,7 @@ extern constexpr Demo demo = Demo::of<Menu>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "The actions for one item, such as a file.",
+        .use = "Show the actions for one item, such as a file.",
         .keys = "F/X moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },

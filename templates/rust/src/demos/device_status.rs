@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Date, DescriptionListOptions, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Device status",
+    name: "Device Status",
     category: Category::Runtime,
     kind: Kind::Helper,
     api: &["Context.status", "ui.descriptionList"],
@@ -27,7 +27,7 @@ impl Demo for DeviceStatus {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         let status = ui.status;
         let clock = ui.print(format_args!("{:02}:{:02}", status.hour, status.minute));
         let date = Date { year: status.year, month: status.month, day: status.day }.print();
@@ -35,7 +35,7 @@ impl Demo for DeviceStatus {
         let wifi = ui.print(format_args!("{} of 4", status.wifi));
         let up = ui.print(format_args!("{} h {} min", status.uptime / 60, status.uptime % 60));
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
-            ui.text("the device status").color(Role::Highlight),
+            ui.text("The Device Status").color(Role::Highlight),
             ui.description_list(&LABELS, &[&clock, &date, &battery, &wifi, &up], DescriptionListOptions::default()),
         ]));
     }

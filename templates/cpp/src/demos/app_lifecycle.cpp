@@ -40,13 +40,13 @@ struct AppLifecycle {
     void view(qubix::Ui &ui) const {
         frames++;
         ui.hints({
-            {"spc", running ? "pause" : "run"},
-            {"esc", "back"},
+            {"Spc", running ? "Pause" : "Run"},
+            {"Esc", "Back"},
         });
         const std::string_view values[] = {
             ui.print("{}", events),
             ui.print("{}", frames),
-            ui.print("{} s{}", ticks, running ? "" : ", paused"),
+            ui.print("{} s{}", ticks, running ? "" : ", Paused"),
         };
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
             ui.description_list(labels, values),
@@ -60,7 +60,7 @@ constexpr std::string_view terms[] = {"render", "quit"};
 
 extern constexpr Demo demo = Demo::of<AppLifecycle>({
     .info = {
-        .name = "App lifecycle",
+        .name = "App Lifecycle",
         .category = Category::runtime,
         .kind = Kind::helper,
         .api = api,

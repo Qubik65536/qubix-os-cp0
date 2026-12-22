@@ -383,7 +383,7 @@ function walkVisibleControls(check) {
         count++
       }
       check(d.trial.complete && d.view === 'card' && stopOf(d).id === id, id + ' opens recap')
-      check($('actions').querySelector('.primary').textContent === 'Enter · Next example', id + ' next key')
+      check($('actions').querySelector('.primary').textContent === 'Enter · Next Example', id + ' next key')
       sendKey('Escape')
       check(d.view === 'demo' && d.trial.complete, id + ' resumes the completed exercise')
       check(
@@ -395,7 +395,7 @@ function walkVisibleControls(check) {
         sendKey('Tab')
         check(!d.trial.pos && d.trial.complete, 'return to chat after talking')
         Array.from($('actions').children)
-          .find((b) => b.textContent === 'Try again')
+          .find((b) => b.textContent === 'Try Again')
           .click()
         check(!d.trial.complete && d.seen.size === seen, 'retry keeps tour progress')
       }
@@ -405,7 +405,7 @@ function walkVisibleControls(check) {
 
   openStop(d, stopIndex('settings'))
   render()
-  check(exerciseHints(d).includes('open Display'), 'name the selected category')
+  check(exerciseHints(d).includes('Open Display'), 'name the selected category')
   check($('steps').textContent.includes('Tap C once'), 'distinguish key tap from timeout duration')
   sendKey('c')
   check(!d.trial.pos && !d.trial.complete, 'changing the timeout requires opening Display')
@@ -443,16 +443,16 @@ function walkVisibleControls(check) {
   check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'D opens the panel directly')
   sendKey('3')
   check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'cannot reorder in panel')
-  check(/esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
+  check(/Esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
   sendKey('Escape')
-  check(exerciseHints(d).includes('space|type quick'), 'show search from Home')
+  check(exerciseHints(d).includes('Spc|Type quick'), 'show search from Home')
   sendKey(' ')
   for (const letter of 'quick') sendKey(letter)
-  check(exerciseHints(d).includes('ent|edit all 8 rows'), 'show how to edit')
+  check(exerciseHints(d).includes('Ent|Edit All 8 Rows'), 'show how to edit')
   sendKey('Enter')
-  check(exerciseHints(d).includes('3|pick Airplane'), 'name first control')
+  check(exerciseHints(d).includes('3|Pick Airplane'), 'name first control')
   sendKey('3')
-  check(exerciseHints(d).includes('7|swap in EXT power'), 'name spare')
+  check(exerciseHints(d).includes('7|Swap in EXT Power'), 'name spare')
   sendKey('Escape')
   check(d.trial.pos === 2 && !d.trial.controls.swapped, 'cancel pick')
   sendKey('3')
@@ -766,7 +766,7 @@ async function checkSetup() {
   d.row = 0
   enter(d, 'c', 'Enter', 'c')
   last(d)
-  check(d.network === 'Ethernet / manual', 'static network')
+  check(d.network === 'Ethernet / Manual', 'static network')
   jump(d, 'network')
   enter(d, 'x', 'Enter', 'Enter')
   check(d.network === 'Ethernet / DHCP', 'automatic network')

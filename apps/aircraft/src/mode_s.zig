@@ -218,9 +218,9 @@ pub fn parseLine(line: []const u8) ?Frame {
 
 /// What the sets and numbers of a category stand for.
 pub fn categoryName(set: u8, category: u3) ?[]const u8 {
-    const a = [_]?[]const u8{ null, "Light", "Small", "Large", "Large, strong wake", "Heavy", "Fast", "Helicopter" };
-    const b = [_]?[]const u8{ null, "Glider", "Balloon or airship", "Parachutist", "Ultralight", null, "Drone", "Spacecraft" };
-    const c = [_]?[]const u8{ null, "Emergency vehicle", "Service vehicle", "Obstacle", "Obstacles", "Obstacles", null, null };
+    const a = [_]?[]const u8{ null, "Light", "Small", "Large", "Large, Strong Wake", "Heavy", "Fast", "Helicopter" };
+    const b = [_]?[]const u8{ null, "Glider", "Balloon or Airship", "Parachutist", "Ultralight", null, "Drone", "Spacecraft" };
+    const c = [_]?[]const u8{ null, "Emergency Vehicle", "Service Vehicle", "Obstacle", "Obstacles", "Obstacles", null, null };
     return switch (set) {
         'A' => a[category],
         'B' => b[category],

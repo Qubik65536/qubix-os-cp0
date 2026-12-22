@@ -55,7 +55,7 @@ pub const Media = enum(u16) {
 
     pub fn label(self: Media) []const u8 {
         return switch (self) {
-            .play_pause => "Play/pause",
+            .play_pause => "Play/Pause",
             .previous => "Previous",
             .next => "Next",
             .mute => "Mute",

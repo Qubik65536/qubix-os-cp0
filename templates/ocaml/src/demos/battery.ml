@@ -15,7 +15,7 @@ let handle_key (key : Qubix.key) : Demo.reply = if key.down && Qubix.is key Qubi
 
 let view () =
   let open Qubix.Ui in
-  hint "esc" "back";
+  hint "Esc" "Back";
   let status = Qubix.status () in
   (* The charge sits a frame's width inside the frame. *)
   let charge = box () |> width_percent status.battery |> fill_height |> background (if status.battery <= low then Highlight else Main) in
@@ -32,7 +32,7 @@ let view () =
                 row () |> alignment End |> padding_left Large
                 |> children [ text (string_of_int status.battery) |> font Clock |> color Name; text "%" |> color Name ];
               ];
-         text (if status.charging then "charging" else "on battery");
+         text (if status.charging then "Charging" else "On Battery");
          text "Change both in the emulator panel." |> wrap;
        ]
   |> add

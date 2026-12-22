@@ -30,10 +30,10 @@ enum class Kind {
 
 constexpr std::string_view label(Kind kind) {
     switch (kind) {
-    case Kind::component: return "Kit component";
-    case Kind::helper: return "Kit helper";
-    case Kind::recipe: return "Recipe: built in this file";
-    case Kind::simulation: return "Simulation: the effect is pretend";
+    case Kind::component: return "Kit Component";
+    case Kind::helper: return "Kit Helper";
+    case Kind::recipe: return "Recipe: Built in This File";
+    case Kind::simulation: return "Simulation: Pretend Effect";
     }
     return {};
 }

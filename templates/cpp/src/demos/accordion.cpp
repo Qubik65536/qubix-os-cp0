@@ -10,8 +10,8 @@ using control::Control;
 
 enum class State { normal, details, disabled };
 constexpr std::string_view states[] = {"Normal", "Details", "Disabled"};
-constexpr std::string_view labels[] = {"Volume", "Key sounds"};
-constexpr std::string_view values[] = {"70%", "on"};
+constexpr std::string_view labels[] = {"Volume", "Key Sounds"};
+constexpr std::string_view values[] = {"70%", "On"};
 
 struct Accordion {
     Control<State> control{states};
@@ -33,8 +33,8 @@ struct Accordion {
     void view(qubix::Ui &ui) const {
         bool disabled = control.disabled();
         // Closed, a summary line still shows the values.
-        auto body = open ? ui.description_list(labels, values) : ui.text("Volume 70%, key sounds on");
-        control.view(ui, {{"ent", open ? "collapse" : "expand"}}, ui.accordion("Audio", open, body, {
+        auto body = open ? ui.description_list(labels, values) : ui.text("Volume 70%, Key Sounds On");
+        control.view(ui, {{"Ent", open ? "Collapse" : "Expand"}}, ui.accordion("Audio", open, body, {
             .selected = !disabled,
             .disabled = disabled,
         }).fill_width());
@@ -52,8 +52,8 @@ extern constexpr Demo demo = Demo::of<Accordion>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Details that most people skip, such as extra audio settings.",
-        .keys = "Enter opens or closes.",
+        .use = "Show details that most people skip, such as extra audio settings.",
+        .keys = "Enter opens or closes it.",
         .result = "Closed, a summary line still shows the values.",
     },
     .file = "accordion",

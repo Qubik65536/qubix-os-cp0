@@ -81,7 +81,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
   else if Qubix.is key Qubix.Key.esc then Leave
   else if Qubix.is key Qubix.Key.enter then begin
     answer :=
-      (match evaluate (Qubix.field_text line) with Some value -> "= " ^ decimal value | None -> "? not an expression");
+      (match evaluate (Qubix.field_text line) with Some value -> "= " ^ decimal value | None -> "It isn't an expression.");
     Stay
   end
   else begin
@@ -93,7 +93,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("ent", "evaluate"); ("bksp", "delete"); ("esc", "back") ];
+  hints [ ("Ent", "Evaluate"); ("Bksp", "Delete"); ("Esc", "Back") ];
   add (input line ">");
   column () |> padding Small |> gap Large
   |> children [ text !answer |> color Highlight; text "Try (1 + 2) * 3 / 4, then 1 / 0." |> wrap ]
@@ -108,7 +108,7 @@ let demo =
       file = "arithmetic";
       api = [ "TextField"; "ui.input" ];
       terms = [ "calculator"; "parser"; "expression"; "repl" ];
-      use_case = "A line editor and a small parser: a starting point for a calculator.";
+      use_case = "Start a calculator from a line editor and a small parser.";
       keys = "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.";
       result = "Precedence and brackets work. Invalid input is refused, not guessed.";
     }

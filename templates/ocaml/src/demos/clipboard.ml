@@ -2,7 +2,7 @@
 
 type state = Normal | No_text | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (No_text, "No text"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (No_text, "No Text"); (Disabled, "Disabled") |]
 let sample = "Hello Qubix"
 let copied = ref false
 
@@ -11,10 +11,10 @@ let handle_key key : Demo.reply =
   | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then
-        if Control.state control = No_text then control.result <- "Nothing selected: nothing copied"
+        if Control.state control = No_text then control.result <- "Nothing is selected to copy."
         else begin
           copied := true;
-          control.result <- Printf.sprintf "Copied %d characters" (String.length sample)
+          control.result <- Printf.sprintf "%d characters are copied." (String.length sample)
         end;
       Stay
 
@@ -26,10 +26,10 @@ let view () =
   column () |> gap Medium |> disabled (Control.disabled control)
   |> children
        [
-         row () |> alignment Center |> children [ text "Say "; selection; text " to your friends" ];
-         text ("clipboard: " ^ if !copied then sample else "empty") |> color Name;
+         row () |> alignment Center |> children [ text "Say "; selection; text " to your friends." ];
+         text ("Clipboard: " ^ if !copied then sample else "Empty") |> color Name;
        ]
-  |> Control.view control ~hints:[ ("ent", "copy") ]
+  |> Control.view control ~hints:[ ("Ent", "Copy") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)

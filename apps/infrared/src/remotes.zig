@@ -4,7 +4,7 @@
 //! The file has one line per remote or button; a # starts a comment. A remote's buttons
 //! follow its line, six to a page:
 //!
-//!     remote TV                         a remote, with a name of up to 12 characters
+//!     remote TV                         a remote, with a name of up to 12 bytes
 //!     button Mute                       a button with nothing learned yet
 //!     button Power nec 10 01            NEC: address and command, in hexadecimal
 //!     button Ch+ necx 2D10 05           extended NEC, with a 16-bit address
@@ -13,7 +13,7 @@
 //!                                       spaces (-) in microseconds, starting and ending
 //!                                       with a pulse
 //!
-//! A label is one word of up to 11 characters. "-" stands for an empty label, on the buttons
+//! A label is one word of up to 11 bytes. "-" stands for an empty label, on the buttons
 //! that fill up a page.
 
 const std = @import("std");

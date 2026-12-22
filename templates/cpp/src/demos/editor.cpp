@@ -13,7 +13,7 @@ using qubix::Role;
 using qubix::Space;
 
 enum class State { normal, read_only, disabled };
-constexpr std::string_view states[] = {"Normal", "Read only", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Read Only", "Disabled"};
 constexpr size_t width = 30;
 using Line = std::array<char, width>;
 
@@ -67,10 +67,10 @@ struct Editor {
         }
         if (!qubix::is(key, QUBIX_KEY_ENTER)) return Reply::stay;
         if (control.state() == State::read_only) {
-            control.result = "Read only: nothing inserted";
+            control.result = "It's read only: nothing is inserted.";
         } else {
             insert();
-            control.result = "Inserted a";
+            control.result = "An a is inserted.";
         }
         return Reply::stay;
     }
@@ -87,8 +87,8 @@ struct Editor {
             lines.child(shown);
         }
         control.view(ui, {
-            {"z/c", "cursor"},
-            {"ent", "insert"},
+            {"Z/C", "Cursor"},
+            {"Ent", "Insert"},
         }, lines);
     }
 };
@@ -103,7 +103,7 @@ extern constexpr Demo demo = Demo::of<Editor>({
         .kind = Kind::simulation,
         .api = {},
         .terms = terms,
-        .use = "Text over several lines, as a note.",
+        .use = "Edit several lines of text, as notes.",
         .keys = "Z/C moves the cursor, Enter inserts an a.",
         .result = "It pretends: Enter puts an a. Read only changes nothing.",
     },

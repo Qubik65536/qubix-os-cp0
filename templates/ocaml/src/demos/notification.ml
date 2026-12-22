@@ -2,7 +2,7 @@
 
 type state = Normal | Long_text | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Long_text, "Long text"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Long_text, "Long Text"); (Disabled, "Disabled") |]
 let chats = [| "Chat with Ana"; "Chat with Ben"; "Chat with Cai" |]
 let focus = { (Qubix.Tabs_state.make ~vertical:true ()) with selected = 1 }
 let shown = ref true
@@ -31,7 +31,7 @@ let view () =
     notification (if Control.state control = Long_text then "Ben: are you coming to the party tonight?" else "Ben: on my way");
   (* The banner takes the top of the content, so the states go to the bottom. *)
   menu focus chats |> fill_width |> disabled (Control.disabled control)
-  |> Control.view_states_below control ~hints:[ ("f/x", "move"); ("ent", "dismiss") ]
+  |> Control.view_states_below control ~hints:[ ("F/X", "Move"); ("Ent", "Dismiss") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)

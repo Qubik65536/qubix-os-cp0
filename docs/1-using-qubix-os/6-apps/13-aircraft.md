@@ -43,10 +43,10 @@ Choose an aircraft and press **Enter**. **Look** says how high above the horizon
 
 | What You See | What to Do |
 | --- | --- |
-| You see `Listening on 1090 MHz.` and nothing more. | Nothing has arrived yet. Put the antenna at a window or outside. |
+| You see `It listens on 1090 MHz.` and nothing more. | Nothing has arrived yet. Put the antenna at a window or outside. |
 | `Where are you?` | Set your place. The list works without it. |
 | An aircraft is only in the list. | It doesn't send its position. |
-| `Radio has the receiver.` | Only one app can use it: the one that you opened last. Close Radio. |
+| `Another app has the receiver.` | Only one app can use it: the one that you opened last. Close Radio. |
 | You see another message about the receiver. | See [Radio](14-radio.md#if-it-doesnt-work). |
 
 `/usr/lib/qubix/qubix-aircraft --check` in Terminal listens for ten seconds and says what it finds.

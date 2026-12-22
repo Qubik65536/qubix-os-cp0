@@ -33,14 +33,14 @@ const PartsCounter = struct {
     }
 
     pub fn view(self: *const PartsCounter, ui: *kit.Ui) void {
-        ui.title("parts");
+        ui.title("Parts");
         ui.hints(if (self.confirming) &.{
-            .{ .key = "ent", .action = "reset" },
-            .{ .key = "esc", .action = "keep" },
+            .{ .key = "Ent", .action = "Reset" },
+            .{ .key = "Esc", .action = "Keep" },
         } else &.{
-            .{ .key = "f/x", .action = "part" },
-            .{ .key = "z/c", .action = "-/+" },
-            .{ .key = "bksp", .action = "reset" },
+            .{ .key = "F/X", .action = "Part" },
+            .{ .key = "Z/C", .action = "-/+" },
+            .{ .key = "Bksp", .action = "Reset" },
         });
         var items: [parts.len]kit.ui.ListItem = undefined;
         var total: u32 = 0;
@@ -50,7 +50,7 @@ const PartsCounter = struct {
         }
         ui.add(.{
             ui.list(&self.list, &items, .{}),
-            ui.textf("{d} parts in total", .{total}).padding(.small),
+            ui.textf("{d} Parts in Total", .{total}).padding(.small),
         });
         if (self.confirming) ui.dialog("Reset all counts?", &.{"Reset"}, &reset_focus);
     }
@@ -58,12 +58,12 @@ const PartsCounter = struct {
 
 pub const demo = Demo.of(PartsCounter, .{
     .info = .{
-        .name = "Parts counter",
+        .name = "Parts Counter",
         .category = .recipes,
         .kind = .recipe,
         .api = &.{ "ui.list", "ListState", "ui.dialog" },
         .terms = &.{ "counter", "confirm", "inventory" },
-        .use = "A list, values that change in place, and a question before losing data.",
+        .use = "Change values in place in a list, and ask before data is lost.",
         .keys = "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",
         .result = "Cancelling keeps every count. The total follows each change.",
     },

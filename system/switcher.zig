@@ -3,7 +3,9 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const App = @import("apps.zig").App;
+const apps = @import("apps.zig");
+
+const App = apps.App;
 
 const preview_width = 200;
 const preview_height = 106;
@@ -69,8 +71,10 @@ fn drawPreview(canvas: *kit.Canvas, theme: *const kit.Theme, entry: *const Entry
             const bitmap = entry.app.bitmap orelse entry.app.icon.bitmap();
             bitmap.draw(canvas, middle - 12, preview_top + 30, if (is_selected) theme.icon else theme.main);
         }
-        const name_left = left + @divTrunc(preview_width - kit.mono.measure(entry.app.name), 2);
-        kit.mono.draw(canvas, name_left, preview_top + 66, entry.app.name, if (is_selected) theme.name else theme.text);
+        var buffer: [apps.max_name]u8 = undefined;
+        const title = entry.app.title(&buffer);
+        const title_left = left + @divTrunc(preview_width - kit.mono.measure(title), 2);
+        kit.mono.draw(canvas, title_left, preview_top + 66, title, if (is_selected) theme.name else theme.text);
         return;
     };
     for (0..preview_height) |y| for (0..preview_width) |x| {
@@ -153,18 +157,19 @@ pub const Switcher = struct {
     pub fn render(self: *const Switcher, canvas: *kit.Canvas, context: kit.Context) void {
         const theme = context.theme;
         var title_buffer: [24]u8 = undefined;
-        var title: []const u8 = "switcher";
+        var title: []const u8 = "Switcher";
         if (self.count == 0) {
-            kit.mono.draw(canvas, 12, 58, "No apps are open", theme.text);
+            kit.mono.draw(canvas, 12, 58, "No apps are open.", theme.text);
         } else {
-            title = std.fmt.bufPrint(&title_buffer, "switcher  {d}/{d}", .{ self.selected + 1, self.count }) catch unreachable;
+            title = std.fmt.bufPrint(&title_buffer, "Switcher  {d}/{d}", .{ self.selected + 1, self.count }) catch unreachable;
             if (self.count > 1) {
                 drawPreview(canvas, theme, &self.entries[self.neighbour(-1)], preview_left - gap - preview_width, false);
                 drawPreview(canvas, theme, &self.entries[self.neighbour(1)], preview_left + preview_width + gap, false);
             }
             const entry = &self.entries[self.selected];
             drawPreview(canvas, theme, entry, preview_left, true);
-            kit.mono.draw(canvas, 6, info_top, entry.app.name, theme.name);
+            var name_buffer: [apps.max_name]u8 = undefined;
+            kit.mono.draw(canvas, 6, info_top, entry.app.title(&name_buffer), theme.name);
             kit.mono.draw(canvas, @divTrunc(kit.width - kit.mono.measure(entry.task), 2), info_top, entry.task, theme.text);
             var right: i32 = kit.width - 6;
             if (entry.memory_kib) |kib| {
@@ -173,16 +178,16 @@ pub const Switcher = struct {
                 kit.mono.drawRightAligned(canvas, right, info_top, shown, theme.highlight);
                 right -= kit.mono.measure(shown) + kit.mono.advance;
             }
-            if (entry.running) kit.mono.drawRightAligned(canvas, right, info_top, "running", theme.text);
+            if (entry.running) kit.mono.drawRightAligned(canvas, right, info_top, "Running", theme.text);
         }
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
         kit.widgets.drawHintBar(canvas, theme, if (self.count == 0) &.{
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Esc", .action = "Back" },
         } else &.{
-            .{ .key = "z/c", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "del", .action = "close" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Del", .action = "Close" },
+            .{ .key = "Esc", .action = "Back" },
         }, null);
     }
 };

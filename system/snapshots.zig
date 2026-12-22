@@ -60,7 +60,7 @@ const Snapshot = struct {
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
     /// The apps on Home: those that come with the system, also with three installed ones, with
     /// official ones after those, or with as many as Home shows. Or with official ones that were
-    /// there before Qubix and are only in All apps.
+    /// there before Qubix and are only in All Apps.
     apps: enum { bundled, installed, official, many, before } = .bundled,
     /// The app that has just ended with an error, by its key.
     failed: ?[]const u8 = null,
@@ -89,6 +89,9 @@ const Picture = enum {
     messages_incoming,
     messages_listening,
     messages_no_codec,
+    messages_channels,
+    messages_add_channel,
+    messages_region,
     ssh,
     python,
     ocaml,
@@ -361,7 +364,7 @@ const with_before = built ++ [_]apps.App{
     .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio", .picture = &drawings.pictures[1] },
     .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
 };
-/// All apps, with Dice Cup selected.
+/// All Apps, with Dice Cup selected.
 const all_apps = "key down a\nkey down c\nkey down x\nkey down x\nkey down x\n";
 /// As many installed apps as Home shows, with numbers for names.
 const many_apps = many: {
@@ -485,6 +488,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "messages-incoming", .events = device, .picture = .messages_incoming },
     .{ .name = "messages-listening", .events = device, .picture = .messages_listening },
     .{ .name = "messages-no-codec", .events = device, .picture = .messages_no_codec },
+    .{ .name = "messages-channels", .events = device, .picture = .messages_channels },
+    .{ .name = "messages-add-channel", .events = device, .picture = .messages_add_channel },
+    .{ .name = "messages-region", .events = device, .picture = .messages_region },
     .{ .name = "ssh", .events = device, .picture = .ssh },
     .{ .name = "python", .events = device, .picture = .python },
     .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
@@ -698,12 +704,15 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec => {
+        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region => {
             messages.showExample(switch (picture) {
                 .messages => .chat,
                 .messages_radio => .talking,
                 .messages_listening => .listening,
                 .messages_no_codec => .no_codec,
+                .messages_channels => .channels,
+                .messages_add_channel => .add_channel,
+                .messages_region => .region,
                 else => .incoming,
             });
             messages.render(&canvas, context);

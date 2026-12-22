@@ -1,6 +1,6 @@
 # Stops Qubix OS and brings the stock launcher back.
 [Unit]
-Description=Return to the stock launcher
+Description=Return to the Stock Launcher
 
 [Service]
 Type=oneshot

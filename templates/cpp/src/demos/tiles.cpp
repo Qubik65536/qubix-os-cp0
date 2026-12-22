@@ -17,16 +17,16 @@ struct App {
     std::string_view name;
 };
 constexpr App apps[] = {
-    {QUBIX_ICON_SETTINGS, "settings"},
-    {QUBIX_ICON_FILES, "files"},
-    {QUBIX_ICON_TERMINAL, "terminal"},
-    {QUBIX_ICON_NETWORK, "network"},
-    {QUBIX_ICON_SSH, "ssh"},
-    {QUBIX_ICON_KEYBOARD, "keyboard"},
-    {QUBIX_ICON_GPS, "gps"},
-    {QUBIX_ICON_MESSAGES, "messages"},
-    {QUBIX_ICON_LISTENER, "listener"},
-    {QUBIX_ICON_NFC, "nfc"},
+    {QUBIX_ICON_SETTINGS, "Settings"},
+    {QUBIX_ICON_FILES, "Files"},
+    {QUBIX_ICON_TERMINAL, "Terminal"},
+    {QUBIX_ICON_NETWORK, "Network"},
+    {QUBIX_ICON_SSH, "SSH"},
+    {QUBIX_ICON_KEYBOARD, "Keyboard"},
+    {QUBIX_ICON_GPS, "GPS"},
+    {QUBIX_ICON_MESSAGES, "Messages"},
+    {QUBIX_ICON_LISTENER, "Listener"},
+    {QUBIX_ICON_NFC, "NFC"},
 };
 constexpr int count = std::size(apps);
 
@@ -64,15 +64,15 @@ struct Tiles {
     void view(qubix::Ui &ui) const {
         if (opened) {
             ui.title(apps[selected].name);
-            ui.hint("esc", "back");
-            ui.add(ui.text("A placeholder for the app. Esc returns to the same tile.").wrap().color(Role::name).padding(Space::medium));
+            ui.hint("Esc", "Back");
+            ui.add(ui.text("This is a placeholder for the app. Esc returns to the same tile.").wrap().color(Role::name).padding(Space::medium));
             return;
         }
         ui.title("qubix@cp0:~$");
         ui.hints({
-            {"ent", "open"},
-            {"fxzc", "move"},
-            {"esc", "back"},
+            {"Ent", "Open"},
+            {"FXZC", "Move"},
+            {"Esc", "Back"},
         });
         ui.pages((count + paging::per_page - 1) / paging::per_page, selected / paging::per_page);
         ui.add(grid(ui));
@@ -90,7 +90,7 @@ extern constexpr Demo demo = Demo::of<Tiles>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A launcher-style grid: big targets that four keys reach.",
+        .use = "Show a launcher-style grid: big targets that four keys reach.",
         .keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
         .result = "A short last row ends at its last tile. The selection survives the placeholder.",
     },

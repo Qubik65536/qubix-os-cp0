@@ -51,11 +51,11 @@ Everything happens on the device. Esc cancels the work, and you can listen meanw
 
 | What You See | What to Do |
 | --- | --- |
-| `No speech-to-text program.` | `whisper-cli` is missing. Recording works without it. |
-| `No speech model found.` | Put a model in the folder above. |
-| `No speech found in this recording.` | Speak nearer to the microphone. |
+| `There is no speech-to-text program.` | `whisper-cli` is missing. Recording works without it. |
+| `There is no speech model.` | Put a model in the folder above. |
+| `There is no speech in this recording.` | Speak nearer to the microphone. |
 | `The card is full: the take was saved.` | Recording has stopped, and what you had is saved. Delete files you don't need. |
-| `Can't write to the recordings folder.` | Recorder can't use `~/recordings`. Your user has to be able to write there. |
+| `Recorder can't write to ~/recordings.` | Your user has to be able to write in this folder. |
 
 ## Good to Know
 

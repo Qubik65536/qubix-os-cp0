@@ -35,8 +35,8 @@ const Notification = struct {
         if (self.shown) ui.notification(if (self.control.state() == .long_text) "Ben: are you coming to the party tonight?" else "Ben: on my way");
         // The banner takes the top of the content, so the states go to the bottom.
         self.control.viewStatesBelow(ui, &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "dismiss" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Dismiss" },
         }, ui.menu(&self.focus, &chats).fillWidth().disabled(self.control.disabled()));
     }
 };
@@ -49,7 +49,7 @@ test "the banner covers none of the screen's parts, so the states stay in view" 
     const notification: Notification = .{};
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
     // As the catalogue shows it, under the title bar.
-    ui.title("notification");
+    ui.title("Notification");
     notification.view(&ui);
     ui.end();
     // The banner lies over the top of the content, as high as a compact control.

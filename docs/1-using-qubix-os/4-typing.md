@@ -9,7 +9,8 @@ Each key has up to three legends: the key itself, **orange** with **Fn**, and **
 | To Type | What to Do |
 | --- | --- |
 | A Capital | Press Shift and the letter. |
-| A Blue Symbol, Such as `!` | Press Sym and the key, here 1. |
+| `!@#$%^&*()` | Press Shift and a number, as on a full keyboard. |
+| A Blue Symbol, Such as `+` | Press Sym and the key, here T. `!` to `)` are on Sym and the numbers too. |
 | An Orange Key, Such as F6 | Press Fn and the key, here 6. |
 
 You can use Shift, Sym and Fn in three ways:
@@ -18,7 +19,7 @@ You can use Shift, Sym and Fn in three ways:
 - **Tap** it. It counts for the next key only.
 - **Tap it twice** to lock it. Tap it again to unlock it.
 
-Ctrl has to be held.
+Ctrl has to be held. In official apps Shift and a number types the number: use Sym there.
 
 | Orange Keys | With Fn |
 | --- | --- |
@@ -115,7 +116,7 @@ emoji. You can add it with one command, and go back at any time.
 | --- | --- | --- |
 | Right at Once, of 30 Examples | 25 | 26 |
 | Storage | 47 MB | 74 MB More |
-| Memory While You Type Chinese | 25 MB | Up to 100 MB |
+| Memory While You Type Chinese | 25 MB | 80 MB |
 
 The device has 512 MB of memory for everything, so stay with Luna Pinyin if you keep many apps open.
 

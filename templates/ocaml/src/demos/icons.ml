@@ -16,7 +16,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "browse"); ("esc", "back") ];
+  hints [ ("Z/C", "Browse"); ("Esc", "Back") ];
   (* Centred on the screen, not scaled: icons are drawn pixel for pixel. The space above and the
      names below share the room, so the icon stays in the middle. *)
   column () |> grow |> alignment Center

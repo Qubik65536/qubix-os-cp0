@@ -82,15 +82,15 @@ pub const Command = union(enum) {
         };
     }
 
-    /// A short name for the tile, such as "nec" or "raw".
+    /// A short name for the tile, such as "NEC" or "Raw".
     pub fn tag(self: *const Command) []const u8 {
         return switch (self.*) {
-            .nec => "nec",
-            .raw => "raw",
+            .nec => "NEC",
+            .raw => "Raw",
         };
     }
 
-    /// What the command is, such as "NEC 10:03", "NEC 2D10:05" or "Raw 23 timings".
+    /// What the command is, such as "NEC 10:03", "NEC 2D10:05" or "Raw 23 Timings".
     pub fn describe(self: *const Command, buffer: []u8) []const u8 {
         return switch (self.*) {
             .nec => |code| switch (code.kind()) {
@@ -98,7 +98,7 @@ pub const Command = union(enum) {
                 .necx => std.fmt.bufPrint(buffer, "NEC {X:0>4}:{X:0>2}", .{ code.address(), code.command() }),
                 .nec32 => std.fmt.bufPrint(buffer, "NEC {X:0>8}", .{code.word()}),
             },
-            .raw => |*raw| std.fmt.bufPrint(buffer, "Raw {d} timings", .{raw.len}),
+            .raw => |*raw| std.fmt.bufPrint(buffer, "Raw {d} Timings", .{raw.len}),
         } catch "";
     }
 };
@@ -156,5 +156,5 @@ test "held buttons repeat as their protocol does" {
     var text: [32]u8 = undefined;
     try std.testing.expectEqualStrings("NEC 10:03", pressed.describe(&text));
     try std.testing.expectEqualStrings("NEC 2D10:05", (Command{ .nec = .extended(0x2D10, 5) }).describe(&text));
-    try std.testing.expectEqualStrings("Raw 3 timings", raw.describe(&text));
+    try std.testing.expectEqualStrings("Raw 3 Timings", raw.describe(&text));
 }

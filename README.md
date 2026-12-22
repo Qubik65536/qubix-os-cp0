@@ -55,8 +55,8 @@ cargo run
 
 [First Steps](docs/1-using-qubix-os/2-first-steps.md) explains the rest.
 
-**In a browser, without building anything:** download [First-time setup](docs/walkthrough.html) or
-the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub and open it.
+**In a browser, without building anything:** download [First-Time Setup](docs/walkthrough.html) or
+the [UI Kit Catalogue](docs/catalogue.html) with **Download raw file** on GitHub and open it.
 
 ## Put It on a Device
 

@@ -10,22 +10,22 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.tile", "drawTile", "ui.pages"],
     terms: &["grid", "home"],
-    use_case: "A launcher-style grid: big targets that four keys reach.",
+    use_case: "Show a launcher-style grid: big targets that four keys reach.",
     keys: "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
     result: "A short last row ends at its last tile. The selection survives the placeholder.",
 };
 
 const APPS: [(i32, &str); 10] = [
-    (icon::SETTINGS, "settings"),
-    (icon::FILES, "files"),
-    (icon::TERMINAL, "terminal"),
-    (icon::NETWORK, "network"),
-    (icon::SSH, "ssh"),
-    (icon::KEYBOARD, "keyboard"),
-    (icon::GPS, "gps"),
-    (icon::MESSAGES, "messages"),
-    (icon::LISTENER, "listener"),
-    (icon::NFC, "nfc"),
+    (icon::SETTINGS, "Settings"),
+    (icon::FILES, "Files"),
+    (icon::TERMINAL, "Terminal"),
+    (icon::NETWORK, "Network"),
+    (icon::SSH, "SSH"),
+    (icon::KEYBOARD, "Keyboard"),
+    (icon::GPS, "GPS"),
+    (icon::MESSAGES, "Messages"),
+    (icon::LISTENER, "Listener"),
+    (icon::NFC, "NFC"),
 ];
 
 #[derive(Default)]
@@ -77,9 +77,9 @@ impl Demo for Tiles {
     fn view(&self, ui: &mut Ui) {
         if self.opened {
             ui.title(APPS[self.selected].1);
-            ui.hint("esc", "back");
+            ui.hint("Esc", "Back");
             ui.add(
-                ui.text("A placeholder for the app. Esc returns to the same tile.")
+                ui.text("This is a placeholder for the app. Esc returns to the same tile.")
                     .wrap()
                     .color(Role::Name)
                     .padding(Space::Medium),
@@ -88,9 +88,9 @@ impl Demo for Tiles {
         }
         ui.title("qubix@cp0:~$");
         ui.hints(&[
-            Hint { key: "ent", action: "open" },
-            Hint { key: "fxzc", action: "move" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Ent", action: "Open" },
+            Hint { key: "FXZC", action: "Move" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         ui.pages(APPS.len().div_ceil(PER_PAGE) as u32, (self.selected / PER_PAGE) as u32);
         ui.add(self.grid(ui));

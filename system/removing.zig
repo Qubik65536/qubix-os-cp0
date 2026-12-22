@@ -1,5 +1,5 @@
 //! The screens that remove an app and bring one back: the question, the password, how far the work is
-//! and why it failed. The menus of Home and All apps lead here. The work itself is in removal.zig.
+//! and why it failed. The menus of Home and All Apps lead here. The work itself is in removal.zig.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -23,16 +23,16 @@ const Entry = enum {
 
     fn label(self: Entry) []const u8 {
         return switch (self) {
-            .bring_back => "Bring back",
-            .delete_copy => "Delete the copy",
+            .bring_back => "Bring Back",
+            .delete_copy => "Delete the Copy",
         };
     }
 };
 
 const menu_hints = [_]kit.widgets.Hint{
-    .{ .key = "f/x", .action = "move" },
-    .{ .key = "ent", .action = "choose" },
-    .{ .key = "esc", .action = "back" },
+    .{ .key = "F/X", .action = "Move" },
+    .{ .key = "Ent", .action = "Choose" },
+    .{ .key = "Esc", .action = "Back" },
 };
 
 /// Where the work happens. The tests and pictures give their own.
@@ -55,7 +55,7 @@ pub const Removing = struct {
     job: removal.Job = .{},
     copies: removal.Copies = .{},
     password: kit.Password = .{},
-    /// What All apps shows of the copies.
+    /// What All Apps shows of the copies.
     list: [removal.max_copies]App = undefined,
     pictures: [removal.max_copies]kit.picture.Picture = undefined,
     stage: Stage = .closed,
@@ -141,7 +141,7 @@ pub const Removing = struct {
         for (self.list[0..self.copies.count], 0..) |*app, index| app.* = self.tileOf(loader, index, buffer);
     }
 
-    /// The removed apps with a copy, for the end of All apps.
+    /// The removed apps with a copy, for the end of All Apps.
     pub fn removed(self: *const Removing) []const App {
         return self.list[0..self.copies.count];
     }
@@ -186,14 +186,15 @@ pub const Removing = struct {
     /// does one that the Store doesn't have, such as one that came from a file.
     pub fn ask(self: *Removing, app: *const App, was_before: bool) void {
         if (!self.canRemove()) return;
-        self.name.set(app.name);
+        var buffer: [apps.max_name]u8 = undefined;
+        self.name.set(app.title(&buffer));
         self.keeps_copy = app.isOfficial() and (was_before or !self.look.is_offered);
         const others = if (self.look.answer()) |facts| facts.other_apps else 0;
         var also: [48]u8 = undefined;
         self.message.print("Remove {s}?{s}{s}", .{
-            app.name,
+            self.name.get(),
             if (others == 0) "" else std.fmt.bufPrint(&also, " {d} more {s} with it.", .{ others, if (others == 1) "app goes" else "apps go" }) catch unreachable,
-            if (!app.isOfficial()) "" else if (self.keeps_copy) " It goes from the stock launcher too. All apps keeps a copy." else " It goes from the stock launcher too. The Store has it.",
+            if (!app.isOfficial()) "" else if (self.keeps_copy) " It goes from the stock launcher too. All Apps keeps a copy." else " It goes from the stock launcher too. The Store has it.",
         });
         self.askWith(.asking, "Remove");
     }
@@ -258,7 +259,7 @@ pub const Removing = struct {
         if (self.stage != .working) return .none;
         const is_return = self.job.kind == .bring_back;
         switch (self.job.phase) {
-            .locked => if (!self.password.isOpen()) self.password.open(self.place.io, .{ .sudo = self.place.sudo }, "{s} {s} needs your password", .{ if (is_return) "Installing" else "Removing", self.name.get() }),
+            .locked => if (!self.password.isOpen()) self.password.open(self.place.io, .{ .sudo = self.place.sudo }, "{s} {s} needs your password.", .{ if (is_return) "Installing" else "Removing", self.name.get() }),
             .done => {
                 self.close();
                 self.readCopies();
@@ -361,7 +362,7 @@ pub const Removing = struct {
             .password => {
                 self.stage = .working;
                 self.job.phase = .locked;
-                self.password.open(self.place.io, .{ .user = "sample" }, "Removing {s} needs your password", .{app.name});
+                self.password.open(self.place.io, .{ .user = "sample" }, "Removing {s} needs your password.", .{app.name});
                 self.password.showTyped(false);
             },
             .failed => {
@@ -397,10 +398,10 @@ pub const Removing = struct {
     fn caption(self: *const Removing, b: kit.Builder) []const u8 {
         const percent = self.job.percent();
         return switch (self.job.phase) {
-            .copying => b.format("Making a copy {d}%", .{percent}),
-            .running => if (self.job.kind == .remove_own) "Removing" else b.format("{s} {d}%. It can't stop now.", .{ if (self.job.kind == .remove) "Removing" else "Installing", percent }),
+            .copying => b.format("Making a Copy {d}%", .{percent}),
+            .running => if (self.job.kind == .remove_own) "Removing" else b.format("{d}% is done. It can't stop now.", .{percent}),
             // apt alone takes 18 seconds on the device.
-            else => "Checking the package, up to 30 s",
+            else => "The package check takes up to 30 s.",
         };
     }
 
@@ -410,7 +411,7 @@ pub const Removing = struct {
             self.list[self.copy].iconOn(b, .background),
             b.column(.{
                 b.text(self.name.get()).ellipsis().color(.name),
-                b.text(if (size < 1 << 20) "Removed, with a copy" else b.format("Removed, copy {d} MB", .{size >> 20})),
+                b.text(if (size < 1 << 20) "Removed, with a Copy" else b.format("Removed, Copy {d} MB", .{size >> 20})),
             }).grow(),
         }).gap(.medium).alignment(.center).paddingX(.small).paddingBottom(.small);
     }
@@ -445,12 +446,12 @@ pub const Removing = struct {
         };
         const shown = self.body(b);
         return .{
-            .title = if (self.stage == .menu or self.stage == .asking_delete) b.format("all apps / {s}", .{self.name.get()}) else if (is_removal) "remove" else "bring back",
+            .title = if (self.stage == .menu or self.stage == .asking_delete) b.format("All Apps / {s}", .{self.name.get()}) else if (is_removal) "Remove" else "Bring Back",
             .body = shown,
             .hints = switch (self.stage) {
                 .menu => .of(&menu_hints),
-                .working => if (self.password.isOpen()) self.password.hints() else if (self.job.canCancel()) .of(&.{.{ .key = "esc", .action = "cancel" }}) else .{},
-                .failed => .of(&.{.{ .key = "esc", .action = "back" }}),
+                .working => if (self.password.isOpen()) self.password.hints() else if (self.job.canCancel()) .of(&.{.{ .key = "Esc", .action = "Cancel" }}) else .{},
+                .failed => .of(&.{.{ .key = "Esc", .action = "Back" }}),
                 else => .{},
             },
             .modal = if (self.stage == .asking or self.stage == .asking_delete) b.dialog(&self.question) else null,
@@ -496,7 +497,7 @@ fn wait(system: *System) !void {
     return error.TooSlow;
 }
 
-/// Opens the menu of an app in All apps and chooses its last entry, which is Remove once the look has
+/// Opens the menu of an app in All Apps and chooses its last entry, which is Remove once the look has
 /// ended.
 fn chooseRemove(system: *System) !void {
     system.screen = .all;
@@ -525,7 +526,7 @@ test "an official app goes after the question and the password, and its copy bri
     // Keep is selected, so a fresh Enter keeps the app.
     try chooseRemove(&system);
     try testing.expect(test_removing.stage == .asking);
-    try testing.expect(std.mem.indexOf(u8, test_removing.message.get(), "All apps keeps a copy") != null);
+    try testing.expect(std.mem.indexOf(u8, test_removing.message.get(), "All Apps keeps a copy") != null);
     // One that came after Qubix goes without a copy only if the Store's list has it.
     test_removing.ask(&tide, false);
     try testing.expect(test_removing.keeps_copy);
@@ -555,7 +556,7 @@ test "an official app goes after the question and the password, and its copy bri
     try testing.expect(!fake.has("root/opt/tide/tide"));
     try testing.expectEqual(null, system.home.find(tide.id));
 
-    // It is the last one in All apps now, and selected. Enter opens its menu.
+    // It is the last one in All Apps now, and selected. Enter opens its menu.
     try testing.expectEqual(1, system.all.removed.len);
     try testing.expectEqual(all_count - 1, system.all.selected);
     try testing.expectEqualStrings("Tide Table", system.all.app(&system.home.layout).name);

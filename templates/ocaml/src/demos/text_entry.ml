@@ -26,7 +26,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("ent", "commit"); ("bksp", "delete"); ("ctrl+u", "clear") ];
+  hints [ ("Ent", "Commit"); ("Bksp", "Delete"); ("Ctrl+U", "Clear") ];
   let lines = List.mapi (fun index text_line -> text text_line |> color (if index = 0 then Name else Text)) !committed in
   add (input line "~$");
   column () |> padding Small |> gap Medium
@@ -37,13 +37,13 @@ let view () =
 let demo =
   Demo.of_view
     {
-      name = "Text entry";
+      name = "Text Entry";
       category = Input;
       kind = Component;
       file = "text_entry";
       api = [ "ui.input"; "TextField"; "drawTextField" ];
       terms = [ "typing"; "field" ];
-      use_case = "Typing into a field. Plain letters type, so they cannot move.";
+      use_case = "Type into a field. Plain letters type, so they cannot move.";
       keys = "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.";
       result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.";
     }

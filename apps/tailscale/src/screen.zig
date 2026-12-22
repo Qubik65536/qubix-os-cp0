@@ -67,10 +67,10 @@ const Answer = struct {
     text: []const u8 = "",
     reason: []const u8 = "",
 
-    /// Why it failed, in words even when the command gave none.
+    /// Why it failed: the first line of the command, or a sentence of ours when it gave none.
     fn why(self: Answer) []const u8 {
-        if (self.outcome == .timed_out) return "it took too long";
-        return if (self.reason.len > 0) self.reason else "no answer";
+        if (self.outcome == .timed_out) return "Time ran out.";
+        return if (self.reason.len > 0) self.reason else "No answer came.";
     }
 
     fn ok(self: Answer) bool {
@@ -134,7 +134,7 @@ pub const Tailscale = struct {
     profiles: saved.Profiles = .{},
     profiles_loaded: bool = false,
     selected_profile: usize = 0,
-    /// The saved tailnet being switched to, while the switch runs.
+    /// A switch to another saved tailnet runs.
     switching: bool = false,
     /// Each online device is checked once when a tailnet's devices first appear.
     checked_round: bool = false,
@@ -264,7 +264,9 @@ pub const Tailscale = struct {
 
     fn ask(self: *Tailscale, wanted: Request) void {
         if (self.source == .sample) return self.answer(wanted, self.sampleAnswer(wanted));
-        if (self.isPending(wanted) or self.queued == max_queue) return;
+        // Checks of many devices leave room for what the user asks for.
+        const room: usize = if (wanted.kind == .ping) max_queue - 4 else max_queue;
+        if (self.isPending(wanted) or self.queued >= room) return;
         self.queue[self.queued] = wanted;
         self.queued += 1;
         self.pump();
@@ -289,7 +291,7 @@ pub const Tailscale = struct {
         var next: status.Tailnet = .{};
         status.parse(got.text, &parse_scratch, &next) catch {
             self.problem = .failed;
-            self.setReason(if (got.ok()) "unreadable status" else got.why());
+            self.setReason(if (got.ok()) "The status is unreadable." else got.why());
             return;
         };
         // Keep each device's checks and the selection, found again by name.
@@ -316,7 +318,7 @@ pub const Tailscale = struct {
     fn applyProfiles(self: *Tailscale, got: Answer) void {
         if (got.outcome == .missing) {
             self.screen = .devices;
-            return self.say("Tailscale isn't installed", .{});
+            return self.say("Tailscale isn't installed.", .{});
         }
         // The list may have been read before, and the selection moved while it was read again: a
         // question that is open must keep its network.
@@ -331,7 +333,7 @@ pub const Tailscale = struct {
     }
 
     fn applyPing(self: *Tailscale, name: []const u8, got: Answer) void {
-        if (got.outcome == .missing) return self.say("Tailscale isn't installed", .{});
+        if (got.outcome == .missing) return self.say("Tailscale isn't installed.", .{});
         const index = self.tailnet.find(name) orelse return;
         if (!self.tailnet.devices[index].online) return;
         const check = checks.parsePing(got.text);
@@ -343,7 +345,7 @@ pub const Tailscale = struct {
         self.switching = false;
         if (!got.ok()) {
             self.screen = .networks;
-            if (got.outcome == .missing) return self.say("Tailscale isn't installed", .{});
+            if (got.outcome == .missing) return self.say("Tailscale isn't installed.", .{});
             return self.say("Can't switch: {s}", .{got.why()});
         }
         if (self.profiles.find(id)) |index| self.profiles.activate(index);
@@ -400,15 +402,15 @@ pub const Tailscale = struct {
     fn openSsh(self: *Tailscale) kit.Action {
         const device = self.selectedDevice() orelse return .none;
         if (!device.online) {
-            self.say("{s} is offline", .{device.name()});
+            self.say("{s} is offline.", .{device.name()});
             return .none;
         }
         if (self.terminal_len == 0) {
-            self.say("Terminal isn't installed", .{});
+            self.say("Terminal isn't installed.", .{});
             return .none;
         }
         std.Io.Dir.cwd().access(self.io, self.terminal[0..self.terminal_len], .{}) catch {
-            self.say("Terminal isn't installed", .{});
+            self.say("Terminal isn't installed.", .{});
             return .none;
         };
         // Terminal runs its one argument as a shell command.
@@ -418,7 +420,7 @@ pub const Tailscale = struct {
 
     fn ping(self: *Tailscale) void {
         const device = self.selectedDevice() orelse return;
-        if (!device.online) return self.say("{s} is offline", .{device.name()});
+        if (!device.online) return self.say("{s} is offline.", .{device.name()});
         self.ask(.with(.ping, device.name()));
     }
 
@@ -518,10 +520,10 @@ pub const Tailscale = struct {
             .failed => ui.emptyState("Can't read Tailscale's status.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
         };
         return switch (self.tailnet.state) {
-            .running => if (self.tailnet.count == 0) ui.emptyState("No other devices on this network.", .{}) else null,
-            .stopped => ui.emptyState("Tailscale is off.", .{ .detail = "Turn it on with: tailscale up" }),
-            .needs_login => ui.emptyState("This network needs a login.", .{ .detail = "Log in with: tailscale login" }),
-            .starting => ui.emptyState("Tailscale is starting...", .{}),
+            .running => if (self.tailnet.count == 0) ui.emptyState("This network has no other devices.", .{}) else null,
+            .stopped => ui.emptyState("Tailscale is off.", .{ .detail = "Type tailscale up in Terminal to turn it on." }),
+            .needs_login => ui.emptyState("This network needs a login.", .{ .detail = "Type tailscale login in Terminal to log in." }),
+            .starting => ui.emptyState("Tailscale is starting.", .{}),
             .other => ui.emptyState("Tailscale isn't running.", .{}),
         };
     }
@@ -529,11 +531,11 @@ pub const Tailscale = struct {
     /// The path and time a device's row shows: its newest check, or what Tailscale reports.
     fn rowReading(self: *const Tailscale, index: usize, buffer: []u8) struct { []const u8, []const u8 } {
         const device = &self.tailnet.devices[index];
-        if (!device.online) return .{ "offline", "--" };
+        if (!device.online) return .{ "Offline", "--" };
         const newest = self.extras[index].history.latest(0) orelse return .{ device.path.label(), "--" };
         return switch (newest) {
             .reply => |reply| .{ reply.path.label(), checks.writeTime(reply.us, buffer) },
-            .no_reply => .{ "no reply", "--" },
+            .no_reply => .{ "No Reply", "--" },
         };
     }
 
@@ -543,7 +545,7 @@ pub const Tailscale = struct {
         const device = &self.tailnet.devices[index];
         var time: [16]u8 = undefined;
         const path, const ms = self.rowReading(index, &time);
-        const strong = device.online and !std.mem.eql(u8, path, "relay") and !std.mem.eql(u8, path, "no reply");
+        const strong = device.online and !std.mem.eql(u8, path, "Relay") and !std.mem.eql(u8, path, "No Reply");
         var name: [name_room + 1]u8 = undefined;
         return .{
             .label = ui.keepBytes(kit.fit(device.name(), name_room, .{}, &name)),
@@ -567,21 +569,21 @@ pub const Tailscale = struct {
         if (self.problemNote(ui)) |note| return ui.add(note);
         var cut: [32]u8 = undefined;
         ui.add(.{
-            ui.textf("{s} / {d} online", .{ kit.fit(self.tailnet.name(), 26, .{}, &cut), self.tailnet.online() }).paddingX(.small),
+            ui.textf("{s} / {d} Online", .{ kit.fit(self.tailnet.name(), 26, .{}, &cut), self.tailnet.online() }).paddingX(.small),
             self.window(ui, self.selected, self.tailnet.count, deviceItem),
         });
     }
 
-    /// A check as its line shows it: the path and the time, "no reply", or a dash.
+    /// A check as its line shows it: the path and the time, "No Reply", or a dash.
     fn readingText(ui: *kit.Ui, check: ?checks.Check, checking: bool) []const u8 {
-        if (checking) return "checking...";
+        if (checking) return "Checking...";
         const shown = check orelse return "--";
         return switch (shown) {
             .reply => |reply| blk: {
                 var time: [16]u8 = undefined;
                 break :blk ui.print("{s:<9}{s:>7}", .{ reply.path.label(), checks.writeTime(reply.us, &time) });
             },
-            .no_reply => "no reply",
+            .no_reply => "No Reply",
         };
     }
 
@@ -630,13 +632,13 @@ pub const Tailscale = struct {
     fn profileItem(self: *const Tailscale, ui: *kit.Ui, index: usize) kit.ui.ListItem {
         const profile = &self.profiles.profiles[index];
         var name: [24]u8 = undefined;
-        return .{ .label = ui.keepBytes(kit.fit(profile.name(), 24, .{}, &name)), .value = if (profile.active) "active" else "saved", .icon = .network };
+        return .{ .label = ui.keepBytes(kit.fit(profile.name(), 24, .{}, &name)), .value = if (profile.active) "Active" else "Saved", .icon = .network };
     }
 
     fn networksView(self: *const Tailscale, ui: *kit.Ui) void {
-        const heading = ui.text("saved on this device").paddingX(.small);
-        if (!self.profiles_loaded) return ui.add(.{ heading, ui.emptyState("Checking saved networks...", .{}) });
-        if (self.profiles.count == 0) return ui.add(.{ heading, ui.emptyState("No saved networks.", .{}) });
+        const heading = ui.text("Saved on This Device").paddingX(.small);
+        if (!self.profiles_loaded) return ui.add(.{ heading, ui.emptyState("Checking Saved Networks...", .{}) });
+        if (self.profiles.count == 0) return ui.add(.{ heading, ui.emptyState("There are no saved networks.", .{}) });
         ui.add(.{ heading, self.window(ui, self.selected_profile, self.profiles.count, profileItem) });
     }
 
@@ -644,21 +646,21 @@ pub const Tailscale = struct {
         const online = if (self.selectedDevice()) |device| device.online else false;
         return switch (self.screen) {
             .devices => if (self.problem == .missing)
-                &.{.{ .key = "esc", .action = "back" }}
+                &.{.{ .key = "Esc", .action = "Back" }}
             else if (!self.listShows())
-                &.{ .{ .key = "t", .action = "nets" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "T", .action = "Nets" }, .{ .key = "Esc", .action = "Back" } }
             else if (online)
-                &.{ .{ .key = "ent", .action = "info" }, .{ .key = "s", .action = "ssh" }, .{ .key = "t", .action = "nets" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "Ent", .action = "Info" }, .{ .key = "S", .action = "SSH" }, .{ .key = "T", .action = "Nets" }, .{ .key = "Esc", .action = "Back" } }
             else
-                &.{ .{ .key = "ent", .action = "info" }, .{ .key = "t", .action = "nets" }, .{ .key = "esc", .action = "back" } },
+                &.{ .{ .key = "Ent", .action = "Info" }, .{ .key = "T", .action = "Nets" }, .{ .key = "Esc", .action = "Back" } },
             .details => if (online)
-                &.{ .{ .key = "p", .action = "ping" }, .{ .key = "s", .action = "ssh" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "P", .action = "Ping" }, .{ .key = "S", .action = "SSH" }, .{ .key = "Esc", .action = "Back" } }
             else
-                &.{.{ .key = "esc", .action = "back" }},
+                &.{.{ .key = "Esc", .action = "Back" }},
             .networks => if (self.profiles.count == 0)
-                &.{.{ .key = "esc", .action = "back" }}
+                &.{.{ .key = "Esc", .action = "Back" }}
             else
-                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } },
+                &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "F/X", .action = "Move" }, .{ .key = "Esc", .action = "Back" } },
             // The question gives its own.
             .confirm => &.{},
         };
@@ -666,12 +668,12 @@ pub const Tailscale = struct {
 
     pub fn view(self: *const Tailscale, ui: *kit.Ui) void {
         ui.title(switch (self.screen) {
-            .devices => "tailscale / devices",
-            .details => "tailscale",
-            .networks, .confirm => "tailscale / networks",
+            .devices => "Tailscale / Devices",
+            .details => "Tailscale",
+            .networks, .confirm => "Tailscale / Networks",
         });
         ui.hints(self.hints());
-        if (self.screen == .devices and self.listShows() and self.tailnet.count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
+        if (self.screen == .devices and self.listShows() and self.tailnet.count > 1) ui.help(&.{.{ .key = "F/X", .action = "Select" }});
         if (self.message) |message| ui.notification(message);
         switch (self.screen) {
             .devices => self.devicesView(ui),
@@ -793,12 +795,12 @@ test "it opens on the active network's devices, each online one checked once" {
     }
     var time: [16]u8 = undefined;
     const path, const ms = app.rowReading(0, &time);
-    try std.testing.expectEqualStrings("direct", path);
+    try std.testing.expectEqualStrings("Direct", path);
     try std.testing.expectEqualStrings("8 ms", ms);
 }
 
 test "the help on Fn+H has the keys that select a device, which the hints leave out" {
-    try expectHelp(startInSample(null), "f/x");
+    try expectHelp(startInSample(null), "F/X");
 }
 
 test "S opens SSH in Terminal for an online device, never for an offline one" {
@@ -811,7 +813,7 @@ test "S opens SSH in Terminal for an online device, never for an offline one" {
     try std.testing.expectEqualStrings("ssh 100.64.0.2", action.open.argument.?);
     select(app, "pi");
     try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey('s')));
-    try std.testing.expectEqualStrings("pi is offline", app.message.?);
+    try std.testing.expectEqualStrings("pi is offline.", app.message.?);
     // In its details too, and P checks nothing.
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey('S')));
@@ -822,7 +824,7 @@ test "S opens SSH in Terminal for an online device, never for an offline one" {
 test "without Terminal beside the app, S says so" {
     const app = startInSample("/no/such/folder");
     try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey('s')));
-    try std.testing.expectEqualStrings("Terminal isn't installed", app.message.?);
+    try std.testing.expectEqualStrings("Terminal isn't installed.", app.message.?);
     _ = app.handleKey(letterKey('x'));
     try std.testing.expectEqual(null, app.message);
 }
@@ -858,7 +860,7 @@ test "a device that goes offline loses its readings, keeps its place, and isn't 
     try std.testing.expectEqual(0, app.extras[app.selected].history.count);
     _ = app.handleKey(letterKey('p'));
     try std.testing.expectEqual(0, app.extras[app.selected].history.count);
-    try std.testing.expectEqualStrings("nas is offline", app.message.?);
+    try std.testing.expectEqualStrings("nas is offline.", app.message.?);
     // The laptop kept its check.
     try std.testing.expectEqual(1, app.extras[app.tailnet.find("laptop").?].history.count);
 }
@@ -960,11 +962,11 @@ test "a missing tailscale program, or a status that can't be read, is told" {
     try std.testing.expectEqual(Problem.failed, app.problem.?);
     try std.testing.expectEqualStrings("failed to connect to local tailscaled", app.reason_buffer[0..app.reason_len]);
     app.applyProfiles(.{ .outcome = .missing });
-    try std.testing.expectEqualStrings("Tailscale isn't installed", app.message.?);
+    try std.testing.expectEqualStrings("Tailscale isn't installed.", app.message.?);
     // Without the program, T would have nothing to list.
     app.applyStatus(.{ .outcome = .missing });
     try std.testing.expectEqual(1, app.hints().len);
-    try std.testing.expectEqualStrings("esc", app.hints()[0].key);
+    try std.testing.expectEqualStrings("Esc", app.hints()[0].key);
     _ = app.handleKey(letterKey('t'));
     try std.testing.expectEqual(Screen.devices, app.screen);
 }
@@ -972,17 +974,17 @@ test "a missing tailscale program, or a status that can't be read, is told" {
 test "while a note stands in for the devices, no key acts on them" {
     const app = startInSample("/no/such/folder");
     app.applyStatus(.{ .outcome = .timed_out });
-    try std.testing.expectEqualStrings("it took too long", app.reason_buffer[0..app.reason_len]);
+    try std.testing.expectEqualStrings("Time ran out.", app.reason_buffer[0..app.reason_len]);
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(Screen.devices, app.screen);
     _ = app.handleKey(letterKey('s'));
     try std.testing.expectEqual(null, app.message);
-    try std.testing.expectEqualStrings("t", app.hints()[0].key);
+    try std.testing.expectEqualStrings("T", app.hints()[0].key);
     // T still lists the networks, and offers to open one only when there is one.
     _ = app.handleKey(letterKey('t'));
-    try std.testing.expectEqualStrings("ent", app.hints()[0].key);
+    try std.testing.expectEqualStrings("Ent", app.hints()[0].key);
     app.applyProfiles(.{ .outcome = .exited, .code = 1 });
-    try std.testing.expectEqualStrings("esc", app.hints()[0].key);
+    try std.testing.expectEqualStrings("Esc", app.hints()[0].key);
 }
 
 test "a long reason is cut, not replaced" {

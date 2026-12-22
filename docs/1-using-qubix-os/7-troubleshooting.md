@@ -11,7 +11,7 @@ This page says what to do about what you see. Messages are written as the screen
 
 | What You See | What to Do |
 | --- | --- |
-| `No device on ADB.` | Set the side switch to **Slave**, use the right USB-C port and a data cable, and switch ADB on in the Settings of the device. `adb devices` must list it. |
+| `There is no device on ADB.` | Set the side switch to **Slave**, use the right USB-C port and a data cable, and switch ADB on in the Settings of the device. `adb devices` must list it. |
 | `More than one device is on ADB` | Disconnect the others. |
 | `adb isn't on this computer's PATH` | Install ADB on the computer. |
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb`. |
@@ -21,20 +21,20 @@ This page says what to do about what you see. Messages are written as the screen
 | You want to know why it crashed. | Type `journalctl --user -u qubix.service -e`, as your user. |
 | The screen stays empty or frozen. | Type `qubix launcher set stock --now` over ADB or SSH. If that doesn't help, restart the device. |
 | Wi-Fi got worse after the installation. | Restart the device once. To go without the changed Wi-Fi settings, delete the file in `/usr/lib/firmware/updates/brcm` with `sudo` and restart. The next update of Qubix OS brings it back. |
-| `qubix: nobody is logged in on this device.` | The command ran before your user was logged in. Wait until the device has started. |
-| `qubix: there is no stock launcher on this device.` | Its package, `applaunch`, isn't installed. Qubix OS is the only launcher then. |
+| `qubix: Nobody is logged in on this device.` | The command ran before your user was logged in. Wait until the device has started. |
+| `qubix: There is no stock launcher on this device.` | Its package, `applaunch`, isn't installed. Qubix OS is the only launcher then. |
 
 ## Keys and Screen
 
 | What You See | What to Do |
 | --- | --- |
 | The screen is dark. | Press a key. The first one only turns the screen on. If that doesn't help, make it brighter with Fn+I. |
-| The Lock Screen says `tab, then enter`. | Tap Tab, then press Enter. |
+| The Lock Screen says `Tab, Then Enter`. | Tap Tab, then press Enter. |
 | Letters come out as capitals or symbols. | Shift, Sym or Fn is locked. Tap it once. |
 | Nothing happens after holding Esc or Tab. | Hold it until the notice has counted down, 3 seconds. |
 | F, X, Z and C type letters instead of moving. | Hold Fn with them. |
-| `Battery at 10%. Connect the charger` | Connect it, or save your work. Qubix OS doesn't turn the device off by itself. |
-| `Can't save a screenshot` | See whether the storage is full: Settings, Device, Storage. |
+| `Connect the charger: 10% is left.` | Connect it, or save your work. Qubix OS doesn't turn the device off by itself. |
+| `The screenshot wasn't saved.` | See whether the storage is full: Settings, Device, Storage. |
 | There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. |
 
 ## Apps
@@ -42,10 +42,10 @@ This page says what to do about what you see. Messages are written as the screen
 | What You See | What to Do |
 | --- | --- |
 | An app isn't on Home. | Press A for [All Apps](3-home-screen.md#all-apps). Tap Tab on it and choose Add to Home. |
-| `nothing has this in its name` | Search found nothing. Type fewer letters. |
+| `Nothing has this in its name.` | Search found nothing. Type fewer letters. |
 | An app has closed by itself. | Up to [eight apps stay open](3-home-screen.md#switch-between-apps). An official app closes when you open another one. |
-| `X can't start` | The program of the app didn't start. If you installed it, remove it and install it again. |
-| `X ended: exit 1` or `X ended: signal 9` | The app stopped with an error. Open it again. For an official app, see [Official Apps](6-apps/08-official-apps.md). |
+| `X can't start.` | The program of the app didn't start. If you installed it, remove it and install it again. |
+| `X ended with exit 1.` or `X ended with signal 9.` | The app stopped with an error. Open it again. For an official app, see [Official Apps](6-apps/08-official-apps.md). |
 
 ## The Password
 
@@ -63,7 +63,7 @@ This page says what to do about what you see. Messages are written as the screen
 
 ## Removing an App
 
-After most of these the screen also says `So nothing was removed.`
+After most of these the screen also says that nothing was removed.
 
 | What You See | What to Do |
 | --- | --- |
@@ -78,7 +78,7 @@ These are in Settings, Wireless, Networks. See [Join a Wi-Fi Network](5-settings
 
 | What You See | What to Do |
 | --- | --- |
-| `No networks` | Turn Wi-Fi on, then press Tab and choose Look Again. |
+| `No networks were found.` | Turn Wi-Fi on, then press Tab and choose Look Again. |
 | `Wi-Fi is off.` | Turn it on in Wireless. Airplane Mode turns it off too. |
 | `The password doesn't fit.` | Type it again. It has at least 8 characters. |
 | `It isn't in range.` | Go nearer to the router. |
@@ -92,7 +92,7 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 
 | What You See | What to Do |
 | --- | --- |
-| `Bluetooth is off` | Go back and turn it on with C. |
+| `Bluetooth is off.` | Go back and turn it on with C. |
 | A device isn't in the list. | Make it visible, or switch on its pairing mode. |
 | A phone or computer doesn't find this device. | Press C on Visible to Others and stay on the page. It ends after three minutes, or when you leave. |
 | An iPhone doesn't list the keyboard. | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. [Keyboard](6-apps/09-keyboard.md) works with a Mac. |
@@ -101,24 +101,24 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | `The other device didn't answer.` or `It doesn't answer. Is it on?` | Turn it on and bring it near. |
 | `It has nothing that works here.` | Qubix OS has no use for this kind of device. |
 | `Something else is on its way.` | Wait until the other work has ended. |
-| `BlueZ isn't running` | The system's Bluetooth program has stopped. Restart the device. |
+| `BlueZ isn't running.` | The system's Bluetooth program has stopped. Restart the device. |
 | Music from a phone breaks off. | Restart the device once after installing Qubix OS. |
 
 ## Clock, Updates and Other Settings
 
 | What You See | What to Do |
 | --- | --- |
-| `Turn off Set by network first` | The clock comes from the network. [Set the Clock](5-settings.md#set-the-clock) says how to do it by hand. |
-| `Such as 2026-12-22 and 14:05` | The date or the time isn't written in this way. |
-| Ethernet shows `No cable` or `None here`. | Set the side switch to Host and connect the adapter and its cable. |
-| `An update is running` | Keep the device on until it has ended. |
+| `Turn off Set by Network first.` | The clock comes from the network. [Set the Clock](5-settings.md#set-the-clock) says how to do it by hand. |
+| `Type it like 2026-12-22 and 14:05.` | The date or the time isn't written in this way. |
+| Ethernet shows `No Cable` or `None Here`. | Set the side switch to Host and connect the adapter and its cable. |
+| `An update is running.` | Keep the device on until it has ended. |
 | `Another apt is running.` | Another program installs something. Wait, then try again. |
 | `Can't fetch the packages it needs.` | Check the network, then try again. |
 | `An earlier install was interrupted.` | Type `sudo dpkg --configure -a` in Terminal. |
-| `The disk is full.` or `Not saved: the disk is full` | Delete files you don't need. Settings, Device, Storage shows the free space. |
-| `Not saved: the disk is read-only` or `Not saved: no permission` | Settings can't write to `~/.config/qubix`. Your user has to be able to write there. |
-| `It took too long` | Try again. |
-| `The program for this is missing` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |
+| `The disk is full.` or `The disk is full, so it isn't saved.` | Delete files you don't need. Settings, Device, Storage shows the free space. |
+| `The read-only disk can't save this.` or `You may not save this.` | Settings can't write to `~/.config/qubix`. Your user has to be able to write there. |
+| `It took too long.` | Try again. |
+| `The program for this is missing.` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |
 | EXT Power or Grove Power is off again. | They turn off with every restart. Turn them on in Settings, Power. |
 
 ## Typing
@@ -138,9 +138,9 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | --- | --- |
 | There is no sound, a program is missing, or music from a phone doesn't work. | [Music](6-apps/04-music.md) |
 | Pairing or USB doesn't work, or a computer doesn't get the keys. | [Keyboard](6-apps/09-keyboard.md) |
-| The screen says `Waiting for a fix` or `No GPS.` | [GPS](6-apps/11-gps.md) |
+| The screen says `Waiting for a Fix` or `No data. Is it on?` | [GPS](6-apps/11-gps.md) |
 | A message isn't sent. | [Messages](6-apps/15-messages.md) |
-| The screen says `Old data` or `Clock is behind`. | [Satellites](6-apps/12-satellites.md) |
+| The screen says `Old Data` or `Clock Is Behind`. | [Satellites](6-apps/12-satellites.md) |
 | The USB receiver isn't found. | [Radio](6-apps/14-radio.md), [Aircraft](6-apps/13-aircraft.md) |
 | A tag or the NFC cap doesn't work. | [NFC](6-apps/17-nfc.md) |
 | The screen says `No store is set.`, or an app doesn't install. | [Store](6-apps/07-store.md) |

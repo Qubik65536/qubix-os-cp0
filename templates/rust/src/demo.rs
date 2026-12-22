@@ -87,17 +87,17 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Component => "Kit component",
-            Kind::Helper => "Kit helper",
-            Kind::Recipe => "Recipe: built in this file",
-            Kind::Simulation => "Simulation: the effect is pretend",
+            Kind::Component => "Kit Component",
+            Kind::Helper => "Kit Helper",
+            Kind::Recipe => "Recipe: Built in This File",
+            Kind::Simulation => "Simulation: Pretend Effect",
         }
     }
 }
 
 /// What the guide shows. Keep each part to a sentence or two: the screen has eight lines.
 pub struct Info {
-    /// The name, which also names the source: "Title bar" is src/demos/title_bar.rs.
+    /// The name, which also names the source: "Title Bar" is src/demos/title_bar.rs.
     pub name: &'static str,
     pub category: Category,
     pub kind: Kind,

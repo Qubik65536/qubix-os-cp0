@@ -32,7 +32,7 @@ struct NumberInput {
         if (auto reply = control.handle_key(key)) return *reply;
         switch (copies.handle_key(key)) {
         case qubix::Outcome::ignored: break;
-        case qubix::Outcome::used: control.result = copies.disabled ? control::disabled_result : "Stays within 1 to 99"; break;
+        case qubix::Outcome::used: control.result = copies.disabled ? control::disabled_result : "It stays within 1 to 99."; break;
         case qubix::Outcome::changed: control.result = ""; break;
         }
         return Reply::stay;
@@ -53,12 +53,12 @@ constexpr std::string_view terms[] = {"stepper", "quantity", "spin box", "count"
 
 extern constexpr Demo demo = Demo::of<NumberInput>({
     .info = {
-        .name = "Number input",
+        .name = "Number Input",
         .category = Category::fields,
         .kind = Kind::helper,
         .api = api,
         .terms = terms,
-        .use = "A small quantity, such as the number of copies.",
+        .use = "Set a small quantity, such as the number of copies.",
         .keys = "Z/C changes it.",
         .result = "It never leaves 1 to 99, and says so at either end.",
     },

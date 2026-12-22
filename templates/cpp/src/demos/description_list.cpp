@@ -11,7 +11,7 @@ namespace {
 using control::Control;
 
 enum class State { normal, long_value, disabled };
-constexpr std::string_view states[] = {"Normal", "Long value", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Long Value", "Disabled"};
 constexpr std::string_view labels[] = {"Title", "Album", "Length"};
 
 struct DescriptionList {
@@ -20,7 +20,7 @@ struct DescriptionList {
 
     std::array<std::string_view, std::size(labels)> values() const {
         bool long_value = control.state() == State::long_value;
-        return {long_value ? "A very long title that does not fit on this line" : "Night train", "Platforms", "3:18"};
+        return {long_value ? "A Very Long Title That Does Not Fit on This Line" : "Night Train", "Platforms", "3:18"};
     }
 
     Reply handle_key(const qubix::Key &key) {
@@ -35,7 +35,7 @@ struct DescriptionList {
 
     void view(qubix::Ui &ui) const {
         auto shown = values();
-        control.view(ui, {{"f/x", "select"}}, ui.description_list(labels, shown, {
+        control.view(ui, {{"F/X", "Select"}}, ui.description_list(labels, shown, {
             .selected = control.disabled() ? std::nullopt : std::optional(property.selected),
         }).fill_width());
     }
@@ -47,12 +47,12 @@ constexpr std::string_view terms[] = {"properties", "details", "key value", "inf
 
 extern constexpr Demo demo = Demo::of<DescriptionList>({
     .info = {
-        .name = "Description list",
+        .name = "Description List",
         .category = Category::data,
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Named properties of one thing, such as a track.",
+        .use = "Show the named properties of one thing, such as a track.",
         .keys = "F/X selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },

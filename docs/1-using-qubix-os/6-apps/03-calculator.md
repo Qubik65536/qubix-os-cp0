@@ -63,7 +63,7 @@ Calculator works out what you type as a line, such as `12 * 7`. It also converts
 
 ## If It Doesn't Work
 
-A result that starts with `?` says what is wrong. For example, `? no real result` comes from the square root of a negative
+A result that starts with `?` says what is wrong. For example, `? No Real Result` comes from the square root of a negative
 number: type `cplx` first.
 
 ## Good to Know

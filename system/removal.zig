@@ -1,4 +1,4 @@
-//! Removes an installed app, and brings one back. Home and All apps start these jobs and show them.
+//! Removes an installed app, and brings one back. Home and All Apps start these jobs and show them.
 //!
 //! An official app is a Debian package. apt removes it, with root. One that no store has is first made
 //! into a package again (see repack.zig), and that copy stays in a folder of the user until it is
@@ -6,7 +6,7 @@
 //!
 //!     look: removal.Look = .{},     // while the menu of an official app is open
 //!     job: removal.Job = .{},
-//!     copies: removal.Copies = .{}, // what All apps shows at its end
+//!     copies: removal.Copies = .{}, // what All Apps shows at its end
 //!
 //! The work that waits for other programs runs in a task beside the screen, and the owner calls step on
 //! its ticks. Until apt starts, cancelling leaves everything as it was. Nothing stops apt halfway: it
@@ -33,7 +33,7 @@ const Text = kit.Text;
 pub const Facts = repack.Facts;
 pub const Tools = repack.Tools;
 
-/// All apps shows this many copies.
+/// All Apps shows this many copies.
 pub const max_copies = 96;
 const max_path = 1024;
 /// The largest desktop entry and picture that a copy keeps for its tile.
@@ -54,7 +54,7 @@ const entry_name = "app.desktop";
 const picture_name = "picture";
 /// Where the Store keeps its unfinished work, beside the apps folder. It clears names it doesn't know.
 const store_work_name = ".qubix-store";
-const no_copy = "So nothing was removed.";
+const no_copy = "Nothing was removed.";
 
 /// The desktop entry of an official app, from its id "official:tide-table". Null for another app.
 pub fn entryPath(environment: *const std.process.Environ.Map, id: []const u8, buffer: []u8) ?[]const u8 {
@@ -579,9 +579,10 @@ pub const Job = struct {
         self.message.set(reason.message);
         if (self.note.length == 0) switch (problem) {
             error.OthersGo => self.note.print("{s}", .{self.repacked.detail}),
-            error.MissingFile, error.ChangedFile, error.UnusualFile, error.UnsafeFolder, error.BadCopy => self.note.print("{s}{s}{s}", .{
-                self.repacked.detail, if (self.repacked.detail.len > 0) ". " else "", no_copy,
-            }),
+            error.MissingFile, error.ChangedFile, error.UnusualFile, error.UnsafeFolder, error.BadCopy => if (self.repacked.detail.len > 0)
+                self.note.print("Nothing was removed, because of {s}.", .{self.repacked.detail})
+            else
+                self.note.set(no_copy),
             error.AptFailed => self.note.set(if (self.arena != null) kit.apt.firstLine(self.repacked.detail) else ""),
             else => self.note.set(reason.note),
         };
@@ -749,7 +750,7 @@ pub const Job = struct {
     fn checkSpace(self: *Job, free: ?u64) !void {
         const needed = self.repacked.neededSpace();
         if ((free orelse return) >= needed) return;
-        self.note.print("The copy needs {d} MB, {d} MB is free.", .{ (needed + (1 << 20) - 1) >> 20, free.? >> 20 });
+        self.note.print("The copy needs {d} MB, but {d} MB is free.", .{ (needed + (1 << 20) - 1) >> 20, free.? >> 20 });
         return error.NoSpaceLeft;
     }
 
@@ -1230,21 +1231,21 @@ test "whatever is wrong with the app, nothing is removed and no copy stays" {
         .{ "stand_in simulate.sh 'echo Nothing to do.'", "apt wouldn't remove it.", "Nothing changed." },
         .{ "stand_in simulate.sh 'echo E: Something new >&2; exit 100'", "apt failed.", "Something new" },
         .{ "stand_in query.sh 'exit 2'", "No single package has this app.", "Nothing changed." },
-        .{ "rm root/opt/tide/link", "A file of the app is missing.", "/opt/tide/link. So nothing was removed." },
-        .{ "echo changed > root/usr/share/APPLaunch/share/images/tide.png", "A file of the app was changed.", "/usr/share/APPLaunch/share/images/tide.png. So nothing was removed." },
-        .{ "mkfifo root/opt/tide/pipe; echo /opt/tide/pipe >> info/list", "The app has a file of a rare kind.", "/opt/tide/pipe. So nothing was removed." },
-        .{ "echo 'diverted by other to: /opt/tide/tide.other' >> info/list", "The app has a file of a rare kind.", "diverted by other to: /opt/tide/tide.other. So nothing was removed." },
-        .{ "echo /opt/../../secret >> info/list", "The app has a file of a rare kind.", "/opt/../../secret. So nothing was removed." },
-        .{ "echo ../../../secret >> info/names", "The app has a file of a rare kind.", "So nothing was removed." },
-        .{ "stand_in tar.sh 'exit 3'", "The copy didn't work.", "So nothing was removed." },
-        .{ "stand_in tar.sh 'printf half'", "The copy didn't work.", "So nothing was removed." },
-        .{ "sed -i.old 's/gzip -dc/head -c 2000/' deb.sh", "The copy didn't work.", "So nothing was removed." },
-        .{ "sed -i.old 's/gzip -dc/gzip -dc | head -c 4096/' deb.sh", "The copy didn't work.", "So nothing was removed." },
+        .{ "rm root/opt/tide/link", "A file of the app is missing.", "Nothing was removed, because of /opt/tide/link." },
+        .{ "echo changed > root/usr/share/APPLaunch/share/images/tide.png", "A file of the app was changed.", "Nothing was removed, because of /usr/share/APPLaunch/share/images/tide.png." },
+        .{ "mkfifo root/opt/tide/pipe; echo /opt/tide/pipe >> info/list", "The app has a file of a rare kind.", "Nothing was removed, because of /opt/tide/pipe." },
+        .{ "echo 'diverted by other to: /opt/tide/tide.other' >> info/list", "The app has a file of a rare kind.", "Nothing was removed, because of diverted by other to: /opt/tide/tide.other." },
+        .{ "echo /opt/../../secret >> info/list", "The app has a file of a rare kind.", "Nothing was removed, because of /opt/../../secret." },
+        .{ "echo ../../../secret >> info/names", "The app has a file of a rare kind.", "Nothing was removed." },
+        .{ "stand_in tar.sh 'exit 3'", "The copy didn't work.", "Nothing was removed." },
+        .{ "stand_in tar.sh 'printf half'", "The copy didn't work.", "Nothing was removed." },
+        .{ "sed -i.old 's/gzip -dc/head -c 2000/' deb.sh", "The copy didn't work.", "Nothing was removed." },
+        .{ "sed -i.old 's/gzip -dc/gzip -dc | head -c 4096/' deb.sh", "The copy didn't work.", "Nothing was removed." },
         .{ "sed -i.old 's/^--field).*/--field) printf \"Package: other\\\\nVersion: 1.2-3\\\\nArchitecture: arm64\\\\n\";;/' deb.sh", "The copy is another package.", "Nothing changed." },
-        .{ "sed -i.old 's/^--field).*/--field) echo Package: tide-table;;/' deb.sh", "The copy didn't work.", "So nothing was removed." },
-        .{ "sed -i.old 's/^--ctrl-tarfile).*/--ctrl-tarfile) echo other;;/' deb.sh", "The copy didn't work.", "So nothing was removed." },
-        .{ "chmod 777 root/etc", "Others can change one of its folders.", "/etc/sudoers.d/tide-table. So nothing was removed." },
-        .{ "mv root/etc/sudoers.d root/rules; ln -s ../rules root/etc/sudoers.d", "Others can change one of its folders.", "/etc/sudoers.d/tide-table. So nothing was removed." },
+        .{ "sed -i.old 's/^--field).*/--field) echo Package: tide-table;;/' deb.sh", "The copy didn't work.", "Nothing was removed." },
+        .{ "sed -i.old 's/^--ctrl-tarfile).*/--ctrl-tarfile) echo other;;/' deb.sh", "The copy didn't work.", "Nothing was removed." },
+        .{ "chmod 777 root/etc", "Others can change one of its folders.", "Nothing was removed, because of /etc/sudoers.d/tide-table." },
+        .{ "mv root/etc/sudoers.d root/rules; ln -s ../rules root/etc/sudoers.d", "Others can change one of its folders.", "Nothing was removed, because of /etc/sudoers.d/tide-table." },
         .{ "stand_in apt.sh 'echo E: Something new >&2; exit 100'", "apt failed.", "Something new" },
         .{ "stand_in apt.sh 'echo E: Could not get lock >&2; exit 100'", "Another apt is running.", "Try again when it has finished." },
     };
@@ -1292,8 +1293,8 @@ test "the password can be refused, cancelled, or asked for twice" {
     fake.begin(true);
     try runUntilWaiting();
     try testing.expectEqual(Phase.locked, test_job.phase);
-    test_job.refuse("This user may not use sudo");
-    try expectFailed("sudo refused it.", "This user may not use sudo. Nothing changed.");
+    test_job.refuse("No Right to Use sudo");
+    try expectFailed("sudo refused it.", "No Right to Use sudo. Nothing changed.");
     try fake.expectNoWork();
 
     fake.begin(true);
@@ -1572,7 +1573,7 @@ test "a disk without room for the copy says how much it needs" {
     test_job = .{};
     test_job.repacked = .{ .io = testing.io, .arena = undefined, .tools = &test_job.tools, .percent = &test_job.copied, .facts = .{ .size = 40 << 20 } };
     try testing.expectError(error.NoSpaceLeft, test_job.checkSpace(50 << 20));
-    try testing.expectEqualStrings("The copy needs 96 MB, 50 MB is free.", test_job.note.get());
+    try testing.expectEqualStrings("The copy needs 96 MB, but 50 MB is free.", test_job.note.get());
     try test_job.checkSpace(96 << 20);
     try test_job.checkSpace(null);
 }

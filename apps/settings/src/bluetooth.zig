@@ -338,7 +338,7 @@ pub const Bluetooth = struct {
         self.asked = question;
         const asked = &self.asked.?;
         if (self.find(path)) |device| asked.name = device.name;
-        if (asked.name.length == 0) asked.name.set("A device without a name");
+        if (asked.name.length == 0) asked.name.set("A Device Without a Name");
         self.forgetting = null;
         self.mode = .question;
         switch (question.kind) {
@@ -761,19 +761,19 @@ pub const Bluetooth = struct {
         switch (self.state) {
             .ready => {},
             .asking => return b.emptyState("Asking Bluetooth", .{}),
-            .off => return b.emptyState("Bluetooth is off", .{ .detail = "Go back and turn it on with C." }),
-            .no_adapter => return b.emptyState("No Bluetooth here", .{}),
-            .no_service => return b.emptyState("BlueZ isn't running", .{ .detail = "It does Bluetooth's work in Linux." }),
-            .no_access => return b.emptyState("No right to use Bluetooth", .{}),
+            .off => return b.emptyState("Bluetooth is off.", .{ .detail = "Go back and turn it on with C." }),
+            .no_adapter => return b.emptyState("There is no Bluetooth here.", .{}),
+            .no_service => return b.emptyState("BlueZ isn't running.", .{ .detail = "It does Bluetooth's work in Linux." }),
+            .no_access => return b.emptyState("You have no right to use Bluetooth.", .{}),
         }
         const total = self.rowCount();
         const first = self.list.first(total);
         var items: [6]kit.ui.ListItem = undefined;
         const count = @min(items.len, total - first);
         for (items[0..count], first..) |*item, row| item.* = switch (row) {
-            0 => .{ .label = "This device", .value = b.format("{s} >", .{self.name.get()}) },
+            0 => .{ .label = "This Device", .value = b.format("{s} >", .{self.name.get()}) },
             1 => .{
-                .label = "Visible to others",
+                .label = "Visible to Others",
                 .value = if (self.visible_left_ms) |left| b.format("{d}:{d:0>2}", .{ left / 60_000, left / 1000 % 60 }) else "Off",
                 .value_color = if (self.visible_left_ms != null) .highlight else null,
             },
@@ -781,7 +781,7 @@ pub const Bluetooth = struct {
                 const device = &self.devices[row - own_rows];
                 break :device .{
                     .label = b.format("{s}", .{device.name.get()}),
-                    .value = if (device.is_connected) "connected" else if (device.is_paired) "saved" else "new",
+                    .value = if (device.is_connected) "Connected" else if (device.is_paired) "Saved" else "New",
                     .value_color = if (device.is_connected) .highlight else null,
                 };
             },
@@ -799,25 +799,25 @@ pub const Bluetooth = struct {
     }
 
     fn questionScreen(self: *const Bluetooth, b: kit.Builder, asked: *const Question) kit.Screen {
-        const esc: kit.widgets.Hint = .{ .key = "esc", .action = "cancel" };
+        const esc: kit.widgets.Hint = .{ .key = "Esc", .action = "Cancel" };
         return switch (asked.kind) {
-            .same_code, .allow => .{ .title = "settings / devices", .body = self.rows(b), .modal = b.dialog(&self.answer.?) },
+            .same_code, .allow => .{ .title = "Settings / Devices", .body = self.rows(b), .modal = b.dialog(&self.answer.?) },
             .shown_code => .{
-                .title = "devices / pair",
+                .title = "Devices / Pair",
                 .body = b.column(.{
-                    b.textf("Type this on {s}, then Enter:", .{asked.name.get()}).wrap(),
+                    b.textf("Type this on {s}, then Enter.", .{asked.name.get()}).wrap(),
                     b.text(b.format("{s}", .{asked.code.get()})).font(if (isDigits(asked.code.get())) .clock else .mono).color(.highlight),
                 }).gap(.medium).padding(.medium),
                 .hints = .of(&.{esc}),
             },
             .typed_code => .{
-                .title = "devices / pair",
+                .title = "Devices / Pair",
                 .body = b.column(.{
-                    b.textf("The code of {s}:", .{asked.name.get()}).wrap(),
+                    b.textf("Type the code of {s}.", .{asked.name.get()}).wrap(),
                     b.input(&self.field, ""),
-                    b.text("Often 0000 for one without a screen."),
+                    b.text("Without a screen it is often 0000."),
                 }).gap(.medium).padding(.medium),
-                .hints = .of(&.{ .{ .key = "ent", .action = "pair" }, esc }),
+                .hints = .of(&.{ .{ .key = "Ent", .action = "Pair" }, esc }),
                 .focus = &self.field,
             },
         };
@@ -827,9 +827,9 @@ pub const Bluetooth = struct {
         switch (self.mode) {
             .question => if (self.asked) |*asked| return self.questionScreen(b, asked),
             .name => return .{
-                .title = "devices / name",
-                .body = b.column(.{ b.text("How others see this device:"), b.input(&self.field, "") }).gap(.medium).padding(.medium),
-                .hints = .of(&.{ .{ .key = "ent", .action = "save" }, .{ .key = "esc", .action = "cancel" } }),
+                .title = "Devices / Name",
+                .body = b.column(.{ b.text("Others see this device by this name."), b.input(&self.field, "") }).gap(.medium).padding(.medium),
+                .hints = .of(&.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } }),
                 .focus = &self.field,
             },
             .menu => if (self.chosen()) |device| {
@@ -838,9 +838,9 @@ pub const Bluetooth = struct {
                 const offered = self.offers(&buffer);
                 for (labels[0..offered.len], offered) |*label, entry| label.* = entry.label();
                 return .{
-                    .title = b.format("devices / {s}", .{device.name.get()}),
+                    .title = b.format("Devices / {s}", .{device.name.get()}),
                     .body = b.menu(&self.menu, labels[0..offered.len]),
-                    .hints = .of(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "back" } }),
+                    .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
                 };
             },
             .list => {},
@@ -848,16 +848,16 @@ pub const Bluetooth = struct {
         const on_device = self.chosen() != null;
         const ready = self.state == .ready;
         return .{
-            .title = if (self.is_looking) "settings / looking" else "settings / devices",
+            .title = if (self.is_looking) "Settings / Looking" else "Settings / Devices",
             .body = self.rows(b),
             .notification = self.status(),
             .modal = if (self.forgetting) |*question| b.dialog(question) else null,
-            .hints = .of(if (!ready) &.{.{ .key = "esc", .action = "back" }} else if (on_device)
-                &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "connect" }, .{ .key = "tab", .action = "more" } }
+            .hints = .of(if (!ready) &.{.{ .key = "Esc", .action = "Back" }} else if (on_device)
+                &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Connect" }, .{ .key = "Tab", .action = "More" } }
             else if (self.list.selected == 1)
-                &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "z/c", .action = "change" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Z/C", .action = "Change" }, .{ .key = "Esc", .action = "Back" } }
             else
-                &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "rename" }, .{ .key = "esc", .action = "back" } }),
+                &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Rename" }, .{ .key = "Esc", .action = "Back" } }),
         };
     }
 };

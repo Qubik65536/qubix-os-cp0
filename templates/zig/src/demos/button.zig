@@ -17,7 +17,7 @@ const Button = struct {
     /// Milliseconds into the save that runs, or null when none does.
     saving: ?u32 = null,
     pinned: bool = false,
-    /// The result line, such as "Saved: 2 started".
+    /// The result line, such as "Saved: 2 Started".
     printed: [32]u8 = undefined,
 
     pub fn handleKey(self: *Button, event: kit.KeyEvent) Reply {
@@ -27,11 +27,11 @@ const Button = struct {
             self.pinned = !self.pinned;
             self.control.result = if (self.pinned) "Pinned" else "Unpinned";
         } else if (self.saving != null) {
-            self.control.result = "Busy: Enter ignored";
+            self.control.result = "Busy: Enter Ignored";
         } else {
             self.saving = 0;
             self.started += 1;
-            self.control.result = std.fmt.bufPrint(&self.printed, "Save {d} started", .{self.started}) catch unreachable;
+            self.control.result = std.fmt.bufPrint(&self.printed, "Save {d} Started", .{self.started}) catch unreachable;
         }
         return .stay;
     }
@@ -48,21 +48,21 @@ const Button = struct {
             return;
         }
         self.saving = null;
-        self.control.result = std.fmt.bufPrint(&self.printed, "Saved: {d} started", .{self.started}) catch unreachable;
+        self.control.result = std.fmt.bufPrint(&self.printed, "Saved: {d} Started", .{self.started}) catch unreachable;
     }
 
     pub fn view(self: *const Button, ui: *kit.Ui) void {
         if (self.control.state() == .toggle) {
             // Pressed shows in the label and the line under it, apart from the button's emphasis.
-            return self.control.view(ui, &.{.{ .key = "ent", .action = if (self.pinned) "unpin" else "pin" }}, ui.column().gap(.medium).alignment(.center).children(.{
-                ui.button(if (self.pinned) "Pinned" else "Pin track", .{}),
-                ui.text(if (self.pinned) "pressed" else "not pressed").color(.name),
+            return self.control.view(ui, &.{.{ .key = "Ent", .action = if (self.pinned) "Unpin" else "Pin" }}, ui.column().gap(.medium).alignment(.center).children(.{
+                ui.button(if (self.pinned) "Pinned" else "Pin Track", .{}),
+                ui.text(if (self.pinned) "Pressed" else "Not Pressed").color(.name),
             }));
         }
         const saving = self.saving != null;
         const angle: f32 = @as(f32, @floatFromInt(self.saving orelse 0)) / 1000.0 * 6.0;
-        self.control.view(ui, if (saving) &.{} else &.{.{ .key = "ent", .action = "save" }}, ui.row().gap(.medium).alignment(.center).children(.{
-            ui.button(if (saving) "Saving..." else "Save draft", .{ .primary = true, .disabled = saving or self.control.disabled() }),
+        self.control.view(ui, if (saving) &.{} else &.{.{ .key = "Ent", .action = "Save" }}, ui.row().gap(.medium).alignment(.center).children(.{
+            ui.button(if (saving) "Saving..." else "Save Draft", .{ .primary = true, .disabled = saving or self.control.disabled() }),
             if (saving) ui.spinner(angle, true) else null,
         }));
     }
@@ -74,11 +74,11 @@ test "a save takes its time, a second Enter starts none, and the count says so" 
     _ = button.handleKey(enter);
     try std.testing.expectEqual(tick_ms, button.tickInterval().?);
     _ = button.handleKey(enter);
-    try std.testing.expectEqualStrings("Busy: Enter ignored", button.control.result);
+    try std.testing.expectEqualStrings("Busy: Enter Ignored", button.control.result);
     try std.testing.expectEqual(1, button.started);
     for (0..save_ms / tick_ms) |_| button.tick(tick_ms);
     try std.testing.expectEqual(null, button.tickInterval());
-    try std.testing.expectEqualStrings("Saved: 1 started", button.control.result);
+    try std.testing.expectEqualStrings("Saved: 1 Started", button.control.result);
     _ = button.handleKey(enter);
     try std.testing.expectEqual(2, button.started);
 }
@@ -90,7 +90,7 @@ pub const demo = Demo.of(Button, .{
         .kind = .component,
         .api = &.{ "ui.button", "ui.spinner", "tickInterval" },
         .terms = &.{ "Toggle", "pressed", "busy", "action" },
-        .use = "An action, such as Save, or a toggle.",
+        .use = "Start an action like Save, or toggle.",
         .keys = "Enter saves; press it again while it saves.",
         .result = "One save runs at a time, and the count says how many started.",
     },

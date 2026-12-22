@@ -5,7 +5,7 @@ type state = Normal | Inline | Disabled
 let control = Control.make [| (Normal, "Normal"); (Inline, "Inline"); (Disabled, "Disabled") |]
 
 (* Each change: the setting, its old value and its new one. *)
-let changes = [| ("timeout", "2 min", "5 min"); ("theme", "default", "orange"); ("sounds", "on", "off") |]
+let changes = [| ("Timeout", "2 min", "5 min"); ("Theme", "Default", "Orange"); ("Sounds", "On", "Off") |]
 
 let selected = ref 0
 
@@ -28,7 +28,7 @@ let view () =
   let off = Control.disabled control in
   table columns (Array.map row changes) ?selected:(if off then None else Some !selected) ~disabled:off
   |> fill_width
-  |> Control.view control ~hints:[ ("f/x", "line") ]
+  |> Control.view control ~hints:[ ("F/X", "Line") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)

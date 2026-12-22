@@ -294,7 +294,7 @@ pub const Runner = struct {
             return false;
         }
         if (!self.isInstalled(self.terminal[0..self.terminal_len])) {
-            self.notice = .{ .title = "Terminal isn't installed.", .message = "Files run in Terminal, which comes with Qubix OS." };
+            self.notice = .{ .title = "Terminal isn't installed.", .message = "T needs it. It comes with Qubix OS." };
             return false;
         }
         return true;
@@ -456,7 +456,7 @@ pub const Runner = struct {
         };
         var name_buffer: [64]u8 = undefined;
         const name = scripts.newName(self.io, self.folderPath(), self.language, &name_buffer) orelse {
-            self.notice = .{ .title = "No free name for a new file.", .message = "Rename or delete some untitled files." };
+            self.notice = .{ .title = "No name is free for a new file.", .message = "Rename or delete some untitled files." };
             return .none;
         };
         const path = joinPath(&self.argument, &.{ self.folderPath(), name });
@@ -607,13 +607,13 @@ pub const Runner = struct {
             .header => ui.row().height(header_height).alignment(.center).paddingLeft(.small)
                 .child(ui.text(if (line.index == 0) info.recent else "Start").color(.highlight)),
             .empty => ui.row().height(item_height).alignment(.center).paddingLeft(.medium)
-                .child(ui.text("Nothing here yet.").color(.text)),
+                .child(ui.text("There is nothing here yet.").color(.text)),
             .script => blk: {
                 const entry = &self.list.entries[line.index];
                 const name = if (entry.kind == .project) ui.print("{s}/", .{entry.slice()}) else entry.slice();
                 break :blk ui.listRow(rowItem(ui, name, "Run"), selected);
             },
-            .prompt => ui.listRow(rowItem(ui, "Interactive prompt", info.prompt.?.mark), selected),
+            .prompt => ui.listRow(rowItem(ui, "Interactive Prompt", info.prompt.?.mark), selected),
             .new => ui.listRow(rowItem(ui, info.new, "New"), selected),
         };
     }
@@ -631,14 +631,14 @@ pub const Runner = struct {
         ui.title(self.about().name);
         // On a file, T runs it in Terminal instead of on the output screen.
         ui.hints(if (self.choice(self.selected) == .script) &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "run" },
-            .{ .key = "e", .action = "edit" },
-            .{ .key = "t", .action = "term" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Run" },
+            .{ .key = "E", .action = "Edit" },
+            .{ .key = "T", .action = "Term" },
         } else &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Esc", .action = "Back" },
         });
         var buffer: [max_lines]Line = undefined;
         const lines = buffer[0..self.layout(&buffer)];
@@ -986,14 +986,14 @@ test "the help on Fn+H has the keys that the hints leave out" {
     const runner = &test_runner;
     runner.init(std.testing.io, .python, .{ .home = "." });
     runner.showPromptExample(.python, .sketch);
-    try expectHelp(runner, "ctrl+spc");
-    try expectHelp(runner, "^l");
+    try expectHelp(runner, "Ctrl+Spc");
+    try expectHelp(runner, "^L");
     runner.showOutputExample(.python, .done);
     for (0..20) |_| runner.output.lines.add(.output, "a line");
-    try expectHelp(runner, "fn+l/m");
+    try expectHelp(runner, "Fn+L/M");
     runner.output.openFake(.python, "python3 python/ask.py", &test_fake);
     runner.output.tick(10);
-    try expectHelp(runner, "^u");
+    try expectHelp(runner, "^U");
 }
 
 test "a missing tool is named with how to get it, instead of failing in Terminal" {

@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.skeleton", "ui.emptyState"],
     terms: &["loading", "placeholder", "shimmer", "empty"],
-    use_case: "Rows that are on their way, such as a folder being read.",
+    use_case: "Show rows that are on their way, such as a folder being read.",
     keys: "Enter loads or unloads.",
     result: "Rows keep their places when content arrives. Empty says so.",
 };
@@ -66,6 +66,6 @@ impl Demo for Skeleton {
         let empty = self.loaded && self.control.state() == State::NoResults;
         let content =
             if empty { ui.empty_state("This folder is empty.", EmptyStateOptions::default()) } else { self.rows(ui) };
-        self.control.view(ui, &[Hint { key: "ent", action: "load" }], content.disabled(self.control.disabled()));
+        self.control.view(ui, &[Hint { key: "Ent", action: "Load" }], content.disabled(self.control.disabled()));
     }
 }

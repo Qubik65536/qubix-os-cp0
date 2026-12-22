@@ -25,11 +25,11 @@ pub const max_query = 24;
 /// as on Home, with page dots for the two pages.
 pub fn gridScreen(ui: *kit.Ui, selected: usize) void {
     const page = selected / paging.per_page;
-    ui.title(if (page == 0) "catalogue" else "components");
+    ui.title(if (page == 0) "Catalogue" else "Components");
     ui.hints(&.{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "fxzc", .action = "move" },
-        .{ .key = "spc", .action = "find" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "FXZC", .action = "Move" },
+        .{ .key = "Spc", .action = "Find" },
     });
     ui.pages(category_count / paging.per_page, page);
     const rows = ui.column().gap(.small);
@@ -48,13 +48,12 @@ pub fn gridScreen(ui: *kit.Ui, selected: usize) void {
 /// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
 /// for an app.
 pub fn listScreen(ui: *kit.Ui, category: Category, state: *const kit.ListState, names: []const []const u8) void {
-    // Category names are lowercase, as titles are.
-    ui.title(@tagName(category));
+    ui.title(category.title());
     ui.hints(&.{
-        .{ .key = "f/x", .action = "move" },
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "spc", .action = "find" },
-        .{ .key = "esc", .action = "back" },
+        .{ .key = "F/X", .action = "Move" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "Spc", .action = "Find" },
+        .{ .key = "Esc", .action = "Back" },
     });
     if (names.len == 0) return ui.add(ui.emptyState("No examples here yet.", .{ .detail = "Add one in src/demos and list it in src/demos.zig." }));
     ui.add(ui.list(state, names, .{}));
@@ -63,14 +62,14 @@ pub fn listScreen(ui: *kit.Ui, category: Category, state: *const kit.ListState, 
 /// Search across all categories: the field, and the demos found. The title shows the input
 /// language, as on Home.
 pub fn searchScreen(ui: *kit.Ui, field: *const kit.TextField, state: *const kit.ListState, names: []const []const u8) void {
-    ui.title(ui.print("find {s}", .{field.language().label()}));
+    ui.title(ui.print("Find {s}", .{field.language().label()}));
     ui.hints(&.{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "fn+f/x", .action = "move" },
-        .{ .key = "esc", .action = "back" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "Fn+F/X", .action = "Move" },
+        .{ .key = "Esc", .action = "Back" },
     });
     const input = ui.input(field, "~$");
-    if (names.len == 0) return ui.add(.{ input, ui.emptyState("no example has this in its name", .{}) });
+    if (names.len == 0) return ui.add(.{ input, ui.emptyState("No example has this in its name.", .{}) });
     ui.add(.{ input, ui.list(state, names, .{}) });
 }
 
@@ -91,9 +90,9 @@ pub const Guide = struct {
 /// its source. It returns the line of the source, so a test can check that it fits.
 pub fn guideScreen(ui: *kit.Ui, guide: Guide) *Element {
     ui.title(guide.title);
-    if (guide.states.len > 0) ui.hint("z/c", "state");
-    ui.hint("fn+h", "demo");
-    ui.hint("esc", "back");
+    if (guide.states.len > 0) ui.hint("Z/C", "State");
+    ui.hint("Fn+H", "Demo");
+    ui.hint("Esc", "Back");
     const picked: kit.TabsState = .{ .selected = guide.state };
     const path = ui.text(guide.source).color(.highlight);
     ui.add(.{
@@ -340,7 +339,7 @@ pub const Catalogue = struct {
     fn guideOf(self: *const Catalogue, ui: *kit.Ui) *Element {
         const entry = demos.all[self.open];
         return guideScreen(ui, .{
-            .title = entry.title,
+            .title = entry.info.name,
             .kind = entry.info.kind,
             .use = entry.info.use,
             .keys = entry.info.keys,
@@ -524,19 +523,19 @@ test "the Enter that opens a demo doesn't press its button" {
     demos.all[catalogue.open].view(&ui);
     ui.end();
     // Nothing was checked: the result line is still empty.
-    try std.testing.expect(findText(ui.root(), "Labels included") == null);
+    try std.testing.expect(findText(ui.root(), "Labels Included") == null);
     // A fresh press is the demo's.
     _ = pressNamed(&catalogue, .enter);
     ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
     demos.all[catalogue.open].view(&ui);
     ui.end();
-    try std.testing.expect(findText(ui.root(), "Labels included") != null);
+    try std.testing.expect(findText(ui.root(), "Labels Included") != null);
 }
 
 test "help ends a hold that its demo was timing" {
     var catalogue: Catalogue = .{};
     _ = pressNamed(&catalogue, .space);
-    typeText(&catalogue, "Hold key");
+    typeText(&catalogue, "Hold Key");
     _ = pressNamed(&catalogue, .enter);
     _ = catalogue.handleKey(.{ .key = .{ .named = .enter }, .down = false });
     _ = pressNamed(&catalogue, .enter);

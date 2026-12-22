@@ -29,11 +29,11 @@ enum Screen {
 /// as on Home, with page dots for the two pages.
 fn grid_screen(ui: &mut Ui, selected: usize) {
     let page = selected / PER_PAGE;
-    ui.title(if page == 0 { "catalogue" } else { "components" });
+    ui.title(if page == 0 { "Catalogue" } else { "Components" });
     ui.hints(&[
-        Hint { key: "ent", action: "open" },
-        Hint { key: "fxzc", action: "move" },
-        Hint { key: "spc", action: "find" },
+        Hint { key: "Ent", action: "Open" },
+        Hint { key: "FXZC", action: "Move" },
+        Hint { key: "Spc", action: "Find" },
     ]);
     ui.pages((Category::ALL.len() / PER_PAGE) as u32, page as u32);
     let rows = ui.column().gap(Space::Small);
@@ -52,12 +52,12 @@ fn grid_screen(ui: &mut Ui, selected: usize) {
 /// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
 /// for an app.
 fn list_screen(ui: &mut Ui, category: Category, state: &ListState, names: &[&str]) {
-    ui.title(&category.title().to_lowercase());
+    ui.title(category.title());
     ui.hints(&[
-        Hint { key: "f/x", action: "move" },
-        Hint { key: "ent", action: "open" },
-        Hint { key: "spc", action: "find" },
-        Hint { key: "esc", action: "back" },
+        Hint { key: "F/X", action: "Move" },
+        Hint { key: "Ent", action: "Open" },
+        Hint { key: "Spc", action: "Find" },
+        Hint { key: "Esc", action: "Back" },
     ]);
     if names.is_empty() {
         let detail = "Add one in src/demos and list it in src/demos.rs.";
@@ -69,16 +69,16 @@ fn list_screen(ui: &mut Ui, category: Category, state: &ListState, names: &[&str
 /// Search across all categories: the field, and the demos found. The title shows the input
 /// language, as on Home.
 fn search_screen(ui: &mut Ui, field: &Field, state: &ListState, names: &[&str]) {
-    ui.title(&format!("find {}", field.label()));
+    ui.title(&format!("Find {}", field.label()));
     ui.hints(&[
-        Hint { key: "ent", action: "open" },
-        Hint { key: "fn+f/x", action: "move" },
-        Hint { key: "esc", action: "back" },
+        Hint { key: "Ent", action: "Open" },
+        Hint { key: "Fn+F/X", action: "Move" },
+        Hint { key: "Esc", action: "Back" },
     ]);
     ui.add([
         ui.input(field, "~$"),
         if names.is_empty() {
-            ui.empty_state("no example has this in its name", EmptyStateOptions::default())
+            ui.empty_state("No example has this in its name.", EmptyStateOptions::default())
         } else {
             ui.list(state, names, ListOptions::default())
         },
@@ -91,12 +91,12 @@ fn search_screen(ui: &mut Ui, field: &Field, state: &ListState, names: &[&str]) 
 fn guide_screen(ui: &mut Ui, entry: &Entry) {
     let Entry { info, demo } = entry;
     let states = demo.states();
-    ui.title(&info.name.to_lowercase());
+    ui.title(info.name);
     if !states.is_empty() {
-        ui.hint("z/c", "state");
+        ui.hint("Z/C", "State");
     }
-    ui.hint("fn+h", "demo");
-    ui.hint("esc", "back");
+    ui.hint("Fn+H", "Demo");
+    ui.hint("Esc", "Back");
     let picked = TabsState { selected: demo.state() as u32, ..TabsState::new() };
     ui.add([
         (!states.is_empty()).then(|| control::strip(ui, &picked, states)),
@@ -361,7 +361,7 @@ impl Catalogue {
                 // A demo is under its name in lowercase, as titles are, unless its view sets
                 // another.
                 let Entry { info, demo } = &self.demos[self.open];
-                ui.title(&info.name.to_lowercase());
+                ui.title(info.name);
                 demo.view(ui);
             }
         }
@@ -512,7 +512,7 @@ mod tests {
     fn help_ends_a_hold_that_its_demo_was_timing() {
         let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
-        type_text(&mut catalogue, "Hold key");
+        type_text(&mut catalogue, "Hold Key");
         press(&mut catalogue, key::ENTER);
         catalogue.handle_key(&Key { repeat: true, ..Key::named(key::ENTER) });
         assert_eq!(catalogue.tick_interval(), None, "the Enter that opened the demo started a hold");

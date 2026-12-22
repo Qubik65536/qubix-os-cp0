@@ -10,26 +10,26 @@ const Screen = struct { name: []const u8, hints: []const kit.widgets.Hint, other
 /// The keys of three screens, to compare.
 const screens = [_]Screen{
     .{ .name = "Home", .hints = &.{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "fxzc", .action = "move" },
-        .{ .key = "spc", .action = "find" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "FXZC", .action = "Move" },
+        .{ .key = "Spc", .action = "Find" },
     }, .others = &.{
-        .{ .key = "1-6", .action = "open a tile" },
-        .{ .key = "d", .action = "quick controls" },
+        .{ .key = "1-6", .action = "Open a Tile" },
+        .{ .key = "D", .action = "Quick Controls" },
     }, .pages = .{ .count = 2, .current = 0 } },
     .{ .name = "Search", .hints = &.{
-        .{ .key = "ent", .action = "open" },
-        .{ .key = "esc", .action = "back" },
+        .{ .key = "Ent", .action = "Open" },
+        .{ .key = "Esc", .action = "Back" },
     }, .others = &.{
-        .{ .key = "ctrl+spc", .action = "input language" },
+        .{ .key = "Ctrl+Spc", .action = "Input Language" },
     } },
-    .{ .name = "An app", .hints = &.{
-        .{ .key = "ent", .action = "act" },
-        .{ .key = "f/x", .action = "state" },
-        .{ .key = "fn+h", .action = "help" },
+    .{ .name = "An App", .hints = &.{
+        .{ .key = "Ent", .action = "Act" },
+        .{ .key = "F/X", .action = "State" },
+        .{ .key = "Fn+H", .action = "Help" },
     }, .others = &.{
-        .{ .key = "ctrl+s", .action = "save" },
-        .{ .key = "ctrl+z", .action = "undo" },
+        .{ .key = "Ctrl+S", .action = "Save" },
+        .{ .key = "Ctrl+Z", .action = "Undo" },
     } },
 };
 
@@ -54,21 +54,21 @@ const KeyHints = struct {
                 ui.text("Z/C compares screens. Each bar is a hint bar with its own keys. Enter opens the screen's help, as Fn+H does in an app.").wrap().color(.name),
             }),
             ui.spacer(),
-            ui.text("live demo: hint bar  v").color(.highlight).padding(.small),
+            ui.text("Live Demo: Hint Bar  v").color(.highlight).padding(.small),
         });
     }
 };
 
 pub const demo = Demo.of(KeyHints, .{
     .info = .{
-        .name = "Key hints",
+        .name = "Key Hints",
         .category = .widgets,
         .kind = .component,
         .api = &.{ "ui.hints", "ui.help", "help.open", "drawHintBar", "Hint" },
         .terms = &.{"hint bar"},
-        .use = "The keys a screen answers to, so nobody has to remember them.",
+        .use = "Show the keys a screen answers to, so nobody has to remember them.",
         .keys = "Z/C compares Home, Search and an app. Enter opens their help.",
-        .result = "Short key names in badges, actions beside them, page dots at the right. The help lists all.",
+        .result = "Badges show the keys, with actions beside them and page dots at the right. The help lists all.",
     },
     .file = "key_hints",
 });

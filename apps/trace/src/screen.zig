@@ -142,17 +142,17 @@ pub const Trace = struct {
         drawHead(canvas, centre(self.board.head()), if (self.flash_ms > 0) theme.name else theme.highlight, theme.background);
 
         var buffer: [32]u8 = undefined;
-        const done = if (self.board.isComplete()) " done" else "";
-        const title = std.fmt.bufPrint(&buffer, "trace  {d}/{d}{s}", .{ self.board.connected, board.contact_count, done }) catch unreachable;
+        const done = if (self.board.isComplete()) " Done" else "";
+        const title = std.fmt.bufPrint(&buffer, "Trace {d}/{d}{s}", .{ self.board.connected, board.contact_count, done }) catch unreachable;
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
         const hints: []const kit.widgets.Hint = if (self.board.isComplete()) &.{
-            .{ .key = "spc", .action = "undo" },
-            .{ .key = "ent", .action = "reset" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Spc", .action = "Undo" },
+            .{ .key = "Ent", .action = "Reset" },
+            .{ .key = "Esc", .action = "Back" },
         } else &.{
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "spc", .action = "undo" },
-            .{ .key = "ent", .action = "reset" },
+            .{ .key = "FXZC", .action = "Move" },
+            .{ .key = "Spc", .action = "Undo" },
+            .{ .key = "Ent", .action = "Reset" },
         };
         kit.widgets.drawHintBar(canvas, theme, hints, null);
         // The hints are all its keys, so the help on Fn+H has no others.

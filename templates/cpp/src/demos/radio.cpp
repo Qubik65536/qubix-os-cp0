@@ -11,7 +11,7 @@ using control::Control;
 using qubix::Space;
 
 enum class State { normal, two_choices, disabled };
-constexpr std::string_view states[] = {"Normal", "Two choices", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Two Choices", "Disabled"};
 constexpr std::string_view units[] = {"Degrees", "Radians", "Gradians"};
 
 struct Radio {
@@ -40,7 +40,7 @@ struct Radio {
         auto choices = ui.column().gap(Space::medium);
         for (size_t index = 0; index < count(); index++)
             choices.child(ui.radio(units[index], {.chosen = index == chosen.selected, .disabled = chosen.disabled}));
-        control.view(ui, {{"f/x", "choose"}}, choices);
+        control.view(ui, {{"F/X", "Choose"}}, choices);
     }
 };
 
@@ -55,7 +55,7 @@ extern constexpr Demo demo = Demo::of<Radio>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "One of a few choices, all visible, such as the angle unit.",
+        .use = "Choose one of a few, all visible, such as the angle unit.",
         .keys = "F/X picks the one above or below.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },

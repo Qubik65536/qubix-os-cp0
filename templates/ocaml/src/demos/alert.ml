@@ -14,7 +14,7 @@ let handle_key key : Demo.reply =
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         shown := not !shown;
-        control.result <- (if !shown then "" else "Dismissed. Enter shows it again.")
+        control.result <- (if !shown then "" else "It's dismissed. Enter shows it again.")
       end;
       Stay
 
@@ -25,13 +25,13 @@ let view () =
     if not !shown then box ()
     else
       alert ~failed
-        (if failed then "Could not save" else "Storage almost full")
-        (if failed then "Free 2 MB, then press Enter to retry." else "12 MB left. Old recordings use most.")
+        (if failed then "Could Not Save" else "Storage Almost Full")
+        (if failed then "Free 2 MB, then press Enter to retry." else "12 MB are left. Old recordings use most.")
       |> fill_width
       |> disabled (Control.disabled control)
-      |> child (text "Enter dismisses")
+      |> child (text "Enter dismisses it.")
   in
-  Control.view control ~hints:[ ("ent", "dismiss") ] notice
+  Control.view control ~hints:[ ("Ent", "Dismiss") ] notice
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)

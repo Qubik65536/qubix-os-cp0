@@ -18,9 +18,9 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "switch"); ("esc", "back") ];
+  hints [ ("Z/C", "Switch"); ("Esc", "Back") ];
   paint (draw_behind !cube) |> grow |> padding Small
-  |> child (text (if !cube then "the wallpaper" else "the plain background") |> color Highlight)
+  |> child (text (if !cube then "The Wallpaper" else "The Plain Background") |> color Highlight)
   |> add
 
 let demo =

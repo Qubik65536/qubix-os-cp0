@@ -16,7 +16,7 @@ Draw one line through all three round contacts. It can't cross itself or the chi
 | **Space** | Take back a step. |
 | **Enter** | Start over. |
 
-The title counts the contacts, such as `1/3`, and says `done` at the end.
+The title counts the contacts, such as `1/3`, and says `Done` at the end.
 
 ## Bank Shot
 

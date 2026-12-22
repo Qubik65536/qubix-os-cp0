@@ -41,10 +41,10 @@ See [Where Your Files Are](../2-first-steps.md#where-your-files-are).
 
 | What You See | What to Do |
 | --- | --- |
-| `No camera.` | This device has none. The CardputerZero Lite comes without a camera. |
+| `There is no camera.` | This device has none. The CardputerZero Lite comes without a camera. |
 | `The camera stopped.` | Another app may use it. Close that app and open Camera again. |
 | `The camera gave no photo.` | Take it again. |
-| `The card is full: photo not saved.` | Delete files you don't need. |
+| `The card is full. No photo was saved.` | Delete files you don't need. |
 
 ## Good to Know
 

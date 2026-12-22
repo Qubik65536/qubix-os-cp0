@@ -46,7 +46,7 @@ Type this in [Terminal](21-terminal.md):
 
 | What You See | What to Do |
 | --- | --- |
-| You see `Error on line` and a number. | You changed `p01.txt`, and that line has a mistake. Correct it. Tracker doesn't save over the file until then. |
+| You see `Error on Line` and a number. | You changed `p01.txt`, and that line has a mistake. Correct it. Tracker doesn't save over the file until then. |
 
 ## Good to Know
 

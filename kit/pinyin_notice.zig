@@ -49,7 +49,7 @@ pub const Notice = struct {
             mono.draw(canvas, rect.x + padding, y, line, theme.name);
             y += line_height;
         }
-        widgets.drawHintBar(canvas, theme, &.{.{ .key = "ent", .action = "Close" }}, null);
+        widgets.drawHintBar(canvas, theme, &.{.{ .key = "Ent", .action = "Close" }}, null);
     }
 };
 

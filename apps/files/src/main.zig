@@ -10,7 +10,7 @@ var files: Files = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
-    const start = environment.get("QUBIX_HOME") orelse environment.get("HOME") orelse "/";
+    const start = kit.paths.home(environment) orelse "/";
     // Editor lies beside Files, as every built-in app lies beside the system.
     const editor_folder = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch null;
     files.init(init.io, start, editor_folder);

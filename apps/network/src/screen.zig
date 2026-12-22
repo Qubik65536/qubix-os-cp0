@@ -106,7 +106,7 @@ pub const Network = struct {
         const connection = &self.snapshot.connections[index];
         const is_default = self.snapshot.default_route == index;
         var address: [16]u8 = undefined;
-        const value = if (!connection.is_up) "Disconnected" else if (connection.address) |ip| connections.writeDotted(ip, &address) else "No address";
+        const value = if (!connection.is_up) "Disconnected" else if (connection.address) |ip| connections.writeDotted(ip, &address) else "No Address";
         // A star marks the default route.
         return .{ .label = ui.print("{s} {s}", .{ if (is_default) "*" else " ", connection.kind.label() }), .value = ui.keepBytes(value) };
     }
@@ -127,9 +127,9 @@ pub const Network = struct {
     fn stateText(self: *const Network) []const u8 {
         const connection = &self.snapshot.connections[self.selected];
         // Without a default route nothing reaches other networks, which matters most.
-        if (self.snapshot.default_route == null) return "No route";
-        if (!connection.is_up) return "Link down";
-        return if (self.snapshot.default_route == self.selected) "Default route" else "Connected";
+        if (self.snapshot.default_route == null) return "No Route";
+        if (!connection.is_up) return "Link Down";
+        return if (self.snapshot.default_route == self.selected) "Default Route" else "Connected";
     }
 
     /// The selected connection's name and state, then its netmask, gateway and link.
@@ -155,13 +155,13 @@ pub const Network = struct {
 
     pub fn view(self: *const Network, ui: *kit.Ui) void {
         if (self.showing == .channels) return self.wifi.view(ui);
-        ui.title("network");
+        ui.title("Network");
         ui.hints(&.{
-            .{ .key = "f/x", .action = "select" },
-            .{ .key = "ent", .action = "channels" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Select" },
+            .{ .key = "Ent", .action = "Channels" },
+            .{ .key = "Esc", .action = "Back" },
         });
-        if (self.snapshot.count == 0) return ui.add(ui.emptyState("No network interfaces found.", .{ .detail = "Linux lists them in /sys/class/net." }));
+        if (self.snapshot.count == 0) return ui.add(ui.emptyState("There are no network interfaces.", .{ .detail = "Linux lists them in /sys/class/net." }));
         if (self.snapshot.count > visible_rows) ui.pages(self.snapshot.count, self.selected);
         const rows: kit.ListState = .{ .selected = self.selected, .rows = visible_rows };
         const first = rows.first(self.snapshot.count);

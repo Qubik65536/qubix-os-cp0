@@ -4,7 +4,7 @@ type state = Normal | Mixed | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Mixed, "Mixed"); (Disabled, "Disabled") |]
 (* The kit's state turns it over once for each press and gives the hint. *)
-let labels = ref { (Qubix.Toggle.make false) with keys = Qubix.Bindings.relabel Qubix.Toggle.default_keys () "check" }
+let labels = ref { (Qubix.Toggle.make false) with keys = Qubix.Bindings.relabel Qubix.Toggle.default_keys () "Check" }
 
 (* Only the Mixed state starts with some of the group on. *)
 let mixed = ref false
@@ -27,12 +27,12 @@ let handle_key key : Demo.reply =
           let checked = !mixed || next.on in
           labels := { next with on = checked };
           mixed := false;
-          control.result <- (if checked then "Labels included" else "Labels left out"));
+          control.result <- (if checked then "Labels Included" else "Labels Left Out"));
       Stay
 
 let view () =
   Qubix.Hint.add (Qubix.Toggle.hints !labels);
-  Qubix.Ui.checkbox "Include labels" ~checked:!labels.on ~mixed:!mixed ~disabled:!labels.disabled |> Control.view control ~hints:[]
+  Qubix.Ui.checkbox "Include Labels" ~checked:!labels.on ~mixed:!mixed ~disabled:!labels.disabled |> Control.view control ~hints:[]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)

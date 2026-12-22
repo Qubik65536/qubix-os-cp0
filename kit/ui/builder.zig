@@ -466,16 +466,16 @@ const app_names = [_][]const u8{ "files", "gps", "ssh", "settings", "store" };
 const keep_or_reset = [_][]const u8{ "Keep", "Reset" };
 
 const screen_keys = bindings.Bindings(enum { open, back }).init(.{
-    .open = .press(.enter, "open"),
-    .back = .press(.esc, "back"),
+    .open = .press(.enter, "Open"),
+    .back = .press(.esc, "Back"),
 });
 
 const question_keys = bindings.Bindings(enum { left, right, choose, keep }).init(.{
     .left = .press(.left, ""),
     .right = .press(.right, ""),
-    .choose = .press(.enter, "choose"),
-    .keep = .press(.esc, "keep"),
-}).group(.left, .right, "move");
+    .choose = .press(.enter, "Choose"),
+    .keep = .press(.esc, "Keep"),
+}).group(.left, .right, "Move");
 
 /// The same screen built both ways: with the Ui, and as a Screen.
 const Both = struct {
@@ -483,14 +483,14 @@ const Both = struct {
     question: ?keys.TabsState = null,
 
     fn legacy(self: *const Both, ui: *Ui) void {
-        ui.title("find");
+        ui.title("Find");
         if (self.question == null) {
-            ui.hint("ent", "open");
-            ui.hint("esc", "back");
+            ui.hint("Ent", "Open");
+            ui.hint("Esc", "Back");
         } else {
-            ui.hint("z/c", "move");
-            ui.hint("ent", "choose");
-            ui.hint("esc", "keep");
+            ui.hint("Z/C", "Move");
+            ui.hint("Ent", "Choose");
+            ui.hint("Esc", "Keep");
         }
         ui.add(.{ ui.list(&self.rows, &app_names, .{ .scroll_bar = true }), ui.text("5 apps").color(.highlight) });
         if (self.question) |*choice| ui.dialog("Reset the count?", &keep_or_reset, choice);
@@ -498,7 +498,7 @@ const Both = struct {
 
     pub fn view(self: *const Both, b: Builder) Screen {
         return .{
-            .title = "find",
+            .title = "Find",
             .body = b.column(.{ b.list(&self.rows, &app_names, .{ .scroll_bar = true }), b.text("5 apps").color(.highlight) }).gap(.screen),
             .hints = screen_keys.hints(),
             .modal = if (self.question) |*choice| .{ .content = b.dialogBox("Reset the count?", &keep_or_reset, choice), .hints = question_keys.hints() } else null,
@@ -539,12 +539,12 @@ test "a dialog's hints replace the screen's, which come back when it closes" {
     var both: Both = .{ .question = .{} };
     var ui: Ui = undefined;
     frameOf(&ui, &both, &theme);
-    try std.testing.expectEqualStrings("z/c", ui.fittingHints()[0].key);
-    try std.testing.expectEqualStrings("keep", ui.fittingHints()[2].action);
+    try std.testing.expectEqualStrings("Z/C", ui.fittingHints()[0].key);
+    try std.testing.expectEqualStrings("Keep", ui.fittingHints()[2].action);
     both.question = null;
     frameOf(&ui, &both, &theme);
     try std.testing.expectEqual(2, ui.fittingHints().len);
-    try std.testing.expectEqualStrings("ent", ui.fittingHints()[0].key);
+    try std.testing.expectEqualStrings("Ent", ui.fittingHints()[0].key);
 }
 
 /// A part of a screen: rows printed through one local buffer, as an app might.
@@ -610,7 +610,7 @@ const Unattached = struct {
 
     pub fn view(self: *const Unattached, b: Builder) Screen {
         _ = b.input(self.field, "~$");
-        return .{ .title = "plain", .body = b.text("nothing typed here") };
+        return .{ .title = "Plain", .body = b.text("nothing typed here") };
     }
 };
 
@@ -628,7 +628,7 @@ test "an input that the screen doesn't use has no effect on it" {
 
 const EdgeToEdge = struct {
     pub fn view(_: *const EdgeToEdge, b: Builder) Screen {
-        return .{ .title = "game", .body = b.box().background(.tile), .layout = .edge_to_edge, .hints = screen_keys.hints() };
+        return .{ .title = "Game", .body = b.box().background(.tile), .layout = .edge_to_edge, .hints = screen_keys.hints() };
     }
 };
 
@@ -649,7 +649,7 @@ const Preview = struct {
         if (!self.late) b.useTheme(self.own);
         const rows = b.list(&.{}, &app_names, .{});
         if (self.late) b.useTheme(self.own);
-        return .{ .title = "settings", .body = rows };
+        return .{ .title = "Settings", .body = rows };
     }
 };
 

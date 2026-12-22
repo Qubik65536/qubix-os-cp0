@@ -4,7 +4,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const names = [_][]const u8{ "red", "green", "blue" };
+const names = [_][]const u8{ "Red", "Green", "Blue" };
 const step = 4;
 /// A swatch, large enough to compare two close colours.
 const swatch_side = 50;
@@ -38,9 +38,9 @@ const Rgb565 = struct {
 
     pub fn view(self: *const Rgb565, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "f/x", .action = "channel" },
-            .{ .key = "z/c", .action = "value" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Channel" },
+            .{ .key = "Z/C", .action = "Value" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const red, const green, const blue = self.channels;
         const color: kit.Color = .{ .r = red, .g = green, .b = blue };
@@ -60,7 +60,7 @@ const Rgb565 = struct {
                         ui.paint(color, drawSwatch).size(swatch_side, swatch_side),
                         ui.paint(shown(color), drawSwatch).size(swatch_side, swatch_side),
                     }),
-                    ui.text("24-bit   display").font(.small),
+                    ui.text("24-Bit   Display").font(.small),
                 }),
             }),
             ui.text("Dark shades between steps turn green.").wrap(),

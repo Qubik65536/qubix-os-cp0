@@ -15,12 +15,12 @@ const Badge = struct {
         const step = control.step(event);
         if (step == 0 or self.control.refused()) return .stay;
         self.count = @intCast(std.math.clamp(self.count + step, 0, 120));
-        self.control.result = if (self.count > 99) "Shown as 99+" else "";
+        self.control.result = if (self.count > 99) "It shows 99+." else "";
         return .stay;
     }
 
     pub fn view(self: *const Badge, ui: *kit.Ui) void {
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "-/+" }}, ui.tile(.messages, "messages", false).child(ui.badge(self.count, .{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "-/+" }}, ui.tile(.messages, "Messages", false).child(ui.badge(self.count, .{
             .dot = self.control.state() == .compact,
             .disabled = self.control.disabled(),
         }).at(.top_right, .small, .small)));
@@ -34,7 +34,7 @@ pub const demo = Demo.of(Badge, .{
         .kind = .component,
         .api = &.{ "ui.badge", "ui.tile" },
         .terms = &.{ "count", "unread", "dot" },
-        .use = "A count that waits for you, such as unread messages.",
+        .use = "Show a count that waits for you, such as unread messages.",
         .keys = "Z/C changes the count.",
         .result = "Above 99 it shows 99+. At zero it disappears.",
     },

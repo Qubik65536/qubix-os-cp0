@@ -36,8 +36,8 @@ const Blending = struct {
 
     pub fn view(self: *const Blending, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "opacity" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Opacity" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(ui.row().grow().children(.{
             ui.paint(self.alpha, drawSquares).grow(),

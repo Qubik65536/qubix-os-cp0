@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Simulation,
     api: &[],
     terms: &["text area", "multiline", "cursor", "notes"],
-    use_case: "Text over several lines, as a note.",
+    use_case: "Edit several lines of text, as notes.",
     keys: "Z/C moves the cursor, Enter inserts an a.",
     result: "It pretends: Enter puts an a. Read only changes nothing.",
 };
@@ -87,10 +87,10 @@ impl Demo for Editor {
             return Reply::Stay;
         }
         if self.control.state() == State::ReadOnly {
-            self.control.result = "Read only: nothing inserted".into();
+            self.control.result = "It's read only: nothing is inserted.".into();
         } else {
             self.insert();
-            self.control.result = "Inserted a".into();
+            self.control.result = "An a is inserted.".into();
         }
         Reply::Stay
     }
@@ -107,6 +107,6 @@ impl Demo for Editor {
             }
             lines.child(shown);
         }
-        self.control.view(ui, &[Hint { key: "z/c", action: "cursor" }, Hint { key: "ent", action: "insert" }], lines);
+        self.control.view(ui, &[Hint { key: "Z/C", action: "Cursor" }, Hint { key: "Ent", action: "Insert" }], lines);
     }
 }

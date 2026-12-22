@@ -828,28 +828,54 @@ struct Trigger {
         return is_character(key) && key.character == value;
     }
 
-    /// The key as the hint bar names it, such as "ent" or "fn+l".
+    /// The key as the hint bar names it, such as "Ent" or "Fn+L".
     std::string_view badge() const {
-        static constexpr std::string_view letters[] = {"f", "x", "z", "c"};
+        static constexpr std::string_view letters[] = {"F", "X", "Z", "C"};
         static constexpr std::array<char, 128> ascii = [] {
             std::array<char, 128> all{};
-            for (size_t index = 0; index < all.size(); index++) all[index] = static_cast<char>(index);
+            for (size_t index = 0; index < all.size(); index++) all[index] = static_cast<char>(index >= 'a' && index <= 'z' ? index - 'a' + 'A' : index);
             return all;
         }();
         if (is_direction()) return letters[static_cast<int>(kind)];
         if (kind == Kind::character) return value < ascii.size() ? std::string_view(&ascii[value], 1) : "?";
         switch (value) {
-        case QUBIX_KEY_ENTER: return "ent";
-        case QUBIX_KEY_SPACE: return "spc";
-        case QUBIX_KEY_BACKSPACE: return "bksp";
-        case QUBIX_KEY_DELETE: return "del";
-        case QUBIX_KEY_INSERT: return "ins";
-        case QUBIX_KEY_UP: return "fn+f";
-        case QUBIX_KEY_DOWN: return "fn+x";
-        case QUBIX_KEY_LEFT: return "fn+z";
-        case QUBIX_KEY_RIGHT: return "fn+c";
-        case QUBIX_KEY_PGUP: return "fn+l";
-        case QUBIX_KEY_PGDN: return "fn+m";
+        case QUBIX_KEY_ENTER: return "Ent";
+        case QUBIX_KEY_SPACE: return "Spc";
+        case QUBIX_KEY_BACKSPACE: return "Bksp";
+        case QUBIX_KEY_DELETE: return "Del";
+        case QUBIX_KEY_INSERT: return "Ins";
+        case QUBIX_KEY_UP: return "Fn+F";
+        case QUBIX_KEY_DOWN: return "Fn+X";
+        case QUBIX_KEY_LEFT: return "Fn+Z";
+        case QUBIX_KEY_RIGHT: return "Fn+C";
+        case QUBIX_KEY_PGUP: return "Fn+L";
+        case QUBIX_KEY_PGDN: return "Fn+M";
+        case QUBIX_KEY_ESC: return "Esc";
+        case QUBIX_KEY_TAB: return "Tab";
+        case QUBIX_KEY_HOME: return "Home";
+        case QUBIX_KEY_END: return "End";
+        case QUBIX_KEY_HELP: return "Help";
+        case QUBIX_KEY_MUTE: return "Mute";
+        case QUBIX_KEY_QUIETER: return "Quieter";
+        case QUBIX_KEY_LOUDER: return "Louder";
+        case QUBIX_KEY_DARKER: return "Darker";
+        case QUBIX_KEY_BRIGHTER: return "Brighter";
+        case QUBIX_KEY_SCREENSHOT: return "Screenshot";
+        case QUBIX_KEY_PLAY: return "Play";
+        case QUBIX_KEY_PREVIOUS: return "Previous";
+        case QUBIX_KEY_NEXT: return "Next";
+        case QUBIX_KEY_F1: return "F1";
+        case QUBIX_KEY_F2: return "F2";
+        case QUBIX_KEY_F3: return "F3";
+        case QUBIX_KEY_F4: return "F4";
+        case QUBIX_KEY_F5: return "F5";
+        case QUBIX_KEY_F6: return "F6";
+        case QUBIX_KEY_F7: return "F7";
+        case QUBIX_KEY_F8: return "F8";
+        case QUBIX_KEY_F9: return "F9";
+        case QUBIX_KEY_F10: return "F10";
+        case QUBIX_KEY_F11: return "F11";
+        case QUBIX_KEY_F12: return "F12";
         default: return key_name(Key{value, 0, true, false, false, false, false, false, false});
         }
     }
@@ -889,7 +915,7 @@ template <class A> struct Binding {
 };
 
 /// A hint of the bar: text of the app's own, or the keys of a binding, one or two in a badge
-/// such as "f/x", and what they do.
+/// such as "F/X", and what they do.
 struct HintItem {
     enum class Keys : uint8_t { text, one, two };
     Keys keys = Keys::text;
@@ -903,7 +929,7 @@ struct HintItem {
     static constexpr HintItem two(Trigger first, Trigger second, std::string_view action) { return {Keys::two, {}, first, second, action}; }
 
     /// The badge: two keys share what their names start with, so Page Up and Page Down give
-    /// "fn+l/m".
+    /// "Fn+L/M".
     std::string badge() const {
         if (keys == Keys::text) return std::string(text);
         if (keys == Keys::one) return std::string(first.badge());
@@ -948,7 +974,7 @@ class Hints {
 
 /// The bindings of a screen, in order: match gives the action of the first one a key acts on,
 /// and hints names them for the hint bar, so a hint can't name a key that does something else.
-/// A remap changes the key and its hint together; a new label or a group, such as "f/x select"
+/// A remap changes the key and its hint together; a new label or a group, such as "F/X Select"
 /// for two directions, changes only what the bar shows.
 template <class A, size_t N> class Bindings {
   public:
@@ -984,7 +1010,7 @@ template <class A, size_t N> class Bindings {
         for (Binding<A> &binding : copy.table_) binding.key = binding.key.arrow();
         return copy;
     }
-    /// The same bindings, with one hint for two actions, such as "f/x select".
+    /// The same bindings, with one hint for two actions, such as "F/X Select".
     constexpr Bindings group(A first, A second, std::string_view label) const {
         Bindings copy = relabel(first, label);
         if (int one = index(first), other = index(second); one >= 0 && other >= 0) copy.partner_[static_cast<size_t>(one)] = other;
@@ -1067,13 +1093,14 @@ class Confirmation {
     enum class Command { previous, next, choose, cancel };
     using Keys = Bindings<Command, 4>;
 
-    /// Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer.
+    /// Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer,
+    /// such as "Esc Keep".
     static constexpr Keys default_keys = Keys({{
         Binding<Command>::repeatable(Command::previous, trigger::left, ""),
         Binding<Command>::repeatable(Command::next, trigger::right, ""),
-        Binding<Command>::press(Command::choose, trigger::enter, "choose"),
+        Binding<Command>::press(Command::choose, trigger::enter, "Choose"),
         Binding<Command>::press(Command::cancel, trigger::esc, ""),
-    }}).group(Command::previous, Command::next, "move");
+    }}).group(Command::previous, Command::next, "Move");
 
     /// The answer that starts selected. It has no default, so leaving it out of the options
     /// doesn't compile.
@@ -1094,10 +1121,7 @@ class Confirmation {
         Keys keys = default_keys;
     };
 
-    explicit Confirmation(Options options) : options_(std::move(options)), selected(options_.default_choice.choice) {
-        for (char letter : std::string_view(options_.cancel_label).substr(0, 16))
-            cancel_hint_ += static_cast<char>(letter >= 'A' && letter <= 'Z' ? letter + 32 : letter);
-    }
+    explicit Confirmation(Options options) : options_(std::move(options)), selected(options_.default_choice.choice) {}
 
     const std::string &message() const { return options_.message; }
     bool confirm_disabled() const { return options_.confirm_disabled; }
@@ -1134,13 +1158,12 @@ class Confirmation {
         Keys shown = options_.keys;
         // A disabled answer offers no Enter.
         if (options_.confirm_disabled && selected == Choice::confirm) shown = shown.relabel(Command::choose, "");
-        if (shown.get(Command::cancel)->label.empty()) shown = shown.relabel(Command::cancel, cancel_hint_);
+        if (shown.get(Command::cancel)->label.empty()) shown = shown.relabel(Command::cancel, label(Choice::cancel).substr(0, 16));
         return shown.hints();
     }
 
   private:
     Options options_;
-    std::string cancel_hint_;
     HeldKeys held_;
 
   public:
@@ -1198,7 +1221,7 @@ struct StepperState : RangeState {};
 struct ToggleState {
     enum class Command { toggle };
     using Keys = Bindings<Command, 1>;
-    static constexpr Keys default_keys = Keys({{Binding<Command>::press(Command::toggle, trigger::enter, "toggle")}});
+    static constexpr Keys default_keys = Keys({{Binding<Command>::press(Command::toggle, trigger::enter, "Toggle")}});
 
     bool value = false;
     bool disabled = false;
@@ -1225,7 +1248,7 @@ struct ChoiceState {
     static constexpr Keys default_keys = Keys({{
         Binding<Command>::repeatable(Command::previous, trigger::left, ""),
         Binding<Command>::repeatable(Command::next, trigger::right, ""),
-    }}).group(Command::previous, Command::next, "choose");
+    }}).group(Command::previous, Command::next, "Choose");
 
     /// The names of the options. They must last as long as the state.
     std::span<const std::string_view> labels{};
@@ -1272,7 +1295,7 @@ template <class Name> class Form {
         Binding<Command>::repeatable(Command::previous, trigger::up, ""),
         Binding<Command>::repeatable(Command::next, trigger::down, ""),
         Binding<Command>::press(Command::tab, trigger::tab, ""),
-    }}).group(Command::previous, Command::next, "field");
+    }}).group(Command::previous, Command::next, "Field");
 
     struct Entry {
         Name name;
@@ -1368,7 +1391,7 @@ template <class Name, class Control> std::tuple<Name, std::string_view, Control>
 ///
 ///     {
 ///         qubix::Ui ui(canvas, context);
-///         ui.title("find");
+///         ui.title("Find");
 ///         ui.add(ui.input(query, "~$"), ui.list(results, names));
 ///     }
 ///
@@ -1463,7 +1486,7 @@ class Ui {
     }
     void hints(std::initializer_list<Hint> all) { hints(std::span(all.begin(), all.size())); }
     /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
-    /// "ctrl+s" and "save". The hints are in it already.
+    /// "Ctrl+S" and "Save". The hints are in it already.
     void help(std::span<const Hint> others) {
         for (const Hint &each : others) {
             qubix_hint raw{each.key.data(), each.key.size(), each.action.data(), each.action.size()};

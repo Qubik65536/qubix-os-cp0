@@ -63,7 +63,7 @@ const receive_settings = [_][2]u8{
     .{ 0x02, 0x0D }, // IOCFG0: GDO0 gives the demodulated data, for pulses later
     .{ 0x08, 0x32 }, // PKTCTRL0: asynchronous serial data, no packets
     .{ 0x0B, 0x06 }, // FSCTRL1: intermediate frequency of 152 kHz
-    .{ 0x10, 0x87 }, // MDMCFG4: 203 kHz receive bandwidth, for channels 200 kHz apart
+    .{ 0x10, 0x87 }, // MDMCFG4: 203 kHz receive bandwidth, wider than the channels are apart
     .{ 0x11, 0x32 }, // MDMCFG3: data rate, which RSSI readings don't depend on
     .{ 0x12, 0x30 }, // MDMCFG2: on-off keying, no sync word
     .{ 0x18, 0x18 }, // MCSM0: calibrate each time from idle to receive

@@ -57,7 +57,7 @@ Select it in [Files](01-files.md) and press **Enter**. The names of the open fil
 
 ### Leave with Unsaved Changes
 
-Editor says `Unsaved changes`. **Ctrl+S** saves everything and leaves. **Esc** leaves without saving, and the changes are
+Editor says `Unsaved Changes`. **Ctrl+S** saves everything and leaves. **Esc** leaves without saving, and the changes are
 lost.
 
 ## If It Doesn't Work
@@ -65,10 +65,10 @@ lost.
 | What You See | What to Do |
 | --- | --- |
 | Letters move the cursor. | You are in View. Press Enter. |
-| You see `Unsaved draft of` and a name. | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
+| You see `Unsaved Draft of` and a name. | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
 | `It is larger than 256 KiB.` | The file is too large for Editor. |
 | `It has NUL bytes, so it isn't text.` | Editor opens only text, not pictures or songs. |
-| `6 files are open already` | Leave Editor and open the file again. |
+| `6 files are open already.` | Leave Editor and open the file again. |
 
 ## Good to Know
 

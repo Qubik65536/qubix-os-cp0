@@ -17,8 +17,8 @@ let handle_key key : Demo.reply =
       volume := next;
       (match outcome with
       | Qubix.Ignored -> ()
-      | Used -> control.result <- (if next.disabled then Control.disabled_result else "At the end")
-      | Changed -> control.result <- (if next.value = next.min || next.value = next.max then "At the end" else ""));
+      | Used -> control.result <- (if next.disabled then Control.disabled_result else "At the End")
+      | Changed -> control.result <- (if next.value = next.min || next.value = next.max then "At the End" else ""));
       Stay
 
 let view () =
@@ -48,7 +48,7 @@ let demo =
       file = "slider";
       api = [ "ui.slider"; "SliderState" ];
       terms = [ "range"; "volume"; "value" ];
-      use_case = "A value between two ends, such as volume.";
+      use_case = "Set a value between two ends, such as volume.";
       keys = "C raises it from 70% to 80%.";
       result = "The same key adds one point in Fine and nothing in Disabled.";
     }

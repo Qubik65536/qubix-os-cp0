@@ -89,9 +89,9 @@ pub const Band = struct {
 
 /// The limits are the widest that a region has. Seek stays within them.
 pub const bands = [_]Band{
-    .{ .name = "FM broadcast", .from = 87_500_000, .to = 108_000_000, .start = 98_500_000, .mode = .fm, .step_khz = 100 },
+    .{ .name = "FM Broadcast", .from = 87_500_000, .to = 108_000_000, .start = 98_500_000, .mode = .fm, .step_khz = 100 },
     .{ .name = "Airband", .from = 118_000_000, .to = 137_000_000, .start = 121_500_000, .mode = .am, .step_khz = 25 },
-    .{ .name = "2 m amateur", .from = 144_000_000, .to = 148_000_000, .start = 145_500_000, .mode = .nfm, .step_khz = 12.5 },
+    .{ .name = "2 m Amateur", .from = 144_000_000, .to = 148_000_000, .start = 145_500_000, .mode = .nfm, .step_khz = 12.5 },
     .{ .name = "433 MHz", .from = 433_050_000, .to = 434_790_000, .start = 433_920_000, .mode = .nfm, .step_khz = 25 },
 };
 

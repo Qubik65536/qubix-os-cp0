@@ -164,7 +164,7 @@ let run_program ~program ~framebuffer ~log steps =
      skipped. *)
   let rec answered () =
     match Unix.select [ from_read ] [] [] 10.0 with
-    | [], _, _ -> failwith (program ^ " didn't answer within 10 seconds")
+    | [], _, _ -> failwith (program ^ " didn't answer within 10 seconds.")
     | _ -> (
         match String.split_on_char ' ' (input_line from) with
         | [ "sync"; interval ] -> Some interval
@@ -192,7 +192,7 @@ let run_program ~program ~framebuffer ~log steps =
     match snd (Unix.waitpid [] pid) with
     | Unix.WEXITED 0 -> None
     | Unix.WEXITED code -> Some (Printf.sprintf "exited with %d" code)
-    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Some (Printf.sprintf "ended by signal %d" signal)
+    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Some (Printf.sprintf "was ended by signal %d" signal)
   in
   (frames, ended)
 
@@ -282,7 +282,7 @@ let programs ~runs ~reference ~others ~output () =
   List.iter
     (fun { name; theme; scale; steps } ->
       let crashed program = function
-        | Some how -> differing := Printf.sprintf "%s, %s, %dx: %s %s; see %s" name theme scale program how log :: !differing
+        | Some how -> differing := Printf.sprintf "%s, %s, %dx: %s %s. The log is %s." name theme scale program how log :: !differing
         | None -> ()
       in
       let expected, ended = run_program ~program:reference ~framebuffer ~log steps in
@@ -296,7 +296,7 @@ let programs ~runs ~reference ~others ~output () =
           List.iter2
             (fun (label, mask, want) (_, _, got) ->
               incr frames;
-              let where = Printf.sprintf "%s, %s, %dx: %s" name theme scale label in
+              let where = Printf.sprintf "%s, %s, %dx, frame \"%s\"" name theme scale label in
               (* Nothing is open, or only a guide: the catalogue must not ask for time. *)
               let idle = List.mem label [ "search"; "guide"; "nothing found" ] || String.starts_with ~prefix:"category" label in
               let resting = function Some (interval, _) -> (not idle) || interval = "none" | None -> true in
@@ -314,18 +314,18 @@ let programs ~runs ~reference ~others ~output () =
                     match (want, got) with
                     | Some (wanted, want), Some (asked, got) ->
                         let count = differences ~mask want got in
-                        if count = max_int then "another frame size"
-                        else if count > 0 then Printf.sprintf "%d pixels differ" count
-                        else if wanted <> asked then Printf.sprintf "asks for ticks: %s, the reference: %s" asked wanted
-                        else Printf.sprintf "asks for ticks every %s ms with nothing open" asked
-                    | None, _ -> "only the reference had quit"
-                    | _, None -> "the app had quit"
+                        if count = max_int then "Its frame has another size."
+                        else if count > 0 then Printf.sprintf "%d pixels differ." count
+                        else if wanted <> asked then Printf.sprintf "It asks for ticks: %s. The reference asks for: %s." asked wanted
+                        else Printf.sprintf "It asks for ticks every %s ms with nothing open." asked
+                    | None, _ -> "Only the reference had quit."
+                    | _, None -> "The app had quit."
                   in
-                  first := Some (Printf.sprintf "%s (%s) in %s: %s" where detail other base))
+                  first := Some (Printf.sprintf "%s: %s The app is %s, and the names of the pictures start with %s." where detail other base))
             expected actual;
           Option.iter
             (fun line ->
-              differing := (if !count > 1 then Printf.sprintf "%s, and %d frames after it" line (!count - 1) else line) :: !differing)
+              differing := (if !count > 1 then Printf.sprintf "%s After it, %d more differ." line (!count - 1) else line) :: !differing)
             !first)
         others)
     runs;

@@ -1,6 +1,6 @@
 (* Event log: a scrolling record of what happened, newest at the bottom. *)
 
-let kinds = [| "door opened"; "door closed"; "motion" |]
+let kinds = [| "Door Opened"; "Door Closed"; "Motion" |]
 let most = 20
 let rows = 6
 
@@ -39,7 +39,7 @@ let tick elapsed_ms = clock_ms := !clock_ms + elapsed_ms
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("1-3", "log"); ("f/x", "scroll"); ("bksp", "clear") ];
+  hints [ ("1-3", "Log"); ("F/X", "Scroll"); ("Bksp", "Clear") ];
   let count = Array.length !log in
   let empty = if count = 0 then [ text "Press 1, 2 or 3 to log an event." |> wrap ] else [] in
   let shown = Array.sub !log !scroll (min (!scroll + rows) count - !scroll) in
@@ -52,7 +52,7 @@ let view () =
 let demo =
   Demo.of_view ~tick_interval ~tick
     {
-      name = "Event log";
+      name = "Event Log";
       category = Recipes;
       kind = Recipe;
       file = "event_log";

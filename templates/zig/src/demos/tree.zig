@@ -11,7 +11,7 @@ const folders = [_][]const u8{ "src", "docs" };
 
 /// The visible rows: folders, and the files of open ones, indented.
 fn rows(state: State, open: [folders.len]bool, buffer: *[8][]const u8) []const []const u8 {
-    const files = [_][]const []const u8{ &.{ "  main.zig", "  ui.zig" }, if (state == .empty_folder) &.{"  (empty)"} else &.{"  guide.md"} };
+    const files = [_][]const []const u8{ &.{ "  main.zig", "  ui.zig" }, if (state == .empty_folder) &.{"  (Empty)"} else &.{"  guide.md"} };
     var count: usize = 0;
     for (folders, files, open) |folder, inside, is_open| {
         buffer[count] = folder;
@@ -48,8 +48,8 @@ const Tree = struct {
     pub fn view(self: *const Tree, ui: *kit.Ui) void {
         var buffer: [8][]const u8 = undefined;
         self.control.view(ui, &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
         }, ui.list(&self.list, rows(self.control.state(), self.open, &buffer), .{
             .compact = true,
             .disabled = self.control.disabled(),
@@ -64,7 +64,7 @@ pub const demo = Demo.of(Tree, .{
         .kind = .recipe,
         .api = &.{ "ui.list", "ListState" },
         .terms = &.{ "folders", "hierarchy", "outline", "files" },
-        .use = "Things inside things, as folders.",
+        .use = "Show things in things, as folders.",
         .keys = "F/X moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },

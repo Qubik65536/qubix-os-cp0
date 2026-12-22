@@ -2,7 +2,7 @@
 
 type state = Normal | No_results | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (No_results, "No results"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (No_results, "No Results"); (Disabled, "Disabled") |]
 let files = [| "notes.txt"; "photo.jpg"; "track.mp3" |]
 let file_size = "2 KB"
 
@@ -41,7 +41,7 @@ let rows () =
 let view () =
   let empty = !loaded && Control.state control = No_results in
   let content = if empty then Qubix.Ui.empty_state "This folder is empty." else rows () in
-  content |> Qubix.Ui.disabled (Control.disabled control) |> Control.view control ~hints:[ ("ent", "load") ]
+  content |> Qubix.Ui.disabled (Control.disabled control) |> Control.view control ~hints:[ ("Ent", "Load") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -52,7 +52,7 @@ let demo =
       file = "skeleton";
       api = [ "ui.skeleton"; "ui.emptyState" ];
       terms = [ "loading"; "placeholder"; "shimmer"; "empty" ];
-      use_case = "Rows that are on their way, such as a folder being read.";
+      use_case = "Show rows that are on their way, such as a folder being read.";
       keys = "Enter loads or unloads.";
       result = "Rows keep their places when content arrives. Empty says so.";
     }

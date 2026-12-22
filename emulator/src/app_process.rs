@@ -162,7 +162,7 @@ impl AppProcess {
             && let Ok(Some(status)) = self.child.try_wait()
         {
             self.has_exited = true;
-            lines.push(format!("the app has exited ({status})"));
+            lines.push(format!("The app has exited ({status})."));
         }
         lines
     }

@@ -7,9 +7,9 @@ const control = @import("../control.zig");
 
 /// Each change: the setting, its old value and its new one.
 const changes = [_][3][]const u8{
-    .{ "timeout", "2 min", "5 min" },
-    .{ "theme", "default", "orange" },
-    .{ "sounds", "on", "off" },
+    .{ "Timeout", "2 min", "5 min" },
+    .{ "Theme", "Default", "Orange" },
+    .{ "Sounds", "On", "Off" },
 };
 
 const Diff = struct {
@@ -36,7 +36,7 @@ const Diff = struct {
             &.{ .{}, .{ .color = .name } }
         else
             &.{ .{}, .{ .color = .muted }, .{ .color = .highlight } };
-        self.control.view(ui, &.{.{ .key = "f/x", .action = "line" }}, ui.table(columns, &rows, .{
+        self.control.view(ui, &.{.{ .key = "F/X", .action = "Line" }}, ui.table(columns, &rows, .{
             .selected = if (self.control.disabled()) null else self.selected,
             .disabled = self.control.disabled(),
         }).fillWidth());

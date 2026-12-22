@@ -162,7 +162,7 @@ pub const Files = struct {
         self.selected = @min(self.selected, self.entries.count -| 1);
         self.showSelected();
         const total = self.entries.count + self.entries.left_out;
-        if (self.entries.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} entries fit here", .{ self.entries.count, total }) catch unreachable;
+        if (self.entries.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} entries fit here.", .{ self.entries.count, total }) catch unreachable;
     }
 
     /// Reads the folder again, keeping the selection on the same entry.
@@ -200,7 +200,7 @@ pub const Files = struct {
     fn enter(self: *Files, name: []const u8) bool {
         const previous = self.path_len;
         self.path_len = paths.join(&self.path, previous, name) orelse {
-            self.message = "The path is too long";
+            self.message = "The path is too long.";
             return false;
         };
         const length = self.path_len;
@@ -214,7 +214,7 @@ pub const Files = struct {
         self.path_len = previous;
         // The name is still in the path buffer, past the folder.
         self.read(self.path[length - name.len .. length]);
-        self.message = "Can't open this folder";
+        self.message = "Can't open this folder.";
         return false;
     }
 
@@ -243,7 +243,7 @@ pub const Files = struct {
         const name = self.selectedName() orelse return .none;
         const entry = self.entries.entries[self.selected];
         if (!entry.readable) {
-            self.message = if (entry.kind == .folder) "Can't open this folder" else "Can't read this file";
+            self.message = if (entry.kind == .folder) "Can't open this folder." else "Can't read this file.";
             return .none;
         }
         if (entry.kind == .folder) {
@@ -251,12 +251,12 @@ pub const Files = struct {
             return .none;
         }
         if (!self.editorIsInstalled()) {
-            self.message = "Editor isn't installed";
+            self.message = "Editor isn't installed.";
             return .none;
         }
         @memcpy(self.argument[0..self.path_len], self.folder());
         self.argument_len = paths.join(&self.argument, self.path_len, name) orelse {
-            self.message = "The path is too long";
+            self.message = "The path is too long.";
             return .none;
         };
         return .{ .open = .{ .path = self.editor[0..self.editor_len], .argument = self.argument[0..self.argument_len] } };
@@ -292,7 +292,7 @@ pub const Files = struct {
         if (form == .rename or form == .delete) if (self.selectedName() == null) return;
         if (self.entries.failed) return;
         if (!self.mayChange()) {
-            self.message = "This folder is outside home";
+            self.message = "This folder is outside home.";
             return;
         }
         self.form = form;
@@ -318,29 +318,29 @@ pub const Files = struct {
 
     /// Why a name can't be used, or null when it can.
     fn checkName(name: []const u8) ?[]const u8 {
-        if (name.len == 0) return "Type a name";
-        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return "That name is taken";
-        if (std.mem.findScalar(u8, name, '/') != null) return "A name can't have /";
-        if (std.mem.findScalar(u8, name, 0) != null) return "A name can't have NUL";
+        if (name.len == 0) return "Type a name.";
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return "That name is taken.";
+        if (std.mem.findScalar(u8, name, '/') != null) return "A name can't have /.";
+        if (std.mem.findScalar(u8, name, 0) != null) return "A name can't have NUL.";
         return null;
     }
 
     /// Words for the errors that changing files meets most often.
     fn describeError(err: anyerror) []const u8 {
         return switch (err) {
-            error.PathAlreadyExists => "That name is taken",
-            error.AccessDenied, error.PermissionDenied => "No permission here",
-            error.NoSpaceLeft, error.DiskQuota => "The disk is full",
-            error.ReadOnlyFileSystem => "The storage is read-only",
-            error.NameTooLong => "The name is too long",
-            error.FileNotFound => "It is gone",
-            error.DirNotEmpty => "The folder isn't empty",
-            error.FileBusy => "It is in use",
-            error.InputOutput => "The disk has an error",
-            error.IntoItself => "A folder can't go into itself",
-            error.TooDeep => "Too many folders in folders",
-            error.Cancelled => "Cancelled, nothing changed",
-            else => "It didn't work",
+            error.PathAlreadyExists => "That name is taken.",
+            error.AccessDenied, error.PermissionDenied => "You have no permission here.",
+            error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
+            error.ReadOnlyFileSystem => "The storage is read-only.",
+            error.NameTooLong => "The name is too long.",
+            error.FileNotFound => "It is gone.",
+            error.DirNotEmpty => "The folder isn't empty.",
+            error.FileBusy => "It is in use.",
+            error.InputOutput => "The disk has an error.",
+            error.IntoItself => "A folder can't go into itself.",
+            error.TooDeep => "It has too many folders in folders.",
+            error.Cancelled => "Cancelled. Nothing changed.",
+            else => "It didn't work.",
         };
     }
 
@@ -391,7 +391,7 @@ pub const Files = struct {
     fn deleteSelected(self: *Files) void {
         const name = self.selectedName() orelse return;
         if (!self.mayChange()) {
-            self.message = "This folder is outside home";
+            self.message = "This folder is outside home.";
             return;
         }
         var parent = std.Io.Dir.cwd().openDir(self.io, self.folder(), .{}) catch |err| {
@@ -412,7 +412,7 @@ pub const Files = struct {
                 return;
             };
             if (!self.isInsideHome(real[0..length]) or length <= self.home_len) {
-                self.message = "Not the home folder";
+                self.message = "The home folder can't be deleted.";
                 return;
             }
             parent.deleteTree(self.io, name) catch |err| {
@@ -456,14 +456,14 @@ pub const Files = struct {
     fn take(self: *Files, is_cut: bool) void {
         const name = self.selectedName() orelse return;
         if (is_cut and !self.mayChange()) {
-            self.message = "This folder is outside home";
+            self.message = "This folder is outside home.";
             return;
         }
         self.taken = .{ .folder = .{}, .name = .{}, .is_folder = self.isSelectedFolder(), .is_cut = is_cut };
         // Both fit: the listing and the path have the same limits.
         self.taken.?.folder.set(self.folder()) catch unreachable;
         self.taken.?.name.set(name) catch unreachable;
-        if (is_cut) self.say("Ctrl+V moves {s}", name) else self.say("Ctrl+V pastes {s}", name);
+        if (is_cut) self.say("Ctrl+V moves {s}.", name) else self.say("Ctrl+V pastes {s}.", name);
     }
 
     fn startPaste(self: *Files, name: []const u8, replaces: bool) void {
@@ -486,22 +486,22 @@ pub const Files = struct {
     /// Ctrl+V: pastes into this folder, after a question when the name is taken.
     fn pasteHere(self: *Files) void {
         const taken = if (self.taken) |*entry| entry else {
-            self.message = "First take a file with Ctrl+C";
+            self.message = "First take a file with Ctrl+C.";
             return;
         };
         if (self.entries.failed) return;
         if (!self.mayChange()) {
-            self.message = "This folder is outside home";
+            self.message = "This folder is outside home.";
             return;
         }
         const name = taken.name.slice();
         const conflict = pastes.check(self.io, taken.folder.slice(), name, self.folder()) catch |err| {
-            if (err == error.FileNotFound) self.say("{s} is gone", name) else self.message = describeError(err);
+            if (err == error.FileNotFound) self.say("{s} is gone.", name) else self.message = describeError(err);
             return;
         };
         if (conflict == .none) return self.startPaste(name, false);
         if (conflict == .itself and taken.is_cut) {
-            self.say("{s} is already here", name);
+            self.say("{s} is already here.", name);
             return;
         }
         var question: Conflict = .{ .free = .{}, .in_the_way = conflict };
@@ -550,10 +550,10 @@ pub const Files = struct {
             if (trouble.len == 0) {
                 self.message = describeError(err);
             } else switch (err) {
-                error.AccessDenied, error.PermissionDenied => self.say("No permission: {s}", trouble),
-                error.FileNotFound => self.say("{s} is gone", trouble),
-                error.SpecialFile => self.say("{s} is no file", trouble),
-                else => self.say("Can't read {s}", trouble),
+                error.AccessDenied, error.PermissionDenied => self.say("You may not use {s}.", trouble),
+                error.FileNotFound => self.say("{s} is gone.", trouble),
+                error.SpecialFile => self.say("{s} isn't a file.", trouble),
+                else => self.say("Can't read {s}.", trouble),
             }
             return self.reread();
         };
@@ -564,7 +564,7 @@ pub const Files = struct {
         self.taken = null;
         if (self.paste.original_stays) |err| {
             std.log.info("can't delete the original: {t}", .{err});
-            self.message = "Copied, but the original stays";
+            self.message = "Copied, but the original stays.";
         }
     }
 
@@ -749,7 +749,7 @@ pub const Files = struct {
         for (items[0 .. last - first], first..) |*item, index| {
             const entry = self.entries.entries[index];
             var size: [16]u8 = undefined;
-            const detail = if (!entry.readable) "no access" else if (entry.kind == .file) ui.keepBytes(listing.formatSize(entry.size, &size)) else "";
+            const detail = if (!entry.readable) "No Access" else if (entry.kind == .file) ui.keepBytes(listing.formatSize(entry.size, &size)) else "";
             // The row's padding and the gaps around the value, on the spacing scale.
             const spare = 2 * kit.ui.Space.medium.pixels() + 2 * kit.ui.Space.large.pixels();
             const room: usize = @intCast(@divTrunc(content_width - spare - kit.mono.measure(detail), kit.mono.advance));
@@ -764,7 +764,7 @@ pub const Files = struct {
     fn folderContent(self: *const Files, ui: *kit.Ui) *kit.ui.Element {
         if (self.entries.failed) return ui.emptyState("Can't read this folder.", .{ .detail = "It may be gone, or not yours." });
         if (self.entries.count == 0 and self.entries.hidden > 0 and !self.show_hidden) {
-            return ui.emptyState("Only hidden entries here.", .{ .detail = "Press . to show them." });
+            return ui.emptyState("It has only hidden entries.", .{ .detail = "Press . to show them." });
         }
         if (self.entries.count == 0) return ui.emptyState("This folder is empty.", .{});
         return self.rows(ui);
@@ -775,9 +775,9 @@ pub const Files = struct {
     fn formScreen(self: *const Files, ui: *kit.Ui, form: Form) void {
         const is_folder = form == .new_folder or (form == .rename and self.isSelectedFolder());
         const heading = switch (form) {
-            .new_file => "New file",
-            .new_folder => "New folder",
-            .rename => if (is_folder) "Rename folder" else "Rename file",
+            .new_file => "New File",
+            .new_folder => "New Folder",
+            .rename => if (is_folder) "Rename Folder" else "Rename File",
             .delete => unreachable,
         };
         // The pair ends a long value in dots, so it stays whole here.
@@ -788,19 +788,19 @@ pub const Files = struct {
         };
         var title_buffer: [32]u8 = undefined;
         ui.title(ui.keepBytes(self.name_field.title(switch (form) {
-            .new_file => "files / new file",
-            .new_folder => "files / new folder",
-            else => "files / rename",
+            .new_file => "Files / New File",
+            .new_folder => "Files / New Folder",
+            else => "Files / Rename",
         }, &title_buffer)));
-        ui.hint("ent", if (form == .rename) "rename" else "create");
-        ui.hint("esc", "back");
-        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+        ui.hint("Ent", if (form == .rename) "Rename" else "Create");
+        ui.hint("Esc", "Back");
+        ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
         ui.add(.{
             ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
                 ui.text(heading).color(.name),
-                ui.pair(if (form == .rename) "Current name" else "In", ui.keepBytes(value), .{}),
+                ui.pair(if (form == .rename) "Current Name" else "In", ui.keepBytes(value), .{}),
             }),
-            ui.input(&self.name_field, "name"),
+            ui.input(&self.name_field, "Name"),
             if (self.message) |problem| ui.text(problem).color(.highlight).paddingX(.small).paddingY(.small) else null,
         });
     }
@@ -810,19 +810,19 @@ pub const Files = struct {
         const taken = &self.taken.?;
         var folder_buffer: [paths.max_path + 2]u8 = undefined;
         var free_buffer: [4 * 20]u8 = undefined;
-        ui.title("files / paste");
-        ui.hints(&.{ .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "don't paste" } });
-        ui.help(&.{.{ .key = "f/x", .action = "select" }});
+        ui.title("Files / Paste");
+        ui.hints(&.{ .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Don't Paste" } });
+        ui.help(&.{.{ .key = "F/X", .action = "Select" }});
         var labels: [3][]const u8 = undefined;
         const answers = question.answers();
         for (labels[0..answers.len], answers) |*label, answer| label.* = switch (answer) {
-            .keep_both => ui.print("Keep both, as {s}", .{kit.fit(question.free.slice(), 20, .{}, &free_buffer)}),
-            .replace => if (question.in_the_way == .taken_by_folder) "Replace the folder and all in it" else "Replace the one that is here",
-            .cancel => "Don't paste",
+            .keep_both => ui.print("Keep Both, as {s}", .{kit.fit(question.free.slice(), 20, .{}, &free_buffer)}),
+            .replace => if (question.in_the_way == .taken_by_folder) "Replace the Folder and All in It" else "Replace the One That Is Here",
+            .cancel => "Don't Paste",
         };
         ui.add(.{
             ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
-                ui.text("This name is taken").color(.name),
+                ui.text("This name is taken.").color(.name),
                 ui.pair("Name", ui.keepBytes(taken.name.slice()), .{ .label_width = 4 * kit.mono.advance }),
                 ui.pair("In", ui.keepBytes(paths.title(self.folder(), self.home(), &folder_buffer)), .{ .label_width = 4 * kit.mono.advance }),
             }),
@@ -835,14 +835,14 @@ pub const Files = struct {
         const taken = &self.taken.?;
         var folder_buffer: [paths.max_path + 2]u8 = undefined;
         var sizes: [2][16]u8 = undefined;
-        ui.title(if (taken.is_cut) "files / moving" else "files / copying");
+        ui.title(if (taken.is_cut) "Files / Moving" else "Files / Copying");
         const can_cancel = progress.phase != .removing and !self.is_cancelling;
-        ui.hints(if (can_cancel) &.{.{ .key = "esc", .action = "cancel" }} else &.{});
+        ui.hints(if (can_cancel) &.{.{ .key = "Esc", .action = "Cancel" }} else &.{});
         const caption = if (self.is_cancelling) "Cancelling" else switch (progress.phase) {
             .counting => ui.print("Counting: {d}", .{progress.total_entries}),
             .copying => ui.print("{s} of {s}", .{ listing.formatSize(progress.bytes, &sizes[0]), listing.formatSize(progress.total_bytes, &sizes[1]) }),
-            .finishing => "Waiting for the disk",
-            .removing => "Deleting the original",
+            .finishing => "Waiting for the Disk",
+            .removing => "Deleting the Original",
         };
         // The files may grow while they are copied.
         const percent: u8 = switch (progress.phase) {
@@ -857,7 +857,7 @@ pub const Files = struct {
             }),
             ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
                 ui.progress(percent, .{ .caption = caption }),
-                if (progress.phase != .counting and progress.total_entries > 1) ui.textf("{d} of {d} files and folders", .{ progress.entries, progress.total_entries }) else null,
+                if (progress.phase != .counting and progress.total_entries > 1) ui.textf("{d} of {d} Files and Folders", .{ progress.entries, progress.total_entries }) else null,
             }),
         });
     }
@@ -866,24 +866,24 @@ pub const Files = struct {
     fn listHints(self: *const Files, ui: *kit.Ui) void {
         switch (self.key_set) {
             .browse => {
-                ui.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+                ui.hints(&.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } });
                 // Once an entry is taken, the next step is to paste it.
                 if (self.taken) |taken| {
-                    ui.hint("^v", if (taken.is_cut) "move" else "paste");
-                } else ui.hint(".", if (self.show_hidden) "hide" else "hidden");
-                ui.hint("tab", "more");
+                    ui.hint("^V", if (taken.is_cut) "Move" else "Paste");
+                } else ui.hint(".", if (self.show_hidden) "Hide" else "Hidden");
+                ui.hint("Tab", "More");
             },
             .change => ui.hints(&.{
-                .{ .key = "n", .action = "file" },
-                .{ .key = "m", .action = "folder" },
-                .{ .key = "r", .action = "rename" },
-                .{ .key = "d", .action = "delete" },
+                .{ .key = "N", .action = "File" },
+                .{ .key = "M", .action = "Folder" },
+                .{ .key = "R", .action = "Rename" },
+                .{ .key = "D", .action = "Delete" },
             }),
             .copy => ui.hints(&.{
-                .{ .key = "^c", .action = "copy" },
-                .{ .key = "^x", .action = "cut" },
-                .{ .key = "^v", .action = "paste" },
-                .{ .key = "tab", .action = "back" },
+                .{ .key = "^C", .action = "Copy" },
+                .{ .key = "^X", .action = "Cut" },
+                .{ .key = "^V", .action = "Paste" },
+                .{ .key = "Tab", .action = "Back" },
             }),
         }
     }
@@ -892,19 +892,19 @@ pub const Files = struct {
     /// would bring there.
     fn listHelp(self: *const Files, ui: *kit.Ui) void {
         const has_entries = self.entries.count > 0;
-        if (self.entries.count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
-        if (self.entries.count > visible_rows) ui.help(&.{.{ .key = "z/c", .action = "page" }});
-        if (self.path_len > self.home_len) ui.help(&.{.{ .key = "bksp", .action = "parent folder" }});
-        if (self.key_set != .browse and has_entries) ui.help(&.{.{ .key = "ent", .action = "open" }});
-        if (self.key_set != .browse or self.taken != null) ui.help(&.{.{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" }});
+        if (self.entries.count > 1) ui.help(&.{.{ .key = "F/X", .action = "Select" }});
+        if (self.entries.count > visible_rows) ui.help(&.{.{ .key = "Z/C", .action = "Page" }});
+        if (self.path_len > self.home_len) ui.help(&.{.{ .key = "Bksp", .action = "Parent Folder" }});
+        if (self.key_set != .browse and has_entries) ui.help(&.{.{ .key = "Ent", .action = "Open" }});
+        if (self.key_set != .browse or self.taken != null) ui.help(&.{.{ .key = ".", .action = if (self.show_hidden) "Hide" else "Hidden" }});
         if (self.entries.failed) return;
         if (self.key_set != .change) {
-            ui.help(&.{ .{ .key = "n", .action = "new file" }, .{ .key = "m", .action = "new folder" } });
-            if (has_entries) ui.help(&.{ .{ .key = "r", .action = "rename" }, .{ .key = "d", .action = "delete" } });
+            ui.help(&.{ .{ .key = "N", .action = "New File" }, .{ .key = "M", .action = "New Folder" } });
+            if (has_entries) ui.help(&.{ .{ .key = "R", .action = "Rename" }, .{ .key = "D", .action = "Delete" } });
         }
         if (self.key_set == .copy) return;
-        if (has_entries) ui.help(&.{ .{ .key = "ctrl+c", .action = "copy" }, .{ .key = "ctrl+x", .action = "cut" } });
-        if (self.key_set == .change or self.taken == null) ui.help(&.{.{ .key = "ctrl+v", .action = "paste" }});
+        if (has_entries) ui.help(&.{ .{ .key = "Ctrl+C", .action = "Copy" }, .{ .key = "Ctrl+X", .action = "Cut" } });
+        if (self.key_set == .change or self.taken == null) ui.help(&.{.{ .key = "Ctrl+V", .action = "Paste" }});
     }
 
     pub fn view(self: *const Files, ui: *kit.Ui) void {
@@ -1057,7 +1057,7 @@ test "without Editor a message shows until the next key" {
     const files = startInSample("/no/such/folder");
     try files.goTo("", "todo.txt");
     try std.testing.expectEqual(kit.Action.none, files.handleKey(namedKey(.enter)));
-    try std.testing.expectEqualStrings("Editor isn't installed", files.message.?);
+    try std.testing.expectEqualStrings("Editor isn't installed.", files.message.?);
     _ = files.handleKey(letterKey('f'));
     try std.testing.expectEqual(null, files.message);
 }
@@ -1214,14 +1214,14 @@ test "N and M create a file and a folder, and select the new entry" {
     _ = files.handleKey(letterKey('n'));
     typeName(files, "notes.md");
     _ = files.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("That name is taken", files.message.?);
+    try std.testing.expectEqualStrings("That name is taken.", files.message.?);
     try std.testing.expectEqual(Form.new_file, files.form.?);
     for (0..8) |_| _ = files.handleKey(namedKey(.backspace));
     _ = files.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("Type a name", files.message.?);
+    try std.testing.expectEqualStrings("Type a name.", files.message.?);
     typeName(files, "a/b");
     _ = files.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("A name can't have /", files.message.?);
+    try std.testing.expectEqualStrings("A name can't have /.", files.message.?);
     _ = files.handleKey(namedKey(.esc));
     try std.testing.expectEqual(null, files.form);
     try std.testing.expectEqualStrings("drafts", files.selectedName().?);
@@ -1258,7 +1258,7 @@ test "R renames the selected entry, which stays selected" {
     for (0..8) |_| _ = files.handleKey(namedKey(.backspace));
     typeName(files, "notes.md");
     _ = files.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("That name is taken", files.message.?);
+    try std.testing.expectEqualStrings("That name is taken.", files.message.?);
     _ = files.handleKey(namedKey(.esc));
     var read_buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("- milk\n", try directory.dir.readFile(io, "home/todo.txt", &read_buffer));
@@ -1312,7 +1312,7 @@ test "nothing outside home is deleted: a link goes and not its folder, and a fol
     for ("nmrd") |key| {
         _ = files.handleKey(letterKey(key));
         try std.testing.expectEqual(null, files.form);
-        try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+        try std.testing.expectEqualStrings("This folder is outside home.", files.message.?);
     }
     _ = files.handleKey(namedKey(.esc));
     // Deleting the link deletes the link only.
@@ -1454,7 +1454,7 @@ test "back in front, the folder is read again, and an entry that is gone leaves 
     files.focused(true);
     try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
     _ = files.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("It is gone", files.message.?);
+    try std.testing.expectEqualStrings("It is gone.", files.message.?);
     try std.testing.expectEqual(null, files.entries.find("notes.md"));
 }
 
@@ -1468,7 +1468,7 @@ test "a folder with more entries than fit says so" {
     }
     var home_buffer: [paths.max_path]u8 = undefined;
     test_files.init(io, home_buffer[0..try home.dir.realPathFile(io, ".", &home_buffer)], null);
-    try std.testing.expectEqualStrings("Only 2048 of 2050 entries fit here", test_files.message.?);
+    try std.testing.expectEqualStrings("Only 2048 of 2050 entries fit here.", test_files.message.?);
 }
 
 fn ctrlSpace() kit.KeyEvent {
@@ -1560,18 +1560,18 @@ test "the tour's example is done when a folder is renamed in Chinese, and only t
 
 test "the help on Fn+H has the keys that the hints leave out" {
     const files = startInSample(null);
-    try expectHelp(files, "f/x");
-    try expectHelp(files, "r");
+    try expectHelp(files, "F/X");
+    try expectHelp(files, "R");
     _ = files.handleKey(namedKey(.tab));
     try expectHelp(files, ".");
-    try expectHelp(files, "ctrl+x");
+    try expectHelp(files, "Ctrl+X");
     _ = files.handleKey(namedKey(.tab));
-    try expectHelp(files, "r");
+    try expectHelp(files, "R");
     try files.goTo("projects", null);
-    try expectHelp(files, "bksp");
+    try expectHelp(files, "Bksp");
     if (builtin.os.tag == .windows) return;
     files.showForm(.new_file, "");
-    try expectHelp(files, "ctrl+spc");
+    try expectHelp(files, "Ctrl+Spc");
 }
 
 test "Esc cancels a word before it leaves the form, and the next form starts clean" {
@@ -1680,7 +1680,7 @@ test "Ctrl+C and Ctrl+V copy as often as wanted, and Ctrl+X moves once" {
     test_files.init(io, try makeHome(&directory, &home_buffer), null);
     const files = &test_files;
     tap(files, ctrlKey('v'));
-    try std.testing.expectEqualStrings("First take a file with Ctrl+C", files.message.?);
+    try std.testing.expectEqualStrings("First take a file with Ctrl+C.", files.message.?);
     try pasteInto(files, "notes.md", 'c', "photos");
     try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
     leaveToHome(files);
@@ -1700,7 +1700,7 @@ test "Ctrl+C and Ctrl+V copy as often as wanted, and Ctrl+X moves once" {
     try std.testing.expectEqual(null, files.taken);
     // The message says what the next Ctrl+V does, until the next key.
     tap(files, ctrlKey('x'));
-    try std.testing.expectEqualStrings("Ctrl+V moves projects", files.message.?);
+    try std.testing.expectEqualStrings("Ctrl+V moves projects.", files.message.?);
 }
 
 test "a taken name asks: keep both, replace or don't paste" {
@@ -1714,7 +1714,7 @@ test "a taken name asks: keep both, replace or don't paste" {
     try directory.dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
     try pasteInto(files, "notes.md", 'c', "photos");
     try std.testing.expectEqual(3, files.conflict.?.answers().len);
-    try expectHelp(files, "f/x");
+    try expectHelp(files, "F/X");
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
@@ -1751,7 +1751,7 @@ test "a taken name asks: keep both, replace or don't paste" {
     try std.testing.expect(!files.paste.isRunning());
     tap(files, ctrlKey('x'));
     tap(files, ctrlKey('v'));
-    try std.testing.expectEqualStrings("notes.md is already here", files.message.?);
+    try std.testing.expectEqualStrings("notes.md is already here.", files.message.?);
 }
 
 test "a paste says why it can't be: into itself, outside home, or nothing there" {
@@ -1764,11 +1764,11 @@ test "a paste says why it can't be: into itself, outside home, or nothing there"
     const files = &test_files;
     for ("cx") |letter| {
         try pasteInto(files, "projects", letter, "projects/hello");
-        try std.testing.expectEqualStrings("A folder can't go into itself", files.message.?);
+        try std.testing.expectEqualStrings("A folder can't go into itself.", files.message.?);
         leaveToHome(files);
         // Through a link out of home: nothing goes out.
         try pasteInto(files, "notes.md", letter, "elsewhere");
-        try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+        try std.testing.expectEqualStrings("This folder is outside home.", files.message.?);
         leaveToHome(files);
     }
     try expectOutsideKept(&directory);
@@ -1776,7 +1776,7 @@ test "a paste says why it can't be: into itself, outside home, or nothing there"
     // What is outside can't be cut, but a copy of it can come in.
     try files.goTo("elsewhere", "keep.txt");
     tap(files, ctrlKey('x'));
-    try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+    try std.testing.expectEqualStrings("This folder is outside home.", files.message.?);
     tap(files, ctrlKey('c'));
     leaveToHome(files);
     tap(files, ctrlKey('v'));
@@ -1794,7 +1794,7 @@ test "a paste says why it can't be: into itself, outside home, or nothing there"
     try directory.dir.deleteFile(io, "home/todo.txt");
     try files.goTo("photos", null);
     tap(files, ctrlKey('v'));
-    try std.testing.expectEqualStrings("todo.txt is gone", files.message.?);
+    try std.testing.expectEqualStrings("todo.txt is gone.", files.message.?);
 }
 
 test "a long paste shows its progress, Esc cancels it, and other keys do nothing" {
@@ -1827,7 +1827,7 @@ test "a long paste shows its progress, Esc cancels it, and other keys do nothing
             try std.testing.expectEqual(kit.Action.none, files.handleKey(namedKey(.esc)));
             _ = files.handleKey(.{ .key = .{ .named = .esc }, .down = false });
             settle(files);
-            try std.testing.expectEqualStrings("Cancelled, nothing changed", files.message.?);
+            try std.testing.expectEqualStrings("Cancelled. Nothing changed.", files.message.?);
         } else {
             // The system closes the app meanwhile.
             files.close();
@@ -1850,14 +1850,14 @@ test "a paste that fails says why and names the file" {
     const files = &test_files;
     files.paste.trial.room = 3;
     try pasteInto(files, "notes.md", 'c', "photos");
-    try std.testing.expectEqualStrings("The disk is full", files.message.?);
+    try std.testing.expectEqualStrings("The disk is full.", files.message.?);
     try std.testing.expectEqual(0, files.entries.count);
     const Case = struct { trouble: []const u8, err: anyerror, message: []const u8 };
     for ([_]Case{
-        .{ .trouble = "secret.txt", .err = error.AccessDenied, .message = "No permission: secret.txt" },
-        .{ .trouble = "", .err = error.AccessDenied, .message = "No permission here" },
-        .{ .trouble = "pipe", .err = error.SpecialFile, .message = "pipe is no file" },
-        .{ .trouble = "a-name-that-is-longer-than-its-room.txt", .err = error.FileNotFound, .message = "a-name-that-is-lo~ is gone" },
+        .{ .trouble = "secret.txt", .err = error.AccessDenied, .message = "You may not use secret.txt." },
+        .{ .trouble = "", .err = error.AccessDenied, .message = "You have no permission here." },
+        .{ .trouble = "pipe", .err = error.SpecialFile, .message = "pipe isn't a file." },
+        .{ .trouble = "a-name-that-is-longer-than-its-room.txt", .err = error.FileNotFound, .message = "a-name-that-is-lo~ is gone." },
     }) |case| {
         try files.paste.trouble.set(case.trouble);
         files.paste.result = case.err;

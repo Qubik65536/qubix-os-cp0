@@ -40,14 +40,14 @@ struct VirtualList {
         // Only the rows in view are made; the others never exist.
         size_t first = list.first(total);
         std::array<std::string_view, rows> labels;
-        for (size_t index = 0; index < rows; index++) labels[index] = ui.print("event {:04}", first + index + 1);
+        for (size_t index = 0; index < rows; index++) labels[index] = ui.print("Event {:04}", first + index + 1);
         control.view(ui, {
-            {"f/x", "row"},
-            {"z/c", "page"},
-            {"ent", "end"},
+            {"F/X", "Row"},
+            {"Z/C", "Page"},
+            {"Ent", "End"},
         }, ui.column().fill_width().children(
             ui.list_window(list, labels, total, {.scroll_bar = true, .compact = true, .disabled = control.disabled()}),
-            ui.textf("rows {} to {} of {}", first + 1, first + rows, total).font(qubix::Font::small)));
+            ui.textf("Rows {} to {} of {}", first + 1, first + rows, total).font(qubix::Font::small)));
     }
 };
 
@@ -57,12 +57,12 @@ constexpr std::string_view terms[] = {"long list", "lazy", "thousand rows", "per
 
 extern constexpr Demo demo = Demo::of<VirtualList>({
     .info = {
-        .name = "Virtual list",
+        .name = "Virtual List",
         .category = Category::data,
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A long list, made only where shown.",
+        .use = "Make a long list only where it shows.",
         .keys = "F/X move a row, Z/C a page. Enter jumps to the end.",
         .result = "Four rows are made at any place. The bar shows where.",
     },

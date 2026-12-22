@@ -11,9 +11,9 @@ pub const Counter = struct {
     const keys = kit.Bindings(enum { less, more, reset, back }).init(.{
         .less = .repeatable(.left, "-"),
         .more = .repeatable(.right, "+"),
-        .reset = .press(.enter, "reset"),
-        .back = .press(.esc, "back"),
-    }).group(.less, .more, "count");
+        .reset = .press(.enter, "Reset"),
+        .back = .press(.esc, "Back"),
+    }).group(.less, .more, "Count");
 
     pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
         if (self.question) |*question| {
@@ -43,10 +43,10 @@ pub const Counter = struct {
 
     pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
         return .{
-            .title = "counter",
+            .title = "Counter",
             .body = b.column(.{
                 b.textf("{d}", .{self.count.value}).font(.clock),
-                b.text("count").color(.muted),
+                b.text("Count").color(.muted),
             }).gap(.medium).center().grow(),
             .hints = keys.hints(),
             .modal = if (self.question) |*question| b.dialog(question) else null,

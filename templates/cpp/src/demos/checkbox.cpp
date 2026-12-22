@@ -14,7 +14,7 @@ constexpr std::string_view states[] = {"Normal", "Mixed", "Disabled"};
 struct Checkbox {
     Control<State> control{states};
     // The kit's state turns it over once for each press and gives the hint.
-    qubix::CheckboxState labels{{.keys = qubix::ToggleState::default_keys.relabel(qubix::ToggleState::Command::toggle, "check")}};
+    qubix::CheckboxState labels{{.keys = qubix::ToggleState::default_keys.relabel(qubix::ToggleState::Command::toggle, "Check")}};
     /// Only the Mixed state starts with some of the group on.
     bool mixed = false;
 
@@ -33,7 +33,7 @@ struct Checkbox {
             // From mixed, Enter checks everything first.
             if (mixed) labels.value = true;
             mixed = false;
-            control.result = labels.value ? "Labels included" : "Labels left out";
+            control.result = labels.value ? "Labels Included" : "Labels Left Out";
             break;
         }
         return Reply::stay;
@@ -41,7 +41,7 @@ struct Checkbox {
 
     void view(qubix::Ui &ui) const {
         ui.add_hints(labels.hints());
-        control.view(ui, {}, ui.checkbox("Include labels", {
+        control.view(ui, {}, ui.checkbox("Include Labels", {
             .checked = labels.value,
             .mixed = mixed,
             .disabled = labels.disabled,

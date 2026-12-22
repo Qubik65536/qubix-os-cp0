@@ -160,8 +160,8 @@ const reads = [_][]const u8{"encrypt-read"};
 const notifies = [_][]const u8{ "encrypt-read", "encrypt-notify" };
 const outputs = [_][]const u8{ "encrypt-read", "encrypt-write", "write-without-response" };
 
-/// The services, as the HID Service specification lists them. Every value needs encryption, so a
-/// computer has to pair first.
+/// The services, as the HID Service specification lists them. Every value that can be
+/// read needs encryption, so a computer has to pair first.
 const entries = [_]Entry{
     service("hid", "1812"),
     // Version 1.11 of HID, no country, and it can wake the computer.
@@ -227,15 +227,15 @@ fn isAudio(uuid: []const u8) bool {
 
 /// Why there is no session, short enough for the line above the list.
 const reasons = struct {
-    const no_service = "No Bluetooth service";
-    const not_allowed = "Bluetooth isn't allowed";
-    const no_adapter = "No Bluetooth here";
-    const no_low_energy = "No Bluetooth LE here";
-    const off = "Bluetooth is off";
-    const blocked = "Bluetooth is blocked";
-    const failed = "Bluetooth didn't start";
-    const nobody = "No computer connected";
-    const not_paired = "Pair it again";
+    const no_service = "No Bluetooth Service";
+    const not_allowed = "Bluetooth isn't allowed.";
+    const no_adapter = "No Bluetooth Here";
+    const no_low_energy = "No Bluetooth LE Here";
+    const off = "Bluetooth is off.";
+    const blocked = "Bluetooth is blocked.";
+    const failed = "Bluetooth didn't start.";
+    const nobody = "No computer connected.";
+    const not_paired = "Pair it again.";
 };
 
 const Device = struct {

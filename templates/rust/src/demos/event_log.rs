@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Event log",
+    name: "Event Log",
     category: Category::Recipes,
     kind: Kind::Recipe,
     api: &["tickInterval", "tick"],
@@ -14,7 +14,7 @@ pub static INFO: Info = Info {
     result: "The newest line is highlighted. After twenty, the oldest goes.",
 };
 
-const KINDS: [&str; 3] = ["door opened", "door closed", "motion"];
+const KINDS: [&str; 3] = ["Door Opened", "Door Closed", "Motion"];
 const MAX: usize = 20;
 const ROWS: usize = 6;
 
@@ -71,9 +71,9 @@ impl Demo for EventLog {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "1-3", action: "log" },
-            Hint { key: "f/x", action: "scroll" },
-            Hint { key: "bksp", action: "clear" },
+            Hint { key: "1-3", action: "Log" },
+            Hint { key: "F/X", action: "Scroll" },
+            Hint { key: "Bksp", action: "Clear" },
         ]);
         let lines = ui.column().padding(Space::Small).gap(Space::Medium);
         if self.log.is_empty() {

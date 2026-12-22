@@ -18,18 +18,18 @@ const Alert = struct {
         if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         self.shown = !self.shown;
-        self.control.result = if (self.shown) "" else "Dismissed. Enter shows it again.";
+        self.control.result = if (self.shown) "" else "It's dismissed. Enter shows it again.";
         return .stay;
     }
 
     pub fn view(self: *const Alert, ui: *kit.Ui) void {
         const failed = self.control.state() == .@"error";
         const notice = if (!self.shown) ui.box() else ui.alert(
-            if (failed) "Could not save" else "Storage almost full",
-            if (failed) "Free 2 MB, then press Enter to retry." else "12 MB left. Old recordings use most.",
+            if (failed) "Could Not Save" else "Storage Almost Full",
+            if (failed) "Free 2 MB, then press Enter to retry." else "12 MB are left. Old recordings use most.",
             .{ .failed = failed },
-        ).fillWidth().disabled(self.control.disabled()).child(ui.text("Enter dismisses"));
-        self.control.view(ui, &.{.{ .key = "ent", .action = "dismiss" }}, notice);
+        ).fillWidth().disabled(self.control.disabled()).child(ui.text("Enter dismisses it."));
+        self.control.view(ui, &.{.{ .key = "Ent", .action = "Dismiss" }}, notice);
     }
 };
 

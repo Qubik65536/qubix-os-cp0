@@ -82,12 +82,12 @@ pub const ZonePage = struct {
             item.* = .{ .label = place.name, .value = if (self.offsetOf(place)) |minutes| b.format("{s}", .{kit.zones.printOffset(minutes, &buffer)}) else null };
         }
         return .{
-            .title = "date / time zone",
+            .title = "Date / Time Zone",
             .body = b.column(.{
                 b.input(&self.field, "City"),
-                if (self.count == 0) b.emptyState(if (self.has_places) "No place has that name" else "No list of time zones here", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
+                if (self.count == 0) b.emptyState(if (self.has_places) "No place has that name." else "There is no list of time zones here.", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
             }).gap(.screen),
-            .hints = .of(&.{ .{ .key = "^v", .action = "select" }, .{ .key = "ent", .action = "use" }, .{ .key = "esc", .action = "back" } }),
+            .hints = .of(&.{ .{ .key = "^v", .action = "Select" }, .{ .key = "Ent", .action = "Use" }, .{ .key = "Esc", .action = "Back" } }),
             .focus = &self.field,
         };
     }
@@ -141,9 +141,9 @@ pub const ClockPage = struct {
     pub fn view(self: *const ClockPage, b: kit.Builder) kit.Screen {
         const is_wrong = self.form.invalid.count() > 0;
         return .{
-            .title = "date / set",
-            .body = b.column(.{ self.form.view(b), b.text(if (is_wrong) "Such as 2026-12-22 and 14:05" else "Year-month-day, and 24 hours") }).gap(.medium).padding(.medium),
-            .hints = .of(&.{ .{ .key = "tab", .action = "field" }, .{ .key = "ent", .action = "set" }, .{ .key = "esc", .action = "cancel" } }),
+            .title = "Date / Set",
+            .body = b.column(.{ self.form.view(b), b.text(if (is_wrong) "Type it like 2026-12-22 and 14:05." else "Use year-month-day, and 24 hours.") }).gap(.medium).padding(.medium),
+            .hints = .of(&.{ .{ .key = "Tab", .action = "Field" }, .{ .key = "Ent", .action = "Set" }, .{ .key = "Esc", .action = "Cancel" } }),
             .focus = self.form.textFocus(),
         };
     }

@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     api: &["Theme", "BuiltInTheme", "Role"],
     terms: &["colour role", "color", "theme.main", "highlight"],
     use_case: "Ask for a role such as main or highlight. The theme picks the colour.",
-    keys: "F/X selects a role. Z/C switches the default and orange themes.",
+    keys: "F/X selects a role. Z/C switches the Default and Orange themes.",
     result: "The same role has another colour in each theme. The code stays.",
 };
 
@@ -57,9 +57,9 @@ impl Demo for Palette {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "f/x", action: "role" },
-            Hint { key: "z/c", action: "theme" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "F/X", action: "Role" },
+            Hint { key: "Z/C", action: "Theme" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let shown = builtin_theme(self.theme).unwrap_or(*ui.theme());
         let columns = ui.row().gap(Space::Large);

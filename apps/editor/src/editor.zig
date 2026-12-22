@@ -51,7 +51,23 @@ const message_cells: usize = @intCast(@divTrunc(content_width - 2 * kit.ui.Space
 /// The example of the tour, by the name that Editor is opened with for it.
 pub const tour_example = "editor-find";
 
-pub const Mode = enum { view, edit, find, replace, line };
+pub const Mode = enum {
+    view,
+    edit,
+    find,
+    replace,
+    line,
+
+    fn label(self: Mode) []const u8 {
+        return switch (self) {
+            .view => "View",
+            .edit => "Edit",
+            .find => "Find",
+            .replace => "Replace",
+            .line => "Line",
+        };
+    }
+};
 
 /// A part of the text, from one offset to another.
 pub const Range = struct { from: usize, to: usize };
@@ -352,11 +368,11 @@ pub const Editor = struct {
             }
         }
         if (path.len > max_path) {
-            self.say("the path is too long", .{}, true);
+            self.say("The path is too long.", .{}, true);
             return null;
         }
         if (self.count == max_documents) {
-            self.say("{d} files are open already", .{max_documents}, true);
+            self.say("{d} files are open already.", .{max_documents}, true);
             return null;
         }
         const created = &self.documents[self.count];
@@ -453,7 +469,7 @@ pub const Editor = struct {
                 continue;
             }
             drafts.write(self.io, folder, each.path(), each.bytes()) catch |err| {
-                self.say("can't keep a draft: {s}", .{files.describeError(err)}, true);
+                self.say("No draft is kept: {s}.", .{files.describeError(err)}, true);
             };
         }
     }
@@ -473,8 +489,8 @@ pub const Editor = struct {
             const reason = files.describeError(err);
             // A long name is cut, so that the reason shows whole.
             var name_buffer: [64]u8 = undefined;
-            const room = message_cells -| ("can't save : ".len + reason.len);
-            self.say("can't save {s}: {s}", .{ kit.fit(saved.name(), @max(room, 1), .{}, &name_buffer), reason }, true);
+            const room = message_cells -| ("Can't save : .".len + reason.len);
+            self.say("Can't save {s}: {s}.", .{ kit.fit(saved.name(), @max(room, 1), .{}, &name_buffer), reason }, true);
             // The draft keeps the changes. A new one may not fit either, and then the old
             // one stays whole.
             if (self.draftFolder()) |folder| {
@@ -488,7 +504,7 @@ pub const Editor = struct {
         if (self.draftFolder()) |folder| drafts.remove(self.io, folder, saved.path());
         saved.drafted = saved.buffer.changes;
         var name_buffer: [64]u8 = undefined;
-        self.say("saved {s}", .{kit.fit(saved.name(), message_cells - "saved ".len, .{}, &name_buffer)}, false);
+        self.say("Saved {s}.", .{kit.fit(saved.name(), message_cells - "Saved .".len, .{}, &name_buffer)}, false);
         return true;
     }
 
@@ -547,7 +563,7 @@ pub const Editor = struct {
             .cursor_after = range.from + inserted.len,
             .kind = kind,
         }) catch {
-            self.say("a file can't grow past 256 KiB", .{}, true);
+            self.say("A file can't grow past 256 KiB.", .{}, true);
             return false;
         };
         target.cursor = range.from + inserted.len;
@@ -621,7 +637,7 @@ pub const Editor = struct {
         // A selection that ends at the start of a line leaves that line alone.
         const last = if (range.to > range.from and all[range.to - 1] == '\n') range.to - 1 else range.to;
         const starts: usize = 1 + std.mem.count(u8, all[range.from..last], "\n");
-        if (all.len + starts * 4 > text.max_bytes) return self.say("a file can't grow past 256 KiB", .{}, true);
+        if (all.len + starts * 4 > text.max_bytes) return self.say("A file can't grow past 256 KiB.", .{}, true);
         const mark = target.mark.?;
         const cursor = target.cursor;
         const start = text.lineStart(all, range.from);
@@ -645,7 +661,7 @@ pub const Editor = struct {
             target.cursor = cursor;
             target.goal = null;
             target.mark = null;
-        } else self.say("nothing to undo", .{}, false);
+        } else self.say("There is nothing to undo.", .{}, false);
     }
 
     fn redo(self: *Editor, target: *Document) void {
@@ -653,7 +669,7 @@ pub const Editor = struct {
             target.cursor = cursor;
             target.goal = null;
             target.mark = null;
-        } else self.say("nothing to redo", .{}, false);
+        } else self.say("There is nothing to redo.", .{}, false);
     }
 
     /// The line at the cursor with its line break, for Ctrl+X and Ctrl+C without a selection.
@@ -688,10 +704,10 @@ pub const Editor = struct {
         if (self.environment) |environment| {
             kit.clipboard.write(self.io, environment, self.copied[0..self.copied_len]) catch |err| {
                 self.refused_over = std.hash.Wyhash.hash(0, self.readClipboard() catch "");
-                return self.say("{s} here only: {s}", .{ done, files.describeError(err) }, true);
+                return self.say("{s} here only: {s}.", .{ done, files.describeError(err) }, true);
             };
         }
-        self.say("{s}{s}", .{ done, if (is_line) " the line" else "" }, false);
+        self.say("{s}{s}.", .{ done, if (is_line) " the line" else "" }, false);
     }
 
     /// Whether a text of the clipboard is Editor's own copy, or older than it. An empty clipboard
@@ -711,7 +727,7 @@ pub const Editor = struct {
                 std.mem.findScalar(u8, all[range.from..range.to], '\n') != null;
             if (!cut and has_line) self.line_was_copied = true;
             if (cut) remove(target, range.from, range.to, .other) else target.mark = null;
-            return self.shareCopy(if (cut) "cut" else "copied", false);
+            return self.shareCopy(if (cut) "Cut" else "Copied", false);
         }
         const line = wholeLine(target);
         self.keepCopy(all[line.from..line.to], true);
@@ -722,7 +738,7 @@ pub const Editor = struct {
             if (from < line.to) remove(target, from, line.to, .other);
             target.moveTo(target.lineStart());
         }
-        self.shareCopy(if (cut) "cut" else "copied", true);
+        self.shareCopy(if (cut) "Cut" else "Copied", true);
     }
 
     /// Ctrl+V: over the selection, or at the cursor. Whole lines that Editor copied go above the
@@ -736,10 +752,10 @@ pub const Editor = struct {
                 lines = false;
             }
         } else |err| {
-            self.say("clipboard error: {s}", .{files.describeError(err)}, true);
+            self.say("The clipboard failed: {s}.", .{files.describeError(err)}, true);
             if (content.len == 0) return;
         }
-        if (content.len == 0) return self.say("the clipboard is empty", .{}, false);
+        if (content.len == 0) return self.say("The clipboard is empty.", .{}, false);
         if (lines and target.selection() == null) {
             const start = target.lineStart();
             const cursor = target.cursor;
@@ -795,7 +811,7 @@ pub const Editor = struct {
         if (current_query.matchesAt(target.bytes(), at)) {
             if (!self.replaceRange(target, .{ .from = at, .to = at + current_query.text.len }, self.replacement(), .other)) return;
         }
-        if (current_query.next(target.bytes(), target.cursor)) |found| target.moveTo(found) else self.say("no more matches", .{}, false);
+        if (current_query.next(target.bytes(), target.cursor)) |found| target.moveTo(found) else self.say("There are no more matches.", .{}, false);
         self.setOrigin(target);
     }
 
@@ -807,8 +823,8 @@ pub const Editor = struct {
         const total = current_query.count(target.bytes());
         // An upper bound: matches may overlap, and then fewer are replaced.
         const growth = total * with.len -| total * current_query.text.len;
-        if (total == 0) return self.say("no matches", .{}, false);
-        if (target.bytes().len + growth > text.max_bytes) return self.say("a file can't grow past 256 KiB", .{}, true);
+        if (total == 0) return self.say("There are no matches.", .{}, false);
+        if (target.bytes().len + growth > text.max_bytes) return self.say("A file can't grow past 256 KiB.", .{}, true);
         const before = target.cursor;
         // Where the cursor's text is now, as the matches before it change length.
         var cursor = before;
@@ -837,7 +853,7 @@ pub const Editor = struct {
         target.moveTo(cursor);
         target.mark = null;
         self.setOrigin(target);
-        self.say("replaced {d}", .{replaced}, false);
+        self.say("Replaced {d} match{s}.", .{ replaced, if (replaced == 1) "" else "es" }, false);
     }
 
     fn nextDocument(self: *Editor) void {
@@ -1014,13 +1030,13 @@ pub const Editor = struct {
     fn recover(self: *Editor, target: *Document) void {
         const folder = self.draftFolder() orelse return;
         const draft = drafts.readNewer(self.io, folder, target.path(), &large_buffer) orelse {
-            return self.say("the draft is gone", .{}, true);
+            return self.say("The draft is gone.", .{}, true);
         };
         const same = std.mem.findDiff(u8, target.bytes(), draft) orelse draft.len;
         target.mark = null;
         if (!self.replaceRange(target, .{ .from = 0, .to = target.bytes().len }, draft, .other)) return;
         target.moveTo(text.lineStart(target.bytes(), @min(same, draft.len)));
-        self.say("recovered the unsaved edits", .{}, false);
+        self.say("Recovered the unsaved edits.", .{}, false);
     }
 
     /// The question about a draft: Enter recovers it, Esc discards it, and Ctrl+Tab looks at
@@ -1036,7 +1052,7 @@ pub const Editor = struct {
         } else if (event.is(.esc)) {
             target.offer = false;
             if (self.draftFolder()) |folder| drafts.remove(self.io, folder, target.path());
-            self.say("discarded the draft", .{}, false);
+            self.say("Discarded the draft.", .{}, false);
         } else return;
         // The next question, if there is one.
         if (self.firstOffer()) |index| self.current = index;
@@ -1302,7 +1318,7 @@ pub const Editor = struct {
         const current_query = self.query();
         if (current_query.text.len == 0) return null;
         const total = current_query.count(shown.bytes());
-        if (total == 0) return "none";
+        if (total == 0) return "None";
         if (!current_query.matchesAt(shown.bytes(), shown.cursor)) return ui.print("{d}", .{total});
         return ui.print("{d} / {d}", .{ current_query.ordinal(shown.bytes(), shown.cursor), total });
     }
@@ -1328,34 +1344,34 @@ pub const Editor = struct {
     fn fields(self: *const Editor, ui: *kit.Ui, shown: *const Document) ?*kit.ui.Element {
         return switch (self.mode) {
             .view, .edit => null,
-            .find => fieldRow(ui, ui.input(&self.query_field, "find"), self.matchCount(ui, shown)),
+            .find => fieldRow(ui, ui.input(&self.query_field, "Find"), self.matchCount(ui, shown)),
             .replace => ui.column().gap(.px(kit.ui.screen_gap)).children(.{
-                fieldRow(ui, quietField(ui, "find", self.query_field.text()), self.matchCount(ui, shown)),
-                ui.input(&self.with_field, "with"),
+                fieldRow(ui, quietField(ui, "Find", self.query_field.text()), self.matchCount(ui, shown)),
+                ui.input(&self.with_field, "With"),
             }),
-            .line => fieldRow(ui, ui.input(&self.line_field, "line"), ui.print("of {d}", .{text.lineCount(shown.bytes())})),
+            .line => fieldRow(ui, ui.input(&self.line_field, "Line"), ui.print("of {d}", .{text.lineCount(shown.bytes())})),
         };
     }
 
     fn title(self: *const Editor, ui: *kit.Ui) []const u8 {
-        const mode = @tagName(self.mode);
+        const mode = self.mode.label();
         return switch (self.mode) {
-            .view, .line => ui.print("editor / {s}", .{mode}),
-            .edit => ui.print("editor / {s} {s}", .{ mode, self.input.language.label() }),
-            .find => ui.print("editor / {s} {s}", .{ mode, self.query_field.language().label() }),
-            .replace => ui.print("editor / {s} {s}", .{ mode, self.with_field.language().label() }),
+            .view, .line => ui.print("Editor / {s}", .{mode}),
+            .edit => ui.print("Editor / {s} {s}", .{ mode, self.input.language.label() }),
+            .find => ui.print("Editor / {s} {s}", .{ mode, self.query_field.language().label() }),
+            .replace => ui.print("Editor / {s} {s}", .{ mode, self.with_field.language().label() }),
         };
     }
 
     fn hints(self: *const Editor) []const kit.widgets.Hint {
         const shown: ?*const Document = if (self.count == 0) null else &self.documents[self.current];
         if (shown) |each| if (each.offer) return &.{
-            .{ .key = "ent", .action = "recover" },
-            .{ .key = "esc", .action = "discard" },
+            .{ .key = "Ent", .action = "Recover" },
+            .{ .key = "Esc", .action = "Discard" },
         };
         if (self.warned) return &.{
-            .{ .key = "^s", .action = "save" },
-            .{ .key = "esc", .action = "discard" },
+            .{ .key = "^S", .action = "Save" },
+            .{ .key = "Esc", .action = "Discard" },
         };
         // While a word is spelled in Edit, its keys show.
         if (self.mode == .edit) if (self.input.hints()) |spelling| return spelling;
@@ -1363,43 +1379,43 @@ pub const Editor = struct {
         const is_marked = is_open and shown.?.mark != null;
         return switch (self.mode) {
             .view => if (is_marked) &.{
-                .{ .key = "fxzc", .action = "select" },
-                .{ .key = "^c", .action = "copy" },
-                .{ .key = "esc", .action = "unmark" },
+                .{ .key = "FXZC", .action = "Select" },
+                .{ .key = "^C", .action = "Copy" },
+                .{ .key = "Esc", .action = "Unmark" },
             } else if (is_open) &.{
-                .{ .key = "fxzc", .action = "move" },
-                .{ .key = "ent", .action = "edit" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "FXZC", .action = "Move" },
+                .{ .key = "Ent", .action = "Edit" },
+                .{ .key = "Esc", .action = "Back" },
             } else if (self.count > 1) &.{
-                .{ .key = "^tab", .action = "next file" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "^Tab", .action = "Next File" },
+                .{ .key = "Esc", .action = "Back" },
             } else &.{
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "Esc", .action = "Back" },
             },
             .edit => if (is_marked) &.{
-                .{ .key = "^x", .action = "cut" },
-                .{ .key = "^c", .action = "copy" },
-                .{ .key = "^m", .action = "unmark" },
-                .{ .key = "esc", .action = "view" },
+                .{ .key = "^X", .action = "Cut" },
+                .{ .key = "^C", .action = "Copy" },
+                .{ .key = "^M", .action = "Unmark" },
+                .{ .key = "Esc", .action = "View" },
             } else &.{
-                .{ .key = "^s", .action = "save" },
-                .{ .key = "^z", .action = "undo" },
-                .{ .key = "^m", .action = "mark" },
-                .{ .key = "esc", .action = "view" },
+                .{ .key = "^S", .action = "Save" },
+                .{ .key = "^Z", .action = "Undo" },
+                .{ .key = "^M", .action = "Mark" },
+                .{ .key = "Esc", .action = "View" },
             },
             .find => &.{
-                .{ .key = "ent", .action = "next" },
-                .{ .key = "^h", .action = "replace" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "Ent", .action = "Next" },
+                .{ .key = "^H", .action = "Replace" },
+                .{ .key = "Esc", .action = "Back" },
             },
             .replace => &.{
-                .{ .key = "ent", .action = "replace" },
-                .{ .key = "^a", .action = "all" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "Ent", .action = "Replace" },
+                .{ .key = "^A", .action = "All" },
+                .{ .key = "Esc", .action = "Back" },
             },
             .line => &.{
-                .{ .key = "ent", .action = "go" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "Ent", .action = "Go" },
+                .{ .key = "Esc", .action = "Back" },
             },
         };
     }
@@ -1410,64 +1426,64 @@ pub const Editor = struct {
         const composing = self.input.isComposing() or self.query_field.isComposing() or self.with_field.isComposing();
         if (self.count == 0 or self.warned or composing) return;
         const shown = &self.documents[self.current];
-        const next_file: kit.widgets.Hint = .{ .key = "ctrl+tab", .action = "next file" };
+        const next_file: kit.widgets.Hint = .{ .key = "Ctrl+Tab", .action = "Next File" };
         if (shown.offer and self.count > 1) ui.help(&.{next_file});
         if (shown.offer or shown.refusal != null) return;
         const is_marked = shown.mark != null;
         switch (self.mode) {
             .view => ui.help(if (is_marked) &.{
-                .{ .key = "ent", .action = "edit" },
-                .{ .key = "ctrl+m", .action = "unmark" },
-                .{ .key = "ctrl+x", .action = "cut" },
-                .{ .key = "ctrl+s", .action = "save" },
-                .{ .key = "ctrl+z", .action = "undo" },
+                .{ .key = "Ent", .action = "Edit" },
+                .{ .key = "Ctrl+M", .action = "Unmark" },
+                .{ .key = "Ctrl+X", .action = "Cut" },
+                .{ .key = "Ctrl+S", .action = "Save" },
+                .{ .key = "Ctrl+Z", .action = "Undo" },
             } else &.{
-                .{ .key = "ctrl+m", .action = "mark" },
-                .{ .key = "ctrl+c", .action = "copy the line" },
-                .{ .key = "ctrl+x", .action = "cut the line" },
-                .{ .key = "ctrl+s", .action = "save" },
-                .{ .key = "ctrl+z", .action = "undo" },
+                .{ .key = "Ctrl+M", .action = "Mark" },
+                .{ .key = "Ctrl+C", .action = "Copy the Line" },
+                .{ .key = "Ctrl+X", .action = "Cut the Line" },
+                .{ .key = "Ctrl+S", .action = "Save" },
+                .{ .key = "Ctrl+Z", .action = "Undo" },
             }),
             .edit => ui.help(if (is_marked) &.{
-                .{ .key = "fn+fxzc", .action = "select" },
-                .{ .key = "tab", .action = "indent" },
-                .{ .key = "ctrl+s", .action = "save" },
-                .{ .key = "ctrl+z", .action = "undo" },
-                .{ .key = "ctrl+spc", .action = "input language" },
+                .{ .key = "Fn+FXZC", .action = "Select" },
+                .{ .key = "Tab", .action = "Indent" },
+                .{ .key = "Ctrl+S", .action = "Save" },
+                .{ .key = "Ctrl+Z", .action = "Undo" },
+                .{ .key = "Ctrl+Spc", .action = "Input Language" },
             } else &.{
-                .{ .key = "fn+fxzc", .action = "move" },
-                .{ .key = "tab", .action = "indent" },
-                .{ .key = "ctrl+c", .action = "copy the line" },
-                .{ .key = "ctrl+x", .action = "cut the line" },
-                .{ .key = "ctrl+spc", .action = "input language" },
+                .{ .key = "Fn+FXZC", .action = "Move" },
+                .{ .key = "Tab", .action = "Indent" },
+                .{ .key = "Ctrl+C", .action = "Copy the Line" },
+                .{ .key = "Ctrl+X", .action = "Cut the Line" },
+                .{ .key = "Ctrl+Spc", .action = "Input Language" },
             }),
             .find => ui.help(&.{
-                .{ .key = "ctrl+s", .action = "save" },
-                .{ .key = "ctrl+spc", .action = "input language" },
+                .{ .key = "Ctrl+S", .action = "Save" },
+                .{ .key = "Ctrl+Spc", .action = "Input Language" },
             }),
             .replace => ui.help(&.{
-                .{ .key = "fn+x", .action = "skip this match" },
-                .{ .key = "ctrl+h", .action = "back to find" },
-                .{ .key = "ctrl+s", .action = "save" },
-                .{ .key = "ctrl+spc", .action = "input language" },
+                .{ .key = "Fn+X", .action = "Skip This Match" },
+                .{ .key = "Ctrl+H", .action = "Back to Find" },
+                .{ .key = "Ctrl+S", .action = "Save" },
+                .{ .key = "Ctrl+Spc", .action = "Input Language" },
             }),
-            .line => ui.help(&.{.{ .key = "ctrl+s", .action = "save" }}),
+            .line => ui.help(&.{.{ .key = "Ctrl+S", .action = "Save" }}),
         }
         if (self.mode != .view and self.mode != .edit) return;
         ui.help(&.{
-            .{ .key = "ctrl+y", .action = "redo" },
-            .{ .key = "ctrl+v", .action = "paste" },
-            .{ .key = "ctrl+f", .action = "find" },
-            .{ .key = "ctrl+g", .action = "go to a line" },
-            .{ .key = "fn+l/m", .action = "page up or down" },
+            .{ .key = "Ctrl+Y", .action = "Redo" },
+            .{ .key = "Ctrl+V", .action = "Paste" },
+            .{ .key = "Ctrl+F", .action = "Find" },
+            .{ .key = "Ctrl+G", .action = "Go to a Line" },
+            .{ .key = "Fn+L/M", .action = "Page Up or Down" },
         });
         if (self.count > 1) ui.help(&.{next_file});
     }
 
     /// What shows over the top: a question that waits, or how the last key went.
     fn notice(self: *const Editor, ui: *kit.Ui) ?[]const u8 {
-        if (self.count > 0 and self.documents[self.current].offer) return ui.print("Unsaved draft of {s}", .{self.documents[self.current].name()});
-        if (self.warned) return "Unsaved changes";
+        if (self.count > 0 and self.documents[self.current].offer) return ui.print("Unsaved Draft of {s}", .{self.documents[self.current].name()});
+        if (self.warned) return "Unsaved Changes";
         if (self.message_len > 0) return self.message_buffer[0..self.message_len];
         return null;
     }
@@ -1746,7 +1762,7 @@ test "a failed save says why and keeps the changes" {
     typeKeys(editor, "a");
     _ = pressCtrl(editor, 's');
     try std.testing.expect(editor.message_is_error);
-    try std.testing.expectEqualStrings("can't save main.zig: no such folder", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("Can't save main.zig: no such folder.", editor.message_buffer[0..editor.message_len]);
     try std.testing.expect(editor.document().?.isModified());
     renderAll(editor);
 }
@@ -2084,7 +2100,7 @@ test "Ctrl+A replaces every match as one step, and the cursor keeps its text" {
     _ = pressCtrl(editor, 'h');
     typeKeys(editor, "cube");
     _ = pressCtrl(editor, 'a');
-    try std.testing.expectEqualStrings("replaced 3", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("Replaced 3 matches.", editor.message_buffer[0..editor.message_len]);
     try std.testing.expectEqualStrings("fn cube(x: i32) i32 {", lineText(editor, 0));
     try std.testing.expectEqualStrings("const area = cube(12);", lineText(editor, 4));
     try expectCursor(editor, 5, 11);
@@ -2100,7 +2116,7 @@ test "Ctrl+A replaces every match as one step, and the cursor keeps its text" {
     typeKeys(editor, "cone");
     _ = pressCtrl(editor, 'h');
     _ = pressCtrl(editor, 'a');
-    try std.testing.expectEqualStrings("no matches", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("There are no matches.", editor.message_buffer[0..editor.message_len]);
 }
 
 fn repeated(comptime part: []const u8, comptime count: usize) []const u8 {
@@ -2153,7 +2169,7 @@ test "a long name in a message leaves room for the reason" {
         editor.openText(path, "x");
         _ = pressCtrl(editor, 's');
         const message = editor.message_buffer[0..editor.message_len];
-        try std.testing.expect(std.mem.endsWith(u8, message, "~: no such folder"));
+        try std.testing.expect(std.mem.endsWith(u8, message, "~: no such folder."));
         try std.testing.expect(kit.cells(message) <= message_cells);
     }
 }
@@ -2210,7 +2226,7 @@ test "without a selection, Ctrl+X and Ctrl+C take the whole line, which pastes a
     const editor = try startExample(&directory);
     typeKeys(editor, "xc");
     _ = pressCtrl(editor, 'c');
-    try std.testing.expectEqualStrings("copied the line", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("Copied the line.", editor.message_buffer[0..editor.message_len]);
     typeKeys(editor, "xx");
     _ = pressCtrl(editor, 'v');
     try std.testing.expectEqualStrings("    return x * x;", lineText(editor, 3));
@@ -2230,7 +2246,7 @@ test "without a selection, Ctrl+X and Ctrl+C take the whole line, which pastes a
     // An empty clipboard says so.
     editor.copied_len = 0;
     _ = pressCtrl(editor, 'v');
-    try std.testing.expectEqualStrings("the clipboard is empty", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("The clipboard is empty.", editor.message_buffer[0..editor.message_len]);
 }
 
 test "Tab indents each selected line as one step, and the lines stay selected" {
@@ -2407,7 +2423,7 @@ test "a save on a full disk keeps the original file and the draft" {
     defer files.simulated_room = null;
     _ = pressCtrl(editor, 's');
     try std.testing.expect(editor.message_is_error);
-    try std.testing.expectEqualStrings("can't save main.zig: the disk is full", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("Can't save main.zig: a full disk.", editor.message_buffer[0..editor.message_len]);
     try std.testing.expect(editor.document().?.isModified());
     var read_buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("original\n", try directory.dir.readFile(io, "main.zig", &read_buffer));
@@ -2416,7 +2432,7 @@ test "a save on a full disk keeps the original file and the draft" {
     // A new draft doesn't fit either; the last one stays whole.
     typeKeys(editor, "Y");
     editor.tick(draft_delay_ms);
-    try std.testing.expectEqualStrings("can't keep a draft: the disk is full", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqualStrings("No draft is kept: a full disk.", editor.message_buffer[0..editor.message_len]);
     try std.testing.expectEqualStrings("Xoriginal\n", draftOf(draft_folder, file_path).?);
     // With room again, the save works and the draft goes.
     files.simulated_room = null;
@@ -2514,7 +2530,7 @@ test "Esc cancels a word before it leaves Edit, and spelling keeps app keys from
     // Ctrl+Space mid-word keeps the word and says how to finish it.
     ctrlSpace(editor);
     try std.testing.expectEqual(kit.InputLanguage.chinese, editor.input.language);
-    try std.testing.expectEqualStrings("letters", editor.hints()[1].action);
+    try std.testing.expectEqualStrings("Letters", editor.hints()[1].action);
     tap(editor, .{ .key = .{ .named = .esc }, .down = true });
     try std.testing.expectEqual(Mode.edit, editor.mode);
     try std.testing.expect(!editor.input.isComposing());
@@ -2742,7 +2758,7 @@ test "Ctrl+C and Ctrl+X put the text on the clipboard of all apps, and Ctrl+V ta
     try shareIn(&directory, &environment, editor);
     var buffer: [256]u8 = undefined;
     _ = pressCtrl(editor, 'v');
-    try std.testing.expectEqualStrings("the clipboard is empty", said(editor));
+    try std.testing.expectEqualStrings("The clipboard is empty.", said(editor));
 
     typeKeys(editor, "x");
     _ = pressCtrl(editor, 'c');
@@ -2753,7 +2769,7 @@ test "Ctrl+C and Ctrl+X put the text on the clipboard of all apps, and Ctrl+V ta
     try std.testing.expectEqualStrings("    return x * x;", lineText(editor, 2));
     try std.testing.expectEqualStrings("}", lineText(editor, 3));
     _ = pressCtrl(editor, 'x');
-    try std.testing.expectEqualStrings("cut the line", said(editor));
+    try std.testing.expectEqualStrings("Cut the line.", said(editor));
     try std.testing.expectEqualStrings("}\n", try kit.clipboard.read(io, &environment, &buffer));
 
     // Another app's line goes where the cursor is, without its control characters.
@@ -2803,7 +2819,7 @@ test "what the clipboard refuses still pastes in Editor, until another app copie
     var buffer: [256]u8 = undefined;
     editor.openText(try testPath(&directory, "latin.txt", &buffer), "caf\xe9\n");
     _ = pressCtrl(editor, 'c');
-    try std.testing.expectEqualStrings("copied here only: not UTF-8", said(editor));
+    try std.testing.expectEqualStrings("Copied here only: not UTF-8.", said(editor));
     try std.testing.expect(editor.message_is_error);
     _ = pressCtrl(editor, 'v');
     try std.testing.expectEqualStrings("caf\xe9\ncaf\xe9\n", editor.document().?.bytes());
@@ -2823,12 +2839,12 @@ test "a clipboard that can't be read or written says so, and Editor's own copy w
     // A folder with something in it stands where the clipboard should be.
     try directory.dir.createDirPath(std.testing.io, "home/.local/state/qubix/clipboard/folder");
     _ = pressCtrl(editor, 'v');
-    try std.testing.expectEqualStrings("clipboard error: reading failed", said(editor));
+    try std.testing.expectEqualStrings("The clipboard failed: a read error.", said(editor));
     try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
     _ = pressCtrl(editor, 'c');
-    try std.testing.expect(std.mem.startsWith(u8, said(editor), "copied here only: "));
+    try std.testing.expect(std.mem.startsWith(u8, said(editor), "Copied here only: "));
     _ = pressCtrl(editor, 'v');
-    try std.testing.expect(std.mem.startsWith(u8, said(editor), "clipboard error: "));
+    try std.testing.expect(std.mem.startsWith(u8, said(editor), "The clipboard failed: "));
     try std.testing.expectEqualStrings(lineText(editor, 0), lineText(editor, 1));
 }
 
@@ -2900,7 +2916,7 @@ test "the tour's example has code to find beside the notes, and keeps a file tha
 }
 
 /// Whether the help of the screen has the key beside the hints. Fails when a key is there
-/// twice; the hint bar writes ctrl+s as ^s.
+/// twice; the hint bar writes Ctrl+S as ^S.
 fn helpHas(editor: *const Editor, key: []const u8) !bool {
     const theme = kit.BuiltInTheme.default.load();
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
@@ -2910,7 +2926,7 @@ fn helpHas(editor: *const Editor, key: []const u8) !bool {
     var found = false;
     for (others, 0..) |each, index| {
         for (ui.hint_buffer[0..ui.hint_count]) |hint| {
-            const same = if (hint.key[0] == '^') std.mem.eql(u8, hint.key[1..], std.mem.cutPrefix(u8, each.key, "ctrl+") orelse "") else std.mem.eql(u8, hint.key, each.key);
+            const same = if (hint.key[0] == '^') std.mem.eql(u8, hint.key[1..], std.mem.cutPrefix(u8, each.key, "Ctrl+") orelse "") else std.mem.eql(u8, hint.key, each.key);
             try std.testing.expect(!same);
         }
         for (others[0..index]) |before| try std.testing.expect(!std.mem.eql(u8, before.key, each.key));
@@ -2923,30 +2939,30 @@ test "the help lists the keys that no hint names, each once, in every mode" {
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     const editor = try startExample(&directory);
-    try std.testing.expect(try helpHas(editor, "ctrl+s"));
-    try std.testing.expect(try helpHas(editor, "ctrl+tab"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+S"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+Tab"));
     _ = pressCtrl(editor, 'm');
-    try std.testing.expect(try helpHas(editor, "ctrl+x"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+X"));
     _ = press(editor, .enter);
-    try std.testing.expect(!try helpHas(editor, "ctrl+x"));
+    try std.testing.expect(!try helpHas(editor, "Ctrl+X"));
     _ = pressCtrl(editor, 'm');
-    try std.testing.expect(try helpHas(editor, "ctrl+spc"));
-    try std.testing.expect(!try helpHas(editor, "ctrl+s"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+Spc"));
+    try std.testing.expect(!try helpHas(editor, "Ctrl+S"));
     _ = pressCtrl(editor, 'f');
-    try std.testing.expect(try helpHas(editor, "ctrl+s"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+S"));
     _ = pressCtrl(editor, 'h');
-    try std.testing.expect(try helpHas(editor, "ctrl+h"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+H"));
     _ = press(editor, .esc);
     _ = pressCtrl(editor, 'g');
-    try std.testing.expect(try helpHas(editor, "ctrl+s"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+S"));
     _ = press(editor, .esc);
     // A word being spelled, and a question, have only their own keys.
     _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
     _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
     typeKeys(editor, "n");
-    try std.testing.expect(!try helpHas(editor, "ctrl+v"));
+    try std.testing.expect(!try helpHas(editor, "Ctrl+V"));
     _ = press(editor, .esc);
     editor.document().?.offer = true;
-    try std.testing.expect(!try helpHas(editor, "ctrl+v"));
-    try std.testing.expect(try helpHas(editor, "ctrl+tab"));
+    try std.testing.expect(!try helpHas(editor, "Ctrl+V"));
+    try std.testing.expect(try helpHas(editor, "Ctrl+Tab"));
 }

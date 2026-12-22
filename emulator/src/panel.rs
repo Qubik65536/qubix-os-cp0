@@ -9,13 +9,15 @@ use gpui_kit::*;
 
 use crate::app_process::{HEIGHT, WIDTH};
 use crate::emulator::{Emulator, Skin};
-use crate::palette::{Palette, THEMES};
+use crate::palette::{Palette, THEME_LABELS, THEMES};
 
 pub const WIDTH_OPEN: f32 = 348.0;
 pub const FONT: &str = "Monaspace Krypton";
 
+/// The caps as the event protocol names them, and as the panel shows them.
 pub const CAPS: [&str; 3] = ["none", "lora", "cc1101"];
-const CAP_FUNCTIONS: [&str; 3] = ["no cap", "lora + gps", "radio + nfc"];
+const CAP_LABELS: [&str; 3] = ["None", "LoRa", "CC1101"];
+const CAP_FUNCTIONS: [&str; 3] = ["No Cap", "LoRa + GPS", "Radio + NFC"];
 const BATTERY_SEGMENTS: u8 = 20;
 const LOW_BATTERY: u8 = 20;
 
@@ -26,7 +28,7 @@ const FONTS: [&[u8]; 2] = [
 
 pub fn load_fonts(cx: &App) {
     if let Err(error) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).to_vec()) {
-        eprintln!("can't load the fonts of the panel: {error:#}");
+        eprintln!("The fonts of the panel can't load: {error:#}.");
     }
 }
 
@@ -162,7 +164,7 @@ impl Emulator {
     fn render_header(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let name = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let pid = self.app.as_ref().and_then(|app| app.running_pid());
-        let shortcut = if cfg!(target_os = "macos") { "cmd ." } else { "ctrl ." };
+        let shortcut = if cfg!(target_os = "macos") { "Cmd ." } else { "Ctrl ." };
         div()
             .flex()
             .flex_col()
@@ -171,7 +173,7 @@ impl Emulator {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(17.0)).font_weight(FontWeight::BOLD).child("qubix emulator"))
+                    .child(div().text_size(px(17.0)).font_weight(FontWeight::BOLD).child("Qubix Emulator"))
                     .child(div().text_color(palette.text).child(shortcut)),
             )
             .child(
@@ -188,12 +190,12 @@ impl Emulator {
                             .child(div().size(px(7.0)).bg(if pid.is_some() { palette.highlight } else { palette.line }))
                             .child(name)
                             .child(div().text_color(palette.text).child(match pid {
-                                Some(pid) => format!("pid {pid}"),
-                                None => "exited".into(),
+                                Some(pid) => format!("PID {pid}"),
+                                None => "Exited".into(),
                             })),
                     )
                     .child(
-                        chip(palette, "restart", false)
+                        chip(palette, "Restart", false)
                             .on_click(cx.listener(|emulator, _, _, cx| emulator.restart(cx))),
                     ),
             )
@@ -230,13 +232,13 @@ impl Emulator {
             );
         }
         div().child(choices).child(
-            div().mt_1().text_size(px(11.0)).text_color(palette.text).child("./qubix run <app> adds an app here"),
+            div().mt_1().text_size(px(11.0)).text_color(palette.text).child("./qubix run <app> adds an app here."),
         )
     }
 
     fn render_appearance(&self, palette: Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut skins = div().flex_1().flex().gap_2();
-        for (skin, name) in [(Skin::Black, "black"), (Skin::Gray, "gray")] {
+        for (skin, name) in [(Skin::Black, "Black"), (Skin::Gray, "Gray")] {
             let image = img(self.skin_images[skin as usize].clone()).w(px(60.0)).h(px(39.0));
             let select = cx.listener(move |emulator: &mut Self, _: &ClickEvent, _, cx| {
                 emulator.skin = skin;
@@ -252,7 +254,9 @@ impl Emulator {
                 cx.notify();
             });
             let preview = theme_preview(theme);
-            themes = themes.child(card(palette, name, self.theme == theme).child(preview).child(name).on_click(select));
+            let label = THEME_LABELS[theme];
+            themes =
+                themes.child(card(palette, label, self.theme == theme).child(preview).child(label).on_click(select));
         }
         let mut zoom = div().flex().gap_1();
         for (level, name) in crate::emulator::zoom_levels(window.scale_factor()) {
@@ -265,7 +269,7 @@ impl Emulator {
             )));
         }
         let mut resolution = div().flex().gap_1();
-        for (name, device_pixels) in [("monitor", false), ("device", true)] {
+        for (name, device_pixels) in [("Monitor", false), ("Device", true)] {
             resolution = resolution.child(chip(palette, name, self.device_pixels == device_pixels).on_click(
                 cx.listener(move |emulator, _, _, cx| {
                     emulator.device_pixels = device_pixels;
@@ -275,8 +279,8 @@ impl Emulator {
         }
         div()
             .child(div().flex().gap_2().child(skins).child(themes))
-            .child(row(palette, "zoom").mt_2().child(zoom))
-            .child(row(palette, "resolution").child(resolution))
+            .child(row(palette, "Zoom").mt_2().child(zoom))
+            .child(row(palette, "Resolution").child(resolution))
     }
 
     fn render_battery(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -314,14 +318,14 @@ impl Emulator {
                     })),
             );
         }
-        let charging = chip(palette, "charging", self.charging).on_click(cx.listener(|emulator, _, _, cx| {
+        let charging = chip(palette, "Charging", self.charging).on_click(cx.listener(|emulator, _, _, cx| {
             emulator.charging = !emulator.charging;
             emulator.send_state(if emulator.charging { "charging on" } else { "charging off" });
             cx.notify();
         }));
         div()
             .child(
-                row(palette, "battery").child(
+                row(palette, "Battery").child(
                     div()
                         .flex()
                         .items_center()
@@ -354,8 +358,8 @@ impl Emulator {
                     })),
             );
         }
-        let label = if self.wifi == 0 { "off".to_string() } else { format!("{} of 4", self.wifi) };
-        row(palette, "wi-fi")
+        let label = if self.wifi == 0 { "Off".to_string() } else { format!("{} of 4", self.wifi) };
+        row(palette, "Wi-Fi")
             .mt_1()
             .child(div().flex().items_center().gap_3().child(div().text_color(palette.name).child(label)).child(bars))
     }
@@ -369,7 +373,8 @@ impl Emulator {
                 cx.notify();
             });
             let function = div().text_size(px(10.0)).text_color(palette.text).child(CAP_FUNCTIONS[index]);
-            caps = caps.child(card(palette, name, self.cap == index).child(name).child(function).on_click(select));
+            let label = CAP_LABELS[index];
+            caps = caps.child(card(palette, label, self.cap == index).child(label).child(function).on_click(select));
         }
         caps
     }
@@ -420,12 +425,12 @@ impl Emulator {
                 div()
                     .text_size(px(11.0))
                     .text_color(palette.text)
-                    .child(format!("frame {} x {}", frame.0, frame.1))
-                    .child(div().flex().gap_1().child("latency").child(div().text_color(palette.name).child(latest))),
+                    .child(format!("Frame {} x {}", frame.0, frame.1))
+                    .child(div().flex().gap_1().child("Latency").child(div().text_color(palette.name).child(latest))),
             )
             .child(graph)
             .child(
-                chip(palette, "screenshot", false)
+                chip(palette, "Screenshot", false)
                     .on_click(cx.listener(|emulator, _, _, cx| emulator.save_screenshot(cx))),
             )
     }
@@ -455,15 +460,15 @@ impl Emulator {
                     .flex_col()
                     .overflow_y_scroll()
                     .child(self.render_header(palette, cx))
-                    .child(heading(palette, "app"))
+                    .child(heading(palette, "App"))
                     .child(self.render_apps(palette, cx))
-                    .child(heading(palette, "appearance"))
+                    .child(heading(palette, "Appearance"))
                     .child(self.render_appearance(palette, window, cx))
-                    .child(heading(palette, "device state"))
+                    .child(heading(palette, "Device State"))
                     .child(self.render_battery(palette, cx))
                     .child(self.render_wifi(palette, cx))
                     .child(self.render_caps(palette, cx))
-                    .child(heading(palette, "events"))
+                    .child(heading(palette, "Events"))
                     .child(self.render_events(palette))
                     .child(self.render_latency(palette, cx)),
             )

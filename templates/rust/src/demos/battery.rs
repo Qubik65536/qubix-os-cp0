@@ -34,7 +34,7 @@ impl Demo for Battery {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         let status = ui.status;
         // The charge sits a frame's width inside the frame.
         let charge = ui.box_().width_percent(status.battery).fill_height().background(if status.battery <= LOW {
@@ -59,7 +59,7 @@ impl Demo for Battery {
                     ui.text("%").color(Role::Name),
                 ]),
             ]),
-            ui.text(if status.charging { "charging" } else { "on battery" }),
+            ui.text(if status.charging { "Charging" } else { "On Battery" }),
             ui.text("Change both in the emulator panel.").wrap(),
         ]));
     }

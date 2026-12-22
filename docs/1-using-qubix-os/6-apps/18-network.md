@@ -44,8 +44,8 @@ That is in [Settings](../5-settings.md#join-a-wi-fi-network).
 | What You See | What to Do |
 | --- | --- |
 | `Disconnected` | Join a network in Settings, or connect the cable. |
-| `No address` | The router gave none. Wait a moment, or join the network again. |
-| `No network interfaces found.` | Turn Wi-Fi on in [Quick Controls](../3-home-screen.md#quick-controls). |
+| `No Address` | The router gave none. Wait a moment, or join the network again. |
+| `There are no network interfaces.` | Turn Wi-Fi on in [Quick Controls](../3-home-screen.md#quick-controls). |
 
 ## Good to Know
 

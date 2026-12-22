@@ -12,15 +12,15 @@ using qubix::Role;
 using qubix::Space;
 
 enum class State { normal, short_names, disabled };
-constexpr std::string_view states[] = {"Normal", "Short names", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Short Names", "Disabled"};
 constexpr std::string_view long_names[] = {"Default", "Orange"};
 constexpr std::string_view short_names[] = {"Def", "Org"};
 constexpr qubix::Hint open_hints[] = {
-    {"f/x", "move"},
-    {"ent", "save"},
-    {"esc", "cancel"},
+    {"F/X", "Move"},
+    {"Ent", "Save"},
+    {"Esc", "Cancel"},
 };
-constexpr qubix::Hint closed_hints[] = {{"ent", "open"}};
+constexpr qubix::Hint closed_hints[] = {{"Ent", "Open"}};
 
 struct Select {
     Control<State> control{states};
@@ -82,7 +82,7 @@ extern constexpr Demo demo = Demo::of<Select>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "One of many choices, such as a theme.",
+        .use = "Choose one of many, such as a theme.",
         .keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },

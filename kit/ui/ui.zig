@@ -6,14 +6,14 @@
 //! A view builds its elements with a kit.Builder and returns a kit.Screen (see builder.zig):
 //!
 //!     pub fn view(self: *const App, b: kit.Builder) kit.Screen {
-//!         return .{ .title = "find", .body = b.list(&self.results, names, .{}), .hints = keys.hints() };
+//!         return .{ .title = "Find", .body = b.list(&self.results, names, .{}), .hints = keys.hints() };
 //!     }
 //!
 //! The older form takes the Ui itself and returns nothing; the kit draws both the same way:
 //!
 //!     pub fn view(self: *const App, ui: *kit.Ui) void {
-//!         ui.title("find");
-//!         ui.hint("ent", "open");
+//!         ui.title("Find");
+//!         ui.hint("Ent", "Open");
 //!         ui.add(.{ ui.input(&self.query, "~$"), ui.list(&self.results, names, .{}) });
 //!     }
 //!

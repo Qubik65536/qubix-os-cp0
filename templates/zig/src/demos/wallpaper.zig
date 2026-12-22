@@ -22,11 +22,11 @@ const Wallpaper = struct {
 
     pub fn view(self: *const Wallpaper, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "switch" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Switch" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(ui.paint(self.cube, drawBehind).grow().padding(.small)
-            .child(ui.text(if (self.cube) "the wallpaper" else "the plain background").color(.highlight)));
+            .child(ui.text(if (self.cube) "The Wallpaper" else "The Plain Background").color(.highlight)));
     }
 };
 

@@ -21,14 +21,14 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 1. Turn the device off. Plug in the LoRa cap with its antenna, or connect a GPS unit to the Grove port. Use only one of them.
 2. Turn the device on and open GPS. It turns the power of the receiver on by itself.
-3. Go outside, or to a window. Wait until `FIX` stands at the top: the position is known now.
+3. Go outside, or to a window. Wait until `Fix` stands at the top: the position is known now.
 4. Press **C** for the position.
 
 `Sat 8/12` means that 12 satellites are in view and 8 of them are used.
 
 ### Record a Way
 
-1. Press **Enter**. `REC` appears and the time counts.
+1. Press **Enter**. `Rec` appears and the time counts.
 2. Go. You can use other apps meanwhile: hold Esc to go Home.
 3. Press **Enter** again. The track is saved.
 
@@ -36,11 +36,11 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 | What You See | What to Do |
 | --- | --- |
-| `Waiting for a fix` | The receiver works, but doesn't know the position yet. Go outside. |
-| `The GPS says nothing.` or `No data: is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
+| `Waiting for a Fix` | The receiver works, but doesn't know the position yet. Go outside. |
+| `The GPS says nothing.` or `No data. Is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
 | `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. |
-| `No GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
-| `No points: nothing saved` | There was no fix while you recorded. |
+| `There is no GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
+| `There are no points to save.` | There was no fix while you recorded. |
 
 `/usr/lib/qubix/qubix-gps --check` in Terminal listens for five seconds and says what it finds, without your position.
 

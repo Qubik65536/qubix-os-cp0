@@ -25,11 +25,11 @@ let handle_key key : Demo.reply =
           pinned := not !pinned;
           control.result <- (if !pinned then "Pinned" else "Unpinned")
         end
-        else if !saving <> None then control.result <- "Busy: Enter ignored"
+        else if !saving <> None then control.result <- "Busy: Enter Ignored"
         else begin
           saving := Some 0;
           incr started;
-          control.result <- Printf.sprintf "Save %d started" !started
+          control.result <- Printf.sprintf "Save %d Started" !started
         end;
       Stay
 
@@ -42,23 +42,23 @@ let tick elapsed_ms =
   | Some so_far when so_far + elapsed_ms < save_ms -> saving := Some (so_far + elapsed_ms)
   | Some _ ->
       saving := None;
-      control.result <- Printf.sprintf "Saved: %d started" !started
+      control.result <- Printf.sprintf "Saved: %d Started" !started
 
 let view () =
   let open Qubix.Ui in
   if Control.state control = Toggle then
     (* Pressed shows in the label and the line under it, apart from the button's emphasis. *)
     column () |> gap Medium |> alignment Center
-    |> children [ button (if !pinned then "Pinned" else "Pin track"); text (if !pinned then "pressed" else "not pressed") |> color Name ]
-    |> Control.view control ~hints:[ ("ent", if !pinned then "unpin" else "pin") ]
+    |> children [ button (if !pinned then "Pinned" else "Pin Track"); text (if !pinned then "Pressed" else "Not Pressed") |> color Name ]
+    |> Control.view control ~hints:[ ("Ent", if !pinned then "Unpin" else "Pin") ]
   else
     let running = !saving <> None in
     (* Kept in single precision, as the kit's angles are. *)
     let angle = Ui.single (Ui.single (float_of_int (Option.value !saving ~default:0) /. 1000.0) *. 6.0) in
-    let shown = button (if running then "Saving..." else "Save draft") ~primary:true ~disabled:(running || Control.disabled control) in
+    let shown = button (if running then "Saving..." else "Save Draft") ~primary:true ~disabled:(running || Control.disabled control) in
     row () |> gap Medium |> alignment Center
     |> children (if running then [ shown; spinner angle ~running:true ] else [ shown ])
-    |> Control.view control ~hints:(if running then [] else [ ("ent", "save") ])
+    |> Control.view control ~hints:(if running then [] else [ ("Ent", "Save") ])
 
 let demo =
   Demo.of_view ~tick_interval ~tick ~states:(Control.states control)
@@ -69,7 +69,7 @@ let demo =
       file = "button";
       api = [ "ui.button"; "ui.spinner"; "tickInterval" ];
       terms = [ "Toggle"; "pressed"; "busy"; "action" ];
-      use_case = "An action, such as Save, or a toggle.";
+      use_case = "Start an action like Save, or toggle.";
       keys = "Enter saves; press it again while it saves.";
       result = "One save runs at a time, and the count says how many started.";
     }

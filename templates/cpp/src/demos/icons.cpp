@@ -27,8 +27,8 @@ struct Icons {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "browse"},
-            {"esc", "back"},
+            {"Z/C", "Browse"},
+            {"Esc", "Back"},
         });
         // Centred on the screen, not scaled: icons are drawn pixel for pixel. The space above
         // and the names below share the room, so the icon stays in the middle.

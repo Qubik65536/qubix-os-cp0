@@ -71,21 +71,21 @@ pub const Row = enum {
     /// What a row is for, when its choices don't say it.
     fn note(self: Row) []const u8 {
         return switch (self) {
-            .networks => "Join, leave and forget networks",
-            .devices => "Pair headphones, keyboards and more",
-            .battery => "Its charge, health and time left",
-            .restart, .power_off => "What isn't saved is lost",
-            .clock => "For when no network sets the clock",
-            .time_zone => "The place whose time the clock shows",
-            .about => "Names and versions of this device",
-            .storage => "The room on the card",
-            .updates => "Newer versions of Debian's packages",
-            .licences => "Qubix OS and the parts by others in it",
-            .adb => "For a computer on the USB cable",
-            .start_with => "What opens when the device starts",
-            .stock_launcher => "Opens it now. Apps here close",
-            .ethernet => "Needs the side switch on Host",
-            .external_keyboards => "Over USB and Bluetooth, in every app",
+            .networks => "Join, leave and forget networks.",
+            .devices => "Pair headphones, keyboards and more.",
+            .battery => "See its charge, health and time left.",
+            .restart, .power_off => "What isn't saved is lost.",
+            .clock => "Set it here when no network does.",
+            .time_zone => "Choose the place whose time it shows.",
+            .about => "See the device's names and versions.",
+            .storage => "See how much room the card has.",
+            .updates => "Get newer packages from Debian.",
+            .licences => "See who made Qubix OS and its parts.",
+            .adb => "It lets a computer connect over USB.",
+            .start_with => "This opens when the device starts.",
+            .stock_launcher => "It opens now, and apps here close.",
+            .ethernet => "It needs the side switch on Host.",
+            .external_keyboards => "Use USB or Bluetooth ones in any app.",
             else => "",
         };
     }
@@ -125,7 +125,7 @@ pub const Group = enum {
             .wired => "Wired",
             .keys => "Keys",
             .power => "Power",
-            .date_time => "Date and time",
+            .date_time => "Date and Time",
             .quick_controls => "Quick Controls",
             .device => "Device",
             .launcher => "Launcher",
@@ -134,9 +134,9 @@ pub const Group = enum {
 
     fn title(self: Group) []const u8 {
         return switch (self) {
-            .quick_controls => "settings / order",
-            .date_time => "settings / date",
-            inline else => |group| "settings / " ++ @tagName(group),
+            .quick_controls => "Settings / Order",
+            .date_time => "Settings / Date",
+            inline else => |group| "Settings / " ++ comptime group.label(),
         };
     }
 
@@ -243,7 +243,7 @@ fn summary(values: *const Values, group: Group, buffer: *[24]u8) []const u8 {
         .wired => if (the_pages.services.state.adb) |on| std.fmt.bufPrint(buffer, "ADB {s}", .{on_off[@intFromBool(on)]}) else "",
         .keys => std.fmt.bufPrint(buffer, "Repeat {s}", .{on_off[@intFromBool(values.key_repeat)]}),
         .power => std.fmt.bufPrint(buffer, "EXT {s}", .{on_off[@intFromBool(values.ext_power)]}),
-        .date_time => if (the_pages.services.state.network_time) |on| (if (on) "By network" else "By hand") else "",
+        .date_time => if (the_pages.services.state.network_time) |on| (if (on) "By Network" else "By Hand") else "",
         .quick_controls => std.fmt.bufPrint(buffer, "{d} on Home", .{settings.panel_rows}),
         .device => "Qubix OS " ++ kit.version,
         .launcher => if (the_pages.services.state.starts_qubix) |on| (if (on) "Qubix" else "Stock") else "",
@@ -290,10 +290,10 @@ fn moveIn(selected: *usize, event: kit.KeyEvent, count: usize) ?kit.ListState.Ev
 /// Why saving failed, in words, for the errors a card meets most often.
 fn saveFailure(err: anyerror) []const u8 {
     return switch (err) {
-        error.AccessDenied, error.PermissionDenied => "Not saved: no permission",
-        error.NoSpaceLeft, error.DiskQuota => "Not saved: the disk is full",
-        error.ReadOnlyFileSystem => "Not saved: the disk is read-only",
-        else => "Not saved: the file can't be written",
+        error.AccessDenied, error.PermissionDenied => "You may not save this.",
+        error.NoSpaceLeft, error.DiskQuota => "The disk is full, so it isn't saved.",
+        error.ReadOnlyFileSystem => "The read-only disk can't save this.",
+        else => "The settings file can't be written.",
     };
 }
 
@@ -525,7 +525,7 @@ pub const Settings = struct {
                 the_pages.zone.open(the_pages.services.state.zone.get());
             },
             .clock => {
-                if (the_pages.services.state.network_time orelse false) return the_pages.services.problem.set("Turn off Set by network first");
+                if (the_pages.services.state.network_time orelse false) return the_pages.services.problem.set("Turn off Set by Network first.");
                 the_pages.clock.open(if (self.environment) |environment| kit.time.Zone.load(self.io, environment).local(std.Io.Clock.real.now(self.io).toSeconds()) else sample_now);
             },
             else => return,
@@ -566,9 +566,9 @@ pub const Settings = struct {
         self.asked = row;
         const words, const confirm = switch (row) {
             .restart => .{ "Restart now? Apps close, and what isn't saved is lost.", "Restart" },
-            .power_off => .{ "Turn off now? Apps close, and what isn't saved is lost.", "Turn off" },
+            .power_off => .{ "Turn off now? Apps close, and what isn't saved is lost.", "Turn Off" },
             .stock_launcher => .{ "Open the stock launcher? Apps close. Its Qubix tile brings you back.", "Open" },
-            else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn off" },
+            else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn Off" },
         };
         self.question = .init(.{ .message = words, .confirm_label = confirm, .cancel_label = "Cancel", .default_choice = .cancel });
     }
@@ -631,7 +631,7 @@ pub const Settings = struct {
                 .confirm => if (!event.repeat) switch (row.kind()) {
                     .page => self.openPage(row),
                     .action => if (row == .stock_launcher and the_pages.services.state.starts_qubix == null)
-                        the_pages.services.problem.set("Only when installed as a package")
+                        the_pages.services.problem.set("Qubix must be installed as a package.")
                     else
                         self.ask(row),
                     .value, .linux => {},
@@ -723,7 +723,7 @@ pub const Settings = struct {
             .linux => {
                 if (linuxSwitch(row)) |on| return switchLabels(row)[@intFromBool(on)];
                 if (!the_pages.services.has_read) return "...";
-                return if (row == .ethernet and state.ethernet == .no_cable) "No cable" else "None here";
+                return if (row == .ethernet and state.ethernet == .no_cable) "No Cable" else "None Here";
             },
             .page => {
                 var buffer: [24]u8 = undefined;
@@ -789,7 +789,7 @@ pub const Settings = struct {
     /// What went wrong, on the line under the rows: a failed save, a radio or something of Linux's.
     fn problem(self: *const Settings) ?[]const u8 {
         if (self.save_error) |err| return saveFailure(err);
-        if (the_pages.services.is_changing) return "One moment...";
+        if (the_pages.services.is_changing) return "One Moment...";
         if (the_pages.services.problem.length > 0) return the_pages.services.problem.get();
         const controls = self.controls orelse return null;
         return controls.switches.problem;
@@ -800,45 +800,45 @@ pub const Settings = struct {
     }
 
     fn title(self: *const Settings, b: kit.Builder) []const u8 {
-        if (self.picked) |row| return b.format("swap row {d}", .{row + 1});
-        const group = self.open orelse return "settings";
+        if (self.picked) |row| return b.format("Swap Row {d}", .{row + 1});
+        const group = self.open orelse return "Settings";
         // Quick Controls has no room for a failed save, and says so in the title.
-        if (group == .quick_controls and self.save_error != null) return "settings / not saved";
+        if (group == .quick_controls and self.save_error != null) return "Settings / Not Saved";
         return group.title();
     }
 
     fn hints(self: *const Settings) []const kit.widgets.Hint {
         const group = self.open orelse return &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Esc", .action = "Back" },
         };
         if (group != .quick_controls) return switch (group.rows()[self.selectedRow(group)].kind()) {
             .value, .linux => &.{
-                .{ .key = "f/x", .action = "move" },
-                .{ .key = "z/c", .action = "change" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "F/X", .action = "Move" },
+                .{ .key = "Z/C", .action = "Change" },
+                .{ .key = "Esc", .action = "Back" },
             },
             .page => &.{
-                .{ .key = "f/x", .action = "move" },
-                .{ .key = "ent", .action = "open" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "F/X", .action = "Move" },
+                .{ .key = "Ent", .action = "Open" },
+                .{ .key = "Esc", .action = "Back" },
             },
             .action => &.{
-                .{ .key = "f/x", .action = "move" },
-                .{ .key = "ent", .action = "choose" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "F/X", .action = "Move" },
+                .{ .key = "Ent", .action = "Choose" },
+                .{ .key = "Esc", .action = "Back" },
             },
         };
         if (self.picked != null) return &.{
-            .{ .key = "f/x", .action = "pick" },
-            .{ .key = "ent", .action = "swap" },
-            .{ .key = "esc", .action = "cancel" },
+            .{ .key = "F/X", .action = "Pick" },
+            .{ .key = "Ent", .action = "Swap" },
+            .{ .key = "Esc", .action = "Cancel" },
         };
         return &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "pick" },
-            .{ .key = "1-8", .action = "select" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Pick" },
+            .{ .key = "1-8", .action = "Select" },
         };
     }
 
@@ -848,7 +848,7 @@ pub const Settings = struct {
         const group = self.open orelse return b.column(.{
             self.groupList(b),
             b.spacer(),
-            self.message(b) orelse b.text("Choose a group").paddingLeft(.small),
+            self.message(b) orelse b.text("Choose a group.").paddingLeft(.small),
         }).gap(.screen);
         if (group == .quick_controls) return self.quickRows(b);
         const row = group.rows()[self.selectedRow(group)];
@@ -865,7 +865,7 @@ pub const Settings = struct {
         // from it. The system applies it when Settings quits.
         if (self.theme) |*own| b.useTheme(own);
         // While a row is picked, its hints have no room for the numbers.
-        if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "swap" }});
+        if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "Swap" }});
         if (self.page) |page| return switch (page) {
             .networks => the_pages.wifi.view(b),
             .devices => the_pages.bluetooth.view(b),
@@ -1016,9 +1016,9 @@ test "Enter picks and swaps, and Esc cancels a pick" {
 }
 
 test "a failed save is told in words" {
-    try std.testing.expectEqualStrings("Not saved: the disk is full", saveFailure(error.NoSpaceLeft));
-    try std.testing.expectEqualStrings("Not saved: no permission", saveFailure(error.AccessDenied));
-    try std.testing.expectEqualStrings("Not saved: the file can't be written", saveFailure(error.IsDir));
+    try std.testing.expectEqualStrings("The disk is full, so it isn't saved.", saveFailure(error.NoSpaceLeft));
+    try std.testing.expectEqualStrings("You may not save this.", saveFailure(error.AccessDenied));
+    try std.testing.expectEqualStrings("The settings file can't be written.", saveFailure(error.IsDir));
 }
 
 test "a held number picks its row once" {

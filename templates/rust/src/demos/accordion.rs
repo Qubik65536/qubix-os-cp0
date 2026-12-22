@@ -10,8 +10,8 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.accordion", "ui.descriptionList"],
     terms: &["expand", "collapse", "section", "show more"],
-    use_case: "Details that most people skip, such as extra audio settings.",
-    keys: "Enter opens or closes.",
+    use_case: "Show details that most people skip, such as extra audio settings.",
+    keys: "Enter opens or closes it.",
     result: "Closed, a summary line still shows the values.",
 };
 
@@ -46,14 +46,14 @@ impl Demo for Accordion {
         let disabled = self.control.disabled();
         // Closed, a summary line still shows the values.
         let body = if self.open {
-            ui.description_list(&["Volume", "Key sounds"], &["70%", "on"], DescriptionListOptions::default())
+            ui.description_list(&["Volume", "Key Sounds"], &["70%", "On"], DescriptionListOptions::default())
         } else {
-            ui.text("Volume 70%, key sounds on")
+            ui.text("Volume 70%, Key Sounds On")
         };
         let options = AccordionOptions { selected: !disabled, disabled };
         self.control.view(
             ui,
-            &[Hint { key: "ent", action: if self.open { "collapse" } else { "expand" } }],
+            &[Hint { key: "Ent", action: if self.open { "Collapse" } else { "Expand" } }],
             ui.accordion("Audio", self.open, body, options).fill_width(),
         );
     }

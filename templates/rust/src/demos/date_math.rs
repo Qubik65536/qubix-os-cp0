@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Date, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Date math",
+    name: "Date Math",
     category: Category::Runtime,
     kind: Kind::Helper,
     api: &["Date", "Date.fromDays"],
@@ -45,9 +45,9 @@ impl Demo for DateMath {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "z/c", action: "day" },
-            Hint { key: "f/x", action: "year" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Z/C", action: "Day" },
+            Hint { key: "F/X", action: "Year" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let date = Date::from_days(self.days);
         // The clock font has digits only; a date has letters.
@@ -58,7 +58,7 @@ impl Demo for DateMath {
                     ui.text(date.weekday()).color(Role::Highlight),
                 ]),
                 ui.column().gap(Space::Small).children([
-                    ui.textf(format_args!("day {} since Jan 1, 1970", self.days)),
+                    ui.textf(format_args!("Day {} Since Jan 1, 1970", self.days)),
                     ui.textf(format_args!("{:04}-{:02}-{:02}", date.year, date.month, date.day)),
                 ]),
             ],

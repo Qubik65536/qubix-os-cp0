@@ -12,7 +12,7 @@ pub static INFO: Info = Info {
     terms: &["ctrl", "alt", "shift", "sym", "fn"],
     use_case: "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
     keys: "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",
-    result: "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.",
+    result: "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says Held.",
 };
 
 /// A lamp: filled while on, framed while off, as the parts of a segmented control.
@@ -44,26 +44,30 @@ impl Demo for Modifiers {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         let name = match self.last {
             Some(key) => {
-                let held = if key.repeat { "  held" } else { "" };
+                let held = if key.repeat { "  Held" } else { "" };
                 match key.character() {
-                    Some(character) => ui.print(format_args!("key: {character}{held}")),
-                    None => ui.print(format_args!("key: {}{held}", key::name(key.named))),
+                    Some(character) => ui.print(format_args!("Key: {character}{held}")),
+                    None => {
+                        let name = key::name(key.named);
+                        let (first, rest) = name.split_at(name.len().min(1));
+                        ui.print(format_args!("Key: {}{rest}{held}", first.to_uppercase()))
+                    }
                 }
             }
-            None => ui.print(format_args!("press a key")),
+            None => ui.print(format_args!("Press a key.")),
         };
         // Before the first key every lamp is off.
         let on = |flag: fn(&Key) -> bool| self.last.as_ref().is_some_and(flag);
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
             ui.row().gap(Space::Px(SCREEN_GAP)).children([
-                lamp(ui, "ctrl", on(|key| key.ctrl)),
-                lamp(ui, "alt", on(|key| key.alt)),
-                lamp(ui, "shift", on(|key| key.shift)),
-                lamp(ui, "sym", on(|key| key.sym)),
-                lamp(ui, "fn", on(|key| key.function)),
+                lamp(ui, "Ctrl", on(|key| key.ctrl)),
+                lamp(ui, "Alt", on(|key| key.alt)),
+                lamp(ui, "Shift", on(|key| key.shift)),
+                lamp(ui, "Sym", on(|key| key.sym)),
+                lamp(ui, "Fn", on(|key| key.function)),
             ]),
             ui.text(&name).color(Role::Name),
             ui.text("Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down.").wrap(),

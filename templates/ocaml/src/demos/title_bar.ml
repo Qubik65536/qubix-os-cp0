@@ -1,6 +1,6 @@
 (* Title bar: the title on the left; signal, clock and battery on the right. *)
 
-let labels = [| "Wi-Fi  z/c"; "Battery  f"; "Charging  x"; "Clock  ent" |]
+let labels = [| "Wi-Fi  Z/C"; "Battery  F"; "Charging  X"; "Clock  Ent" |]
 
 (* A simulated device, so that the demo works without hardware. *)
 let wifi = ref 3
@@ -34,30 +34,30 @@ let view () =
       hour = (if !late then 23 else 14);
       minute = (if !late then 59 else 7);
     };
-  hints [ ("z/c", "wifi"); ("x", "charge"); ("f", "full"); ("ent", "clock") ];
+  hints [ ("Z/C", "Wi-Fi"); ("X", "Charge"); ("F", "Full"); ("Ent", "Clock") ];
   let values =
     [|
-      Printf.sprintf "%d of 4 bars" !wifi;
+      Printf.sprintf "%d of 4 Bars" !wifi;
       (if !full then "100%" else "82%");
-      (if !charging then "on" else "off");
+      (if !charging then "On" else "Off");
       (if !late then "23:59" else "14:07");
     |]
   in
   column () |> padding Small |> gap Large
-  |> children [ text "^ live demo: title bar" |> color Highlight; description_list labels values ]
+  |> children [ text "^ Live Demo: Title Bar" |> color Highlight; description_list labels values ]
   |> add
 
 let demo =
   Demo.of_view
     {
-      name = "Title bar";
+      name = "Title Bar";
       category = Widgets;
       kind = Component;
       file = "title_bar";
       api = [ "ui.title"; "drawTitleBar"; "Context.status" ];
       terms = [ "battery"; "clock" ];
       use_case = "The title names the screen. The right side shows the device.";
-      keys = "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.";
-      result = "The clock stays put whatever the battery shows. No bars: Wi-Fi off.";
+      keys = "Z/C changes Wi-Fi, F the battery, X the charging and Enter the clock.";
+      result = "The clock stays put whatever the battery shows. No bars: Wi-Fi is off.";
     }
     ~handle_key view

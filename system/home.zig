@@ -1,6 +1,6 @@
 //! The home screen: pages of six tiles, and the menu that Tab opens on one. There the user moves
 //! a tile, gives it a favourite key, hides it, or puts Home back as it came. See layout.zig for
-//! the order. All apps (all.zig) opens the same menu for an app of its list.
+//! the order. All Apps (all.zig) opens the same menu for an app of its list.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -70,38 +70,38 @@ fn favouriteOf(character: u8) ?usize {
 }
 
 const hints = [_]kit.widgets.Hint{
-    .{ .key = "ent", .action = "open" },
-    .{ .key = "tab", .action = "menu" },
-    .{ .key = "spc", .action = "find" },
-    .{ .key = "a", .action = "all" },
+    .{ .key = "Ent", .action = "Open" },
+    .{ .key = "Tab", .action = "Menu" },
+    .{ .key = "Spc", .action = "Find" },
+    .{ .key = "A", .action = "All" },
 };
 
 /// The keys of Home that only the help lists.
 const others = [_]kit.widgets.Hint{
-    .{ .key = "fxzc", .action = "move" },
-    .{ .key = "l/m", .action = "turn the page" },
-    .{ .key = "1-6", .action = "open a tile" },
-    .{ .key = "7-0", .action = "open a favourite" },
-    .{ .key = "d", .action = "quick controls" },
+    .{ .key = "FXZC", .action = "Move" },
+    .{ .key = "L/M", .action = "Turn the Page" },
+    .{ .key = "1-6", .action = "Open a Tile" },
+    .{ .key = "7-0", .action = "Open a Favourite" },
+    .{ .key = "D", .action = "Quick Controls" },
 };
 
 const moving_hints = [_]kit.widgets.Hint{
-    .{ .key = "fxzc", .action = "move" },
-    .{ .key = "ent", .action = "drop" },
-    .{ .key = "esc", .action = "undo" },
+    .{ .key = "FXZC", .action = "Move" },
+    .{ .key = "Ent", .action = "Drop" },
+    .{ .key = "Esc", .action = "Undo" },
 };
 
 const menu_hints = [_]kit.widgets.Hint{
-    .{ .key = "f/x", .action = "move" },
-    .{ .key = "ent", .action = "choose" },
-    .{ .key = "esc", .action = "back" },
+    .{ .key = "F/X", .action = "Move" },
+    .{ .key = "Ent", .action = "Choose" },
+    .{ .key = "Esc", .action = "Back" },
 };
 
 /// The keys that work on every screen of the system but the lock screen, for the help of each.
 pub const everywhere = [_]kit.widgets.Hint{
-    .{ .key = "fn+tab", .action = "open apps" },
-    .{ .key = "hold esc", .action = "home" },
-    .{ .key = "hold tab", .action = "lock" },
+    .{ .key = "Fn+Tab", .action = "Open Apps" },
+    .{ .key = "Hold Esc", .action = "Home" },
+    .{ .key = "Hold Tab", .action = "Lock" },
 };
 
 /// The user and the name of the device as a shell's prompt shows them, the title of Home. With
@@ -137,7 +137,7 @@ fn favouriteKey(favourites: []const Favourite, name: []const u8) ?u8 {
     return favourite_keys[favouriteSlot(favourites, name) orelse return null];
 }
 
-/// An entry of the menu of a tile, or of an app of All apps, in the order they show.
+/// An entry of the menu of a tile, or of an app of All Apps, in the order they show.
 const Entry = enum {
     add,
     hide_from,
@@ -152,7 +152,7 @@ const Entry = enum {
             .add => "Add to Home",
             .hide_from => "Hide from Home",
             .move => "Move",
-            .favourite => "Favourite key",
+            .favourite => "Favourite Key",
             .hide => "Hide",
             .remove => "Remove",
             .reset => "Reset Home",
@@ -195,7 +195,7 @@ pub const Home = struct {
     layout: Layout = layouts.initial,
     /// The selected tile.
     place: Place = .{},
-    /// The app of All apps that the menu is open for, by its index in the list. Null for the
+    /// The app of All Apps that the menu is open for, by its index in the list. Null for the
     /// selected tile.
     listed: ?usize = null,
     /// What the keys do, and what shows.
@@ -208,7 +208,7 @@ pub const Home = struct {
 
     const Mode = union(enum) {
         tiles,
-        /// The menu of the selected tile, or of an app of All apps.
+        /// The menu of the selected tile, or of an app of All Apps.
         menu,
         /// The next of 7, 8, 9 and 0 opens the app from then on.
         favourite,
@@ -224,7 +224,7 @@ pub const Home = struct {
         open: App,
         /// Tiles moved, went or came back: the order is to be saved.
         ordered,
-        /// The same, and the tile that went is only in All apps now.
+        /// The same, and the tile that went is only in All Apps now.
         hidden,
         /// Remove was chosen for the app of the menu, which stays open.
         remove,
@@ -325,7 +325,7 @@ pub const Home = struct {
         self.marquee.restart();
     }
 
-    /// Opens the menu of an app of All apps, by its index in the list.
+    /// Opens the menu of an app of All Apps, by its index in the list.
     pub fn openMenuOf(self: *Home, index: usize) void {
         if (self.mode != .tiles) return;
         self.openMenu();
@@ -478,17 +478,21 @@ pub const Home = struct {
     fn title(self: *const Home, buffer: *[max_title]u8) []const u8 {
         const before = switch (self.mode) {
             .tiles => return self.prompt,
-            .menu, .reset => if (self.listed == null) "home / " else "all apps / ",
-            .favourite => "key for ",
-            .moving => "move ",
+            .menu, .reset => if (self.listed == null) "Home / " else "All Apps / ",
+            .favourite => "Key for ",
+            .moving => "Move ",
         };
-        return std.fmt.bufPrint(buffer, "{s}{s}", .{ before, self.app().name }) catch before;
+        var name_buffer: [apps.max_name]u8 = undefined;
+        return std.fmt.bufPrint(buffer, "{s}{s}", .{ before, self.app().title(&name_buffer) }) catch before;
     }
 
     /// How many pixels of the name that scrolls don't fit: on its tile, or else in the title.
     fn hiddenPixels(self: *const Home) i32 {
         switch (self.mode) {
-            .tiles, .moving => return kit.widgets.tileOverflow(tile_width, self.app().name),
+            .tiles, .moving => {
+                var buffer: [apps.max_name]u8 = undefined;
+                return kit.widgets.tileOverflow(tile_width, self.app().title(&buffer));
+            },
             .menu, .favourite, .reset => {
                 var buffer: [max_title]u8 = undefined;
                 return kit.widgets.titleOverflow(self.title(&buffer));
@@ -541,12 +545,13 @@ const MenuFrame = struct {
     /// The app that the menu is for.
     fn header(self: *const MenuFrame, b: kit.Builder) kit.Element {
         const app = self.home.app();
+        var buffer: [apps.max_name]u8 = undefined;
         // The room below keeps the list from covering the letters that reach under their line.
         return b.row(.{
             app.iconOn(b, .background).color(.icon),
             b.column(.{
-                b.text(app.name).ellipsis().color(.name),
-                b.text(if (app.isOfficial()) "Official app" else if (app.kind == null) "Installed" else "Built in"),
+                b.text(app.title(&buffer)).ellipsis().color(.name),
+                b.text(if (app.isOfficial()) "Official App" else if (app.kind == null) "Installed" else "Built In"),
             }).grow(),
         }).gap(.medium).alignment(.center).paddingX(.small).paddingBottom(.small);
     }
@@ -564,8 +569,9 @@ const MenuFrame = struct {
         var list: [favourite_keys.len]kit.Element = undefined;
         const own = favouriteSlot(self.favourites, self.home.app().key());
         for (&list, self.favourites, 0..) |*row, *favourite, slot| {
-            // An official app shows its name, not its id. One that is gone has only that.
-            const name = if (favourite.name()) |kept| b.text(if (self.home.layout.find(kept)) |index| self.home.layout.apps[index].name else kept).color(.name) else b.text("free").color(.muted);
+            var buffer: [apps.max_name]u8 = undefined;
+            // An app that is gone has only its key.
+            const name = if (favourite.name()) |kept| b.text(if (self.home.layout.find(kept)) |index| self.home.layout.apps[index].title(&buffer) else kept).color(.name) else b.text("Free").color(.muted);
             row.* = b.selectable(b.row(.{ b.keyBadge(favourite_keys[slot..][0..1]), name }).height(22).alignment(.center).gap(.medium).paddingX(.small), slot == own);
         }
         return b.column(&list);
@@ -578,9 +584,9 @@ const MenuFrame = struct {
         const own = favouriteKey(self.favourites, home.app().key());
         const keys: kit.Hints = switch (home.mode) {
             .favourite => if (own) |key|
-                kit.Hints.of(&.{.{ .key = "7-0", .action = "choose" }}).with(b.format("{c}", .{key}), "clear").with("esc", "back")
+                kit.Hints.of(&.{.{ .key = "7-0", .action = "Choose" }}).with(b.format("{c}", .{key}), "Clear").with("Esc", "Back")
             else
-                .of(&.{ .{ .key = "7-0", .action = "choose" }, .{ .key = "esc", .action = "back" } }),
+                .of(&.{ .{ .key = "7-0", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
             else => .of(&menu_hints),
         };
         return .{
@@ -926,7 +932,7 @@ test "Reset Home takes the official apps from before off Home again, and keeps a
     try expectSelected(&home, 6, "pet");
 }
 
-/// Opens the menu of an app of All apps and chooses an entry.
+/// Opens the menu of an app of All Apps and chooses an entry.
 fn chooseListed(home: *Home, key: []const u8, entry: Entry, favourites: *Favourites) !Home.Outcome {
     home.openMenuOf(home.layout.find(key).?);
     var buffer: [max_entries]Entry = undefined;
@@ -935,7 +941,7 @@ fn chooseListed(home: *Home, key: []const u8, entry: Entry, favourites: *Favouri
     return pressWith(home, .{ .named = .enter }, favourites);
 }
 
-test "the menu for All apps adds and hides an app, and the selected tile stays selected" {
+test "the menu for All Apps adds and hides an app, and the selected tile stays selected" {
     const list = apps.bundled ++ [_]App{.{ .id = "official:dice", .name = "Dice Cup" }};
     var home: Home = .init(&list);
     var favourites = default_favourites;
@@ -944,7 +950,7 @@ test "the menu for All apps adds and hides an app, and the selected tile stays s
     var buffer: [max_entries]Entry = undefined;
     try std.testing.expectEqualSlices(Entry, &.{ .add, .favourite }, home.entries(&buffer));
     var title: [max_title]u8 = undefined;
-    try std.testing.expectEqualStrings("all apps / Dice Cup", home.title(&title));
+    try std.testing.expectEqualStrings("All Apps / Dice Cup", home.title(&title));
     _ = press(&home, .esc);
     try expectSelected(&home, 1, "gps");
     try std.testing.expect(try chooseListed(&home, "official:dice", .add, &favourites) == .ordered);
@@ -967,7 +973,7 @@ test "the menu for All apps adds and hides an app, and the selected tile stays s
     try std.testing.expectEqualSlices(Entry, &.{.favourite}, home.entries(&buffer));
 }
 
-test "the last tile can't be hidden from All apps either, and a menu without entries stays closed" {
+test "the last tile can't be hidden from All Apps either, and a menu without entries stays closed" {
     const list = [_]App{ .{ .name = "hello world" }, .{ .name = "pet" } };
     var home: Home = .init(&list);
     var favourites = default_favourites;

@@ -14,7 +14,7 @@ pub static INFO: Info = Info {
     result: "Small changes often show no difference: they fall within one step.",
 };
 
-const NAMES: [&str; 3] = ["red", "green", "blue"];
+const NAMES: [&str; 3] = ["Red", "Green", "Blue"];
 const STEP: u8 = 4;
 /// A swatch, large enough to compare two close colours.
 const SWATCH_SIDE: i32 = 50;
@@ -60,9 +60,9 @@ impl Demo for Rgb565 {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "f/x", action: "channel" },
-            Hint { key: "z/c", action: "value" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "F/X", action: "Channel" },
+            Hint { key: "Z/C", action: "Value" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let [red, green, blue] = self.channels;
         // A colour picked by the user, which need not be one of the theme's.
@@ -82,7 +82,7 @@ impl Demo for Rgb565 {
                 ]),
                 ui.column().gap(Space::Small).children([
                     ui.row().gap(Space::Small).children([swatch(color), swatch(shown(color))]),
-                    ui.text("24-bit   display").font(Font::Small),
+                    ui.text("24-Bit   Display").font(Font::Small),
                 ]),
             ]),
             ui.text("Dark shades between steps turn green.").wrap(),

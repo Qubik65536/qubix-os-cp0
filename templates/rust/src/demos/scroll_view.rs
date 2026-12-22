@@ -5,7 +5,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Scroll view",
+    name: "Scroll View",
     category: Category::Navigation,
     kind: Kind::Recipe,
     api: &["ui.scrollBar"],
@@ -54,7 +54,7 @@ impl Demo for ScrollView {
             return Reply::Stay;
         }
         self.first = (self.first as i32 + amount).clamp(0, LAST as i32) as usize;
-        self.control.result = if self.first == LAST { "The end" } else { "" }.into();
+        self.control.result = if self.first == LAST { "The End" } else { "" }.into();
         Reply::Stay
     }
 
@@ -65,7 +65,7 @@ impl Demo for ScrollView {
         }
         self.control.view(
             ui,
-            &[Hint { key: "f/x", action: "line" }, Hint { key: "z/c", action: "page" }],
+            &[Hint { key: "F/X", action: "Line" }, Hint { key: "Z/C", action: "Page" }],
             ui.row()
                 .fill_width()
                 .gap(Space::Medium)

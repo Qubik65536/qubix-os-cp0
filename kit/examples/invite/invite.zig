@@ -44,8 +44,8 @@ pub const Invite = struct {
     sent: usize = 0,
 
     const draft_keys = kit.Bindings(enum { send, back }).init(.{
-        .send = .press(.enter, "send"),
-        .back = .press(.esc, "back"),
+        .send = .press(.enter, "Send"),
+        .back = .press(.esc, "Back"),
     });
 
     fn open(self: *Invite, guest: []const u8) void {
@@ -83,7 +83,7 @@ pub const Invite = struct {
         }
         const count = std.fmt.parseInt(u8, self.draft.value(.guests), 10) catch 0;
         if (count < 1 or count > max_guests) {
-            self.problem = std.fmt.comptimePrint("Guests: a number from 1 to {d}.", .{max_guests});
+            self.problem = std.fmt.comptimePrint("Type a number of guests from 1 to {d}.", .{max_guests});
             return self.draft.reject(.guests);
         }
         self.question = .init(.{
@@ -134,11 +134,11 @@ pub const Invite = struct {
         var buffer: [guests.len][]const u8 = undefined;
         const found = matching(self.query.text(), &buffer);
         return .{
-            .title = b.format("find {s}", .{self.query.language().label()}),
+            .title = b.format("Find {s}", .{self.query.language().label()}),
             .focus = &self.query,
             .body = b.column(.{
                 b.input(&self.query, "~$"),
-                b.textf("{d} of {d} guests, {d} invited", .{ found.len, guests.len, self.sent }).paddingX(.small),
+                b.textf("{d} of {d} Guests, {d} Invited", .{ found.len, guests.len, self.sent }).paddingX(.small),
                 if (found.len == 0)
                     b.emptyState("No guest matches.", .{ .detail = "Backspace widens the search." })
                 else
@@ -152,7 +152,7 @@ pub const Invite = struct {
         const typing = self.draft.textFocus();
         const status = if (self.problem) |problem| b.text(problem).color(.highlight) else b.text("Enter checks it, then asks.");
         return .{
-            .title = if (typing) |field| b.format("invite {s}", .{field.language().label()}) else "invite",
+            .title = if (typing) |field| b.format("Invite {s}", .{field.language().label()}) else "Invite",
             .focus = typing,
             .body = b.column(.{
                 b.textf("To {s}", .{guest}).color(.name).paddingX(.small),
@@ -224,7 +224,7 @@ test "typing filters the list; no match shows the empty state and no Open hint" 
     var invite: Invite = .{};
     var hints: [128]u8 = undefined;
     var shown: [8]kit.Ui.RowView = undefined;
-    try std.testing.expectEqualStrings("fn+f/x select ent open esc back", try hintsOf(&invite, &hints));
+    try std.testing.expectEqualStrings("Fn+F/X Select Ent Open Esc Back", try hintsOf(&invite, &hints));
     // Three rows fit under the field and the count; the others scroll.
     try std.testing.expectEqual(3, rows(&shown).len);
     try typeText(&invite, "LE");
@@ -235,7 +235,7 @@ test "typing filters the list; no match shows the empty state and no Open hint" 
     try std.testing.expect(rows(&shown)[0].selected);
     try typeText(&invite, "q");
     try expectFound(&invite, &.{});
-    try std.testing.expectEqualStrings("esc back", try hintsOf(&invite, &hints));
+    try std.testing.expectEqualStrings("Esc Back", try hintsOf(&invite, &hints));
     try std.testing.expectEqual(0, rows(&shown).len);
     // Enter on no match opens nothing; Backspace brings the matches back.
     try tap(&invite, "enter");
@@ -287,7 +287,7 @@ test "a wrong number of guests is rejected with the focus on it, then corrected"
     try tap(&invite, "down");
     try typeText(&invite, "9");
     try tap(&invite, "enter");
-    try std.testing.expectEqualStrings("Guests: a number from 1 to 4.", invite.problem.?);
+    try std.testing.expectEqualStrings("Type a number of guests from 1 to 4.", invite.problem.?);
     try std.testing.expectEqual(.guests, invite.draft.focus);
     try std.testing.expect(invite.draft.invalid.contains(.guests));
     try std.testing.expectEqual(null, invite.question);
@@ -337,7 +337,7 @@ test "Send counts the invitation and returns to the search as it was" {
     var hints: [128]u8 = undefined;
     _ = try hintsOf(&invite, &hints);
     try tap(&invite, "enter");
-    try std.testing.expect(std.mem.indexOf(u8, try hintsOf(&invite, &hints), "send") == null);
+    try std.testing.expect(std.mem.indexOf(u8, try hintsOf(&invite, &hints), "Send") == null);
     try tap(&invite, "enter");
     try std.testing.expectEqual(null, invite.writing);
     try std.testing.expectEqual(1, invite.sent);

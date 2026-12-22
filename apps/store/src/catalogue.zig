@@ -85,7 +85,7 @@ pub fn isValidPackage(package: []const u8) bool {
 
 /// UTF-8 of at most this many bytes, without control characters. The fonts have ASCII and
 /// Chinese, and draw a box for the rest.
-fn isPlainText(text: []const u8, most: usize) bool {
+pub fn isPlainText(text: []const u8, most: usize) bool {
     if (text.len > most) return false;
     const characters = std.unicode.Utf8View.init(text) catch return false;
     var iterator = characters.iterator();

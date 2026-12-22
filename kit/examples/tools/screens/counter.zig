@@ -12,8 +12,8 @@ pub const Counter = struct {
     pub const Keys = kit.Bindings(enum { reset, back });
 
     pub const default_keys: Keys = .init(.{
-        .reset = .press(.enter, "reset"),
-        .back = .press(.esc, "back"),
+        .reset = .press(.enter, "Reset"),
+        .back = .press(.esc, "Back"),
     });
 
     pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
@@ -46,7 +46,7 @@ pub const Counter = struct {
 
     pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
         return .{
-            .title = "parts",
+            .title = "Parts",
             .body = self.parts.view(b, false),
             .hints = self.parts.count.hints().concat(self.keys.hints()),
             .modal = if (self.question) |*question| b.dialog(question) else null,

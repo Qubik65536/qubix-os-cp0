@@ -21,10 +21,10 @@ let from_byte text from = String.sub text from (String.length text - from)
 
 let samples =
   [|
-    ("complete", complete);
-    ("no highlight", String.sub complete 0 38 ^ from_byte complete 58);
-    ("main twice", complete ^ "\nmain = #000000");
-    ("not a colour", "main = blue\n" ^ from_byte complete 15);
+    ("Complete", complete);
+    ("No Highlight", String.sub complete 0 38 ^ from_byte complete 58);
+    ("Main Twice", complete ^ "\nmain = #000000");
+    ("Not a Colour", "main = blue\n" ^ from_byte complete 15);
   |]
 
 (* The file shows in two columns of six lines. *)
@@ -46,7 +46,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "sample"); ("esc", "back") ];
+  hints [ ("Z/C", "Sample"); ("Esc", "Back") ];
   let name, source = samples.(!chosen) in
   (* The file's lines in two columns, then the result of parsing it. *)
   let lines = List.filteri (fun index _ -> index < 2 * per_column) (List.filter (( <> ) "") (String.split_on_char '\n' source)) in
@@ -54,7 +54,7 @@ let view () =
     column () |> grow |> font Small |> children (List.map text (List.filteri (fun index _ -> index / per_column = first) lines))
   in
   let columns = row () |> gap Large |> children (List.init ((List.length lines + per_column - 1) / per_column) column_of) in
-  let result = match Qubix.theme_parse source with Ok _ -> "parse: ok" | Error mistake -> "parse: " ^ mistake in
+  let result = match Qubix.theme_parse source with Ok _ -> "Parse: OK" | Error mistake -> "Parse: " ^ mistake in
   column () |> grow |> padding Small |> gap Medium
   |> children [ text name |> color Highlight; columns; spacer (); text result |> color Name ]
   |> add
@@ -62,7 +62,7 @@ let view () =
 let demo =
   Demo.of_view
     {
-      name = "Theme files";
+      name = "Theme Files";
       category = Style;
       kind = Helper;
       file = "theme_files";

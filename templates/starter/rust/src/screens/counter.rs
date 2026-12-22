@@ -16,8 +16,8 @@ enum Command {
 const KEYS: Bindings<Command, 4> = Bindings::new([
     Binding::repeatable(Command::Less, Trigger::Left, "-"),
     Binding::repeatable(Command::More, Trigger::Right, "+"),
-    Binding::press(Command::Reset, Trigger::ENTER, "reset"),
-    Binding::press(Command::Back, Trigger::ESC, "back"),
+    Binding::press(Command::Reset, Trigger::ENTER, "Reset"),
+    Binding::press(Command::Back, Trigger::ESC, "Back"),
 ]);
 
 #[derive(Default)]
@@ -57,13 +57,13 @@ impl Page for Counter {
             .column()
             .children([
                 b.text(b.format(format_args!("{}", self.count.value))).font(Font::Clock),
-                b.text("count").color(Role::MUTED),
+                b.text("Count").color(Role::MUTED),
             ])
             .gap(Space::Medium)
             .center()
             .grow();
-        Screen::new("counter", body)
-            .hints(KEYS.group(Command::Less, Command::More, "count").hints())
+        Screen::new("Counter", body)
+            .hints(KEYS.group(Command::Less, Command::More, "Count").hints())
             .modal(self.question.as_ref().map(|question| b.question(question)))
     }
 }

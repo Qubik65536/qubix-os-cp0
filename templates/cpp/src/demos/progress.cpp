@@ -23,7 +23,7 @@ struct Progress {
         int step = control::step(key);
         if (step == 0 || control.refused()) return Reply::stay;
         if (control.state() == State::paused) {
-            control.result = "Paused: the value stays";
+            control.result = "It's paused: the value stays.";
             return Reply::stay;
         }
         done = std::clamp(done + step * 10, 0, 100);
@@ -33,10 +33,10 @@ struct Progress {
 
     void view(qubix::Ui &ui) const {
         bool paused = control.state() == State::paused;
-        control.view(ui, {{"z/c", "-/+"}}, ui.column().fill_width().gap(Space::medium).children(
+        control.view(ui, {{"Z/C", "-/+"}}, ui.column().fill_width().gap(Space::medium).children(
             ui.text("Copying holiday.mp4").color(Role::name),
             ui.progress(static_cast<uint8_t>(done), {
-                .caption = ui.print("{}%{}", done, paused ? "  paused" : ""),
+                .caption = ui.print("{}%{}", done, paused ? "  Paused" : ""),
                 .muted = control.state() != State::normal,
             })));
     }
@@ -53,7 +53,7 @@ extern constexpr Demo demo = Demo::of<Progress>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Work of known size, such as copying a file.",
+        .use = "Show work of known size, such as copying a file.",
         .keys = "C advances, Z goes back.",
         .result = "Paused keeps the known value instead of resetting it.",
     },

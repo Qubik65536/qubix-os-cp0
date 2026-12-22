@@ -37,7 +37,7 @@ struct Toolbar {
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
             bool &on = active[focus.selected];
             on = !on;
-            control.result = on ? "Style applied" : "Style removed";
+            control.result = on ? "Style Applied" : "Style Removed";
         }
         return Reply::stay;
     }
@@ -49,8 +49,8 @@ struct Toolbar {
             row.child(tool(ui, label, active[index], index == focus.selected, control.disabled()));
         }
         control.view(ui, {
-            {"z/c", "move"},
-            {"ent", "apply"},
+            {"Z/C", "Move"},
+            {"Ent", "Apply"},
         }, row);
     }
 };
@@ -66,7 +66,7 @@ extern constexpr Demo demo = Demo::of<Toolbar>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Several actions side by side, such as text styles in Editor.",
+        .use = "Offer several actions side by side, such as text styles in Editor.",
         .keys = "Z/C moves, Enter applies or removes.",
         .result = "Applied styles stay filled while the focus moves on.",
     },

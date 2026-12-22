@@ -46,17 +46,17 @@ fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) vo
     const status = context.status;
     var network_buffer: [value_room]u8 = undefined;
     var battery_buffer: [16]u8 = undefined;
-    const charging = if (status.charging) " charging" else if (status.plugged) " plugged in" else "";
+    const charging = if (status.charging) " Charging" else if (status.plugged) " Plugged In" else "";
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
-        .{ "bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
-        .{ "net", if (status.wifi == 0) "off" else if (network.len > 0) kit.fit(network, value_room, .{}, &network_buffer) else "wi-fi" },
-        .{ "cap", switch (status.cap) {
-            .none => "none",
-            .lora => "lora + gps",
-            .cc1101 => "radio + nfc",
+        .{ "Bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
+        .{ "Net", if (status.wifi == 0) "Off" else if (network.len > 0) kit.fit(network, value_room, .{}, &network_buffer) else "Wi-Fi" },
+        .{ "Cap", switch (status.cap) {
+            .none => "None",
+            .lora => "LoRa + GPS",
+            .cc1101 => "Radio + NFC",
         } },
-        .{ "up", printUptime(&uptime_buffer, status.uptime) },
+        .{ "Up", printUptime(&uptime_buffer, status.uptime) },
     };
     for (lines, 0..) |line, index| {
         const y = panel.y + 50 + @as(i32, @intCast(index)) * 16;
@@ -132,7 +132,7 @@ pub const Lock = struct {
         drawStatus(canvas, context, self.network());
         const prompt_top = panel.y + panel.h - 18;
         kit.mono.draw(canvas, left, prompt_top, "$", theme.highlight);
-        kit.mono.draw(canvas, left + 16, prompt_top, if (self.is_ready) "now enter" else "tab, then enter", theme.name);
+        kit.mono.draw(canvas, left + 16, prompt_top, if (self.is_ready) "Now Enter" else "Tab, Then Enter", theme.name);
         self.cube.draw(canvas, theme, .{ 254, 85 });
     }
 };

@@ -38,24 +38,24 @@ event.
 You need a **blank** tag. NFC never writes over a tag that has something on it.
 
 1. Press **N** and type the note.
-2. Press **Enter**. Choose **Write a tag** and press **Enter**.
+2. Press **Enter**. Choose **Write a Tag** and press **Enter**.
 3. Hold the blank tag against the cap. NFC says how much room it has.
 4. Press **Enter**, and keep the tag still until you see `Written and verified.` Enter finishes.
 
-To copy a tag, read it, press **S**, choose **Write a tag**, and go on with step 3.
+To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step 3.
 
 ## If It Doesn't Work
 
 | What You See | What to Do |
 | --- | --- |
 | You see a message to push the CC1101 cap on. | Turn the device off, push the cap on firmly, and start again. |
-| `No browser could open it` or `No browser: xdg-open is missing` | The device has no web browser. Type the address into another device. |
-| `Another reader's field is here` | Take phones and other NFC readers away. |
+| `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
+| `Another reader's field is here.` | Take phones and other NFC readers away. |
 | `This tag already holds a message.` | It stays as it is. Take a blank tag. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
-| `Can't read this tag.` | Hold it still. It may also be of a kind that NFC can't read. |
+| `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
 | `The tag moved away while writing.` | Hold it against the cap again, and press Enter. |
-| `Tap isn't built for this cap yet` | Write a tag instead. |
+| `Tap isn't built for this cap yet.` | Write a tag instead. |
 
 `/usr/lib/qubix/qubix-nfc --check` in Terminal says what it finds.
 

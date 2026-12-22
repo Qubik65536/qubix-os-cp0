@@ -2,7 +2,7 @@
 
 type state = Normal | Three_stars | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Three_stars, "Three stars"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Three_stars, "Three Stars"); (Disabled, "Disabled") |]
 (* The kit's state counts the stars, stays within zero and the most, and gives the hint. *)
 let stars = ref { (Qubix.Range.make ~max:5 3) with keys = Qubix.Bindings.group Qubix.Range.default_keys Less More "-/+" }
 
@@ -20,7 +20,7 @@ let handle_key key : Demo.reply =
       (match outcome with
       | Qubix.Ignored -> ()
       | Used when next.disabled -> control.result <- Control.disabled_result
-      | Used | Changed -> control.result <- (if next.value = 0 then "Rating cleared" else ""));
+      | Used | Changed -> control.result <- (if next.value = 0 then "Rating Cleared" else ""));
       Stay
 
 let view () =
@@ -40,7 +40,7 @@ let demo =
       file = "rating";
       api = [ "ui.rating"; "StepperState" ];
       terms = [ "stars"; "favourite"; "score" ];
-      use_case = "A quick score, such as for a track.";
+      use_case = "Give a quick score, such as for a track.";
       keys = "Z/C removes or adds a star.";
       result = "It stops at zero and at the most stars. Zero clears the rating.";
     }

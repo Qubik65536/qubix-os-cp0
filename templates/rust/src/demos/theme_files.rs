@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, parse_theme, Font, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Theme files",
+    name: "Theme Files",
     category: Category::Style,
     kind: Kind::Helper,
     api: &["Theme.parse"],
@@ -33,11 +33,11 @@ const PER_COLUMN: usize = 6;
 /// A sample by its number: its name and the file.
 fn sample(index: usize) -> (&'static str, String) {
     match index {
-        0 => ("complete", COMPLETE.to_string()),
+        0 => ("Complete", COMPLETE.to_string()),
         // The lines are 15, 23 and 20 bytes long: this leaves out the third.
-        1 => ("no highlight", format!("{}{}", &COMPLETE[..38], &COMPLETE[58..])),
-        2 => ("main twice", format!("{COMPLETE}\nmain = #000000")),
-        _ => ("not a colour", format!("main = blue\n{}", &COMPLETE[15..])),
+        1 => ("No Highlight", format!("{}{}", &COMPLETE[..38], &COMPLETE[58..])),
+        2 => ("Main Twice", format!("{COMPLETE}\nmain = #000000")),
+        _ => ("Not a Colour", format!("main = blue\n{}", &COMPLETE[15..])),
     }
 }
 
@@ -63,7 +63,7 @@ impl Demo for ThemeFiles {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "sample" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Sample" }, Hint { key: "Esc", action: "Back" }]);
         let (name, source) = sample(self.chosen);
         // The file's lines in two columns, then the result of parsing it.
         let lines: Vec<&str> = source.split('\n').filter(|line| !line.is_empty()).take(2 * PER_COLUMN).collect();
@@ -76,8 +76,8 @@ impl Demo for ThemeFiles {
             columns.child(column);
         }
         let result = match parse_theme(&source) {
-            Ok(_) => ui.print(format_args!("parse: ok")),
-            Err(error) => ui.print(format_args!("parse: {error}")),
+            Ok(_) => ui.print(format_args!("Parse: OK")),
+            Err(error) => ui.print(format_args!("Parse: {error}")),
         };
         ui.add(ui.column().grow().padding(Space::Small).gap(Space::Medium).children([
             ui.text(name).color(Role::Highlight),

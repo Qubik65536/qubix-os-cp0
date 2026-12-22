@@ -247,9 +247,9 @@ pub const Page = struct {
         const dot = if (in_use) b.box().size(6, 6).at(.top_left, .small, .small).background(b.selectedRole(is_selected, .highlight)) else null;
         return b.selectable(b.row(.{
             b.box().size(14, 14).border(b.selectedRole(is_selected, .main)).child(dot),
-            b.text(if (source == .gps) "GPS" else "By hand"),
+            b.text(if (source == .gps) "GPS" else "By Hand"),
             b.spacer(),
-            b.text(if (known) |place| geo.write(place, &buffer) else "not known").color(b.selectedRole(is_selected, .text)),
+            b.text(if (known) |place| geo.write(place, &buffer) else "Not Known").color(b.selectedRole(is_selected, .text)),
         }).height(ui.row_height).alignment(.center).gap(.medium).paddingX(.medium), is_selected);
     }
 
@@ -258,29 +258,29 @@ pub const Page = struct {
         var buffer: [24]u8 = undefined;
         if (self.selected == .hand) return "Enter types a place, such as 51.4779 -0.0015. North and east are positive.";
         const fix = places.fix orelse return "Open GPS under the sky until it has a fix. It keeps the last one here.";
-        return b.format("The last fix, {s} old. Open GPS for a new one.", .{writeSpan(now_s - fix.at, &buffer)});
+        return b.format("The last fix is {s} old. Open GPS for a new one.", .{writeSpan(now_s - fix.at, &buffer)});
     }
 
     /// The name of the app stands before "place" in the title.
     pub fn view(self: *const Page, b: Builder, app: []const u8, places: *const Places, now_s: i64) Screen {
-        const title = b.format("{s} / place", .{app});
+        const title = b.format("{s} / Place", .{app});
         const rows = b.column(.{ self.row(b, places, .gps), self.row(b, places, .hand) }).gap(.tiny);
         if (self.is_typing) return .{
             .title = title,
             .body = b.column(.{
                 rows,
                 b.inputWith(&self.field, "Place", .{ .invalid = self.is_wrong }),
-                b.text(if (self.is_wrong) "Two numbers: latitude up to 90, then longitude up to 180." else "Such as 51.4779 -0.0015, or 51.4779 N 0.0015 W.").wrap().color(if (self.is_wrong) .highlight else .text),
+                b.text(if (self.is_wrong) "Type two numbers: latitude up to 90, then longitude up to 180." else "Examples are 51.4779 -0.0015 and 51.4779 N 0.0015 W.").wrap().color(if (self.is_wrong) .highlight else .text),
             }).gap(.medium),
-            .hints = Hints.of(&.{ .{ .key = "ent", .action = "save" }, .{ .key = "esc", .action = "cancel" } }),
+            .hints = Hints.of(&.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } }),
             .focus = &self.field,
         };
         const can_enter = self.selected == .hand or places.fix != null;
-        const enter: Hint = .{ .key = "ent", .action = if (self.selected == .hand) "type" else "use" };
+        const enter: Hint = .{ .key = "Ent", .action = if (self.selected == .hand) "Type" else "Use" };
         return .{
             .title = title,
             .body = b.column(.{ rows, b.text(self.detail(b, places, now_s)).wrap().color(.text) }).gap(.medium),
-            .hints = if (can_enter) Hints.of(&.{ .{ .key = "f/x", .action = "select" }, enter, .{ .key = "esc", .action = "back" } }) else Hints.of(&.{ .{ .key = "f/x", .action = "select" }, .{ .key = "esc", .action = "back" } }),
+            .hints = if (can_enter) Hints.of(&.{ .{ .key = "F/X", .action = "Select" }, enter, .{ .key = "Esc", .action = "Back" } }) else Hints.of(&.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Esc", .action = "Back" } }),
         };
     }
 };

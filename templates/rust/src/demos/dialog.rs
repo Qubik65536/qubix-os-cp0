@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.dialog", "TabsState"],
     terms: &["Confirmation", "Focus trap", "modal", "question", "discard"],
-    use_case: "A question that must be answered first, such as discarding edits.",
+    use_case: "Ask what must be answered first, such as discarding edits.",
     keys: "Z/C moves inside it, Enter chooses, Esc cancels.",
     result: "Cancel keeps the edits and the focus.",
 };
@@ -56,7 +56,7 @@ impl Demo for Dialog {
             }
             self.answered = true;
             self.focus.selected = 0;
-            self.control.result = "Cancelled: edits kept".into();
+            self.control.result = "Cancelled: Edits Kept".into();
             return Reply::Stay;
         }
         if let Some(reply) = self.control.handle_key(key) {
@@ -83,12 +83,12 @@ impl Demo for Dialog {
 
     fn view(&self, ui: &mut Ui) {
         let hints: &[Hint] = if self.answered {
-            &[Hint { key: "ent", action: "ask again" }, Hint { key: "esc", action: "back" }]
+            &[Hint { key: "Ent", action: "Ask Again" }, Hint { key: "Esc", action: "Back" }]
         } else {
             &[
-                Hint { key: "z/c", action: "move" },
-                Hint { key: "ent", action: "choose" },
-                Hint { key: "esc", action: "cancel" },
+                Hint { key: "Z/C", action: "Move" },
+                Hint { key: "Ent", action: "Choose" },
+                Hint { key: "Esc", action: "Cancel" },
             ]
         };
         // The question covers the editor until it is answered. Then the focus is back on the
@@ -99,7 +99,7 @@ impl Demo for Dialog {
         let discarded = self.answers()[self.focus.selected as usize] == "Discard";
         let file = ListItem {
             label: "notes.txt",
-            value: Some(if discarded { "as saved" } else { "changed" }),
+            value: Some(if discarded { "As Saved" } else { "Changed" }),
             ..ListItem::default()
         };
         let editor = self.answered.then(|| ui.list_row(file, true));

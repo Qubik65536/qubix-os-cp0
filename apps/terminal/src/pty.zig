@@ -236,7 +236,7 @@ pub const Command = struct {
     }
 };
 
-/// A shell that can't start says so on the terminal, then the app quits with it.
+/// A shell that can't start says so on the terminal, and this one takes its place.
 const fallback_shell = "/bin/sh";
 const fallback_argv = [_:null]?[*:0]const u8{ fallback_shell, "-i" };
 

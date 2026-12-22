@@ -3,7 +3,7 @@
 //!
 //!     password: kit.Password = .{},
 //!
-//!     self.password.open(io, .{}, "Installing {s} needs your password", .{title});
+//!     self.password.open(io, .{}, "Installing {s} needs your password.", .{title});
 //!
 //!     if (self.password.isOpen()) {                       // in handleKey: it has every key
 //!         if (self.password.handleKey(event) == .cancelled) show(self.password.reason());
@@ -155,7 +155,7 @@ fn drawField(dots: Shown, canvas: *Canvas, rect: Rect, theme: *const Theme) void
 
 /// The hint of that key.
 pub fn showHint(is_shown: bool) Hint {
-    return .{ .key = "ctrl+p", .action = if (is_shown) "hide" else "show" };
+    return .{ .key = "Ctrl+P", .action = if (is_shown) "Hide" else "Show" };
 }
 
 pub const Password = struct {
@@ -181,7 +181,7 @@ pub const Password = struct {
     };
 
     const Keys = bindings.Bindings(enum { go_on, close });
-    const keys: Keys = .init(.{ .go_on = .press(.enter, "go on"), .close = .press(.esc, "cancel") });
+    const keys: Keys = .init(.{ .go_on = .press(.enter, "Go On"), .close = .press(.esc, "Cancel") });
 
     io: std.Io = undefined,
     sudo: []const u8 = "sudo",
@@ -228,10 +228,10 @@ pub const Password = struct {
     }
 
     /// Asks for the password. The text says what is about to happen, such as "Installing Dice
-    /// needs your password", and is copied. The names in options must last while it is open.
+    /// needs your password.", and is copied. The names in options must last while it is open.
     pub fn open(self: *Password, io: std.Io, options: Options, comptime purpose: []const u8, arguments: anytype) void {
         self.close();
-        self.* = .{ .io = io, .sudo = options.sudo, .phase = .typing, .short = "Password needed" };
+        self.* = .{ .io = io, .sudo = options.sudo, .phase = .typing, .short = "Password Needed" };
         self.purpose.print(purpose, arguments);
         if (options.user) |name| self.user.set(name) else self.findUser();
     }
@@ -304,7 +304,7 @@ pub const Password = struct {
         // With LC_ALL=C sudo answers in the words that answerOf knows.
         self.command = Command.start(self.io, &.{ "env", "LC_ALL=C", self.sudo, "-S", "-p", "", "-v" }, .{ .input = true, .output = false, .errors = true }) catch |err| {
             std.log.info("can't start sudo: {t}", .{err});
-            return self.refuse("Can't start sudo", "sudo can't be started.", .{});
+            return self.refuse("sudo Didn't Start", "sudo can't be started.", .{});
         };
         self.typed[self.length] = '\n';
         // One that has ended already reads nothing, and its answer says why.
@@ -317,7 +317,7 @@ pub const Password = struct {
     fn countWrong(self: *Password) void {
         self.tries += 1;
         const left = max_tries - self.tries;
-        if (left == 0) return self.refuse("Too many tries", "Too many wrong passwords.", .{});
+        if (left == 0) return self.refuse("Too Many Tries", "Too many wrong passwords.", .{});
         self.problem.print("Wrong password. {d} {s} left.", .{ left, if (left == 1) "try" else "tries" });
     }
 
@@ -333,13 +333,13 @@ pub const Password = struct {
                 return .allowed;
             },
             .wrong => self.countWrong(),
-            .locked => self.refuse("Too many tries", "Too many wrong passwords. The account is locked for a while.", .{}),
-            .not_allowed => self.refuse("No right to use sudo", "This user may not use sudo.", .{}),
-            .no_sudo => self.refuse("No sudo here", "This system has no sudo.", .{}),
+            .locked => self.refuse("Too Many Tries", "Too many wrong passwords. The account is locked for a while.", .{}),
+            .not_allowed => self.refuse("No Right to Use sudo", "This user may not use sudo.", .{}),
+            .no_sudo => self.refuse("No sudo Here", "This system has no sudo.", .{}),
             .failed => {
                 // Something else, such as a broken sudoers file. It says what in its first line.
                 const line = said[0 .. std.mem.indexOfScalar(u8, said, '\n') orelse said.len];
-                self.refuse("sudo doesn't work", "{s}", .{if (line.len > 0) line else "sudo couldn't check the password."});
+                self.refuse("sudo Doesn't Work", "{s}", .{if (line.len > 0) line else "sudo couldn't check the password."});
             },
         }
         // Not left by the user, also when sudo refused the first password.
@@ -408,10 +408,10 @@ pub const Password = struct {
 
     /// The hints while the prompt is open.
     pub fn hints(self: *const Password) bindings.Hints {
-        const stop: Hint = .{ .key = "esc", .action = if (self.phase == .refused) "close" else "cancel" };
+        const stop: Hint = .{ .key = "Esc", .action = if (self.phase == .refused) "Close" else "Cancel" };
         if (self.phase != .typing) return .of(&.{stop});
         const show_text = showHint(self.is_shown);
-        return if (self.length == 0) .of(&.{ show_text, stop }) else .of(&.{ .{ .key = "ent", .action = "go on" }, show_text, stop });
+        return if (self.length == 0) .of(&.{ show_text, stop }) else .of(&.{ .{ .key = "Ent", .action = "Go On" }, show_text, stop });
     }
 
     /// What the sheet holds: what is about to happen, the account, the field, and what went
@@ -464,7 +464,7 @@ const FakeSudo = struct {
     }
 
     fn open(self: *const FakeSudo, prompt: *Password) void {
-        prompt.open(testing.io, .{ .sudo = self.path[0..self.length], .user = "sample" }, "Installing {s} needs your password", .{"Pocket Dice"});
+        prompt.open(testing.io, .{ .sudo = self.path[0..self.length], .user = "sample" }, "Installing {s} needs your password.", .{"Pocket Dice"});
     }
 
     fn read(self: *FakeSudo, name: []const u8, buffer: []u8) []const u8 {
@@ -572,7 +572,7 @@ test "a wrong password can be typed again, and the third wrong one is the last" 
     draw(&prompt, &test_canvases[0], .default);
     try testing.expectEqual(1, prompt.hints().slice().len);
     try testing.expectEqual(Password.Outcome.cancelled, press(&prompt, .esc));
-    try testing.expectEqualStrings("Too many tries", prompt.reason());
+    try testing.expectEqualStrings("Too Many Tries", prompt.reason());
     try testing.expect(!prompt.wasLeft());
 }
 
@@ -599,7 +599,7 @@ test "what sudo refuses is told apart" {
         try expectWiped(&prompt);
     }
     var prompt: Password = .{};
-    prompt.open(testing.io, .{ .sudo = "qubix-no-such-sudo" }, "This needs your password", .{});
+    prompt.open(testing.io, .{ .sudo = "qubix-no-such-sudo" }, "This needs your password.", .{});
     defer prompt.close();
     typeText(&prompt, "some");
     _ = press(&prompt, .enter);
@@ -616,7 +616,7 @@ test "cancelling, leaving the front and closing overwrite what was typed" {
     typeText(&prompt, "some");
     try testing.expectEqual(Password.Outcome.cancelled, press(&prompt, .esc));
     try expectWiped(&prompt);
-    try testing.expectEqualStrings("Password needed", prompt.reason());
+    try testing.expectEqualStrings("Password Needed", prompt.reason());
     try testing.expect(prompt.wasLeft());
 
     fake.open(&prompt);
@@ -673,7 +673,7 @@ test "the frame shows how many characters were typed, and which only after Ctrl+
     // Pinyin and paste are off here, so those keys type nothing.
     var prompts: [2]Password = .{ .{}, .{} };
     for (&prompts, [_][]const u8{ "nihao 1", "M@x{0};" }) |*prompt, text| {
-        prompt.open(testing.io, .{ .user = "sample" }, "Keyboard over USB needs your password", .{});
+        prompt.open(testing.io, .{ .user = "sample" }, "Keyboard over USB needs your password.", .{});
         _ = prompt.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
         _ = prompt.handleKey(.{ .key = .{ .character = 'v' }, .down = true, .ctrl = true });
         try testing.expectEqual(0, prompt.count);
@@ -696,7 +696,7 @@ test "the frame shows how many characters were typed, and which only after Ctrl+
         }
         try testing.expectEqual(round == 1, std.mem.eql(u8, std.mem.asBytes(&test_canvases[0].pixels), std.mem.asBytes(&test_canvases[1].pixels)));
         try testing.expectEqual(7, prompts[1].count);
-        try testing.expectEqualStrings(if (round == 0) "hide" else "show", prompts[1].hints().slice()[1].action);
+        try testing.expectEqualStrings(if (round == 0) "Hide" else "Show", prompts[1].hints().slice()[1].action);
     }
     // Leaving the app hides them too.
     _ = prompts[0].handleKey(show_key);
@@ -709,7 +709,7 @@ test "the frame shows how many characters were typed, and which only after Ctrl+
 
 test "the Enter that opened the prompt, and an Enter with nothing typed, do nothing" {
     var prompt: Password = .{};
-    prompt.open(testing.io, .{ .sudo = "qubix-no-such-sudo" }, "This needs your password", .{});
+    prompt.open(testing.io, .{ .sudo = "qubix-no-such-sudo" }, "This needs your password.", .{});
     defer prompt.close();
     _ = prompt.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
     _ = prompt.handleKey(.{ .key = .{ .named = .enter }, .down = false });

@@ -38,13 +38,13 @@ const AppLifecycle = struct {
     pub fn view(self: *const AppLifecycle, ui: *kit.Ui) void {
         frames +%= 1;
         ui.hints(&.{
-            .{ .key = "spc", .action = if (self.running) "pause" else "run" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Spc", .action = if (self.running) "Pause" else "Run" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const values = [_][]const u8{
             ui.print("{d}", .{self.events}),
             ui.print("{d}", .{frames}),
-            ui.print("{d} s{s}", .{ self.ticks, if (self.running) "" else ", paused" }),
+            ui.print("{d} s{s}", .{ self.ticks, if (self.running) "" else ", Paused" }),
         };
         ui.add(ui.column().padding(.small).gap(.large).children(.{
             ui.descriptionList(&labels, &values, .{}),
@@ -71,7 +71,7 @@ test "a burst of keys counts as events, and one frame follows it" {
 
 pub const demo = Demo.of(AppLifecycle, .{
     .info = .{
-        .name = "App lifecycle",
+        .name = "App Lifecycle",
         .category = .runtime,
         .kind = .helper,
         .api = &.{ "run", "handleKey", "view", "tickInterval", "tick" },

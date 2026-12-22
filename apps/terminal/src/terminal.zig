@@ -48,16 +48,16 @@ pub const Example = enum { shell, wide, finished, fish, pinyin, scrolled };
 /// The example of the tour, by the name that Terminal is opened with for it.
 const tour_example = "terminal-columns";
 
-/// Words for the errors of the clipboard.
+/// A sentence for each error of the clipboard. It has to fit the message after "Can't paste: ".
 fn describeError(err: anyerror) []const u8 {
     return switch (err) {
-        error.AccessDenied, error.PermissionDenied => "no permission",
-        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
-        error.ReadOnlyFileSystem => "read-only storage",
-        error.InvalidUtf8 => "not UTF-8",
-        error.TooLong => "too long",
-        error.NoFolder => "no home folder",
-        error.ReadFailed => "reading failed",
+        error.AccessDenied, error.PermissionDenied => "Access is denied.",
+        error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
+        error.ReadOnlyFileSystem => "The disk is read-only.",
+        error.InvalidUtf8 => "The text isn't UTF-8.",
+        error.TooLong => "The text is too long.",
+        error.NoFolder => "No home folder is set.",
+        error.ReadFailed => "Reading failed.",
         else => @errorName(err),
     };
 }
@@ -65,9 +65,9 @@ fn describeError(err: anyerror) []const u8 {
 /// The line that replaces the cursor when a command has ended.
 fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
     return switch (exit) {
-        .code => |code| std.fmt.bufPrint(buffer, "[exited {d}] press a key", .{code}),
-        .signal => |signal| std.fmt.bufPrint(buffer, "[signal {d}] press a key", .{signal}),
-        .unknown => "[ended] press a key",
+        .code => |code| std.fmt.bufPrint(buffer, "[Exited {d}] Press a key.", .{code}),
+        .signal => |signal| std.fmt.bufPrint(buffer, "[Signal {d}] Press a key.", .{signal}),
+        .unknown => "[Ended] Press a key.",
     } catch unreachable;
 }
 
@@ -119,7 +119,7 @@ fn shellTitlePath(title: []const u8) []const u8 {
 fn drawable(text: []const u8, room: usize, buffer: []u8) []const u8 {
     var length: usize = 0;
     var cells: usize = 0;
-    var view = std.unicode.Utf8View.init(text) catch return "terminal";
+    var view = std.unicode.Utf8View.init(text) catch return "Terminal";
     var characters = view.iterator();
     while (characters.nextCodepoint()) |character| {
         var bytes: [4]u8 = undefined;
@@ -366,14 +366,14 @@ pub const Terminal = struct {
     /// Ctrl+V: the text of the clipboard goes to the program, between marks when it asked for
     /// them. What the program doesn't read at once waits in the outbox.
     fn paste(self: *Terminal) void {
-        const shared = self.clipboard orelse return self.say("the clipboard is empty", .{});
+        const shared = self.clipboard orelse return self.say("The clipboard is empty.", .{});
         const read = kit.clipboard.read(shared.io, shared.environment, &paste_buffer) catch |err|
-            return self.say("clipboard error: {s}", .{describeError(err)});
+            return self.say("Can't paste: {s}", .{describeError(err)});
         const bracketed = self.grid.bracketed_paste;
         const text = keys.cleanPaste(paste_buffer[0..read.len], bracketed);
-        if (text.len == 0) return self.say("the clipboard is empty", .{});
+        if (text.len == 0) return self.say("The clipboard is empty.", .{});
         if (!self.outbox.hasRoom(text.len + keys.paste_start.len + keys.paste_end.len))
-            return self.say("the last paste isn't done yet", .{});
+            return self.say("The last paste isn't done yet.", .{});
         if (bracketed) self.send(keys.paste_start);
         self.send(text);
         if (bracketed) self.send(keys.paste_end);
@@ -395,7 +395,7 @@ pub const Terminal = struct {
             .text => |text| kit.clipboard.write(shared.io, shared.environment, text),
             .too_long => error.TooLong,
         };
-        result catch |err| self.say("copy refused: {s}", .{describeError(err)});
+        result catch |err| self.say("Can't copy: {s}", .{describeError(err)});
     }
 
     /// The device has no mouse, so Alt+PgUp and Alt+PgDn stand for its wheel while the program
@@ -671,15 +671,15 @@ pub const Terminal = struct {
         return if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
     }
 
-    /// While looking back, how many lines of how many, as in "back 7/120". Else the command, or
-    /// the title that the program set, or "terminal", in `room` cells.
+    /// While looking back, how many lines of how many, as in "Back 7/120". Else the command, or
+    /// the title that the program set, or "Terminal", in `room` cells.
     /// A shell's "user@host: path" shows as the path alone.
     fn titleText(self: *const Terminal, room: usize, buffer: []u8) []const u8 {
         const back = self.lookingBack();
-        if (back > 0) return std.fmt.bufPrint(buffer, "back {d}/{d}", .{ back, self.grid.history_count }) catch unreachable;
+        if (back > 0) return std.fmt.bufPrint(buffer, "Back {d}/{d}", .{ back, self.grid.history_count }) catch unreachable;
         if (self.title_command) |command| return drawable(command, room, buffer);
         if (self.grid.title_length > 0) return drawable(shellTitlePath(self.grid.titleText()), room, buffer);
-        return "terminal";
+        return "Terminal";
     }
 
     /// The columns in view, such as "26-65" of 80, or "40" that wrap.
@@ -701,29 +701,29 @@ pub const Terminal = struct {
     }
 
     fn hints(self: *const Terminal) []const kit.widgets.Hint {
-        const scroll: kit.widgets.Hint = .{ .key = "fn+l", .action = "scroll" };
+        const scroll: kit.widgets.Hint = .{ .key = "Fn+L", .action = "Scroll" };
         if (self.input.hints()) |spelling| return spelling;
         if (self.lookingBack() > 0) return &.{
-            .{ .key = "fn+l/m", .action = "scroll" },
-            .{ .key = "esc", .action = "newest" },
+            .{ .key = "Fn+L/M", .action = "Scroll" },
+            .{ .key = "Esc", .action = "Newest" },
         };
         // Page Up is Terminal's only on the main screen, once a line has left it.
         const scrolls = !self.grid.using_alternate and self.grid.history_count > 0;
         if (self.ended != null) {
-            const all = &[_]kit.widgets.Hint{ .{ .key = "any key", .action = "close" }, scroll };
+            const all = &[_]kit.widgets.Hint{ .{ .key = "Any Key", .action = "Close" }, scroll };
             return if (scrolls) all else all[0..1];
         }
         if (self.wide) {
-            const all = &[_]kit.widgets.Hint{ .{ .key = "f6", .action = "wrap" }, .{ .key = "f4/f5", .action = "pan" }, scroll };
+            const all = &[_]kit.widgets.Hint{ .{ .key = "F6", .action = "Wrap" }, .{ .key = "F4/F5", .action = "Pan" }, scroll };
             return if (scrolls) all else all[0..2];
         }
         // A full-screen program gives Up, Right and Tab a meaning of its own.
-        if (self.grid.using_alternate) return &.{.{ .key = "f6", .action = "wide" }};
+        if (self.grid.using_alternate) return &.{.{ .key = "F6", .action = "Wide" }};
         if (self.fish) {
-            const all = &[_]kit.widgets.Hint{ .{ .key = "right", .action = "accept" }, .{ .key = "tab", .action = "list" }, scroll };
+            const all = &[_]kit.widgets.Hint{ .{ .key = "Right", .action = "Accept" }, .{ .key = "Tab", .action = "List" }, scroll };
             return if (scrolls) all else all[0..2];
         }
-        const all = &[_]kit.widgets.Hint{ .{ .key = "f6", .action = "wide" }, .{ .key = "up", .action = "recall" }, scroll };
+        const all = &[_]kit.widgets.Hint{ .{ .key = "F6", .action = "Wide" }, .{ .key = "Up", .action = "Recall" }, scroll };
         return if (scrolls) all else all[0..2];
     }
 
@@ -735,15 +735,15 @@ pub const Terminal = struct {
         const main_screen = !self.grid.using_alternate;
         const wheel = self.grid.reportsMouse();
         const all = [_]struct { Hint, bool }{
-            .{ .{ .key = "ctrl+v", .action = "paste" }, true },
-            .{ .{ .key = "f6", .action = if (self.wide) "wrap" else "wide" }, true },
-            .{ .{ .key = "f4/f5", .action = "pan" }, self.wide },
-            .{ .{ .key = "up", .action = "recall" }, main_screen },
-            .{ .{ .key = "ctrl+spc", .action = "input language" }, true },
-            .{ .{ .key = "fn+alt+l/m", .action = if (wheel) "mouse wheel" else "scroll by a screen" }, wheel or (main_screen and self.grid.history_count > 0) },
-            .{ .{ .key = "ctrl+f4-f6", .action = "send f4 to f6" }, true },
-            .{ .{ .key = "fn+ctrl+v", .action = "send ctrl+v" }, true },
-            .{ .{ .key = "fn+ctrl+spc", .action = "send ctrl+space" }, true },
+            .{ .{ .key = "Ctrl+V", .action = "Paste" }, true },
+            .{ .{ .key = "F6", .action = if (self.wide) "Wrap" else "Wide" }, true },
+            .{ .{ .key = "F4/F5", .action = "Pan" }, self.wide },
+            .{ .{ .key = "Up", .action = "Recall" }, main_screen },
+            .{ .{ .key = "Ctrl+Spc", .action = "Input Language" }, true },
+            .{ .{ .key = "Fn+Alt+L/M", .action = if (wheel) "Mouse Wheel" else "Scroll by a Screen" }, wheel or (main_screen and self.grid.history_count > 0) },
+            .{ .{ .key = "Ctrl+F4-F6", .action = "Send F4 to F6" }, true },
+            .{ .{ .key = "Fn+Ctrl+V", .action = "Send Ctrl+V" }, true },
+            .{ .{ .key = "Fn+Ctrl+Spc", .action = "Send Ctrl+Space" }, true },
         };
         for (all) |each| {
             const key, const works = each;
@@ -849,8 +849,8 @@ pub const Terminal = struct {
 
     pub fn view(self: *const Terminal, ui: *kit.Ui) void {
         if (self.problem) |problem| {
-            ui.title("terminal");
-            ui.hint("esc", "back");
+            ui.title("Terminal");
+            ui.hint("Esc", "Back");
             return ui.add(ui.emptyState(problem, .{}));
         }
         self.setTitle(ui);
@@ -899,13 +899,13 @@ test "F6 switches between 40 columns that wrap and 80 to pan" {
 test "a full-screen program gets no hints for the prompt's keys" {
     const terminal = &test_terminal;
     terminal.setUp(null);
-    try std.testing.expectEqualStrings("recall", terminal.hints()[1].action);
+    try std.testing.expectEqualStrings("Recall", terminal.hints()[1].action);
     terminal.grid.feed("\x1b[?1049h");
     try std.testing.expectEqual(1, terminal.hints().len);
     terminal.fish = true;
     try std.testing.expectEqual(1, terminal.hints().len);
     terminal.grid.feed("\x1b[?1049l");
-    try std.testing.expectEqualStrings("list", terminal.hints()[1].action);
+    try std.testing.expectEqualStrings("List", terminal.hints()[1].action);
 }
 
 test "with Ctrl, F4, F5 and F6 go to the program instead" {
@@ -967,15 +967,15 @@ test "PgUp and PgDn look back a page less one row, and Esc or a key returns" {
     try std.testing.expectEqual(0, terminal.lookingBack());
     try std.testing.expectEqual(2, terminal.hints().len);
     feedNumbers(terminal, 30);
-    try std.testing.expectEqualStrings("fn+l", terminal.hints()[2].key);
+    try std.testing.expectEqualStrings("Fn+L", terminal.hints()[2].key);
     // 30 lines and the empty one with the cursor: the screen starts at line 24.
     try expectTopLine(terminal, "line24");
     turnPage(terminal, .pgup);
     try expectTopLine(terminal, "line17");
     var title: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("back 7/23", terminal.titleText(title.len, &title));
-    try std.testing.expectEqualStrings("fn+l/m", terminal.hints()[0].key);
-    try std.testing.expectEqualStrings("newest", terminal.hints()[1].action);
+    try std.testing.expectEqualStrings("Back 7/23", terminal.titleText(title.len, &title));
+    try std.testing.expectEqualStrings("Fn+L/M", terminal.hints()[0].key);
+    try std.testing.expectEqualStrings("Newest", terminal.hints()[1].action);
     turnPage(terminal, .pgup);
     turnPage(terminal, .pgdn);
     try expectTopLine(terminal, "line17");
@@ -1039,7 +1039,7 @@ test "how far back fits the title at 80 columns" {
     feedNumbers(terminal, 600);
     for (0..80) |_| turnPage(terminal, .pgup);
     terminal.pan = 25;
-    try std.testing.expectEqualStrings("back 500/500 26-65 EN", shownTitle(terminal, &ui, &shown));
+    try std.testing.expectEqualStrings("Back 500/500 26-65 EN", shownTitle(terminal, &ui, &shown));
 }
 
 test "the hint bar holds the scroll key beside every prompt's hints" {
@@ -1062,7 +1062,7 @@ test "a finished command's output scrolls, and then a key closes it" {
     terminal.title_command = "seq 30";
     feedNumbers(terminal, 30);
     terminal.showEnd(.{ .code = 0 });
-    try std.testing.expectEqualStrings("scroll", terminal.hints()[1].action);
+    try std.testing.expectEqualStrings("Scroll", terminal.hints()[1].action);
     try std.testing.expectEqual(kit.Action.none, press(terminal, .pgup, false));
     try std.testing.expectEqual(7, terminal.lookingBack());
     try std.testing.expectEqual(kit.Action.none, press(terminal, .enter, false));
@@ -1217,7 +1217,7 @@ test "the title shows the columns in view and the input language" {
     try std.testing.expectEqualStrings("40", terminal.columnsText(&columns));
     try std.testing.expectEqualStrings("CN", terminal.input.language.label());
     // While a word is spelled, the hints are the input method's.
-    try std.testing.expectEqualStrings("pick", terminal.hints()[0].action);
+    try std.testing.expectEqualStrings("Pick", terminal.hints()[0].action);
     // Chinese output takes two cells a character.
     const line = terminal.grid.viewLine(4, 0);
     try std.testing.expectEqual(0x4f60, line[0].character);
@@ -1366,7 +1366,7 @@ test "a command keeps its screen and exit status until a key" {
     try std.testing.expectEqual(ptys.Exit{ .code = 3 }, terminal.ended.?);
     var text: [256]u8 = undefined;
     try std.testing.expectEqualStrings("hi", terminal.grid.rowText(0, &text));
-    try std.testing.expectEqualStrings("[exited 3] press a key", terminal.grid.rowText(1, &text));
+    try std.testing.expectEqualStrings("[Exited 3] Press a key.", terminal.grid.rowText(1, &text));
     var title: [64]u8 = undefined;
     try std.testing.expectEqualStrings("printf hi; exit 3", terminal.titleText(64, &title));
     try std.testing.expectEqual(null, terminal.tickInterval());
@@ -1462,7 +1462,7 @@ test "a command killed by a signal says which, and a missing one exits with 127"
     try std.testing.expectEqual(ptys.Exit{ .signal = 15 }, test_terminal.ended.?);
     var text: [256]u8 = undefined;
     const kept = test_terminal.grid.cursor.y;
-    try std.testing.expectEqualStrings("[signal 15] press a key", test_terminal.grid.rowText(kept, &text));
+    try std.testing.expectEqualStrings("[Signal 15] Press a key.", test_terminal.grid.rowText(kept, &text));
     _ = try runToEnd(arena.allocator(), &.{ "no-such-program-for-qubix", "x" });
     try std.testing.expectEqual(ptys.Exit{ .code = 127 }, test_terminal.ended.?);
 }
@@ -1585,7 +1585,7 @@ test "Ctrl+V pastes what another app copied, with line ends as Enter sends them"
     const terminal = try startByteReader(arena.allocator(), "", 8);
     clipboard.share(terminal);
     _ = terminal.handleKey(ctrl_v);
-    try std.testing.expectEqualStrings("the clipboard is empty", said(terminal));
+    try std.testing.expectEqualStrings("The clipboard is empty.", said(terminal));
     // As Editor copies a line. The next key takes the message away.
     try clipboard.put("ls \x03\u{4f60}\n");
     _ = terminal.handleKey(ctrl_v);
@@ -1645,7 +1645,7 @@ test "a paste of all of the clipboard reaches a program that reads late, and the
     for (0..5) |_| _ = terminal.tick(30);
     try std.testing.expect(!terminal.outbox.isEmpty());
     _ = terminal.handleKey(ctrl_v);
-    try std.testing.expectEqualStrings("the last paste isn't done yet", said(terminal));
+    try std.testing.expectEqualStrings("The last paste isn't done yet.", said(terminal));
     try clipboard.directory.dir.writeFile(io, .{ .sub_path = "go", .data = "" });
     try waitFor(terminal, "done");
     try std.testing.expect(terminal.outbox.isEmpty());
@@ -1698,12 +1698,12 @@ test "a program copies with OSC 52, and a clipboard that can't be used says so" 
     try waitFor(terminal, "ready");
     clipboard.share(terminal);
     _ = terminal.handleKey(ctrl_v);
-    try std.testing.expectEqualStrings("clipboard error: reading failed", said(terminal));
+    try std.testing.expectEqualStrings("Can't paste: Reading failed.", said(terminal));
     const theme = kit.BuiltInTheme.default.load();
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     _ = press(terminal, .enter, false);
     try waitFor(terminal, "done");
-    try std.testing.expect(std.mem.startsWith(u8, said(terminal), "copy refused: "));
+    try std.testing.expect(std.mem.startsWith(u8, said(terminal), "Can't copy: "));
 }
 
 /// Opens the app for an example of the tour, or for none. Nothing is written.
@@ -1753,26 +1753,26 @@ test "the help lists the keys that no hint names, each once" {
         terminal.setUp(null);
         terminal.fish = fish;
         if (wide) _ = press(terminal, .f6, false);
-        try std.testing.expect(try helpHas(terminal, "ctrl+v"));
+        try std.testing.expect(try helpHas(terminal, "Ctrl+V"));
         // Nothing has left the screen yet.
-        try std.testing.expect(!try helpHas(terminal, "fn+alt+l/m"));
+        try std.testing.expect(!try helpHas(terminal, "Fn+Alt+L/M"));
         feedNumbers(terminal, 30);
-        try std.testing.expect(try helpHas(terminal, "fn+alt+l/m"));
+        try std.testing.expect(try helpHas(terminal, "Fn+Alt+L/M"));
     };
     terminal.setUp(null);
-    try std.testing.expect(!try helpHas(terminal, "f6"));
+    try std.testing.expect(!try helpHas(terminal, "F6"));
     terminal.fish = true;
-    try std.testing.expect(try helpHas(terminal, "f6"));
+    try std.testing.expect(try helpHas(terminal, "F6"));
     // A full-screen program has a meaning of its own for Up.
     terminal.grid.feed("\x1b[?1049h");
-    try std.testing.expect(!try helpHas(terminal, "up"));
+    try std.testing.expect(!try helpHas(terminal, "Up"));
     // A word being spelled, and the end of a command, have only their own keys.
     terminal.input.language = .chinese;
     _ = terminal.handleKey(letterKey('n'));
-    try std.testing.expect(!try helpHas(terminal, "ctrl+v"));
+    try std.testing.expect(!try helpHas(terminal, "Ctrl+V"));
     terminal.setUp(null);
     terminal.showEnd(.{ .code = 0 });
-    try std.testing.expect(!try helpHas(terminal, "ctrl+v"));
+    try std.testing.expect(!try helpHas(terminal, "Ctrl+V"));
 }
 
 test "while a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn the wheel at the cursor" {
@@ -1837,7 +1837,7 @@ test "the finished example shows the output and how the command ended" {
     terminal.showExample(.finished);
     var text: [256]u8 = undefined;
     try std.testing.expectEqualStrings("69.8", terminal.grid.rowText(0, &text));
-    try std.testing.expectEqualStrings("[exited 0] press a key", terminal.grid.rowText(1, &text));
+    try std.testing.expectEqualStrings("[Exited 0] Press a key.", terminal.grid.rowText(1, &text));
     var title: [64]u8 = undefined;
     try std.testing.expectEqualStrings("python3 python/convert.py", terminal.titleText(64, &title));
     const theme = kit.BuiltInTheme.default.load();
@@ -1898,7 +1898,7 @@ test "a notice says once why the shell runs instead of fish" {
     terminal.setUp(try profiles.prepareFish(arena.allocator(), std.testing.io, &environment));
     _ = terminal.start();
     var text: [256]u8 = undefined;
-    try std.testing.expectEqualStrings("fish isn't installed: using sh.", terminal.grid.rowText(0, &text));
+    try std.testing.expectEqualStrings("fish isn't installed, so sh runs.", terminal.grid.rowText(0, &text));
     try std.testing.expectEqual(@as(grids.Ink, 3), terminal.grid.viewLine(0, 0)[0].style.foreground);
     // Keys typed before the shell reads them may be lost, so the test waits for its prompt.
     try waitFor(terminal, if (ptys.isRoot()) "#" else "$");

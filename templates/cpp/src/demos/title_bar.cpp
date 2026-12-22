@@ -9,7 +9,7 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-constexpr std::string_view labels[] = {"Wi-Fi  z/c", "Battery  f", "Charging  x", "Clock  ent"};
+constexpr std::string_view labels[] = {"Wi-Fi  Z/C", "Battery  F", "Charging  X", "Clock  Ent"};
 
 /// A simulated device, so that the demo works without hardware.
 struct TitleBar {
@@ -41,19 +41,19 @@ struct TitleBar {
         ui.status.hour = late ? 23 : 14;
         ui.status.minute = late ? 59 : 7;
         ui.hints({
-            {"z/c", "wifi"},
-            {"x", "charge"},
-            {"f", "full"},
-            {"ent", "clock"},
+            {"Z/C", "Wi-Fi"},
+            {"X", "Charge"},
+            {"F", "Full"},
+            {"Ent", "Clock"},
         });
         const std::string_view values[] = {
-            ui.print("{} of 4 bars", wifi),
+            ui.print("{} of 4 Bars", wifi),
             full ? "100%" : "82%",
-            charging ? "on" : "off",
+            charging ? "On" : "Off",
             late ? "23:59" : "14:07",
         };
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.text("^ live demo: title bar").color(Role::highlight),
+            ui.text("^ Live Demo: Title Bar").color(Role::highlight),
             ui.description_list(labels, values)));
     }
 };
@@ -64,14 +64,14 @@ constexpr std::string_view terms[] = {"battery", "clock"};
 
 extern constexpr Demo demo = Demo::of<TitleBar>({
     .info = {
-        .name = "Title bar",
+        .name = "Title Bar",
         .category = Category::widgets,
         .kind = Kind::component,
         .api = api,
         .terms = terms,
         .use = "The title names the screen. The right side shows the device.",
-        .keys = "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.",
-        .result = "The clock stays put whatever the battery shows. No bars: Wi-Fi off.",
+        .keys = "Z/C changes Wi-Fi, F the battery, X the charging and Enter the clock.",
+        .result = "The clock stays put whatever the battery shows. No bars: Wi-Fi is off.",
     },
     .file = "title_bar",
 });

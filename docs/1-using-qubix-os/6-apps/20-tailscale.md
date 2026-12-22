@@ -31,7 +31,7 @@ install it on Debian.
 1. Choose a device that is online and press **Enter**.
 2. Press **P**. The time in milliseconds joins the chart, which keeps the last six.
 
-In the list, `direct` means that the two devices talk straight to each other. `relay` goes through a server and is slower.
+In the list, `Direct` means that the two devices talk straight to each other. `Relay` goes through a server and is slower.
 
 ### Change to Another Network
 
@@ -45,7 +45,7 @@ In the list, `direct` means that the two devices talk straight to each other. `r
 | `Tailscale isn't installed.` | Install its program first. |
 | `Tailscale is off.` | Type `tailscale up` in Terminal. |
 | `This network needs a login.` | Type `tailscale login` in Terminal. |
-| `No other devices on this network.` | Install Tailscale on another device of yours. |
+| `This network has no other devices.` | Install Tailscale on another device of yours. |
 
 If Terminal answers that you may not do this, put `sudo` in front.
 

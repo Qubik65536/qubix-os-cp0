@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, ButtonOptions, FieldOutcome, Key, RangeKey, RangeState, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Number input",
+    name: "Number Input",
     category: Category::Fields,
     kind: Kind::Helper,
     api: &["StepperState", "ui.button"],
     terms: &["stepper", "quantity", "spin box", "count"],
-    use_case: "A small quantity, such as the number of copies.",
+    use_case: "Set a small quantity, such as the number of copies.",
     keys: "Z/C changes it.",
     result: "It never leaves 1 to 99, and says so at either end.",
 };
@@ -45,7 +45,8 @@ impl Demo for NumberInput {
         match self.copies.handle_key(key) {
             FieldOutcome::Ignored => {}
             FieldOutcome::Used => {
-                self.control.result = if self.copies.disabled { DISABLED_RESULT } else { "Stays within 1 to 99" }.into()
+                self.control.result =
+                    if self.copies.disabled { DISABLED_RESULT } else { "It stays within 1 to 99." }.into()
             }
             FieldOutcome::Changed => self.control.result = "".into(),
         }

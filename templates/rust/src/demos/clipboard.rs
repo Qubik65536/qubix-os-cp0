@@ -36,11 +36,11 @@ impl Demo for Clipboard {
             return Reply::Stay;
         }
         if self.control.state() == State::NoText {
-            self.control.result = "Nothing selected: nothing copied".into();
+            self.control.result = "Nothing is selected to copy.".into();
             return Reply::Stay;
         }
         self.copied = true;
-        self.control.result = format!("Copied {} characters", SAMPLE.len()).into();
+        self.control.result = format!("{} characters are copied.", SAMPLE.len()).into();
         Reply::Stay
     }
 
@@ -50,13 +50,13 @@ impl Demo for Clipboard {
         if self.control.state() != State::NoText {
             selection.background(Role::Main).color(Role::TextOnMain);
         }
-        let clipboard = if self.copied { SAMPLE } else { "empty" };
+        let clipboard = if self.copied { SAMPLE } else { "Empty" };
         self.control.view(
             ui,
-            &[Hint { key: "ent", action: "copy" }],
+            &[Hint { key: "Ent", action: "Copy" }],
             ui.column().gap(Space::Medium).disabled(self.control.disabled()).children([
-                ui.row().alignment(Align::Center).children([ui.text("Say "), selection, ui.text(" to your friends")]),
-                ui.textf(format_args!("clipboard: {clipboard}")).color(Role::Name),
+                ui.row().alignment(Align::Center).children([ui.text("Say "), selection, ui.text(" to your friends.")]),
+                ui.textf(format_args!("Clipboard: {clipboard}")).color(Role::Name),
             ]),
         );
     }

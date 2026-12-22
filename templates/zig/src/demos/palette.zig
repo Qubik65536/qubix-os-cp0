@@ -47,9 +47,9 @@ const Palette = struct {
 
     pub fn view(self: *const Palette, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "f/x", .action = "role" },
-            .{ .key = "z/c", .action = "theme" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "F/X", .action = "Role" },
+            .{ .key = "Z/C", .action = "Theme" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const shown = themes[self.theme].load();
         const columns = ui.row().gap(.large);
@@ -85,7 +85,7 @@ pub const demo = Demo.of(Palette, .{
         .api = &.{ "Theme", "BuiltInTheme", "Role" },
         .terms = &.{ "colour role", "color", "theme.main", "highlight" },
         .use = "Ask for a role such as main or highlight. The theme picks the colour.",
-        .keys = "F/X selects a role. Z/C switches the default and orange themes.",
+        .keys = "F/X selects a role. Z/C switches the Default and Orange themes.",
         .result = "The same role has another colour in each theme. The code stays.",
     },
     .file = "palette",

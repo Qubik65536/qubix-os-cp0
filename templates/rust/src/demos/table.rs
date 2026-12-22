@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.table", "TableColumn"],
     terms: &["columns", "grid", "sort", "levels"],
-    use_case: "Rows with several values each, such as track levels.",
+    use_case: "Show rows with several values each, such as track levels.",
     keys: "F/X selects a row.",
     result: "Numbers align on the right in both orders.",
 };
@@ -59,6 +59,6 @@ impl Demo for Table {
             .collect();
         let disabled = self.control.disabled();
         let options = TableOptions { selected: (!disabled).then_some(self.selected), compact: true, disabled };
-        self.control.view(ui, &[Hint { key: "f/x", action: "row" }], ui.table(&COLUMNS, &rows, options).fill_width());
+        self.control.view(ui, &[Hint { key: "F/X", action: "Row" }], ui.table(&COLUMNS, &rows, options).fill_width());
     }
 }

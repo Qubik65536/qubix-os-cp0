@@ -23,9 +23,9 @@ const DateMath = struct {
 
     pub fn view(self: *const DateMath, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "day" },
-            .{ .key = "f/x", .action = "year" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Day" },
+            .{ .key = "F/X", .action = "Year" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const date = kit.Date.fromDays(self.days);
         var printed: [12]u8 = undefined;
@@ -36,7 +36,7 @@ const DateMath = struct {
                 ui.text(date.weekday()).color(.highlight),
             }),
             ui.column().gap(.small).children(.{
-                ui.textf("day {d} since Jan 1, 1970", .{self.days}),
+                ui.textf("Day {d} Since Jan 1, 1970", .{self.days}),
                 ui.textf("{d:0>4}-{d:0>2}-{d:0>2}", .{ date.year, date.month, date.day }),
             }),
         }));
@@ -45,7 +45,7 @@ const DateMath = struct {
 
 pub const demo = Demo.of(DateMath, .{
     .info = .{
-        .name = "Date math",
+        .name = "Date Math",
         .category = .runtime,
         .kind = .helper,
         .api = &.{ "Date", "Date.fromDays" },

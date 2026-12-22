@@ -108,12 +108,12 @@ pub fn arrange(hosts: *const config.Hosts, pinned: *const pins.Pins, order: *[co
     return pinned_count;
 }
 
-/// The title, "user@device:~/ssh", or "ssh" when either is unknown or too long.
+/// The title, "user@device:~/ssh", or "SSH" when either is unknown or too long.
 fn writeTitle(places: Places, buffer: *[64]u8) usize {
     const user = places.user orelse "";
     const device = places.device orelse "";
     if (user.len > 0 and device.len > 0) if (std.fmt.bufPrint(buffer, "{s}@{s}:~/ssh", .{ user, device })) |title| return title.len else |_| {};
-    @memcpy(buffer[0..3], "ssh");
+    @memcpy(buffer[0..3], "SSH");
     return 3;
 }
 
@@ -191,7 +191,7 @@ pub const Ssh = struct {
         self.pinned = if (self.pins_path_len > 0) pins.load(self.io, self.pins_path[0..self.pins_path_len]) else .{};
         self.rearrange(wanted);
         const total = self.hosts.count + self.hosts.left_out;
-        if (self.hosts.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} hosts fit here", .{ self.hosts.count, total }) catch unreachable;
+        if (self.hosts.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} hosts fit here.", .{ self.hosts.count, total }) catch unreachable;
     }
 
     pub fn init(self: *Ssh, io: std.Io, places: Places) void {
@@ -248,11 +248,11 @@ pub const Ssh = struct {
     fn connect(self: *Ssh) kit.Action {
         if (self.count() == 0) return .none;
         if (!self.terminalIsInstalled()) {
-            self.message = "Terminal isn't installed";
+            self.message = "Terminal isn't installed.";
             return .none;
         }
         const line = self.commandFor(self.selected) orelse {
-            self.message = "The command is too long";
+            self.message = "The command is too long.";
             return .none;
         };
         return .{ .open = .{ .path = self.terminal[0..self.terminal_len], .argument = line } };
@@ -266,7 +266,7 @@ pub const Ssh = struct {
         self.rearrange(kept.slice());
         if (self.pins_path_len == 0) return;
         pins.save(self.io, self.pins_path[0..self.pins_path_len], &self.pinned) catch {
-            self.message = "The pins couldn't be saved";
+            self.message = "The pins couldn't be saved.";
         };
     }
 
@@ -334,15 +334,15 @@ pub const Ssh = struct {
     }
 
     fn hints(self: *const Ssh) []const kit.widgets.Hint {
-        if (self.count() == 0) return &.{.{ .key = "esc", .action = "back" }};
+        if (self.count() == 0) return &.{.{ .key = "Esc", .action = "Back" }};
         return if (self.isPinned(self.selected)) &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "p", .action = "unpin" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "P", .action = "Unpin" },
         } else &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "p", .action = "pin" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "P", .action = "Pin" },
         };
     }
 
@@ -354,9 +354,9 @@ pub const Ssh = struct {
             ui.title(title);
             const add_hosts = "Add Host entries to ~/.ssh/config to list them.";
             return ui.add(switch (self.config_state) {
-                .missing => ui.emptyState("No ~/.ssh/config yet.", .{ .detail = add_hosts }),
+                .missing => ui.emptyState("There is no ~/.ssh/config yet.", .{ .detail = add_hosts }),
                 .unreadable => ui.emptyState("Can't read ~/.ssh/config.", .{ .detail = "Check that it is a file, and yours." }),
-                .read => ui.emptyState("No saved connections.", .{ .detail = add_hosts }),
+                .read => ui.emptyState("There are no saved connections.", .{ .detail = add_hosts }),
             });
         }
         // The place in the list follows the title, as in "qubix@cp0:~/ssh 2/8", and stays when a
@@ -530,7 +530,7 @@ test "without Terminal a message shows until the next key" {
     const ssh = &test_ssh;
     ssh.init(std.testing.io, places);
     try std.testing.expectEqual(kit.Action.none, ssh.handleKey(namedKey(.enter)));
-    try std.testing.expectEqualStrings("Terminal isn't installed", ssh.message.?);
+    try std.testing.expectEqualStrings("Terminal isn't installed.", ssh.message.?);
     _ = ssh.handleKey(letterKey('x'));
     try std.testing.expectEqual(null, ssh.message);
 }
@@ -581,7 +581,7 @@ test "a configuration that can't be read isn't called missing, and Esc goes back
     const ssh = &test_ssh;
     ssh.init(io, .{ .home = home[0..try directory.dir.realPathFile(io, ".", &home)] });
     try std.testing.expect(ssh.config_state == .missing);
-    try std.testing.expectEqualStrings("back", hintOf(ssh, "esc").?);
+    try std.testing.expectEqualStrings("Back", hintOf(ssh, "Esc").?);
     // A folder in its place can't be read, as a file of another user can't.
     try directory.dir.createDirPath(io, ".ssh/config");
     ssh.focused(true);
@@ -606,7 +606,7 @@ test "more hosts than fit are told" {
     var home: [max_path]u8 = undefined;
     const ssh = &test_ssh;
     ssh.init(io, .{ .home = home[0..try directory.dir.realPathFile(io, ".", &home)] });
-    try std.testing.expectEqualStrings("Only 128 of 131 hosts fit here", ssh.message.?);
+    try std.testing.expectEqualStrings("Only 128 of 131 hosts fit here.", ssh.message.?);
 }
 
 test "the place in the list stays when a long title is cut" {
@@ -646,7 +646,7 @@ test "a long name and a long destination share the row, each cut with the same m
 test "the title names the user and the device when both are known" {
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("pi@cp0:~/ssh", buffer[0..writeTitle(.{ .home = "", .user = "pi", .device = "cp0" }, &buffer)]);
-    try std.testing.expectEqualStrings("ssh", buffer[0..writeTitle(.{ .home = "", .user = "pi" }, &buffer)]);
+    try std.testing.expectEqualStrings("SSH", buffer[0..writeTitle(.{ .home = "", .user = "pi" }, &buffer)]);
 }
 
 test "every state renders in both themes" {
@@ -673,7 +673,7 @@ test "every state renders in both themes" {
             _ = ssh.handleKey(letterKey('x'));
             ssh.render(&test_canvas, context);
         }
-        ssh.message = "Terminal isn't installed";
+        ssh.message = "Terminal isn't installed.";
         ssh.render(&test_canvas, context);
     }
 }

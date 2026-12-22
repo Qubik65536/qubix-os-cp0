@@ -56,7 +56,7 @@ let manifest ~name ~kit text =
   in
   let result = String.split_on_char '\n' text |> List.map line |> String.concat "\n" in
   if List.sort compare !changed = [ "fingerprint"; "kit"; "name" ] then Ok result
-  else Error "the template's build.zig.zon has changed: update scripts/qubix/lib/zig.ml"
+  else Error "The template's build.zig.zon has changed. Update scripts/qubix/lib/zig.ml."
 
 (* Where [pattern] is in [text] from [from] on. *)
 let rec find_from text pattern from =
@@ -81,4 +81,4 @@ let kit_paths ~template_kit ~kit ~path text =
   in
   match replace 0 false with
   | result -> Ok result
-  | exception Not_found -> Error ("the template's " ^ path ^ " no longer names the kit: update scripts/qubix/lib/zig.ml")
+  | exception Not_found -> Error ("The template's " ^ path ^ " no longer names the kit. Update scripts/qubix/lib/zig.ml.")

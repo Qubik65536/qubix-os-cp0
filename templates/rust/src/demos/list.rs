@@ -12,13 +12,13 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.list", "ListState", "ui.input", "TextField"],
     terms: &["drawListItem", "drawTextField", "search", "filter"],
-    use_case: "A long list that you narrow down by typing, like Search.",
+    use_case: "Narrow down a long list by typing, as in Search.",
     keys: "Type to filter; letters type, so Fn+F/X move. Enter opens.",
     result: "Names that start with the text come first. The fifth match scrolls into view.",
 };
 
 const NAMES: [&str; 10] =
-    ["settings", "files", "terminal", "network", "ssh", "keyboard", "gps", "messages", "listener", "nfc"];
+    ["Settings", "Files", "Terminal", "Network", "SSH", "Keyboard", "GPS", "Messages", "Listener", "NFC"];
 
 /// The names that contain the query. Names that start with it come first.
 fn matches<'a>(query: &str, buffer: &'a mut [&'static str; NAMES.len()]) -> &'a [&'static str] {
@@ -84,9 +84,9 @@ impl Demo for List {
     fn view(&self, ui: &mut Ui) {
         if let Some(name) = self.opened {
             ui.title(name);
-            ui.hint("esc", "back");
+            ui.hint("Esc", "Back");
             ui.add(
-                ui.text("A placeholder. Esc returns with the query and the selection kept.")
+                ui.text("This is a placeholder. Esc returns with the query and the selection kept.")
                     .wrap()
                     .color(Role::Name)
                     .padding(Space::Medium),
@@ -95,18 +95,18 @@ impl Demo for List {
         }
         let mut buffer = [""; NAMES.len()];
         let found = matches(self.query.text(), &mut buffer);
-        ui.title("find");
+        ui.title("Find");
         ui.hints(&[
-            Hint { key: "ent", action: "open" },
-            Hint { key: "fn+f/x", action: "move" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Ent", action: "Open" },
+            Hint { key: "Fn+F/X", action: "Move" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         ui.add([
             ui.input(&self.query, "~$"),
             if !found.is_empty() {
                 ui.list(&self.list, found, ListOptions::default())
             } else {
-                ui.empty_state("no app has this in its name", EmptyStateOptions::default())
+                ui.empty_state("No app has this in its name.", EmptyStateOptions::default())
             },
         ]);
     }

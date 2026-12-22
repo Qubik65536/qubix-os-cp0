@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, ProgressOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Hold key",
+    name: "Hold Key",
     category: Category::Input,
     kind: Kind::Recipe,
     api: &["KeyEvent.phase", "tickInterval", "ui.progress"],
@@ -24,7 +24,7 @@ pub struct HoldKey {
 
 impl Default for HoldKey {
     fn default() -> Self {
-        HoldKey { down: false, held_ms: 0, verdict: "hold or tap Enter" }
+        HoldKey { down: false, held_ms: 0, verdict: "Hold or tap Enter." }
     }
 }
 
@@ -39,11 +39,11 @@ impl Demo for HoldKey {
         if key.down && !self.down {
             self.down = true;
             self.held_ms = 0;
-            self.verdict = "down...";
+            self.verdict = "Down...";
         } else if !key.down && self.down {
             self.down = false;
             if self.held_ms < HOLD_MS {
-                self.verdict = "tap";
+                self.verdict = "Tap";
             }
         }
         Reply::Stay
@@ -58,12 +58,12 @@ impl Demo for HoldKey {
         self.held_ms += elapsed_ms;
         // A hold acts while the key is still down, as Tab locks before it is released.
         if self.held_ms >= HOLD_MS {
-            self.verdict = "hold";
+            self.verdict = "Hold";
         }
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "ent", action: "tap or hold" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Ent", action: "Tap or Hold" }, Hint { key: "Esc", action: "Back" }]);
         let held = self.held_ms.min(HOLD_MS);
         let caption = ui.print(format_args!("{} ms of {}", self.held_ms.min(9999), HOLD_MS));
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([

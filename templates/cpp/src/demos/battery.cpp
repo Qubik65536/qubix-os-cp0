@@ -25,7 +25,7 @@ struct Battery {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         qubix::Status status = ui.status;
         // The charge sits a frame's width inside the frame.
         auto charge = ui.box().width_percent(status.battery).fill_height().background(status.battery <= low ? Role::highlight : Role::main);
@@ -38,7 +38,7 @@ struct Battery {
                 ui.row().alignment(qubix::Align::end).padding_left(Space::large).children(
                     ui.textf("{}", status.battery).font(qubix::Font::clock).color(Role::name),
                     ui.text("%").color(Role::name))),
-            ui.text(status.charging ? "charging" : "on battery"),
+            ui.text(status.charging ? "Charging" : "On Battery"),
             ui.text("Change both in the emulator panel.").wrap()));
     }
 };

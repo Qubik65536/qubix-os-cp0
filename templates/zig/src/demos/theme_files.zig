@@ -21,10 +21,10 @@ const complete =
 
 const Sample = struct { name: []const u8, source: []const u8 };
 const samples = [_]Sample{
-    .{ .name = "complete", .source = complete },
-    .{ .name = "no highlight", .source = complete[0..38] ++ complete[58..] },
-    .{ .name = "main twice", .source = complete ++ "\nmain = #000000" },
-    .{ .name = "not a colour", .source = "main = blue\n" ++ complete[15..] },
+    .{ .name = "Complete", .source = complete },
+    .{ .name = "No Highlight", .source = complete[0..38] ++ complete[58..] },
+    .{ .name = "Main Twice", .source = complete ++ "\nmain = #000000" },
+    .{ .name = "Not a Colour", .source = "main = blue\n" ++ complete[15..] },
 };
 
 /// The file shows in two columns of six lines.
@@ -47,8 +47,8 @@ const ThemeFiles = struct {
 
     pub fn view(self: *const ThemeFiles, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "sample" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Sample" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const sample = samples[self.chosen];
         // The file's lines in two columns, then the result of parsing it.
@@ -64,7 +64,7 @@ const ThemeFiles = struct {
             }
             _ = column.child(ui.text(line));
         }
-        const result = if (kit.Theme.parse(sample.source)) |_| "parse: ok" else |err| ui.print("parse: {t}", .{err});
+        const result = if (kit.Theme.parse(sample.source)) |_| "Parse: OK" else |err| ui.print("Parse: {t}", .{err});
         ui.add(ui.column().grow().padding(.small).gap(.medium).children(.{
             ui.text(sample.name).color(.highlight),
             columns,
@@ -76,7 +76,7 @@ const ThemeFiles = struct {
 
 pub const demo = Demo.of(ThemeFiles, .{
     .info = .{
-        .name = "Theme files",
+        .name = "Theme Files",
         .category = .style,
         .kind = .helper,
         .api = &.{"Theme.parse"},

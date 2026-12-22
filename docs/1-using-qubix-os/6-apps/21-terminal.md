@@ -1,6 +1,6 @@
 # Terminal
 
-![A list of files has left the screen, and the title says back 7/8.](../../pictures/terminal-scroll.png)
+![A list of files has left the screen, and the title says Back 7/8.](../../pictures/terminal-scroll.png)
 
 Terminal is the command line of the device: you type a command, and Linux carries it out. Some pages of this guide ask you to
 type something here.
@@ -62,7 +62,7 @@ The program `starship` makes a richer prompt. If it is installed, Terminal uses 
 | `command not found` | The word is misspelled, or its program isn't installed. |
 | Esc doesn't leave Terminal. | Hold it for three seconds, or type `exit`. |
 | A program is cut off at the right. | Press Fn+6 for 80 columns. |
-| `fish isn't installed: using bash.` | Install it, as in step 1 above. |
+| `fish isn't installed, so bash runs.` | Install it, as in step 1 above. |
 
 Another app may open Terminal for one command, such as SSH. When the command has ended, any key closes it.
 

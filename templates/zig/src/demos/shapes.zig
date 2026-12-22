@@ -42,13 +42,13 @@ const Shapes = struct {
 
     pub fn view(self: *const Shapes, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "turn" },
-            .{ .key = "f/x", .action = "size" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Turn" },
+            .{ .key = "F/X", .action = "Size" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.paint(self.triangle, drawShapes).grow(),
-            ui.text("fill  stroke  corners  polygon").padding(.small),
+            ui.text("Fill  Stroke  Corners  Polygon").padding(.small),
         });
     }
 };

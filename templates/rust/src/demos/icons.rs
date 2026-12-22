@@ -37,7 +37,7 @@ impl Demo for Icons {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "browse" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Browse" }, Hint { key: "Esc", action: "Back" }]);
         // Centred on the screen, not scaled: icons are drawn pixel for pixel. The space above
         // and the names below share the room, so the icon stays in the middle.
         ui.add(ui.column().grow().alignment(Align::Center).children([

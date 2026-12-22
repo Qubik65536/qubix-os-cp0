@@ -33,16 +33,16 @@ Press **Enter**. The file is in `~/sub-ghz`.
 
 | What You See | What to Do |
 | --- | --- |
-| `No radio.` | Turn the device off, plug in the CC1101 cap, and start again. |
+| `There is no radio.` | Turn the device off, plug in the CC1101 cap, and start again. |
 | `The radio doesn't answer.` | See whether the cap sits firmly, then open Listener again. |
-| `No bursts yet.` | No signal has been strong enough since you opened it. |
+| `There are no bursts yet.` | No signal has been strong enough since you opened it. |
 
 `/usr/lib/qubix/qubix-listener --check` in Terminal says what it finds.
 
 ## Good to Know
 
 - **Strength** is in dBm. The numbers are below zero: −50 is strong, and −95 is nearly nothing.
-- **Hardware:** Listener needs a [cap](../../glossary.md#on-the-device), the CC1101 cap. The name on the screen is `sub-ghz`: radio below 1 GHz.
+- **Hardware:** Listener needs a [cap](../../glossary.md#on-the-device), the CC1101 cap. The name on the screen is `Sub-GHz`: radio below 1 GHz.
 - **It doesn't read** what the signals say.
 
 ## Not Yet

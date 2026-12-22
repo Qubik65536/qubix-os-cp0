@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const apps = @import("apps.zig");
 const lessons = @import("lessons.zig");
 
 pub const Topic = enum {
@@ -66,7 +67,7 @@ pub const Check = enum {
     page_two,
     lock_and_unlock,
     find_ssh,
-    /// EXT power in row 3 of Quick Controls, after Settings was opened.
+    /// EXT Power in row 3 of Quick Controls, after Settings was opened.
     quick_swap,
     /// A screen timeout of 5 min, after Settings has left the front.
     timeout,
@@ -97,7 +98,7 @@ pub const Stop = struct {
     check: Check = .tried,
     /// The key that starts it on Home, and what it does, for the hint bar. Examples that start
     /// in an app have the app's tile selected on Home: Enter opens it again.
-    first: kit.widgets.Hint = .{ .key = "ent", .action = "open" },
+    first: kit.widgets.Hint = .{ .key = "Ent", .action = "Open" },
 };
 
 const network_tools = [_][]const u8{ "network", "ssh", "tailscale" };
@@ -105,32 +106,32 @@ const sound_tools = [_][]const u8{ "recorder", "tracker" };
 const games = [_][]const u8{ "trace", "bank-shot", "key-lab" };
 
 pub const stops = [_]Stop{
-    .{ .title = "Turn the page", .task = "Move to the second page of Home.", .takeaway = "You reached page 2. Z goes back across the edge.", .check = .page_two, .first = .{ .key = "c", .action = "move right" }, .how = .{
+    .{ .title = "Turn the Page", .task = "Move to the second page of Home.", .takeaway = "You reached page 2. Z goes back across the edge.", .check = .page_two, .first = .{ .key = "C", .action = "Move Right" }, .how = .{
         "Start on Home. Press C three times to reach page two.",
         "Watch the page dots. Z moves left and F/X changes rows.",
         "Enter opens a tile. Hold Esc to return Home.",
     } },
-    .{ .title = "Lock and unlock", .task = "Lock, then return to the same place.", .takeaway = "Hold Tab anywhere. Unlocking keeps your place.", .check = .lock_and_unlock, .first = .{ .key = "hold tab", .action = "lock" }, .how = .{
+    .{ .title = "Lock and Unlock", .task = "Lock, then return to the same place.", .takeaway = "Hold Tab anywhere. Unlocking keeps your place.", .check = .lock_and_unlock, .first = .{ .key = "Hold Tab", .action = "Lock" }, .how = .{
         "Hold Tab until the screen locks. This works on any screen.",
         "Release Tab. Tap Tab once, then press Enter to unlock.",
         "You return to the same place, even in the middle of a search.",
     } },
-    .{ .title = "Quick Controls", .task = "Replace Airplane with EXT power.", .takeaway = "EXT power is now in row 3. Airplane is a spare.", .check = .quick_swap, .first = .{ .key = "d", .action = "controls" }, .how = .{
+    .{ .title = "Quick Controls", .task = "Replace Airplane with EXT Power.", .takeaway = "EXT Power is now in row 3. Airplane is a spare.", .check = .quick_swap, .first = .{ .key = "D", .action = "Controls" }, .how = .{
         "On Home, press D to see six rows. Press Esc to go back to Home.",
         "Press Space, type quick, then press Enter for all 8 rows in Settings.",
-        "Press 3 to pick Airplane. Press 7 to swap in EXT power. Esc returns.",
+        "Press 3 to pick Airplane. Press 7 to swap in EXT Power. Esc returns.",
     } },
-    .{ .title = "Settings", .task = "Set Screen timeout to 5 min.", .takeaway = "Display shows when the screen sleeps.", .start = .{ .app = "settings" }, .name = "settings-timeout", .check = .timeout, .how = .{
+    .{ .title = "Settings", .task = "Set Screen Timeout to 5 min.", .takeaway = "Display shows when the screen sleeps.", .start = .{ .app = "settings" }, .name = "settings-timeout", .check = .timeout, .how = .{
         "Display is highlighted. Press Enter to open it.",
-        "Select Screen timeout and tap C until it says 5 min.",
+        "Select Screen Timeout and tap C until it says 5 min.",
         "Press Esc until Settings closes. The guide checks the timeout.",
     } },
-    .{ .title = "The Qubix prompt", .task = "Find SSH from Home.", .takeaway = "In Search, letters type. On Home, C moves right.", .check = .find_ssh, .first = .{ .key = "spc", .action = "search" }, .how = .{
+    .{ .title = "The Qubix Prompt", .task = "Find SSH from Home.", .takeaway = "In Search, letters type. On Home, C moves right.", .check = .find_ssh, .first = .{ .key = "Spc", .action = "Search" }, .how = .{
         "Press Space on Home. Fn+M jumps down three results.",
         "Fn+L moves back three. Fn+F and Fn+X move one row.",
         "Type ssh to narrow the list. Enter opens a match.",
     } },
-    .{ .title = "One field, two inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text.", .start = .{ .app = "files" }, .name = "files-rename", .how = .{
+    .{ .title = "One Field, Two Inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text.", .start = .{ .app = "files" }, .name = "files-rename", .how = .{
         "In Files press Tab for N, M, R and D. R renames a folder, such as Hello.",
         "Add a space. Ctrl+Space switches to Pinyin. Type shijie, press 1.",
         "Press Ctrl+Space again and type ! to finish. Esc returns.",
@@ -142,25 +143,25 @@ pub const stops = [_]Stop{
     } },
     .{ .title = "Calculator", .task = "Plot the function square(x).", .takeaway = "The curve shows y = 4 at x = 2.", .start = .{ .app = "calculator" }, .name = "calculator-plot", .how = .{
         "Define square(x) = x^2 if the history doesn't have it.",
-        "Press Tab for tools. Plot graph inserts plot(square(x)).",
+        "Press Tab for tools. Plot Graph inserts plot(square(x)).",
         "Press Enter to draw the curve. Esc returns.",
     } },
-    .{ .title = "Find apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself.", .start = .{ .app = "store" }, .name = "store-code", .how = .{
+    .{ .title = "Find Apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself.", .start = .{ .app = "store" }, .name = "store-code", .how = .{
         "Press C twice in Store to move from Browse to Updates.",
         "Press Space and type N42 to find Field Notes by share code.",
         "Esc closes the search. Esc again returns.",
     } },
-    .{ .title = "Shortcuts and favourites", .task = "Open apps with 2 on two pages, then 7.", .takeaway = "Key 2 follows the page. Key 7 opens its favourite anywhere.", .check = .number_keys, .first = .{ .key = "2", .action = "open" }, .how = .{
+    .{ .title = "Shortcuts and Favourites", .task = "Open apps with 2 on two pages, then 7.", .takeaway = "Key 2 follows the page. Key 7 opens its favourite anywhere.", .check = .number_keys, .first = .{ .key = "2", .action = "Open" }, .how = .{
         "Press 2 on Home, then Esc. 1 to 6 follow the visible tiles.",
         "Press C three times for page two. Press 2 again, then Esc.",
         "Press 7: it opens its favourite, Messages, from any page.",
     } },
-    .{ .title = "App switcher", .task = "Close Settings, then resume GPS.", .takeaway = "Backspace closed Settings. GPS kept recording.", .check = .close_and_resume, .first = .{ .key = "fn+tab", .action = "switch" }, .how = .{
+    .{ .title = "App Switcher", .task = "Close Settings, then resume GPS.", .takeaway = "Backspace closed Settings. GPS kept recording.", .check = .close_and_resume, .first = .{ .key = "Fn+Tab", .action = "Switch" }, .how = .{
         "Open GPS and hold Esc. Open Settings and hold Esc.",
         "Fn+Tab opens the switcher. Select Settings. Backspace closes it.",
         "Select GPS and press Enter. It kept running.",
     } },
-    .{ .title = "Network tools", .task = "Explore Network, SSH and Tailscale.", .takeaway = "T in Tailscale shows your saved networks.", .start = .{ .list = &network_tools }, .check = .visit_all, .how = .{
+    .{ .title = "Network Tools", .task = "Explore Network, SSH and Tailscale.", .takeaway = "T in Tailscale shows your saved networks.", .start = .{ .list = &network_tools }, .check = .visit_all, .how = .{
         "Start in Network. Esc lists the three tools. X then Enter opens SSH.",
         "From SSH, press Esc, X and Enter to open Tailscale.",
         "Press T for saved networks. Esc in the list opens the guide.",
@@ -170,47 +171,47 @@ pub const stops = [_]Stop{
         "Hold Space to talk. Release to listen.",
         "Tab returns to Chat. Esc returns.",
     } },
-    .{ .title = "NFC cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .name = "nfc-share", .how = .{
+    .{ .title = "NFC Cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .name = "nfc-share", .how = .{
         "NFC reads a tag with the CC1101 cap.",
         "Press S to open Share for the note.",
-        "Compare Write a tag and Share by tap. Esc returns.",
+        "Compare Write a Tag and Share by Tap. Esc returns.",
     } },
     .{ .title = "Camera", .task = "Take and review a zoomed photo.", .takeaway = "Z/C zoom. Press 4 for Gallery.", .start = .{ .app = "camera" }, .name = "camera-zoom", .how = .{
         "Press C to zoom in. Watch the marker on the left.",
         "Press 6 or Enter to take a photo. Press 4 to open Gallery.",
         "Esc returns to the same framing. Esc again returns.",
     } },
-    .{ .title = "Keyboard and mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type.", .start = .{ .app = "keyboard" }, .name = "keyboard-mouse", .how = .{
-        "Press Enter on USB cable.",
+    .{ .title = "Keyboard and Mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type.", .start = .{ .app = "keyboard" }, .name = "keyboard-mouse", .how = .{
+        "Press Enter on USB Cable.",
         "Fn+Esc sends Esc to the computer. Esc returns to Devices.",
         "Press Fn+Space for Modes, then 2 for Mouse.",
     } },
-    .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .name = "gps-record", .check = .keep_recording, .how = .{
+    .{ .title = "GPS Track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .name = "gps-record", .check = .keep_recording, .how = .{
         "GPS opens. Enter records. C turns to Position and Trip.",
         "Hold Esc for Home. GPS keeps recording. Find Editor with Space.",
         "Press Fn+Tab, Z for GPS and Enter. The time has moved on.",
     } },
-    .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .name = "scope-clipping", .how = .{
+    .{ .title = "Audio Scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .name = "scope-clipping", .how = .{
         "The microphone supplies all three views.",
         "Tap C to see Waveform. Look for the flat peaks.",
         "Tap C again for Spectrum. Esc returns.",
     } },
-    .{ .title = "Sub-GHz listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels.", .start = .{ .app = "listener" }, .name = "listener-bursts", .how = .{
+    .{ .title = "Sub-GHz Listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels.", .start = .{ .app = "listener" }, .name = "listener-bursts", .how = .{
         "The listener uses the CC1101 cap.",
         "Use Z/C to compare Levels, Scope and Bursts.",
         "Esc returns.",
     } },
-    .{ .title = "Infrared remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page.", .start = .{ .app = "infrared" }, .name = "infrared-back", .how = .{
+    .{ .title = "Infrared Remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page.", .start = .{ .app = "infrared" }, .name = "infrared-back", .how = .{
         "Tap Tab on the TV remote to switch to Sound.",
         "Tap Tab again to return to TV. Holding Tab locks.",
         "Press N to find Back on page two. Esc returns.",
     } },
-    .{ .title = "Linux terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width.", .start = .{ .app = "terminal" }, .name = "terminal-columns", .how = .{
+    .{ .title = "Linux Terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width.", .start = .{ .app = "terminal" }, .name = "terminal-columns", .how = .{
         "Terminal opens the local Linux shell.",
         "Press Fn+6 (F6) to change from 40 to 80 columns.",
         "Press F6 again. Type exit to end the shell and return.",
     } },
-    .{ .title = "Run a script", .task = "Check the output of a script.", .takeaway = "Check the output and exit status after each run.", .start = .{ .app = "python" }, .name = "python-output", .how = .{
+    .{ .title = "Run a Script", .task = "Check the output of a script.", .takeaway = "Check the output and exit status after each run.", .start = .{ .app = "python" }, .name = "python-output", .how = .{
         "Open Python. Select a script.",
         "Enter runs it and shows the output.",
         "Check the exit status: zero means it worked. Esc returns.",
@@ -220,7 +221,7 @@ pub const stops = [_]Stop{
         "Read the timed notes. Esc lists Recorder and Tracker.",
         "Press X to select Tracker and Enter to view its pattern.",
     } },
-    .{ .title = "Games and demos", .task = "Explore all three games and demos.", .takeaway = "Key Lab shows the keys you press.", .start = .{ .list = &games }, .check = .visit_all, .how = .{
+    .{ .title = "Games and Demos", .task = "Explore all three games and demos.", .takeaway = "Key Lab shows the keys you press.", .start = .{ .list = &games }, .check = .visit_all, .how = .{
         "Start in Trace. Esc lists the three games.",
         "Press X and Enter for Bank Shot. Look for the cannon and mirrors.",
         "Esc, X and Enter opens Key Lab. Compare the highlighted keys.",
@@ -630,21 +631,21 @@ pub const Tour = struct {
         const stop = stops[self.stop];
         var count: usize = 0;
         if (!self.complete) {
-            buffer[count] = if (stop.check == .find_ssh and facts.in_search) .{ .key = "type", .action = "ssh" } else stop.first;
+            buffer[count] = if (stop.check == .find_ssh and facts.in_search) .{ .key = "Type", .action = "SSH" } else stop.first;
             count += 1;
         }
-        buffer[count] = if (facts.in_search) .{ .key = "esc", .action = "home" } else .{ .key = "esc", .action = "guide" };
+        buffer[count] = if (facts.in_search) .{ .key = "Esc", .action = "Home" } else .{ .key = "Esc", .action = "Guide" };
         count += 1;
         return buffer[0..count];
     }
 
-    const summary_labels = [_][]const u8{ "Continue to Home", "Explore all topics", "Keyboard guide" };
+    const summary_labels = [_][]const u8{ "Continue to Home", "Explore All Topics", "Keyboard Guide" };
 
     fn nextTitle(self: *const Tour) []const u8 {
         const next = self.nextStop();
-        if (!self.browsing and !self.halfway_done and self.stop < halfway and (next == null or next.? >= halfway)) return "A capital Q";
+        if (!self.browsing and !self.halfway_done and self.stop < halfway and (next == null or next.? >= halfway)) return "A Capital Q";
         if (next) |stop| return stops[stop].title;
-        return if (self.browsing) "All topics" else "One last hello";
+        return if (self.browsing) "All Topics" else "One Last Hello";
     }
 
     fn seenCount(self: *const Tour) usize {
@@ -652,20 +653,20 @@ pub const Tour = struct {
     }
 
     fn status(self: *const Tour) []const u8 {
-        if (!self.complete) return "paused";
-        return if (self.result == .tried) "tried" else "done";
+        if (!self.complete) return "Paused";
+        return if (self.result == .tried) "Tried" else "Done";
     }
 
     fn viewCard(self: *const Tour, ui: *kit.Ui, thumbnail: ?*const Thumbnail) void {
         const stop = stops[self.stop];
         const step = self.routeIndex() + 1;
         const total = self.routeLength();
-        ui.title(ui.print("guide {d}/{d} / {s}", .{ step, total, self.status() }));
+        ui.title(ui.print("Guide {d}/{d} / {s}", .{ step, total, self.status() }));
         // Fn+H has no room in the bar, so the card names it under the next example.
         ui.hints(&.{
-            .{ .key = "ent", .action = if (self.complete) "next" else "skip" },
-            .{ .key = "esc", .action = "resume" },
-            .{ .key = "tab", .action = "all" },
+            .{ .key = "Ent", .action = if (self.complete) "Next" else "Skip" },
+            .{ .key = "Esc", .action = "Resume" },
+            .{ .key = "Tab", .action = "All" },
         });
         const picture = if (thumbnail) |shown| ui.paint(shown, drawThumbnail).size(Thumbnail.width + 2, Thumbnail.height + 2) else ui.box().size(Thumbnail.width + 2, Thumbnail.height + 2).border(.main);
         ui.add(.{
@@ -677,17 +678,16 @@ pub const Tour = struct {
             }),
             ui.row().gap(.medium).paddingX(.small).children(.{
                 ui.textf("Next  {s}", .{self.nextTitle()}).grow().ellipsis(),
-                ui.keyBadge("fn+h"),
-                ui.text("how"),
+                ui.keyBadge("Fn+H"),
+                ui.text("How"),
             }),
         });
     }
 
     fn viewHow(self: *const Tour, ui: *kit.Ui) void {
         const stop = stops[self.stop];
-        var lower: [32]u8 = undefined;
-        ui.title(ui.keepBytes(std.ascii.lowerString(lower[0..@min(stop.title.len, lower.len)], stop.title[0..@min(stop.title.len, lower.len)])));
-        ui.hint("esc", "back");
+        ui.title(stop.title);
+        ui.hint("Esc", "Back");
         const column = ui.column().gap(.medium).paddingX(.small);
         for (stop.how, 0..) |line, index| {
             _ = column.child(ui.row().gap(.medium).children(.{
@@ -701,15 +701,14 @@ pub const Tour = struct {
     /// The apps of an example that compares them, each marked once it was opened.
     fn viewList(self: *const Tour, ui: *kit.Ui) void {
         const stop = stops[self.stop];
-        var lower: [32]u8 = undefined;
-        const length = @min(stop.title.len, lower.len);
-        ui.title(ui.print("tour / {s}", .{std.ascii.lowerString(lower[0..length], stop.title[0..length])}));
-        ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "guide" } });
+        ui.title(ui.print("Tour / {s}", .{stop.title}));
+        ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Guide" } });
         const names = stop.start.list;
         var items: [games.len]kit.ui.ListItem = undefined;
         for (names, items[0..names.len], 0..) |name, *item, index| {
             const is_seen = self.progress & bit(index) != 0;
-            item.* = .{ .label = name, .value = if (is_seen) "Seen" else "Try", .value_color = if (is_seen) .highlight else null };
+            var buffer: [apps.max_name]u8 = undefined;
+            item.* = .{ .label = ui.keepBytes(kit.appTitle(name, &buffer)), .value = if (is_seen) "Seen" else "Try", .value_color = if (is_seen) .highlight else null };
         }
         ui.add(.{
             ui.text(stop.task).color(.name).paddingX(.small),
@@ -718,8 +717,8 @@ pub const Tour = struct {
     }
 
     fn viewLibrary(self: *const Tour, ui: *kit.Ui) void {
-        ui.title("explore qubix");
-        ui.hints(&.{ .{ .key = "fxzc", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "done" } });
+        ui.title("Explore Qubix");
+        ui.hints(&.{ .{ .key = "FXZC", .action = "Move" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Done" } });
         const grid = ui.column().gap(.px(kit.ui.screen_gap));
         for (0..2) |row| {
             const line = ui.row().gap(.px(kit.ui.screen_gap));
@@ -735,9 +734,8 @@ pub const Tour = struct {
 
     fn viewTopics(self: *const Tour, ui: *kit.Ui) void {
         const topic: Topic = @fromBackingInt(@intCast(self.topic.selected));
-        var lower: [16]u8 = undefined;
-        ui.title(ui.print("tour / {s}", .{std.ascii.lowerString(&lower, topic.label())}));
-        ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "try" }, .{ .key = "esc", .action = "back" } });
+        ui.title(ui.print("Tour / {s}", .{topic.label()}));
+        ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Try" }, .{ .key = "Esc", .action = "Back" } });
         var items: [per_topic]kit.ui.ListItem = undefined;
         for (&items, 0..) |*item, offset| {
             const stop = self.topic.selected * per_topic + offset;
@@ -750,15 +748,15 @@ pub const Tour = struct {
     }
 
     fn viewSummary(self: *const Tour, ui: *kit.Ui) void {
-        ui.title("your qubix");
-        ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "select" }, .{ .key = "esc", .action = "more" } });
+        ui.title("Your Qubix");
+        ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Select" }, .{ .key = "Esc", .action = "More" } });
         const items = [_]kit.ui.ListItem{
             .{ .label = summary_labels[0] },
             .{ .label = summary_labels[1], .value = ui.print("{d}", .{stops.len}) },
             .{ .label = summary_labels[2], .value = ui.print("{d}", .{lessons.lessons.len}) },
         };
         ui.add(.{
-            ui.textf("{d} of {d} examples tried", .{ self.seenCount(), stops.len }).color(.highlight).paddingX(.small),
+            ui.textf("{d} of {d} Examples Tried", .{ self.seenCount(), stops.len }).color(.highlight).paddingX(.small),
             ui.list(&self.summary_rows, &items, .{}),
         });
     }
@@ -787,7 +785,7 @@ fn listIndex(names: []const []const u8, name: []const u8) ?usize {
 }
 
 /// The mark of an example that is over, after the hints over the system's screens, with room
-/// before it. "done" follows when it fits before the page dots.
+/// before it. "Done" follows when it fits before the page dots.
 pub fn drawDoneMark(canvas: *kit.Canvas, theme: *const kit.Theme, hints: []const kit.widgets.Hint, page_count: usize) void {
     // As the hint bar lays out its hints. See kit/widgets.zig.
     var x: i32 = 4;
@@ -798,7 +796,7 @@ pub fn drawDoneMark(canvas: *kit.Canvas, theme: *const kit.Theme, hints: []const
     // A tick: a short stroke down to the right, then a long one up.
     canvas.fillPolygon(&.{ .{ from, top + 4 }, .{ from + 2, top + 2 }, .{ from + 4, top + 5 }, .{ from + 4, top + 8 } }, theme.highlight);
     canvas.fillPolygon(&.{ .{ from + 4, top + 5 }, .{ from + 9, top }, .{ from + 11, top + 2 }, .{ from + 4, top + 8 } }, theme.highlight);
-    const word = "done";
+    const word = "Done";
     const word_left = x + 11 + kit.ui.Space.small.pixels();
     const pages: kit.widgets.PageIndicator = .{ .count = page_count, .current = 0 };
     const dots_left = kit.width - if (page_count > 0) pages.width(kit.widgets.roomForPages(hints)) else 0;
@@ -952,7 +950,7 @@ test "an app whose result the system can't see is tried, never done" {
     try std.testing.expect(!tour.watch(leftFacts("files", .quit)));
     try std.testing.expect(tour.watch(leftFacts("camera", .quit)));
     try std.testing.expectEqual(Result.tried, tour.result);
-    try std.testing.expectEqualStrings("tried", tour.status());
+    try std.testing.expectEqualStrings("Tried", tour.status());
     try std.testing.expect(tour.tried & (1 << 14) != 0);
 }
 

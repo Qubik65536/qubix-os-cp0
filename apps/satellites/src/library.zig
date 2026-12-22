@@ -18,9 +18,9 @@ pub const Group = enum {
     pub fn title(self: Group) []const u8 {
         return switch (self) {
             .visual => "Brightest",
-            .amateur => "Amateur radio",
+            .amateur => "Amateur Radio",
             .weather => "Weather",
-            .own => "Own file",
+            .own => "Own File",
         };
     }
 

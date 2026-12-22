@@ -50,7 +50,7 @@ const Form = struct {
 
     fn save(self: *Form) void {
         const value = std.fmt.parseInt(u32, self.quantity.text(), 10) catch {
-            self.message = "Quantity must be a whole number. Kept the last one.";
+            self.message = "Quantity must be a whole number. The last one is kept.";
             return;
         };
         if (self.name.text().len == 0) {
@@ -90,9 +90,9 @@ const Form = struct {
 
     pub fn view(self: *const Form, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "tab", .action = "field" },
-            .{ .key = "ent", .action = "next or save" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Tab", .action = "Field" },
+            .{ .key = "Ent", .action = "Next or Save" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const width = kit.mono.measure("Quantity");
         ui.add(.{
@@ -100,7 +100,7 @@ const Form = struct {
             line(ui, "Quantity", width, &self.quantity, self.focus == .quantity),
             ui.listRow(.{ .label = "Save" }, self.focus == .save),
             ui.column().paddingX(.small).gap(.small).children(.{
-                ui.textf("stored: {d}", .{self.saved}),
+                ui.textf("Stored: {d}", .{self.saved}),
                 ui.text(self.message).wrap().color(.name),
             }),
         });
@@ -141,7 +141,7 @@ pub const demo = Demo.of(Form, .{
         .kind = .recipe,
         .api = &.{ "TextField", "ui.input", "ui.listRow" },
         .terms = &.{ "validation", "fields", "tab", "save" },
-        .use = "Several fields, Tab between them, and checks before saving.",
+        .use = "Fill several fields, with Tab between them and checks before saving.",
         .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
         .result = "An invalid quantity is refused and the stored value stays.",
     },

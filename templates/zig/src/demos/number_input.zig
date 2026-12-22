@@ -20,7 +20,7 @@ const NumberInput = struct {
         if (self.control.handleKey(event)) |reply| return reply;
         switch (self.copies.handleKey(event)) {
             .ignored => {},
-            .used => self.control.result = if (self.copies.disabled) control.disabled_result else "Stays within 1 to 99",
+            .used => self.control.result = if (self.copies.disabled) control.disabled_result else "It stays within 1 to 99.",
             .changed => self.control.result = "",
         }
         return .stay;
@@ -38,12 +38,12 @@ const NumberInput = struct {
 
 pub const demo = Demo.of(NumberInput, .{
     .info = .{
-        .name = "Number input",
+        .name = "Number Input",
         .category = .fields,
         .kind = .helper,
         .api = &.{ "StepperState", "ui.button" },
         .terms = &.{ "stepper", "quantity", "spin box", "count" },
-        .use = "A small quantity, such as the number of copies.",
+        .use = "Set a small quantity, such as the number of copies.",
         .keys = "Z/C changes it.",
         .result = "It never leaves 1 to 99, and says so at either end.",
     },

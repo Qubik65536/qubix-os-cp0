@@ -269,7 +269,7 @@ pub const Job = struct {
     /// Ends a locked job, with why sudo didn't take a password.
     pub fn refuse(self: *Job, message: []const u8) void {
         if (self.phase != .locked) return;
-        self.message.print("{s}.", .{message});
+        self.message.set(message);
         self.fail(error.NoRoot);
     }
 

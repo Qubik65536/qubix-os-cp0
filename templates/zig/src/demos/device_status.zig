@@ -13,7 +13,7 @@ const DeviceStatus = struct {
     }
 
     pub fn view(_: *const DeviceStatus, ui: *kit.Ui) void {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         const status = ui.status;
         var date: [12]u8 = undefined;
         const values = [_][]const u8{
@@ -24,7 +24,7 @@ const DeviceStatus = struct {
             ui.print("{d} h {d} min", .{ status.uptime / 60, status.uptime % 60 }),
         };
         ui.add(ui.column().padding(.small).gap(.large).children(.{
-            ui.text("the device status").color(.highlight),
+            ui.text("The Device Status").color(.highlight),
             ui.descriptionList(&labels, &values, .{}),
         }));
     }
@@ -32,7 +32,7 @@ const DeviceStatus = struct {
 
 pub const demo = Demo.of(DeviceStatus, .{
     .info = .{
-        .name = "Device status",
+        .name = "Device Status",
         .category = .runtime,
         .kind = .helper,
         .api = &.{ "Context.status", "ui.descriptionList" },

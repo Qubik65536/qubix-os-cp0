@@ -34,13 +34,13 @@ Files shows what is in your home folder. Use it to open, copy, move, rename and 
 
 | The Name Is Taken | A Large Copy |
 | --- | --- |
-| ![The question offers Keep both, as notes 2.md, Replace the one that is here, and Don't paste.](../../pictures/files-paste.png) | ![A bar shows 41 M of 118 M, and 12 of 30 files and folders.](../../pictures/files-copying.png) |
+| ![The question offers Keep Both, as notes 2.md, Replace the One That Is Here, and Don't Paste.](../../pictures/files-paste.png) | ![A bar shows 41 M of 118 M, and 12 of 30 Files and Folders.](../../pictures/files-copying.png) |
 
 If the name is taken, choose with F and X, and press Enter:
 
-- **Keep both** gives the new one a number.
+- **Keep Both** gives the new one a number.
 - **Replace** deletes the one that is there. For a folder, that is everything in it.
-- **Don't paste** changes nothing. Esc does the same.
+- **Don't Paste** changes nothing. Esc does the same.
 
 A large copy shows how far it is. You can use another app meanwhile. Esc cancels it and leaves nothing behind.
 
@@ -58,13 +58,13 @@ A large copy shows how far it is. You can use another app meanwhile. Esc cancels
 
 | What You See | What to Do |
 | --- | --- |
-| `First take a file with Ctrl+C` | Nothing was copied or cut yet. |
-| `That name is taken` | Choose another name. |
-| `A name can't have /` | Leave out the `/`. |
-| `The disk is full` | Delete something. The original is still there. |
-| `No permission here` or `Can't read this file` | The file or folder belongs to the system. Leave it as it is. |
-| `Copied, but the original stays` | The copy is good, but the original couldn't be deleted. |
-| `This folder is outside home` | A link points out of your home folder. Files doesn't go there. |
+| `First take a file with Ctrl+C.` | Nothing was copied or cut yet. |
+| `That name is taken.` | Choose another name. |
+| `A name can't have /.` | Leave out the `/`. |
+| `The disk is full.` | Delete something. The original is still there. |
+| `You have no permission here.` or `Can't read this file.` | The file or folder belongs to the system. Leave it as it is. |
+| `Copied, but the original stays.` | The copy is good, but the original couldn't be deleted. |
+| `This folder is outside home.` | A link points out of your home folder. Files doesn't go there. |
 
 ## Good to Know
 

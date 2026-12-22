@@ -15,7 +15,7 @@ let handle_key key : Demo.reply =
       if step <> 0 && not (Control.refused control) then begin
         let before = Qubix.date_from_days !days in
         days := max 0 (!days + (step * if Control.state control = Week then 7 else 1));
-        control.result <- (if (Qubix.date_from_days !days).month <> before.month then "A new month" else "")
+        control.result <- (if (Qubix.date_from_days !days).month <> before.month then "A New Month" else "")
       end;
       Stay
 
@@ -25,18 +25,18 @@ let view () =
   (* In the system font: the clock font has digits only, and a date has letters. *)
   column () |> alignment Center |> gap Medium |> disabled (Control.disabled control)
   |> children [ text (Qubix.date_print date) |> color Name; text (Qubix.date_weekday date) ]
-  |> Control.view control ~hints:[ ("z/c", "day") ]
+  |> Control.view control ~hints:[ ("Z/C", "Day") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
     {
-      name = "Date picker";
+      name = "Date Picker";
       category = Fields;
       kind = Recipe;
       file = "date_picker";
       api = [ "Date.fromDays" ];
       terms = [ "calendar"; "day"; "Date" ];
-      use_case = "A day, such as for an event.";
+      use_case = "Pick a day, such as for an event.";
       keys = "Z/C moves a day.";
       result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.";
     }

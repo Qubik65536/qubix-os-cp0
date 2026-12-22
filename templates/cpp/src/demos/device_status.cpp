@@ -17,7 +17,7 @@ struct DeviceStatus {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         qubix::Status status = ui.status;
         const std::string_view values[] = {
             ui.print("{:02}:{:02}", status.hour, status.minute),
@@ -27,7 +27,7 @@ struct DeviceStatus {
             ui.print("{} h {} min", status.uptime / 60, status.uptime % 60),
         };
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.text("the device status").color(Role::highlight),
+            ui.text("The Device Status").color(Role::highlight),
             ui.description_list(labels, values)));
     }
 };
@@ -38,7 +38,7 @@ constexpr std::string_view terms[] = {"DeviceStatus", "context", "clock", "uptim
 
 extern constexpr Demo demo = Demo::of<DeviceStatus>({
     .info = {
-        .name = "Device status",
+        .name = "Device Status",
         .category = Category::runtime,
         .kind = Kind::helper,
         .api = api,

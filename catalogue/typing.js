@@ -1,10 +1,10 @@
 // Three typing breaks light the faces of the Qubix cube.
 const moments = [
-  ['Opening · hi', 'hi', 'welcome', 'Say hi to Qubix'],
-  ['Halfway · Q', 'Q', 'halfway', 'A capital Q'],
-  ['Finale · Hi Qubix!', 'Hi Qubix!', 'finale', 'One last hello'],
+  ['Opening · hi', 'hi', 'Welcome', 'Say hi to Qubix.'],
+  ['Halfway · Q', 'Q', 'Halfway', 'Type a capital Q.'],
+  ['Finale · Hi Qubix!', 'Hi Qubix!', 'Finale', 'Say one last hello.'],
 ]
-const replies = ['First face lit!', 'Two faces lit!', 'Cube complete!']
+const replies = ['The first face is lit!', 'Two faces are lit!', 'The cube is complete!']
 function openTyping(d, beat) {
   d.browsing = false
   d.beat = beat
@@ -55,7 +55,7 @@ function typingKey(d, k) {
     return
   }
   if (k === 'Enter') {
-    d.error = 'Type the lit key first'
+    d.error = 'Type the lit key first.'
     return
   }
   if (k === 'Space') k = ' '
@@ -64,7 +64,7 @@ function typingKey(d, k) {
   if (d.layer === 'Sym') k = k === '1' ? '!' : ''
   d.layer = ''
   if (k !== target) {
-    d.error = 'Try ' + nextPress(d) + ' again'
+    d.error = 'Try ' + nextPress(d) + ' again.'
     return
   }
   d.letters += k
@@ -166,8 +166,8 @@ function typingScreen(d) {
   const [, target, title, hint] = moments[d.beat]
   const goal = nextLetter(d),
     progress = d.letters.length / target.length
-  const leave = d.beat ? 'end' : personal(d) ? 'home' : 'setup'
-  bars('qubix / ' + title, goal ? 'bksp|undo|tab|skip|esc|' + leave : 'ent|next|bksp|undo|esc|' + leave)
+  const leave = d.beat ? 'End' : personal(d) ? 'Home' : 'Setup'
+  bars('Qubix / ' + title, goal ? 'Bksp|Undo|Tab|Skip|Esc|' + leave : 'Ent|Next|Bksp|Undo|Esc|' + leave)
   meter(22, d.beat + Number(!goal), 3)
   // The left part of the content, beside the cube.
   const middle = 110,
@@ -176,11 +176,11 @@ function typingScreen(d) {
   promptField(middle, 62, target, d.letters.length, goal ? 1 : 0, 212)
   let help = 'Next: ' + nextPress(d)
   if (d.layer) help = d.layer + ' + ' + nextPress(d)
-  else if (goal === '!') help = 'Sym then 1'
+  else if (goal === '!') help = 'Press Sym, then 1.'
   else if (goal && /[A-Z]/.test(goal)) help = 'Shift + ' + goal
   centered(
     113,
-    d.error || (!goal ? (d.beat === 0 ? 'Enter for keyboard guide' : 'Enter to continue') : help),
+    d.error || (!goal ? (d.beat === 0 ? 'Enter opens the keyboard guide.' : 'Press Enter to continue.') : help),
     d.error ? accent : name,
   )
   centered(129, ['01 Welcome', '02 Halfway', '03 Finale'][d.beat], txt)
@@ -207,8 +207,8 @@ function typingControls(d, press, info) {
   )
   const keys = ['Shift', 'Sym', '1', 'Space', 'Backspace']
   for (const k of new Set([goal, ...keys])) button('pad', k, () => act(d, k), k === goal)
-  button('actions', 'Try again', () => openTyping(d, d.beat))
-  press('Skip exercise', 'Tab')
-  press('All topics', 'explore')
-  press(d.beat ? 'End tour' : 'Skip to ' + (personal(d) ? 'Home' : 'OS setup'), 'Escape')
+  button('actions', 'Try Again', () => openTyping(d, d.beat))
+  press('Skip Exercise', 'Tab')
+  press('All Topics', 'explore')
+  press(d.beat ? 'End Tour' : 'Skip to ' + (personal(d) ? 'Home' : 'OS Setup'), 'Escape')
 }

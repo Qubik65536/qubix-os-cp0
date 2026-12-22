@@ -4,7 +4,7 @@ const groups = ['Home', 'Typing', 'Apps', 'Sharing', 'Sensors', 'Tools']
 const stops = [
   [
     'home',
-    'Turn the page',
+    'Turn the Page',
     'Press C three times to reach page two.',
     'The title bar shows status. Look below the six tiles for key hints and page dots. Move right three times to see the next page.',
     'c c c',
@@ -12,7 +12,7 @@ const stops = [
   ],
   [
     'style',
-    'Lock and unlock',
+    'Lock and Unlock',
     'Hold Tab anywhere. Release it, tap Tab, then Enter.',
     'Hold Tab on Home, in Search or inside an app until the screen locks. Unlocking brings you back to what you were doing. Try it halfway through a search.',
     'Hold-Tab Tab Enter',
@@ -22,7 +22,7 @@ const stops = [
     'quick',
     'Quick Controls',
     'D opens six rows. Esc goes Home.',
-    'Put EXT power where Airplane is now. D opens the six rows you use. Settings lists all eight, including two spares. Moving a control keeps its value.',
+    'Put EXT Power where Airplane is now. D opens the six rows you use. Settings lists all eight, including two spares. Moving a control keeps its value.',
     'd Escape Space q u i c k Enter 3 7',
     'live controls quick-order quick-swap quick-result',
   ],
@@ -36,7 +36,7 @@ const stops = [
   ],
   [
     'search',
-    'The Qubix prompt',
+    'The Qubix Prompt',
     'Space opens Search. Fn+L/M pages.',
     'Move three results at a time. The search field keeps your query. Plain letters still type.',
     'Space PageDown PageUp s s h',
@@ -44,8 +44,8 @@ const stops = [
   ],
   [
     'input',
-    'One field, two inputs',
-    'Tab, R. Then Ctrl+Space, shijie, 1.',
+    'One Field, Two Inputs',
+    'Press Tab and R, then Ctrl+Space, shijie, 1.',
     'Files shows your home folder. Tab shows the keys for files and folders: N makes a file, M a folder, R renames and D deletes. Rename Hello: add a space, switch to CN and type shijie, pick 1 for 世界, then switch back to EN and add !. English and Simplified Chinese Pinyin are both available everywhere you type.',
     'Tab r Space Ctrl+Space s h i j i e 1 Ctrl+Space !',
     'input',
@@ -62,21 +62,21 @@ const stops = [
     'calc',
     'Calculator',
     'Tab opens tools. Press Enter twice.',
-    'The sample history already defines square(x). Insert the highlighted Plot graph example, then run the expression.',
+    'The sample history already defines square(x). Insert the highlighted Plot Graph example, then run the expression.',
     'Tab Enter Enter',
     'calc calc-tools expression graph',
   ],
   [
     'store',
-    'Find apps in Store',
-    'C twice, then Space and N42.',
+    'Find Apps in Store',
+    'Press C twice, then Space and N42.',
     'Browse, Installed and Updates share an update count. Move through the tabs, then search by share code N42 for Field Notes. The Store uses sample data here.',
     'c c Space n 4 2',
     'store-browse store-installed store-updates store-find',
   ],
   [
     'pins',
-    'Shortcuts and favourites',
+    'Shortcuts and Favourites',
     'Select GPS. Tap Tab, X, Enter, then 7.',
     'Plain numbers 1–6 follow the visible tiles. The menu that Tab opens on a tile gives its app a favourite key: 7, 8, 9 or 0. The filled badge follows the app across Home pages. The same menu moves and hides tiles.',
     '2 Escape c c c 2 Escape c Tab x Enter 7 z z 7 Escape',
@@ -84,16 +84,16 @@ const stops = [
   ],
   [
     'switch',
-    'App switcher',
-    'Fn+Tab opens the switcher. Z, Backspace, Enter.',
-    'Start in Editor with six apps open. Close Settings with Backspace, the Del key, then resume GPS without losing your draft. The centre card shows the selected app, task and memory, and running for an app that works in the background.',
+    'App Switcher',
+    'Fn+Tab opens the switcher. Press Z, Backspace, Enter.',
+    'Start in Editor with six apps open. Close Settings with Backspace, the Del key, then resume GPS without losing your draft. The centre card shows the selected app, task and memory, and Running for an app that works in the background.',
     'Fn+Tab z Backspace Enter',
     'switcher',
   ],
   [
     'connections',
-    'Network tools',
-    'Esc lists tools. X, then Enter.',
+    'Network Tools',
+    'Esc lists tools. Press X, then Enter.',
     'Network shows local connections. SSH connects to another computer. Tailscale lists devices and saved networks. The tour groups these three apps for practice.',
     'Escape x Enter Escape x Enter t',
     'network-ip ssh-saved tailscale-devices tailscale-networks',
@@ -108,7 +108,7 @@ const stops = [
   ],
   [
     'nfc',
-    'NFC cards',
+    'NFC Cards',
     'Read the note. Press S to share.',
     'The CC1101 cap also supports NFC. See a sample note, then compare writing a tag with sharing by tap. No tag is written.',
     's',
@@ -124,7 +124,7 @@ const stops = [
   ],
   [
     'keyboard',
-    'Keyboard and mouse',
+    'Keyboard and Mouse',
     'Fn+Esc sends Esc. Fn+Space opens Modes.',
     'Try a simulated USB connection and switch from typing to mouse control. No cable is needed and no keys leave the exercise.',
     'Enter Fn+Esc Fn+Space 2',
@@ -132,7 +132,7 @@ const stops = [
   ],
   [
     'gps',
-    'GPS track',
+    'GPS Track',
     'C turns pages. Hold Esc, find Editor, Fn+Tab, Z, Enter.',
     'The trail stays visible as you move between Motion, Position and Trip. GPS keeps recording when it leaves the front: hold Esc, find Editor with Space, then come back with the switcher. This example uses simulated data for the LoRa cap.',
     'c c Hold-Esc Space e Enter Fn+Tab z Enter',
@@ -140,7 +140,7 @@ const stops = [
   ],
   [
     'scope',
-    'Audio scope',
+    'Audio Scope',
     'Compare the three views with C.',
     'Tuner shows pitch, Waveform shows clipping and Spectrum shows the frequency peaks. The readings are simulated.',
     'c c',
@@ -148,7 +148,7 @@ const stops = [
   ],
   [
     'radio',
-    'Sub-GHz listener',
+    'Sub-GHz Listener',
     'Compare levels, scope and bursts.',
     'The CC1101 listener compares channels, follows signal strength and lists recent bursts. These are sample readings.',
     'c c',
@@ -156,7 +156,7 @@ const stops = [
   ],
   [
     'ir',
-    'Infrared remote',
+    'Infrared Remote',
     'Tab changes remotes. N turns a page.',
     'Each remote has its own pages. Compare an empty Mute button with a saved Back command. The example sends no infrared signal.',
     'Tab Tab n',
@@ -164,7 +164,7 @@ const stops = [
   ],
   [
     'terminal',
-    'Linux terminal',
+    'Linux Terminal',
     'F6 switches between 40 and 80 cols.',
     'Terminal opens the local Linux shell. Compare the narrow shell with an example of a wide report after panning. SSH separately opens a remote session.',
     'F6',
@@ -172,7 +172,7 @@ const stops = [
   ],
   [
     'python',
-    'Run a script',
+    'Run a Script',
     'Enter runs the selected script.',
     'Press Enter on convert.py. Read the output and check the exit status. A zero means the script succeeded. This exercise uses saved output.',
     'Enter',
@@ -188,8 +188,8 @@ const stops = [
   ],
   [
     'games',
-    'Games and demos',
-    'Esc lists games. X, then Enter.',
+    'Games and Demos',
+    'Esc lists games. Press X, then Enter.',
     'Trace, Bank Shot and Key Lab are separate apps. This exercise lets you compare their screens using a list of examples.',
     'Escape x Enter Escape x Enter',
     'trace bank-shot key-lab',
@@ -217,11 +217,11 @@ const instructions = {
   quick: [
     'On Home, press D to see six rows. Press Esc to go back to Home.',
     'Press Space, type quick, then press Enter for all 8 rows in Settings.',
-    'Press 3 to pick Airplane. Press 7 to swap in EXT power.',
+    'Press 3 to pick Airplane. Press 7 to swap in EXT Power.',
   ],
   settings: [
     'Display is highlighted. Press Enter to open it.',
-    'Tap C once to change Screen timeout from 2 min to 5 min.',
+    'Tap C once to change Screen Timeout from 2 min to 5 min.',
     'Press Esc. Check that Display now shows 70% / 5 min.',
   ],
   search: [
@@ -240,7 +240,7 @@ const instructions = {
     'Ctrl+Tab twice visits notes.md. Ctrl+F finds square.',
   ],
   calc: [
-    'In Calculator press Tab. Plot graph is already selected.',
+    'In Calculator press Tab. Plot Graph is already selected.',
     'Press Enter to insert plot(square(x)) at the prompt.',
     'Press Enter again to draw the curve. At x = 2 the height is 4.',
   ],
@@ -272,7 +272,7 @@ const instructions = {
   nfc: [
     'NFC has read a sample note using the CC1101 cap.',
     'Press S to open Share for this note.',
-    'Compare Write a tag and Share by tap. No data is written.',
+    'Compare Write a Tag and Share by Tap. No data is written.',
   ],
   camera: [
     'Press C to zoom in. Watch the marker on the left.',
@@ -280,7 +280,7 @@ const instructions = {
     'Esc returns to the same framing. Z zooms out.',
   ],
   keyboard: [
-    'Press Enter on USB cable. The exercise simulates a connected host.',
+    'Press Enter on USB Cable. The exercise simulates a connected host.',
     'Fn+Esc sends Esc to the computer. Esc returns to Devices.',
     'Press Fn+Space for Modes, then 2 for Mouse.',
   ],
@@ -290,12 +290,12 @@ const instructions = {
     'Press Fn+Tab, Z for GPS and Enter. The time has moved on.',
   ],
   scope: [
-    'Open Audio scope. The microphone supplies all three views.',
+    'Open Audio Scope. The microphone supplies all three views.',
     'Tap C to see Waveform. Look for the flat peaks.',
     'Tap C again to see Spectrum. Z returns to Waveform.',
   ],
   radio: [
-    'Open the Sub-GHz listener with the CC1101 cap.',
+    'Open the Sub-GHz Listener with the CC1101 cap.',
     'Use Z/C to compare Levels, Scope and Bursts.',
     'The tour uses example signals. No receiver is needed here.',
   ],
@@ -353,11 +353,11 @@ const loaded = Promise.all(
 const stopOf = (d) => stops[d.stop]
 function practiceTip(d) {
   const t = d.trial
-  if (t.controls && t.opened) return 'Space, type quick, Enter. 3 picks Airplane. 7 swaps in EXT power.'
+  if (t.controls && t.opened) return 'Press Space, type quick, press Enter. 3 picks Airplane. 7 swaps in EXT Power.'
   return stopOf(d).tip
 }
 const route = (d) => (d.browsing ? groupStops(d.group) : allStops)
-const tourNext = (d) => (personal(d) ? 'Home' : 'OS setup')
+const tourNext = (d) => (personal(d) ? 'Home' : 'OS Setup')
 const newTrial = () => ({
   pos: 0,
   typed: '',
@@ -515,7 +515,7 @@ function instruction(d) {
       : searchGoal(t, 'n42')
   if (t.tried) {
     if (t.focus === 'app') return 'Escape'
-    // What Tab leads to: its menu, where Favourite key comes second, and the keys.
+    // What Tab leads to: its menu, where Favourite Key comes second, and the keys.
     if (t.tile === 'menu' && t.cursor === gpsTile) return t.entry < 1 ? 'x' : t.entry > 1 ? 'f' : 'Enter'
     if (t.tile === 'favourite' && t.cursor === gpsTile) return '7'
     if (t.tile !== 'tiles') return 'Escape'
@@ -564,15 +564,15 @@ function composer(t, k, limit = 24) {
 }
 function inputPicture(t) {
   bars(
-    'files / rename ' + (t.cn ? 'CN' : 'EN'),
-    t.spell ? '1-6|pick|fn z/c|page|esc|cancel' : '^spc|input|ent|rename|esc|back',
+    'Files / Rename ' + (t.cn ? 'CN' : 'EN'),
+    t.spell ? '1-6|Pick|Fn+Z/C|Page|Esc|Cancel' : 'Ctrl+Spc|Input|Ent|Rename|Esc|Back',
   )
-  text(12, 32, 'Rename folder', name)
-  text(12, 54, 'Current name', txt)
+  text(12, 32, 'Rename Folder', name)
+  text(12, 54, 'Current Name', txt)
   right(54, 'Hello', name)
   const y = t.spell ? 73 : 83
   rect(4, y, 312, 25, tile)
-  text(12, y + 6, 'name', accent)
+  text(12, y + 6, 'Name', accent)
   composeLine(t, y, 52)
 }
 function composeLine(t, y, x = 36) {
@@ -715,8 +715,8 @@ function launcherKey(d, k) {
   }
 }
 function quickPanel({ row, values, swapped }) {
-  bars('quick controls', 'f/x|move|z/c|adjust|esc|back')
-  const labels = ['wi-fi', 'bluetooth', swapped ? 'EXT power' : 'airplane', 'mute', 'brightness', 'volume']
+  bars('quick Controls', 'F/X|Move|Z/C|Adjust|Esc|Back')
+  const labels = ['Wi-Fi', 'Bluetooth', swapped ? 'EXT Power' : 'Airplane', 'Mute', 'Brightness', 'Volume']
   values.forEach((v, i) => {
     const y = 21 + i * 22,
       hit = i === row,
@@ -725,7 +725,7 @@ function quickPanel({ row, values, swapped }) {
     if (i < 4) {
       rect(225, y + 4, 25, 11, bg)
       rect(v ? 239 : 227, y + 6, 9, 7, v ? accent : txt)
-      text(281, y + 4, v ? 'on' : 'off', fg)
+      text(281, y + 4, v ? 'On' : 'Off', fg)
     } else {
       const width = Math.round((129 * v) / 100)
       rect(122, y + 8, 129, 5, bg)
@@ -747,11 +747,11 @@ const tasks = [
 const gpsTask = 4
 // GPS works in the background, so the switcher says it is running, left of its memory.
 function runningMark(memory) {
-  text(312 - 8 * (memory.length + 8), 136, 'running', txt)
+  text(312 - 8 * (memory.length + 8), 136, 'Running', txt)
 }
 // The strip of open apps, as the switcher draws it. Each row is one of the tasks above.
 function drawStrip(open, i) {
-  bars('switcher  ' + (i + 1) + '/' + open.length, 'z/c|move|ent|open|del|close|esc|back')
+  bars('Switcher  ' + (i + 1) + '/' + open.length, 'Z/C|Move|Ent|Open|Bksp|Close|Esc|Back')
   for (const offset of open.length > 1 ? [-1, 0, 1] : [0]) {
     const x = 60 + 207 * offset
     rect(x, 23, 200, 108, offset ? main : accent)
@@ -849,7 +849,7 @@ function gpsResumed(stop, t) {
 }
 // Files as it opens on the home folder, before R renames the selected folder.
 function filesList(t) {
-  bars('~/', t.moreKeys ? 'n|file|m|folder|r|rename|d|delete' : 'ent|open|esc|quit|.|hidden|tab|more')
+  bars('~/', t.moreKeys ? 'N|File|M|Folder|R|Rename|D|Delete' : 'Ent|Open|Esc|Quit|.|Hidden|Tab|More')
   ;[
     ['Drafts/', ''],
     ['Hello/', ''],
@@ -878,7 +878,7 @@ function editorSelection(t) {
 function cameraScreen(t, stop) {
   const shot = pictures[t.photos.at(-1)]
   if (t.gallery) {
-    bars('gallery / ' + t.gallery + ' of ' + t.photos.length, 'z/c|browse|esc|camera')
+    bars('Gallery / ' + t.gallery + ' of ' + t.photos.length, 'Z/C|Browse|Esc|Camera')
     ctx.drawImage(pictures[t.photos[t.gallery - 1]], 47 * 4, 0, 226 * 4, 680, 71, 19, 178, 134)
     return
   }
@@ -899,7 +899,7 @@ function drawDemo(d) {
   const t = d.trial,
     stop = d.view === 'home' ? null : stopOf(d)
   if (t.picker != null) {
-    bars('tour / choose an app', 'f/x|move|ent|open|esc|guide')
+    bars('Tour / Choose an App', 'F/X|Move|Ent|Open|Esc|Guide')
     text(10, 29, stop.title, accent)
     t.list.forEach((item, i) => lineAt(54 + 28 * i, item, i === t.picker ? 'Open' : '', i === t.picker))
     return
@@ -911,7 +911,7 @@ function drawDemo(d) {
   if (t.controls && [1, 4].includes(t.pos)) return quickPanel(t.controls)
   if (stop?.id === 'camera') return cameraScreen(t, stop)
   if (stop?.id === 'ir' && t.soundRemote) {
-    bars('qubix@cp0:~/ir / Sound', 'tab|remote')
+    bars('qubix@cp0:~/ir / Sound', 'Tab|Remote')
     rect(0, 19, 320, 134, bg)
     ;['Power', 'Vol+', 'Vol-', 'Mute', 'Input', 'Play'].forEach((label, i) => {
       const x = 5 + (i % 3) * 104,
@@ -920,22 +920,22 @@ function drawDemo(d) {
       text(x + 50 - label.length * 4, y + 10, label, ink)
       text(x + 38, y + 28, '---', ink)
     })
-    text(6, 133, 'Sound remote', accent)
+    text(6, 133, 'Sound Remote', accent)
     right(133, '1 / 1', name)
     return
   }
   if (stop?.id === 'sound' && !t.pos && !t.recording) {
-    bars('qubix@cp0:~/rec / ready', 'r/spc|record')
+    bars('qubix@cp0:~/rec / Ready', 'R/Spc|Record')
     rect(0, 19, 320, 134, bg)
-    text(8, 28, 'New recording', name)
+    text(8, 28, 'New Recording', name)
     right(28, '0:00', txt)
     rect(8, 51, 304, 64, tile)
     rect(12, 83, 296, 1, main)
-    text(8, 129, 'Ready to record', accent)
+    text(8, 129, 'It is ready to record.', accent)
     return
   }
   if (stop?.id === 'editor' && t.notes) {
-    bars('editor / view', 'ctrl+tab|main.zig')
+    bars('Editor / View', 'Ctrl+Tab|main.zig')
     rect(0, 19, 320, 134, bg)
     rect(5, 22, 155, 20, tile)
     const ink = box(165, 22, 150, 20, true)
@@ -957,7 +957,7 @@ function drawDemo(d) {
   if (stop?.id === 'keyboard' && t.pos === 1 && t.sentEsc) {
     picture('keyboard-type')
     rect(6, 123, 308, 25, bg)
-    text(10, 129, 'Esc sent to laptop', accent)
+    text(10, 129, 'Esc is sent to the laptop.', accent)
     return
   }
   if (stop?.id === 'calc' && !t.pos) {
@@ -968,17 +968,17 @@ function drawDemo(d) {
     return
   }
   if (stop?.id === 'calc' && t.pos === 2) {
-    bars('calc / expression', 'ent|run|esc|tools')
-    text(10, 38, 'Plot graph', name)
+    bars('Calc / Expression', 'Ent|Run|Esc|Tools')
+    text(10, 38, 'Plot Graph', name)
     lineAt(69, 'plot(square(x))', '', true)
-    text(10, 112, 'Enter to draw the curve', txt)
+    text(10, 112, 'Enter draws the curve.', txt)
     return
   }
   if (stop?.id === 'messages' && (t.pos === 1 || t.talking)) {
     if (t.talking) return picture('lora-radio')
     picture('lora-text')
     rect(0, 103, 320, 50, bg)
-    text(9, 120, 'Hold Space to talk', name)
+    text(9, 120, 'Hold Space to talk.', name)
     return
   }
   if (stop?.id === 'settings') {
@@ -986,30 +986,30 @@ function drawDemo(d) {
     const display = t.pos === 1
     const y = display ? 46 : 24
     const fg = box(4, y, 310, 19, true)
-    text(10, y + 4, display ? 'Screen timeout' : 'Display', fg)
+    text(10, y + 4, display ? 'Screen Timeout' : 'Display', fg)
     const timeout = timeoutChoices[t.timeout]
     const value = display ? timeout : '70% / ' + timeout + ' >'
     text(306 - 8 * value.length, y + 4, value, fg)
     return
   }
   if (t.search && (t.cn || /[^ -~]/.test(t.typed))) {
-    const title = stop?.id === 'store' ? 'store / find' : 'search'
+    const title = stop?.id === 'store' ? 'Store / Find' : 'Find'
     ctx.putImageData(
       raster(3, 0, [
         title + (t.cn ? ' CN' : ' EN'),
-        t.spell ? '1-6|pick|fn z/c|page|esc|cancel' : '^spc|input|esc|back',
+        t.spell ? '1-6|Pick|Fn+Z/C|Page|Esc|Cancel' : 'Ctrl+Spc|Input|Esc|Back',
         '',
       ]),
       0,
       0,
     )
     rect(0, 46, 320, 106, bg)
-    text(10, 110, 'No matching sample', txt)
+    text(10, 110, 'No sample matches.', txt)
     composeLine(t, 22)
     return
   }
   if (t.controls && t.search && t.typed && 'quick'.startsWith(t.typed.toLowerCase())) {
-    ctx.putImageData(raster(3, 0, ['find', 'ent|open|esc|back', t.typed, 'Quick Controls']), 0, 0)
+    ctx.putImageData(raster(3, 0, ['Find', 'Ent|Open|Esc|Back', t.typed, 'Quick Controls']), 0, 0)
     rect(0, 74, 320, 79, bg)
     return
   }
@@ -1023,12 +1023,12 @@ function drawDemo(d) {
     if (t.typed.toUpperCase() === 'N42') return picture('store-find')
     const match = t.typed && 'field notes'.includes(t.typed.toLowerCase())
     ctx.putImageData(
-      raster(3, 0, ['store / find EN', 'ent|details|esc|back', t.typed, match ? 'Field Notes' : '']),
+      raster(3, 0, ['Store / Find EN', 'Ent|Details|Esc|Back', t.typed, match ? 'Field Notes' : '']),
       0,
       0,
     )
     rect(0, match ? 74 : 46, 320, match ? 78 : 106, bg)
-    if (!match) text(10, 60, t.typed ? 'No matching sample' : 'Type N42 or Field Notes', txt)
+    if (!match) text(10, 60, t.typed ? 'No sample matches.' : 'Type N42 or Field Notes.', txt)
     return
   }
   picture(stop.frames[Math.min(t.pos, stop.frames.length - 1)])
@@ -1273,122 +1273,125 @@ function howSteps(d) {
   const { id } = stopOf(d)
   return instructions[id]
 }
+// The key of a hint, as the kit prints it.
+const capital = (word) => word[0].toUpperCase() + word.slice(1)
+const hintKey = (goal) => ({ Space: 'Spc', Enter: 'Ent', Backspace: 'Bksp' })[goal] || capital(goal)
 function practiceHint(d) {
   const t = d.trial,
     id = stopOf(d).id,
     goal = instruction(d)
   if (t.selection != null || t.away === 'switcher') {
     const shown = t.away ? gpsStrip[t.strip] : t.open[t.selection]
-    if (goal === 'Backspace') return 'del|close ' + tasks[shown][1]
-    if (goal === 'Enter') return 'ent|resume ' + tasks[shown][1]
-    return 'z/c|move|ent|open'
+    if (goal === 'Backspace') return 'Bksp|Close ' + tasks[shown][1]
+    if (goal === 'Enter') return 'Ent|Resume ' + tasks[shown][1]
+    return 'Z/C|Move|Ent|Open'
   }
-  if (id === 'input' && t.files) return t.moreKeys ? 'r|rename|n/m|new|d|delete' : 'tab|more keys'
+  if (id === 'input' && t.files) return t.moreKeys ? 'R|Rename|N/M|New|D|Delete' : 'Tab|More Keys'
   if (id === 'gps' && !t.complete && goal !== 'c')
-    return { 'Hold-Esc': 'hold esc|home', Space: 'spc|find', e: 'e|type editor', Enter: 'ent|open', 'Fn+Tab': 'fn+tab|switch apps' }[goal]
-  if (inMenu(t)) return { x: 'x|favourite key', f: 'f|up', Enter: 'ent|choose', 7: '7|key for gps' }[goal] || ''
+    return { 'Hold-Esc': 'Hold Esc|Home', Space: 'Spc|Find', e: 'E|Type editor', Enter: 'Ent|Open', 'Fn+Tab': 'Fn+Tab|Switch Apps' }[goal]
+  if (inMenu(t)) return { x: 'X|Favourite Key', f: 'F|Up', Enter: 'Ent|Choose', 7: '7|Key for GPS' }[goal] || ''
   if (t.spell)
     return syllables[t.spell]
-      ? '1-6|pick|fn z/c|page'
+      ? '1-6|Pick|Fn+Z/C|Page'
       : id === 'input' && goal && goal.length === 1
-        ? goal + '|type shijie'
-        : 'del|erase'
-  if (t.controls && [1, 4].includes(t.pos)) return 'f/x|row|z/c|adjust'
-  if (t.picker != null) return 'f/x|move|ent|open'
-  if (id === 'ir') return t.soundRemote ? 'tab|TV' : 'tab|Sound|n|page'
-  if (id === 'sound' && !t.pos) return t.recording ? 'r/spc|save' : 'r/spc|record'
-  if (goal === 'PageDown') return 'fn+m|down 3'
-  if (goal === 'PageUp') return 'fn+l|up 3'
-  if (id === 'switch') return 'fn+tab|switch apps'
-  if (t.gallery) return 'z/c|browse'
+        ? hintKey(goal) + '|Type shijie'
+        : 'Bksp|Erase'
+  if (t.controls && [1, 4].includes(t.pos)) return 'F/X|Row|Z/C|Adjust'
+  if (t.picker != null) return 'F/X|Move|Ent|Open'
+  if (id === 'ir') return t.soundRemote ? 'Tab|TV' : 'Tab|Sound|N|Page'
+  if (id === 'sound' && !t.pos) return t.recording ? 'R/Spc|Save' : 'R/Spc|Record'
+  if (goal === 'PageDown') return 'Fn+M|Down 3'
+  if (goal === 'PageUp') return 'Fn+L|Up 3'
+  if (id === 'switch') return 'Fn+Tab|Switch Apps'
+  if (t.gallery) return 'Z/C|Browse'
   if (t.controls && t.search)
     return goal === 'Enter'
-      ? 'ent|edit all 8 rows'
+      ? 'Ent|Edit All 8 Rows'
       : goal === 'Backspace'
-        ? 'del|erase'
+        ? 'Bksp|Erase'
         : goal
-          ? goal + '|type quick'
-          : 'del|erase'
-  if (t.controls && t.pos === 2) return '3|pick Airplane'
-  if (t.controls && t.pos === 3) return '7|swap in EXT power'
+          ? hintKey(goal) + '|Type quick'
+          : 'Bksp|Erase'
+  if (t.controls && t.pos === 2) return '3|Pick Airplane'
+  if (t.controls && t.pos === 3) return '7|Swap in EXT Power'
   if (t.controls && t.focus === 'home' && !t.complete)
-    return t.opened ? 'space|type quick' : 'd|see 6 controls'
-  if (id === 'messages' && !t.pos) return 'tab|radio'
-  if (id === 'messages' && t.pos) return t.talking ? 'spc|release' : 'hold spc|talk|tab|chat'
+    return t.opened ? 'Spc|Type quick' : 'D|See 6 Controls'
+  if (id === 'messages' && !t.pos) return 'Tab|Radio'
+  if (id === 'messages' && t.pos) return t.talking ? 'Spc|Release' : 'Hold Spc|Talk|Tab|Chat'
   if (id === 'settings') {
-    if (!t.pos) return 'ent|open Display'
+    if (!t.pos) return 'Ent|Open Display'
     if (goal === 'Escape') return ''
-    return 'c|set to ' + timeoutChoices[t.timeout + 1] + (t.timeout ? '|z|shorter' : '')
+    return 'C|Set to ' + timeoutChoices[t.timeout + 1] + (t.timeout ? '|Z|Shorter' : '')
   }
   if (goal === 'Escape') return ''
   if (id === 'store' && !t.search && !t.complete)
-    return t.tab === 2 ? 'space|find by code' : t.tab === 1 ? 'c|see Updates' : 'c|see Installed'
-  if (id === 'input' && goal === 'Ctrl+Space') return t.cn ? '^spc|use English' : '^spc|use Pinyin'
-  if (id === 'terminal') return t.pos ? 'F6|40 columns' : 'F6|80 columns'
+    return t.tab === 2 ? 'Spc|Find by Code' : t.tab === 1 ? 'C|See Updates' : 'C|See Installed'
+  if (id === 'input' && goal === 'Ctrl+Space') return t.cn ? 'Ctrl+Spc|Use English' : 'Ctrl+Spc|Use Pinyin'
+  if (id === 'terminal') return t.pos ? 'F6|40 Columns' : 'F6|80 Columns'
   if (!t.complete && ['gps', 'scope', 'radio'].includes(id)) {
     const views = { gps: ['Position', 'Trip'], scope: ['Waveform', 'Spectrum'], radio: ['Scope', 'Bursts'] }
-    return 'c|see ' + views[id][t.pos]
+    return 'C|See ' + views[id][t.pos]
   }
-  if (goal === 'Fn+Esc') return 'fn+esc|send Esc'
-  if (goal === 'Fn+Space' || (id === 'keyboard' && t.pos === 3)) return 'fn+space|modes'
-  if (goal === 'Ctrl+Tab') return 'ctrl+tab|' + (t.notes ? 'main.zig' : 'notes.md')
-  if (goal === 'Ctrl+M') return '^m|mark'
-  if (goal === 'ArrowDown') return 'fn+x|select down'
-  if (goal === 'Ctrl+C') return '^c|copy'
+  if (goal === 'Fn+Esc') return 'Fn+Esc|Send Esc'
+  if (goal === 'Fn+Space' || (id === 'keyboard' && t.pos === 3)) return 'Fn+Spc|Modes'
+  if (goal === 'Ctrl+Tab') return 'Ctrl+Tab|' + (t.notes ? 'main.zig' : 'notes.md')
+  if (goal === 'Ctrl+M') return 'Ctrl+M|Mark'
+  if (goal === 'ArrowDown') return 'Fn+X|Select Down'
+  if (goal === 'Ctrl+C') return 'Ctrl+C|Copy'
   if (id === 'camera')
     return (
-      { c: 'c|zoom in', z: 'z|zoom out', 6: '6|take photo', 4: '4|gallery' }[goal] || 'z/c|zoom|4|gallery'
+      { c: 'C|Zoom In', z: 'Z|Zoom Out', 6: '6|Take Photo', 4: '4|Gallery' }[goal] || 'Z/C|Zoom|4|Gallery'
     )
-  if (id === 'calc' && !t.pos) return 'tab|tools'
-  if (id === 'keyboard' && !t.pos) return 'ent|connect USB'
-  if (id === 'calc' && t.pos === 1) return 'ent|insert'
-  if (id === 'calc' && t.pos === 2) return 'ent|run'
-  if (id === 'python' && !t.pos) return 'ent|run convert.py'
-  if (id === 'editor' && !t.pos) return 'ent|edit'
-  if (id === 'keyboard' && t.pos === 2) return '2|mouse'
-  if (id === 'style' && !t.complete) return 'hold tab|lock'
+  if (id === 'calc' && !t.pos) return 'Tab|Tools'
+  if (id === 'keyboard' && !t.pos) return 'Ent|Connect USB'
+  if (id === 'calc' && t.pos === 1) return 'Ent|Insert'
+  if (id === 'calc' && t.pos === 2) return 'Ent|Run'
+  if (id === 'python' && !t.pos) return 'Ent|Run convert.py'
+  if (id === 'editor' && !t.pos) return 'Ent|Edit'
+  if (id === 'keyboard' && t.pos === 2) return '2|Mouse'
+  if (id === 'style' && !t.complete) return 'Hold Tab|Lock'
   if (t.focus === 'app') return ''
-  if (t.search && !['store', 'search'].includes(id)) return '^spc|input'
+  if (t.search && !['store', 'search'].includes(id)) return 'Ctrl+Spc|Input'
   if (t.complete) {
-    if (t.search) return 'del|erase'
-    if (stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)) return 'fxzc|move|ent|open'
-    if (['gps', 'scope', 'radio', 'store'].includes(id)) return 'z/c|views'
+    if (t.search) return 'Bksp|Erase'
+    if (stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)) return 'FXZC|Move|Ent|Open'
+    if (['gps', 'scope', 'radio', 'store'].includes(id)) return 'Z/C|Views'
     return ''
   }
   if (id === 'pins')
     return {
-      2: t.page ? '2|open GPS' : '2|open Files',
-      7: '7|gps',
-      Tab: 'tab|menu',
-      f: 'f|up',
-      c: 'c|right',
-      z: 'z|left',
+      2: t.page ? '2|Open GPS' : '2|Open Files',
+      7: '7|GPS',
+      Tab: 'Tab|Menu',
+      f: 'F|Up',
+      c: 'C|Right',
+      z: 'Z|Left',
     }[goal]
-  if (id === 'home') return 'c|right x' + (3 - t.pos) + '|z|left'
+  if (id === 'home') return 'C|Right x' + (3 - t.pos) + '|Z|Left'
   if (id === 'search' && t.search)
-    return t.typed && !'ssh'.startsWith(t.typed.toLowerCase()) ? 'del|erase' : goal + '|type ssh'
-  if (goal === 'Backspace') return 'del|erase'
-  if (id === 'input' && t.cn && !t.typed.includes('世界')) return 's|start shijie'
+    return t.typed && !'ssh'.startsWith(t.typed.toLowerCase()) ? 'Bksp|Erase' : hintKey(goal) + '|Type ssh'
+  if (goal === 'Backspace') return 'Bksp|Erase'
+  if (id === 'input' && t.cn && !t.typed.includes('世界')) return 'S|Start shijie'
   if (id === 'input' || (id === 'store' && t.search))
-    return goal === 'Ctrl+Space' ? '^spc|switch' : goal + '|type'
+    return goal === 'Ctrl+Space' ? 'Ctrl+Spc|Switch' : hintKey(goal) + '|Type'
   const action = {
-    Space: 'search',
-    Enter: 'open',
-    d: 'controls',
-    c: 'next',
-    z: 'left',
-    'Ctrl+F': 'find',
-    s: 'share note',
-    t: 'networks',
-    3: 'pick row',
+    Space: 'Search',
+    Enter: 'Open',
+    d: 'Controls',
+    c: 'Next',
+    z: 'Left',
+    'Ctrl+F': 'Find',
+    s: 'Share Note',
+    t: 'Networks',
+    3: 'Pick Row',
   }
-  return goal.toLowerCase() + '|' + (action[goal] || 'try')
+  return hintKey(goal) + '|' + (action[goal] || 'Try')
 }
 // Make the mode change visible before Tab and Enter take on guide actions.
 const takeaways = {
   home: 'You reached page 2. Z goes back across the edge.',
   style: 'Hold Tab anywhere. Unlocking keeps your place.',
-  quick: 'EXT power is now in row 3. Airplane is a spare in row 7.',
+  quick: 'EXT Power is now in row 3. Airplane is a spare in row 7.',
   settings: 'Display shows when the screen sleeps.',
   search: 'In Search, letters type. On Home, C moves right.',
   input: 'Tab shows the file keys. Ctrl+Space keeps the text.',
@@ -1414,8 +1417,8 @@ const takeaways = {
 function nextExample(d) {
   const list = route(d)
   const step = list.indexOf(d.stop) + 1
-  if (!d.browsing && step === list.length / 2) return 'A capital Q'
-  return stops[list[step]]?.title || (d.browsing ? 'All topics' : 'One last hello')
+  if (!d.browsing && step === list.length / 2) return 'A Capital Q'
+  return stops[list[step]]?.title || (d.browsing ? 'All Topics' : 'One Last Hello')
 }
 function recap(d) {
   const stop = stopOf(d),
@@ -1428,8 +1431,8 @@ function recap(d) {
   result.height = ctx.canvas.height
   result.getContext('2d').drawImage(ctx.canvas, 0, 0)
   bars(
-    'guide ' + step + '/' + list.length + (done ? ' / done' : ' / paused'),
-    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|fn+h|how|tab|all',
+    'Guide ' + step + '/' + list.length + (done ? ' / Done' : ' / Paused'),
+    'Ent|' + (done ? 'Next' : 'Skip') + '|Esc|Resume|Fn+H|How|Tab|All',
     6,
   )
   meter(23, step, list.length)
@@ -1450,19 +1453,19 @@ function recap(d) {
   text(9, 135, 'Next  ' + nextExample(d), txt)
 }
 function exerciseHints(d) {
-  if (d.trial.controls && d.trial.pos === 1 && d.error) return 'esc|go Home first, then press Space'
+  if (d.trial.controls && d.trial.pos === 1 && d.error) return 'Esc|Go Home first, then press Space.'
   const cue = practiceHint(d)
   if (stopOf(d).id === 'settings' && d.trial.pos)
-    return cue ? cue + '|esc|summary' : 'esc|check summary|z|shorter'
-  const back = d.trial.controls && d.trial.pos === 1 ? 'home > Space' : escapeTarget(d)
-  return (cue ? cue + '|' : '') + 'esc|' + back
+    return cue ? cue + '|Esc|Summary' : 'Esc|Check Summary|Z|Shorter'
+  const back = d.trial.controls && d.trial.pos === 1 ? 'Home > Space' : escapeTarget(d)
+  return (cue ? cue + '|' : '') + 'Esc|' + capital(back)
 }
 // The task stays visible while the key hint explains the next action.
 const tasksToTry = {
   home: 'Move to the second page of Home.',
   style: 'Lock, then return to the same place.',
-  quick: 'Replace Airplane with EXT power.',
-  settings: 'Set Screen timeout to 5 min.',
+  quick: 'Replace Airplane with EXT Power.',
+  settings: 'Set Screen Timeout to 5 min.',
   search: 'Find SSH from Home.',
   input: 'Rename Hello with a Chinese word.',
   editor: 'Copy a line, check notes, find square.',
@@ -1487,7 +1490,7 @@ const tasksToTry = {
 function exerciseGoal(d) {
   const t = d.trial
   if (stopOf(d).id === 'settings') {
-    if (t.timeout === goalTimeout) return t.pos ? '5 min set. Check the summary.' : 'Display now shows 5 min.'
+    if (t.timeout === goalTimeout) return t.pos ? 'It is 5 min. Check the summary.' : 'Display now shows 5 min.'
     if (t.pos) return 'Tap C once to set ' + timeoutChoices[t.timeout + 1] + '.'
   }
   return tasksToTry[stopOf(d).id]
@@ -1532,9 +1535,7 @@ function instructionLines(step) {
   return lines
 }
 function howScreen(d) {
-  const { title: label } = stopOf(d)
-  const title = label.toLowerCase()
-  bars(title, 'esc|back')
+  bars(stopOf(d).title, 'Esc|Back')
   howSteps(d).forEach((step, i) => {
     const y = 26 + i * 43
     text(6, y, String(i + 1), accent)
@@ -1548,22 +1549,22 @@ function tourScreen(d) {
   if (d.view === 'library') {
     // Topics have their own icons, so no tile suggests an app.
     z.setIconSet(3)
-    ctx.putImageData(raster(1, d.row, ['explore qubix', 'fxzc|move|ent|open|esc|done', ...groups]), 0, 0)
+    ctx.putImageData(raster(1, d.row, ['Explore Qubix', 'FXZC|Move|Ent|Open|Esc|Done', ...groups]), 0, 0)
     z.setIconSet(0)
     return
   }
   if (d.view === 'topics') {
-    bars('tour / ' + groups[d.group].toLowerCase(), 'f/x|move|ent|try|esc|back')
-    text(9, 30, 'Choose an example', accent)
+    bars('Tour / ' + groups[d.group], 'F/X|Move|Ent|Try|Esc|Back')
+    text(9, 30, 'Choose an example.', accent)
     route(d).forEach((n, i) =>
       lineAt(50 + 25 * i, stops[n].title, d.seen.has(n) ? 'Done' : 'Try', i === d.row),
     )
     return
   }
   if (d.view === 'end') {
-    bars('your qubix', 'f/x|move|ent|select|esc|more', 6)
-    text(10, 26, d.seen.size + ' of ' + stops.length + ' examples tried', accent)
-    ;['Continue to ' + tourNext(d), 'Explore all topics', 'Keyboard guide', 'Theme and key sounds'].forEach(
+    bars('Your Qubix', 'F/X|Move|Ent|Select|Esc|More', 6)
+    text(10, 26, d.seen.size + ' of ' + stops.length + ' Examples Tried', accent)
+    ;['Continue to ' + tourNext(d), 'Explore All Topics', 'Keyboard Guide', 'Theme and Key Sounds'].forEach(
       (title, i) =>
         lineAt(47 + 26 * i, title, ['', String(stops.length), String(lessons.length), ''][i], i === d.row),
     )
@@ -1603,11 +1604,11 @@ function quickPrompt(t, goal) {
     if (goal === 'Enter') return 'Quick Controls is selected. Press Enter for all eight rows in Settings.'
     return 'Type quick, then press Enter to edit all eight rows.'
   }
-  if (t.controls.swapped) return 'EXT power is now in row 3. Airplane moved to spare row 7.'
+  if (t.controls.swapped) return 'EXT Power is now in row 3. Airplane moved to spare row 7.'
   if (t.pos === 1)
     return 'These six rows adjust values. F/X selects a row and Z/C adjusts it. To change the list, press Esc to return Home.'
   if (t.pos === 2) return 'Settings shows six rows and two spares below the line. Press 3 to pick Airplane.'
-  if (t.pos === 3) return 'Airplane is marked Picked. Press 7 to put EXT power in its place.'
+  if (t.pos === 3) return 'Airplane is marked Picked. Press 7 to put EXT Power in its place.'
   if (t.opened) return 'On Home, press Space to search. Type quick and press Enter to edit the list.'
   return 'Press D to see the six controls on Home. Look for Airplane in row 3.'
 }
@@ -1615,13 +1616,13 @@ function exercisePrompt(t, stop, goal) {
   if (stop.id === 'style' && !t.complete)
     return 'Hold Tab here until the screen locks. No need to return Home.'
   if (t.focus === 'app') return 'You opened a tile.'
-  if (t.focus === 'all') return 'All apps lists every app by name. Press Esc to go back to Home.'
+  if (t.focus === 'all') return 'All Apps lists every app by title. Press Esc to go back to Home.'
   if (inMenu(t))
     return (
       {
-        x: 'This is the menu of the GPS tile. Press X for Favourite key.',
-        f: 'Press F to go back up to Favourite key.',
-        Enter: 'Favourite key is selected. Press Enter to choose a key.',
+        x: 'This is the menu of the GPS tile. Press X for Favourite Key.',
+        f: 'Press F to go back up to Favourite Key.',
+        Enter: 'Favourite Key is selected. Press Enter to choose a key.',
         7: 'The list shows what each key opens now. Press 7 to give it to GPS.',
       }[goal] || 'Esc closes the menu of the tile.'
     )
@@ -1645,8 +1646,8 @@ function exercisePrompt(t, stop, goal) {
     const value = timeoutChoices[t.timeout]
     if (!t.pos && t.timeout === goalTimeout) return 'Display now shows 5 min. Brightness stayed at 70%.'
     if (!t.pos) return 'Display is selected. Press Enter to see the current timeout of ' + value + '.'
-    if (goal === 'Escape') return 'Screen timeout is now 5 min. Press Esc to check the Display summary.'
-    return 'Tap C once to change Screen timeout from ' + value + ' to ' + timeoutChoices[t.timeout + 1] + '.'
+    if (goal === 'Escape') return 'Screen Timeout is now 5 min. Press Esc to check the Display summary.'
+    return 'Tap C once to change Screen Timeout from ' + value + ' to ' + timeoutChoices[t.timeout + 1] + '.'
   }
   if (t.search && !['search', 'store'].includes(stop.id)) return 'Letters type in Search.'
   if (t.talking) return 'Release Space to listen.'
@@ -1682,7 +1683,7 @@ function exercisePrompt(t, stop, goal) {
     if (t.pos === 1)
       return t.visitedNotes
         ? 'The draft and cursor are intact. Press Ctrl+F to find square.'
-        : 'Copied. Use Ctrl+Tab to check notes.md. The on-screen button works if your browser switches tabs.'
+        : 'The text is copied. Use Ctrl+Tab to check notes.md. The on-screen button works if your browser switches tabs.'
   }
   if (stop.id === 'messages') {
     if (!t.pos) return 'Press Tab to open Radio. Your chat draft stays here.'
@@ -1703,7 +1704,7 @@ function exercisePrompt(t, stop, goal) {
       Space: 'GPS is selected on Home and still records. Press Space to find Editor.',
       e: 'Type E. Editor comes first.',
       'Fn+Tab': 'Editor is in front and GPS still records. Hold Fn and tap Tab to open the switcher.',
-      z: 'Press Z to select GPS. It shows running next to its memory.',
+      z: 'Press Z to select GPS. It shows Running next to its memory.',
       Enter: t.away === 'search' ? 'Editor is selected. Press Enter to open it.' : 'GPS is selected and still recording. Enter resumes it.',
     }[goal]
   if (stop.id === 'pins')
@@ -1733,7 +1734,7 @@ function exercisePrompt(t, stop, goal) {
       (t.pos ? ' more ' : ' ') +
       (t.pos === 2 ? 'time.' : 'times.')
     )
-  return 'Next key · ' + keyLabel(goal, t.search || stop.id === 'input') + '    /    ' + stop.tip
+  return 'Next Key · ' + keyLabel(goal, t.search || stop.id === 'input') + '    /    ' + stop.tip
 }
 function tourControls(d, press, info) {
   if (d.view === 'how') {
@@ -1840,10 +1841,10 @@ function tourControls(d, press, info) {
           !t.complete && k === goal,
         )
     }
-    press(t.complete ? 'Next example' : 'Skip example', 'advance', !!t.complete)
-    if (t.complete) button('actions', 'Try again', () => openStop(d, d.stop))
-    if (target) press('Esc · ' + target, 'Escape', !t.complete && goal === 'Escape')
-    press('How to', 'how')
+    press(t.complete ? 'Next Example' : 'Skip Example', 'advance', !!t.complete)
+    if (t.complete) button('actions', 'Try Again', () => openStop(d, d.stop))
+    if (target) press('Esc · ' + capital(target), 'Escape', !t.complete && goal === 'Escape')
+    press('How To', 'how')
   } else if (d.view === 'card') {
     const done = d.trial.complete
     info(
@@ -1852,11 +1853,11 @@ function tourControls(d, press, info) {
         (done ? 'continues' : 'skips this example') +
         '. Esc resumes exactly where you left off.',
     )
-    press(done ? 'Enter · Next example' : 'Enter · Skip example', 'Enter', done)
-    if (done) button('actions', 'Try again', () => openStop(d, d.stop))
+    press(done ? 'Enter · Next Example' : 'Enter · Skip Example', 'Enter', done)
+    if (done) button('actions', 'Try Again', () => openStop(d, d.stop))
     press('Esc · Resume', 'Escape', !done)
-    press('Fn+H · How to', 'help')
-    press('Tab · All topics', 'Tab')
+    press('Fn+H · How To', 'help')
+    press('Tab · All Topics', 'Tab')
   } else {
     info(
       d.view === 'library'
@@ -1868,7 +1869,7 @@ function tourControls(d, press, info) {
     press('Enter', 'Enter', true)
     press('Back', 'Escape')
   }
-  if (!['library', 'card'].includes(d.view)) press('All topics', 'explore')
+  if (!['library', 'card'].includes(d.view)) press('All Topics', 'explore')
   if (!['demo', 'card'].includes(d.view)) press(nextLabel, 'finish')
 }
 function tourPanel(d) {
@@ -1878,12 +1879,12 @@ function tourPanel(d) {
   $('scope').textContent =
     'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and Fn+H reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
-  $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
+  $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the Cube' : 'Launcher Tour')
   $('explain').textContent =
     stop?.explain ||
     (d.view === 'typing'
       ? 'Each typing break lights one face of the cube. The greeting leads to five keyboard lessons, then ' +
-        (personal(d) ? 'Home' : 'OS setup') +
+        (personal(d) ? 'Home' : 'OS Setup') +
         '.'
       : 'Choose a topic to practise, or continue to ' + tourNext(d) + '.')
   $('steps').replaceChildren()
@@ -1927,9 +1928,9 @@ function tourPanel(d) {
     el.setAttribute('aria-pressed', String(d.view === 'typing' && d.beat === i))
   })
   for (const [label, i] of [
-    ['Try bilingual typing', stopIndex('input')],
-    ['Find an app in Store', stopIndex('store')],
-    ['Explore all 24 examples', -1],
+    ['Try Bilingual Typing', stopIndex('input')],
+    ['Find an App in Store', stopIndex('store')],
+    ['Explore All 24 Examples', -1],
   ]) {
     button('tests', label, () => {
       if (i < 0) library(d)
@@ -1939,8 +1940,8 @@ function tourPanel(d) {
       }
     })
   }
-  button('tests', 'Keyboard guide · 12 lessons', () => tourKey(d, 'guide'))
-  button('tests', 'Theme and key sounds', () => tourKey(d, 'look'))
+  button('tests', 'Keyboard Guide · 12 Lessons', () => tourKey(d, 'guide'))
+  button('tests', 'Theme and Key Sounds', () => tourKey(d, 'look'))
   button('tests', 'Skip to ' + tourNext(d), () => leaveTour(d))
   $('resume').disabled = false
 }

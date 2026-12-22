@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.slider", "SliderState"],
     terms: &["range", "volume", "value"],
-    use_case: "A value between two ends, such as volume.",
+    use_case: "Set a value between two ends, such as volume.",
     keys: "C raises it from 70% to 80%.",
     result: "The same key adds one point in Fine and nothing in Disabled.",
 };
@@ -42,7 +42,7 @@ impl Demo for Slider {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        const AT_END: &str = "At the end";
+        const AT_END: &str = "At the End";
         let volume = &mut self.volume;
         match volume.handle_key(key) {
             FieldOutcome::Ignored => {}

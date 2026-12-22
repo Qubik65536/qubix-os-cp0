@@ -29,7 +29,7 @@ const Toolbar = struct {
         if (event.is(.enter)) {
             const active = &self.active[self.focus.selected];
             active.* = !active.*;
-            self.control.result = if (active.*) "Style applied" else "Style removed";
+            self.control.result = if (active.*) "Style Applied" else "Style Removed";
         }
         return .stay;
     }
@@ -41,8 +41,8 @@ const Toolbar = struct {
             _ = row.child(tool(ui, label, active, index == self.focus.selected, self.control.disabled()));
         }
         self.control.view(ui, &.{
-            .{ .key = "z/c", .action = "move" },
-            .{ .key = "ent", .action = "apply" },
+            .{ .key = "Z/C", .action = "Move" },
+            .{ .key = "Ent", .action = "Apply" },
         }, row);
     }
 };
@@ -54,7 +54,7 @@ pub const demo = Demo.of(Toolbar, .{
         .kind = .recipe,
         .api = &.{"TabsState"},
         .terms = &.{ "formatting", "tools", "bold" },
-        .use = "Several actions side by side, such as text styles in Editor.",
+        .use = "Offer several actions side by side, such as text styles in Editor.",
         .keys = "Z/C moves, Enter applies or removes.",
         .result = "Applied styles stay filled while the focus moves on.",
     },

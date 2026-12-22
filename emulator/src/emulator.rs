@@ -243,9 +243,9 @@ impl Emulator {
         match AppProcess::spawn_command(command) {
             Ok(app) => {
                 self.app = Some(app);
-                self.log(Source::Emulator, "started the app");
+                self.log(Source::Emulator, "Started the app.");
             }
-            Err(error) => self.log(Source::Emulator, format!("can't start {}: {error:#}", self.path.display())),
+            Err(error) => self.log(Source::Emulator, format!("{} can't start: {error:#}.", self.path.display())),
         }
         self.clock.clear();
         for event in [
@@ -349,8 +349,8 @@ impl Emulator {
             .map_err(anyhow::Error::from)
             .and_then(|()| Ok(screenshot.save(directory.join(&name))?));
         match saved {
-            Ok(()) => self.log(Source::Emulator, format!("saved Pictures/{name}")),
-            Err(error) => self.log(Source::Emulator, format!("can't save the screenshot: {error}")),
+            Ok(()) => self.log(Source::Emulator, format!("Saved Pictures/{name}.")),
+            Err(error) => self.log(Source::Emulator, format!("The screenshot isn't saved: {error}.")),
         }
         cx.notify();
     }
@@ -499,8 +499,8 @@ impl Emulator {
             .bg(palette.background.opacity(0.85))
             .font_family(panel::FONT)
             .text_size(px(8.0 * self.zoom))
-            .child(div().text_color(palette.name).child(format!("{name} has quit")))
-            .child(div().text_color(palette.text).child("press a key to start it again"))
+            .child(div().text_color(palette.name).child(format!("{name} has quit.")))
+            .child(div().text_color(palette.text).child("Press a key to start it again."))
     }
 
     fn render_skin(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -648,7 +648,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_panel_changes_the_state(cx: &mut TestAppContext) {
         let (emulator, cx) = open(cx);
-        for name in ["gray", "orange", "lora", "battery-25"] {
+        for name in ["Gray", "Orange", "LoRa", "battery-25"] {
             let button = cx.debug_bounds(name).expect("the button is in the panel");
             cx.simulate_click(button.center(), Modifiers::default());
         }
@@ -681,7 +681,7 @@ mod tests {
         assert!(cx.debug_bounds("quit").is_some(), "the display says that the program has quit");
         cx.simulate_keystrokes("a");
         let starts = emulator.read_with(cx, |emulator, _| {
-            emulator.entries.iter().filter(|entry| entry.text.as_ref() == "started the app").count()
+            emulator.entries.iter().filter(|entry| entry.text.as_ref() == "Started the app.").count()
         });
         assert_eq!(starts, 2, "a key starts it again");
     }

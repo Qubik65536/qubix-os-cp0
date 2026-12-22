@@ -29,7 +29,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "opacity"); ("esc", "back") ];
+  hints [ ("Z/C", "Opacity"); ("Esc", "Back") ];
   row () |> grow
   |> children [ paint (draw_squares !alpha) |> grow; text (Printf.sprintf "%d/255" !alpha) |> color Name |> padding Large ]
   |> add

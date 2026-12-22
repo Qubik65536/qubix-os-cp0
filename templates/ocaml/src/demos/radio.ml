@@ -2,7 +2,7 @@
 
 type state = Normal | Two_choices | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Two_choices, "Two choices"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Two_choices, "Two Choices"); (Disabled, "Disabled") |]
 let units = [| "Degrees"; "Radians"; "Gradians" |]
 (* The kit's state moves the choice with F/X, and refuses while it is disabled. *)
 let chosen = Qubix.Tabs_state.make ~vertical:true ()
@@ -27,7 +27,7 @@ let handle_key key : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let choice index = radio units.(index) ~chosen:(index = chosen.selected) ~disabled:chosen.disabled in
-  column () |> gap Medium |> children (List.init (count ()) choice) |> Control.view control ~hints:[ ("f/x", "choose") ]
+  column () |> gap Medium |> children (List.init (count ()) choice) |> Control.view control ~hints:[ ("F/X", "Choose") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -38,7 +38,7 @@ let demo =
       file = "radio";
       api = [ "ui.radio"; "TabsState" ];
       terms = [ "Choices"; "option"; "single choice"; "radio button" ];
-      use_case = "One of a few choices, all visible, such as the angle unit.";
+      use_case = "Choose one of a few, all visible, such as the angle unit.";
       keys = "F/X picks the one above or below.";
       result = "Exactly one is chosen. Fewer choices keep a valid one.";
     }

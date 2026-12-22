@@ -22,7 +22,7 @@ const columns = 3;
 const rows = 2;
 const per_page = remotes.per_page;
 /// What the rename screen says under the two names.
-const rename_rules = "A button's label is one word. Enter saves both names, Esc keeps the old ones.";
+const rename_rules = "A button's label is one word. Enter saves both names, and Esc keeps the old ones.";
 /// How often the receiver is read while learning.
 const listen_ms = 20;
 /// A held button stops sending after this long, in case its release never arrives.
@@ -61,11 +61,11 @@ pub const MenuItem = enum {
 
     fn label(self: MenuItem) []const u8 {
         return switch (self) {
-            .new_remote => "New remote",
-            .new_page => "New page",
-            .clear_button => "Clear button",
-            .delete_page => "Delete page",
-            .delete_remote => "Delete remote",
+            .new_remote => "New Remote",
+            .new_page => "New Page",
+            .clear_button => "Clear Button",
+            .delete_page => "Delete Page",
+            .delete_remote => "Delete Remote",
         };
     }
 };
@@ -374,7 +374,7 @@ pub const Infrared = struct {
             self.mode = .browse;
             return;
         }
-        // Not the Enter that picked New remote, still held.
+        // Not the Enter that picked New Remote, still held.
         if (event.is(.enter)) return if (!event.repeat) self.finishRenaming();
         if (event.is(.up) or event.is(.down)) {
             renaming.focusedField().leave();
@@ -430,30 +430,30 @@ pub const Infrared = struct {
     fn pick(self: *Infrared, chosen: MenuItem) void {
         switch (chosen) {
             .new_remote => {
-                const index = self.remotes.addRemote() catch return self.refuse("6 remotes at most");
+                const index = self.remotes.addRemote() catch return self.refuse("The limit is 6 remotes.");
                 self.remote = index;
                 self.pages[index] = 0;
                 self.slot = 0;
-                self.edited("Remote added");
+                self.edited("Remote Added");
                 // Its name field empty, so that typing names it; Esc keeps "Remote 3".
                 self.startRenaming();
                 self.renaming.field.selected = 1;
                 self.renaming.name.setText("");
             },
             .new_page => {
-                self.current().addPage() catch return self.refuse("4 pages at most");
+                self.current().addPage() catch return self.refuse("The limit is 4 pages.");
                 self.pages[self.remote] = self.current().pages() - 1;
                 self.slot = 0;
-                self.edited("Page added");
+                self.edited("Page Added");
             },
             .clear_button => {
-                if (self.selected().command == null) return self.refuse("Nothing to clear");
+                if (self.selected().command == null) return self.refuse("There is nothing to clear.");
                 self.selected().command = null;
-                self.edited("Button cleared");
+                self.edited("Button Cleared");
             },
             .delete_page, .delete_remote => {
-                if (chosen == .delete_page and self.current().pages() == 1) return self.refuse("A remote keeps one page");
-                if (chosen == .delete_remote and self.remotes.count == 1) return self.refuse("One remote always stays");
+                if (chosen == .delete_page and self.current().pages() == 1) return self.refuse("A remote keeps one page.");
+                if (chosen == .delete_remote and self.remotes.count == 1) return self.refuse("One remote always stays.");
                 self.ask();
             },
         }
@@ -466,7 +466,7 @@ pub const Infrared = struct {
                 const shown = self.current();
                 shown.deletePage(self.page()) catch unreachable;
                 self.pages[self.remote] = @min(self.page(), shown.pages() - 1);
-                self.edited("Page deleted");
+                self.edited("Page Deleted");
             },
             .delete_remote => {
                 const count = self.remotes.count;
@@ -474,7 +474,7 @@ pub const Infrared = struct {
                 // Each remote keeps the page it showed.
                 std.mem.copyForwards(usize, self.pages[self.remote .. count - 1], self.pages[self.remote + 1 .. count]);
                 self.remote = @min(self.remote, self.remotes.count - 1);
-                self.edited("Remote deleted");
+                self.edited("Remote Deleted");
             },
             else => unreachable,
         }
@@ -626,38 +626,38 @@ pub const Infrared = struct {
         var described: [24]u8 = undefined;
         return switch (self.mode) {
             .listening => if (shown.label.len > 0)
-                std.fmt.bufPrint(buffer, "Press {s} on its remote", .{shown.label.slice()}) catch "Press the button"
+                std.fmt.bufPrint(buffer, "Press {s} on its remote.", .{shown.label.slice()}) catch "Press the button."
             else
-                "Press the button on its remote",
-            .captured => std.fmt.bufPrint(buffer, "{s} / ent saves", .{self.captured.?.describe(&described)}) catch "",
+                "Press the button on its remote.",
+            .captured => std.fmt.bufPrint(buffer, "{s}: Enter saves it.", .{self.captured.?.describe(&described)}) catch "",
             .renaming, .browse, .editing, .confirming => switch (self.message) {
                 .sent => sent: {
                     const what = self.sent[0..self.sent_len];
                     const verb = if (self.hold != null) "Sending" else "Sent";
                     if (self.repeats == 0) break :sent std.fmt.bufPrint(buffer, "{s} {s}", .{ verb, what }) catch "";
                     // The long form only where it leaves room for the page number.
-                    const long = std.fmt.bufPrint(buffer, "{s} {s} +{d} repeats", .{ verb, what, self.repeats }) catch "";
+                    const long = std.fmt.bufPrint(buffer, "{s} {s} +{d} Repeats", .{ verb, what, self.repeats }) catch "";
                     if (long.len > 0 and long.len <= 32) break :sent long;
                     break :sent std.fmt.bufPrint(buffer, "{s} {s} +{d}", .{ verb, what, self.repeats }) catch "";
                 },
-                .saved => "Saved / ready to send",
-                .not_saved => "Learned, but not saved",
+                .saved => "It is saved and ready to send.",
+                .not_saved => "It is learned, but not saved.",
                 .renamed => "Renamed",
-                .rename_not_saved => "Renamed, but not saved",
+                .rename_not_saved => "It is renamed, but not saved.",
                 .edited, .refused => self.edit_note,
-                .edit_not_saved => std.fmt.bufPrint(buffer, "{s}, not saved", .{self.edit_note}) catch "",
-                .no_transmitter => self.transmitter_problem orelse "No infrared transmitter",
-                .no_receiver => self.receiver_problem orelse "No infrared receiver",
-                .send_failed => "Sending failed",
+                .edit_not_saved => std.fmt.bufPrint(buffer, "{s}, Not Saved", .{self.edit_note}) catch "",
+                .no_transmitter => self.transmitter_problem orelse "No Infrared Transmitter",
+                .no_receiver => self.receiver_problem orelse "No Infrared Receiver",
+                .send_failed => "Sending failed.",
                 // Line 0: the file itself couldn't be read, so no line has the mistake.
                 .file_error => if (self.file_line == 0)
-                    "Can't read infrared.conf"
+                    "infrared.conf can't be read."
                 else
-                    std.fmt.bufPrint(buffer, "infrared.conf line {d} unread", .{self.file_line}) catch "",
+                    std.fmt.bufPrint(buffer, "Check line {d} of infrared.conf.", .{self.file_line}) catch "",
                 .none => if (shown.command == null)
-                    (if (self.port.canLearn()) "Empty / press L to learn" else "Empty / no infrared receiver")
+                    (if (self.port.canLearn()) "It's empty. Press L to learn it." else "Empty, No Infrared Receiver")
                 else
-                    (if (self.port.canSend()) "Ready to send" else "No infrared transmitter"),
+                    (if (self.port.canSend()) "Ready to Send" else "No Infrared Transmitter"),
             },
         };
     }
@@ -676,7 +676,7 @@ pub const Infrared = struct {
         if (is_selected and self.mode == .listening) return "...";
         if (is_selected and self.mode == .captured) return self.captured.?.tag();
         if (button.command) |*command| return command.tag();
-        return if (is_selected) "new" else "---";
+        return if (is_selected) "New" else "---";
     }
 
     /// The buttons of the page as tiles, three to a row as on Home: each with its label, and
@@ -708,14 +708,14 @@ pub const Infrared = struct {
 
     fn renameScreen(self: *const Infrared, ui: *kit.Ui) void {
         const renaming = &self.renaming;
-        ui.title(ui.print("infrared / rename {s}", .{renaming.focused().language().label()}));
-        ui.hint("ent", "save");
-        ui.hint("fn+f/x", "field");
-        ui.hint("esc", "cancel");
-        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+        ui.title(ui.print("Infrared / Rename {s}", .{renaming.focused().language().label()}));
+        ui.hint("Ent", "Save");
+        ui.hint("Fn+F/X", "Field");
+        ui.hint("Esc", "Cancel");
+        ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
         ui.add(.{
-            nameField(ui, &renaming.label, "button", renaming.field.selected == 0),
-            nameField(ui, &renaming.name, "remote", renaming.field.selected == 1),
+            nameField(ui, &renaming.label, "Button", renaming.field.selected == 0),
+            nameField(ui, &renaming.name, "Remote", renaming.field.selected == 1),
             ui.column().padding(.medium).children(.{
                 if (renaming.problem) |problem| ui.text(problem).wrap().color(.highlight) else ui.text(rename_rules).wrap(),
             }),
@@ -726,12 +726,12 @@ pub const Infrared = struct {
     fn editScreen(self: *const Infrared, ui: *kit.Ui) void {
         const shown = &self.remotes.list[self.remote];
         const button = &shown.buttons[self.page() * per_page + self.slot];
-        ui.title("infrared / edit");
-        if (self.mode != .confirming) ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "pick" }, .{ .key = "esc", .action = "back" } });
+        ui.title("Infrared / Edit");
+        if (self.mode != .confirming) ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Pick" }, .{ .key = "Esc", .action = "Back" } });
         ui.add(.{
             ui.row().paddingX(.tiny).children(.{
-                ui.text(if (button.label.len > 0) button.label.slice() else "No label").color(.name).grow(),
-                ui.textf("{s}, page {d} / {d}", .{ shown.name.slice(), self.page() + 1, shown.pages() }),
+                ui.text(if (button.label.len > 0) button.label.slice() else "No Label").color(.name).grow(),
+                ui.textf("{s}, Page {d} / {d}", .{ shown.name.slice(), self.page() + 1, shown.pages() }),
             }),
             ui.menu(&self.menu, &menu_labels).fillWidth(),
         });
@@ -742,24 +742,24 @@ pub const Infrared = struct {
         if (self.mode == .renaming) return self.renameScreen(ui);
         if (self.mode == .editing or self.mode == .confirming) return self.editScreen(ui);
         const shown = &self.remotes.list[self.remote];
-        ui.title(ui.print("infrared / {s}", .{shown.name.slice()}));
+        ui.title(ui.print("Infrared / {s}", .{shown.name.slice()}));
         ui.hints(switch (self.mode) {
             // An empty button sends nothing, so its hints teach renaming instead.
             // N for the next page has no room but is in the help: the line under the buttons
             // shows the page, and Z/C turn it at the edge.
             .browse => if (shown.buttons[self.page() * per_page + self.slot].command == null)
-                &.{ .{ .key = "l", .action = "learn" }, .{ .key = "r", .action = "name" }, .{ .key = "m", .action = "edit" }, .{ .key = "tab", .action = "next" } }
+                &.{ .{ .key = "L", .action = "Learn" }, .{ .key = "R", .action = "Name" }, .{ .key = "M", .action = "Edit" }, .{ .key = "Tab", .action = "Next" } }
             else
-                &.{ .{ .key = "ent", .action = "send" }, .{ .key = "l", .action = "learn" }, .{ .key = "m", .action = "edit" }, .{ .key = "tab", .action = "next" } },
-            .listening => &.{.{ .key = "esc", .action = "cancel" }},
-            .captured => &.{ .{ .key = "ent", .action = "save" }, .{ .key = "l", .action = "again" }, .{ .key = "esc", .action = "cancel" } },
+                &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "L", .action = "Learn" }, .{ .key = "M", .action = "Edit" }, .{ .key = "Tab", .action = "Next" } },
+            .listening => &.{.{ .key = "Esc", .action = "Cancel" }},
+            .captured => &.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "L", .action = "Again" }, .{ .key = "Esc", .action = "Cancel" } },
             .renaming, .editing, .confirming => unreachable,
         });
         if (self.mode == .browse) {
-            ui.help(&.{.{ .key = "fxzc", .action = "select" }});
-            if (shown.pages() > 1) ui.help(&.{.{ .key = "n", .action = "next page" }});
+            ui.help(&.{.{ .key = "FXZC", .action = "Select" }});
+            if (shown.pages() > 1) ui.help(&.{.{ .key = "N", .action = "Next Page" }});
             // The hints have it for an empty button.
-            if (shown.buttons[self.page() * per_page + self.slot].command != null) ui.help(&.{.{ .key = "r", .action = "rename" }});
+            if (shown.buttons[self.page() * per_page + self.slot].command != null) ui.help(&.{.{ .key = "R", .action = "Rename" }});
         }
         var status_buffer: [48]u8 = undefined;
         ui.add(.{
@@ -940,13 +940,13 @@ test "the tour's example is done when TV shows Back after Sound, and only then" 
 
 test "the help on Fn+H has the keys that the hints leave out" {
     const app = startSimulated(null);
-    try expectHelp(app, "n");
-    try expectHelp(app, "r");
+    try expectHelp(app, "N");
+    try expectHelp(app, "R");
     // Mute is empty, so its hints have R already.
     _ = letter(app, 'x');
-    try expectHelp(app, "fxzc");
+    try expectHelp(app, "FXZC");
     _ = letter(app, 'r');
-    try expectHelp(app, "ctrl+spc");
+    try expectHelp(app, "Ctrl+Spc");
 }
 
 test "Mute is learned from the remote, saved to the file, and sent" {
@@ -1115,14 +1115,14 @@ test "without a transmitter or receiver the line says so, not that it is ready" 
     const app = &test_app;
     app.load();
     var buffer: [48]u8 = undefined;
-    try std.testing.expectEqualStrings("No infrared transmitter", app.status(&buffer)); // Power
+    try std.testing.expectEqualStrings("No Infrared Transmitter", app.status(&buffer)); // Power
     _ = letter(app, 'x'); // Mute, which is empty
-    try std.testing.expectEqualStrings("Empty / no infrared receiver", app.status(&buffer));
+    try std.testing.expectEqualStrings("Empty, No Infrared Receiver", app.status(&buffer));
     renderBoth(app);
     const simulated = startSimulated(null);
-    try std.testing.expectEqualStrings("Ready to send", simulated.status(&buffer));
+    try std.testing.expectEqualStrings("Ready to Send", simulated.status(&buffer));
     _ = letter(simulated, 'x');
-    try std.testing.expectEqualStrings("Empty / press L to learn", simulated.status(&buffer));
+    try std.testing.expectEqualStrings("It's empty. Press L to learn it.", simulated.status(&buffer));
 }
 
 test "a file of remotes that can't be read says so, without a line" {
@@ -1136,7 +1136,7 @@ test "a file of remotes that can't be read says so, without a line" {
     const app = startSimulated(path);
     try std.testing.expectEqual(Message.file_error, app.message);
     var buffer: [48]u8 = undefined;
-    try std.testing.expectEqualStrings("Can't read infrared.conf", app.status(&buffer));
+    try std.testing.expectEqualStrings("infrared.conf can't be read.", app.status(&buffer));
 }
 
 test "a held button sends its frame, then repeat codes only while held" {
@@ -1187,7 +1187,7 @@ test "a missing driver is named with the command that loads it, in full" {
     var device: lirc.Device = .{};
     try std.testing.expectEqualStrings(lirc.receiver_missing, device.problem(lirc.receiver_missing));
     device.found[1] = .{ .is_denied = true };
-    try std.testing.expectEqualStrings("No permission for /dev/lirc1", device.problem(lirc.receiver_missing));
+    try std.testing.expectEqualStrings("No Permission for /dev/lirc1", device.problem(lirc.receiver_missing));
 }
 
 test "without a device it says so, and a file with a mistake is left alone" {
@@ -1242,7 +1242,7 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     const path = try tempFile(&home, &file_buffer);
     const app = startSimulated(path);
     var line: [48]u8 = undefined;
-    // M opens the menu on New remote; F/X move and Esc goes back.
+    // M opens the menu on New Remote; F/X move and Esc goes back.
     _ = letter(app, 'm');
     try std.testing.expectEqual(Mode.editing, app.mode);
     try std.testing.expectEqual(MenuItem.new_remote, app.item());
@@ -1253,7 +1253,7 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     try std.testing.expectEqual(MenuItem.new_remote, app.item());
     _ = key(app, .{ .named = .esc }, true);
     try std.testing.expectEqual(Mode.browse, app.mode);
-    // New remote: it is shown at once, with its name field empty for typing.
+    // New Remote: it is shown at once, with its name field empty for typing.
     pickItem(app, .new_remote);
     try std.testing.expectEqual(3, app.remotes.count);
     try std.testing.expectEqual(2, app.remote);
@@ -1264,13 +1264,13 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqualStrings("Fan", app.current().name.slice());
     try std.testing.expectEqual(null, app.selected().command);
-    // Tab comes round to the TV; New page adds a third and shows it.
+    // Tab comes round to the TV; New Page adds a third and shows it.
     _ = key(app, .{ .named = .tab }, true);
     try std.testing.expectEqualStrings("TV", app.current().name.slice());
     pickItem(app, .new_page);
     try std.testing.expectEqual(3, app.current().pages());
     try std.testing.expectEqual(2, app.page());
-    try std.testing.expectEqualStrings("Page added", status(app, &line));
+    try std.testing.expectEqualStrings("Page Added", status(app, &line));
     renderBoth(app);
     // Mute is empty, so there is nothing to clear; once learned, Clear empties it.
     _ = letter(app, 'n');
@@ -1278,7 +1278,7 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
     pickItem(app, .clear_button);
     try std.testing.expectEqual(Mode.browse, app.mode);
-    try std.testing.expectEqualStrings("Nothing to clear", status(app, &line));
+    try std.testing.expectEqualStrings("There is nothing to clear.", status(app, &line));
     _ = letter(app, 'l');
     play(app, 500);
     _ = key(app, .{ .named = .enter }, true);
@@ -1286,7 +1286,7 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     pickItem(app, .clear_button);
     try std.testing.expectEqual(null, app.selected().command);
     try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
-    try std.testing.expectEqualStrings("Button cleared", status(app, &line));
+    try std.testing.expectEqualStrings("Button Cleared", status(app, &line));
     // A new start reads all of it from the file.
     var text_buffer: [4096]u8 = undefined;
     const text = try std.Io.Dir.cwd().readFile(std.testing.io, path, &text_buffer);
@@ -1307,7 +1307,7 @@ test "a deletion asks first: Cancel and Esc keep everything, Delete takes the pa
     const app = startSimulated(path);
     var line: [48]u8 = undefined;
     const before = written(app, &test_before);
-    // On page two, Delete page asks, with Cancel focused: Enter keeps the page.
+    // On page two, Delete Page asks, with Cancel focused: Enter keeps the page.
     _ = letter(app, 'n');
     pickItem(app, .delete_page);
     try std.testing.expectEqual(Mode.confirming, app.mode);
@@ -1333,12 +1333,12 @@ test "a deletion asks first: Cancel and Esc keep everything, Delete takes the pa
     try std.testing.expectEqual(1, app.current().pages());
     try std.testing.expectEqual(0, app.page());
     try std.testing.expectEqualStrings("Power", app.current().buttons[0].label.slice());
-    try std.testing.expectEqualStrings("Page deleted", status(app, &line));
+    try std.testing.expectEqualStrings("Page Deleted", status(app, &line));
     // The last page stays, and says why.
     pickItem(app, .delete_page);
     try std.testing.expectEqual(Mode.browse, app.mode);
-    try std.testing.expectEqualStrings("A remote keeps one page", status(app, &line));
-    // Delete remote takes the TV; Sound moves up.
+    try std.testing.expectEqualStrings("A remote keeps one page.", status(app, &line));
+    // Delete Remote takes the TV; Sound moves up.
     pickItem(app, .delete_remote);
     try std.testing.expectEqual(Mode.confirming, app.mode);
     renderBoth(app);
@@ -1346,9 +1346,9 @@ test "a deletion asks first: Cancel and Esc keep everything, Delete takes the pa
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(1, app.remotes.count);
     try std.testing.expectEqualStrings("Sound", app.current().name.slice());
-    try std.testing.expectEqualStrings("Remote deleted", status(app, &line));
+    try std.testing.expectEqualStrings("Remote Deleted", status(app, &line));
     pickItem(app, .delete_remote);
-    try std.testing.expectEqualStrings("One remote always stays", status(app, &line));
+    try std.testing.expectEqualStrings("One remote always stays.", status(app, &line));
     const again = startSimulated(path);
     try std.testing.expectEqual(1, again.remotes.count);
     try std.testing.expectEqualStrings("Sound", again.remotes.remote(0).name.slice());
@@ -1367,14 +1367,14 @@ test "six remotes and four pages at most, and without a file the changes stay in
     pickItem(app, .new_remote);
     try std.testing.expectEqual(Mode.browse, app.mode);
     try std.testing.expectEqual(6, app.remotes.count);
-    try std.testing.expectEqualStrings("6 remotes at most", status(app, &line));
+    try std.testing.expectEqualStrings("The limit is 6 remotes.", status(app, &line));
     pickItem(app, .new_page);
-    try std.testing.expectEqualStrings("Page added, not saved", status(app, &line));
+    try std.testing.expectEqualStrings("Page Added, Not Saved", status(app, &line));
     pickItem(app, .new_page);
     pickItem(app, .new_page);
     pickItem(app, .new_page);
     try std.testing.expectEqual(4, app.current().pages());
-    try std.testing.expectEqualStrings("4 pages at most", status(app, &line));
+    try std.testing.expectEqualStrings("The limit is 4 pages.", status(app, &line));
     renderBoth(app);
 }
 

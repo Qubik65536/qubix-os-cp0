@@ -43,7 +43,7 @@ impl Demo for Alert {
             return Reply::Stay;
         }
         self.shown = !self.shown;
-        self.control.result = if self.shown { "" } else { "Dismissed. Enter shows it again." }.into();
+        self.control.result = if self.shown { "" } else { "It's dismissed. Enter shows it again." }.into();
         Reply::Stay
     }
 
@@ -52,14 +52,17 @@ impl Demo for Alert {
         let notice = if !self.shown {
             ui.box_()
         } else {
-            let title = if failed { "Could not save" } else { "Storage almost full" };
-            let message =
-                if failed { "Free 2 MB, then press Enter to retry." } else { "12 MB left. Old recordings use most." };
+            let title = if failed { "Could Not Save" } else { "Storage Almost Full" };
+            let message = if failed {
+                "Free 2 MB, then press Enter to retry."
+            } else {
+                "12 MB are left. Old recordings use most."
+            };
             ui.alert(title, message, AlertOptions { failed })
                 .fill_width()
                 .disabled(self.control.disabled())
-                .child(ui.text("Enter dismisses"))
+                .child(ui.text("Enter dismisses it."))
         };
-        self.control.view(ui, &[Hint { key: "ent", action: "dismiss" }], notice);
+        self.control.view(ui, &[Hint { key: "Ent", action: "Dismiss" }], notice);
     }
 }

@@ -48,8 +48,8 @@ let create () =
 let grid_screen selected =
   let open Qubix.Ui in
   let page = selected / Ui.per_page in
-  title (if page = 0 then "catalogue" else "components");
-  hints [ ("ent", "open"); ("fxzc", "move"); ("spc", "find") ];
+  title (if page = 0 then "Catalogue" else "Components");
+  hints [ ("Ent", "Open"); ("FXZC", "Move"); ("Spc", "Find") ];
   pages (Array.length Demo.categories / Ui.per_page) page;
   let tile_at index =
     let category = Demo.categories.(index) in
@@ -64,8 +64,8 @@ let grid_screen selected =
    an app. *)
 let list_screen category state names =
   let open Qubix.Ui in
-  title (String.lowercase_ascii (Demo.title category));
-  hints [ ("f/x", "move"); ("ent", "open"); ("spc", "find"); ("esc", "back") ];
+  title (Demo.title category);
+  hints [ ("F/X", "Move"); ("Ent", "Open"); ("Spc", "Find"); ("Esc", "Back") ];
   if names = [||] then add (empty_state "No examples here yet." ~detail:"Add one in src/demos and list it in src/demos.ml.")
   else add (list state names)
 
@@ -73,10 +73,10 @@ let list_screen category state names =
    language, as on Home. *)
 let search_screen field state names =
   let open Qubix.Ui in
-  title ("find " ^ Qubix.field_label field);
-  hints [ ("ent", "open"); ("fn+f/x", "move"); ("esc", "back") ];
+  title ("Find " ^ Qubix.field_label field);
+  hints [ ("Ent", "Open"); ("Fn+F/X", "Move"); ("Esc", "Back") ];
   add (input field "~$");
-  add (if names = [||] then empty_state "no example has this in its name" else list state names)
+  add (if names = [||] then empty_state "No example has this in its name." else list state names)
 
 (* The guide of a demo: its states, if it has some, at the place the demo shows them; when to use
    it, which keys to try and what to check; and at the bottom what kind of demo it is and its
@@ -84,12 +84,12 @@ let search_screen field state names =
 let guide_screen (demo : Demo.t) =
   let open Qubix.Ui in
   let info = demo.info in
-  title (String.lowercase_ascii info.name);
+  title info.name;
   (match demo.states with
   | Some states ->
-      hints [ ("z/c", "state"); ("fn+h", "demo"); ("esc", "back") ];
+      hints [ ("Z/C", "State"); ("Fn+H", "Demo"); ("Esc", "Back") ];
       add (tabs ~style:Segmented { (Qubix.Tabs_state.make ()) with selected = states.current () } states.names)
-  | None -> hints [ ("fn+h", "demo"); ("esc", "back") ]);
+  | None -> hints [ ("Fn+H", "Demo"); ("Esc", "Back") ]);
   let paragraphs = column () |> gap Small |> children [ text info.use_case |> wrap |> color Name; text info.keys |> wrap; text info.result |> wrap ] in
   column () |> grow |> padding_x Medium |> padding_y Tiny
   |> children [ paragraphs; spacer (); text (Demo.label info.kind); text ("src/demos/" ^ info.file ^ ".ml") |> color Highlight ]

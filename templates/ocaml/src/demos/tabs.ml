@@ -3,7 +3,7 @@
 type state = Normal | Modified | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Modified, "Modified"); (Disabled, "Disabled") |]
-let documents = [| "main"; "notes"; "log" |]
+let documents = [| "Main"; "Notes"; "Log" |]
 let shown = Qubix.Tabs_state.make ()
 
 (* The guide picked another state. *)
@@ -24,10 +24,10 @@ let handle_key (key : Qubix.key) : Demo.reply =
 let view () =
   let open Qubix.Ui in
   (* An asterisk marks the modified document. *)
-  let labels = [| "main"; (if Control.state control = Modified then "notes*" else "notes"); "log" |] in
+  let labels = [| "Main"; (if Control.state control = Modified then "Notes*" else "Notes"); "Log" |] in
   column () |> fill_width
   |> children [ tabs shown labels; column () |> border Main |> padding Large |> child (text documents.(shown.selected)) ]
-  |> Control.view control ~hints:[ ("ctrl+tab", "next"); ("z/c", "move") ]
+  |> Control.view control ~hints:[ ("Ctrl+Tab", "Next"); ("Z/C", "Move") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -38,7 +38,7 @@ let demo =
       file = "tabs";
       api = [ "ui.tabs"; "TabsState"; "TabsState.next" ];
       terms = [ "documents"; "ctrl+tab"; "pages" ];
-      use_case = "Several documents or views in one place, as in Editor.";
+      use_case = "Keep several documents or views in one place, as in Editor.";
       keys = "Ctrl+Tab or Z/C switches.";
       result = "An asterisk marks a modified document.";
     }

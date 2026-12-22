@@ -13,7 +13,7 @@ using qubix::Role;
 using qubix::Space;
 
 enum class State { normal, no_text, disabled };
-constexpr std::string_view states[] = {"Normal", "No text", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "No Text", "Disabled"};
 constexpr std::string_view sample = "Hello Qubix";
 
 struct Clipboard {
@@ -26,11 +26,11 @@ struct Clipboard {
         if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         if (control.state() == State::no_text) {
-            control.result = "Nothing selected: nothing copied";
+            control.result = "Nothing is selected to copy.";
             return Reply::stay;
         }
         copied = true;
-        printed = std::format("Copied {} characters", sample.size());
+        printed = std::format("{} characters are copied.", sample.size());
         control.result = printed;
         return Reply::stay;
     }
@@ -39,9 +39,9 @@ struct Clipboard {
         // The sample is the selection, unless the state has none. It keeps its height either way.
         auto selection = ui.text(sample).padding_y(Space::tiny);
         if (control.state() != State::no_text) selection.background(Role::main).color(Role::text_on_main);
-        control.view(ui, {{"ent", "copy"}}, ui.column().gap(Space::medium).disabled(control.disabled()).children(
-            ui.row().alignment(qubix::Align::center).children(ui.text("Say "), selection, ui.text(" to your friends")),
-            ui.textf("clipboard: {}", copied ? sample : "empty").color(Role::name)));
+        control.view(ui, {{"Ent", "Copy"}}, ui.column().gap(Space::medium).disabled(control.disabled()).children(
+            ui.row().alignment(qubix::Align::center).children(ui.text("Say "), selection, ui.text(" to your friends.")),
+            ui.textf("Clipboard: {}", copied ? sample : "Empty").color(Role::name)));
     }
 };
 

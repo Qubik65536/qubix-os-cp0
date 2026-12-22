@@ -16,7 +16,7 @@ let handle_key key : Demo.reply =
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
         share := Control.adjust !share 1 smallest largest key;
-        control.result <- (if !share = smallest || !share = largest then "Smallest pane reached" else "")
+        control.result <- (if !share = smallest || !share = largest then "Smallest Pane Reached" else "")
       end;
       Stay
 
@@ -24,18 +24,18 @@ let view () =
   let open Qubix.Ui in
   split_view (text "Files" |> color Name) (text "Preview" |> color Name) ~share:(!share * 10)
     ~stacked:(Control.state control = Stacked) ~disabled:(Control.disabled control)
-  |> Control.view control ~hints:[ ("z/c", "resize") ]
+  |> Control.view control ~hints:[ ("Z/C", "Resize") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
     {
-      name = "Split view";
+      name = "Split View";
       category = Views;
       kind = Component;
       file = "split_view";
       api = [ "ui.splitView" ];
       terms = [ "panes"; "divider"; "preview"; "columns" ];
-      use_case = "Two things side by side, such as files and a preview.";
+      use_case = "Show two things side by side, such as files and a preview.";
       keys = "Z/C moves the divider.";
       result = "Neither pane gets smaller than three tenths.";
     }

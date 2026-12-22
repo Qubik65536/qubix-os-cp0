@@ -136,16 +136,16 @@ test "two rows and the menu keep their own selections" {
     try expect(inventory.rows[0].count.value == 13);
     try expect(inventory.rows[1].count.value == 6);
     try expect(app.navigation.screen(.counter).parts.count.value == 7);
-    try expectHints(&app, "f/x select z - c + esc back");
+    try expectHints(&app, "F/X Select Z - C + Esc Back");
 }
 
 test "the stopwatch pauses on leaving, keeps its time, and its hint follows" {
     var app: App = .{};
     for (0..3) |_| try tap(&app, "x");
     try tap(&app, "enter");
-    try expectHints(&app, "ent start esc back");
+    try expectHints(&app, "Ent Start Esc Back");
     try tap(&app, "enter");
-    try expectHints(&app, "ent pause esc back");
+    try expectHints(&app, "Ent Pause Esc Back");
     try expect(app.tickInterval() == 100);
     _ = app.tick(350);
     try tap(&app, "esc");
@@ -155,24 +155,24 @@ test "the stopwatch pauses on leaving, keeps its time, and its hint follows" {
     try tap(&app, "enter");
     const stopwatch = app.navigation.screen(.stopwatch);
     try expect(!stopwatch.running and stopwatch.elapsed_ms == 350);
-    try expectHints(&app, "ent start esc back");
+    try expectHints(&app, "Ent Start Esc Back");
     try tap(&app, "esc");
-    try expectHints(&app, "f/x select ent open esc quit");
+    try expectHints(&app, "F/X Select Ent Open Esc Quit");
 }
 
 test "the question's hints replace the counter's, which come back when it closes" {
     var counter: Counter = .{};
-    try expectHints(&counter, "z - c + ent reset esc back");
+    try expectHints(&counter, "Z - C + Ent Reset Esc Back");
     try tap(&counter, "enter");
-    try expectHints(&counter, "z/c move ent choose esc keep");
+    try expectHints(&counter, "Z/C Move Ent Choose Esc Keep");
     try tap(&counter, "esc");
-    try expectHints(&counter, "z - c + ent reset esc back");
+    try expectHints(&counter, "Z - C + Ent Reset Esc Back");
     try expect(counter.parts.count.value == 7);
 }
 
 test "Reset on Space instead of Enter: the hint names Space, and Enter does nothing" {
     var counter: Counter = .{ .keys = Counter.default_keys.remap(.reset, .space) };
-    try expectHints(&counter, "z - c + spc reset esc back");
+    try expectHints(&counter, "Z - C + Spc Reset Esc Back");
     try tap(&counter, "enter");
     try expect(counter.question == null);
     try tap(&counter, "space");
@@ -180,15 +180,15 @@ test "Reset on Space instead of Enter: the hint names Space, and Enter does noth
 }
 
 test "a shorter label changes the hint and leaves the key" {
-    var counter: Counter = .{ .keys = Counter.default_keys.relabel(.reset, "zero") };
-    try expectHints(&counter, "z - c + ent zero esc back");
+    var counter: Counter = .{ .keys = Counter.default_keys.relabel(.reset, "Zero") };
+    try expectHints(&counter, "Z - C + Ent Zero Esc Back");
     try tap(&counter, "enter");
     try expect(counter.question != null);
 }
 
 test "two sliders in one form: X moves the focus, C changes Brightness, and the hints follow" {
     var preferences: Preferences = .{};
-    try expectHints(&preferences, "f/x field z - c + esc back");
+    try expectHints(&preferences, "F/X Field Z - C + Esc Back");
     try tap(&preferences, "x");
     try tap(&preferences, "c");
     try expect(preferences.controls.value(.brightness) == 45 and preferences.controls.value(.volume) == 70);
@@ -213,7 +213,7 @@ test "Brightness at 95: the first C reports one change to 100, the second none" 
 
 test "a contact: a missing name and an unknown city are refused, then it is saved after the question" {
     var contact: Contact = .{};
-    try expectHints(&contact, "fn+f/x field ent save esc back");
+    try expectHints(&contact, "Fn+F/X Field Ent Save Esc Back");
     try tap(&contact, "enter");
     try expect(contact.problem != null and contact.form.focus == .name and contact.form.invalid.contains(.name));
     try typeText(&contact, "Ana");
@@ -226,7 +226,7 @@ test "a contact: a missing name and an unknown city are refused, then it is save
     try typeText(&contact, "is");
     try tap(&contact, "enter");
     try expect(contact.question != null and std.mem.eql(u8, contact.form.value(.city), "Lisbon"));
-    try expectHints(&contact, "z/c move ent choose esc edit");
+    try expectHints(&contact, "Z/C Move Ent Choose Esc Edit");
     // Save is selected first, but Esc keeps the form as it is.
     try tap(&contact, "esc");
     try expect(contact.question == null and contact.saved == 0 and std.mem.eql(u8, contact.form.value(.name), "Ana"));
@@ -240,12 +240,12 @@ test "a contact in Chinese: Pinyin spells the city, and Esc drops a word before 
     try typeText(&contact, "Li");
     try tap(&contact, "down");
     try tap(&contact, "ctrl+space");
-    try expectHints(&contact, "fn+f/x field ent save esc back");
+    try expectHints(&contact, "Fn+F/X Field Ent Save Esc Back");
     try typeText(&contact, "beijing");
     try expect(contact.form.controlConst(.city).isComposing());
     // While a word is spelled its hints replace the screen's, and Esc only drops it.
     var buffer: [128]u8 = undefined;
-    try expect(std.mem.indexOf(u8, try hintsOf(&contact, &buffer), "save") == null);
+    try expect(std.mem.indexOf(u8, try hintsOf(&contact, &buffer), "Save") == null);
     try tap(&contact, "esc");
     try expect(contact.form.value(.city).len == 0);
     try typeText(&contact, "beijing");
@@ -260,8 +260,8 @@ test "a contact in Chinese: Pinyin spells the city, and Esc drops a word before 
 /// A screen with a command that ends the whole app, wherever it is open.
 const Quitter = struct {
     const keys = kit.Bindings(enum { quit, back }).init(.{
-        .quit = .press('q', "quit"),
-        .back = .press(.esc, "back"),
+        .quit = .press('q', "Quit"),
+        .back = .press(.esc, "Back"),
     });
 
     pub fn handleKey(_: *Quitter, event: kit.KeyEvent) kit.Action {
@@ -272,7 +272,7 @@ const Quitter = struct {
     }
 
     pub fn view(_: *const Quitter, b: kit.Builder) kit.Screen {
-        return .{ .title = "quitter", .body = b.text("Q ends the app"), .hints = keys.hints() };
+        return .{ .title = "Quitter", .body = b.text("Q ends the app."), .hints = keys.hints() };
     }
 };
 
@@ -280,8 +280,8 @@ const Quitter = struct {
 /// while a page is open, on its own clock.
 const Recorder = struct {
     const Pages = kit.Navigation(.{
-        .stopwatch = kit.page("stopwatch", Stopwatch),
-        .quitter = kit.page("quitter", Quitter),
+        .stopwatch = kit.page("Stopwatch", Stopwatch),
+        .quitter = kit.page("Quitter", Quitter),
     });
 
     pages: Pages = .{},
@@ -307,7 +307,7 @@ const Recorder = struct {
     }
 
     pub fn view(self: *const Recorder, b: kit.Builder) kit.Screen {
-        return self.pages.view(b) orelse .{ .title = "recorder", .body = b.textf("{d} ms recorded", .{self.recorded_ms}) };
+        return self.pages.view(b) orelse .{ .title = "Recorder", .body = b.textf("{d} ms Recorded", .{self.recorded_ms}) };
     }
 };
 

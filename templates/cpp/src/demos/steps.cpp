@@ -30,7 +30,7 @@ struct Steps {
         int step = control::step(key);
         if (step == 0 || control.refused()) return Reply::stay;
         if (step > 0 && control.state() == State::error && current == network) {
-            control.result = "Fix Network first";
+            control.result = "Fix Network first.";
             return Reply::stay;
         }
         current = static_cast<size_t>(std::clamp(static_cast<int>(current) + step, 0, static_cast<int>(std::size(names)) - 1));
@@ -39,7 +39,7 @@ struct Steps {
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"z/c", "step"}}, ui.steps(names, current, {
+        control.view(ui, {{"Z/C", "Step"}}, ui.steps(names, current, {
             .failed = control.state() == State::error ? std::optional(network) : std::nullopt,
             .disabled = control.disabled(),
         }));
@@ -57,7 +57,7 @@ extern constexpr Demo demo = Demo::of<Steps>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A sequence such as setup: done, current and still to come.",
+        .use = "Show a sequence, such as setup: done, current and still to come.",
         .keys = "Z/C moves between steps.",
         .result = "An error stops you moving past it until it is fixed.",
     },

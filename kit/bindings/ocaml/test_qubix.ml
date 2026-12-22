@@ -26,8 +26,8 @@ module Counter = struct
       [
         Binding.repeatable Less Left "-";
         Binding.repeatable More Right "+";
-        Binding.press Reset Enter "reset";
-        Binding.press Leave Back "back";
+        Binding.press Reset Enter "Reset";
+        Binding.press Leave Back "Back";
       ]
 
   let update model key =
@@ -49,7 +49,7 @@ module Counter = struct
         | None -> (model, Action.Stay))
 
   let view b model =
-    Screen.make ~title:"parts"
+    Screen.make ~title:"Parts"
       ~body:(Builder.list_row b model.parts.label ~value:(string_of_int model.parts.value))
       ~hints:(Bindings.hints keys)
       ?modal:(Option.map (Builder.dialog b) model.question)
@@ -61,11 +61,11 @@ let test_bindings () =
   check "a held enter does nothing" (Bindings.match_key Counter.keys (held (key Key.enter)) = None);
   check "a held c counts" (Bindings.match_key Counter.keys (held (typed 'c')) = Some Counter.More);
   check "ctrl+c is not c" (Bindings.match_key Counter.keys { (typed 'c') with ctrl = true } = None);
-  check "the hints name the keys" (badges (Bindings.hints Counter.keys) = [ "z -"; "c +"; "ent reset"; "esc back" ]);
-  let moved = Bindings.group (Bindings.remap Counter.keys Counter.Reset Trigger.Space) Counter.Less Counter.More "count" in
-  check "a remap and a group move the hints" (badges (Bindings.hints moved) = [ "z/c count"; "spc reset"; "esc back" ]);
-  let pages = Bindings.group (Bindings.make [ Binding.press 0 (Trigger.Named Key.pgup) ""; Binding.press 1 (Trigger.Named Key.pgdn) "" ]) 0 1 "page" in
-  check "two keys share a badge" (badges (Bindings.hints pages) = [ "fn+l/m page" ])
+  check "the hints name the keys" (badges (Bindings.hints Counter.keys) = [ "Z -"; "C +"; "Ent Reset"; "Esc Back" ]);
+  let moved = Bindings.group (Bindings.remap Counter.keys Counter.Reset Trigger.Space) Counter.Less Counter.More "Count" in
+  check "a remap and a group move the hints" (badges (Bindings.hints moved) = [ "Z/C Count"; "Spc Reset"; "Esc Back" ]);
+  let pages = Bindings.group (Bindings.make [ Binding.press 0 (Trigger.Named Key.pgup) ""; Binding.press 1 (Trigger.Named Key.pgdn) "" ]) 0 1 "Page" in
+  check "two keys share a badge" (badges (Bindings.hints pages) = [ "Fn+L/M Page" ])
 
 let test_pages () =
   let pages = Tabs_state.make ~pages:true () in
@@ -82,7 +82,7 @@ let test_counter () =
   let before = Counter.init () in
   let after, action = Counter.update before (typed 'c') in
   check "the model before stays" (before.parts.value = 7);
-  check "c counts" (after.parts.value = 8 && action = Action.Stay);
+  check "C Counts" (after.parts.value = 8 && action = Action.Stay);
   let asking, _ = Counter.update after (key Key.enter) in
   let asking, _ = Counter.update asking (held (key Key.enter)) in
   let kept, _ = Counter.update asking (key Key.enter) in
@@ -91,14 +91,14 @@ let test_counter () =
   let moved, _ = Counter.update asking (typed 'c') in
   let reset, _ = Counter.update moved (key Key.enter) in
   check "reset sets it to zero" (reset.parts.value = 0);
-  check "esc leaves" (snd (Counter.update reset (key Key.esc)) = Action.Back)
+  check "Esc Leaves" (snd (Counter.update reset (key Key.esc)) = Action.Back)
 
 let test_question () =
   let apply = Confirmation.make ~confirm_disabled:true ~message:"Apply?" ~cancel:"Review" ~confirm:"Apply" ~default:Confirm () in
   (match Confirmation.update apply (key Key.enter) with
-  | Pending next -> check "a disabled answer offers no enter" (badges (Confirmation.hints next) = [ "z/c move"; "esc review" ])
+  | Pending next -> check "a disabled answer offers no enter" (badges (Confirmation.hints next) = [ "Z/C Move"; "Esc Review" ])
   | _ -> failwith "failed: a disabled answer can't be given");
-  check "esc cancels" (Confirmation.update apply (key Key.esc) = Cancelled)
+  check "Esc Cancels" (Confirmation.update apply (key Key.esc) = Cancelled)
 
 let test_controls () =
   let volume = Range.make ~step:10 95 in
@@ -109,7 +109,7 @@ let test_controls () =
   let wifi, _ = Toggle.update (Toggle.make false) (key Key.enter) in
   check "a switch turns over" (wifi.on && snd (Toggle.update wifi (held (key Key.enter))) = Ignored);
   let mode, _ = Choice.update (Choice.make [| "Type"; "Mouse"; "Media" |]) (typed 'z') in
-  check "a choice goes round" (Choice.label mode = "Media" && badges (Choice.hints mode) = [ "z/c choose" ])
+  check "a choice goes round" (Choice.label mode = "Media" && badges (Choice.hints mode) = [ "Z/C Choose" ])
 
 type setting = Volume | Brightness
 
@@ -122,17 +122,17 @@ let test_form () =
   check "each field keeps its value" (Form.number form Volume = 80 && Form.number form Brightness = 45);
   let form, _ = Form.update form (key Key.tab) in
   check "tab goes round" (Form.focus form = Volume);
-  check "the hints are the form's, then the control's" (badges (Form.hints form) = [ "f/x field"; "z -"; "c +" ])
+  check "the hints are the form's, then the control's" (badges (Form.hints form) = [ "F/X Field"; "Z -"; "C +" ])
 
 let test_menu () =
   let page () = Page.make ~init:Counter.init ~update:Counter.update ~view:Counter.view () in
-  let tools = Menu_app.make ~title:"tools" [ ("counter", page ()); ("counter 2", page ()) ] in
+  let tools = Menu_app.make ~title:"Tools" [ ("Counter", page ()); ("Counter 2", page ()) ] in
   let press tools key = snd (Menu_app.update tools key) in
   List.iter (fun key -> check "the menu stays" (press tools key = Action.Stay)) [ key Key.enter; typed 'c'; held (typed 'c'); key Key.esc ];
   List.iter (fun key -> ignore (press tools key)) [ typed 'x'; key Key.enter; typed 'z' ];
   ignore (notes ());
   Ui.frame (fun () -> show (Menu_app.view { Builder.theme = theme (); status = status () } tools));
-  check "the open counter has the screen" (List.mem "title parts" (String.split_on_char '\n' (notes ())));
+  check "the open counter has the screen" (List.mem "title Parts" (String.split_on_char '\n' (notes ())));
   ignore (press tools (key Key.esc));
   check "esc on the menu leaves the app" (press tools (key Key.esc) = Action.Back);
   check "the root ends at back and quit" (App.quits Action.Back && App.quits Action.Quit && not (App.quits Action.Stay))
@@ -143,8 +143,8 @@ let test_screen () =
   Ui.frame (fun () -> show (Counter.view { Builder.theme = theme (); status = status () } model));
   let shown = notes () in
   let has line = List.mem line (String.split_on_char '\n' shown) in
-  check "the screen has its title" (has "title parts");
-  check "a question's hints replace the screen's" (has "hint esc keep" && not (has "hint ent reset"))
+  check "the screen has its title" (has "title Parts");
+  check "a question's hints replace the screen's" (has "hint Esc Keep" && not (has "hint Ent Reset"))
 
 let test_limits () =
   ignore (notes ());
@@ -167,7 +167,7 @@ let test_mount () =
   check "no ticks" (root_tick_interval () = -1);
   ignore (notes ());
   render_root ();
-  check "the root's screen shows its count" (List.exists (fun line -> line = "hint z -") (String.split_on_char '\n' (notes ())));
+  check "the root's screen shows its count" (List.exists (fun line -> line = "hint Z -") (String.split_on_char '\n' (notes ())));
   check "esc ends the app" (press_root (key Key.esc))
 
 (* Counter with a timer that Space starts and that ends the app when it runs out. It waits while

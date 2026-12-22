@@ -16,9 +16,9 @@ struct Choice {
     std::string_view has;
 };
 constexpr Choice fonts[] = {
-    {"kit.small", qubix::Font::small, "14:07 Qubix", "has ASCII and Chinese"},
-    {"kit.mono", qubix::Font::mono, "14:07 Qubix", "has ASCII and Chinese"},
-    {"kit.clock", qubix::Font::clock, "14:07", "has 0 to 9 and : only"},
+    {"kit.small", qubix::Font::small, "14:07 Qubix", "has ASCII and Chinese."},
+    {"kit.mono", qubix::Font::mono, "14:07 Qubix", "has ASCII and Chinese."},
+    {"kit.clock", qubix::Font::clock, "14:07", "has 0 to 9 and : only."},
 };
 
 struct Fonts {
@@ -39,8 +39,8 @@ struct Fonts {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "font"},
-            {"esc", "back"},
+            {"Z/C", "Font"},
+            {"Esc", "Back"},
         });
         const Choice &choice = fonts[chosen];
         int advance = qubix::advance(choice.font);
@@ -48,8 +48,8 @@ struct Fonts {
             ui.text(choice.sample).font(choice.font).color(Role::name),
             ui.column().gap(Space::small).children(
                 ui.textf("{}, {}", choice.name, choice.has).color(Role::highlight),
-                ui.textf("advance {}  cap height {}", advance, qubix::text_height(choice.font)),
-                ui.textf("{} characters a line", qubix::width / advance))));
+                ui.textf("Advance {}  Cap Height {}", advance, qubix::text_height(choice.font)),
+                ui.textf("{} Characters a Line", qubix::width / advance))));
     }
 };
 
@@ -64,7 +64,7 @@ extern constexpr Demo demo = Demo::of<Fonts>({
         .kind = Kind::helper,
         .api = api,
         .terms = terms,
-        .use = "One typeface in three sizes: small labels, body text and the big clock.",
+        .use = "Write with one typeface in three sizes: small labels, body text and the big clock.",
         .keys = "Z/C switches between small, mono and clock.",
         .result = "Mono fits 40 characters a line. Clock has digits and : only.",
     },

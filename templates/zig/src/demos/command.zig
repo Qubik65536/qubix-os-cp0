@@ -47,7 +47,7 @@ const Command = struct {
         var buffer: [commands.len][]const u8 = undefined;
         const found = matching(self.query.text(), &buffer);
         if (found.len == 0) {
-            self.control.result = "Nothing to run";
+            self.control.result = "Nothing to Run";
             return .stay;
         }
         if (to) |direction| switch (direction) {
@@ -63,8 +63,8 @@ const Command = struct {
         var buffer: [commands.len][]const u8 = undefined;
         const found = matching(self.query.text(), &buffer);
         self.control.view(ui, if (found.len == 0) &.{} else &.{
-            .{ .key = "fn+f/x", .action = "move" },
-            .{ .key = "ent", .action = "run" },
+            .{ .key = "Fn+F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Run" },
         }, ui.column().fillWidth().gap(.px(kit.ui.screen_gap)).disabled(self.control.disabled()).children(.{
             ui.input(&self.query, ">"),
             if (found.len == 0)
@@ -92,7 +92,7 @@ test "typing filters, Backspace brings the matches back, and Enter runs only the
     typeText(&command, "fx");
     try std.testing.expectEqualStrings("fx", command.query.text());
     tap(&command, .{ .key = .{ .named = .enter }, .down = true });
-    try std.testing.expectEqualStrings("Nothing to run", command.control.result);
+    try std.testing.expectEqualStrings("Nothing to Run", command.control.result);
     tap(&command, .{ .key = .{ .named = .backspace }, .down = true });
     tap(&command, .{ .key = .{ .named = .backspace }, .down = true });
     typeText(&command, "open");

@@ -11,15 +11,15 @@ let handle_key key : Demo.reply =
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
         count := Control.adjust !count 1 0 120 key;
-        control.result <- (if !count > 99 then "Shown as 99+" else "")
+        control.result <- (if !count > 99 then "It shows 99+." else "")
       end;
       Stay
 
 let view () =
   let open Qubix.Ui in
-  tile Qubix.Icon.messages "messages"
+  tile Qubix.Icon.messages "Messages"
   |> child (badge !count ~dot:(Control.state control = Compact) ~disabled:(Control.disabled control) |> at Top_right Small Small)
-  |> Control.view control ~hints:[ ("z/c", "-/+") ]
+  |> Control.view control ~hints:[ ("Z/C", "-/+") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -30,7 +30,7 @@ let demo =
       file = "badge";
       api = [ "ui.badge"; "ui.tile" ];
       terms = [ "count"; "unread"; "dot" ];
-      use_case = "A count that waits for you, such as unread messages.";
+      use_case = "Show a count that waits for you, such as unread messages.";
       keys = "Z/C changes the count.";
       result = "Above 99 it shows 99+. At zero it disappears.";
     }

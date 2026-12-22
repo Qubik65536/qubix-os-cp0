@@ -17,7 +17,7 @@
 namespace control {
 
 /// What a key does in the Disabled state, which every control has.
-constexpr std::string_view disabled_result = "Disabled: no change";
+constexpr std::string_view disabled_result = "It's disabled, so nothing changes.";
 
 /// The frame of a control demo: its states along the top, the control in the middle, the
 /// result of the last key under it, and the hints. State lists the states, such as
@@ -75,7 +75,7 @@ template <class State> struct Control {
     /// states above the control, or at the bottom under a room kept clear at the top.
     void frame(qubix::Ui &screen, std::span<const qubix::Hint> hints, qubix::Element control, bool states_below) const {
         screen.hints(hints);
-        screen.hint("fn+h", "state");
+        screen.hint("Fn+H", "State");
         qubix::Element strip = screen.tabs(states, names, {.style = qubix::TabStyle::segmented});
         qubix::Element body = screen.column().grow().center().child(control);
         qubix::Element shown = screen.text(result).color(qubix::Role::highlight).padding(qubix::Space::small);

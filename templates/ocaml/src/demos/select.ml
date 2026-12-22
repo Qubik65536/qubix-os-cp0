@@ -2,7 +2,7 @@
 
 type state = Normal | Short_names | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Short_names, "Short names"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Short_names, "Short Names"); (Disabled, "Disabled") |]
 let long = [| "Default"; "Orange" |]
 let short = [| "Def"; "Org" |]
 let saved = ref 0
@@ -46,7 +46,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let off = Control.disabled control in
-  let hints = if !opened then [ ("f/x", "move"); ("ent", "save"); ("esc", "cancel") ] else [ ("ent", "open") ] in
+  let hints = if !opened then [ ("F/X", "Move"); ("Ent", "Save"); ("Esc", "Cancel") ] else [ ("Ent", "Open") ] in
   let menu = if !opened then Some choice else None in
   row () |> gap Large |> alignment Center |> disabled off
   |> children [ text "Theme" |> color Name; select (names ()) !saved ?menu ~disabled:off ]
@@ -61,7 +61,7 @@ let demo =
       file = "select";
       api = [ "ui.select"; "TabsState" ];
       terms = [ "dropdown"; "combo box"; "picker"; "list box" ];
-      use_case = "One of many choices, such as a theme.";
+      use_case = "Choose one of many, such as a theme.";
       keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.";
       result = "Cancelling keeps the saved choice. Esc leaves only when closed.";
     }

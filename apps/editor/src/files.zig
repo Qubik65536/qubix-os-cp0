@@ -8,7 +8,7 @@ const text = @import("text.zig");
 pub fn describeError(err: anyerror) []const u8 {
     return switch (err) {
         error.AccessDenied, error.PermissionDenied => "no permission",
-        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
+        error.NoSpaceLeft, error.DiskQuota => "a full disk",
         error.FileNotFound => "no such folder",
         error.ReadOnlyFileSystem => "read-only storage",
         error.NameTooLong => "the name is too long",
@@ -17,7 +17,7 @@ pub fn describeError(err: anyerror) []const u8 {
         error.InvalidUtf8 => "not UTF-8",
         error.TooLong => "too long",
         error.NoFolder => "no home folder",
-        error.ReadFailed => "reading failed",
+        error.ReadFailed => "a read error",
         else => @errorName(err),
     };
 }

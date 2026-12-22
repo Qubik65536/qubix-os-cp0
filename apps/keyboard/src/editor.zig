@@ -72,10 +72,10 @@ pub const Editor = struct {
     /// The macro the form describes, or why it can't be saved.
     pub fn result(self: *const Editor) union(enum) { macro: macros.Macro, problem: []const u8 } {
         const trimmed = std.mem.trim(u8, self.name(), " ");
-        if (trimmed.len == 0) return .{ .problem = "Name needed" };
+        if (trimmed.len == 0) return .{ .problem = "It needs a name." };
         return switch (self.kind) {
-            .text => if (self.text().len == 0) .{ .problem = "Text needed" } else .{ .macro = .initText(trimmed, self.text()) },
-            .shortcut => if (self.shortcut.press() == null) .{ .problem = "Choose a key" } else .{ .macro = .initShortcut(trimmed, self.shortcut) },
+            .text => if (self.text().len == 0) .{ .problem = "It needs a text." } else .{ .macro = .initText(trimmed, self.text()) },
+            .shortcut => if (self.shortcut.press() == null) .{ .problem = "Choose a key." } else .{ .macro = .initShortcut(trimmed, self.shortcut) },
         };
     }
 
@@ -173,18 +173,18 @@ test "Tab keeps both fields, and Ctrl+S works from either" {
 test "a name and a text or key are needed" {
     var editor: Editor = .initNew(.text);
     try std.testing.expectEqual(Outcome.none, editor.handle(save_keys));
-    try std.testing.expectEqualStrings("Name needed", editor.problem.?);
+    try std.testing.expectEqualStrings("It needs a name.", editor.problem.?);
     typeInto(&editor, "  ");
     try std.testing.expectEqual(Outcome.none, editor.handle(save_keys));
     typeInto(&editor, "X");
     try std.testing.expectEqual(Outcome.none, editor.handle(save_keys));
-    try std.testing.expectEqualStrings("Text needed", editor.problem.?);
+    try std.testing.expectEqualStrings("It needs a text.", editor.problem.?);
     var shortcut: Editor = .initNew(.shortcut);
     typeInto(&shortcut, "Lock");
     _ = shortcut.tap(.tab);
     _ = shortcut.handle(.{ .key = .{ .character = '4' }, .down = true });
     try std.testing.expectEqual(Outcome.none, shortcut.handle(save_keys));
-    try std.testing.expectEqualStrings("Choose a key", shortcut.problem.?);
+    try std.testing.expectEqualStrings("Choose a key.", shortcut.problem.?);
 }
 
 test "1, 2 and K build Ctrl+Shift+K, and a number again turns a modifier off" {

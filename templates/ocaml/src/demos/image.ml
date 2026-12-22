@@ -57,7 +57,7 @@ let view () =
   (* The cover stays in the middle; the name follows it. *)
   row () |> fill_width |> alignment Center |> disabled (Control.disabled control)
   |> children [ spacer (); cover; row () |> grow |> padding_left Large |> child (text name) ]
-  |> Control.view control ~hints:[ ("z/c", "cover") ]
+  |> Control.view control ~hints:[ ("Z/C", "Cover") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -68,7 +68,7 @@ let demo =
       file = "image";
       api = [ "Canvas.image"; "Canvas.fillPolygon"; "ui.paint" ];
       terms = [ "picture"; "cover"; "album art"; "thumbnail"; "pixels" ];
-      use_case = "A picture, such as album art, with its name beside it.";
+      use_case = "Show a picture, such as album art, with its name beside it.";
       keys = "Z/C chooses a cover.";
       result = "Missing art shows the name in its place. The layout stays.";
     }

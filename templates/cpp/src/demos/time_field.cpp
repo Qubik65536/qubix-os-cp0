@@ -23,13 +23,13 @@ struct TimeField {
         int step = control::step(key);
         if (step == 0 || control.refused()) return Reply::stay;
         int next = minutes + step * (control.state() == State::hours ? 60 : 1);
-        control.result = next < 0 || next >= day ? "Crossed midnight" : "";
+        control.result = next < 0 || next >= day ? "Crossed Midnight" : "";
         minutes = (next % day + day) % day;
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"z/c", "-/+"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).disabled(control.disabled()).children(
+        control.view(ui, {{"Z/C", "-/+"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).disabled(control.disabled()).children(
             ui.textf("{:02}:{:02}", minutes / 60, minutes % 60).font(qubix::Font::clock).color(Role::name),
             ui.text("Alarm")));
     }
@@ -40,12 +40,12 @@ constexpr std::string_view terms[] = {"clock", "alarm", "hours", "minutes"};
 
 extern constexpr Demo demo = Demo::of<TimeField>({
     .info = {
-        .name = "Time field",
+        .name = "Time Field",
         .category = Category::fields,
         .kind = Kind::recipe,
         .api = {},
         .terms = terms,
-        .use = "A time of day, such as an alarm.",
+        .use = "Set a time of day, such as an alarm.",
         .keys = "C passes 23:59 to 00:00.",
         .result = "It wraps at midnight both ways and says so.",
     },

@@ -23,8 +23,8 @@ const Icons = struct {
 
     pub fn view(self: *const Icons, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "browse" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Browse" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const icon = all[self.shown];
         // Centred on the screen, not scaled: icons are drawn pixel for pixel. The space above

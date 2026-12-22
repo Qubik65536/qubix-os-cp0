@@ -9,7 +9,7 @@ const hold_ms = 600;
 const HoldKey = struct {
     down: bool = false,
     held_ms: u32 = 0,
-    verdict: []const u8 = "hold or tap Enter",
+    verdict: []const u8 = "Hold or tap Enter.",
 
     pub fn handleKey(self: *HoldKey, event: kit.KeyEvent) Reply {
         if (event.down and event.is(.esc)) return .leave;
@@ -17,10 +17,10 @@ const HoldKey = struct {
         if (event.down and !self.down) {
             self.down = true;
             self.held_ms = 0;
-            self.verdict = "down...";
+            self.verdict = "Down...";
         } else if (!event.down and self.down) {
             self.down = false;
-            if (self.held_ms < hold_ms) self.verdict = "tap";
+            if (self.held_ms < hold_ms) self.verdict = "Tap";
         }
         return .stay;
     }
@@ -33,13 +33,13 @@ const HoldKey = struct {
     pub fn tick(self: *HoldKey, elapsed_ms: u32) void {
         self.held_ms += elapsed_ms;
         // A hold acts while the key is still down, as Tab locks before it is released.
-        if (self.held_ms >= hold_ms) self.verdict = "hold";
+        if (self.held_ms >= hold_ms) self.verdict = "Hold";
     }
 
     pub fn view(self: *const HoldKey, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "ent", .action = "tap or hold" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Tap or Hold" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const held: u32 = @min(self.held_ms, hold_ms);
         ui.add(ui.column().padding(.small).gap(.large).children(.{
@@ -52,7 +52,7 @@ const HoldKey = struct {
 
 pub const demo = Demo.of(HoldKey, .{
     .info = .{
-        .name = "Hold key",
+        .name = "Hold Key",
         .category = .input,
         .kind = .recipe,
         .api = &.{ "KeyEvent.phase", "tickInterval", "ui.progress" },

@@ -94,11 +94,11 @@ pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *co
 /// Why a track wasn't saved, in plain words for the notification.
 pub fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoHomeFolder => "no home folder",
-        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/tracks is read-only",
-        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
-        error.PathAlreadyExists => "too many tracks this second",
-        else => "can't write ~/tracks",
+        error.NoHomeFolder => "There is no home folder.",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/tracks is read-only.",
+        error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
+        error.PathAlreadyExists => "All its names are taken.",
+        else => "~/tracks can't be written.",
     };
 }
 
@@ -199,9 +199,9 @@ test "a file that fails part way is removed, and the reasons are plain words" {
     const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
     try std.testing.expectError(error.WriteFailed, saveWith(writeHalf, io, home_path, started, &test_track, &name_buffer));
     try std.testing.expectError(error.FileNotFound, home.dir.access(io, "tracks/track-20261219-130000.gpx", .{}));
-    try std.testing.expectEqualStrings("the disk is full", reason(error.NoSpaceLeft));
-    try std.testing.expectEqualStrings("~/tracks is read-only", reason(error.AccessDenied));
-    try std.testing.expectEqualStrings("no home folder", reason(error.NoHomeFolder));
+    try std.testing.expectEqualStrings("The disk is full.", reason(error.NoSpaceLeft));
+    try std.testing.expectEqualStrings("~/tracks is read-only.", reason(error.AccessDenied));
+    try std.testing.expectEqualStrings("There is no home folder.", reason(error.NoHomeFolder));
 }
 
 var long_track: Track = .{};

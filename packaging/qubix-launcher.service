@@ -1,6 +1,6 @@
 # Decides at the start of a session which launcher gets the screen.
 [Unit]
-Description=Choice of the launcher
+Description=Choice of the Launcher
 Before=qubix.service APPLaunch.service
 
 [Service]

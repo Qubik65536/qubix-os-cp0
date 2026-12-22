@@ -7,9 +7,9 @@ const Reply = @import("../demo.zig").Reply;
 
 const Cap = struct { tag: []const u8, name: []const u8, unlocks: []const u8 };
 const caps = [_]Cap{
-    .{ .tag = "none", .name = "no cap", .unlocks = "Network, SSH and the other tools" },
-    .{ .tag = "lora", .name = "LoRa cap", .unlocks = "Messages, Radio and GPS" },
-    .{ .tag = "cc1101", .name = "CC1101 cap", .unlocks = "Sub-GHz listener and NFC" },
+    .{ .tag = "none", .name = "No Cap", .unlocks = "Network, SSH and the Other Tools" },
+    .{ .tag = "lora", .name = "LoRa Cap", .unlocks = "Messages, Radio and GPS" },
+    .{ .tag = "cc1101", .name = "CC1101 Cap", .unlocks = "Sub-GHz Listener and NFC" },
 };
 
 const Caps = struct {
@@ -19,7 +19,7 @@ const Caps = struct {
     }
 
     pub fn view(_: *const Caps, ui: *kit.Ui) void {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         const current = @tagName(ui.status.cap);
         const list = ui.column().gap(.medium);
         for (caps) |cap| {

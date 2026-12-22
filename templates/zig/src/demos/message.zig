@@ -40,7 +40,7 @@ const Message = struct {
             const attachment = self.control.state() == .attachment and index == 1;
             _ = conversation.child(bubble(ui, if (attachment) "[photo.jpg 12 KB]" else line.text, line.mine, index == self.selected.selected));
         }
-        self.control.view(ui, &.{.{ .key = "f/x", .action = "select" }}, conversation);
+        self.control.view(ui, &.{.{ .key = "F/X", .action = "Select" }}, conversation);
     }
 };
 
@@ -51,7 +51,7 @@ pub const demo = Demo.of(Message, .{
         .kind = .recipe,
         .api = &.{"TabsState"},
         .terms = &.{ "chat", "bubble", "conversation", "lora" },
-        .use = "A conversation, such as LoRa Messages.",
+        .use = "Show a conversation, as in LoRa Messages.",
         .keys = "F/X selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },

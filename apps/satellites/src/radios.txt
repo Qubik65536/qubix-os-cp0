@@ -3,25 +3,25 @@
 # satellites from what they are known to send. They change: a line in the user's own radios.txt, in
 # ~/.local/share/qubix/satellites, comes before these.
 7530 145.950 SSB
-7530 29.502 beacon
+7530 29.502 Beacon
 24278 435.850 SSB
-24278 435.795 beacon
-25544 145.800 voice
-25544 437.800 repeater
-25544 145.825 packet
-25544 437.550 pictures
+24278 435.795 Beacon
+25544 145.800 Voice
+25544 437.800 Repeater
+25544 145.825 Packet
+25544 437.550 Pictures
 27607 436.795 FM
 39444 145.960 SSB
-39444 145.935 telemetry
+39444 145.935 Telemetry
 40908 437.200 FM
 40931 435.880 FM
 43017 145.960 FM
 43678 145.900 FM
 43803 145.865 SSB
 44909 435.640 SSB
-44909 435.605 beacon
-57166 137.900 pictures
-59051 137.900 pictures
+44909 435.605 Beacon
+57166 137.900 Pictures
+59051 137.900 Pictures
 61781 435.400 FM
 63213 436.400 FM
 63214 436.400 FM

@@ -2,7 +2,7 @@
 
 type state = Normal | Three_keys | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Three_keys, "Three keys"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Three_keys, "Three Keys"); (Disabled, "Disabled") |]
 let two = [| "Cancel"; "Discard" |]
 let three = [| "Cancel"; "Save"; "Discard" |]
 let focus = Qubix.Tabs_state.make ()
@@ -23,7 +23,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
     else begin
       answered := true;
       focus.selected <- 0;
-      control.result <- "Cancelled: edits kept";
+      control.result <- "Cancelled: Edits Kept";
       Stay
     end
   else
@@ -49,13 +49,13 @@ let handle_key (key : Qubix.key) : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let hints =
-    if !answered then [ ("ent", "ask again"); ("esc", "back") ] else [ ("z/c", "move"); ("ent", "choose"); ("esc", "cancel") ]
+    if !answered then [ ("Ent", "Ask Again"); ("Esc", "Back") ] else [ ("Z/C", "Move"); ("Ent", "Choose"); ("Esc", "Cancel") ]
   in
   (* The question covers the editor until it is answered. Then the focus is back on the editor's
      file, which shows whether the edits were kept. *)
   if not !answered then dialog "Discard your edits?" (answers ()) focus;
   let discarded = (answers ()).(focus.selected) = "Discard" in
-  let editor = if !answered then [ list_row (item "notes.txt" ~value:(if discarded then "as saved" else "changed")) ~selected:true ] else [] in
+  let editor = if !answered then [ list_row (item "notes.txt" ~value:(if discarded then "As Saved" else "Changed")) ~selected:true ] else [] in
   column () |> fill_width |> fill_height |> children editor |> Control.view control ~hints
 
 let demo =
@@ -67,7 +67,7 @@ let demo =
       file = "dialog";
       api = [ "ui.dialog"; "TabsState" ];
       terms = [ "Confirmation"; "Focus trap"; "modal"; "question"; "discard" ];
-      use_case = "A question that must be answered first, such as discarding edits.";
+      use_case = "Ask what must be answered first, such as discarding edits.";
       keys = "Z/C moves inside it, Enter chooses, Esc cancels.";
       result = "Cancel keeps the edits and the focus.";
     }

@@ -1,6 +1,6 @@
 (* List: the full Search screen. Type to filter, move with Fn and the arrows, open with Enter. *)
 
-let names = [| "settings"; "files"; "terminal"; "network"; "ssh"; "keyboard"; "gps"; "messages"; "listener"; "nfc" |]
+let names = [| "Settings"; "Files"; "Terminal"; "Network"; "SSH"; "Keyboard"; "GPS"; "Messages"; "Listener"; "NFC" |]
 let query = Qubix.field_open 24 false
 
 (* Four rows show. Letters type, so only the arrows move. *)
@@ -48,14 +48,14 @@ let view () =
   match !opened with
   | Some name ->
       title name;
-      hint "esc" "back";
-      text "A placeholder. Esc returns with the query and the selection kept." |> wrap |> color Name |> padding Medium |> add
+      hint "Esc" "Back";
+      text "This is a placeholder. Esc returns with the query and the selection kept." |> wrap |> color Name |> padding Medium |> add
   | None ->
       let found = matches () in
-      title "find";
-      hints [ ("ent", "open"); ("fn+f/x", "move"); ("esc", "back") ];
+      title "Find";
+      hints [ ("Ent", "Open"); ("Fn+F/X", "Move"); ("Esc", "Back") ];
       add (input query "~$");
-      add (if found <> [||] then list rows found else empty_state "no app has this in its name")
+      add (if found <> [||] then list rows found else empty_state "No app has this in its name.")
 
 let demo =
   Demo.of_view
@@ -66,7 +66,7 @@ let demo =
       file = "list_screen";
       api = [ "ui.list"; "ListState"; "ui.input"; "TextField" ];
       terms = [ "drawListItem"; "drawTextField"; "search"; "filter" ];
-      use_case = "A long list that you narrow down by typing, like Search.";
+      use_case = "Narrow down a long list by typing, as in Search.";
       keys = "Type to filter; letters type, so Fn+F/X move. Enter opens.";
       result = "Names that start with the text come first. The fifth match scrolls into view.";
     }

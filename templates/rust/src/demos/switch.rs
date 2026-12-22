@@ -10,9 +10,9 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.toggleSwitch", "SwitchState"],
     terms: &["on off", "setting"],
-    use_case: "A setting that applies at once, such as Mute in Quick Controls.",
+    use_case: "Change a setting that applies at once, such as Mute in Quick Controls.",
     keys: "Enter switches.",
-    result: "The word on or off repeats the position, even in Compact.",
+    result: "The word On or Off repeats the position, even in Compact.",
 };
 
 states!(State: Normal, Compact, Disabled);
@@ -25,7 +25,7 @@ pub struct Switch {
 
 impl Default for Switch {
     fn default() -> Self {
-        let keys = ToggleState::DEFAULT_KEYS.relabel((), "switch");
+        let keys = ToggleState::DEFAULT_KEYS.relabel((), "Switch");
         Switch { control: Control::default(), mute: ToggleState { keys, ..ToggleState::new(false) } }
     }
 }
@@ -45,7 +45,7 @@ impl Demo for Switch {
             FieldOutcome::Ignored => {}
             FieldOutcome::Used => self.control.result = DISABLED_RESULT.into(),
             FieldOutcome::Changed => {
-                self.control.result = if self.mute.value { "Sound muted" } else { "Sound on" }.into()
+                self.control.result = if self.mute.value { "Sound Muted" } else { "Sound On" }.into()
             }
         }
         Reply::Stay
@@ -59,7 +59,7 @@ impl Demo for Switch {
             ui.toggle_switch(
                 self.mute.value,
                 SwitchOptions {
-                    label: if self.control.state() == State::Compact { "" } else { "Mute sound" },
+                    label: if self.control.state() == State::Compact { "" } else { "Mute Sound" },
                     disabled: self.mute.disabled,
                 },
             ),

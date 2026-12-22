@@ -3,14 +3,14 @@
 //! name a key that does something else.
 //!
 //!     const keys = kit.Bindings(enum { reset, back }).init(.{
-//!         .reset = .press(.enter, "reset"),
-//!         .back = .press(.esc, "back"),
+//!         .reset = .press(.enter, "Reset"),
+//!         .back = .press(.esc, "Back"),
 //!     });
 //!
 //!     switch (keys.match(event) orelse return .none) { ... }
 //!     return .{ .body = ..., .hints = keys.hints() };
 //!
-//! A remap changes the key and its hint together. A new label or a group, such as "f/x select"
+//! A remap changes the key and its hint together. A new label or a group, such as "F/X Select"
 //! for two directions, changes only what the hint bar shows.
 
 const std = @import("std");
@@ -28,10 +28,10 @@ pub const max_hints = 8;
 /// A direction on the keyboard of the device: F, X, Z or C, or the arrow that Fn gives with it.
 pub const Direction = enum { up, down, left, right };
 
-/// Characters as text of one byte each, so a badge for a letter needs no storage of its own.
+/// Characters as text of one byte each, letters large as on the keys, so a badge for a letter needs no storage of its own.
 const ascii: [128]u8 = blk: {
     var all: [128]u8 = undefined;
-    for (&all, 0..) |*character, index| character.* = index;
+    for (&all, 0..) |*character, index| character.* = std.ascii.toUpper(index);
     break :blk all;
 };
 
@@ -92,24 +92,24 @@ pub const Trigger = union(enum) {
         };
     }
 
-    /// The key as the hint bar names it, such as "ent" or "fn+l".
+    /// The key as the hint bar names it, such as "ent" or "Fn+L".
     pub fn badge(self: Trigger) []const u8 {
         return switch (self) {
             .direction => |direction| ascii[letter(direction)..][0..1],
             .character => |character| if (character < ascii.len) ascii[character..][0..1] else "?",
             .named => |named| switch (named) {
-                .enter => "ent",
-                .space => "spc",
-                .backspace => "bksp",
-                .delete => "del",
-                .insert => "ins",
-                .up => "fn+f",
-                .down => "fn+x",
-                .left => "fn+z",
-                .right => "fn+c",
-                .pgup => "fn+l",
-                .pgdn => "fn+m",
-                else => @tagName(named),
+                .enter => "Ent",
+                .space => "Spc",
+                .backspace => "Bksp",
+                .delete => "Del",
+                .insert => "Ins",
+                .up => "Fn+F",
+                .down => "Fn+X",
+                .left => "Fn+Z",
+                .right => "Fn+C",
+                .pgup => "Fn+L",
+                .pgdn => "Fn+M",
+                inline else => |other| comptime &[_]u8{std.ascii.toUpper(@tagName(other)[0])} ++ @tagName(other)[1..],
             },
         };
     }
@@ -153,7 +153,7 @@ pub const Hint = struct {
         /// Text of the app's own, such as "1-8". It must last until the frame is painted.
         text: []const u8,
         one: Trigger,
-        /// Two keys in one badge, such as "f/x".
+        /// Two keys in one badge, such as "F/X".
         two: [2]Trigger,
     };
 };
@@ -203,7 +203,7 @@ pub fn Bindings(comptime Name: type) type {
         const Self = @This();
 
         table: std.EnumArray(Name, Binding),
-        /// The binding whose key shares this one's hint, as X shares F's in "f/x select".
+        /// The binding whose key shares this one's hint, as X shares F's in "F/X Select".
         partner: std.EnumArray(Name, ?Name) = .initFill(null),
 
         pub fn init(table: std.enums.EnumFieldStruct(Name, Binding, null)) Self {
@@ -236,7 +236,7 @@ pub fn Bindings(comptime Name: type) type {
         }
 
         /// The same bindings, each direction on its arrow alone, for where the letters type, as
-        /// in a text field. Its hint names the arrow, such as "fn+f".
+        /// in a text field. Its hint names the arrow, such as "Fn+F".
         pub fn arrowsOnly(self: Self) Self {
             var copy = self;
             for (std.enums.values(Name)) |name| {
@@ -248,7 +248,7 @@ pub fn Bindings(comptime Name: type) type {
             return copy;
         }
 
-        /// The same bindings, with one hint for two actions, such as "f/x select". The badge
+        /// The same bindings, with one hint for two actions, such as "F/X Select". The badge
         /// names both keys, so a remap of either shows.
         pub fn group(self: Self, first: Name, second: Name, label: []const u8) Self {
             var copy = self.relabel(first, label);
@@ -279,7 +279,7 @@ pub fn Bindings(comptime Name: type) type {
 }
 
 /// The badge of a hint's keys: two keys share what their names start with, so Page Up and
-/// Page Down give "fn+l/m". The text of two keys is written into buffer.
+/// Page Down give "Fn+L/M". The text of two keys is written into buffer.
 pub fn badge(keys: Hint.Keys, buffer: []u8) []const u8 {
     return switch (keys) {
         .text => |text| text,
@@ -301,10 +301,10 @@ fn press(key: events.Key) KeyEvent {
 const Example = Bindings(enum { up, down, reset, back });
 
 const example: Example = .init(.{
-    .up = .repeatable(.up, "up"),
-    .down = .repeatable(.down, "down"),
-    .reset = .press(.enter, "reset"),
-    .back = .press(.esc, "back"),
+    .up = .repeatable(.up, "Up"),
+    .down = .repeatable(.down, "Down"),
+    .reset = .press(.enter, "Reset"),
+    .back = .press(.esc, "Back"),
 });
 
 test "a binding matches its key, a direction its letter and its arrow" {
@@ -337,41 +337,41 @@ test "a remap moves the key and its hint, a new label only the hint" {
     const remapped = example.remap(.reset, .space);
     try std.testing.expectEqual(.reset, remapped.match(press(.{ .named = .space })).?);
     try std.testing.expectEqual(null, remapped.match(press(.{ .named = .enter })));
-    try std.testing.expectEqualStrings("spc", remapped.hints().slice()[2].keys.one.badge());
-    const shorter = example.relabel(.reset, "zero");
+    try std.testing.expectEqualStrings("Spc", remapped.hints().slice()[2].keys.one.badge());
+    const shorter = example.relabel(.reset, "Zero");
     try std.testing.expectEqual(.reset, shorter.match(press(.{ .named = .enter })).?);
-    try std.testing.expectEqualStrings("zero", shorter.hints().slice()[2].action);
+    try std.testing.expectEqualStrings("Zero", shorter.hints().slice()[2].action);
     try std.testing.expectEqual(3, example.relabel(.up, "").hints().len);
 }
 
 test "a group shows two keys in one hint, and both still act" {
-    const grouped = example.group(.up, .down, "select");
+    const grouped = example.group(.up, .down, "Select");
     const hints = grouped.hints();
     try std.testing.expectEqual(3, hints.len);
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("f/x", badge(hints.slice()[0].keys, &buffer));
-    try std.testing.expectEqualStrings("select", hints.slice()[0].action);
+    try std.testing.expectEqualStrings("F/X", badge(hints.slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Select", hints.slice()[0].action);
     try std.testing.expectEqual(.down, grouped.match(press(.{ .character = 'x' })).?);
     // A remap of either key shows in the group's badge.
-    try std.testing.expectEqualStrings("f/fn+x", badge(grouped.remap(.down, .{ .named = .down }).hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("F/Fn+X", badge(grouped.remap(.down, .{ .named = .down }).hints().slice()[0].keys, &buffer));
     const pages: Hint.Keys = .{ .two = .{ .of(.pgup), .of(.pgdn) } };
-    try std.testing.expectEqualStrings("fn+l/m", badge(pages, &buffer));
+    try std.testing.expectEqualStrings("Fn+L/M", badge(pages, &buffer));
 }
 
 test "where letters type, directions take their arrows alone, and the hint says so" {
-    const typing = example.group(.up, .down, "select").arrowsOnly();
+    const typing = example.group(.up, .down, "Select").arrowsOnly();
     try std.testing.expectEqual(null, typing.match(press(.{ .character = 'x' })));
     try std.testing.expectEqual(.down, typing.match(press(.{ .named = .down })).?);
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("fn+f/x", badge(typing.hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Fn+F/X", badge(typing.hints().slice()[0].keys, &buffer));
     try std.testing.expectEqual(.reset, typing.match(press(.{ .named = .enter })).?);
 }
 
 test "hints combine in order, and stop at the most a bar takes" {
-    const both = Hints.of(&.{.{ .key = "1-8", .action = "select" }}).concat(example.hints());
+    const both = Hints.of(&.{.{ .key = "1-8", .action = "Select" }}).concat(example.hints());
     try std.testing.expectEqual(5, both.len);
     try std.testing.expectEqualStrings("1-8", both.slice()[0].keys.text);
     var many: Hints = .{};
-    for (0..12) |_| many = many.with("a", "b");
+    for (0..12) |_| many = many.with("A", "B");
     try std.testing.expectEqual(max_hints, many.len);
 }

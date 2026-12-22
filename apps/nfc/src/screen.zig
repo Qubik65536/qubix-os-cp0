@@ -30,7 +30,7 @@ const line_chars = 37;
 /// The longest note, in bytes: it fits one short NDEF text record, whose payload of at most
 /// 255 bytes also holds a status byte and the two letters of the language.
 pub const note_limit = 255 - 1 - 2;
-const too_long = std.fmt.comptimePrint("A note holds {d} bytes", .{note_limit});
+const too_long = std.fmt.comptimePrint("A note holds {d} bytes.", .{note_limit});
 /// What opens a web link: xdg-open hands it to the browser. QUBIX_OPENER names another
 /// program, such as a stand-in for the tests.
 pub const default_opener = "xdg-open";
@@ -53,7 +53,7 @@ pub const Found = enum { nothing, unreadable, tag };
 pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, writing, done, failed, removed };
 
 /// The line at the bottom of Share, after a method has ended.
-pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, card_read, card_timeout, card_cancelled, card_failed };
+pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, write_unfinished, card_read, card_timeout, card_cancelled, card_failed };
 
 const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -147,13 +147,13 @@ const Lines = struct {
 /// What is wrong with a record or a message, in plain words.
 fn problemText(problem: anyerror) []const u8 {
     return switch (problem) {
-        error.Truncated, error.Unfinished => "Cut short",
-        error.Utf16, error.NotUtf8 => "Not UTF-8 text",
-        error.NoSpace, error.TooLong, error.TooManyRecords => "Too large to show",
-        error.BadNumber, error.OutOfRange, error.UnsupportedCrs => "Not a place on the map",
-        error.BadDate, error.BadDuration => "A date can't be read",
-        error.NoUri => "No address in it",
-        else => "Not in its format",
+        error.Truncated, error.Unfinished => "Cut Short",
+        error.Utf16, error.NotUtf8 => "Not UTF-8 Text",
+        error.NoSpace, error.TooLong, error.TooManyRecords => "Too Large to Show",
+        error.BadNumber, error.OutOfRange, error.UnsupportedCrs => "Not a Place on the Map",
+        error.BadDate, error.BadDuration => "Unreadable Date",
+        error.NoUri => "No Address in It",
+        else => "Not in Its Format",
     };
 }
 
@@ -162,7 +162,7 @@ fn writeUid(uid: [7]u8, buffer: *[24]u8) []const u8 {
 }
 
 fn writeLength(seconds: i64, lines: *Lines) []const u8 {
-    if (seconds <= 0) return "none";
+    if (seconds <= 0) return "None";
     if (@mod(seconds, 86_400) == 0) {
         const days = @divTrunc(seconds, 86_400);
         return lines.print("{d} day{s}", .{ days, if (days == 1) "" else "s" });
@@ -182,7 +182,7 @@ fn eventLines(event: icalendar.Event, lines: *Lines) void {
         .utc => lines.field("When", lines.print("{s}  {d:0>2}:{d:0>2} UTC", .{ date, start.hour, start.minute })),
         .floating, .zoned => lines.field("When", lines.print("{s}  {d:0>2}:{d:0>2}", .{ date, start.hour, start.minute })),
     }
-    if (start.form == .floating) lines.field("Zone", "Local time");
+    if (start.form == .floating) lines.field("Zone", "Local Time");
     if (event.zone) |zone| {
         if (zone.offset_minutes) |offset| {
             const value: u32 = @abs(offset);
@@ -465,15 +465,16 @@ pub const Nfc = struct {
     }
 
     /// Puts back the pages written so far. The header page goes last, so until then the tag
-    /// reads as empty; this makes it the same, byte for byte, as before.
-    fn undoWrite(self: *Nfc) void {
+    /// reads as empty; this makes it the same, byte for byte, as before. False when the tag has gone.
+    fn undoWrite(self: *Nfc) bool {
         var index = self.written;
         while (index > 0) {
             index -= 1;
             const page: usize = self.plan.pages[index];
-            self.reader.writePage(page, self.target[page * type2.page_size ..][0..type2.page_size].*) catch return;
+            self.reader.writePage(page, self.target[page * type2.page_size ..][0..type2.page_size].*) catch return false;
         }
         self.written = 0;
+        return true;
     }
 
     fn endCard(self: *Nfc, note: Note) void {
@@ -503,7 +504,7 @@ pub const Nfc = struct {
     fn shareNote(self: *Nfc) void {
         const text = self.draft.text();
         if (text.len == 0) {
-            self.draft_notice = "Type a note first";
+            self.draft_notice = "Type a note first.";
             return;
         }
         self.share_len = (content.textMessage(languageOf(text), text, &self.share) catch {
@@ -577,9 +578,9 @@ pub const Nfc = struct {
             // A tag that was swapped meanwhile must not get the old tag's pages.
             self.poll();
             const was_writing = self.step == .writing;
-            if (was_writing) self.undoWrite();
+            const is_back = !was_writing or self.undoWrite();
             self.view_kind = .share;
-            self.note = if (was_writing or self.step == .confirm) .write_cancelled else .choose;
+            self.note = if (!is_back) .write_unfinished else if (was_writing or self.step == .confirm) .write_cancelled else .choose;
             return;
         }
         if (!event.is(.enter)) return;
@@ -625,7 +626,7 @@ pub const Nfc = struct {
         if (self.opening != null) return;
         var buffer: content.Buffer = undefined;
         const found = self.link(&buffer) orelse return;
-        if (found.uri.len > self.address.len) return self.say("Address too long: not opened", .{});
+        if (found.uri.len > self.address.len) return self.say("The address is too long to open.", .{});
         @memcpy(self.address[0..found.uri.len], found.uri);
         self.address_len = found.uri.len;
         // The text has room for the longest address.
@@ -643,7 +644,7 @@ pub const Nfc = struct {
                 self.opening = kit.Job.init(self.io, &self.opening_output);
                 _ = self.opening.?.start(&.{ self.opener, self.address[0..self.address_len] }, open_timeout_ms);
                 self.opening_left_ms = open_timeout_ms;
-                self.say("Opening in the browser", .{});
+                self.say("The browser opens the link.", .{});
             },
         }
     }
@@ -656,17 +657,17 @@ pub const Nfc = struct {
             if (self.opening_left_ms > 0) return;
             job.cancel();
             self.opening = null;
-            return self.say("The browser didn't answer", .{});
+            return self.say("The browser didn't answer.", .{});
         }
         // Read before the job goes: clearing it may leave nothing of it.
         const outcome = job.outcome;
         const code = job.code;
         self.opening = null;
         switch (outcome) {
-            .exited => if (code == 0) self.say("Opened in the browser", .{}) else self.say("No browser could open it", .{}),
-            .missing => self.say("No browser: {s} is missing", .{self.opener}),
-            .timed_out => self.say("The browser didn't answer", .{}),
-            .failed => self.say("No browser could open it", .{}),
+            .exited => if (code == 0) self.say("The link is open in the browser.", .{}) else self.say("No browser could open it.", .{}),
+            .missing => self.say("No browser is found without {s}.", .{self.opener}),
+            .timed_out => self.say("The browser didn't answer.", .{}),
+            .failed => self.say("No browser could open it.", .{}),
         }
     }
 
@@ -722,7 +723,7 @@ pub const Nfc = struct {
 
     /// Asks for the password, over Read. A program as `sudo` stands in for it in the tests.
     pub fn askPassword(self: *Nfc, options: kit.Password.Options) void {
-        self.password.open(self.io, options, "The NFC cap needs your password", .{});
+        self.password.open(self.io, options, "The NFC cap needs your password.", .{});
     }
 
     /// The app leaves the front or is back.
@@ -748,7 +749,7 @@ pub const Nfc = struct {
         // The prompt has every key, releases too.
         if (self.password.isOpen()) {
             if (self.password.handleKey(event) == .cancelled)
-                self.problem = std.fmt.bufPrint(&self.problem_buffer, "The chip needs an overlay, which root loads. {s}. Open NFC again to try.", .{self.password.reason()}) catch unreachable;
+                self.problem = std.fmt.bufPrint(&self.problem_buffer, "The chip needs an overlay, which root loads ({s}). Open NFC again to try.", .{self.password.reason()}) catch unreachable;
             return .none;
         }
         // The note has every key, releases too, so that letters and Pinyin reach it.
@@ -852,16 +853,16 @@ pub const Nfc = struct {
             ui.add(body);
             return self.password.show(ui, body);
         }
-        if (self.is_opening) return ui.add(ui.emptyState("Setting up the cap", .{}));
+        if (self.is_opening) return ui.add(ui.emptyState("The cap is being set up.", .{}));
         switch (self.reader) {
-            .none => ui.add(ui.emptyState("No NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
+            .none => ui.add(ui.emptyState("There is no NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
             .device => ui.add(.{
-                ui.emptyState("Hold a tag near the cap", .{ .detail = "Reading leaves it unchanged." }),
-                footer(ui, "Ready to read a tag", .highlight),
+                ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged." }),
+                footer(ui, "Ready to Read a Tag", .highlight),
             }),
             .simulated => ui.add(.{
-                ui.emptyState("Hold a tag near the cap", .{ .detail = "Reading leaves it unchanged. Simulated reader: t taps the next sample tag." }),
-                footer(ui, "Ready to read a tag", .highlight),
+                ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. With the simulated reader, T taps the next sample tag." }),
+                footer(ui, "Ready to Read a Tag", .highlight),
             }),
         }
     }
@@ -870,8 +871,8 @@ pub const Nfc = struct {
         switch (self.found) {
             .nothing => return self.waiting(ui),
             .unreadable => return ui.add(.{
-                ui.emptyState("Can't read this tag.", .{ .detail = "It may not hold NDEF, or it moved away too soon." }),
-                footer(ui, "Ready to read another tag", .highlight),
+                ui.emptyState("This tag can't be read.", .{ .detail = "It may not hold NDEF, or it moved away too soon." }),
+                footer(ui, "Ready to Read Another Tag", .highlight),
             }),
             .tag => {},
         }
@@ -889,15 +890,15 @@ pub const Nfc = struct {
         if (shown != null and shown.? == .text) {
             // Text as the read sketch shows it: the tag above, the note below.
             var uid: [24]u8 = undefined;
-            const note = ui.column().gap(.small).child(line(ui, "NDEF text", .text));
+            const note = ui.column().gap(.small).child(line(ui, "NDEF Text", .text));
             for (lines.items[first..end]) |each| _ = note.child(line(ui, each.value, .name));
             return ui.add(.{
-                divided(ui, ui.column().gap(.medium).children(.{ field(ui, "Tag type", "NFC-A", .name), field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name) })),
+                divided(ui, ui.column().gap(.medium).children(.{ field(ui, "Tag Type", "NFC-A", .name), field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name) })),
                 note,
-                footer(ui, "Ready to read another tag", .highlight),
+                footer(ui, "Ready to Read Another Tag", .highlight),
             });
         }
-        const kind = if (bytes.len == 0) "Blank tag" else if (shown) |found| found.label() else "Broken message";
+        const kind = if (bytes.len == 0) "Blank Tag" else if (shown) |found| found.label() else "Broken Message";
         const fields = ui.column().gap(.large);
         for (lines.items[first..end]) |each| {
             // A long value continues, indented, on the lines below its label.
@@ -908,7 +909,7 @@ pub const Nfc = struct {
             divided(ui, ui.row().paddingX(.small).children(.{ ui.text("NFC-A"), ui.spacer(), ui.text(kind).color(.highlight) })),
             fields,
             ui.spacer(),
-            ui.row().paddingX(.small).alignment(.end).children(.{ ui.text(if (read_layout.read_only) "Read only" else "Writable"), ui.spacer(), ui.text(position).font(.small) }),
+            ui.row().paddingX(.small).alignment(.end).children(.{ ui.text(if (read_layout.read_only) "Read Only" else "Writable"), ui.spacer(), ui.text(position).font(.small) }),
         });
     }
 
@@ -917,11 +918,11 @@ pub const Nfc = struct {
         var uid: [24]u8 = undefined;
         ui.add(.{
             ui.column().gap(.medium).children(.{
-                field(ui, "Tag type", "NFC-A", .name),
+                field(ui, "Tag Type", "NFC-A", .name),
                 field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
                 field(ui, "Chip", read_layout.chip.name(), .name),
                 field(ui, "Message", ui.print("{d} of {d} bytes", .{ self.message().len, read_layout.data_size }), .name),
-                field(ui, "Access", if (read_layout.read_only) "Read only" else "Writable", .name),
+                field(ui, "Access", if (read_layout.read_only) "Read Only" else "Writable", .name),
             }),
             footer(ui, "The tag ID stays on this device.", .text),
         });
@@ -932,12 +933,12 @@ pub const Nfc = struct {
         const about = ui.column().grow().gap(.large).paddingTop(.small).child(ui.text(ui.keepBytes(card.album())).ellipsis().color(.name));
         if (card.tracks) |tracks| {
             _ = about.children(.{
-                ui.textf("{d} track{s}", .{ tracks, if (tracks == 1) "" else "s" }),
-                ui.text(if (tracks == 0) "No tracks to play" else "Play it in Music").color(.highlight),
+                ui.textf("{d} Track{s}", .{ tracks, if (tracks == 1) "" else "s" }),
+                ui.text(if (tracks == 0) "No Tracks to Play" else "Play It in Music").color(.highlight),
             });
-        } else _ = about.children(.{ ui.text("Album missing"), ui.text("Not in ~/Music").color(.highlight) });
+        } else _ = about.children(.{ ui.text("Album Missing"), ui.text("Not in ~/Music").color(.highlight) });
         ui.add(.{
-            field(ui, "Album card", card.number(), .highlight),
+            field(ui, "Album Card", card.number(), .highlight),
             ui.row().gap(.large).paddingX(.small).children(.{ ui.paint(Art{ .missing = card.tracks == null }, drawArt).size(75, 75), about }),
             footer(ui, "NFC can't start an album yet.", .text),
         });
@@ -953,13 +954,14 @@ pub const Nfc = struct {
     }
 
     fn shareMethods(self: *const Nfc, ui: *kit.Ui) void {
-        const options = [_]kit.ui.ListItem{ .{ .label = "Write a tag", .value = "Persistent" }, .{ .label = "Share by tap", .value = "30 seconds" } };
+        const options = [_]kit.ui.ListItem{ .{ .label = "Write a Tag", .value = "Persistent" }, .{ .label = "Share by Tap", .value = "30 s" } };
         const note = switch (self.note) {
-            .choose => "Choose how to share",
-            .no_reader => "No NFC reader: needs the CC1101 cap",
-            .not_built => "Tap isn't built for this cap yet",
-            .written => "Written and verified",
+            .choose => "Choose how to share.",
+            .no_reader => "This needs the CC1101 cap for NFC.",
+            .not_built => "Tap isn't built for this cap yet.",
+            .written => "Written and verified.",
             .write_cancelled => "Cancelled. The tag is unchanged.",
+            .write_unfinished => "The tag left too soon. Write it again.",
             .card_read => "Read once. The card has ended.",
             .card_timeout => "30 seconds passed. The card ended.",
             .card_cancelled => "Cancelled. The card has ended.",
@@ -974,16 +976,16 @@ pub const Nfc = struct {
         const chip = if (target_layout) |found| found.chip.name() else "tag";
         const room = if (target_layout) |found| type2.room(found) else 0;
         const texts: [3][]const u8 = switch (self.step) {
-            .waiting => .{ "Hold a blank tag near the cap", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a tag" },
-            .used => .{ "This tag already holds a message.", "It stays unchanged. Try a blank one.", "Not written" },
-            .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not written" },
-            .too_small => .{ ui.print("Needs {d} bytes, this {s} has {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not written" },
-            .unreadable => .{ "Can't read this tag.", "Hold it still, or try another.", "Not written" },
-            .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels" },
-            .writing => .{ "Writing. Keep the tag still.", "", ui.print("{d} of {d} pages", .{ self.written, self.plan.count }) },
-            .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter to finish" },
-            .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not verified" },
-            .removed => .{ "The tag moved away while writing.", "Its message is empty. Try again.", "Not written" },
+            .waiting => .{ "Hold a blank tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
+            .used => .{ "This tag already holds a message.", "It stays unchanged. Try a blank one.", "Not Written" },
+            .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
+            .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
+            .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
+            .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },
+            .writing => .{ "Keep the tag still while it writes.", "", ui.print("{d} of {d} Pages", .{ self.written, self.plan.count }) },
+            .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter finishes." },
+            .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not Verified" },
+            .removed => .{ "The tag moved away while writing.", "Its message is empty. Try again.", "Not Written" },
         };
         const percent: u8 = if (self.plan.count == 0) 0 else @intCast(self.written * 100 / self.plan.count);
         ui.add(.{
@@ -1000,20 +1002,20 @@ pub const Nfc = struct {
         const left_s = (self.card_left_ms + 999) / 1000;
         ui.add(.{
             self.shareHeader(ui),
-            line(ui, "Hold a phone near the cap", .name),
+            line(ui, "Hold a phone near the cap.", .name),
             ui.row().gap(.medium).alignment(.end).paddingX(.small).children(.{
                 ui.textf("{d:0>2}", .{left_s}).font(.clock).color(.highlight),
-                ui.text("seconds left").paddingBottom(.tiny),
+                ui.text("Seconds Left").paddingBottom(.tiny),
             }),
             ui.progress(@intCast(@as(u64, self.card_left_ms) * 100 / card_ms), .{}),
-            footer(ui, "Ends after one complete read", .text),
+            footer(ui, "It ends after one complete read.", .text),
         });
     }
 
     fn compose(self: *const Nfc, ui: *kit.Ui) void {
         ui.add(.{
             ui.row().paddingX(.small).children(.{
-                ui.text(self.draft_notice orelse "Plain text note").ellipsis().grow().color(.highlight),
+                ui.text(self.draft_notice orelse "Plain Text Note").ellipsis().grow().color(.highlight),
                 // Bytes, not characters: a Chinese character takes three.
                 ui.textf("{d}/{d} B", .{ self.draft.text().len, note_limit }),
             }),
@@ -1032,28 +1034,28 @@ pub const Nfc = struct {
                 // Five don't fit the bar, so a link leaves N out: a new note is started more often
                 // from a screen that shows no link, where its hint stays.
             else if (has_link)
-                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "S", .action = "Share" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (can_share)
-                &.{ .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "S", .action = "Share" }, .{ .key = "N", .action = "Note" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (self.found == .tag)
-                &.{ .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "N", .action = "Note" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (self.reader == .simulated)
-                &.{ .{ .key = "t", .action = "tap" }, .{ .key = "n", .action = "note" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "T", .action = "Tap" }, .{ .key = "N", .action = "Note" }, .{ .key = "Esc", .action = "Back" } }
             else
-                &.{ .{ .key = "n", .action = "note" }, .{ .key = "esc", .action = "back" } },
-            .info => &.{.{ .key = "esc", .action = "back" }},
-            .music => &.{ .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } },
-            .share => &.{ .{ .key = "f/x", .action = "method" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
+                &.{ .{ .key = "N", .action = "Note" }, .{ .key = "Esc", .action = "Back" } },
+            .info => &.{.{ .key = "Esc", .action = "Back" }},
+            .music => &.{ .{ .key = "S", .action = "Share" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } },
+            .share => &.{ .{ .key = "F/X", .action = "Method" }, .{ .key = "Ent", .action = "Next" }, .{ .key = "Esc", .action = "Back" } },
             .write => switch (self.step) {
-                .confirm => &.{ .{ .key = "ent", .action = "write" }, .{ .key = "esc", .action = "cancel" } },
-                .done => &.{.{ .key = "ent", .action = "done" }},
-                .failed, .removed => &.{ .{ .key = "ent", .action = "retry" }, .{ .key = "esc", .action = "back" } },
-                .too_small => &.{ .{ .key = "ent", .action = "share by tap" }, .{ .key = "esc", .action = "back" } },
-                .writing => &.{.{ .key = "esc", .action = "cancel" }},
-                else => &.{.{ .key = "esc", .action = "back" }},
+                .confirm => &.{ .{ .key = "Ent", .action = "Write" }, .{ .key = "Esc", .action = "Cancel" } },
+                .done => &.{.{ .key = "Ent", .action = "Done" }},
+                .failed, .removed => &.{ .{ .key = "Ent", .action = "Retry" }, .{ .key = "Esc", .action = "Back" } },
+                .too_small => &.{ .{ .key = "Ent", .action = "Share by Tap" }, .{ .key = "Esc", .action = "Back" } },
+                .writing => &.{.{ .key = "Esc", .action = "Cancel" }},
+                else => &.{.{ .key = "Esc", .action = "Back" }},
             },
-            .tap => &.{.{ .key = "esc", .action = "cancel" }},
-            .compose => &.{ .{ .key = "ent", .action = "share" }, .{ .key = "esc", .action = "back" } },
+            .tap => &.{.{ .key = "Esc", .action = "Cancel" }},
+            .compose => &.{ .{ .key = "Ent", .action = "Share" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 
@@ -1061,30 +1063,30 @@ pub const Nfc = struct {
     fn help(self: *const Nfc, ui: *kit.Ui) void {
         // A simulated tag comes on T, as the first hint says until one was read.
         const taps = self.reader == .simulated and self.view_kind != .compose;
-        if (taps and (self.view_kind != .read or self.found == .tag)) ui.help(&.{.{ .key = "t", .action = "tap" }});
+        if (taps and (self.view_kind != .read or self.found == .tag)) ui.help(&.{.{ .key = "T", .action = "Tap" }});
         var buffer: content.Buffer = undefined;
         switch (self.view_kind) {
             .read => {
                 if (self.found != .tag) return;
-                if (self.maxScroll() > 0) ui.help(&.{.{ .key = "f/x", .action = "scroll" }});
-                if (self.message().len > 0 and self.link(&buffer) != null) ui.help(&.{.{ .key = "n", .action = "note" }});
+                if (self.maxScroll() > 0) ui.help(&.{.{ .key = "F/X", .action = "Scroll" }});
+                if (self.message().len > 0 and self.link(&buffer) != null) ui.help(&.{.{ .key = "N", .action = "Note" }});
             },
-            .music => ui.help(&.{.{ .key = "tab", .action = "info" }}),
-            .info => ui.help(&.{.{ .key = "tab", .action = "back" }}),
-            .compose => ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }}),
+            .music => ui.help(&.{.{ .key = "Tab", .action = "Info" }}),
+            .info => ui.help(&.{.{ .key = "Tab", .action = "Back" }}),
+            .compose => ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }}),
             .share, .write, .tap => {},
         }
     }
 
     pub fn view(self: *const Nfc, ui: *kit.Ui) void {
         ui.title(switch (self.view_kind) {
-            .read => "nfc / read",
-            .info => "nfc / tag",
-            .music => "nfc / music",
-            .share => "nfc / share",
-            .write => "nfc / write",
-            .tap => "nfc / tap",
-            .compose => ui.print("nfc / note {s}", .{self.draft.language().label()}),
+            .read => "NFC / Read",
+            .info => "NFC / Tag",
+            .music => "NFC / Music",
+            .share => "NFC / Share",
+            .write => "NFC / Write",
+            .tap => "NFC / Tap",
+            .compose => ui.print("NFC / Note {s}", .{self.draft.language().label()}),
         });
         // The prompt gives its own.
         if (!self.password.isOpen()) ui.hints(self.hints());
@@ -1288,8 +1290,8 @@ test "long Chinese text wraps between characters, by the cells they take" {
 test "a broken record names its problem in plain words" {
     // A text record whose first byte says UTF-16, and a map pin off the globe.
     for ([_]struct { ndef.Record, []const u8 }{
-        .{ .{ .tnf = .well_known, .type = "T", .payload = &.{ 0x82, 'e', 'n', 0, 'A' } }, "Not UTF-8 text" },
-        .{ .{ .tnf = .well_known, .type = "U", .payload = "\x00geo:91.0,0.0" }, "Not a place on the map" },
+        .{ .{ .tnf = .well_known, .type = "T", .payload = &.{ 0x82, 'e', 'n', 0, 'A' } }, "Not UTF-8 Text" },
+        .{ .{ .tnf = .well_known, .type = "U", .payload = "\x00geo:91.0,0.0" }, "Not a Place on the Map" },
     }) |case| {
         var bytes: [64]u8 = undefined;
         const message = try ndef.write(&.{case[0]}, &bytes);
@@ -1451,7 +1453,7 @@ test "Enter on a link asks with its whole address, and Cancel or Esc open nothin
     _ = pressCharacter(screen, 'c');
     _ = pressNamed(screen, .enter);
     waitForOpener(screen);
-    try std.testing.expectEqualStrings("No browser: qubix-no-such-program is missing", noticeOf(screen));
+    try std.testing.expectEqualStrings("No browser is found without qubix-no-such-program.", noticeOf(screen));
     renderBoth(screen);
     screen.tick(notice_ms);
     try std.testing.expectEqual(0, screen.notice_left_ms);
@@ -1483,15 +1485,15 @@ test "Open hands the whole address to the opener, and says how it went" {
     const screen = startSamples();
     tapSample(screen, "02-link.tag");
     for ([_]struct { []const u8, []const u8 }{
-        .{ "echo", "Opened in the browser" },
-        .{ "false", "No browser could open it" },
+        .{ "echo", "The link is open in the browser." },
+        .{ "false", "No browser could open it." },
     }) |case| {
         screen.opener = case[0];
         _ = pressNamed(screen, .enter);
         _ = pressCharacter(screen, 'c');
         _ = pressNamed(screen, .enter);
         try std.testing.expect(screen.opening != null);
-        try std.testing.expectEqualStrings("Opening in the browser", noticeOf(screen));
+        try std.testing.expectEqualStrings("The browser opens the link.", noticeOf(screen));
         // A second Enter while it opens asks nothing.
         _ = pressNamed(screen, .enter);
         try std.testing.expect(!screen.asking_open);
@@ -1584,7 +1586,7 @@ test "an address of 150 bytes is asked about whole, and a longer one isn't opene
     _ = pressNamed(screen, .enter);
     try std.testing.expect(!screen.asking_open);
     try std.testing.expectEqual(null, screen.opening);
-    try std.testing.expectEqualStrings("Address too long: not opened", noticeOf(screen));
+    try std.testing.expectEqualStrings("The address is too long to open.", noticeOf(screen));
     renderBoth(screen);
 
     // Every shorter one fits too, however its lines fall.
@@ -1614,10 +1616,10 @@ test "an opener that doesn't answer in 10 seconds is stopped" {
     try std.testing.expect(screen.opening != null);
     screen.tick(open_timeout_ms - 50);
     try std.testing.expect(screen.opening != null);
-    try std.testing.expectEqualStrings("Opening in the browser", noticeOf(screen));
+    try std.testing.expectEqualStrings("The browser opens the link.", noticeOf(screen));
     screen.tick(50);
     try std.testing.expectEqual(null, screen.opening);
-    try std.testing.expectEqualStrings("The browser didn't answer", noticeOf(screen));
+    try std.testing.expectEqualStrings("The browser didn't answer.", noticeOf(screen));
 }
 
 test "a cancelled write changes nothing, before or while writing" {
@@ -1754,7 +1756,7 @@ test "a note is written, shared on a blank tag, and reads back" {
     // An empty note can't be shared.
     _ = pressNamed(screen, .enter);
     try std.testing.expectEqual(View.compose, screen.view_kind);
-    try std.testing.expectEqualStrings("Type a note first", screen.draft_notice.?);
+    try std.testing.expectEqualStrings("Type a note first.", screen.draft_notice.?);
     // t types, rather than tapping a tag.
     typeKeys(screen, "Doors open at 6");
     try std.testing.expectEqualStrings("Doors open at 6", screen.draft.text());
@@ -1819,15 +1821,15 @@ test "the tour's example is done when Share opens for the note of a tag, and onl
 test "the help on Fn+H has the keys that the hints leave out" {
     const screen = startSamples();
     tapSample(screen, "02-link.tag");
-    try expectHelp(screen, "n");
-    try expectHelp(screen, "t");
+    try expectHelp(screen, "N");
+    try expectHelp(screen, "T");
     tapSample(screen, "03-contact.tag");
-    try expectHelp(screen, "f/x");
+    try expectHelp(screen, "F/X");
     _ = pressNamed(screen, .tab);
-    try expectHelp(screen, "tab");
+    try expectHelp(screen, "Tab");
     _ = pressNamed(screen, .esc);
     _ = pressCharacter(screen, 'n');
-    try expectHelp(screen, "ctrl+spc");
+    try expectHelp(screen, "Ctrl+Spc");
 }
 
 test "a note in Pinyin is shared by tap" {
@@ -1974,7 +1976,7 @@ test "the cap opens after the password, and without it the screen says why there
     screen.askPassword(.{ .sudo = sudo });
     try std.testing.expectEqual(kit.Action.none, pressNamed(screen, .esc));
     try std.testing.expectEqual(kit.Action.none, screen.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
-    try std.testing.expectEqualStrings("The chip needs an overlay, which root loads. Password needed. Open NFC again to try.", screen.problem.?);
+    try std.testing.expectEqualStrings("The chip needs an overlay, which root loads (Password Needed). Open NFC again to try.", screen.problem.?);
     try std.testing.expectEqual(null, screen.tickInterval());
     renderBoth(screen);
     try std.testing.expectEqual(kit.Action.quit, pressNamed(screen, .esc));

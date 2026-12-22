@@ -18,7 +18,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "day"); ("f/x", "year"); ("esc", "back") ];
+  hints [ ("Z/C", "Day"); ("F/X", "Year"); ("Esc", "Back") ];
   let date = Qubix.date_from_days !days in
   (* The clock font has digits only; a date has letters. *)
   column () |> padding Small |> gap Large
@@ -28,7 +28,7 @@ let view () =
          column () |> gap Small
          |> children
               [
-                text (Printf.sprintf "day %d since Jan 1, 1970" !days);
+                text (Printf.sprintf "Day %d Since Jan 1, 1970" !days);
                 text (Printf.sprintf "%04d-%02d-%02d" date.year date.month date.day);
               ];
        ]
@@ -37,7 +37,7 @@ let view () =
 let demo =
   Demo.of_view
     {
-      name = "Date math";
+      name = "Date Math";
       category = Runtime;
       kind = Helper;
       file = "date_math";

@@ -16,7 +16,7 @@ constexpr uint32_t hold_ms = 600;
 struct HoldKey {
     bool down = false;
     uint32_t held_ms = 0;
-    std::string_view verdict = "hold or tap Enter";
+    std::string_view verdict = "Hold or tap Enter.";
 
     Reply handle_key(const qubix::Key &key) {
         if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
@@ -24,10 +24,10 @@ struct HoldKey {
         if (key.down && !down) {
             down = true;
             held_ms = 0;
-            verdict = "down...";
+            verdict = "Down...";
         } else if (!key.down && down) {
             down = false;
-            if (held_ms < hold_ms) verdict = "tap";
+            if (held_ms < hold_ms) verdict = "Tap";
         }
         return Reply::stay;
     }
@@ -41,13 +41,13 @@ struct HoldKey {
     void tick(uint32_t elapsed_ms) {
         held_ms += elapsed_ms;
         // A hold acts while the key is still down, as Tab locks before it is released.
-        if (held_ms >= hold_ms) verdict = "hold";
+        if (held_ms >= hold_ms) verdict = "Hold";
     }
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"ent", "tap or hold"},
-            {"esc", "back"},
+            {"Ent", "Tap or Hold"},
+            {"Esc", "Back"},
         });
         uint32_t held = std::min(held_ms, hold_ms);
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
@@ -63,7 +63,7 @@ constexpr std::string_view terms[] = {"hold", "tap", "long press", "key up"};
 
 extern constexpr Demo demo = Demo::of<HoldKey>({
     .info = {
-        .name = "Hold key",
+        .name = "Hold Key",
         .category = Category::input,
         .kind = Kind::recipe,
         .api = api,

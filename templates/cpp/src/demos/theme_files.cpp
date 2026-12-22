@@ -27,10 +27,10 @@ struct Sample {
     std::string source;
 };
 const Sample samples[] = {
-    {"complete", std::string(complete)},
-    {"no highlight", std::string(complete.substr(0, 38)) + std::string(complete.substr(58))},
-    {"main twice", std::string(complete) + "\nmain = #000000"},
-    {"not a colour", "main = blue\n" + std::string(complete.substr(15))},
+    {"Complete", std::string(complete)},
+    {"No Highlight", std::string(complete.substr(0, 38)) + std::string(complete.substr(58))},
+    {"Main Twice", std::string(complete) + "\nmain = #000000"},
+    {"Not a Colour", "main = blue\n" + std::string(complete.substr(15))},
 };
 
 /// The file shows in two columns of six lines.
@@ -64,8 +64,8 @@ struct ThemeFiles {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "sample"},
-            {"esc", "back"},
+            {"Z/C", "Sample"},
+            {"Esc", "Back"},
         });
         const Sample &sample = samples[chosen];
         // The file's lines in two columns, then the result of parsing it.
@@ -82,7 +82,7 @@ struct ThemeFiles {
             column.child(ui.text(line));
         }
         qubix::ParsedTheme parsed = qubix::parse_theme(sample.source);
-        std::string_view result = parsed.ok ? "parse: ok" : ui.print("parse: {}", parsed.error);
+        std::string_view result = parsed.ok ? "Parse: OK" : ui.print("Parse: {}", parsed.error);
         ui.add(ui.column().grow().padding(Space::small).gap(Space::medium).children(
             ui.text(sample.name).color(Role::highlight),
             columns,
@@ -97,7 +97,7 @@ constexpr std::string_view terms[] = {"theme", ".theme", "MissingRole", "Duplica
 
 extern constexpr Demo demo = Demo::of<ThemeFiles>({
     .info = {
-        .name = "Theme files",
+        .name = "Theme Files",
         .category = Category::style,
         .kind = Kind::helper,
         .api = api,

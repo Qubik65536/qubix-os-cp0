@@ -88,13 +88,13 @@ pub const Calculator = struct {
     fn describeOutcome(self: *Calculator, outcome: expression.Outcome, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (outcome) {
             .value => |result| try number.write(writer, result.value, result.target, self.session.angle),
-            .defined => |name| try writer.print("defined {s}", .{name}),
-            .angle => |angle| try writer.print("angles in {t}", .{angle}),
-            .domain => |domain| try writer.writeAll(if (domain == .complex) "complex results" else "real results only"),
+            .defined => |name| try writer.print("Defined {s}", .{name}),
+            .angle => |angle| try writer.writeAll(if (angle == .degrees) "Angles in Degrees" else "Angles in Radians"),
+            .domain => |domain| try writer.writeAll(if (domain == .complex) "Complex Results" else "Real Results Only"),
             .plot => |plot| {
                 self.graph = .open(&self.session, plot);
                 self.screen = .graph;
-                try writer.writeAll("graph");
+                try writer.writeAll("Graph");
             },
         }
     }
@@ -116,7 +116,7 @@ pub const Calculator = struct {
         if (self.session.run(line)) |outcome| {
             self.describeOutcome(outcome, &writer) catch {
                 writer.end = 0;
-                writer.writeAll("? too long to show") catch unreachable;
+                writer.writeAll("? Too Long to Show") catch unreachable;
                 result.is_error = true;
             };
         } else |err| {
@@ -279,17 +279,17 @@ pub const Calculator = struct {
         // Both modes always show, so a result is never a surprise.
         const angle = if (self.session.angle == .degrees) "deg" else "rad";
         const domain = if (self.session.domain == .complex) "cplx" else "real";
-        ui.title(ui.print("calc {s} {s} {s}", .{ angle, domain, self.prompt.language().label() }));
+        ui.title(ui.print("Calc {s} {s} {s}", .{ angle, domain, self.prompt.language().label() }));
         if (self.selected == null) {
-            ui.hints(&.{ .{ .key = "ent", .action = "run" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "tab", .action = "tools" } });
-        } else ui.hints(&.{ .{ .key = "ent", .action = "edit" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "esc", .action = "back" } });
+            ui.hints(&.{ .{ .key = "Ent", .action = "Run" }, .{ .key = "Fn+F/X", .action = "History" }, .{ .key = "Tab", .action = "Tools" } });
+        } else ui.hints(&.{ .{ .key = "Ent", .action = "Edit" }, .{ .key = "Fn+F/X", .action = "History" }, .{ .key = "Esc", .action = "Back" } });
         // While a word is spelled, only the keys of the input method work.
         if (!self.prompt.isComposing()) {
-            if (self.selected != null) ui.help(&.{.{ .key = "tab", .action = "tools" }});
+            if (self.selected != null) ui.help(&.{.{ .key = "Tab", .action = "Tools" }});
             ui.help(&.{
-                .{ .key = "fn+z/c", .action = "move the cursor" },
-                .{ .key = "ctrl+u", .action = "clear the line" },
-                .{ .key = "ctrl+spc", .action = "input language" },
+                .{ .key = "Fn+Z/C", .action = "Move the Cursor" },
+                .{ .key = "Ctrl+U", .action = "Clear the Line" },
+                .{ .key = "Ctrl+Spc", .action = "Input Language" },
             });
         }
         // The history takes the room above the prompt, which stays one gap above the hint bar.
@@ -297,17 +297,17 @@ pub const Calculator = struct {
     }
 
     fn toolsView(self: *const Calculator, ui: *kit.Ui) void {
-        ui.title(ui.print("calc / tools {s}", .{self.query.language().label()}));
-        ui.hints(&.{ .{ .key = "ent", .action = "insert" }, .{ .key = "esc", .action = "back" } });
+        ui.title(ui.print("Calc / Tools {s}", .{self.query.language().label()}));
+        ui.hints(&.{ .{ .key = "Ent", .action = "Insert" }, .{ .key = "Esc", .action = "Back" } });
         if (!self.query.isComposing()) ui.help(&.{
-            .{ .key = "fn+f/x", .action = "choose" },
-            .{ .key = "fn+z/c", .action = "move the cursor" },
-            .{ .key = "tab", .action = "close the tools" },
-            .{ .key = "ctrl+spc", .action = "input language" },
+            .{ .key = "Fn+F/X", .action = "Choose" },
+            .{ .key = "Fn+Z/C", .action = "Move the Cursor" },
+            .{ .key = "Tab", .action = "Close the Tools" },
+            .{ .key = "Ctrl+Spc", .action = "Input Language" },
         });
         var found: [tools.all.len]u8 = undefined;
         const matches = tools.search(self.query.text(), &found);
-        const field = ui.input(&self.query, "find");
+        const field = ui.input(&self.query, "Find");
         if (matches.len == 0) return ui.add(.{ field, ui.emptyState("No tool matches.", .{ .detail = "Esc returns to the prompt." }) });
         var items: [tools.all.len]kit.ui.ListItem = undefined;
         for (items[0..matches.len], matches) |*item, index| {
@@ -317,12 +317,12 @@ pub const Calculator = struct {
     }
 
     fn graphView(self: *const Calculator, ui: *kit.Ui) void {
-        ui.title(if (self.session.angle == .degrees) "calc / graph deg" else "calc / graph rad");
+        ui.title(if (self.session.angle == .degrees) "Calc / Graph deg" else "Calc / Graph rad");
         ui.hints(&.{
-            .{ .key = "z/c", .action = "trace" },
-            .{ .key = "f/x", .action = "zoom" },
-            .{ .key = "fn", .action = "pan" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Trace" },
+            .{ .key = "F/X", .action = "Zoom" },
+            .{ .key = "Fn", .action = "Pan" },
+            .{ .key = "Esc", .action = "Back" },
         });
         var x_text: [32]u8 = undefined;
         var y_text: [32]u8 = undefined;
@@ -331,7 +331,7 @@ pub const Calculator = struct {
             ui.row().gap(.large).paddingX(.small).children(.{
                 ui.text(self.graph.bodyText()).ellipsis().grow().color(.name),
                 ui.textf("x = {s}", .{number.format(self.graph.cursor, &x_text)}).color(.highlight),
-                if (y) |value| ui.textf("y = {s}", .{number.format(value, &y_text)}).color(.highlight) else ui.text("no real y").color(.highlight),
+                if (y) |value| ui.textf("y = {s}", .{number.format(value, &y_text)}).color(.highlight) else ui.text("No Real y").color(.highlight),
             }),
             ui.paint(graphs.Drawing{ .graph = &self.graph, .session = &self.session }, graphs.draw).grow(),
         });
@@ -438,9 +438,9 @@ test "lines run and land in the history" {
     typeLine(&calculator, "square(12)");
     typeLine(&calculator, "1 / 0");
     try std.testing.expectEqual(3, calculator.count);
-    try std.testing.expectEqualStrings("defined square", calculator.entry(2).outputText());
+    try std.testing.expectEqualStrings("Defined square", calculator.entry(2).outputText());
     try std.testing.expectEqualStrings("144", calculator.entry(1).outputText());
-    try std.testing.expectEqualStrings("? division by zero", calculator.entry(0).outputText());
+    try std.testing.expectEqualStrings("? Division by Zero", calculator.entry(0).outputText());
     try std.testing.expectEqualStrings("", calculator.prompt.text());
 }
 
@@ -524,7 +524,7 @@ test "a plot opens the graph; z/c trace, f/x zoom, the arrows pan and Esc goes b
     _ = press(&calculator, .enter);
     _ = press(&calculator, .enter);
     try std.testing.expectEqual(.graph, calculator.screen);
-    try std.testing.expectEqualStrings("graph", calculator.entry(0).outputText());
+    try std.testing.expectEqualStrings("Graph", calculator.entry(0).outputText());
     for (0..10) |_| pressCharacter(&calculator, 'c');
     _ = press(&calculator, .right);
     pressCharacter(&calculator, 'F');
@@ -640,18 +640,18 @@ fn helpHas(calculator: *const Calculator, key: []const u8) !bool {
 
 test "the help lists the keys that no hint names, each once" {
     var calculator: Calculator = .{};
-    try std.testing.expect(try helpHas(&calculator, "ctrl+u"));
-    try std.testing.expect(!try helpHas(&calculator, "tab"));
+    try std.testing.expect(try helpHas(&calculator, "Ctrl+U"));
+    try std.testing.expect(!try helpHas(&calculator, "Tab"));
     typeLine(&calculator, "1 + 1");
     _ = press(&calculator, .up);
-    try std.testing.expect(try helpHas(&calculator, "tab"));
+    try std.testing.expect(try helpHas(&calculator, "Tab"));
     _ = press(&calculator, .tab);
-    try std.testing.expect(try helpHas(&calculator, "fn+f/x"));
+    try std.testing.expect(try helpHas(&calculator, "Fn+F/X"));
     // A word being spelled has only its own keys.
     _ = press(&calculator, .esc);
     _ = tap(&calculator, ctrl_space);
     typeText(&calculator, "ni");
-    try std.testing.expect(!try helpHas(&calculator, "ctrl+u"));
+    try std.testing.expect(!try helpHas(&calculator, "Ctrl+U"));
 }
 
 /// The top and the bottom of the prompt on the history screen.

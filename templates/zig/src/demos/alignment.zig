@@ -22,13 +22,13 @@ const Alignment = struct {
 
     pub fn view(self: *const Alignment, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "align" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Align" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const code = switch (self.side) {
             .center => "x + (width - text width) / 2",
-            .end => "ends at the right edge",
-            else => "starts at x",
+            .end => "x + width - text width",
+            else => "x",
         };
         ui.add(ui.column().padding(.large).gap(.large).children(.{
             ui.row().height(kit.ui.row_height).alignment(.center).justify(self.side).paddingX(.medium).border(.main)
@@ -47,7 +47,7 @@ pub const demo = Demo.of(Alignment, .{
         .terms = &.{ "drawRightAligned", "measure", "centre", "center" },
         .use = "Numbers line up on the right, titles on the left, single words in the middle.",
         .keys = "Z/C moves the text left, centre and right.",
-        .result = "measure gives the width, so centring is plain arithmetic.",
+        .result = "The width comes from measure, so centring is plain arithmetic.",
     },
     .file = "alignment",
 });

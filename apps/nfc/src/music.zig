@@ -73,7 +73,7 @@ pub fn countTracks(io: std.Io, library: std.Io.Dir, album: []const u8) ?usize {
 pub const Card = struct {
     number_buffer: [8]u8 = undefined,
     number_len: usize = 0,
-    album_buffer: [64]u8 = undefined,
+    album_buffer: [255]u8 = undefined,
     album_len: usize = 0,
     /// Nothing when the album is missing from the library.
     tracks: ?usize = null,

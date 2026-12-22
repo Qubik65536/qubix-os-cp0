@@ -8,16 +8,16 @@ const paging = @import("../ui.zig");
 const App = struct { icon: kit.Icon, name: []const u8 };
 
 const apps = [_]App{
-    .{ .icon = .settings, .name = "settings" },
-    .{ .icon = .files, .name = "files" },
-    .{ .icon = .terminal, .name = "terminal" },
-    .{ .icon = .network, .name = "network" },
-    .{ .icon = .ssh, .name = "ssh" },
-    .{ .icon = .keyboard, .name = "keyboard" },
-    .{ .icon = .gps, .name = "gps" },
-    .{ .icon = .messages, .name = "messages" },
-    .{ .icon = .listener, .name = "listener" },
-    .{ .icon = .nfc, .name = "nfc" },
+    .{ .icon = .settings, .name = "Settings" },
+    .{ .icon = .files, .name = "Files" },
+    .{ .icon = .terminal, .name = "Terminal" },
+    .{ .icon = .network, .name = "Network" },
+    .{ .icon = .ssh, .name = "SSH" },
+    .{ .icon = .keyboard, .name = "Keyboard" },
+    .{ .icon = .gps, .name = "GPS" },
+    .{ .icon = .messages, .name = "Messages" },
+    .{ .icon = .listener, .name = "Listener" },
+    .{ .icon = .nfc, .name = "NFC" },
 };
 
 const Tiles = struct {
@@ -54,15 +54,15 @@ const Tiles = struct {
     pub fn view(self: *const Tiles, ui: *kit.Ui) void {
         if (self.opened) {
             ui.title(apps[self.selected].name);
-            ui.hint("esc", "back");
-            ui.add(ui.text("A placeholder for the app. Esc returns to the same tile.").wrap().color(.name).padding(.medium));
+            ui.hint("Esc", "Back");
+            ui.add(ui.text("This is a placeholder for the app. Esc returns to the same tile.").wrap().color(.name).padding(.medium));
             return;
         }
         ui.title("qubix@cp0:~$");
         ui.hints(&.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "FXZC", .action = "Move" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.pages((apps.len + paging.per_page - 1) / paging.per_page, self.selected / paging.per_page);
         ui.add(self.grid(ui));
@@ -76,7 +76,7 @@ pub const demo = Demo.of(Tiles, .{
         .kind = .component,
         .api = &.{ "ui.tile", "drawTile", "ui.pages" },
         .terms = &.{ "grid", "home" },
-        .use = "A launcher-style grid: big targets that four keys reach.",
+        .use = "Show a launcher-style grid: big targets that four keys reach.",
         .keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
         .result = "A short last row ends at its last tile. The selection survives the placeholder.",
     },

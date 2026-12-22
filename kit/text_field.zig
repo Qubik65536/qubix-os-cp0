@@ -434,7 +434,7 @@ test "switching mid-word keeps the word, submits nothing and types nothing" {
     try std.testing.expectEqual(Language.chinese, field.language());
     try std.testing.expectEqualStrings("shi", field.input.spelling());
     try std.testing.expectEqualStrings("", field.text());
-    try std.testing.expectEqualStrings("letters", field.hints().?[1].action);
+    try std.testing.expectEqualStrings("Letters", field.hints().?[1].action);
     // Enter keeps the letters and doesn't reach the app, even held.
     try std.testing.expectEqual(TextField.Outcome.changed, field.handleKey(press(.enter)));
     try std.testing.expectEqual(TextField.Outcome.used, field.handleKey(press(.enter)));

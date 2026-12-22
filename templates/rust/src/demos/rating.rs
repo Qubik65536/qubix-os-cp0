@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.rating", "StepperState"],
     terms: &["stars", "favourite", "score"],
-    use_case: "A quick score, such as for a track.",
+    use_case: "Give a quick score, such as for a track.",
     keys: "Z/C removes or adds a star.",
     result: "It stops at zero and at the most stars. Zero clears the rating.",
 };
@@ -44,7 +44,7 @@ impl Demo for Rating {
             return reply;
         }
         let outcome = self.stars.handle_key(key);
-        let cleared = if self.stars.value == 0 { "Rating cleared" } else { "" };
+        let cleared = if self.stars.value == 0 { "Rating Cleared" } else { "" };
         match outcome {
             FieldOutcome::Ignored => {}
             FieldOutcome::Used if self.stars.disabled => self.control.result = DISABLED_RESULT.into(),

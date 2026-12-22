@@ -3,9 +3,9 @@
 (* Each font, a sample that it can draw whole, and the characters it has. *)
 let fonts =
   [|
-    ("kit.small", Qubix.Small, "14:07 Qubix", "has ASCII and Chinese");
-    ("kit.mono", Qubix.Mono, "14:07 Qubix", "has ASCII and Chinese");
-    ("kit.clock", Qubix.Clock, "14:07", "has 0 to 9 and : only");
+    ("kit.small", Qubix.Small, "14:07 Qubix", "has ASCII and Chinese.");
+    ("kit.mono", Qubix.Mono, "14:07 Qubix", "has ASCII and Chinese.");
+    ("kit.clock", Qubix.Clock, "14:07", "has 0 to 9 and : only.");
   |]
 
 let chosen = ref 1
@@ -24,7 +24,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "font"); ("esc", "back") ];
+  hints [ ("Z/C", "Font"); ("Esc", "Back") ];
   let name, face, sample, has = fonts.(!chosen) in
   let advance = Qubix.advance face in
   column () |> padding Small |> gap Large
@@ -35,8 +35,8 @@ let view () =
          |> children
               [
                 text (name ^ ", " ^ has) |> color Highlight;
-                text (Printf.sprintf "advance %d  cap height %d" advance (Qubix.cap_height face));
-                text (Printf.sprintf "%d characters a line" (Qubix.width / advance));
+                text (Printf.sprintf "Advance %d  Cap Height %d" advance (Qubix.cap_height face));
+                text (Printf.sprintf "%d Characters a Line" (Qubix.width / advance));
               ];
        ]
   |> add
@@ -50,7 +50,7 @@ let demo =
       file = "fonts";
       api = [ "mono"; "small"; "clock"; "Font" ];
       terms = [ "measure"; "text" ];
-      use_case = "One typeface in three sizes: small labels, body text and the big clock.";
+      use_case = "Write with one typeface in three sizes: small labels, body text and the big clock.";
       keys = "Z/C switches between small, mono and clock.";
       result = "Mono fits 40 characters a line. Clock has digits and : only.";
     }

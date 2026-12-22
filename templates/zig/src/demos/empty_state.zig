@@ -5,7 +5,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const names = [_][]const u8{ "settings", "files", "terminal", "network" };
+const names = [_][]const u8{ "Settings", "Files", "Terminal", "Network" };
 /// The first match is always the selected one here.
 const first_match: kit.ListState = .{};
 
@@ -41,14 +41,14 @@ const EmptyState = struct {
     pub fn view(self: *const EmptyState, ui: *kit.Ui) void {
         var buffer: [names.len][]const u8 = undefined;
         const found = filter(self.query.text(), &buffer);
-        ui.title("find");
+        ui.title("Find");
         ui.hints(&.{
-            .{ .key = "bksp", .action = "clear" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Bksp", .action = "Clear" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.input(&self.query, "~$"),
-            if (found.len > 0) ui.list(&first_match, found, .{}) else ui.emptyState("no app has this in its name", .{
+            if (found.len > 0) ui.list(&first_match, found, .{}) else ui.emptyState("No app has this in its name.", .{
                 .detail = "Say what is missing and how to fix it: Backspace clears the filter.",
             }),
         });
@@ -57,7 +57,7 @@ const EmptyState = struct {
 
 pub const demo = Demo.of(EmptyState, .{
     .info = .{
-        .name = "Empty state",
+        .name = "Empty State",
         .category = .widgets,
         .kind = .component,
         .api = &.{ "ui.emptyState", "ui.list", "ListState" },

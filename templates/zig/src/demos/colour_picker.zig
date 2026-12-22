@@ -31,7 +31,7 @@ const ColourPicker = struct {
     pub fn view(self: *const ColourPicker, ui: *kit.Ui) void {
         const swatches = ui.row().gap(.small);
         for (roles, 0..) |role, index| _ = swatches.child(swatch(ui, role, self.control.state() == .contrast, index == self.chosen.selected));
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "choose" }}, ui.column().gap(.medium).disabled(self.control.disabled()).children(.{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "Choose" }}, ui.column().gap(.medium).disabled(self.control.disabled()).children(.{
             swatches,
             ui.text(@tagName(roles[self.chosen.selected])).color(.name),
         }));
@@ -40,7 +40,7 @@ const ColourPicker = struct {
 
 pub const demo = Demo.of(ColourPicker, .{
     .info = .{
-        .name = "Colour picker",
+        .name = "Colour Picker",
         .category = .fields,
         .kind = .recipe,
         .api = &.{ "Role", "TabsState" },

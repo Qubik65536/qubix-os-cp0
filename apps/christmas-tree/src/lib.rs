@@ -39,7 +39,7 @@ const NOTICE_SECONDS: f32 = 1.8;
 const HINT_SECONDS: f32 = 5.0;
 const FADE_SECONDS: f32 = 0.5;
 /// The keys a first look needs; the keys card has the rest.
-const HINTS: [Hint; 2] = [Hint { key: "Enter", action: "Colour" }, Hint { key: "Fn+H", action: "Keys" }];
+const HINTS: [Hint; 2] = [Hint { key: "Ent", action: "Colour" }, Hint { key: "Fn+H", action: "Keys" }];
 const GREETING: &str = "Merry Christmas";
 const YEAR: &str = "2026";
 /// On the right, centred on the greeting's two lines.
@@ -57,7 +57,7 @@ const CARD_SHADE: f32 = 0.82;
 const CARD_TOP: i32 = 27;
 const CARD_ROW: i32 = 20;
 const CARD_MARGIN: i32 = 12;
-/// Wide enough for the longest key, "Enter".
+/// The same for every key, so that what they change lines up.
 const BADGE_WIDTH: i32 = 48;
 
 fn rgb(color: Color) -> Rgb {
@@ -293,10 +293,10 @@ impl App {
     /// Each key, what it changes and its value now.
     fn card_rows(&self) -> [(&'static str, &'static str, String); 6] {
         [
-            ("Enter", "Colour", self.palette_label()),
-            ("Z / C", "Spin", self.spin_label()),
-            ("Space", "Pause", App::on_off(self.paused)),
-            ("F / X", "Cloud", format!("{:.2}", self.settings.cloud)),
+            ("Ent", "Colour", self.palette_label()),
+            ("Z/C", "Spin", self.spin_label()),
+            ("Spc", "Pause", App::on_off(self.paused)),
+            ("F/X", "Cloud", format!("{:.2}", self.settings.cloud)),
             ("S", "Snow", SNOW_LEVELS[self.settings.snow].to_string()),
             ("L", "Lights", App::on_off(self.settings.lights)),
         ]

@@ -13,7 +13,7 @@ const DescriptionList = struct {
 
     fn values(self: *const DescriptionList) [labels.len][]const u8 {
         const long = self.control.state() == .long_value;
-        return .{ if (long) "A very long title that does not fit on this line" else "Night train", "Platforms", "3:18" };
+        return .{ if (long) "A Very Long Title That Does Not Fit on This Line" else "Night Train", "Platforms", "3:18" };
     }
 
     pub fn handleKey(self: *DescriptionList, event: kit.KeyEvent) Reply {
@@ -28,7 +28,7 @@ const DescriptionList = struct {
 
     pub fn view(self: *const DescriptionList, ui: *kit.Ui) void {
         const shown = self.values();
-        self.control.view(ui, &.{.{ .key = "f/x", .action = "select" }}, ui.descriptionList(&labels, &shown, .{
+        self.control.view(ui, &.{.{ .key = "F/X", .action = "Select" }}, ui.descriptionList(&labels, &shown, .{
             .selected = if (self.control.disabled()) null else self.property.selected,
         }).fillWidth());
     }
@@ -36,12 +36,12 @@ const DescriptionList = struct {
 
 pub const demo = Demo.of(DescriptionList, .{
     .info = .{
-        .name = "Description list",
+        .name = "Description List",
         .category = .data,
         .kind = .component,
         .api = &.{"ui.descriptionList"},
         .terms = &.{ "properties", "details", "key value", "info" },
-        .use = "Named properties of one thing, such as a track.",
+        .use = "Show the named properties of one thing, such as a track.",
         .keys = "F/X selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },

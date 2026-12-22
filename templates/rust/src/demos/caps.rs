@@ -17,9 +17,9 @@ pub static INFO: Info = Info {
 /// The caps in the order of the status: none, LoRa and CC1101. Each has a name and what it
 /// unlocks.
 const CAPS: [(&str, &str); 3] = [
-    ("no cap", "Network, SSH and the other tools"),
-    ("LoRa cap", "Messages, Radio and GPS"),
-    ("CC1101 cap", "Sub-GHz listener and NFC"),
+    ("No Cap", "Network, SSH and the Other Tools"),
+    ("LoRa Cap", "Messages, Radio and GPS"),
+    ("CC1101 Cap", "Sub-GHz Listener and NFC"),
 ];
 
 pub struct Caps;
@@ -33,7 +33,7 @@ impl Demo for Caps {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         let list = ui.column().gap(Space::Medium);
         for (index, (name, unlocks)) in CAPS.iter().enumerate() {
             let on = index == usize::from(ui.status.cap);

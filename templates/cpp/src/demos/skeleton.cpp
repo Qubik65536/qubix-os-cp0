@@ -11,7 +11,7 @@ using qubix::Role;
 using qubix::Space;
 
 enum class State { normal, no_results, disabled };
-constexpr std::string_view states[] = {"Normal", "No results", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "No Results", "Disabled"};
 constexpr std::string_view files[] = {"notes.txt", "photo.jpg", "track.mp3"};
 constexpr std::string_view size = "2 KB";
 /// How long the bars guess the names are, in characters, so that they look like names.
@@ -49,7 +49,7 @@ struct Skeleton {
     void view(qubix::Ui &ui) const {
         bool empty = loaded && control.state() == State::no_results;
         auto content = empty ? ui.empty_state("This folder is empty.") : rows(ui);
-        control.view(ui, {{"ent", "load"}}, content.disabled(control.disabled()));
+        control.view(ui, {{"Ent", "Load"}}, content.disabled(control.disabled()));
     }
 };
 
@@ -64,7 +64,7 @@ extern constexpr Demo demo = Demo::of<Skeleton>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Rows that are on their way, such as a folder being read.",
+        .use = "Show rows that are on their way, such as a folder being read.",
         .keys = "Enter loads or unloads.",
         .result = "Rows keep their places when content arrives. Empty says so.",
     },

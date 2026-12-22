@@ -30,8 +30,8 @@ let tick (_ : int) = incr ticks
 let view () =
   let open Qubix.Ui in
   incr frames;
-  hints [ ("spc", if !running then "pause" else "run"); ("esc", "back") ];
-  let values = [| string_of_int !events; string_of_int !frames; Printf.sprintf "%d s%s" !ticks (if !running then "" else ", paused") |] in
+  hints [ ("Spc", if !running then "Pause" else "Run"); ("Esc", "Back") ];
+  let values = [| string_of_int !events; string_of_int !frames; Printf.sprintf "%d s%s" !ticks (if !running then "" else ", Paused") |] in
   column () |> padding Small |> gap Large
   |> children
        [ description_list labels values; text "Keys that come together make one frame. Paused, no tick comes and the app sleeps." |> wrap ]
@@ -40,7 +40,7 @@ let view () =
 let demo =
   Demo.of_view ~tick_interval ~tick
     {
-      name = "App lifecycle";
+      name = "App Lifecycle";
       category = Runtime;
       kind = Helper;
       file = "app_lifecycle";

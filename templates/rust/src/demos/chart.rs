@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.chart"],
     terms: &["graph", "bars", "line", "history", "signal"],
-    use_case: "A history of values, such as Wi-Fi signal.",
+    use_case: "Show a history of values, such as Wi-Fi signal.",
     keys: "Z/C moves the cursor.",
     result: "The selected sample gives its exact value beside the chart.",
 };
@@ -81,12 +81,12 @@ impl Demo for Chart {
         };
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "sample" }],
+            &[Hint { key: "Z/C", action: "Sample" }],
             ui.row().fill_width().fill_height().gap(Space::Large).children([
                 ui.chart(self.shown(), options),
                 ui.column().justify(Justify::Center).gap(Space::Small).children([
                     ui.textf(format_args!("{} dBm", self.shown()[self.cursor])).color(Role::Name),
-                    ui.text("signal").font(Font::Small),
+                    ui.text("Signal").font(Font::Small),
                 ]),
             ]),
         );

@@ -67,7 +67,7 @@ impl Demo for Notification {
         // The banner takes the top of the content, so the states go to the bottom.
         self.control.view_states_below(
             ui,
-            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "dismiss" }],
+            &[Hint { key: "F/X", action: "Move" }, Hint { key: "Ent", action: "Dismiss" }],
             ui.menu(&self.focus, &CHATS).fill_width().disabled(self.control.disabled()),
         );
     }

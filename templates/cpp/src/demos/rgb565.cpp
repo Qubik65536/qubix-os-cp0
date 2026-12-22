@@ -11,7 +11,7 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-constexpr std::string_view names[] = {"red", "green", "blue"};
+constexpr std::string_view names[] = {"Red", "Green", "Blue"};
 constexpr int step = 4;
 /// A swatch, large enough to compare two close colours.
 constexpr int32_t swatch_side = 50;
@@ -48,9 +48,9 @@ struct Rgb565 {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"f/x", "channel"},
-            {"z/c", "value"},
-            {"esc", "back"},
+            {"F/X", "Channel"},
+            {"Z/C", "Value"},
+            {"Esc", "Back"},
         });
         auto [red, green, blue] = channels;
         qubix::Color color{.r = red, .g = green, .b = blue};
@@ -67,7 +67,7 @@ struct Rgb565 {
                     ui.row().gap(Space::small).children(
                         ui.paint<draw_swatch>(color).size(swatch_side, swatch_side),
                         ui.paint<draw_swatch>(shown(color)).size(swatch_side, swatch_side)),
-                    ui.text("24-bit   display").font(qubix::Font::small))),
+                    ui.text("24-Bit   Display").font(qubix::Font::small))),
             ui.text("Dark shades between steps turn green.").wrap()));
     }
 };

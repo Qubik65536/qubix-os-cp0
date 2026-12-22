@@ -32,8 +32,8 @@ struct FrameSize {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "scale"},
-            {"esc", "back"},
+            {"Z/C", "Scale"},
+            {"Esc", "Back"},
         });
         auto scales = ui.column().gap(Space::small);
         for (int scale = 1; scale <= largest_scale; scale++) {
@@ -44,7 +44,7 @@ struct FrameSize {
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
             scales,
             ui.column().gap(Space::small).children(
-                ui.textf("this frame: {}x, {} bytes", ui.scale(), ui.frame_size()),
+                ui.textf("This Frame: {}x, {} bytes", ui.scale(), ui.frame_size()),
                 ui.text("The emulator's zoom changes the scale.").wrap())));
     }
 };
@@ -55,7 +55,7 @@ constexpr std::string_view terms[] = {"scale", "setScale", "resolution"};
 
 extern constexpr Demo demo = Demo::of<FrameSize>({
     .info = {
-        .name = "Frame size",
+        .name = "Frame Size",
         .category = Category::drawing,
         .kind = Kind::helper,
         .api = api,

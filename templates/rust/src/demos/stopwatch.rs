@@ -9,7 +9,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["tickInterval", "tick"],
     terms: &["timer", "lap", "time"],
-    use_case: "Time with ticks: ten a second while running, none while stopped.",
+    use_case: "Measure time with ticks: ten a second while running, none while stopped.",
     keys: "Space starts and stops. Enter takes a lap. Backspace resets when stopped.",
     result: "Stopped, the time holds still. Reset only works when stopped.",
 };
@@ -59,13 +59,13 @@ impl Demo for Stopwatch {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "spc", action: if self.running { "stop" } else { "start" } },
-            Hint { key: "ent", action: "lap" },
-            Hint { key: "bksp", action: "reset" },
+            Hint { key: "Spc", action: if self.running { "Stop" } else { "Start" } },
+            Hint { key: "Ent", action: "Lap" },
+            Hint { key: "Bksp", action: "Reset" },
         ]);
         let laps = ui.column().gap(Space::Small);
         for (index, lap) in self.laps.iter().enumerate() {
-            laps.child(ui.textf(format_args!("lap {}  {}", self.laps.len() - index, time(ui, *lap))));
+            laps.child(ui.textf(format_args!("Lap {}  {}", self.laps.len() - index, time(ui, *lap))));
         }
         let ms = self.elapsed_ms;
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([

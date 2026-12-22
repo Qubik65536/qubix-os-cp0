@@ -29,7 +29,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setEnvironmentVariable("QUBIX_ADSB", "sample");
-    run.setStdIn(.{ .bytes = "tick 5000\\nkey down x\\nkey down enter\\ntick 1000\\nkey down esc\\nkey down r\\nkey down c\\ntick 100\\nkey down p\\nkey down esc\\nkey down esc\\n" });
+    run.setStdIn(.{ .bytes = "tick 5000\nkey down x\nkey down enter\ntick 1000\nkey down esc\nkey down r\nkey down c\ntick 100\nkey down p\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

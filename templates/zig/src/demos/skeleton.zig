@@ -41,7 +41,7 @@ const Skeleton = struct {
     pub fn view(self: *const Skeleton, ui: *kit.Ui) void {
         const empty = self.loaded and self.control.state() == .no_results;
         const content = if (empty) ui.emptyState("This folder is empty.", .{}) else self.rows(ui);
-        self.control.view(ui, &.{.{ .key = "ent", .action = "load" }}, content.disabled(self.control.disabled()));
+        self.control.view(ui, &.{.{ .key = "Ent", .action = "Load" }}, content.disabled(self.control.disabled()));
     }
 };
 
@@ -52,7 +52,7 @@ pub const demo = Demo.of(Skeleton, .{
         .kind = .component,
         .api = &.{ "ui.skeleton", "ui.emptyState" },
         .terms = &.{ "loading", "placeholder", "shimmer", "empty" },
-        .use = "Rows that are on their way, such as a folder being read.",
+        .use = "Show rows that are on their way, such as a folder being read.",
         .keys = "Enter loads or unloads.",
         .result = "Rows keep their places when content arrives. Empty says so.",
     },

@@ -39,9 +39,9 @@ let view () =
            ~unlit:(if dense then Icon else Main)
            ~disabled:(Control.disabled control);
          column () |> justify Center |> gap Small
-         |> children [ text (Printf.sprintf "%d dBm" (shown ()).(!cursor)) |> color Name; text "signal" |> font Small ];
+         |> children [ text (Printf.sprintf "%d dBm" (shown ()).(!cursor)) |> color Name; text "Signal" |> font Small ];
        ]
-  |> Control.view control ~hints:[ ("z/c", "sample") ]
+  |> Control.view control ~hints:[ ("Z/C", "Sample") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -52,7 +52,7 @@ let demo =
       file = "chart";
       api = [ "ui.chart" ];
       terms = [ "graph"; "bars"; "line"; "history"; "signal" ];
-      use_case = "A history of values, such as Wi-Fi signal.";
+      use_case = "Show a history of values, such as Wi-Fi signal.";
       keys = "Z/C moves the cursor.";
       result = "The selected sample gives its exact value beside the chart.";
     }

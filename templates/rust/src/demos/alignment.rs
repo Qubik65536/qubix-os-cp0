@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     terms: &["drawRightAligned", "measure", "centre", "center"],
     use_case: "Numbers line up on the right, titles on the left, single words in the middle.",
     keys: "Z/C moves the text left, centre and right.",
-    result: "measure gives the width, so centring is plain arithmetic.",
+    result: "The width comes from measure, so centring is plain arithmetic.",
 };
 
 const SAMPLE: &str = "Battery 82%";
@@ -38,11 +38,11 @@ impl Demo for Alignment {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "align" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Align" }, Hint { key: "Esc", action: "Back" }]);
         let code = match self.side {
             Justify::Center => "x + (width - text width) / 2",
-            Justify::End => "ends at the right edge",
-            _ => "starts at x",
+            Justify::End => "x + width - text width",
+            _ => "x",
         };
         ui.add(
             ui.column().padding(Space::Large).gap(Space::Large).children([

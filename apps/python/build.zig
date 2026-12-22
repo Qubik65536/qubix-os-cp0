@@ -38,8 +38,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", b.fmt(".zig-cache/smoke-test-{s}.frame", .{app.name}));
     run.setEnvironmentVariable("QUBIX_HOME", "sample");
     // Open the prompt and type an entry, then leave it (where the interpreter is missing, a
-    // notice shows, and the key closes it). Run and edit the newest file (no Terminal or
-    // Editor beside the test build, so a notice shows), then quit. New is never pressed, so
+    // notice shows, and the key closes it). Run and edit the newest file (no Editor
+    // beside the test build, so a notice shows), then quit. New is never pressed, so
     // the sample stays as it is.
     run.setStdIn(.{ .bytes = "key down x\nkey down x\nkey down enter\ntick 100\nkey down 1\nkey down enter\n" ++
         "tick 100\nkey down ctrl+u\nkey down ctrl+d\nkey down f\nkey down f\nkey down f\n" ++

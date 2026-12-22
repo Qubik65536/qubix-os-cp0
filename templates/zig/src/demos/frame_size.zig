@@ -25,8 +25,8 @@ const FrameSize = struct {
 
     pub fn view(self: *const FrameSize, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "scale" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Scale" },
+            .{ .key = "Esc", .action = "Back" },
         });
         const scales = ui.column().gap(.small);
         for (1..largest_scale + 1) |scale| {
@@ -37,7 +37,7 @@ const FrameSize = struct {
         ui.add(ui.column().padding(.small).gap(.large).children(.{
             scales,
             ui.column().gap(.small).children(.{
-                ui.textf("this frame: {d}x, {d} bytes", .{ ui.canvas.scale, ui.canvas.frameSize() }),
+                ui.textf("This Frame: {d}x, {d} bytes", .{ ui.canvas.scale, ui.canvas.frameSize() }),
                 ui.text("The emulator's zoom changes the scale.").wrap(),
             }),
         }));
@@ -46,7 +46,7 @@ const FrameSize = struct {
 
 pub const demo = Demo.of(FrameSize, .{
     .info = .{
-        .name = "Frame size",
+        .name = "Frame Size",
         .category = .drawing,
         .kind = .helper,
         .api = &.{ "Canvas.frameSize", "width", "height" },

@@ -10,7 +10,7 @@ let version_of manifest =
   let is_version line = String.starts_with ~prefix:".version =" (String.trim line) in
   match Option.map (String.split_on_char '"') (List.find_opt is_version (String.split_on_char '\n' manifest)) with
   | Some [ _; version; _ ] -> Ok version
-  | _ -> Error "build.zig.zon has no version"
+  | _ -> Error "build.zig.zon has no version."
 
 (* The colour of the cube at a point, in parts of its edge from the corner nearest to us, or nothing beside it. *)
 let cube_at x y =
@@ -142,4 +142,4 @@ let make ~root =
 let build ~root =
   let* path = make ~root in
   let size = (Unix.stat path).st_size in
-  Ok (Printf.sprintf "%s, %d MB.\nOn the device: sudo apt install ./%s\nOr over USB, all in one: ./qubix package --install" path ((size + 524288) / 1048576) (Filename.basename path))
+  Ok (Printf.sprintf "%s has %d MB.\nOn the device, sudo apt install ./%s installs it.\nOver USB, ./qubix package --install builds and installs it in one go." path ((size + 524288) / 1048576) (Filename.basename path))

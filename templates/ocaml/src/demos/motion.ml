@@ -66,12 +66,12 @@ let tick elapsed_ms =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("fxzc", "push"); ("spc", "pause"); ("ent", "stop") ];
+  hints [ ("FXZC", "Push"); ("Spc", "Pause"); ("Ent", "Stop") ];
   let speed = Ui.single (Float.sqrt (Ui.single (Ui.single (!speed_x *. !speed_x) +. Ui.single (!speed_y *. !speed_y)))) in
   let whole value = int_of_float (Float.max 0.0 value) in
   (* The area is the top of the content box, so the ball's numbers are screen pixels. *)
   add (paint (draw_area !x !y) |> height area.h);
-  text (Printf.sprintf "x %3d  y %3d  %3d px/s%s" (whole !x) (whole !y) (whole speed) (if !paused then "  paused" else ""))
+  text (Printf.sprintf "x %3d  y %3d  %3d px/s%s" (whole !x) (whole !y) (whole speed) (if !paused then "  Paused" else ""))
   |> padding_x Small |> add
 
 let demo =
@@ -83,7 +83,7 @@ let demo =
       file = "motion";
       api = [ "tickInterval"; "tick"; "ui.paint" ];
       terms = [ "animation"; "physics" ];
-      use_case = "Animation with ticks. The app sleeps when nothing moves.";
+      use_case = "Animate with ticks. The app sleeps when nothing moves.";
       keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.";
       result = "It slows down and stops asking for ticks. Paused, it asks for none.";
     }

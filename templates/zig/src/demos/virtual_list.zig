@@ -31,14 +31,14 @@ const VirtualList = struct {
         // Only the rows in view are made; the others never exist.
         const first = self.list.first(total);
         var labels: [rows][]const u8 = undefined;
-        for (&labels, first..) |*label, index| label.* = ui.print("event {d:0>4}", .{index + 1});
+        for (&labels, first..) |*label, index| label.* = ui.print("Event {d:0>4}", .{index + 1});
         self.control.view(ui, &.{
-            .{ .key = "f/x", .action = "row" },
-            .{ .key = "z/c", .action = "page" },
-            .{ .key = "ent", .action = "end" },
+            .{ .key = "F/X", .action = "Row" },
+            .{ .key = "Z/C", .action = "Page" },
+            .{ .key = "Ent", .action = "End" },
         }, ui.column().fillWidth().children(.{
             ui.listWindow(&self.list, &labels, total, .{ .compact = true, .scroll_bar = true, .disabled = self.control.disabled() }),
-            ui.textf("rows {d} to {d} of {d}", .{ first + 1, first + rows, total }).font(.small),
+            ui.textf("Rows {d} to {d} of {d}", .{ first + 1, first + rows, total }).font(.small),
         }));
     }
 };
@@ -57,12 +57,12 @@ test "Enter jumps to row 1000, a page back shows the four before it, and only fo
 
 pub const demo = Demo.of(VirtualList, .{
     .info = .{
-        .name = "Virtual list",
+        .name = "Virtual List",
         .category = .data,
         .kind = .component,
         .api = &.{ "ui.listWindow", "ListState", "ListState.moveBy" },
         .terms = &.{ "long list", "lazy", "thousand rows", "performance" },
-        .use = "A long list, made only where shown.",
+        .use = "Make a long list only where it shows.",
         .keys = "F/X move a row, Z/C a page. Enter jumps to the end.",
         .result = "Four rows are made at any place. The bar shows where.",
     },

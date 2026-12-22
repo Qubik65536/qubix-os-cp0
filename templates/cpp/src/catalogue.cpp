@@ -33,13 +33,6 @@ constexpr size_t search_rows = 4;
 /// The longest search in bytes: 24 letters, or 8 Chinese characters.
 constexpr size_t max_query = 24;
 
-/// Text for the title bar, which shows names in lowercase.
-std::string lower(std::string_view text) {
-    std::string result(text);
-    for (char &character : result) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-    return result;
-}
-
 std::vector<int> in_category(int category) {
     std::vector<int> found;
     auto demos = all_demos();
@@ -97,8 +90,8 @@ std::vector<std::string_view> names(const std::vector<int> &indexes) {
 /// as on Home, with page dots for the two pages.
 void grid_screen(qubix::Ui &ui, int selected) {
     int page = selected / ui::per_page;
-    ui.title(page == 0 ? "catalogue" : "components");
-    ui.hints({{"ent", "open"}, {"fxzc", "move"}, {"spc", "find"}});
+    ui.title(page == 0 ? "Catalogue" : "Components");
+    ui.hints({{"Ent", "Open"}, {"FXZC", "Move"}, {"Spc", "Find"}});
     ui.pages(category_count / ui::per_page, page);
     auto rows = ui.column().gap(Space::small);
     for (int line = 0; line < ui::per_page / ui::columns; line++) {
@@ -116,8 +109,8 @@ void grid_screen(qubix::Ui &ui, int selected) {
 /// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
 /// for an app.
 void list_screen(qubix::Ui &ui, Category category, const qubix::ListState &state, const std::vector<std::string_view> &names) {
-    ui.title(lower(title(category)));
-    ui.hints({{"f/x", "move"}, {"ent", "open"}, {"spc", "find"}, {"esc", "back"}});
+    ui.title(title(category));
+    ui.hints({{"F/X", "Move"}, {"Ent", "Open"}, {"Spc", "Find"}, {"Esc", "Back"}});
     if (names.empty()) return ui.add(ui.empty_state("No examples here yet.", {.detail = "Add one in src/demos and list it in src/demos.cpp."}));
     ui.add(ui.list(state, names));
 }
@@ -125,18 +118,18 @@ void list_screen(qubix::Ui &ui, Category category, const qubix::ListState &state
 /// Search across all categories: the field, and the demos found. The title shows the input
 /// language, as on Home.
 void search_screen(qubix::Ui &ui, const qubix::Field &field, const qubix::ListState &state, const std::vector<std::string_view> &names) {
-    ui.title(ui.print("find {}", field.label()));
-    ui.hints({{"ent", "open"}, {"fn+f/x", "move"}, {"esc", "back"}});
-    ui.add(ui.input(field, "~$"), names.empty() ? ui.empty_state("no example has this in its name") : ui.list(state, names));
+    ui.title(ui.print("Find {}", field.label()));
+    ui.hints({{"Ent", "Open"}, {"Fn+F/X", "Move"}, {"Esc", "Back"}});
+    ui.add(ui.input(field, "~$"), names.empty() ? ui.empty_state("No example has this in its name.") : ui.list(state, names));
 }
 
 /// The guide of a demo: its states, if it has some, at the place the demo shows them; when to
 /// use it, which keys to try and what to check; and at the bottom what kind of demo it is and
 /// its source.
 void guide_screen(qubix::Ui &ui, const Demo &demo) {
-    ui.title(lower(demo.info.name));
-    if (demo.states) ui.hint("z/c", "state");
-    ui.hints({{"fn+h", "demo"}, {"esc", "back"}});
+    ui.title(demo.info.name);
+    if (demo.states) ui.hint("Z/C", "State");
+    ui.hints({{"Fn+H", "Demo"}, {"Esc", "Back"}});
     if (demo.states) ui.add(ui.tabs({.selected = demo.state()}, demo.states(), {.style = qubix::TabStyle::segmented}));
     ui.add(ui.column().grow().padding_x(Space::medium).padding_y(Space::tiny).children(
         ui.column().gap(Space::small).children(ui.text(demo.info.use).wrap().color(Role::name), ui.text(demo.info.keys).wrap(), ui.text(demo.info.result).wrap()),
@@ -289,8 +282,8 @@ void Catalogue::view(qubix::Ui &ui) const {
         // Fn+H opens the guide here, not the help of the kit.
         ui.own_help();
         if (guide_) return guide_screen(ui, demo);
-        // A demo is under its name in lowercase, as titles are, unless its view sets another.
-        ui.title(lower(demo.info.name));
+        // A demo is under its name, unless its view sets another.
+        ui.title(demo.info.name);
         demo.view(ui);
         break;
     }

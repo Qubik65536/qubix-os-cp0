@@ -7,11 +7,11 @@ const Part = struct { name: []const u8, by: []const u8, licence: []const u8 };
 
 const parts = [_]Part{
     .{ .name = "Qubix OS", .by = "This is a personal project, not made or supported by M5Stack.", .licence = "Apache-2.0" },
-    .{ .name = "Bitmap fonts", .by = "Glyphs of Monaspace Krypton, by GitHub.", .licence = "OFL 1.1" },
-    .{ .name = "Chinese font", .by = "Glyphs of Fusion Pixel Font 12 px, by TakWolf, which combines Ark Pixel Font, Cubic 11 and Galmuri.", .licence = "OFL 1.1" },
-    .{ .name = "Pinyin words", .by = "The dictionary of the Pinyin input method of the Android Open Source Project.", .licence = "Apache-2.0" },
-    .{ .name = "Go prompt", .by = "yaegi v2, an interpreter of Go, built unchanged.", .licence = "Apache-2.0" },
-    .{ .name = "Christmas tree", .by = "By the author of Qubix OS.", .licence = "MIT" },
+    .{ .name = "Bitmap Fonts", .by = "It has the glyphs of Monaspace Krypton, by GitHub.", .licence = "OFL 1.1" },
+    .{ .name = "Chinese Font", .by = "It has the glyphs of Fusion Pixel Font 12 px, by TakWolf, which combines Ark Pixel Font, Cubic 11 and Galmuri.", .licence = "OFL 1.1" },
+    .{ .name = "Pinyin Words", .by = "It is the dictionary of the Pinyin input method of the Android Open Source Project.", .licence = "Apache-2.0" },
+    .{ .name = "Go Prompt", .by = "It is yaegi v2, an interpreter of Go, built unchanged.", .licence = "Apache-2.0" },
+    .{ .name = "Christmas Tree", .by = "It is by the author of Qubix OS.", .licence = "MIT" },
 };
 
 pub const Licences = struct {
@@ -27,13 +27,13 @@ pub const Licences = struct {
         var items: [parts.len]kit.ui.ListItem = undefined;
         for (&items, parts) |*item, part| item.* = .{ .label = part.name, .value = part.licence };
         return .{
-            .title = "device / licences",
+            .title = "Device / Licences",
             .body = b.column(.{
                 b.list(&self.list, &items, .{ .density = .dense }),
                 b.spacer(),
                 b.text(parts[self.list.selected].by).wrap().color(.highlight).paddingLeft(.small),
             }).gap(.screen),
-            .hints = .of(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } }),
+            .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Esc", .action = "Back" } }),
         };
     }
 };

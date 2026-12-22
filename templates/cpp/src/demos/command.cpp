@@ -55,7 +55,7 @@ struct Command {
         Matches buffer;
         auto found = matching(query.text(), buffer);
         if (found.empty()) {
-            control.result = "Nothing to run";
+            control.result = "Nothing to Run";
             return Reply::stay;
         }
         if (to == ui::Direction::up && focus.selected > 0) focus.selected--;
@@ -71,8 +71,8 @@ struct Command {
 
     void view(qubix::Ui &ui) const {
         static constexpr qubix::Hint hints[] = {
-            {"fn+f/x", "move"},
-            {"ent", "run"},
+            {"Fn+F/X", "Move"},
+            {"Ent", "Run"},
         };
         Matches buffer;
         auto found = matching(query.text(), buffer);

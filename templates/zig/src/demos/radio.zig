@@ -37,7 +37,7 @@ const Radio = struct {
         for (units[0..self.count()], 0..) |unit, index| {
             _ = choices.child(ui.radio(unit, .{ .chosen = index == self.chosen.selected, .disabled = self.chosen.disabled }));
         }
-        self.control.view(ui, &.{.{ .key = "f/x", .action = "choose" }}, choices);
+        self.control.view(ui, &.{.{ .key = "F/X", .action = "Choose" }}, choices);
     }
 };
 
@@ -48,7 +48,7 @@ pub const demo = Demo.of(Radio, .{
         .kind = .component,
         .api = &.{ "ui.radio", "TabsState" },
         .terms = &.{ "Choices", "option", "single choice", "radio button" },
-        .use = "One of a few choices, all visible, such as the angle unit.",
+        .use = "Choose one of a few, all visible, such as the angle unit.",
         .keys = "F/X picks the one above or below.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },

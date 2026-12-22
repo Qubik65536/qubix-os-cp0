@@ -33,7 +33,7 @@ struct ScrollView {
         int amount = control::row_step(key) + control::step(key) * static_cast<int>(visible);
         if (amount == 0 || control.refused()) return Reply::stay;
         first = static_cast<size_t>(std::clamp(static_cast<int>(first) + amount, 0, static_cast<int>(last)));
-        control.result = first == last ? "The end" : "";
+        control.result = first == last ? "The End" : "";
         return Reply::stay;
     }
 
@@ -41,8 +41,8 @@ struct ScrollView {
         auto text = ui.column().grow().gap(Space::tiny);
         for (size_t index = first; index < first + visible; index++) text.child(ui.text(lines[index]).color(Role::name));
         control.view(ui, {
-            {"f/x", "line"},
-            {"z/c", "page"},
+            {"F/X", "Line"},
+            {"Z/C", "Page"},
         }, ui.row().fill_width().gap(Space::medium).disabled(control.disabled()).children(
             text,
             ui.scroll_bar(static_cast<uint32_t>(first), visible, std::size(lines)).background(Role::tile)));
@@ -55,7 +55,7 @@ constexpr std::string_view terms[] = {"scroll", "long text", "pager"};
 
 extern constexpr Demo demo = Demo::of<ScrollView>({
     .info = {
-        .name = "Scroll view",
+        .name = "Scroll View",
         .category = Category::navigation,
         .kind = Kind::recipe,
         .api = api,

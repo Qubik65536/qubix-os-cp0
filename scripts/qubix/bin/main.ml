@@ -1,33 +1,33 @@
 (* ./qubix: create an app from a template, run it in the emulator or on the device, and test it. *)
 
 let usage =
-  {|usage: ./qubix <command>
+  {|Usage: ./qubix <command>
 
-  new <language> <app>   create a small Counter app with tests, in zig, cpp, rust or ocaml
-                         (--catalogue for the catalogue of all 72 demos instead)
-  install <app>          build it and put it on Home in the emulator, after the built-in pages
-                         (--device to put it on Home on the device)
-  uninstall <name>       take an installed app off Home (--device on the device)
-  apps                   list the installed apps (--device for those on the device)
-  run <app>              install it and open it from Home in the emulator
-  test <app>             run its tests
-  check <app>            look through it before you share it, and pack it for the Store
-  compare <app> <app>…   run every demo with the same keys in each app and report frames that
-                         differ from the first, such as templates/zig and templates/cpp; for
-                         starters, such as templates/starter/zig, the keys of Counter
+  new <language> <app>   Create a small Counter app with tests, in zig, cpp, rust or ocaml
+                         (--catalogue for the catalogue of all 72 demos instead).
+  install <app>          Build it and put it on Home in the emulator, after the built-in pages
+                         (--device to put it on Home on the device).
+  uninstall <name>       Take an installed app off Home (--device on the device).
+  apps                   List the installed apps (--device for those on the device).
+  run <app>              Install it and open it from Home in the emulator.
+  test <app>             Run its tests.
+  check <app>            Look through it before you share it, and pack it for the Store.
+  compare <app> <app>…   Run every demo with the same keys in each app and report frames that
+                         differ from the first, such as templates/zig and templates/cpp. For
+                         starters, such as templates/starter/zig, it runs the keys of Counter
                          (--only Name,Name to check some demos, --fuzz N for N runs of
-                         random input instead)
-  push [<app>]           build Qubix OS and send it to the device as a test copy, beside the
-                         one that is installed, and open it, or the app when given; when it
-                         ends, the launcher from before comes back
-  package                build Qubix OS as a Debian package, which stays on the device
-                         (--install to install it there too, over USB)
-  stop                   end the test copy on the device; the launcher from before comes back
-  log                    show the log of Qubix OS on the device
-  key <key>…             press keys in Qubix on the device, such as h i enter, ctrl+c or
-                         esc:3200 to hold Esc for 3.2 s (--any to press them whatever runs)
-  screenshot [<file>]    save the device's screen as a PNG (in the temporary folder unless
-                         a file is given)
+                         random input instead).
+  push [<app>]           Build Qubix OS and send it to the device as a test copy, beside the
+                         one that is installed, and open it, or the app when given. When it
+                         ends, the launcher from before comes back.
+  package                Build Qubix OS as a Debian package, which stays on the device
+                         (--install to install it there too, over USB).
+  stop                   End the test copy on the device. The launcher from before comes back.
+  log                    Show the log of Qubix OS on the device.
+  key <key>…             Press keys in Qubix on the device, such as h i enter, ctrl+c or
+                         esc:3200 to hold Esc for 3.2 s (--any to press them whatever runs).
+  screenshot [<file>]    Save the device's screen as a PNG (in the temporary folder unless
+                         a file is given).
 
 <app> is a name in apps/, or a path to a folder anywhere else. The commands for the device
 reach it over ADB. docs/2-making-apps/06-qubix-command.md explains every command.|}
@@ -39,8 +39,8 @@ let environment key = match Sys.getenv_opt key with Some value -> value | None -
 let for_device arguments = (List.mem "--device" arguments, List.filter (( <> ) "--device") arguments)
 
 let print_apps place (folder, names) =
-  if names = [] then Printf.printf "No apps installed %s, in %s.\n" place folder
-  else Printf.printf "Installed %s, in %s:\n%s\n" place folder (String.concat "\n" (List.map (( ^ ) "  ") names))
+  if names = [] then Printf.printf "No apps are installed %s, in %s.\n" place folder
+  else Printf.printf "These apps are installed %s, in %s:\n%s\n" place folder (String.concat "\n" (List.map (( ^ ) "  ") names))
 
 let () =
   Random.self_init ();
@@ -55,9 +55,9 @@ let () =
         | [ language; app ] ->
             Qubix.Commands.create ~root ~cwd ~language ~catalogue app
             |> Result.map (fun folder ->
-                   if catalogue then Printf.printf "Created %s with the catalogue of demos.\nTry it: ./qubix run %s\n" folder app
+                   if catalogue then Printf.printf "Created %s with the catalogue of demos.\n./qubix run %s opens it.\n" folder app
                    else
-                     Printf.printf "Created %s, a Counter app.\nIts screen is %s. Try it: ./qubix run %s, then ./qubix test %s\n"
+                     Printf.printf "Created %s, a Counter app.\nIts screen is %s. ./qubix run %s opens it, and ./qubix test %s runs its tests.\n"
                        folder (Qubix.Commands.screen_file language) app app)
         | _ -> Error usage)
     | "install" :: arguments -> (

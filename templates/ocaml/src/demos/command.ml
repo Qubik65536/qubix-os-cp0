@@ -24,7 +24,7 @@ let matching () =
 (* Enter runs the selected match, and the arrows move through them. *)
 let act key =
   let found = matching () in
-  if found = [||] then control.result <- "Nothing to run"
+  if found = [||] then control.result <- "Nothing to Run"
   else begin
     (match Ui.arrow key with
     | Some Ui.Up -> focus.selected <- max 0 (focus.selected - 1)
@@ -52,7 +52,7 @@ let handle_key key : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let found = matching () in
-  let hints = if found = [||] then [] else [ ("fn+f/x", "move"); ("ent", "run") ] in
+  let hints = if found = [||] then [] else [ ("Fn+F/X", "Move"); ("Ent", "Run") ] in
   column () |> fill_width |> gap (Px screen_gap) |> disabled (Control.disabled control)
   |> children
        [

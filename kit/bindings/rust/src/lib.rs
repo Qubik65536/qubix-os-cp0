@@ -1631,7 +1631,7 @@ impl Printed {
         self
     }
 
-    /// The same text with A to Z in lowercase, as titles are.
+    /// The same text with A to Z in lowercase, such as to compare it.
     pub fn lowercase(mut self) -> Printed {
         self.bytes[..self.length].make_ascii_lowercase();
         self
@@ -2858,7 +2858,7 @@ pub mod stand_ins {
         pub style: Vec<(&'static str, i32)>,
     }
 
-    /// What a stand-in frame built, and the calls for the whole screen, such as "title find".
+    /// What a stand-in frame built, and the calls for the whole screen, such as "title Find".
     #[derive(Default)]
     pub struct Frame {
         pub elements: Vec<Built>,
@@ -3725,8 +3725,8 @@ mod tests {
     #[test]
     fn elements_nest_and_keep_their_style() {
         let (elements, calls) = build(|ui| {
-            ui.title("find");
-            ui.hint("ent", "open");
+            ui.title("Find");
+            ui.hint("Ent", "Open");
             ui.add([ui.row().gap(Space::Small).child(ui.text("Hello").color(Role::Highlight)), ui.spacer()]);
             ui.add(None::<Element>);
         });
@@ -3737,17 +3737,17 @@ mod tests {
         assert_eq!(elements[2].parent, Some(3));
         assert_eq!(style_of(&elements[0], "gap"), Some(4));
         assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
-        assert_eq!(calls, ["title find", "hint ent open", "status 82 3", "uptime 192 cap 0", "end"]);
+        assert_eq!(calls, ["title Find", "hint Ent Open", "status 82 3", "uptime 192 cap 0", "end"]);
     }
 
     #[test]
     fn the_help_gets_the_other_keys_of_a_screen() {
         let (_, calls) = build(|ui| {
-            ui.help(&[Hint { key: "ctrl+s", action: "save" }, Hint { key: "tab", action: "next" }]);
+            ui.help(&[Hint { key: "Ctrl+S", action: "Save" }, Hint { key: "Tab", action: "Next" }]);
             ui.own_help();
             open_help();
         });
-        assert_eq!(calls[..4], ["help ctrl+s save", "help tab next", "own help", "help open"]);
+        assert_eq!(calls[..4], ["help Ctrl+S Save", "help Tab Next", "own help", "help open"]);
     }
 
     #[test]
@@ -3808,7 +3808,7 @@ mod tests {
 
     fn view_with_status(ui: &mut Ui) {
         SEEN_UPTIME.set(ui.status.uptime);
-        ui.title("view");
+        ui.title("View");
     }
 
     #[test]
@@ -3819,7 +3819,7 @@ mod tests {
         assert!(super::stand_ins::render_view(&context));
         assert_eq!(SEEN_UPTIME.get(), 75);
         let calls = built(|frame| frame.calls.clone());
-        assert_eq!(calls, ["title view", "status 82 3", "uptime 75 cap 0", "end"]);
+        assert_eq!(calls, ["title View", "status 82 3", "uptime 75 cap 0", "end"]);
     }
 
     #[test]
@@ -4017,8 +4017,8 @@ mod tests {
 
     fn view(ui: &mut Ui) {
         // Rust: qubix::use_view(view);
-        ui.title("find");
-        ui.hint("ent", "open");
+        ui.title("Find");
+        ui.hint("Ent", "Open");
         ui.add([
             ui.list(&ROWS, &NAMES, ListOptions { scroll_bar: true, ..ListOptions::default() }),
             ui.text("3 apps").color(Role::Highlight).padding_x(Space::Small),
@@ -4031,7 +4031,7 @@ mod tests {
         assert_eq!((elements[0].kind, elements[0].text.as_str()), ("list", "files,gps,ssh"));
         assert_eq!(style_of(&elements[0], "scroll_bar"), Some(1));
         assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
-        assert_eq!(calls[..2], ["title find", "hint ent open"]);
+        assert_eq!(calls[..2], ["title Find", "hint Ent Open"]);
     }
 
     #[test]

@@ -31,9 +31,9 @@ pub const Problem = enum {
 
     pub fn message(self: Problem) []const u8 {
         return switch (self) {
-            .no_curl => "curl isn't installed. In Terminal: sudo apt install curl",
+            .no_curl => "curl isn't installed. Run sudo apt install curl in Terminal.",
             .no_folder => "There is no home folder to keep the elements in.",
-            .no_network => "No answer from celestrak.org. Is Wi-Fi on? The old elements stay.",
+            .no_network => "celestrak.org doesn't answer. Is Wi-Fi on? The old elements stay.",
             .refused => "celestrak.org said no. It wants two hours between downloads. The old elements stay.",
             .not_elements => "What came wasn't elements. The old ones stay.",
             .not_saved => "The elements couldn't be saved. Is the card full?",

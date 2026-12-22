@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.spinner"],
     terms: &["loading", "busy", "activity", "refresh"],
-    use_case: "Work of unknown length, such as refreshing the Store.",
+    use_case: "Show work of unknown length, such as refreshing the Store.",
     keys: "Enter starts or stops.",
     result: "Stopped, it asks for no ticks, so the app sleeps.",
 };
@@ -35,7 +35,7 @@ impl Demo for Spinner {
     fn state_changed(&mut self) {
         self.running = false;
         if self.control.state() == State::Retry {
-            self.control.result = "Refresh failed. Enter retries.".into();
+            self.control.result = "The refresh failed. Enter retries.".into();
         }
     }
 
@@ -61,7 +61,7 @@ impl Demo for Spinner {
     }
 
     fn view(&self, ui: &mut Ui) {
-        let hints = [Hint { key: "ent", action: if self.running { "stop" } else { "start" } }];
+        let hints = [Hint { key: "Ent", action: if self.running { "Stop" } else { "Start" } }];
         self.control.view(ui, &hints, ui.spinner(self.angle, self.running));
     }
 }

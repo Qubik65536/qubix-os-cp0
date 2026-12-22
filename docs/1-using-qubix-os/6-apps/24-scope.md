@@ -22,7 +22,7 @@ Scope shows the sound that the microphone hears. Use it to tune an instrument, o
 1. Open Scope. The tuner is the first view.
 2. Play one note near the device. Its name appears, such as `A4`.
 3. Look at the line. Left of the middle the note is too low, right of it too high. A **cent** is a hundredth of a half tone.
-4. Tune until it says `In tune`.
+4. Tune until it says `In Tune`.
 
 ### Look at a Sound
 
@@ -34,14 +34,14 @@ Scope shows the sound that the microphone hears. Use it to tune an instrument, o
 
 | What You See | What to Do |
 | --- | --- |
-| `Below the gate` | Play louder, or lower the gate with **X**. |
-| `No steady pitch` | Play only one note, and let it sound. |
-| `CLIPPED` | The sound is too loud. Move away. |
-| `No sound to show.` | Open Scope again. |
+| `Below the Gate` | Play louder, or lower the gate with **X**. |
+| `No Steady Pitch` | Play only one note, and let it sound. |
+| `Clipped` | The sound is too loud. Move away. |
+| `There is no sound to show.` | Open Scope again. |
 
 ## Good to Know
 
-- **In tune** means within 3 cents.
+- **In Tune** means within 3 cents.
 - **Range:** The spectrum goes from 40 Hz to 24 kHz. The gate starts at −54 dB.
 
 **Next:** [Games and Demos](25-games.md) · **Back:** [The Apps](README.md)

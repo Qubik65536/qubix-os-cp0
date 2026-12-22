@@ -10,13 +10,13 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["TextField", "ui.input", "ui.list", "ListState", "ui.emptyState"],
     terms: &["filter", "inventory", "stock", "find"],
-    use_case: "Text entry, a list and an empty state together: find a part in stock.",
+    use_case: "Find a part in stock with text entry, a list and an empty state.",
     keys: "Type m3, then lora, then zz. Fn+F/X moves through matches.",
     result: "Counts stay aligned on the right. No match says so in plain words.",
 };
 
 const ITEMS: [(&str, u32); 6] =
-    [("M3 screw", 120), ("M3 nut", 80), ("M3 washer", 64), ("LoRa antenna", 2), ("USB-C cable", 3), ("SD card", 5)];
+    [("M3 Screw", 120), ("M3 Nut", 80), ("M3 Washer", 64), ("LoRa Antenna", 2), ("USB-C Cable", 3), ("SD Card", 5)];
 
 fn matches(query: &str) -> Vec<(&'static str, u32)> {
     ITEMS.into_iter().filter(|(name, _)| find_ignore_case(name, query).is_some()).collect()
@@ -57,11 +57,11 @@ impl Demo for Search {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.title("stock");
+        ui.title("Stock");
         ui.hints(&[
-            Hint { key: "fn+f/x", action: "move" },
-            Hint { key: "bksp", action: "delete" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Fn+F/X", action: "Move" },
+            Hint { key: "Bksp", action: "Delete" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let found = matches(self.query.text());
         // Counts sit at the right end of each row.
@@ -76,7 +76,7 @@ impl Demo for Search {
             if !rows.is_empty() {
                 ui.list(&self.list, &rows, ListOptions::default())
             } else {
-                ui.empty_state("nothing in stock by that name", EmptyStateOptions::default())
+                ui.empty_state("Nothing in stock has that name.", EmptyStateOptions::default())
             },
         ]);
     }

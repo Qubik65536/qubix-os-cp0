@@ -13,7 +13,7 @@ device. The steps use Zig. C++, Rust and OCaml work the same way, with [other fi
    ```console
    $ ./qubix new zig my-app
    Created /home/ada/qubix-os/apps/my-app, a Counter app.
-   Its screen is src/screens/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
+   Its screen is src/screens/counter.zig. ./qubix run my-app opens it, and ./qubix test my-app runs its tests.
    ```
 
    For another language, write `cpp`, `rust` or `ocaml` in place of `zig`.
@@ -25,7 +25,7 @@ device. The steps use Zig. C++, Rust and OCaml work the same way, with [other fi
    ```
 
    This builds your app and Qubix OS, and opens the emulator with your app in front. The first time
-   it takes some minutes. Then you see a large 7 with the word `count` under it.
+   it takes some minutes. Then you see a large 7 with the word `Count` under it.
 
 4. Try the keys. Type on your keyboard, or click the keys of the device in the window:
 
@@ -47,10 +47,10 @@ device. The steps use Zig. C++, Rust and OCaml work the same way, with [other fi
 ```zig
 pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
     return .{
-        .title = "counter",
+        .title = "Counter",
         .body = b.column(.{
             b.textf("{d}", .{self.count.value}).font(.clock),
-            b.text("count").color(.muted),
+            b.text("Count").color(.muted),
         }).gap(.medium).center().grow(),
         .hints = keys.hints(),
         .modal = if (self.question) |*question| b.dialog(question) else null,
@@ -58,7 +58,7 @@ pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
 }
 ```
 
-2. Change `"count"` in the line with `b.text` to `"cups of tea"`, and save the file.
+2. Change `"Count"` in the line with `b.text` to `"Cups of Tea"`, and save the file.
 
 3. Run `./qubix run my-app` again. The words under the number are new.
 

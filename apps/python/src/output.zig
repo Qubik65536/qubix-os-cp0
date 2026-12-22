@@ -72,8 +72,8 @@ fn sampleOf(chosen: Language) Sample {
 /// How the program ended, in the words of the screen's last row.
 fn describeExit(exit: ?ptys.Exit, buffer: *[40]u8) []const u8 {
     return switch (exit orelse .unknown) {
-        .code => |code| std.fmt.bufPrint(buffer, "Exited with status {d}", .{code}),
-        .signal => |signal| std.fmt.bufPrint(buffer, "Stopped by signal {d}", .{signal}),
+        .code => |code| std.fmt.bufPrint(buffer, "Exited with Status {d}", .{code}),
+        .signal => |signal| std.fmt.bufPrint(buffer, "Stopped by Signal {d}", .{signal}),
         .unknown => "Ended",
     } catch unreachable;
 }
@@ -116,7 +116,7 @@ pub const Output = struct {
     pub fn open(self: *Output, chosen: Language, command: []const u8, environment: *const std.process.Environ.Map, folder: ?[]const u8) void {
         self.reset(chosen, command);
         if (!ptys.supported) {
-            self.problem = "Running a file here needs Linux or macOS.";
+            self.problem = "Running it needs Linux or macOS.";
             return;
         }
         self.session = Session.startProgram(dialects.ofRun(chosen), command, environment, folder) catch |err| {
@@ -378,15 +378,15 @@ pub const Output = struct {
 
     fn hints(self: *const Output) []const kit.widgets.Hint {
         const ended = [_]kit.widgets.Hint{
-            .{ .key = "esc", .action = "scripts" },
-            .{ .key = "e", .action = "edit" },
-            .{ .key = "f5", .action = "again" },
-            .{ .key = "t", .action = "term" },
+            .{ .key = "Esc", .action = "Scripts" },
+            .{ .key = "E", .action = "Edit" },
+            .{ .key = "F5", .action = "Again" },
+            .{ .key = "T", .action = "Term" },
         };
         if (!self.isRunning()) return &ended;
         if (self.input.hints()) |spelling| return spelling;
-        if (self.scroll > 0) return &.{ .{ .key = "pgup", .action = "older" }, .{ .key = "pgdn", .action = "newer" } };
-        return &.{ .{ .key = "ent", .action = "send" }, .{ .key = "^c", .action = "stop" }, .{ .key = "esc", .action = "scripts" } };
+        if (self.scroll > 0) return &.{ .{ .key = "PgUp", .action = "Older" }, .{ .key = "PgDn", .action = "Newer" } };
+        return &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "^C", .action = "Stop" }, .{ .key = "Esc", .action = "Scripts" } };
     }
 
     /// The keys that the hint bar doesn't show, for the help.
@@ -395,22 +395,22 @@ pub const Output = struct {
         const running = self.isRunning();
         // Scrolled back while a program runs, the hints have these two instead of the others.
         const is_scrolled = running and self.scroll > 0;
-        if (!is_scrolled and self.rowsTotal() > body_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "scroll" }});
+        if (!is_scrolled and self.rowsTotal() > body_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Scroll" }});
         if (!running) return;
-        if (is_scrolled) ui.help(&.{.{ .key = "^c", .action = "stop" }});
+        if (is_scrolled) ui.help(&.{.{ .key = "^C", .action = "Stop" }});
         ui.help(&.{
-            .{ .key = "ctrl+spc", .action = "input language" },
-            .{ .key = "fn+f/x", .action = "history" },
-            .{ .key = "^d", .action = "end of input" },
-            .{ .key = "^a/e", .action = "start or end" },
-            .{ .key = "^u", .action = "clear the line" },
+            .{ .key = "Ctrl+Spc", .action = "Input Language" },
+            .{ .key = "Fn+F/X", .action = "History" },
+            .{ .key = "^D", .action = "End of Input" },
+            .{ .key = "^A/E", .action = "Start or End" },
+            .{ .key = "^U", .action = "Clear the Line" },
         });
     }
 
     pub fn view(self: *const Output, ui: *kit.Ui) void {
         const name = self.language.info().name;
         // While the program runs, lines can be typed for it, in either input language.
-        ui.title(if (self.isRunning()) ui.print("{s} / output {s}", .{ name, self.input.language.label() }) else ui.print("{s} / output", .{name}));
+        ui.title(if (self.isRunning()) ui.print("{s} / Output {s}", .{ name, self.input.language.label() }) else ui.print("{s} / Output", .{name}));
         ui.hints(self.hints());
         self.help(ui);
         if (self.problem) |problem| return ui.add(ui.emptyState(problem, .{}));
@@ -469,7 +469,7 @@ test "a line answers the program's question, and the screen says how it ended" {
     try expectLine(output, 0, .output, "Hello Ada");
     try std.testing.expect(!output.isRunning());
     var buffer: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("Exited with status 0", describeExit(output.session.exit, &buffer));
+    try std.testing.expectEqualStrings("Exited with Status 0", describeExit(output.session.exit, &buffer));
     renderBoth(output);
     // Now the keys of the hints: E, F5, T and Esc; others stay.
     try std.testing.expectEqual(Outcome.stay, output.handleKey(letterKey('x')));
@@ -491,7 +491,7 @@ test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
     output.tick(10);
     try std.testing.expect(!output.isRunning());
     var buffer: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("Exited with status 130", describeExit(output.session.exit, &buffer));
+    try std.testing.expectEqualStrings("Exited with Status 130", describeExit(output.session.exit, &buffer));
 
     output.openFake(.go, "go build -o ask golang/ask.go && ./ask", &test_fake);
     _ = output.handleKey(letterKey('a'));
@@ -503,8 +503,8 @@ test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
 
 test "how a program ends, in words" {
     var buffer: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("Exited with status 2", describeExit(.{ .code = 2 }, &buffer));
-    try std.testing.expectEqualStrings("Stopped by signal 9", describeExit(.{ .signal = 9 }, &buffer));
+    try std.testing.expectEqualStrings("Exited with Status 2", describeExit(.{ .code = 2 }, &buffer));
+    try std.testing.expectEqualStrings("Stopped by Signal 9", describeExit(.{ .signal = 9 }, &buffer));
     try std.testing.expectEqualStrings("Ended", describeExit(null, &buffer));
 }
 

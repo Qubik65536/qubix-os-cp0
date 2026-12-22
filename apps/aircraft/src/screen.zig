@@ -72,7 +72,7 @@ fn metres(feet: i32) f64 {
 }
 
 fn altitudeText(b: kit.Builder, aircraft: *const Aircraft) []const u8 {
-    if (aircraft.is_on_ground) return "ground";
+    if (aircraft.is_on_ground) return "Ground";
     return b.format("{d:.0} m", .{metres(aircraft.altitude_ft orelse return "--")});
 }
 
@@ -305,11 +305,11 @@ pub const Radar = struct {
     /// Why nothing comes, in few words, or how much does.
     fn stateText(self: *const Radar, b: kit.Builder) struct { []const u8, kit.Role } {
         if (self.source == .receiver) if (self.source.receiver.problem) |problem| return .{ switch (problem) {
-            .missing => "no rtl-sdr",
-            .no_receiver, .lost => "no receiver",
-            .no_permission => "no permission",
-            .busy, .taken => "in use",
-            .failed => "failed",
+            .missing => "No rtl-sdr",
+            .no_receiver, .lost => "No Receiver",
+            .no_permission => "No Permission",
+            .busy, .taken => "In Use",
+            .failed => "Failed",
         }, .highlight };
         return .{ b.format("{d} msg/s", .{self.rate}), .text };
     }
@@ -378,11 +378,11 @@ pub const Radar = struct {
                 reading(b, "Climb", if (aircraft.climb_fpm) |climb| b.format("{s}{d:.0} m/s", .{ if (climb > 0) "+" else "", metresASecond(climb) }) else "--"),
                 reading(b, "Away", self.awayText(b, aircraft)),
             });
-        } else _ = side.child(b.text("Nothing heard yet").color(.text));
+        } else _ = side.child(b.text("Nothing Heard Yet").color(.text));
         return b.row(.{ b.paint(self, drawRadar).size(kit.ui.body_height, kit.ui.body_height), side.child(.{
             b.spacer(),
-            b.row(.{ b.textf("Range {d} km", .{ranges[self.range]}).color(.text), b.spacer(), if (self.source == .sample) b.text("sample").color(.text) else null }),
-            b.row(.{ b.textf("{d} heard", .{self.traffic.count}).color(.text), b.spacer(), b.text(state).color(role) }),
+            b.row(.{ b.textf("Range {d} km", .{ranges[self.range]}).color(.text), b.spacer(), if (self.source == .sample) b.text("Sample").color(.text) else null }),
+            b.row(.{ b.textf("{d} Heard", .{self.traffic.count}).color(.text), b.spacer(), b.text(state).color(role) }),
         }) }).gap(.large);
     }
 
@@ -397,7 +397,7 @@ pub const Radar = struct {
             const aircraft = &self.traffic.items[index];
             cell.* = .{
                 nameOf(b, aircraft),
-                if (aircraft.is_on_ground) "ground" else if (aircraft.altitude_ft) |feet| b.format("{d:.0}", .{metres(feet)}) else "--",
+                if (aircraft.is_on_ground) "Ground" else if (aircraft.altitude_ft) |feet| b.format("{d:.0}", .{metres(feet)}) else "--",
                 if (aircraft.speed_kt) |speed| b.format("{d:.0}", .{speed * knots_to_kmh}) else "--",
                 if (self.distance(aircraft)) |km| b.format("{d:.0}", .{km}) else "--",
                 b.format("{d} s", .{@divFloor(self.now_ms - aircraft.heard_at, 1000)}),
@@ -408,42 +408,43 @@ pub const Radar = struct {
         return b.column(.{
             b.table(&columns, rows[0..shown], .{ .selected = self.list.selected - first, .compact = true }),
             b.spacer(),
-            b.row(.{ b.textf("{d} heard", .{count}).color(.text), b.spacer(), if (self.source == .sample) b.text("sample").color(.text) else null, b.spacer(), b.text(state).color(role) }).paddingX(.small),
+            b.row(.{ b.textf("{d} Heard", .{count}).color(.text), b.spacer(), if (self.source == .sample) b.text("Sample").color(.text) else null, b.spacer(), b.text(state).color(role) }).paddingX(.small),
         }).grow().fillHeight();
     }
 
     /// What the screen says while there is no aircraft, or no place to draw a radar around.
     fn emptyBody(self: *const Radar, b: kit.Builder) ?Element {
-        if (self.source == .none) return b.emptyState("Nothing to play.", .{ .detail = "QUBIX_ADSB names a file that can't be read." });
+        if (self.source == .none) return b.emptyState("There is nothing to play.", .{ .detail = "QUBIX_ADSB names a file that can't be read." });
         if (self.traffic.count > 0) {
             if (self.tab == .list or self.here() != null) return null;
-            return b.emptyState("Where are you?", .{ .detail = b.format("{d} aircraft heard. P sets the place in the middle of the radar, from GPS or typed by hand. The list works without.", .{self.traffic.count}) });
+            return b.emptyState("Where are you?", .{ .detail = b.format("{d} aircraft {s} heard. P sets the place in the middle of the radar, from GPS or typed by hand. The list works without it.", .{ self.traffic.count, if (self.traffic.count == 1) "is" else "are" }) });
         }
         if (self.source == .receiver) if (self.source.receiver.problem) |problem| return b.emptyState(problem.message(), .{ .detail = problem.advice() });
         if (self.tab == .radar and self.here() != null) return null;
-        return b.emptyState("Listening on 1090 MHz.", .{ .detail = "Nothing yet. An antenna at a window or outside hears aircraft up to a few hundred km away." });
+        return b.emptyState("It listens on 1090 MHz.", .{ .detail = "Nothing is heard yet. An antenna at a window or outside hears aircraft up to a few hundred km away." });
     }
 
     fn mainView(self: *const Radar, b: kit.Builder) kit.Screen {
         b.frame.tightHints();
-        b.help(&.{ .{ .key = "f/x", .action = "select an aircraft" }, .{ .key = "esc", .action = "back" } });
+        b.help(&.{ .{ .key = "F/X", .action = "Select an Aircraft" }, .{ .key = "Esc", .action = "Back" } });
         const pages: kit.widgets.PageIndicator = .{ .count = std.enums.values(Tab).len, .current = @backingInt(self.tab) };
         const empty = self.emptyBody(b);
-        const range: kit.widgets.Hint = .{ .key = "r", .action = "range" };
-        const views: kit.widgets.Hint = .{ .key = "z/c", .action = "view" };
-        const place: kit.widgets.Hint = .{ .key = "p", .action = "place" };
-        const open: kit.widgets.Hint = .{ .key = "ent", .action = "open" };
+        const range: kit.widgets.Hint = .{ .key = "R", .action = "Range" };
+        const views: kit.widgets.Hint = .{ .key = "Z/C", .action = "View" };
+        const place: kit.widgets.Hint = .{ .key = "P", .action = "Place" };
+        const open: kit.widgets.Hint = .{ .key = "Ent", .action = "Open" };
+        var title: [32]u8 = undefined;
         return .{
-            .title = if (self.tab == .radar) "aircraft / radar" else "aircraft / list",
+            .title = if (self.tab == .radar) "Aircraft / Radar" else "Aircraft / List",
             .body = empty orelse if (self.tab == .radar) self.radarBody(b) else self.listBody(b),
             .hints = if (self.traffic.count == 0 or empty != null)
-                kit.Hints.of(&.{ views, place, .{ .key = "esc", .action = "back" } })
+                kit.Hints.of(&.{ views, place, .{ .key = "Esc", .action = "Back" } })
             else if (self.tab == .radar)
                 kit.Hints.of(&.{ open, views, range, place })
             else
                 kit.Hints.of(&.{ open, views, place }),
             .pages = pages,
-            .notification = if (self.notice_left_ms == 0 or self.source != .receiver) null else if (self.source.receiver.other()) |name| b.format("{s} lets go of the receiver.", .{name}) else null,
+            .notification = if (self.notice_left_ms == 0 or self.source != .receiver) null else if (self.source.receiver.other()) |name| b.format("{s} lets go of the receiver.", .{kit.appTitle(name, &title)}) else null,
         };
     }
 
@@ -455,13 +456,13 @@ pub const Radar = struct {
             }
         }.text;
         const altitude = if (aircraft.altitude_ft) |feet| both(b, altitudeText(b, aircraft), "{d} ft", feet) else altitudeText(b, aircraft);
-        const speed = if (aircraft.speed_kt) |knots| b.format("{s} / {d:.0} kt{s}", .{ speedText(b, aircraft), knots, if (aircraft.is_air_speed) " in the air" else "" }) else "--";
+        const speed = if (aircraft.speed_kt) |knots| b.format("{s} / {d:.0} kt{s}", .{ speedText(b, aircraft), knots, if (aircraft.is_air_speed) " in the Air" else "" }) else "--";
         const climb = if (aircraft.climb_fpm) |feet| both(b, b.format("{d:.1} m/s", .{metresASecond(feet)}), "{d} ft/min", feet) else "--";
         const look = if (self.here() == null or aircraft.place == null or aircraft.altitude_ft == null) "--" else look: {
             var there = aircraft.place.?;
             there.altitude_km = metres(aircraft.altitude_ft.?) / 1000;
             const direction = geo.lookAt(self.here().?, geo.fromCentre(there));
-            break :look b.format("{d:.0} deg up, {d:.0} deg {s}", .{ direction.elevation, direction.azimuth, geo.compassPoint(direction.azimuth) });
+            break :look b.format("{d:.0} deg Up, {d:.0} deg {s}", .{ direction.elevation, direction.azimuth, geo.compassPoint(direction.azimuth) });
         };
         var buffer: [40]u8 = undefined;
         const lines = [_]kit.Pair{
@@ -472,16 +473,16 @@ pub const Radar = struct {
             .{ .label = "Away", .value = self.awayText(b, aircraft) },
             .{ .label = "Look", .value = look },
             .{ .label = "Place", .value = if (aircraft.place) |place| b.format("{s}", .{geo.write(place, &buffer)}) else "--" },
-            .{ .label = "Kind", .value = mode_s.categoryName(aircraft.set, aircraft.category) orelse "not said" },
+            .{ .label = "Kind", .value = mode_s.categoryName(aircraft.set, aircraft.category) orelse "Not Said" },
             .{ .label = "Address", .value = b.format("{X:0>6}", .{aircraft.address}) },
-            .{ .label = "Heard", .value = b.format("{d} s ago, {d} messages", .{ @divFloor(self.now_ms - aircraft.heard_at, 1000), aircraft.messages }) },
+            .{ .label = "Heard", .value = b.format("{d} s Ago, {d} Messages", .{ @divFloor(self.now_ms - aircraft.heard_at, 1000), aircraft.messages }) },
         };
         const rows = b.column(.{}).paddingX(.small);
         for (lines) |each| _ = rows.child(b.row(.{ b.text(each.label).width(9 * kit.mono.advance).color(.text), b.text(each.value).color(.name) }));
         return .{
             .title = nameOf(b, aircraft),
             .body = rows,
-            .hints = kit.Hints.of(&.{ .{ .key = "f/x", .action = "other aircraft" }, .{ .key = "esc", .action = "back" } }),
+            .hints = kit.Hints.of(&.{ .{ .key = "F/X", .action = "Other Aircraft" }, .{ .key = "Esc", .action = "Back" } }),
         };
     }
 
@@ -489,7 +490,7 @@ pub const Radar = struct {
         return switch (self.page) {
             .main => self.mainView(b),
             .details => self.detailsView(b),
-            .place => |*page| page.view(b, "aircraft", &self.places, self.now_s),
+            .place => |*page| page.view(b, "Aircraft", &self.places, self.now_s),
         };
     }
 

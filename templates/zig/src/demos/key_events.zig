@@ -1,29 +1,30 @@
 //! Key events: every press, repeat and release as the app gets it, with its modifiers.
 
+const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
 const kept = 6;
 
-/// A key event in words, such as "down  ctrl+c", printed into the frame. The modifiers come in
+/// A key event in words, such as "Down  Ctrl+C", printed into the frame. The modifiers come in
 /// the order of the event protocol.
 fn describe(ui: *kit.Ui, event: kit.KeyEvent) []const u8 {
     const phase = switch (event.phase()) {
-        .press => "down",
-        .repeat => "rep ",
-        .release => "up  ",
+        .press => "Down",
+        .repeat => "Rep ",
+        .release => "Up  ",
     };
     const modifiers = ui.print("{s}{s}{s}{s}{s}", .{
-        if (event.ctrl) "ctrl+" else "",
-        if (event.alt) "alt+" else "",
-        if (event.shift) "shift+" else "",
-        if (event.sym) "sym+" else "",
-        if (event.function) "fn+" else "",
+        if (event.ctrl) "Ctrl+" else "",
+        if (event.alt) "Alt+" else "",
+        if (event.shift) "Shift+" else "",
+        if (event.sym) "Sym+" else "",
+        if (event.function) "Fn+" else "",
     });
     return switch (event.key) {
         .character => |character| ui.print("{s}  {s}{c}", .{ phase, modifiers, character }),
-        .named => |named| ui.print("{s}  {s}{t}", .{ phase, modifiers, named }),
+        .named => |named| ui.print("{s}  {s}{c}{s}", .{ phase, modifiers, std.ascii.toUpper(@tagName(named)[0]), @tagName(named)[1..] }),
     };
 }
 
@@ -42,9 +43,9 @@ const KeyEvents = struct {
     }
 
     pub fn view(self: *const KeyEvents, ui: *kit.Ui) void {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         const lines = ui.column().padding(.small).gap(.medium);
-        if (self.count == 0) _ = lines.child(ui.text("Press any key. Try f x z c, then Fn with them, then Ctrl+C. Hold one down.").wrap().color(.name));
+        if (self.count == 0) _ = lines.child(ui.text("Press any key. Try F X Z C, then Fn with them, then Ctrl+C. Hold one down.").wrap().color(.name));
         for (self.events[0..self.count], 0..) |event, index| {
             _ = lines.child(ui.text(describe(ui, event)).color(if (index == 0) .highlight else .text));
         }
@@ -54,14 +55,14 @@ const KeyEvents = struct {
 
 pub const demo = Demo.of(KeyEvents, .{
     .info = .{
-        .name = "Key events",
+        .name = "Key Events",
         .category = .input,
         .kind = .helper,
         .api = &.{ "KeyEvent", "KeyEvent.is", "NamedKey" },
         .terms = &.{ "handleKey", "modifiers", "repeat", "release", "ctrl", "Fn" },
-        .use = "What an app gets for a key: the key, its phase and its modifiers.",
+        .use = "See what an app gets for a key: the key, its phase and its modifiers.",
         .keys = "Type fxzc, then Fn with the same keys, then Ctrl+C. Hold a key down.",
-        .result = "Fn+F/X/Z/C arrive as up, down, left and right. A held key repeats until it comes up.",
+        .result = "Fn+F/X/Z/C arrive as Up, Down, Left and Right. A held key repeats until it comes up.",
     },
     .file = "key_events",
 });

@@ -5,7 +5,7 @@ use crate::ui;
 use qubix::{key, EmptyStateOptions, Field, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Empty state",
+    name: "Empty State",
     category: Category::Widgets,
     kind: Kind::Component,
     api: &["ui.emptyState", "ui.list", "ListState"],
@@ -15,7 +15,7 @@ pub static INFO: Info = Info {
     result: "The message replaces the rows. The text field keeps what you typed.",
 };
 
-const NAMES: [&str; 4] = ["settings", "files", "terminal", "network"];
+const NAMES: [&str; 4] = ["Settings", "Files", "Terminal", "Network"];
 /// The first match is always the selected one here.
 const FIRST_MATCH: ListState = ListState::new();
 
@@ -66,15 +66,15 @@ impl Demo for EmptyState {
     fn view(&self, ui: &mut Ui) {
         let mut buffer = [""; NAMES.len()];
         let found = filter(self.query.text(), &mut buffer);
-        ui.title("find");
-        ui.hints(&[Hint { key: "bksp", action: "clear" }, Hint { key: "esc", action: "back" }]);
+        ui.title("Find");
+        ui.hints(&[Hint { key: "Bksp", action: "Clear" }, Hint { key: "Esc", action: "Back" }]);
         ui.add([
             ui.input(&self.query, "~$"),
             if !found.is_empty() {
                 ui.list(&FIRST_MATCH, found, ListOptions::default())
             } else {
                 ui.empty_state(
-                    "no app has this in its name",
+                    "No app has this in its name.",
                     EmptyStateOptions { detail: "Say what is missing and how to fix it: Backspace clears the filter." },
                 )
             },

@@ -8,7 +8,7 @@ const control = @import("../control.zig");
 const Checkbox = struct {
     control: control.Control(enum { normal, mixed, disabled }) = .{},
     // The kit's state turns it over once for each press and gives the hint.
-    labels: kit.CheckboxState = .{ .keys = kit.CheckboxState.default_keys.relabel(.toggle, "check") },
+    labels: kit.CheckboxState = .{ .keys = kit.CheckboxState.default_keys.relabel(.toggle, "Check") },
     /// Only the Mixed state starts with some of the group on.
     mixed: bool = false,
 
@@ -27,7 +27,7 @@ const Checkbox = struct {
                 // From mixed, Enter checks everything first.
                 if (self.mixed) self.labels.value = true;
                 self.mixed = false;
-                self.control.result = if (self.labels.value) "Labels included" else "Labels left out";
+                self.control.result = if (self.labels.value) "Labels Included" else "Labels Left Out";
             },
         }
         return .stay;
@@ -35,7 +35,7 @@ const Checkbox = struct {
 
     pub fn view(self: *const Checkbox, ui: *kit.Ui) void {
         ui.addHints(self.labels.hints());
-        self.control.view(ui, &.{}, ui.checkbox("Include labels", .{
+        self.control.view(ui, &.{}, ui.checkbox("Include Labels", .{
             .checked = self.labels.value,
             .mixed = self.mixed,
             .disabled = self.labels.disabled,

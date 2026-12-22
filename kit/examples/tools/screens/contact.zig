@@ -21,10 +21,10 @@ pub const Contact = struct {
     pub const Fields = kit.Form(.{
         .name = kit.field("Name", kit.TextField.init(24)),
         .city = kit.field("City", kit.TextField.init(24)),
-        // A shorter hint than "choose", so that Esc's still fits in the bar.
+        // A shorter hint than "Choose", so that Esc's still fits in the bar.
         .news = kit.field("News", kit.ChoiceState{
             .labels = &.{ "None", "Weekly", "Daily" },
-            .keys = kit.ChoiceState.default_keys.relabel(.previous, "set"),
+            .keys = kit.ChoiceState.default_keys.relabel(.previous, "Set"),
         }),
     });
 
@@ -36,8 +36,8 @@ pub const Contact = struct {
     saved: usize = 0,
 
     const keys = kit.Bindings(enum { save, back }).init(.{
-        .save = .press(.enter, "save"),
-        .back = .press(.esc, "back"),
+        .save = .press(.enter, "Save"),
+        .back = .press(.esc, "Back"),
     });
 
     /// Checks each field before the question: a field that is wrong gets the focus and a mark.
@@ -97,17 +97,17 @@ pub const Contact = struct {
             var found: [cities.len][]const u8 = undefined;
             const city = matches(self.form.value(.city), &found);
             if (city.len == 0) return b.text("Type the start of a city.");
-            var line = b.format("{d} found:", .{city.len});
+            var line = b.format("{d} Found:", .{city.len});
             for (city) |each| line = b.format("{s} {s}", .{ line, each });
             return b.text(line).ellipsis();
         }
-        return b.textf("{d} saved", .{self.saved});
+        return b.textf("{d} Saved", .{self.saved});
     }
 
     pub fn view(self: *const Contact, b: kit.Builder) kit.Screen {
         const typing = self.form.textFocus();
         return .{
-            .title = if (typing) |field| b.format("contact {s}", .{field.language().label()}) else "contact",
+            .title = if (typing) |field| b.format("Contact {s}", .{field.language().label()}) else "Contact",
             .body = b.column(.{ self.form.view(b), b.spacer(), self.status(b).paddingX(.small) }),
             .focus = typing,
             .hints = self.form.hints().concat(keys.hints()),

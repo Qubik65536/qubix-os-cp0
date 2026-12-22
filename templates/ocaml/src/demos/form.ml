@@ -35,7 +35,7 @@ let whole_number text =
 
 let save () =
   match whole_number (Qubix.field_text quantity) with
-  | None -> message := "Quantity must be a whole number. Kept the last one."
+  | None -> message := "Quantity must be a whole number. The last one is kept."
   | Some _ when Qubix.field_text name = "" -> message := "A part needs a name."
   | Some value ->
       saved := value;
@@ -85,13 +85,13 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("tab", "field"); ("ent", "next or save"); ("esc", "back") ];
+  hints [ ("Tab", "Field"); ("Ent", "Next or Save"); ("Esc", "Back") ];
   let label_width = Qubix.text_width "Quantity" in
   add (line "Part" label_width name ~focused:(!focus = Part));
   add (line "Quantity" label_width quantity ~focused:(!focus = Quantity));
   add (list_row (item "Save") ~selected:(!focus = Save));
   column () |> padding_x Small |> gap Small
-  |> children [ text (Printf.sprintf "stored: %d" !saved); text !message |> wrap |> color Name ]
+  |> children [ text (Printf.sprintf "Stored: %d" !saved); text !message |> wrap |> color Name ]
   |> add
 
 let demo =
@@ -103,7 +103,7 @@ let demo =
       file = "form";
       api = [ "TextField"; "ui.input"; "ui.listRow" ];
       terms = [ "validation"; "fields"; "tab"; "save" ];
-      use_case = "Several fields, Tab between them, and checks before saving.";
+      use_case = "Fill several fields, with Tab between them and checks before saving.";
       keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.";
       result = "An invalid quantity is refused and the stored value stays.";
     }

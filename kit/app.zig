@@ -309,7 +309,7 @@ const Notice = struct {
     fn draw(self: *const Notice, target: *canvases.Canvas, theme: *const themes.Theme) void {
         switch (self.of) {
             .level => |level| widgets.drawLevelNotice(target, theme, level),
-            .screenshot => |saved| widgets.drawMessage(target, theme, if (saved) "Saved in screenshots" else "Can't save a screenshot"),
+            .screenshot => |saved| widgets.drawMessage(target, theme, if (saved) "Saved in screenshots." else "The screenshot wasn't saved."),
             .battery => |percent| widgets.drawBatteryWarning(target, theme, percent),
         }
     }
@@ -1023,8 +1023,8 @@ const Reader = struct {
     }
 
     pub fn view(self: *const Reader, ui: *Ui) void {
-        ui.title("reader");
-        ui.hint("esc", "back");
+        ui.title("Reader");
+        ui.hint("Esc", "Back");
         if (self.own) ui.ownHelp();
     }
 
@@ -1154,8 +1154,8 @@ const Viewer = struct {
     }
 
     pub fn view(_: *const Viewer, ui: *Ui) void {
-        ui.title("viewer");
-        ui.hint("esc", "back");
+        ui.title("Viewer");
+        ui.hint("Esc", "Back");
         ui.add(ui.text("hello").color(.highlight));
     }
 };

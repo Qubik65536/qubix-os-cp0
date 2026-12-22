@@ -28,7 +28,7 @@ pub const Chip = enum {
             .ntag213 => "NTAG213",
             .ntag215 => "NTAG215",
             .ntag216 => "NTAG216",
-            .other => "Type 2 tag",
+            .other => "Type 2 Tag",
         };
     }
 

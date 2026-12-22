@@ -6,13 +6,13 @@ const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 const control = @import("../control.zig");
 
-const long = [_][]const u8{ "Open file", "Edit label", "Move file" };
+const long = [_][]const u8{ "Open File", "Edit Label", "Move File" };
 const short = [_][]const u8{ "View", "Edit", "Move" };
 
 const Menu = struct {
     control: control.Control(enum { normal, compact, disabled }) = .{},
     focus: kit.TabsState = .{ .vertical = true },
-    /// The result line, such as "Picked Edit label".
+    /// The result line, such as "Picked Edit Label".
     printed: [24]u8 = undefined,
 
     fn actions(self: *const Menu) []const []const u8 {
@@ -29,8 +29,8 @@ const Menu = struct {
 
     pub fn view(self: *const Menu, ui: *kit.Ui) void {
         self.control.view(ui, &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "pick" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Pick" },
         }, ui.row().fillWidth().gap(.large).alignment(.start).children(.{
             // The item the actions apply to, level with the first of them.
             ui.row().height(kit.ui.compact_height).alignment(.center).child(ui.text("notes.txt").color(.name)),
@@ -46,7 +46,7 @@ pub const demo = Demo.of(Menu, .{
         .kind = .component,
         .api = &.{ "ui.menu", "TabsState" },
         .terms = &.{ "actions", "context menu", "app menu" },
-        .use = "The actions for one item, such as a file.",
+        .use = "Show the actions for one item, such as a file.",
         .keys = "F/X moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },

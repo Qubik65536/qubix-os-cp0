@@ -40,7 +40,7 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     std.log.info("no CC1101 radio: {t}, version 0x{X:0>2}", .{ err, version });
     return switch (err) {
         error.Unsupported => null,
-        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
+        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
         error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x14. Turn the device off, push the CC1101 cap on and start again.", .{version}) catch null,
         else => kit.caps.deviceProblem(io, cc1101.default_path, kit.caps.spi_missing, &problem_buffer),
     };

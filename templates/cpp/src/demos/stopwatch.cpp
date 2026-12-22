@@ -50,12 +50,12 @@ struct Stopwatch {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"spc", running ? "stop" : "start"},
-            {"ent", "lap"},
-            {"bksp", "reset"},
+            {"Spc", running ? "Stop" : "Start"},
+            {"Ent", "Lap"},
+            {"Bksp", "Reset"},
         });
         auto lines = ui.column().gap(Space::small);
-        for (size_t index = 0; index < lap_count; index++) lines.child(ui.textf("lap {}  {}", lap_count - index, time(ui, laps[index])));
+        for (size_t index = 0; index < lap_count; index++) lines.child(ui.textf("Lap {}  {}", lap_count - index, time(ui, laps[index])));
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
             // The clock font has digits and the colon only, so the tenths are in the system font.
             ui.row().alignment(qubix::Align::end).color(running ? Role::highlight : Role::name).children(
@@ -76,7 +76,7 @@ extern constexpr Demo demo = Demo::of<Stopwatch>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Time with ticks: ten a second while running, none while stopped.",
+        .use = "Measure time with ticks: ten a second while running, none while stopped.",
         .keys = "Space starts and stops. Enter takes a lap. Backspace resets when stopped.",
         .result = "Stopped, the time holds still. Reset only works when stopped.",
     },

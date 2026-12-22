@@ -237,7 +237,7 @@ pub const Shelf = struct {
     }
 
     pub fn categoryName(self: *const Shelf, category: ?u6) []const u8 {
-        return if (category) |index| self.catalogue.?.categories[index] else "All apps";
+        return if (category) |index| self.catalogue.?.categories[index] else "All Apps";
     }
 
     fn isIn(self: *const Shelf, index: usize, category: ?u6) bool {

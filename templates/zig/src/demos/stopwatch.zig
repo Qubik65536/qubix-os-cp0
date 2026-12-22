@@ -43,12 +43,12 @@ const Stopwatch = struct {
 
     pub fn view(self: *const Stopwatch, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "spc", .action = if (self.running) "stop" else "start" },
-            .{ .key = "ent", .action = "lap" },
-            .{ .key = "bksp", .action = "reset" },
+            .{ .key = "Spc", .action = if (self.running) "Stop" else "Start" },
+            .{ .key = "Ent", .action = "Lap" },
+            .{ .key = "Bksp", .action = "Reset" },
         });
         const laps = ui.column().gap(.small);
-        for (self.laps[0..self.lap_count], 0..) |lap, index| _ = laps.child(ui.textf("lap {d}  {s}", .{ self.lap_count - index, time(ui, lap) }));
+        for (self.laps[0..self.lap_count], 0..) |lap, index| _ = laps.child(ui.textf("Lap {d}  {s}", .{ self.lap_count - index, time(ui, lap) }));
         ui.add(ui.column().padding(.small).gap(.large).children(.{
             // The clock font has digits and the colon only, so the tenths are in the system font.
             ui.row().alignment(.end).color(if (self.running) .highlight else .name).children(.{
@@ -67,7 +67,7 @@ pub const demo = Demo.of(Stopwatch, .{
         .kind = .recipe,
         .api = &.{ "tickInterval", "tick" },
         .terms = &.{ "timer", "lap", "time" },
-        .use = "Time with ticks: ten a second while running, none while stopped.",
+        .use = "Measure time with ticks: ten a second while running, none while stopped.",
         .keys = "Space starts and stops. Enter takes a lap. Backspace resets when stopped.",
         .result = "Stopped, the time holds still. Reset only works when stopped.",
     },

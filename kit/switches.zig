@@ -28,8 +28,8 @@ pub const Radio = enum {
 
     fn failure(self: Radio) []const u8 {
         return switch (self) {
-            .wifi => "Wi-Fi couldn't be switched",
-            .bluetooth => "Bluetooth couldn't be switched",
+            .wifi => "Wi-Fi couldn't be switched.",
+            .bluetooth => "Bluetooth couldn't be switched.",
         };
     }
 };
@@ -249,7 +249,7 @@ test "a refused change is told in words" {
     try sample.put("broken", "");
     switches.set(.wifi, false);
     try settle(&switches);
-    try std.testing.expectEqualStrings("Wi-Fi couldn't be switched", switches.problem.?);
+    try std.testing.expectEqualStrings("Wi-Fi couldn't be switched.", switches.problem.?);
     try std.testing.expectEqual(true, switches.isOn(.wifi).?);
     // The next change starts without it.
     try sample.directory.dir.deleteFile(std.testing.io, "broken");

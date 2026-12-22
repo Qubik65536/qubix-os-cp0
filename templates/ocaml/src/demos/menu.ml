@@ -3,7 +3,7 @@
 type state = Normal | Compact | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disabled, "Disabled") |]
-let long = [| "Open file"; "Edit label"; "Move file" |]
+let long = [| "Open File"; "Edit Label"; "Move File" |]
 let short = [| "View"; "Edit"; "Move" |]
 let focus = Qubix.Tabs_state.make ~vertical:true ()
 let actions () = if Control.state control = Compact then short else long
@@ -27,7 +27,7 @@ let view () =
          row () |> height compact_height |> alignment Center |> child (text "notes.txt" |> color Name);
          menu focus (actions ()) |> grow |> disabled (Control.disabled control);
        ]
-  |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "pick") ]
+  |> Control.view control ~hints:[ ("F/X", "Move"); ("Ent", "Pick") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -38,7 +38,7 @@ let demo =
       file = "menu";
       api = [ "ui.menu"; "TabsState" ];
       terms = [ "actions"; "context menu"; "app menu" ];
-      use_case = "The actions for one item, such as a file.";
+      use_case = "Show the actions for one item, such as a file.";
       keys = "F/X moves, Enter picks.";
       result = "The action applies to the item named beside the menu.";
     }

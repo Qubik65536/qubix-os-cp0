@@ -29,7 +29,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("fxzc", "move"); ("esc", "back") ];
+  hints [ ("FXZC", "Move"); ("Esc", "Back") ];
   add (paint (draw_shape !x !y) |> grow);
   add (text (Printf.sprintf "x %d  y %d  %d by %d" !x !y shape_width shape_height) |> padding_x Small)
 

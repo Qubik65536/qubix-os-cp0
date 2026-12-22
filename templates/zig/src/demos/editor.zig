@@ -55,10 +55,10 @@ const Editor = struct {
         }
         if (!event.is(.enter)) return .stay;
         if (self.control.state() == .read_only) {
-            self.control.result = "Read only: nothing inserted";
+            self.control.result = "It's read only: nothing is inserted.";
         } else {
             self.insert();
-            self.control.result = "Inserted a";
+            self.control.result = "An a is inserted.";
         }
         return .stay;
     }
@@ -74,8 +74,8 @@ const Editor = struct {
             _ = lines.child(shown);
         }
         self.control.view(ui, &.{
-            .{ .key = "z/c", .action = "cursor" },
-            .{ .key = "ent", .action = "insert" },
+            .{ .key = "Z/C", .action = "Cursor" },
+            .{ .key = "Ent", .action = "Insert" },
         }, lines);
     }
 };
@@ -86,7 +86,7 @@ pub const demo = Demo.of(Editor, .{
         .category = .views,
         .kind = .simulation,
         .terms = &.{ "text area", "multiline", "cursor", "notes" },
-        .use = "Text over several lines, as a note.",
+        .use = "Edit several lines of text, as notes.",
         .keys = "Z/C moves the cursor, Enter inserts an a.",
         .result = "It pretends: Enter puts an a. Read only changes nothing.",
     },

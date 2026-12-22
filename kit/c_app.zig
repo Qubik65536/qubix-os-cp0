@@ -1487,8 +1487,8 @@ test "a screen built through the C interface draws what the Ui draws" {
 
         by_c.clear(theme.background);
         qubix_ui_begin(&by_c);
-        qubix_ui_title("find", 4);
-        qubix_ui_hint("ent", 3, "open", 4);
+        qubix_ui_title("Find", 4);
+        qubix_ui_hint("Ent", 3, "Open", 4);
         qubix_ui_add(qubix_ui_list(&list, &entries, entries.len, true));
         qubix_ui_add(qubix_ui_tabs(&focus, &answers, answers.len, 1));
         const middle = qubix_element_center(qubix_element_grow(qubix_ui_column()));
@@ -1502,8 +1502,8 @@ test "a screen built through the C interface draws what the Ui draws" {
         var ui: kit.Ui = .begin(&by_zig, frame);
         const zig_list: kit.ListState = .{ .rows = 2, .selected = 2 };
         const zig_focus: kit.TabsState = .{ .selected = 1 };
-        ui.title("find");
-        ui.hint("ent", "open");
+        ui.title("Find");
+        ui.hint("Ent", "Open");
         ui.add(.{
             ui.list(&zig_list, &[_]kit.ui.ListItem{ .{ .label = "files", .icon = .files }, .{ .label = "gps", .value = "on" }, .{ .label = "ssh" } }, .{ .scroll_bar = true }),
             ui.tabs(&zig_focus, &.{ "Discard", "Keep" }, .{ .style = .segmented }),
@@ -1696,8 +1696,8 @@ test "a screen through the C interface draws what a kit.Screen draws, with a for
         const modes = [_]String{ stringOf("Type"), stringOf("Mouse") };
         var focus = qubix_tabs_init();
         focus.selected = 1;
-        const hints = [_]Hint{ .{ .key = "f/x", .key_length = 3, .action = "field", .action_length = 5 }, .{ .key = "esc", .key_length = 3, .action = "back", .action_length = 4 } };
-        const modal_hints = [_]Hint{.{ .key = "esc", .key_length = 3, .action = "keep", .action_length = 4 }};
+        const hints = [_]Hint{ .{ .key = "F/X", .key_length = 3, .action = "Field", .action_length = 5 }, .{ .key = "Esc", .key_length = 3, .action = "Back", .action_length = 4 } };
+        const modal_hints = [_]Hint{.{ .key = "Esc", .key_length = 3, .action = "Keep", .action_length = 4 }};
         const status: Status = .{ .battery = 40, .charging = true, .wifi = 2, .hour = 9, .minute = 5, .year = 2026, .month = 12, .day = 21, .uptime = 3, .cap = 0, .plugged = true };
         const width = qubix_text_measure(1, "Brightness", 10);
 
@@ -1750,10 +1750,10 @@ test "a screen through the C interface draws what a kit.Screen draws, with a for
                 kit.ui.forms.fieldRow(b, "Mode", width, b.choice(&zig_mode), false, false),
                 b.inputWith(field, "~$", .{ .active = false, .invalid = true }),
             }).gap(.screen),
-            .hints = kit.Hints.of(&.{ .{ .key = "f/x", .action = "field" }, .{ .key = "esc", .action = "back" } }),
+            .hints = kit.Hints.of(&.{ .{ .key = "F/X", .action = "Field" }, .{ .key = "Esc", .action = "Back" } }),
             .pages = .{ .count = 3, .current = 1 },
             .focus = field,
-            .modal = .{ .content = b.dialogBoxWith("Reset the count?", &.{ "Keep", "Reset" }, &zig_focus, 1), .hints = kit.Hints.of(&.{.{ .key = "esc", .action = "keep" }}) },
+            .modal = .{ .content = b.dialogBoxWith("Reset the count?", &.{ "Keep", "Reset" }, &zig_focus, 1), .hints = kit.Hints.of(&.{.{ .key = "Esc", .action = "Keep" }}) },
             .status = fromStatus(status),
         });
         ui.end();
@@ -1868,13 +1868,13 @@ test "the help of a screen of the C interface lists its hints and the other keys
             canvas.clear(context.theme.background);
             qubix_ui_begin(canvas);
             defer qubix_ui_end();
-            qubix_ui_title("notes", 5);
-            qubix_ui_hint("esc", 3, "back", 4);
+            qubix_ui_title("Notes", 5);
+            qubix_ui_hint("Esc", 3, "Back", 4);
             // The app's own buffer is gone once the view returns.
-            var action = "save".*;
+            var action = "Save".*;
             const others = [_]Hint{
-                .{ .key = "ctrl+s", .key_length = 6, .action = &action, .action_length = action.len },
-                .{ .key = "tab", .key_length = 3, .action = "next", .action_length = 4 },
+                .{ .key = "Ctrl+S", .key_length = 6, .action = &action, .action_length = action.len },
+                .{ .key = "Tab", .key_length = 3, .action = "Next", .action_length = 4 },
             };
             qubix_ui_help(&others, others.len);
             qubix_ui_help(null, 0);
@@ -1888,9 +1888,9 @@ test "the help of a screen of the C interface lists its hints and the other keys
     };
     const Wanted = struct {
         pub fn view(_: *const @This(), ui: *kit.Ui) void {
-            ui.title("notes");
-            ui.hint("esc", "back");
-            ui.help(&.{ .{ .key = "ctrl+s", .action = "save" }, .{ .key = "tab", .action = "next" } });
+            ui.title("Notes");
+            ui.hint("Esc", "Back");
+            ui.help(&.{ .{ .key = "Ctrl+S", .action = "Save" }, .{ .key = "Tab", .action = "Next" } });
         }
     };
     const theme = kit.BuiltInTheme.default.load();

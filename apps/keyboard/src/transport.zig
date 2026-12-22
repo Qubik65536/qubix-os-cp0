@@ -1,6 +1,6 @@
 //! Transports: how reports reach the computer. The simulated one records every report for the
 //! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device. Bluetooth LE, in
-//! bluetooth.zig, has been used there with a Mac. USB hasn't had a session there yet.
+//! bluetooth.zig, has been used there with a Mac. A computer has seen the USB keyboard once, but no key has reached one yet.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -163,7 +163,7 @@ pub const Simulated = struct {
 
 /// The USB gadget: a boot keyboard, and the mouse and media keys on a second device. A helper
 /// that runs as root sets it up when a session starts and takes it away when it ends (see
-/// gadget.zig); this side writes the reports. Untested with a computer. It needs the side
+/// gadget.zig); this side writes the reports. No key has reached a computer yet. It needs the side
 /// switch on Slave, which turns off the internal hub with Ethernet and the other ports.
 pub const UsbGadget = struct {
     const check_ms = 250;
@@ -365,7 +365,7 @@ pub const Transport = union(enum) {
     pub fn ownName(self: *const Transport) computers.Name {
         return switch (self.*) {
             .simulated => .init("Qubix Keyboard"),
-            .device => |*device| if (device.bluetooth.name.length == 0) .init("this device") else device.bluetooth.shownName(),
+            .device => |*device| if (device.bluetooth.name.length == 0) .init("This Device") else device.bluetooth.shownName(),
         };
     }
 
@@ -428,7 +428,7 @@ pub const Transport = union(enum) {
     /// Why the transport is unavailable, short enough for the line above the list.
     pub fn reason(self: *const Transport) []const u8 {
         return switch (self.*) {
-            .simulated => "Not available",
+            .simulated => "Not Available",
             .device => |*device| switch (device.kind) {
                 .usb => device.usb.reason(),
                 .bluetooth => device.bluetooth.problem,
@@ -656,7 +656,7 @@ test "a computer that goes and a helper that dies end the session" {
 test "USB that can't be set up says why, for each way it can fail" {
     if (!kit.helper.supported) return error.SkipZigTest;
     for ([_][2][]const u8{
-        .{ "#!/bin/sh\necho 'failed USB port in use'\n", "USB port in use" },
+        .{ "#!/bin/sh\necho 'failed The USB port is in use.'\n", "The USB port is in use." },
     }) |case| {
         var fake: FakeUsb = undefined;
         var transport: Transport = .{ .device = .{ .usb = try fake.init(case[0]), .bluetooth = .{ .io = std.testing.io } } };
@@ -681,7 +681,7 @@ test "USB waits for the password when sudo asks, and says so when sudo refuses a
     try std.testing.expectEqual(null, transport.pollInterval());
     transport.startWithPassword();
     try advanceUntil(&transport.device.usb, .unavailable);
-    try std.testing.expectEqualStrings("sudo refused the step", transport.reason());
+    try std.testing.expectEqualStrings("sudo refused the step.", transport.reason());
     transport.end();
 }
 

@@ -3,7 +3,7 @@
 let hold_ms = 600
 let down = ref false
 let held_ms = ref 0
-let verdict = ref "hold or tap Enter"
+let verdict = ref "Hold or tap Enter."
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if key.down && Qubix.is key Qubix.Key.esc then Leave
@@ -12,11 +12,11 @@ let handle_key (key : Qubix.key) : Demo.reply =
       if key.down && not !down then begin
         down := true;
         held_ms := 0;
-        verdict := "down..."
+        verdict := "Down..."
       end
       else if (not key.down) && !down then begin
         down := false;
-        if !held_ms < hold_ms then verdict := "tap"
+        if !held_ms < hold_ms then verdict := "Tap"
       end;
     Stay
   end
@@ -27,11 +27,11 @@ let tick_interval () = if !down && !held_ms < hold_ms then Some 20 else None
 let tick elapsed_ms =
   held_ms := !held_ms + elapsed_ms;
   (* A hold acts while the key is still down, as Tab locks before it is released. *)
-  if !held_ms >= hold_ms then verdict := "hold"
+  if !held_ms >= hold_ms then verdict := "Hold"
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("ent", "tap or hold"); ("esc", "back") ];
+  hints [ ("Ent", "Tap or Hold"); ("Esc", "Back") ];
   let held = min !held_ms hold_ms in
   column () |> padding Small |> gap Large
   |> children
@@ -45,7 +45,7 @@ let view () =
 let demo =
   Demo.of_view ~tick_interval ~tick
     {
-      name = "Hold key";
+      name = "Hold Key";
       category = Input;
       kind = Recipe;
       file = "hold_key";

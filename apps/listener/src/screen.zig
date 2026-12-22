@@ -336,7 +336,7 @@ pub const Listener = struct {
                 ui.text(self.peakText(ui)).color(.name),
             }),
             ui.column().grow().fillWidth().paddingX(.small).background(.tile).child(chart),
-            ui.row().paddingLeft(.px(bars_left + kit.ui.Space.small.pixels())).paddingRight(.medium).children(.{ ui.text("-30 s"), ui.spacer(), ui.text("now").color(.name) }),
+            ui.row().paddingLeft(.px(bars_left + kit.ui.Space.small.pixels())).paddingRight(.medium).children(.{ ui.text("-30 s"), ui.spacer(), ui.text("Now").color(.name) }),
         });
     }
 
@@ -361,7 +361,7 @@ pub const Listener = struct {
             row.* = line;
         }
         const list = if (self.log.count == 0)
-            ui.emptyState("No bursts yet.", .{ .detail = "Signals above the trigger show here." })
+            ui.emptyState("There are no bursts yet.", .{ .detail = "Signals above the trigger show here." })
         else
             ui.table(&columns, rows[0..shown], .{ .selected = selected - first, .compact = true });
         ui.add(.{
@@ -370,43 +370,43 @@ pub const Listener = struct {
             ui.row().borderTop(.main).paddingTop(.tiny).paddingX(.small).children(.{
                 ui.textf("Trigger {d} dBm", .{bursts.trigger_dbm}),
                 ui.spacer(),
-                ui.textf("Last {d} hit{s}", .{ self.log.count, if (self.log.count == 1) "" else "s" }).color(.highlight),
+                ui.textf("Last {d} Hit{s}", .{ self.log.count, if (self.log.count == 1) "" else "s" }).color(.highlight),
             }),
         });
     }
 
     fn savedText(self: *const Listener, ui: *kit.Ui) []const u8 {
-        if (self.save_error) |err| return ui.print("not saved: {s}", .{readings.reason(err)});
-        return ui.print("saved {s}", .{self.saved_name[0..self.saved_len]});
+        if (self.save_error) |err| return ui.print("Not Saved: {s}", .{readings.reason(err)});
+        return ui.print("Saved {s}", .{self.saved_name[0..self.saved_len]});
     }
 
     pub fn view(self: *const Listener, ui: *kit.Ui) void {
         if (self.channels().len == 0) {
-            ui.title("sub-ghz");
-            ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one." }));
+            ui.title("Sub-GHz");
+            ui.hint("Esc", "Back");
+            return ui.add(ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one." }));
         }
         ui.title(switch (self.current) {
-            .levels => "sub-ghz / levels",
-            .scope => "sub-ghz / scope",
-            .bursts => "sub-ghz / bursts",
+            .levels => "Sub-GHz / Levels",
+            .scope => "Sub-GHz / Scope",
+            .bursts => "Sub-GHz / Bursts",
         });
-        const moves: [2]kit.widgets.Hint = .{ .{ .key = "z/c", .action = "view" }, .{ .key = "f/x", .action = switch (self.current) {
-            .levels => "channel",
-            .scope => "tune",
-            .bursts => "burst",
+        const moves: [2]kit.widgets.Hint = .{ .{ .key = "Z/C", .action = "View" }, .{ .key = "F/X", .action = switch (self.current) {
+            .levels => "Channel",
+            .scope => "Tune",
+            .bursts => "Burst",
         } } };
         if (self.saved_left_ms > 0) {
             // What was saved takes the room of the other hints for a moment.
-            ui.hint("ent", self.savedText(ui));
+            ui.hint("Ent", self.savedText(ui));
             ui.help(&moves);
         } else {
             ui.hints(&moves);
-            ui.hint("ent", "save");
+            ui.hint("Ent", "Save");
         }
         // The log of bursts stays, whatever happened to the radio.
         if (self.isLost() and self.current != .bursts) {
-            return ui.add(ui.emptyState("The radio doesn't answer.", .{ .detail = "Check the CC1101 cap, then open the listener again." }));
+            return ui.add(ui.emptyState("The radio doesn't answer.", .{ .detail = "Check the CC1101 cap, then open Listener again." }));
         }
         switch (self.current) {
             .levels => self.levels(ui),
@@ -556,7 +556,7 @@ test "while the hints say what was saved, the help on Fn+H keeps the other keys"
     play(listener, 1000);
     _ = press(listener, .{ .named = .enter });
     try std.testing.expect(listener.saved_left_ms > 0);
-    try expectHelp(listener, "z/c");
+    try expectHelp(listener, "Z/C");
 }
 
 test "an older burst stays selected across views, and Enter saves that one" {
@@ -633,7 +633,7 @@ test "a reading that can't be saved says why in plain words" {
     _ = press(listener, .{ .named = .enter });
     const theme = kit.BuiltInTheme.default.load();
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
-    try std.testing.expectEqualStrings("not saved: ~/sub-ghz is read-only", listener.savedText(&ui));
+    try std.testing.expectEqualStrings("Not Saved: ~/sub-ghz Is Read-Only", listener.savedText(&ui));
 }
 
 test "without a radio, and in every view for the pictures, it renders" {

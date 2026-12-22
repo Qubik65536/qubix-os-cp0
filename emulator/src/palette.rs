@@ -3,7 +3,9 @@
 
 use gpui_kit::{Rgba, rgb};
 
+/// The themes as the event protocol names them, and as the panel shows them.
 pub const THEMES: [&str; 2] = ["default", "orange"];
+pub const THEME_LABELS: [&str; 2] = ["Default", "Orange"];
 const SOURCES: [&str; 2] =
     [include_str!("../../kit/assets/themes/default.theme"), include_str!("../../kit/assets/themes/orange.theme")];
 

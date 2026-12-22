@@ -44,7 +44,7 @@ fn apps_folder() -> Option<PathBuf> {
 
 /// Qubix OS first, then the built apps.
 pub fn find(system: Option<PathBuf>) -> Vec<Choice> {
-    let system = system.map(|path| Choice { name: "qubix os".into(), path });
+    let system = system.map(|path| Choice { name: "Qubix OS".into(), path });
     system.into_iter().chain(apps_folder().map(|apps| built_in(&apps)).unwrap_or_default()).collect()
 }
 

@@ -16,9 +16,9 @@ const Page = enum {
 
     fn title(self: Page) []const u8 {
         return switch (self) {
-            .motion => "gps / motion",
-            .position => "gps / position",
-            .trip => "gps / trip",
+            .motion => "GPS / Motion",
+            .position => "GPS / Position",
+            .trip => "GPS / Trip",
         };
     }
 };
@@ -35,7 +35,7 @@ pub const Source = union(enum) {
 /// A receiver sends every second. After this long without a sentence it is gone, off or at
 /// another speed, and what it last said no longer holds.
 const silent_after_ms = 5000;
-const silent_text = "No data: is it on?";
+const silent_text = "No data. Is it on?";
 
 /// The most reads from a device in one tick. A tick's worth of sentences takes far fewer.
 const max_reads = 64;
@@ -230,13 +230,13 @@ pub const Gps = struct {
     /// Ends the recording and saves its track. A track without a point isn't saved.
     fn stopRecording(self: *Gps) void {
         self.recording = false;
-        if (self.track.count == 0) return self.say("No points: nothing saved", .{});
+        if (self.track.count == 0) return self.say("There are no points to save.", .{});
         var name: [48]u8 = undefined;
         const saved = gpx.save(self.io, self.home, self.zone.local(self.started_s), &self.track, &name) catch |err| {
             std.log.info("track not saved: {t}", .{err});
-            return self.say("Track not saved: {s}", .{gpx.reason(err)});
+            return self.say("Not saved. {s}", .{gpx.reason(err)});
         };
-        self.say("Saved {s}", .{saved});
+        self.say("Saved {s}.", .{saved});
     }
 
     pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
@@ -294,9 +294,9 @@ pub const Gps = struct {
         const fix = self.reading.has_fix;
         const satellites = if (self.reading.inView()) |in_view| ui.print("Sat {d}/{d}", .{ self.reading.used orelse 0, in_view }) else "Sat --";
         return ui.row().gap(.large).paddingX(.small).children(.{
-            ui.text(if (self.recording) "REC" else "READY").width(kit.mono.measure("READY")).color(if (self.recording) .highlight else .text),
+            ui.text(if (self.recording) "Rec" else "Ready").width(kit.mono.measure("Ready")).color(if (self.recording) .highlight else .text),
             ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
-            ui.text(if (fix) "FIX" else if (self.isSilent()) "NO DATA" else "NO FIX").color(if (fix) .name else .highlight),
+            ui.text(if (fix) "Fix" else if (self.isSilent()) "No Data" else "No Fix").color(if (fix) .name else .highlight),
             ui.spacer(),
             ui.text(satellites),
         });
@@ -348,16 +348,16 @@ pub const Gps = struct {
     pub fn view(self: *const Gps, ui: *kit.Ui) void {
         ui.title(self.page.title());
         if (self.source == .none) {
-            ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
+            ui.hint("Esc", "Back");
+            return ui.add(ui.emptyState("There is no GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
         }
         if (self.hearsNothing()) {
-            ui.hint("esc", "back");
-            return ui.add(ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing on {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) }));
+            ui.hint("Esc", "Back");
+            return ui.add(ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing comes from {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) }));
         }
-        ui.hint("ent", if (self.recording) "stop" else "record");
-        ui.hint("z/c", "page");
-        ui.hint("esc", if (self.recording) "stop" else "back");
+        ui.hint("Ent", if (self.recording) "Stop" else "Record");
+        ui.hint("Z/C", "Page");
+        ui.hint("Esc", if (self.recording) "Stop" else "Back");
         ui.pages(std.enums.values(Page).len, @backingInt(self.page));
         if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
         ui.add(.{
@@ -389,7 +389,7 @@ fn drawTrail(self: *const Gps, canvas: *kit.Canvas, box: kit.Rect, theme: *const
     kit.mono.drawRightAligned(canvas, box.x + box.w - 6, box.y + 6, "N ^", theme.text);
     const points = self.track.points[0..self.track.count];
     if (points.len == 0) {
-        const line = if (self.isSilent()) silent_text else if (self.recording) "Waiting for a fix" else "Enter records a track";
+        const line = if (self.isSilent()) silent_text else if (self.recording) "Waiting for a Fix" else "Enter records a way.";
         kit.small.draw(canvas, box.x + 6, box.y + @divTrunc(box.h, 2), line, theme.text);
         return;
     }
@@ -551,12 +551,12 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     gps.home = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
     press(gps, .{ .named = .enter });
     press(gps, .{ .named = .enter });
-    try std.testing.expectEqualStrings("No points: nothing saved", gps.notice[0..gps.notice_len]);
+    try std.testing.expectEqualStrings("There are no points to save.", gps.notice[0..gps.notice_len]);
     press(gps, .{ .named = .enter });
     for (0..20) |_| gps.tick(1000);
     const count = gps.track.count;
     press(gps, .{ .named = .enter });
-    try std.testing.expectEqualStrings("Saved track-20261219-120000.gpx", gps.notice[0..gps.notice_len]);
+    try std.testing.expectEqualStrings("Saved track-20261219-120000.gpx.", gps.notice[0..gps.notice_len]);
     var text_buffer: [16 * 1024]u8 = undefined;
     const text = try home.dir.readFile(io, "tracks/track-20261219-120000.gpx", &text_buffer);
     try std.testing.expectEqual(count, std.mem.count(u8, text, "<trkpt "));
@@ -574,7 +574,7 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
     try std.testing.expect(!gps.recording);
     try std.testing.expect(gps.notice_left_ms > 0);
-    try std.testing.expectEqualStrings("Track not saved: no home folder", gps.notice[0..gps.notice_len]);
+    try std.testing.expectEqualStrings("Not saved. There is no home folder.", gps.notice[0..gps.notice_len]);
     try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
 }
 
@@ -609,7 +609,7 @@ test "a tracks folder that can't be written is named in plain words" {
     press(gps, .{ .named = .enter });
     for (0..5) |_| gps.tick(1000);
     try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
-    try std.testing.expectEqualStrings("Track not saved: ~/tracks is read-only", gps.notice[0..gps.notice_len]);
+    try std.testing.expectEqualStrings("Not saved. ~/tracks is read-only.", gps.notice[0..gps.notice_len]);
 }
 
 test "pages turn both ways, and every screen renders in both themes" {

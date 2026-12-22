@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Role, Space, Theme, Ui, WIDTH};
 
 pub static INFO: Info = Info {
-    name: "Hit test",
+    name: "Hit Test",
     category: Category::Drawing,
     kind: Kind::Recipe,
     api: &["Rect.contains", "Canvas.fill", "ui.paint"],
@@ -16,7 +16,7 @@ pub static INFO: Info = Info {
 
 /// Areas on the screen, in screen pixels, as a pointer would see them.
 const TARGETS: [(&str, Rect); 3] =
-    [("save", Rect::new(20, 40, 80, 30)), ("cancel", Rect::new(120, 40, 80, 30)), ("list", Rect::new(20, 84, 180, 40))];
+    [("Save", Rect::new(20, 40, 80, 30)), ("Cancel", Rect::new(120, 40, 80, 30)), ("List", Rect::new(20, 84, 180, 40))];
 const STEP: i32 = 6;
 /// The arms of the cross reach this far from the point.
 const ARM: i32 = 5;
@@ -64,9 +64,9 @@ impl Demo for HitTest {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "fxzc", action: "move" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "FXZC", action: "Move" }, Hint { key: "Esc", action: "Back" }]);
         let point = (self.x, self.y);
-        let hit = TARGETS.iter().find(|(_, rect)| rect.contains(self.x, self.y)).map_or("nothing", |(name, _)| name);
+        let hit = TARGETS.iter().find(|(_, rect)| rect.contains(self.x, self.y)).map_or("Nothing", |(name, _)| name);
         // The readout sits right of the areas, which keep their screen places.
         ui.add(
             ui.row().grow().children([

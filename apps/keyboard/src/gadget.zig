@@ -310,14 +310,14 @@ pub fn Gadget(comptime Files: type) type {
             try self.setting(&.{"bcdUSB"}, "0x0200");
             try self.folder(&.{ "strings", "0x409" });
             try self.setting(&.{ "strings", "0x409", "manufacturer" }, "Qubix");
-            try self.setting(&.{ "strings", "0x409", "product" }, "Qubix keyboard and mouse");
+            try self.setting(&.{ "strings", "0x409", "product" }, "Qubix Keyboard and Mouse");
             try self.setting(&.{ "strings", "0x409", "serialnumber" }, "qubix");
             try self.folder(&.{ "configs", own_config });
             // Self-powered: the device has its own battery.
             try self.setting(&.{ "configs", own_config, "bmAttributes" }, "0xc0");
             try self.setting(&.{ "configs", own_config, "MaxPower" }, "100");
             try self.folder(&.{ "configs", own_config, "strings", "0x409" });
-            try self.setting(&.{ "configs", own_config, "strings", "0x409", "configuration" }, "Keyboard and mouse");
+            try self.setting(&.{ "configs", own_config, "strings", "0x409", "configuration" }, "Keyboard and Mouse");
         }
 
         fn findConfig(self: *Self) !void {
@@ -520,11 +520,11 @@ pub fn Gadget(comptime Files: type) type {
 /// Why USB can't be used, for the line above the list of computers.
 pub fn reasonFor(err: anyerror) []const u8 {
     return switch (err) {
-        error.AccessDenied, error.PermissionDenied => "Needs root",
-        error.NoController => "No USB device port",
-        error.NoGadgets => "No USB gadget driver",
-        error.DeviceBusy, error.InUse => "USB port in use",
-        else => "USB setup failed",
+        error.AccessDenied, error.PermissionDenied => "This needs root.",
+        error.NoController => "No USB Device Port",
+        error.NoGadgets => "No USB Gadget Driver",
+        error.DeviceBusy, error.InUse => "The USB port is in use.",
+        else => "USB setup failed.",
     };
 }
 
@@ -555,8 +555,8 @@ pub fn keep(keeper: *kit.helper.Keeper) void {
     };
     defer gadget.takeDown();
     std.log.info("usb: {s} on {s}", .{ gadget.gadget.slice(), gadget.controller.slice() });
-    const keyboard = gadget.nodeNumber(0) catch return keeper.failed("USB setup failed", .{});
-    const pointer = gadget.nodeNumber(1) catch return keeper.failed("USB setup failed", .{});
+    const keyboard = gadget.nodeNumber(0) catch return keeper.failed("USB setup failed.", .{});
+    const pointer = gadget.nodeNumber(1) catch return keeper.failed("USB setup failed.", .{});
     const user = std.fmt.parseInt(std.posix.uid_t, keeper.environment.get("SUDO_UID") orelse "", 10) catch null;
     if (user) |uid| gadget.giveNodes(uid);
     keeper.ready("{s} {d} {d}", .{ gadget.controller.slice(), keyboard, pointer });
@@ -1060,10 +1060,10 @@ test "a missing controller or driver changes nothing and says so" {
     kernel.addAdb();
     var gadget: Gadget(FakeKernel) = .{ .files = &kernel };
     try std.testing.expectError(error.NoController, gadget.setUp());
-    try std.testing.expectEqualStrings("No USB device port", reasonFor(error.NoController));
+    try std.testing.expectEqualStrings("No USB Device Port", reasonFor(error.NoController));
     try kernel.expectOnlyAdb();
     kernel = .{};
     try std.testing.expectError(error.NoGadgets, gadget.setUp());
     try std.testing.expectEqual(0, kernel.count);
-    try std.testing.expectEqualStrings("No USB gadget driver", reasonFor(error.NoGadgets));
+    try std.testing.expectEqualStrings("No USB Gadget Driver", reasonFor(error.NoGadgets));
 }

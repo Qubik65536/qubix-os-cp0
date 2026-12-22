@@ -5,7 +5,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const names = [_][]const u8{ "settings", "files", "terminal", "network", "ssh", "keyboard", "gps", "messages", "listener", "nfc" };
+const names = [_][]const u8{ "Settings", "Files", "Terminal", "Network", "SSH", "Keyboard", "GPS", "Messages", "Listener", "NFC" };
 
 /// The names that contain the query. Names that start with it come first.
 fn matches(query: []const u8, buffer: *[names.len][]const u8) []const []const u8 {
@@ -55,21 +55,21 @@ const List = struct {
     pub fn view(self: *const List, ui: *kit.Ui) void {
         if (self.opened) |name| {
             ui.title(name);
-            ui.hint("esc", "back");
-            ui.add(ui.text("A placeholder. Esc returns with the query and the selection kept.").wrap().color(.name).padding(.medium));
+            ui.hint("Esc", "Back");
+            ui.add(ui.text("This is a placeholder. Esc returns with the query and the selection kept.").wrap().color(.name).padding(.medium));
             return;
         }
         var buffer: [names.len][]const u8 = undefined;
         const found = matches(self.query.text(), &buffer);
-        ui.title("find");
+        ui.title("Find");
         ui.hints(&.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "fn+f/x", .action = "move" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Ent", .action = "Open" },
+            .{ .key = "Fn+F/X", .action = "Move" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.input(&self.query, "~$"),
-            if (found.len > 0) ui.list(&self.list, found, .{}) else ui.emptyState("no app has this in its name", .{}),
+            if (found.len > 0) ui.list(&self.list, found, .{}) else ui.emptyState("No app has this in its name.", .{}),
         });
     }
 };
@@ -131,7 +131,7 @@ pub const demo = Demo.of(List, .{
         .kind = .component,
         .api = &.{ "ui.list", "ListState", "ui.input", "TextField" },
         .terms = &.{ "drawListItem", "drawTextField", "search", "filter" },
-        .use = "A long list that you narrow down by typing, like Search.",
+        .use = "Narrow down a long list by typing, as in Search.",
         .keys = "Type to filter; letters type, so Fn+F/X move. Enter opens.",
         .result = "Names that start with the text come first. The fifth match scrolls into view.",
     },

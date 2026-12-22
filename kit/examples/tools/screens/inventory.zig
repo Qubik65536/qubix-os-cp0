@@ -9,9 +9,9 @@ pub const Inventory = struct {
     const select_keys = kit.Bindings(enum { up, down }).init(.{
         .up = .repeatable(.up, ""),
         .down = .repeatable(.down, ""),
-    }).group(.up, .down, "select");
+    }).group(.up, .down, "Select");
 
-    const back_keys = kit.Bindings(enum { back }).init(.{ .back = .press(.esc, "back") });
+    const back_keys = kit.Bindings(enum { back }).init(.{ .back = .press(.esc, "Back") });
 
     pub fn handleKey(self: *Inventory, event: kit.KeyEvent) kit.Action {
         switch (self.rows[self.selected].count.handleKey(event)) {
@@ -30,7 +30,7 @@ pub const Inventory = struct {
         var shown: [2]kit.Element = undefined;
         for (&shown, &self.rows, 0..) |*element, *row, index| element.* = row.view(b, index == self.selected);
         return .{
-            .title = "inventory",
+            .title = "Inventory",
             .body = b.column(&shown).gap(.screen),
             .hints = select_keys.hints().concat(self.rows[self.selected].count.hints()).concat(back_keys.hints()),
         };

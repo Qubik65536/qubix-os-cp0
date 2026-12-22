@@ -43,10 +43,10 @@ let test_example () =
 
 let test_help () =
   ignore (notes ());
-  Qubix.Ui.help [ ("ctrl+s", "save"); ("tab", "next") ];
+  Qubix.Ui.help [ ("Ctrl+S", "Save"); ("Tab", "Next") ];
   Qubix.Ui.own_help ();
   Qubix.open_help ();
-  check "the help gets the other keys of a screen" (notes () = "help ctrl+s save\nhelp tab next\nown help\nhelp open\n")
+  check "the help gets the other keys of a screen" (notes () = "help Ctrl+S Save\nhelp Tab Next\nown help\nhelp open\n")
 
 let test_pages () =
   check "pages turn at the side edges" (Ui.turn_page 2 Ui.Right 12 = 6 && Ui.turn_page 6 Ui.Left 12 = 2 && Ui.turn_page 5 Ui.Right 12 = 9);
@@ -157,7 +157,7 @@ let test_held_keys () =
   check "a fresh press after a lost release" (Qubix.Held_keys.filter held enter <> None);
   let catalogue = Catalogue.create () in
   ignore (press catalogue Qubix.Key.space);
-  String.iter (fun c -> ignore (Catalogue.handle_key catalogue (if c = ' ' then key Qubix.Key.space else typed c))) "Hold key";
+  String.iter (fun c -> ignore (Catalogue.handle_key catalogue (if c = ' ' then key Qubix.Key.space else typed c))) "Hold Key";
   ignore (press catalogue Qubix.Key.enter);
   ignore (Catalogue.handle_key catalogue again);
   check "the Enter that opened a demo starts no hold" (Catalogue.tick_interval catalogue = None);
@@ -337,9 +337,9 @@ let test_builders () =
   let seen = ref 0 in
   Qubix.Ui.use_view (fun () ->
       seen := !seen + 1;
-      Qubix.Ui.title "view");
+      Qubix.Ui.title "View");
   render_view ();
-  check "a view is called for each frame" (!seen = 1 && noted_in_order [ "use view"; "begin"; "title view"; "end" ]);
+  check "a view is called for each frame" (!seen = 1 && noted_in_order [ "use view"; "begin"; "title View"; "end" ]);
   Qubix.Ui.frame (fun () ->
       let open Qubix.Ui in
       add (row () |> selectable true);
@@ -359,8 +359,8 @@ let names = [| "files"; "gps"; "ssh" |]
 
 let view () = (* OCaml: Qubix.Ui.use_view view *)
   let open Qubix.Ui in
-  title "find";
-  hint "ent" "open";
+  title "Find";
+  hint "Ent" "Open";
   list ~scroll_bar:true rows names |> add;
   text "3 apps" |> color Highlight |> padding_x Small |> add
 
@@ -368,7 +368,7 @@ let test_documents () =
   ignore (notes ());
   Qubix.Ui.frame view;
   check "the small screen of the documents builds"
-    (noted_in_order [ "title find"; "hint ent open"; "list 0 of 3 1 0 0 0"; "add 0"; "text 1 3 apps"; "color 1 2"; "padding_x 1 4"; "add 1" ])
+    (noted_in_order [ "title Find"; "hint Ent Open"; "list 0 of 3 1 0 0 0"; "add 0"; "text 1 3 apps"; "color 1 2"; "padding_x 1 4"; "add 1" ])
 
 let test_states () =
   let x = typed 'x' and enter = key Qubix.Key.enter and esc = key Qubix.Key.esc in
@@ -406,10 +406,10 @@ let test_control () =
   check "Esc leaves" (Control.handle_key (key Qubix.Key.esc) = Some Leave);
   ignore (notes ());
   Qubix.Ui.frame
-    (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("ent", "act") ] (Qubix.Ui.box ())))
+    (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("Ent", "Act") ] (Qubix.Ui.box ())))
       .view;
   check "a view has the demo's title, the control's hints and then the frame's"
-    (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint fn+h state"; "tabs 1 of 2 style 1"; "end" ])
+    (noted_in_order [ "begin"; "title Title Bar"; "box 0"; "hint Ent Act"; "hint Fn+H State"; "tabs 1 of 2 style 1"; "end" ])
 
 (* A press and its release, as the keyboard sends them. *)
 let tap handle (pressed : Qubix.key) =
@@ -427,7 +427,7 @@ let test_demo_keys () =
   type_into command "fx";
   check "a command query takes F and X as letters" (Qubix.field_text Command.query = "fx");
   ignore (tap command enter);
-  check "no match runs nothing" (Command.control.result = "Nothing to run");
+  check "no match runs nothing" (Command.control.result = "Nothing to Run");
   ignore (tap command (key Qubix.Key.backspace));
   ignore (tap command (key Qubix.Key.backspace));
   type_into command "open";
@@ -441,12 +441,12 @@ let test_demo_keys () =
   ignore (Button.handle_key enter);
   check "a save asks for ticks" (Button.tick_interval () = Some Button.tick_ms);
   ignore (Button.handle_key enter);
-  check "a second Enter during a save starts none" (Button.control.result = "Busy: Enter ignored" && !Button.started = 1);
+  check "a second Enter during a save starts none" (Button.control.result = "Busy: Enter Ignored" && !Button.started = 1);
   for _ = 1 to Button.save_ms / Button.tick_ms do
     Button.tick Button.tick_ms
   done;
   check "a finished save asks for no ticks and says how many started"
-    (Button.tick_interval () = None && Button.control.result = "Saved: 1 started");
+    (Button.tick_interval () = None && Button.control.result = "Saved: 1 Started");
   ignore (Button.handle_key enter);
   check "the next Enter starts another save" (!Button.started = 2);
   let total = Virtual_list.total and rows = Virtual_list.rows and list = Virtual_list.selection in

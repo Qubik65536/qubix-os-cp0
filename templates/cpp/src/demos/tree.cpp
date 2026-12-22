@@ -11,7 +11,7 @@ namespace {
 using control::Control;
 
 enum class State { normal, empty_folder, disabled };
-constexpr std::string_view states[] = {"Normal", "Empty folder", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Empty Folder", "Disabled"};
 constexpr std::string_view folders[] = {"src", "docs"};
 using Rows = std::array<std::string_view, 8>;
 
@@ -19,7 +19,7 @@ using Rows = std::array<std::string_view, 8>;
 std::span<const std::string_view> rows(State state, const std::array<bool, 2> &open, Rows &buffer) {
     static constexpr std::string_view sources[] = {"  main.zig", "  ui.zig"};
     static constexpr std::string_view guide[] = {"  guide.md"};
-    static constexpr std::string_view empty[] = {"  (empty)"};
+    static constexpr std::string_view empty[] = {"  (Empty)"};
     const std::span<const std::string_view> files[] = {sources, state == State::empty_folder ? empty : guide};
     size_t count = 0;
     for (size_t folder = 0; folder < std::size(folders); folder++) {
@@ -53,8 +53,8 @@ struct Tree {
     void view(qubix::Ui &ui) const {
         Rows buffer;
         control.view(ui, {
-            {"f/x", "move"},
-            {"ent", "open"},
+            {"F/X", "Move"},
+            {"Ent", "Open"},
         }, ui.list(list, rows(control.state(), open, buffer), {
             .compact = true,
             .disabled = control.disabled(),
@@ -73,7 +73,7 @@ extern constexpr Demo demo = Demo::of<Tree>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Things inside things, as folders.",
+        .use = "Show things in things, as folders.",
         .keys = "F/X moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },

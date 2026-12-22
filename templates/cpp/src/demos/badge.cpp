@@ -23,12 +23,12 @@ struct Badge {
         int step = control::step(key);
         if (step == 0 || control.refused()) return Reply::stay;
         count = std::clamp(count + step, 0, 120);
-        control.result = count > 99 ? "Shown as 99+" : "";
+        control.result = count > 99 ? "It shows 99+." : "";
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"z/c", "-/+"}}, ui.tile(QUBIX_ICON_MESSAGES, "messages", false).child(ui.badge(static_cast<uint32_t>(count), {
+        control.view(ui, {{"Z/C", "-/+"}}, ui.tile(QUBIX_ICON_MESSAGES, "Messages", false).child(ui.badge(static_cast<uint32_t>(count), {
             .dot = control.state() == State::compact,
             .disabled = control.disabled(),
         }).at(Corner::top_right, Space::small, Space::small)));
@@ -46,7 +46,7 @@ extern constexpr Demo demo = Demo::of<Badge>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A count that waits for you, such as unread messages.",
+        .use = "Show a count that waits for you, such as unread messages.",
         .keys = "Z/C changes the count.",
         .result = "Above 99 it shows 99+. At zero it disappears.",
     },

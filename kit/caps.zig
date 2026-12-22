@@ -282,9 +282,9 @@ const Hold = struct {
 /// What an item that can't be set means, short enough for a line of the screen.
 fn explain(item: Item, err: anyerror, buffer: []u8) []const u8 {
     const words = switch (item) {
-        .switched => if (err == error.AccessDenied or err == error.PermissionDenied) "No permission for {s}" else "This system has no switch {s}",
-        .pin => "GPIO{s} can't be set",
-        .overlay => "The overlay {s} didn't load",
+        .switched => if (err == error.AccessDenied or err == error.PermissionDenied) "There is no permission for {s}." else "This system has no switch {s}.",
+        .pin => "GPIO{s} can't be set.",
+        .overlay => "The overlay {s} didn't load.",
     };
     var length: usize = 0;
     const at = std.mem.indexOf(u8, words, "{s}").?;
@@ -317,7 +317,7 @@ fn openFolder(io: std.Io, places: []const []const u8, owner: ?std.posix.uid_t) !
 
 /// The step of the helper: holds what the cap needs while the app runs.
 pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
-    if (builtin.os.tag != .linux) return keeper.failed("Not on this system", .{});
+    if (builtin.os.tag != .linux) return keeper.failed("This system can't do that.", .{});
     const io = keeper.io;
     const uid = userOf(keeper.environment);
     const owner = if (std.os.linux.geteuid() == 0) uid else null;
@@ -325,7 +325,7 @@ pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
     const folder = openFolder(io, &.{
         std.fmt.bufPrint(&buffers[0], "/run/user/{d}/qubix", .{uid}) catch unreachable,
         std.fmt.bufPrint(&buffers[1], "/dev/shm/qubix-{d}", .{uid}) catch unreachable,
-    }, owner) catch return keeper.failed("No folder for the power's state", .{});
+    }, owner) catch return keeper.failed("There is no folder for the power's state.", .{});
     var held: Hold = .{ .board = .{ .io = io }, .folder = folder, .user = owner };
     var failed: Item = .power;
     held.takeAll(need, &failed) catch |err| {
@@ -374,7 +374,7 @@ pub const Power = struct {
     pub fn problem(self: *const Power) ?[]const u8 {
         return switch (self.helper.state) {
             .failed, .refused => self.helper.text(),
-            .working => "The cap's power takes too long",
+            .working => "The cap's power takes too long.",
             else => null,
         };
     }
@@ -389,7 +389,7 @@ pub fn deviceProblem(io: std.Io, path: []const u8, missing: []const u8, buffer: 
     const cwd = std.Io.Dir.cwd();
     const text = if (cwd.access(io, path, .{})) blk: {
         cwd.access(io, path, .{ .read = true, .write = true }) catch
-            break :blk std.fmt.bufPrint(buffer, "No permission for {s}. See its group with ls -l and add yours with sudo usermod.", .{path});
+            break :blk std.fmt.bufPrint(buffer, "There is no permission for {s}. See its group with ls -l and add yours with sudo usermod.", .{path});
         break :blk std.fmt.bufPrint(buffer, "{s} is there but doesn't open.", .{path});
     } else |_| std.fmt.bufPrint(buffer, "{s} is missing. {s}", .{ path, missing });
     return text catch "The device file doesn't open.";
@@ -596,11 +596,11 @@ test "an item that can't be set is named, and the others are put back" {
     try fake.directory.dir.writeFile(board.io, .{ .sub_path = "refuse", .data = "" });
     try std.testing.expectError(error.ProgramFailed, held.takeAll(&need, &failed));
     var buffer: [100]u8 = undefined;
-    try std.testing.expectEqualStrings("The overlay nfc didn't load", explain(failed, error.ProgramFailed, &buffer));
+    try std.testing.expectEqualStrings("The overlay nfc didn't load.", explain(failed, error.ProgramFailed, &buffer));
     try fake.expectUntouched();
     // A system without the 5 V switch, and one without the optional one.
     try std.testing.expectError(error.FileNotFound, held.takeAll(&.{.{ .switched = .{ .name = "gone" } }}, &failed));
-    try std.testing.expectEqualStrings("This system has no switch gone", explain(failed, error.FileNotFound, &buffer));
+    try std.testing.expectEqualStrings("This system has no switch gone.", explain(failed, error.FileNotFound, &buffer));
     try held.takeAll(&.{ .{ .switched = .{ .name = "gone", .optional = true } }, .power }, &failed);
     try fake.expect("leds/ext_5v_out/brightness", "1");
     held.release();

@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Description list",
+    name: "Description List",
     category: Category::Data,
     kind: Kind::Component,
     api: &["ui.descriptionList"],
     terms: &["properties", "details", "key value", "info"],
-    use_case: "Named properties of one thing, such as a track.",
+    use_case: "Show the named properties of one thing, such as a track.",
     keys: "F/X selects a property.",
     result: "Long values end in ... and the labels stay aligned.",
 };
@@ -33,7 +33,7 @@ impl Default for DescriptionList {
 impl DescriptionList {
     fn values(&self) -> [&'static str; LABELS.len()] {
         let long = self.control.state() == State::LongValue;
-        [if long { "A very long title that does not fit on this line" } else { "Night train" }, "Platforms", "3:18"]
+        [if long { "A Very Long Title That Does Not Fit on This Line" } else { "Night Train" }, "Platforms", "3:18"]
     }
 }
 
@@ -58,7 +58,7 @@ impl Demo for DescriptionList {
         let shown = self.values();
         self.control.view(
             ui,
-            &[Hint { key: "f/x", action: "select" }],
+            &[Hint { key: "F/X", action: "Select" }],
             ui.description_list(
                 &LABELS,
                 &shown,

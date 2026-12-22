@@ -12,7 +12,7 @@ using qubix::Space;
 
 enum class State { normal, modified, disabled };
 constexpr std::string_view states[] = {"Normal", "Modified", "Disabled"};
-constexpr std::string_view names[] = {"main", "notes", "log"};
+constexpr std::string_view names[] = {"Main", "Notes", "Log"};
 
 struct Tabs {
     Control<State> control{states};
@@ -33,10 +33,10 @@ struct Tabs {
 
     void view(qubix::Ui &ui) const {
         // An asterisk marks the modified document.
-        const std::string_view labels[] = {"main", control.state() == State::modified ? "notes*" : "notes", "log"};
+        const std::string_view labels[] = {"Main", control.state() == State::modified ? "Notes*" : "Notes", "Log"};
         control.view(ui, {
-            {"ctrl+tab", "next"},
-            {"z/c", "move"},
+            {"Ctrl+Tab", "Next"},
+            {"Z/C", "Move"},
         }, ui.column().fill_width().children(
             ui.tabs(documents, labels),
             ui.column().border(Role::main).padding(Space::large).child(ui.text(names[documents.selected]))));
@@ -54,7 +54,7 @@ extern constexpr Demo demo = Demo::of<Tabs>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Several documents or views in one place, as in Editor.",
+        .use = "Keep several documents or views in one place, as in Editor.",
         .keys = "Ctrl+Tab or Z/C switches.",
         .result = "An asterisk marks a modified document.",
     },

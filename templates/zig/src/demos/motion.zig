@@ -77,9 +77,9 @@ const Motion = struct {
 
     pub fn view(self: *const Motion, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "fxzc", .action = "push" },
-            .{ .key = "spc", .action = "pause" },
-            .{ .key = "ent", .action = "stop" },
+            .{ .key = "FXZC", .action = "Push" },
+            .{ .key = "Spc", .action = "Pause" },
+            .{ .key = "Ent", .action = "Stop" },
         });
         const speed = @sqrt(self.speed_x * self.speed_x + self.speed_y * self.speed_y);
         // The area is the top of the content box, so the ball's numbers are screen pixels.
@@ -89,7 +89,7 @@ const Motion = struct {
                 @as(u32, @intFromFloat(@max(0, self.x))),
                 @as(u32, @intFromFloat(@max(0, self.y))),
                 @as(u32, @intFromFloat(@max(0, speed))),
-                if (self.paused) "  paused" else "",
+                if (self.paused) "  Paused" else "",
             }).paddingX(.small),
         });
     }
@@ -102,7 +102,7 @@ pub const demo = Demo.of(Motion, .{
         .kind = .helper,
         .api = &.{ "tickInterval", "tick", "ui.paint" },
         .terms = &.{ "animation", "physics" },
-        .use = "Animation with ticks. The app sleeps when nothing moves.",
+        .use = "Animate with ticks. The app sleeps when nothing moves.",
         .keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.",
         .result = "It slows down and stops asking for ticks. Paused, it asks for none.",
     },

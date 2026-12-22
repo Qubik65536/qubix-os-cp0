@@ -20,7 +20,7 @@ const Battery = struct {
     }
 
     pub fn view(_: *const Battery, ui: *kit.Ui) void {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         const status = ui.status;
         // The charge sits a frame's width inside the frame.
         const charge = ui.box().widthPercent(status.battery).fillHeight().background(if (status.battery <= low) .highlight else .main);
@@ -35,7 +35,7 @@ const Battery = struct {
                     ui.text("%").color(.name),
                 }),
             }),
-            ui.text(if (status.charging) "charging" else "on battery"),
+            ui.text(if (status.charging) "Charging" else "On Battery"),
             ui.text("Change both in the emulator panel.").wrap(),
         }));
     }

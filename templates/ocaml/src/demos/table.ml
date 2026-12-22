@@ -2,7 +2,7 @@
 
 type state = Normal | By_peak | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (By_peak, "By peak"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (By_peak, "By Peak"); (Disabled, "Disabled") |]
 
 (* Each track: its name, peak and average. *)
 let by_name = [| ("Bass", -8, -18); ("Drum", -4, -12); ("Lead", -6, -15) |]
@@ -28,7 +28,7 @@ let view () =
   let off = Control.disabled control in
   Qubix.Ui.table columns rows ?selected:(if off then None else Some !selected) ~compact:true ~disabled:off
   |> Qubix.Ui.fill_width
-  |> Control.view control ~hints:[ ("f/x", "row") ]
+  |> Control.view control ~hints:[ ("F/X", "Row") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -39,7 +39,7 @@ let demo =
       file = "table";
       api = [ "ui.table"; "TableColumn" ];
       terms = [ "columns"; "grid"; "sort"; "levels" ];
-      use_case = "Rows with several values each, such as track levels.";
+      use_case = "Show rows with several values each, such as track levels.";
       keys = "F/X selects a row.";
       result = "Numbers align on the right in both orders.";
     }

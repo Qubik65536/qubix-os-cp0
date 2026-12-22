@@ -2,7 +2,7 @@
 
 type state = Normal | Read_only | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Read_only, "Read only"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Read_only, "Read Only"); (Disabled, "Disabled") |]
 let width = 30
 
 (* A line of the editor: the text, padded with spaces to the width. *)
@@ -40,10 +40,10 @@ let handle_key key : Demo.reply =
       if Control.acts key && not (Control.refused control) then begin
         (match Control.step key with -1 -> move_left () | 1 -> move_right () | _ -> ());
         if Qubix.is key Qubix.Key.enter then
-          if Control.state control = Read_only then control.result <- "Read only: nothing inserted"
+          if Control.state control = Read_only then control.result <- "It's read only: nothing is inserted."
           else begin
             insert ();
-            control.result <- "Inserted a"
+            control.result <- "An a is inserted."
           end
       end;
       Stay
@@ -62,7 +62,7 @@ let view () =
   in
   column () |> gap Small |> disabled off
   |> children (Array.to_list (Array.mapi shown lines))
-  |> Control.view control ~hints:[ ("z/c", "cursor"); ("ent", "insert") ]
+  |> Control.view control ~hints:[ ("Z/C", "Cursor"); ("Ent", "Insert") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -73,7 +73,7 @@ let demo =
       file = "editor";
       api = [];
       terms = [ "text area"; "multiline"; "cursor"; "notes" ];
-      use_case = "Text over several lines, as a note.";
+      use_case = "Edit several lines of text, as notes.";
       keys = "Z/C moves the cursor, Enter inserts an a.";
       result = "It pretends: Enter puts an a. Read only changes nothing.";
     }

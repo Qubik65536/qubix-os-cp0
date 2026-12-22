@@ -58,7 +58,17 @@ const Screen = enum { list, find, details };
 const Loading = enum { none, loading, ready, failed };
 
 /// The two catalogues.
-const Origin = enum { official, qubix };
+const Origin = enum {
+    official,
+    qubix,
+
+    fn label(self: Origin) []const u8 {
+        return switch (self) {
+            .official => "Official",
+            .qubix => "Qubix",
+        };
+    }
+};
 
 /// An app that a search found. An official one is an index into its catalogue.
 const Result = union(Origin) { official: usize, qubix: Item };
@@ -597,7 +607,7 @@ pub const Store = struct {
             .official => |entry| row.* = self.official.?.resultRow(ui, entry, index == state.selected),
             .qubix => |item| {
                 row.* = self.itemRow(ui, item, index == state.selected);
-                row.value = "Qubix";
+                row.value = Origin.qubix.label();
             },
         };
         return ui.listWindow(state, rows_[0..shown.len], self.result_count, .{ .scroll_bar = true });
@@ -607,7 +617,7 @@ pub const Store = struct {
         return switch (self.tab) {
             .browse => switch (self.loading) {
                 .none => .{ "No store is set.", "Set QUBIX_STORE or store-url." },
-                .loading => .{ "Loading the catalogue...", "" },
+                .loading => .{ "Loading the Catalogue...", "" },
                 .failed => .{ "Can't read the catalogue.", reasons.describeLoading(self.load_problem orelse error.Unknown) },
                 .ready => .{ "The catalogue is empty.", "" },
             },
@@ -638,7 +648,7 @@ pub const Store = struct {
         if (self.job.isBusy()) {
             const caption = switch (self.job.phase) {
                 .downloading => ui.print("Downloading {d}%", .{self.job.percent()}),
-                .checking => "Checking the checksum",
+                .checking => "Checking the Checksum",
                 else => "Installing",
             };
             return ui.progress(if (self.job.phase == .downloading) self.job.percent() else 100, .{ .caption = caption });
@@ -655,9 +665,16 @@ pub const Store = struct {
         const current = apps_.installedVersion(item) orelse "";
         return switch (apps_.status(item)) {
             .install => ui.print("Version {s}", .{apps_.catalogueEntry(item).?.version}),
-            .update => ui.print("{s}, update to {s}", .{ current, apps_.catalogueEntry(item).?.version }),
-            .installed => if (current.len > 0) ui.print("Version {s}, installed", .{current}) else "Installed",
+            .update => ui.print("{s}, Update to {s}", .{ current, apps_.catalogueEntry(item).?.version }),
+            .installed => if (current.len > 0) ui.print("Version {s}, Installed", .{current}) else "Installed",
         };
+    }
+
+    /// The name of the app on the details screen, also after it was removed.
+    fn detailsTitle(self: *const Store, ui: *kit.Ui) []const u8 {
+        if (self.detailsItem()) |item| return self.apps().title(item);
+        var title: [catalogues.max_title]u8 = undefined;
+        return ui.keepBytes(kit.appTitle(self.details.name.get(), &title));
     }
 
     /// The app's icon, name and version, what it does, its size and share code, and at the
@@ -688,14 +705,14 @@ pub const Store = struct {
     }
 
     fn detailsHints(self: *const Store) []const kit.widgets.Hint {
-        if (self.job.isBusy()) return &.{.{ .key = "esc", .action = "cancel" }};
+        if (self.job.isBusy()) return &.{.{ .key = "Esc", .action = "Cancel" }};
         // The question gives its own.
         if (self.details.confirming) return &.{};
-        const item = self.detailsItem() orelse return &.{.{ .key = "esc", .action = "back" }};
+        const item = self.detailsItem() orelse return &.{.{ .key = "Esc", .action = "Back" }};
         return switch (self.apps().status(item)) {
-            .install => &.{ .{ .key = "ent", .action = "install" }, .{ .key = "esc", .action = "back" } },
-            .update => &.{ .{ .key = "ent", .action = "update" }, .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
-            .installed => &.{ .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
+            .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
+            .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            .installed => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 
@@ -705,17 +722,17 @@ pub const Store = struct {
         return switch (self.screen) {
             // An empty list has nothing to open.
             .list => if (self.lists.of(self.tab).len == 0)
-                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Spc", .action = "Find" }, .{ .key = "Esc", .action = "Back" } }
             else
-                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "open" }, .{ .key = "spc", .action = "find" } },
-            .find => if (self.result_count == 0) &.{.{ .key = "esc", .action = "back" }} else &.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } },
+                &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Spc", .action = "Find" } },
+            .find => if (self.result_count == 0) &.{.{ .key = "Esc", .action = "Back" }} else &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } },
             .details => self.detailsHints(),
         };
     }
 
     /// The keys that the hint bar doesn't show, for the help.
     fn help(self: *const Store, ui: *kit.Ui) void {
-        if (self.screen == .list and self.official != null and !self.isPicking()) ui.help(&.{.{ .key = "tab", .action = "source" }});
+        if (self.screen == .list and self.official != null and !self.isPicking()) ui.help(&.{.{ .key = "Tab", .action = "Source" }});
         if (self.screen == .list and self.origin == .official) return self.official.?.listHelp(ui);
         if (self.isOfficialApp()) return self.official.?.detailsHelp(ui);
         const count = switch (self.screen) {
@@ -724,9 +741,9 @@ pub const Store = struct {
             .details => return,
         };
         // Letters type in search, so there the arrows take Fn.
-        if (count > 1) ui.help(&.{.{ .key = if (self.screen == .find) "fn+f/x" else "f/x", .action = "select" }});
-        if (count > visible_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "page" }});
-        if (self.screen == .find) ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+        if (count > 1) ui.help(&.{.{ .key = if (self.screen == .find) "Fn+F/X" else "F/X", .action = "Select" }});
+        if (count > visible_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Page" }});
+        if (self.screen == .find) ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
     }
 
     pub fn view(self: *const Store, ui: *kit.Ui) void {
@@ -734,19 +751,19 @@ pub const Store = struct {
         self.help(ui);
         switch (self.screen) {
             .list => {
-                ui.title(ui.print("store / {t}", .{self.origin}));
+                ui.title(ui.print("Store / {s}", .{self.origin.label()}));
                 if (self.origin == .official) self.official.?.listScreen(ui) else self.listScreen(ui);
             },
             .find => {
                 // The input language shows, as in Search.
-                ui.title(ui.print("store / find {s}", .{self.query.language().label()}));
+                ui.title(ui.print("Store / Find {s}", .{self.query.language().label()}));
                 self.findScreen(ui);
             },
             .details => if (self.isOfficialApp()) {
-                ui.title(ui.print("store / {s}", .{self.official.?.details.package.get()}));
+                ui.title(ui.print("Store / {s}", .{self.official.?.details.package.get()}));
                 self.official.?.detailsScreen(ui);
             } else {
-                ui.title(ui.print("store / {s}", .{self.details.name.get()}));
+                ui.title(ui.print("Store / {s}", .{self.detailsTitle(ui)}));
                 self.detailsScreen(ui);
             },
         }
@@ -995,10 +1012,10 @@ test "the help on Fn+H has the keys that the hints leave out" {
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     const store = try openStore(&directory, null, .none);
-    try expectHelp(store, "f/x");
-    try expectHelp(store, "fn+l/m");
+    try expectHelp(store, "F/X");
+    try expectHelp(store, "Fn+L/M");
     _ = press(store, .{ .named = .space });
-    try expectHelp(store, "ctrl+spc");
+    try expectHelp(store, "Ctrl+Spc");
 }
 
 test "without a store, Browse says how to set one, and Installed still works" {
@@ -1023,7 +1040,7 @@ test "a store that isn't there, is too large or doesn't answer says so" {
     try std.testing.expectEqualStrings("It isn't there.", test_store.emptyMessage()[1]);
     // Installed apps stay in reach, and the empty list doesn't offer Enter.
     try std.testing.expectEqual(3, test_store.lists.of(.installed).len);
-    for (test_store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "ent", hint.key));
+    for (test_store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "Ent", hint.key));
 
     test_store.index = @splat('\n');
     try directory.dir.writeFile(io, .{ .sub_path = "store/index", .data = &test_store.index });
@@ -1173,11 +1190,11 @@ test "the official catalogue shows first, and Tab changes to the other for the n
     defer fake.deinit();
     defer sources.test_server.stop();
     try std.testing.expectEqual(Origin.official, store.origin);
-    try expectHelp(store, "tab");
+    try expectHelp(store, "Tab");
     renderBoth(store);
     _ = press(store, .{ .named = .tab });
     try std.testing.expectEqual(Origin.qubix, store.origin);
-    try expectHelp(store, "tab");
+    try expectHelp(store, "Tab");
     renderBoth(store);
     var buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("qubix", fake.read("kept/catalogue", &buffer));
@@ -1257,7 +1274,7 @@ test "an official app is updated, removed and installed, and the lists follow dp
         try std.testing.io.sleep(.fromMilliseconds(2), .awake);
     }
     // apt can't be stopped, and the hints don't offer it.
-    for (store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "cancel", hint.action));
+    for (store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "Cancel", hint.action));
     _ = press(store, .{ .named = .esc });
     try std.testing.expectEqual(Screen.details, store.screen);
     renderBoth(store);
@@ -1359,7 +1376,7 @@ test "without the password nothing changes, and the details say why" {
     }
     renderBoth(store);
     _ = press(store, .{ .named = .esc });
-    try std.testing.expectEqualStrings("Too many tries.", details.message.get());
+    try std.testing.expectEqualStrings("Too Many Tries", details.message.get());
     try std.testing.expectEqualStrings(nothing_changed, details.note.get());
     try std.testing.expect(details.is_problem);
     try std.testing.expectEqual(1, store.official.?.shelf.of(.updates).len);

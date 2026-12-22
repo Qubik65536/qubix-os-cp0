@@ -29,9 +29,9 @@ struct DateMath {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "day"},
-            {"f/x", "year"},
-            {"esc", "back"},
+            {"Z/C", "Day"},
+            {"F/X", "Year"},
+            {"Esc", "Back"},
         });
         qubix::Date date = qubix::date_from_days(days);
         // The clock font has digits only; a date has letters.
@@ -40,7 +40,7 @@ struct DateMath {
                 ui.text(qubix::print(date)).color(Role::name),
                 ui.text(qubix::weekday(date)).color(Role::highlight)),
             ui.column().gap(Space::small).children(
-                ui.textf("day {} since Jan 1, 1970", days),
+                ui.textf("Day {} Since Jan 1, 1970", days),
                 ui.textf("{:04}-{:02}-{:02}", date.year, date.month, date.day))));
     }
 };
@@ -51,7 +51,7 @@ constexpr std::string_view terms[] = {"weekday", "print", "calendar"};
 
 extern constexpr Demo demo = Demo::of<DateMath>({
     .info = {
-        .name = "Date math",
+        .name = "Date Math",
         .category = Category::runtime,
         .kind = Kind::helper,
         .api = api,

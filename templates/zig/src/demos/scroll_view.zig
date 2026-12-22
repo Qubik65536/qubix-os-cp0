@@ -25,7 +25,7 @@ const ScrollView = struct {
         const amount = control.rowStep(event) + control.step(event) * visible;
         if (amount == 0 or self.control.refused()) return .stay;
         self.first = @intCast(std.math.clamp(@as(i32, @intCast(self.first)) + amount, 0, last));
-        self.control.result = if (self.first == last) "The end" else "";
+        self.control.result = if (self.first == last) "The End" else "";
         return .stay;
     }
 
@@ -33,8 +33,8 @@ const ScrollView = struct {
         const text = ui.column().grow().gap(.tiny);
         for (lines[self.first..][0..visible]) |line| _ = text.child(ui.text(line).color(.name));
         self.control.view(ui, &.{
-            .{ .key = "f/x", .action = "line" },
-            .{ .key = "z/c", .action = "page" },
+            .{ .key = "F/X", .action = "Line" },
+            .{ .key = "Z/C", .action = "Page" },
         }, ui.row().fillWidth().gap(.medium).disabled(self.control.disabled()).children(.{
             text,
             ui.scrollBar(self.first, visible, lines.len).background(.tile),
@@ -44,7 +44,7 @@ const ScrollView = struct {
 
 pub const demo = Demo.of(ScrollView, .{
     .info = .{
-        .name = "Scroll view",
+        .name = "Scroll View",
         .category = .navigation,
         .kind = .recipe,
         .api = &.{"ui.scrollBar"},

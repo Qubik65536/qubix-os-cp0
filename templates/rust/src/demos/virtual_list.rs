@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Font, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Virtual list",
+    name: "Virtual List",
     category: Category::Data,
     kind: Kind::Component,
     api: &["ui.listWindow", "ListState", "ListState.moveBy"],
     terms: &["long list", "lazy", "thousand rows", "performance"],
-    use_case: "A long list, made only where shown.",
+    use_case: "Make a long list only where it shows.",
     keys: "F/X move a row, Z/C a page. Enter jumps to the end.",
     result: "Four rows are made at any place. The bar shows where.",
 };
@@ -58,7 +58,7 @@ impl Demo for VirtualList {
         // Only the rows in view are made; the others never exist.
         let first = self.list.first(TOTAL);
         let printed: Vec<_> =
-            (first..first + ROWS).map(|index| ui.print(format_args!("event {:04}", index + 1))).collect();
+            (first..first + ROWS).map(|index| ui.print(format_args!("Event {:04}", index + 1))).collect();
         let labels: Vec<&str> = printed.iter().map(|label| label.as_str()).collect();
         let options = ListOptions {
             compact: true,
@@ -69,13 +69,13 @@ impl Demo for VirtualList {
         self.control.view(
             ui,
             &[
-                Hint { key: "f/x", action: "row" },
-                Hint { key: "z/c", action: "page" },
-                Hint { key: "ent", action: "end" },
+                Hint { key: "F/X", action: "Row" },
+                Hint { key: "Z/C", action: "Page" },
+                Hint { key: "Ent", action: "End" },
             ],
             ui.column().fill_width().children([
                 ui.list_window(&self.list, &labels, TOTAL, options),
-                ui.textf(format_args!("rows {} to {} of {}", first + 1, first + ROWS, TOTAL)).font(Font::Small),
+                ui.textf(format_args!("Rows {} to {} of {}", first + 1, first + ROWS, TOTAL)).font(Font::Small),
             ]),
         );
     }

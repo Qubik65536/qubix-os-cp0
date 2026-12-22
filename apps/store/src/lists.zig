@@ -74,9 +74,10 @@ pub const View = struct {
         return self.installed.apps[item.app.?].name.get();
     }
 
+    /// What the catalogue calls it, or else the app itself.
     pub fn title(self: View, item: Item) []const u8 {
         if (item.entry) |entry| return self.catalogue.entries[entry].title;
-        return self.installed.apps[item.app.?].name.get();
+        return self.installed.apps[item.app.?].title.get();
     }
 
     pub fn catalogueEntry(self: View, item: Item) ?*const catalogues.Entry {
@@ -180,8 +181,9 @@ const test_index =
 
 fn testInstalled(apps: []const [2][]const u8) Installed {
     var installed: Installed = .{};
+    var title: [catalogues.max_title]u8 = undefined;
     for (apps) |app| {
-        installed.apps[installed.count] = .{ .name = .init(app[0]), .version = .init(app[1]) };
+        installed.apps[installed.count] = .{ .name = .init(app[0]), .title = .init(kit.appTitle(app[0], &title)), .version = .init(app[1]) };
         installed.count += 1;
     }
     return installed;
@@ -195,6 +197,7 @@ test "the lists and the count of updates agree with the apps folder" {
     try std.testing.expectEqual(3, lists.of(.browse).len);
     try std.testing.expectEqual(3, lists.of(.installed).len);
     try std.testing.expectEqualStrings("christmas-tree", view.name(lists.of(.installed)[2]));
+    try std.testing.expectEqualStrings("Christmas Tree", view.title(lists.of(.installed)[2]));
     try std.testing.expectEqual(1, lists.of(.updates).len);
     try std.testing.expectEqualStrings("Pocket Timer", view.title(lists.of(.updates)[0]));
     try std.testing.expectEqual(Status.install, view.status(lists.of(.browse)[0]));
@@ -207,7 +210,7 @@ test "a share code ranks first, then a name that starts with the query" {
     // "notes-sync" starts with it, "Field Notes" only has it.
     try std.testing.expectEqual(1, rank("S01", "Sync", "notes-sync", "notes"));
     try std.testing.expectEqual(2, rank("N42", "Field Notes", "field-notes", "notes"));
-    try std.testing.expectEqual(2, rank("", "christmas-tree", "christmas-tree", "TREE"));
+    try std.testing.expectEqual(2, rank("", "Christmas Tree", "christmas-tree", "TREE"));
     try std.testing.expectEqual(null, rank("N42", "Field Notes", "field-notes", "zzz"));
     try std.testing.expectEqual(null, rank("N42", "Field Notes", "field-notes", "N4"));
 }

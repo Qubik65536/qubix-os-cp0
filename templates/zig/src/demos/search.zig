@@ -7,12 +7,12 @@ const Reply = @import("../demo.zig").Reply;
 
 const Item = struct { name: []const u8, count: u32 };
 const items = [_]Item{
-    .{ .name = "M3 screw", .count = 120 },
-    .{ .name = "M3 nut", .count = 80 },
-    .{ .name = "M3 washer", .count = 64 },
-    .{ .name = "LoRa antenna", .count = 2 },
-    .{ .name = "USB-C cable", .count = 3 },
-    .{ .name = "SD card", .count = 5 },
+    .{ .name = "M3 Screw", .count = 120 },
+    .{ .name = "M3 Nut", .count = 80 },
+    .{ .name = "M3 Washer", .count = 64 },
+    .{ .name = "LoRa Antenna", .count = 2 },
+    .{ .name = "USB-C Cable", .count = 3 },
+    .{ .name = "SD Card", .count = 5 },
 };
 
 fn matches(query: []const u8, buffer: *[items.len]Item) []const Item {
@@ -48,11 +48,11 @@ const Search = struct {
     }
 
     pub fn view(self: *const Search, ui: *kit.Ui) void {
-        ui.title("stock");
+        ui.title("Stock");
         ui.hints(&.{
-            .{ .key = "fn+f/x", .action = "move" },
-            .{ .key = "bksp", .action = "delete" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Fn+F/X", .action = "Move" },
+            .{ .key = "Bksp", .action = "Delete" },
+            .{ .key = "Esc", .action = "Back" },
         });
         var buffer: [items.len]Item = undefined;
         const found = matches(self.query.text(), &buffer);
@@ -61,7 +61,7 @@ const Search = struct {
         for (found, rows[0..found.len]) |item, *row| row.* = .{ .label = item.name, .value = ui.print("{d}", .{item.count}) };
         ui.add(.{
             ui.input(&self.query, "~$"),
-            if (found.len > 0) ui.list(&self.list, rows[0..found.len], .{}) else ui.emptyState("nothing in stock by that name", .{}),
+            if (found.len > 0) ui.list(&self.list, rows[0..found.len], .{}) else ui.emptyState("Nothing in stock has that name.", .{}),
         });
     }
 };
@@ -123,7 +123,7 @@ pub const demo = Demo.of(Search, .{
         .kind = .recipe,
         .api = &.{ "TextField", "ui.input", "ui.list", "ListState", "ui.emptyState" },
         .terms = &.{ "filter", "inventory", "stock", "find" },
-        .use = "Text entry, a list and an empty state together: find a part in stock.",
+        .use = "Find a part in stock with text entry, a list and an empty state.",
         .keys = "Type m3, then lora, then zz. Fn+F/X moves through matches.",
         .result = "Counts stay aligned on the right. No match says so in plain words.",
     },

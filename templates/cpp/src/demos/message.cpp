@@ -50,7 +50,7 @@ struct Message {
             bool attachment = control.state() == State::attachment && index == 1;
             conversation.child(bubble(ui, attachment ? "[photo.jpg 12 KB]" : lines[index].text, lines[index].mine, index == selected.selected));
         }
-        control.view(ui, {{"f/x", "select"}}, conversation);
+        control.view(ui, {{"F/X", "Select"}}, conversation);
     }
 };
 
@@ -65,7 +65,7 @@ extern constexpr Demo demo = Demo::of<Message>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "A conversation, such as LoRa Messages.",
+        .use = "Show a conversation, as in LoRa Messages.",
         .keys = "F/X selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },

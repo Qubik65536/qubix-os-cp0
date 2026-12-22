@@ -5,7 +5,7 @@ the device: see [Install Qubix OS](1-install.md). To open it, choose the **Qubix
 
 ## The First Start
 
-1. The screen says `Say hi to Qubix`. Type `hi` and press **Enter**.
+1. The screen says `Say hi to Qubix.`. Type `hi` and press **Enter**.
 2. Five short lessons teach the keys. Press what the screen shows. **Backspace** goes a step back, and **Enter**
    goes on after each lesson.
 3. Home appears and asks `Take the launcher tour?` Press **Enter** for the tour or **Esc** for later. The tour has
@@ -30,7 +30,7 @@ The device has no arrow keys. **F, X, Z and C** are up, down, left and right, as
 7. Press **Fn+Tab**. The [App Switcher](3-home-screen.md#switch-between-apps) shows the open apps. Press Enter to go back
    into Settings.
 
-![Esc is held on Home. A notice says hold to go home, 2 s, with a bar filled halfway.](../pictures/hold.png)
+![Esc is held on Home. A notice says Hold to Go Home, 2 s, with a bar filled halfway.](../pictures/hold.png)
 
 The bar at the **top** shows the name of the screen, the Wi-Fi signal, the time and the battery. A bolt beside the
 battery means that the charger is connected. The bar at the **bottom** names the most useful keys.
@@ -64,7 +64,7 @@ scroll. Esc or Fn+H closes it.
 ### Pictures of the Screen
 
 **Fn+J** saves what you see as a PNG file in `~/screenshots`, named by date and time, and says
-`Saved in screenshots`. Over an official app the screen blinks instead.
+`Saved in screenshots.` Over an official app the screen blinks instead.
 
 ### When the Screen Turns Off
 
@@ -74,7 +74,7 @@ on.
 
 ### When the Battery Is Low
 
-At 10% and at 5% a notice says `Battery at 10%. Connect the charger`, or 5%. The number at the top turns to the
+At 10% and at 5% a notice says `Connect the charger: 10% is left.`, or 5%. The number at the top turns to the
 bright colour of the theme. Qubix OS doesn't turn the device off by itself, so save your work.
 
 ## When Qubix Asks for Your Password

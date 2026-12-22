@@ -14,9 +14,9 @@ struct Cap {
 };
 /// In the order of the status's cap: none, LoRa, CC1101.
 constexpr Cap caps[] = {
-    {"no cap", "Network, SSH and the other tools"},
-    {"LoRa cap", "Messages, Radio and GPS"},
-    {"CC1101 cap", "Sub-GHz listener and NFC"},
+    {"No Cap", "Network, SSH and the Other Tools"},
+    {"LoRa Cap", "Messages, Radio and GPS"},
+    {"CC1101 Cap", "Sub-GHz Listener and NFC"},
 };
 
 struct Caps {
@@ -26,7 +26,7 @@ struct Caps {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         auto list = ui.column().gap(Space::medium);
         for (size_t index = 0; index < std::size(caps); index++) {
             bool on = index == ui.status.cap;

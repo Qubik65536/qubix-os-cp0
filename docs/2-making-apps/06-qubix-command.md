@@ -66,7 +66,7 @@ the right USB-C port, and check that `adb devices` lists it.
 
 - **`<app>`** is the name of a folder in `apps/`, such as `my-app`, or a path with a slash to a
   folder anywhere else, such as `./my-app` or `~/code/my-app`.
-- **`<name>`** is the name in the app's `app.conf`, which is also the name on its tile.
+- **`<name>`** is the name in the app's `app.conf`. Its tile shows the `title`, or the name in capitals: `my-app` is `My App`.
 - A command that fails says why and ends with exit status 1.
 
 In the outputs below, `/home/ada` stands for a home folder.
@@ -76,7 +76,7 @@ In the outputs below, `/home/ada` stands for a home folder.
 ```console
 $ ./qubix new zig my-app
 Created /home/ada/qubix-os/apps/my-app, a Counter app.
-Its screen is src/screens/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
+Its screen is src/screens/counter.zig. ./qubix run my-app opens it, and ./qubix test my-app runs its tests.
 ```
 
 `new` never changes a folder that is there already. [Your First App](02-your-first-app.md) shows how to go
@@ -126,7 +126,7 @@ QUBIX_HOME=/tmp/qubix-home cargo run
 $ ./qubix install my-app
 Installed my-app in /home/ada/.local/share/qubix/apps/my-app. Home shows it after the built-in pages.
 $ ./qubix apps
-Installed for the emulator, in /home/ada/.local/share/qubix/apps:
+These apps are installed for the emulator, in /home/ada/.local/share/qubix/apps:
   my-app
 $ ./qubix uninstall my-app
 Uninstalled my-app.
@@ -140,7 +140,7 @@ the app that you have open there.
 $ ./qubix install --device my-app
 Installed my-app on the device. Qubix is running there: open any app and leave it, and Home shows the new one after the built-in pages.
 $ ./qubix apps --device
-Installed on the device, in /home/ada/.local/share/qubix/apps:
+These apps are installed on the device, in /home/ada/.local/share/qubix/apps:
   my-app
 $ ./qubix uninstall --device my-app
 Uninstalled my-app from the device. A running Home drops it when you open any app and leave it.
@@ -174,7 +174,7 @@ the starters and the catalogues stay the same in all four languages.
 
 ```console
 $ ./qubix compare templates/starter/zig templates/starter/rust
-4 runs, 96 frames: all the same.
+The 96 frames of 4 runs are all the same.
 ```
 
 It works for the catalogues and for the Counter starters, in both themes, at the size of the device
@@ -201,9 +201,9 @@ Without `--install` you get only the file, and need no device:
 
 ```console
 $ ./qubix package
-/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb, 3 MB.
-On the device: sudo apt install ./qubix-os_0.1.0_arm64.deb
-Or over USB, all in one: ./qubix package --install
+/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb has 3 MB.
+On the device, sudo apt install ./qubix-os_0.1.0_arm64.deb installs it.
+Over USB, ./qubix package --install builds and installs it in one go.
 ```
 
 ## Send a Test Copy
@@ -330,7 +330,7 @@ Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | App | What to Set |
 | --- | --- |
 | GPS | Set `QUBIX_GPS=../apps/gps/src/walk.nmea`. |
-| Messages | Set `QUBIX_LORA_SIM=peer`. For voice, also set `QUBIX_AUDIO_IN=` with a WAV file of speech. Voice needs [Codec2](../3-changing-qubix-os/4-apps/07-messages.md#how-voice-works). |
+| Messages | Set `QUBIX_LORA_SIM=peer`. For voice, also set `QUBIX_AUDIO_IN=` with a WAV file of speech. Voice needs [Codec2](../../apps/messages/README.md#voice). |
 | Listener | Set `QUBIX_RADIO=../apps/listener/src/sample.rec`. |
 | NFC | Set `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music`. |
 | Infrared | Set `QUBIX_IR_SIM=../apps/infrared/src/remote.ir`. |
@@ -356,7 +356,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | --- | --- |
 | `dune: not found` | Install [OCaml and dune](01-set-up-your-computer.md#what-you-need). If opam has them, run `eval $(opam env)` in this shell. |
 | `adb isn't on this computer's PATH.` | Install Android's SDK Platform-Tools, or add their folder to `PATH`. |
-| `No device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
+| `There is no device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
 | `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
 | `More than one device is on ADB: …` | Unplug the other one, such as a phone, or name the CardputerZero: `ANDROID_SERIAL=<serial> ./qubix push`. |
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
@@ -365,11 +365,11 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
-| `there is no app in …` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
-| `… has no app.conf` | The folder isn't an app. Make one with `./qubix new`. |
-| `… is not a valid name` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
-| `… already exists` | Choose another name for the new app. |
-| `unknown language: …` | Write `zig`, `cpp`, `rust` or `ocaml`. |
+| `There is no app in ….` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
+| `… has no app.conf.` | The folder isn't an app. Make one with `./qubix new`. |
+| `… isn't a valid name.` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
+| `… already exists.` | Choose another name for the new app. |
+| `The language "…" is unknown.` | Write `zig`, `cpp`, `rust` or `ocaml`. |
 | `zig build device failed` | Read the error above it. If a target is missing for a Rust app, run `rustup target add aarch64-unknown-linux-gnu`. |
 
 **Home doesn't show an installed app.** Open any app and leave it with Esc. If the tile still isn't

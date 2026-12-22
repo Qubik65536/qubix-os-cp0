@@ -158,6 +158,8 @@ pub fn parse(text: []const u8, buffer: []u8) Error!Event {
     // The current VTIMEZONE and its STANDARD part.
     var zone_id: []const u8 = "";
     var in_standard = false;
+    // A reminder in an event has a description and a duration of its own.
+    var in_alarm = false;
     var offsets: [4]struct { id: []const u8, minutes: i32 } = undefined;
     var offset_count: usize = 0;
     var lines = std.mem.splitScalar(u8, unfolded, '\n');
@@ -166,6 +168,7 @@ pub fn parse(text: []const u8, buffer: []u8) Error!Event {
         if (line.is("BEGIN")) {
             if (std.ascii.eqlIgnoreCase(line.value, "VEVENT") and !done) in_event = true;
             if (std.ascii.eqlIgnoreCase(line.value, "STANDARD")) in_standard = true;
+            if (std.ascii.eqlIgnoreCase(line.value, "VALARM")) in_alarm = true;
             continue;
         }
         if (line.is("END")) {
@@ -174,6 +177,7 @@ pub fn parse(text: []const u8, buffer: []u8) Error!Event {
                 done = true;
             }
             if (std.ascii.eqlIgnoreCase(line.value, "STANDARD")) in_standard = false;
+            if (std.ascii.eqlIgnoreCase(line.value, "VALARM")) in_alarm = false;
             if (std.ascii.eqlIgnoreCase(line.value, "VTIMEZONE")) zone_id = "";
             continue;
         }
@@ -184,7 +188,7 @@ pub fn parse(text: []const u8, buffer: []u8) Error!Event {
                 offset_count += 1;
             }
         }
-        if (!in_event) continue;
+        if (!in_event or in_alarm) continue;
         const tzid = contentline.param(line.params, "TZID");
         if (line.is("UID")) event.uid = line.value;
         if (line.is("SUMMARY")) event.summary = line.value;
@@ -323,7 +327,7 @@ test "events are written and read back: UTC, zoned, floating and a whole day" {
 test "an event from another device: DTEND, folded lines and other components" {
     const text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:not this\r\nEND:VTODO\r\n" ++
         "BEGIN:VEVENT\r\nUID:x@example.org\r\nDTSTART:20261219T180000Z\r\nDTEND:20261219T193000Z\r\n" ++
-        "SUMMARY:Open\r\n  workshop\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:second\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        "SUMMARY:Open\r\n  workshop\r\nBEGIN:VALARM\r\nSUMMARY:reminder\r\nDTSTART:20200101\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:second\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     var buffer: [512]u8 = undefined;
     const event = try parse(text, &buffer);
     try std.testing.expectEqualStrings("Open workshop", event.summary);

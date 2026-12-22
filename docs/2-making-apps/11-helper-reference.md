@@ -21,7 +21,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 | [`kit.Command`](../../kit/command.zig) | It runs a program beside the app, such as `arecord`. Read and write a little on each tick. `stop` ends it. `room` says whether a write would wait, for a player that takes sound at its own speed. |
 | [`kit.audio`](../../kit/audio.zig) | `Input` reads the microphone, and `Output` plays samples or a WAV file. Both use a program of the system: `parec` or `arecord`, and `pacat` or `aplay` on the device. `QUBIX_AUDIO_IN` and `QUBIX_AUDIO_OUT` choose another source or player, [for tries and tests](06-qubix-command.md#sample-hardware). |
 | [`kit.wav`](../../kit/wav.zig) | It reads and writes WAV files (16-bit PCM). |
-| [`kit.dbus`](../../kit/dbus.zig) | It speaks over D-Bus with the services of Linux, such as Bluetooth. It also answers calls to the app. [Music](../3-changing-qubix-os/4-apps/11-music.md#how-it-works) and [Keyboard](../3-changing-qubix-os/4-apps/05-keyboard.md#how-bluetooth-le-works) use it. |
+| [`kit.dbus`](../../kit/dbus.zig) | It speaks over D-Bus with the services of Linux, such as Bluetooth. It also answers calls to the app. [Music](../../apps/music/README.md#music-from-another-device) and [Keyboard](../../apps/keyboard/README.md#bluetooth-le) use it. |
 
 ## Steps for the Administrator
 

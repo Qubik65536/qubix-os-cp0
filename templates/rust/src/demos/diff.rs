@@ -17,7 +17,7 @@ pub static INFO: Info = Info {
 
 /// Each change: the setting, its old value and its new one.
 const CHANGES: [[&str; 3]; 3] =
-    [["timeout", "2 min", "5 min"], ["theme", "default", "orange"], ["sounds", "on", "off"]];
+    [["Timeout", "2 min", "5 min"], ["Theme", "Default", "Orange"], ["Sounds", "On", "Off"]];
 
 states!(State: Normal, Inline, Disabled);
 
@@ -55,6 +55,6 @@ impl Demo for Diff {
             let old = TableColumn { color: Some(Role::MUTED), ..plain };
             ui.table(&[plain, old, TableColumn { color: Some(Role::Highlight), ..plain }], &CHANGES, options)
         };
-        self.control.view(ui, &[Hint { key: "f/x", action: "line" }], table.fill_width());
+        self.control.view(ui, &[Hint { key: "F/X", action: "Line" }], table.fill_width());
     }
 }

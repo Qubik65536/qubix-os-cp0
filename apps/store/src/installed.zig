@@ -16,6 +16,8 @@ const max_path = 160;
 
 pub const App = struct {
     name: Text(catalogues.max_name) = .{},
+    /// What its app.conf says, or its name in the way people read it.
+    title: Text(catalogues.max_title) = .{},
     /// Empty when its app.conf doesn't say, as for an app that ./qubix installed.
     version: Text(versions.max_length) = .{},
     icon: ?kit.IconBitmap = null,
@@ -38,6 +40,12 @@ pub const Installed = struct {
         return null;
     }
 };
+
+/// The title that an app.conf gives, if it is one that can show.
+fn titleIn(conf: []const u8) ?[]const u8 {
+    const title = package.confValue(conf, "title") orelse return null;
+    return if (catalogues.isPlainText(title, catalogues.max_title)) title else null;
+}
 
 /// The work folder's path for the download of an app's package, from the parent folder.
 pub fn downloadPath(name: []const u8, buffer: *[max_path]u8) []const u8 {
@@ -78,7 +86,8 @@ pub const Folders = struct {
     fn readApp(io: std.Io, folder: std.Io.Dir, name: []const u8) !App {
         var buffer: [2048]u8 = undefined;
         const conf = try folder.readFile(io, "app.conf", &buffer);
-        var app: App = .{ .name = .init(name) };
+        var title: [catalogues.max_title]u8 = undefined;
+        var app: App = .{ .name = .init(name), .title = .init(titleIn(conf) orelse kit.appTitle(name, &title)) };
         if (package.confValue(conf, "version")) |version| {
             if (versions.isValid(version)) app.version.set(version);
         }
@@ -228,6 +237,7 @@ test "the apps folder is read by name, with versions and without stray folders" 
     folders.load(&installed);
     try std.testing.expectEqual(2, installed.count);
     try std.testing.expectEqualStrings("christmas-tree", installed.apps[0].name.get());
+    try std.testing.expectEqualStrings("Christmas Tree", installed.apps[0].title.get());
     try std.testing.expectEqualStrings("", installed.apps[0].version.get());
     try std.testing.expectEqualStrings("1.2.0", installed.apps[1].version.get());
 }

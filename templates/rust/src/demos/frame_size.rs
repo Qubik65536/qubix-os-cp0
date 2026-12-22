@@ -4,7 +4,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui, HEIGHT, WIDTH};
 
 pub static INFO: Info = Info {
-    name: "Frame size",
+    name: "Frame Size",
     category: Category::Drawing,
     kind: Kind::Helper,
     api: &["Canvas.frameSize", "width", "height"],
@@ -46,7 +46,7 @@ impl Demo for FrameSize {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "scale" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Scale" }, Hint { key: "Esc", action: "Back" }]);
         let scales = ui.column().gap(Space::Small);
         for scale in 1..=LARGEST_SCALE {
             let bytes = WIDTH * HEIGHT * scale * scale * PIXEL_BYTES;
@@ -58,7 +58,7 @@ impl Demo for FrameSize {
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
             scales,
             ui.column().gap(Space::Small).children([
-                ui.textf(format_args!("this frame: {scale}x, {bytes} bytes")),
+                ui.textf(format_args!("This Frame: {scale}x, {bytes} bytes")),
                 ui.text("The emulator's zoom changes the scale.").wrap(),
             ]),
         ]));

@@ -18,7 +18,7 @@ const Slider = struct {
 
     pub fn handleKey(self: *Slider, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        const at_end = "At the end";
+        const at_end = "At the End";
         switch (self.volume.handleKey(event)) {
             .ignored => {},
             .used => self.control.result = if (self.volume.disabled) control.disabled_result else at_end,
@@ -66,7 +66,7 @@ pub const demo = Demo.of(Slider, .{
         .kind = .component,
         .api = &.{ "ui.slider", "SliderState" },
         .terms = &.{ "range", "volume", "value" },
-        .use = "A value between two ends, such as volume.",
+        .use = "Set a value between two ends, such as volume.",
         .keys = "C raises it from 70% to 80%.",
         .result = "The same key adds one point in Fine and nothing in Disabled.",
     },

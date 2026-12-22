@@ -33,17 +33,17 @@ pub const Mode = enum {
 
     pub fn summary(self: Mode) []const u8 {
         return switch (self) {
-            .type => "Keys & shortcuts",
-            .mouse => "Move & click",
-            .media => "Play & volume",
-            .slides => "Present & blank",
-            .macros => "Saved actions",
+            .type => "Keys & Shortcuts",
+            .mouse => "Move & Click",
+            .media => "Play & Volume",
+            .slides => "Present & Blank",
+            .macros => "Saved Actions",
         };
     }
 
     pub fn title(self: Mode) []const u8 {
         return switch (self) {
-            inline else => |mode| "keyboard / " ++ @tagName(mode),
+            inline else => |mode| "Keyboard / " ++ comptime mode.label(),
         };
     }
 };
@@ -415,7 +415,7 @@ pub const Session = struct {
             if (typing.at >= typing.len) {
                 const length = characterCount(typing.text[0..typing.len]);
                 self.typing = null;
-                self.setStatus("Typed {d} characters", .{length});
+                self.setStatus("Typed {d} {s}", .{ length, if (length == 1) "Character" else "Characters" });
                 self.show_status = true;
             }
         }

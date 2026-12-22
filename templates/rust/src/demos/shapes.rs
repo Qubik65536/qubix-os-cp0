@@ -70,14 +70,14 @@ impl Demo for Shapes {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "z/c", action: "turn" },
-            Hint { key: "f/x", action: "size" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Z/C", action: "Turn" },
+            Hint { key: "F/X", action: "Size" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let triangle = self.triangle;
         ui.add([
             ui.paint(move |canvas, rect, theme| draw_shapes(triangle, canvas, rect, theme)).grow(),
-            ui.text("fill  stroke  corners  polygon").padding(Space::Small),
+            ui.text("Fill  Stroke  Corners  Polygon").padding(Space::Small),
         ]);
     }
 }

@@ -19,7 +19,7 @@ pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     const by_name = Language.fromProgram(if (arguments.len > 0) arguments[0] else "");
     const chosen = if (environment.get("QUBIX_LANGUAGE")) |name| std.meta.stringToEnum(Language, name) orelse by_name else by_name;
-    const home = environment.get("QUBIX_HOME") orelse environment.get("HOME") orelse ".";
+    const home = kit.paths.home(environment) orelse ".";
     runner.init(init.io, chosen, .{
         .home = home,
         // Terminal and Editor lie beside the app, as every built-in app lies beside the system.

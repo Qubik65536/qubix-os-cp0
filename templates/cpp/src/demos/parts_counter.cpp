@@ -42,17 +42,17 @@ struct PartsCounter {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.title("parts");
+        ui.title("Parts");
         if (confirming) {
             ui.hints({
-                {"ent", "reset"},
-                {"esc", "keep"},
+                {"Ent", "Reset"},
+                {"Esc", "Keep"},
             });
         } else {
             ui.hints({
-                {"f/x", "part"},
-                {"z/c", "-/+"},
-                {"bksp", "reset"},
+                {"F/X", "Part"},
+                {"Z/C", "-/+"},
+                {"Bksp", "Reset"},
             });
         }
         std::array<qubix::ListItem, std::size(parts)> items;
@@ -61,7 +61,7 @@ struct PartsCounter {
             items[index] = {.label = parts[index], .value = ui.print("{}", counts[index])};
             total += counts[index];
         }
-        ui.add(ui.list(list, items), ui.textf("{} parts in total", total).padding(Space::small));
+        ui.add(ui.list(list, items), ui.textf("{} Parts in Total", total).padding(Space::small));
         if (confirming) ui.dialog("Reset all counts?", answers, reset_focus);
     }
 };
@@ -72,12 +72,12 @@ constexpr std::string_view terms[] = {"counter", "confirm", "inventory"};
 
 extern constexpr Demo demo = Demo::of<PartsCounter>({
     .info = {
-        .name = "Parts counter",
+        .name = "Parts Counter",
         .category = Category::recipes,
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "A list, values that change in place, and a question before losing data.",
+        .use = "Change values in place in a list, and ask before data is lost.",
         .keys = "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",
         .result = "Cancelling keeps every count. The total follows each change.",
     },

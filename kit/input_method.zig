@@ -376,14 +376,14 @@ pub const InputMethod = struct {
     pub fn hints(self: *const InputMethod) ?[]const widgets.Hint {
         if (!self.isComposing()) return null;
         if (self.asked_to_finish) return &.{
-            .{ .key = "1-6", .action = "pick" },
-            .{ .key = "ent", .action = "letters" },
-            .{ .key = "esc", .action = "cancel" },
+            .{ .key = "1-6", .action = "Pick" },
+            .{ .key = "Ent", .action = "Letters" },
+            .{ .key = "Esc", .action = "Cancel" },
         };
         return &.{
-            .{ .key = "1-6", .action = "pick" },
-            .{ .key = "fn z/c", .action = "page" },
-            .{ .key = "esc", .action = "cancel" },
+            .{ .key = "1-6", .action = "Pick" },
+            .{ .key = "Fn Z/C", .action = "Page" },
+            .{ .key = "Esc", .action = "Cancel" },
         };
     }
 
@@ -524,7 +524,7 @@ test "ctrl+space mid-word keeps the word and says how to finish" {
     _ = method.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true }, 64);
     try std.testing.expectEqual(Language.chinese, method.language);
     try std.testing.expectEqualStrings("ni", method.spelling());
-    try std.testing.expectEqualStrings("letters", method.hints().?[1].action);
+    try std.testing.expectEqualStrings("Letters", method.hints().?[1].action);
 }
 
 test "backspace takes letters back and stops at the end of the word" {

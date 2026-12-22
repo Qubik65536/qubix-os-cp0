@@ -22,12 +22,12 @@ pub const Section = enum {
 
     fn label(self: Section) []const u8 {
         return switch (self) {
-            .zone => "Time zone",
-            .device => "Device name",
-            .account => "Local account",
+            .zone => "Time Zone",
+            .device => "Device Name",
+            .account => "Local Account",
             .network => "Connection",
-            .clock => "Date and time",
-            .ssh => "Remote login",
+            .clock => "Date and Time",
+            .ssh => "Remote Login",
         };
     }
 };
@@ -220,13 +220,13 @@ const Field = enum { place, device, user, password, confirm, wifi_name, wifi_pas
 fn fieldLabel(field: Field) []const u8 {
     return switch (field) {
         .place => "Place",
-        .device => "Device name",
+        .device => "Device Name",
         .user => "Username",
         .password => "Password",
         .confirm => "Confirm",
-        .wifi_name => "Network name",
-        .wifi_password => "Wi-Fi password",
-        .address => "Address / prefix",
+        .wifi_name => "Network Name",
+        .wifi_password => "Wi-Fi Password",
+        .address => "Address / Prefix",
         .gateway => "Gateway",
         .dns => "DNS",
         .date => "Date",
@@ -367,7 +367,7 @@ pub const Setup = struct {
             }
         }.add;
         const proceed: Row = .{ .label = "Continue", .kind = .{ .action = .proceed }, .value = "Enter" };
-        const offline: Row = .{ .label = "Continue offline", .kind = .{ .action = .offline }, .value = "Manual time" };
+        const offline: Row = .{ .label = "Continue Offline", .kind = .{ .action = .offline }, .value = "Manual Time" };
         switch (self.screen) {
             .section => switch (self.section) {
                 .zone => {
@@ -384,8 +384,8 @@ pub const Setup = struct {
                     add(buffer, &count, .{ .label = "Continue", .kind = .{ .action = .proceed }, .value = if (self.zone) |index| self.place(index).name else "Required" });
                 },
                 .device => {
-                    add(buffer, &count, .{ .label = "Device name", .kind = .{ .field = .device } });
-                    add(buffer, &count, .{ .label = "Use sample", .kind = .{ .action = .sample_name }, .value = sample_name });
+                    add(buffer, &count, .{ .label = "Device Name", .kind = .{ .field = .device } });
+                    add(buffer, &count, .{ .label = "Use Sample", .kind = .{ .action = .sample_name }, .value = sample_name });
                     add(buffer, &count, proceed);
                 },
                 .account => {
@@ -400,7 +400,7 @@ pub const Setup = struct {
                     add(buffer, &count, offline);
                 },
                 .clock => {
-                    add(buffer, &count, .{ .label = "Clock", .kind = .{ .choice = .clock_mode }, .value = if (self.manual_clock) "Manual" else "Network time" });
+                    add(buffer, &count, .{ .label = "Clock", .kind = .{ .choice = .clock_mode }, .value = if (self.manual_clock) "Manual" else "Network Time" });
                     if (self.manual_clock) {
                         add(buffer, &count, .{ .label = "Date", .kind = .{ .field = .date } });
                         add(buffer, &count, .{ .label = "Time", .kind = .{ .field = .time } });
@@ -408,26 +408,26 @@ pub const Setup = struct {
                     add(buffer, &count, proceed);
                 },
                 .ssh => {
-                    add(buffer, &count, .{ .label = "SSH server", .kind = .{ .choice = .ssh }, .value = if (self.ssh) "Allow inbound" else "Off" });
+                    add(buffer, &count, .{ .label = "SSH Server", .kind = .{ .choice = .ssh }, .value = if (self.ssh) "Allow Inbound" else "Off" });
                     add(buffer, &count, proceed);
                 },
             },
             .wifi => {
                 for (self.scan.all(), 0..) |*network, index| add(buffer, &count, .{ .label = network.name(), .kind = .{ .action = .{ .network = index } }, .value = network.security.label() });
-                add(buffer, &count, .{ .label = "Hidden network", .kind = .{ .action = .hidden }, .value = "Manual" });
-                add(buffer, &count, .{ .label = "Scan again", .kind = .{ .action = .scan } });
+                add(buffer, &count, .{ .label = "Hidden Network", .kind = .{ .action = .hidden }, .value = "Manual" });
+                add(buffer, &count, .{ .label = "Scan Again", .kind = .{ .action = .scan } });
             },
             .no_networks => {
-                add(buffer, &count, .{ .label = "Scan again", .kind = .{ .action = .scan } });
-                add(buffer, &count, .{ .label = "Hidden network", .kind = .{ .action = .hidden }, .value = "Manual" });
+                add(buffer, &count, .{ .label = "Scan Again", .kind = .{ .action = .scan } });
+                add(buffer, &count, .{ .label = "Hidden Network", .kind = .{ .action = .hidden }, .value = "Manual" });
                 add(buffer, &count, offline);
             },
             .wifi_join => {
                 if (self.joinsHidden()) {
-                    add(buffer, &count, .{ .label = "Network name", .kind = .{ .field = .wifi_name } });
+                    add(buffer, &count, .{ .label = "Network Name", .kind = .{ .field = .wifi_name } });
                     add(buffer, &count, .{ .label = "Security", .kind = .{ .choice = .hidden_security }, .value = if (self.hidden_open) "Open" else "Personal" });
                 }
-                if (self.needsPassword()) add(buffer, &count, .{ .label = "Wi-Fi password", .kind = .{ .field = .wifi_password } });
+                if (self.needsPassword()) add(buffer, &count, .{ .label = "Wi-Fi Password", .kind = .{ .field = .wifi_password } });
                 add(buffer, &count, .{ .label = "Connect", .kind = .{ .action = .proceed }, .value = if (self.needsPassword()) "Personal" else "Open" });
             },
             .ethernet => {
@@ -435,14 +435,14 @@ pub const Setup = struct {
                 add(buffer, &count, .{ .label = "Manual IPv4", .kind = .{ .action = .manual } });
             },
             .manual_ipv4 => {
-                add(buffer, &count, .{ .label = "Address / prefix", .kind = .{ .field = .address } });
+                add(buffer, &count, .{ .label = "Address / Prefix", .kind = .{ .field = .address } });
                 add(buffer, &count, .{ .label = "Gateway", .kind = .{ .field = .gateway } });
                 add(buffer, &count, .{ .label = "DNS", .kind = .{ .field = .dns } });
                 add(buffer, &count, proceed);
             },
             .connection_failed => {
                 add(buffer, &count, .{ .label = "Retry", .kind = .{ .action = .retry }, .value = "Enter" });
-                add(buffer, &count, .{ .label = "Change connection", .kind = .{ .action = .change } });
+                add(buffer, &count, .{ .label = "Change Connection", .kind = .{ .action = .change } });
                 add(buffer, &count, offline);
             },
             .review, .confirm => {
@@ -451,7 +451,7 @@ pub const Setup = struct {
                     const value = if (!self.done.contains(section)) "Required" else if (ui) |frame| frame.keepBytes(self.summary(section, &value_buffer)) else "";
                     add(buffer, &count, .{ .label = section.label(), .kind = .{ .action = .{ .edit = section } }, .value = value });
                 }
-                add(buffer, &count, .{ .label = if (self.done.count() == section_count) "Apply settings" else "Finish required steps", .kind = .{ .action = .apply }, .value = "Enter" });
+                add(buffer, &count, .{ .label = if (self.done.count() == section_count) "Apply Settings" else "Finish Required Steps", .kind = .{ .action = .apply }, .value = "Enter" });
             },
             .done, .failed => {},
         }
@@ -472,10 +472,10 @@ pub const Setup = struct {
                 .none => "Choose",
                 .wifi => self.text(.wifi_name),
                 .ethernet_automatic => "Ethernet / DHCP",
-                .ethernet_manual => "Ethernet / manual",
+                .ethernet_manual => "Ethernet / Manual",
                 .offline => "Offline",
             },
-            .clock => if (self.manual_clock) std.fmt.bufPrint(buffer, "{s} {s}", .{ self.text(.date), self.text(.time) }) catch "" else "Network time",
+            .clock => if (self.manual_clock) std.fmt.bufPrint(buffer, "{s} {s}", .{ self.text(.date), self.text(.time) }) catch "" else "Network Time",
             .ssh => if (self.ssh) "Allow" else "Off",
         };
     }
@@ -568,31 +568,31 @@ pub const Setup = struct {
     fn submit(self: *Setup) void {
         switch (self.screen) {
             .wifi_join => {
-                if (self.text(.wifi_name).len == 0 or self.text(.wifi_name).len > wifi.max_name) return self.fail("Network name needs 1 to 32 bytes");
-                if (self.needsPassword() and (self.text(.wifi_password).len < 8 or self.text(.wifi_password).len > 63)) return self.fail("Wi-Fi password needs 8 to 63");
+                if (self.text(.wifi_name).len == 0 or self.text(.wifi_name).len > wifi.max_name) return self.fail("The network name needs 1 to 32 bytes.");
+                if (self.needsPassword() and (self.text(.wifi_password).len < 8 or self.text(.wifi_password).len > 63)) return self.fail("The password needs 8 to 63 characters.");
                 return self.connect(.wifi);
             },
             .manual_ipv4 => {
-                if (!isIpv4WithPrefix(self.text(.address))) return self.failAt("Address like 192.0.2.10/24", 0);
-                if (!isIpv4(self.text(.gateway))) return self.failAt("Gateway like 192.0.2.1", 1);
-                if (self.text(.dns).len > 0 and !isIpv4(self.text(.dns))) return self.failAt("DNS like 192.0.2.53, or empty", 2);
+                if (!isIpv4WithPrefix(self.text(.address))) return self.failAt("Type an address like 192.0.2.10/24.", 0);
+                if (!isIpv4(self.text(.gateway))) return self.failAt("Type a gateway like 192.0.2.1.", 1);
+                if (self.text(.dns).len > 0 and !isIpv4(self.text(.dns))) return self.failAt("Type DNS like 192.0.2.53, or nothing.", 2);
                 return self.connect(.ethernet_manual);
             },
             else => {},
         }
         switch (self.section) {
-            .zone => if (self.zone == null) return self.fail("Pick a place from the list"),
-            .device => if (!isHostname(self.text(.device))) return self.failAt("Letters, digits and inner hyphens", 0),
+            .zone => if (self.zone == null) return self.fail("Pick a place from the list."),
+            .device => if (!isHostname(self.text(.device))) return self.failAt("Use letters, digits and inner hyphens.", 0),
             .account => {
-                if (!isUsername(self.text(.user))) return self.failAt("Lowercase name, not root", 0);
-                if (self.text(.password).len == 0) return self.failAt("Choose a password", 1);
+                if (!isUsername(self.text(.user))) return self.failAt("Use a lowercase name, but not root.", 0);
+                if (self.text(.password).len == 0) return self.failAt("Choose a password.", 1);
                 if (!std.mem.eql(u8, self.text(.password), self.text(.confirm))) {
                     // Only the confirmation is typed again.
                     self.fields.getPtr(.confirm).setText("");
-                    return self.failAt("Password mismatch. Type it again.", 2);
+                    return self.failAt("The password differs. Type it again.", 2);
                 }
             },
-            .clock => if (self.manual_clock and (!isDate(self.text(.date)) or !isTime(self.text(.time)))) return self.failAt("Check date and time", 1),
+            .clock => if (self.manual_clock and (!isDate(self.text(.date)) or !isTime(self.text(.time)))) return self.failAt("Check the date and the time.", 1),
             .network, .ssh => {},
         }
         self.finishSection();
@@ -630,14 +630,14 @@ pub const Setup = struct {
             .wifi => self.scanNetworks(),
             .ethernet => self.open(.ethernet, 0),
             .offline => self.connect(.offline),
-            .network => |index| if (self.scan.networks[index].security == .enterprise) self.fail("Unsupported. Choose another.") else self.join(index),
+            .network => |index| if (self.scan.networks[index].security == .enterprise) self.fail("It is unsupported. Choose another.") else self.join(index),
             .hidden => {
                 self.fields.getPtr(.wifi_name).setText("");
                 self.join(null);
             },
             .scan => {
                 self.scanNetworks();
-                if (self.screen == .wifi) self.problem = "Updated the list";
+                if (self.screen == .wifi) self.problem = "The list is updated.";
             },
             .automatic => self.connect(.ethernet_automatic),
             .manual => self.open(.manual_ipv4, 0),
@@ -710,7 +710,7 @@ pub const Setup = struct {
     fn restart(self: *Setup) Outcome {
         if (self.linux) |linux| linux.restart() catch |err| {
             self.failure = err;
-            self.problem = "Restart failed. Enter retries.";
+            self.problem = "The restart failed. Enter retries.";
             return .none;
         };
         return .finished;
@@ -788,21 +788,21 @@ pub const Setup = struct {
     fn title(self: *const Setup) []const u8 {
         return switch (self.screen) {
             .section => switch (self.section) {
-                .zone => "time zone",
-                .device => "device name",
-                .account => "local account",
-                .network => "connection",
-                .clock => "date and time",
-                .ssh => "remote login",
+                .zone => "Time Zone",
+                .device => "Device Name",
+                .account => "Local Account",
+                .network => "Connection",
+                .clock => "Date and Time",
+                .ssh => "Remote Login",
             },
-            .wifi => "wi-fi / scan",
-            .no_networks => "no networks found",
-            .wifi_join => "wi-fi / join",
-            .ethernet => "ethernet",
-            .manual_ipv4 => "manual ipv4",
-            .connection_failed => "connection failed",
-            .review, .confirm => "review",
-            .done, .failed => "setup / finish",
+            .wifi => "Wi-Fi / Scan",
+            .no_networks => "No Networks Found",
+            .wifi_join => "Wi-Fi / Join",
+            .ethernet => "Ethernet",
+            .manual_ipv4 => "Manual IPv4",
+            .connection_failed => "Connection Failed",
+            .review, .confirm => "Review",
+            .done, .failed => "Setup / Finish",
         };
     }
 
@@ -811,20 +811,20 @@ pub const Setup = struct {
         if (self.problem) |problem| return problem;
         return switch (self.screen) {
             .section => switch (self.section) {
-                .zone => if (self.zone) |index| self.place(index).zone else "Type a city or region. Tab: matches",
-                .device => "Letters, digits and hyphens",
-                .account => "The account to sign in with",
-                .network => "Wi-Fi, cable or offline",
-                .clock => if (self.manual_clock) "YYYY-MM-DD   HH:MM" else "Set from the network",
-                .ssh => "Incoming access to this device",
+                .zone => if (self.zone) |index| self.place(index).zone else "Type a city or region. Tab goes to it.",
+                .device => "Use letters, digits and hyphens.",
+                .account => "You sign in with this account.",
+                .network => "Choose Wi-Fi, a cable or offline.",
+                .clock => if (self.manual_clock) "YYYY-MM-DD   HH:MM" else "The network sets the clock.",
+                .ssh => "SSH gives access to this device.",
             },
-            .wifi => "Networks nearby, strongest first",
-            .no_networks => if (self.failure) |err| ui.print("Scan failed: {t}", .{err}) else "No network answered the scan",
-            .wifi_join => if (self.joinsHidden()) "Esc returns to the list" else self.text(.wifi_name),
-            .manual_ipv4 => "Esc returns to the list",
-            .ethernet => "Cable connected",
-            .connection_failed => ui.print("Could not connect: {t}", .{self.failure orelse error.Unknown}),
-            .review, .confirm => if (self.done.count() == section_count) "Ready to apply" else ui.print("{d} required steps left", .{section_count - self.done.count()}),
+            .wifi => "The strongest network comes first.",
+            .no_networks => if (self.failure) |err| ui.print("The scan failed: {t}.", .{err}) else "No network answered the scan.",
+            .wifi_join => if (self.joinsHidden()) "Esc returns to the list." else self.text(.wifi_name),
+            .manual_ipv4 => "Esc returns to the list.",
+            .ethernet => "The cable is connected.",
+            .connection_failed => ui.print("It can't connect: {t}.", .{self.failure orelse error.Unknown}),
+            .review, .confirm => if (self.done.count() == section_count) "The settings are ready to apply." else ui.print("{d} Required Steps Left", .{section_count - self.done.count()}),
             .done, .failed => "",
         };
     }
@@ -843,24 +843,24 @@ pub const Setup = struct {
     }
 
     fn viewFinish(self: *const Setup, ui: *kit.Ui) void {
-        ui.title("setup / finish");
+        ui.title("Setup / Finish");
         if (self.screen == .done) {
-            ui.hint("ent", if (self.problem != null) "retry" else "restart");
+            ui.hint("Ent", if (self.problem != null) "Retry" else "Restart");
             ui.add(.{
-                ui.text("Setup complete").color(.highlight).paddingX(.small),
+                ui.text("Setup Complete").color(.highlight).paddingX(.small),
                 ui.text("Restart to use Qubix.").color(.name).paddingX(.small),
                 if (self.problem != null)
-                    ui.textf("Restart failed: {t}", .{self.failure orelse error.Unknown}).wrap().color(.highlight).paddingX(.small)
+                    ui.textf("The restart failed: {t}.", .{self.failure orelse error.Unknown}).wrap().color(.highlight).paddingX(.small)
                 else
-                    ui.text("Simulated: Linux is unchanged.").paddingX(.small),
+                    ui.text("This is simulated: Linux is unchanged.").paddingX(.small),
             });
             return;
         }
-        ui.hints(&.{ .{ .key = "ent", .action = "retry" }, .{ .key = "esc", .action = "review" } });
+        ui.hints(&.{ .{ .key = "Ent", .action = "Retry" }, .{ .key = "Esc", .action = "Review" } });
         ui.add(.{
-            ui.text("Setup interrupted").color(.highlight).paddingX(.small),
-            ui.text("Could not apply the changes.").color(.name).paddingX(.small),
-            ui.textf("Retry, or review: {t}", .{self.failure orelse error.Unknown}).wrap().paddingX(.small),
+            ui.text("Setup Interrupted").color(.highlight).paddingX(.small),
+            ui.text("The changes couldn't be applied.").color(.name).paddingX(.small),
+            ui.textf("Retry, or review the choices: {t}.", .{self.failure orelse error.Unknown}).wrap().paddingX(.small),
         });
     }
 
@@ -875,16 +875,16 @@ pub const Setup = struct {
         ui.title(if (editing) ui.keepBytes(self.fields.getPtrConst(selected.kind.field).title(self.title(), &title_buffer)) else self.title());
         if (self.screen != .confirm) ui.hints(switch (selected.kind) {
             // Enter goes on as Tab does.
-            .field => |field| if (isSecret(field)) &.{ .{ .key = "tab", .action = "next" }, kit.showHint(self.shows_secrets), .{ .key = "esc", .action = "back" } } else &.{ .{ .key = "tab", .action = "next field" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
-            .choice => &.{ .{ .key = "z/c", .action = "change" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
-            .action => &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } },
+            .field => |field| if (isSecret(field)) &.{ .{ .key = "Tab", .action = "Next" }, kit.showHint(self.shows_secrets), .{ .key = "Esc", .action = "Back" } } else &.{ .{ .key = "Tab", .action = "Next Field" }, .{ .key = "Ent", .action = "Next" }, .{ .key = "Esc", .action = "Back" } },
+            .choice => &.{ .{ .key = "Z/C", .action = "Change" }, .{ .key = "Ent", .action = "Next" }, .{ .key = "Esc", .action = "Back" } },
+            .action => &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } },
         });
         const heading = if (editing)
             selected.label
         else if (self.screen == .review or self.screen == .confirm)
-            "Enter edits a row"
+            "Enter edits a row."
         else
-            ui.print("OS setup {d}/{d}", .{ @backingInt(self.section) + 1, section_count });
+            ui.print("OS Setup {d}/{d}", .{ @backingInt(self.section) + 1, section_count });
         const list = ui.column().gap(.px(kit.ui.screen_gap));
         const first = @min((row + 1) -| visible_rows, shown.len -| visible_rows);
         for (shown[first..@min(first + visible_rows, shown.len)], first..) |each, index| _ = list.child(self.rowElement(ui, each, index == row));
@@ -1115,7 +1115,7 @@ test "the scan lists its networks; an empty or failed one offers another way" {
     var buffer: [max_rows]Row = undefined;
     try std.testing.expectEqual(5, setup.rows(&buffer, null).len);
     type_(&setup, "xx\n");
-    try std.testing.expectEqualStrings("Unsupported. Choose another.", setup.problem.?);
+    try std.testing.expectEqualStrings("It is unsupported. Choose another.", setup.problem.?);
     // The open network needs no password.
     type_(&setup, "f\n\n");
     try std.testing.expectEqual(Connection.wifi, setup.connection);

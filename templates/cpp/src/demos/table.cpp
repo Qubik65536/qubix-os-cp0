@@ -14,7 +14,7 @@ using control::Control;
 using qubix::Justify;
 
 enum class State { normal, by_peak, disabled };
-constexpr std::string_view states[] = {"Normal", "By peak", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "By Peak", "Disabled"};
 
 struct Row {
     std::string_view track;
@@ -54,7 +54,7 @@ struct Table {
             cells[index * 3 + 1] = ui.print("{}", row.peak);
             cells[index * 3 + 2] = ui.print("{}", row.average);
         }
-        control.view(ui, {{"f/x", "row"}}, ui.table(columns, cells, {
+        control.view(ui, {{"F/X", "Row"}}, ui.table(columns, cells, {
             .selected = control.disabled() ? std::nullopt : std::optional(selected),
             .compact = true,
             .disabled = control.disabled(),
@@ -73,7 +73,7 @@ extern constexpr Demo demo = Demo::of<Table>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Rows with several values each, such as track levels.",
+        .use = "Show rows with several values each, such as track levels.",
         .keys = "F/X selects a row.",
         .result = "Numbers align on the right in both orders.",
     },

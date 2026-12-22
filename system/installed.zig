@@ -83,10 +83,11 @@ pub const Installed = struct {
         const conf = try folder.readFile(io, "app.conf", &buffer);
         const name = try gpa.dupe(u8, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
         if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
+        const own_title = try gpa.dupe(u8, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
         const program = try std.fs.path.join(gpa, &.{ path, program_name });
         _ = try folder.statFile(io, program_name, .{});
         const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
-        return .{ .name = name, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
+        return .{ .name = name, .own_title = own_title, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
     }
 
     /// Adds an installed app, unless the system comes with an app of that name. That one runs
@@ -97,6 +98,7 @@ pub const Installed = struct {
             const own = &list[index];
             if (own.program != null) return std.log.info("left out the app in {s}: {s} comes with the system", .{ app.program.?, app.name });
             own.program = app.program;
+            own.own_title = app.own_title;
             own.background = app.background;
             own.keeps_screen_on = app.keeps_screen_on;
             return;
@@ -285,6 +287,22 @@ test "an app.conf may say more about the app, which changes nothing" {
     const app = installed.all()[apps.bundled.len];
     try std.testing.expectEqualStrings("tree", app.name);
     try std.testing.expect(app.background);
+}
+
+test "an app.conf may give the app a title, which changes nothing of its name" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    try sample.install("pet", "title = My Pet\n");
+    try sample.install("tide-table", "");
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    var buffer: [apps.max_name]u8 = undefined;
+    for (installed.all()[apps.bundled.len..], [_][2][]const u8{ .{ "pet", "My Pet" }, .{ "tide-table", "Tide Table" } }) |app, expected| {
+        try std.testing.expectEqualStrings(expected[0], app.key());
+        try std.testing.expectEqualStrings(expected[1], app.title(&buffer));
+    }
 }
 
 test "an app asks to run in the background in its app.conf" {

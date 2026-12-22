@@ -128,7 +128,7 @@ pub const Channels = struct {
     /// Reads a scan saved in a file, as in the emulator.
     pub fn readFile(self: *Channels, io: std.Io, path: []const u8) void {
         self.since_scan_ms = 0;
-        const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch return self.fail(.failed, "No saved scan to read.");
+        const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch return self.fail(.failed, "There is no saved scan to read.");
         self.apply(.iw, text);
     }
 
@@ -242,27 +242,27 @@ pub const Channels = struct {
         if (!self.scanned) return ui.emptyState("Scanning...", .{});
         const now = self.reading();
         const values = [_][]const u8{
-            ui.print("{d} {s}", .{ now.count, if (now.count == 1) "network" else "networks" }),
+            ui.print("{d} {s}", .{ now.count, if (now.count == 1) "Network" else "Networks" }),
             self.strongestText(ui),
         };
-        const labels = [_][]const u8{ ui.print("Ch {d}", .{self.channel()}), "Strongest signal" };
+        const labels = [_][]const u8{ ui.print("Ch {d}", .{self.channel()}), "Strongest Signal" };
         return ui.descriptionList(ui.keep(labels).?, ui.keep(values).?, .{ .selected = 0 }).paddingX(.medium);
     }
 
     pub fn view(self: *const Channels, ui: *kit.Ui) void {
-        ui.title(ui.print("channels / {s}", .{self.band.label()}));
+        ui.title(ui.print("Channels / {s}", .{self.band.label()}));
         if (self.failureNote(ui)) |note| {
-            ui.hint("esc", "back");
+            ui.hint("Esc", "Back");
             return ui.add(note);
         }
         ui.hints(&.{
-            .{ .key = "z/c", .action = "channel" },
-            .{ .key = "b", .action = "band" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "Z/C", .action = "Channel" },
+            .{ .key = "B", .action = "Band" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.row().paddingX(.small).children(.{
-                ui.text("Networks per channel"),
+                ui.text("Networks Per Channel"),
                 ui.spacer(),
                 ui.textf("Ch {d}", .{self.channel()}).color(.highlight),
             }),

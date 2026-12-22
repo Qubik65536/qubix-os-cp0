@@ -13,7 +13,7 @@ using qubix::Role;
 using qubix::Space;
 
 enum class State { normal, three_stars, disabled };
-constexpr std::string_view states[] = {"Normal", "Three stars", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Three Stars", "Disabled"};
 
 struct Rating {
     Control<State> control{states};
@@ -36,8 +36,8 @@ struct Rating {
         if (auto reply = control.handle_key(key)) return *reply;
         switch (stars.handle_key(key)) {
         case qubix::Outcome::ignored: break;
-        case qubix::Outcome::used: control.result = stars.disabled ? control::disabled_result : stars.value == 0 ? "Rating cleared" : ""; break;
-        case qubix::Outcome::changed: control.result = stars.value == 0 ? "Rating cleared" : ""; break;
+        case qubix::Outcome::used: control.result = stars.disabled ? control::disabled_result : stars.value == 0 ? "Rating Cleared" : ""; break;
+        case qubix::Outcome::changed: control.result = stars.value == 0 ? "Rating Cleared" : ""; break;
         }
         return Reply::stay;
     }
@@ -61,7 +61,7 @@ extern constexpr Demo demo = Demo::of<Rating>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A quick score, such as for a track.",
+        .use = "Give a quick score, such as for a track.",
         .keys = "Z/C removes or adds a star.",
         .result = "It stops at zero and at the most stars. Zero clears the rating.",
     },

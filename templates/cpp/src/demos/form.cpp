@@ -64,7 +64,7 @@ struct Form {
     void save() {
         auto value = whole_number(quantity.text());
         if (!value) {
-            message = "Quantity must be a whole number. Kept the last one.";
+            message = "Quantity must be a whole number. The last one is kept.";
             return;
         }
         if (name.text().empty()) {
@@ -100,16 +100,16 @@ struct Form {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"tab", "field"},
-            {"ent", "next or save"},
-            {"esc", "back"},
+            {"Tab", "Field"},
+            {"Ent", "Next or Save"},
+            {"Esc", "Back"},
         });
         int32_t width = qubix::text_width("Quantity");
         ui.add(line(ui, "Part", width, name, focus == Field::name),
                line(ui, "Quantity", width, quantity, focus == Field::quantity),
                ui.list_row({.label = "Save"}, focus == Field::save),
                ui.column().padding_x(Space::small).gap(Space::small).children(
-                   ui.textf("stored: {}", saved),
+                   ui.textf("Stored: {}", saved),
                    ui.text(message).wrap().color(Role::name)));
     }
 };
@@ -125,7 +125,7 @@ extern constexpr Demo demo = Demo::of<Form>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Several fields, Tab between them, and checks before saving.",
+        .use = "Fill several fields, with Tab between them and checks before saving.",
         .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
         .result = "An invalid quantity is refused and the stored value stays.",
     },

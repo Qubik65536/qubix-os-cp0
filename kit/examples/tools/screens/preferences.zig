@@ -12,7 +12,7 @@ pub const Preferences = struct {
     pending_volume: ?i32 = null,
     pending_brightness: ?i32 = null,
 
-    const keys = kit.Bindings(enum { back }).init(.{ .back = .press(.esc, "back") });
+    const keys = kit.Bindings(enum { back }).init(.{ .back = .press(.esc, "Back") });
 
     pub fn handleKey(self: *Preferences, event: kit.KeyEvent) kit.Action {
         switch (self.controls.handleKey(event)) {
@@ -32,16 +32,16 @@ pub const Preferences = struct {
 
     /// The values that wait to be applied, for the line under the form.
     fn pending(self: *const Preferences, b: kit.Builder) []const u8 {
-        if (self.pending_volume == null and self.pending_brightness == null) return "Nothing to apply";
-        return b.format("To apply:{s}{s}", .{
-            if (self.pending_volume) |volume| b.format(" volume {d}%", .{volume}) else "",
-            if (self.pending_brightness) |brightness| b.format(" brightness {d}%", .{brightness}) else "",
+        if (self.pending_volume == null and self.pending_brightness == null) return "Nothing to Apply";
+        return b.format("To Apply:{s}{s}", .{
+            if (self.pending_volume) |volume| b.format(" Volume {d}%", .{volume}) else "",
+            if (self.pending_brightness) |brightness| b.format(" Brightness {d}%", .{brightness}) else "",
         });
     }
 
     pub fn view(self: *const Preferences, b: kit.Builder) kit.Screen {
         return .{
-            .title = "preferences",
+            .title = "Preferences",
             .body = b.column(.{
                 b.form(&self.controls),
                 b.spacer(),

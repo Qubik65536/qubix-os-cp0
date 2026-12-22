@@ -28,7 +28,7 @@ struct Button {
     /// Milliseconds into the save that runs, or none while no save runs.
     std::optional<uint32_t> saving;
     bool pinned = false;
-    /// The result line, such as "Saved: 2 started".
+    /// The result line, such as "Saved: 2 Started".
     std::string printed;
 
     Reply handle_key(const qubix::Key &key) {
@@ -38,11 +38,11 @@ struct Button {
             pinned = !pinned;
             control.result = pinned ? "Pinned" : "Unpinned";
         } else if (saving) {
-            control.result = "Busy: Enter ignored";
+            control.result = "Busy: Enter Ignored";
         } else {
             saving = 0;
             started++;
-            printed = std::format("Save {} started", started);
+            printed = std::format("Save {} Started", started);
             control.result = printed;
         }
         return Reply::stay;
@@ -62,22 +62,22 @@ struct Button {
             return;
         }
         saving.reset();
-        printed = std::format("Saved: {} started", started);
+        printed = std::format("Saved: {} Started", started);
         control.result = printed;
     }
 
     void view(qubix::Ui &ui) const {
         if (control.state() == State::toggle) {
             // Pressed shows in the label and the line under it, apart from the button's emphasis.
-            control.view(ui, {{"ent", pinned ? "unpin" : "pin"}}, ui.column().gap(Space::medium).alignment(qubix::Align::center).children(
-                ui.button(pinned ? "Pinned" : "Pin track"),
-                ui.text(pinned ? "pressed" : "not pressed").color(Role::name)));
+            control.view(ui, {{"Ent", pinned ? "Unpin" : "Pin"}}, ui.column().gap(Space::medium).alignment(qubix::Align::center).children(
+                ui.button(pinned ? "Pinned" : "Pin Track"),
+                ui.text(pinned ? "Pressed" : "Not Pressed").color(Role::name)));
             return;
         }
-        static constexpr qubix::Hint save[] = {{"ent", "save"}};
+        static constexpr qubix::Hint save[] = {{"Ent", "Save"}};
         float angle = static_cast<float>(saving.value_or(0)) / 1000.0f * 6.0f;
         control.view(ui, saving ? std::span<const qubix::Hint>() : std::span<const qubix::Hint>(save), ui.row().gap(Space::medium).alignment(qubix::Align::center).children(
-            ui.button(saving ? "Saving..." : "Save draft", {.primary = true, .disabled = saving || control.disabled()}),
+            ui.button(saving ? "Saving..." : "Save Draft", {.primary = true, .disabled = saving || control.disabled()}),
             saving ? ui.spinner(angle, true) : qubix::Element()));
     }
 };
@@ -93,7 +93,7 @@ extern constexpr Demo demo = Demo::of<Button>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "An action, such as Save, or a toggle.",
+        .use = "Start an action like Save, or toggle.",
         .keys = "Enter saves; press it again while it saves.",
         .result = "One save runs at a time, and the count says how many started.",
     },

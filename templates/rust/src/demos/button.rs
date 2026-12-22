@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.button", "ui.spinner", "tickInterval"],
     terms: &["Toggle", "pressed", "busy", "action"],
-    use_case: "An action, such as Save, or a toggle.",
+    use_case: "Start an action like Save, or toggle.",
     keys: "Enter saves; press it again while it saves.",
     result: "One save runs at a time, and the count says how many started.",
 };
@@ -45,11 +45,11 @@ impl Demo for Button {
             self.pinned = !self.pinned;
             self.control.result = if self.pinned { "Pinned" } else { "Unpinned" }.into();
         } else if self.saving.is_some() {
-            self.control.result = "Busy: Enter ignored".into();
+            self.control.result = "Busy: Enter Ignored".into();
         } else {
             self.saving = Some(0);
             self.started += 1;
-            self.control.result = format!("Save {} started", self.started).into();
+            self.control.result = format!("Save {} Started", self.started).into();
         }
         Reply::Stay
     }
@@ -68,26 +68,26 @@ impl Demo for Button {
             return;
         }
         self.saving = None;
-        self.control.result = format!("Saved: {} started", self.started).into();
+        self.control.result = format!("Saved: {} Started", self.started).into();
     }
 
     fn view(&self, ui: &mut Ui) {
         if self.control.state() == State::Toggle {
             // Pressed shows in the label and the line under it, apart from the button's emphasis.
-            let hints = [Hint { key: "ent", action: if self.pinned { "unpin" } else { "pin" } }];
-            let label = if self.pinned { "Pinned" } else { "Pin track" };
+            let hints = [Hint { key: "Ent", action: if self.pinned { "Unpin" } else { "Pin" } }];
+            let label = if self.pinned { "Pinned" } else { "Pin Track" };
             return self.control.view(
                 ui,
                 &hints,
                 ui.column().gap(Space::Medium).alignment(Align::Center).children([
                     ui.button(label, ButtonOptions::default()),
-                    ui.text(if self.pinned { "pressed" } else { "not pressed" }).color(Role::Name),
+                    ui.text(if self.pinned { "Pressed" } else { "Not Pressed" }).color(Role::Name),
                 ]),
             );
         }
         let saving = self.saving.is_some();
         let angle = self.saving.unwrap_or(0) as f32 / 1000.0 * 6.0;
-        let hints: &[Hint] = if saving { &[] } else { &[Hint { key: "ent", action: "save" }] };
+        let hints: &[Hint] = if saving { &[] } else { &[Hint { key: "Ent", action: "Save" }] };
         let options = ButtonOptions { primary: true, disabled: saving || self.control.disabled() };
         self.control.view(
             ui,
@@ -95,7 +95,7 @@ impl Demo for Button {
             ui.row()
                 .gap(Space::Medium)
                 .alignment(Align::Center)
-                .child(ui.button(if saving { "Saving..." } else { "Save draft" }, options))
+                .child(ui.button(if saving { "Saving..." } else { "Save Draft" }, options))
                 .child(saving.then(|| ui.spinner(angle, true))),
         );
     }
@@ -112,13 +112,13 @@ mod tests {
         button.handle_key(&enter);
         assert_eq!(button.tick_interval(), Some(TICK_MS));
         button.handle_key(&enter);
-        assert_eq!(button.control.result, "Busy: Enter ignored");
+        assert_eq!(button.control.result, "Busy: Enter Ignored");
         assert_eq!(button.started, 1);
         for _ in 0..SAVE_MS / TICK_MS {
             button.tick(TICK_MS);
         }
         assert_eq!(button.tick_interval(), None);
-        assert_eq!(button.control.result, "Saved: 1 started");
+        assert_eq!(button.control.result, "Saved: 1 Started");
         button.handle_key(&enter);
         assert_eq!(button.started, 2);
     }

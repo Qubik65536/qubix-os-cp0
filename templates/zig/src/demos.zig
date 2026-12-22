@@ -93,7 +93,7 @@ pub const all = [_]Demo{
     @import("demos/description_list.zig").demo,
 };
 
-/// "Title bar" is in title_bar.zig: the guide shows the path, so it must be right.
+/// "Title Bar" is in title_bar.zig: the guide shows the path, so it must be right.
 fn fileName(buffer: []u8, name: []const u8) []const u8 {
     for (name, 0..) |character, index| buffer[index] = if (character == ' ') '_' else std.ascii.toLower(character);
     return buffer[0..name.len];

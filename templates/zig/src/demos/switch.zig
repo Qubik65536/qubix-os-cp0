@@ -8,7 +8,7 @@ const control = @import("../control.zig");
 const Switch = struct {
     control: control.Control(enum { normal, compact, disabled }) = .{},
     // The kit's state turns it over once for each press and gives the hint.
-    mute: kit.SwitchState = .{ .keys = kit.SwitchState.default_keys.relabel(.toggle, "switch") },
+    mute: kit.SwitchState = .{ .keys = kit.SwitchState.default_keys.relabel(.toggle, "Switch") },
 
     /// The guide picked another state.
     pub fn stateChanged(self: *Switch) void {
@@ -20,7 +20,7 @@ const Switch = struct {
         switch (self.mute.handleKey(event)) {
             .ignored => {},
             .used => self.control.result = control.disabled_result,
-            .changed => self.control.result = if (self.mute.value) "Sound muted" else "Sound on",
+            .changed => self.control.result = if (self.mute.value) "Sound Muted" else "Sound On",
         }
         return .stay;
     }
@@ -28,7 +28,7 @@ const Switch = struct {
     pub fn view(self: *const Switch, ui: *kit.Ui) void {
         ui.addHints(self.mute.hints());
         self.control.view(ui, &.{}, ui.toggleSwitch(self.mute.value, .{
-            .label = if (self.control.state() == .compact) "" else "Mute sound",
+            .label = if (self.control.state() == .compact) "" else "Mute Sound",
             .disabled = self.mute.disabled,
         }));
     }
@@ -41,9 +41,9 @@ pub const demo = Demo.of(Switch, .{
         .kind = .component,
         .api = &.{ "ui.toggleSwitch", "SwitchState" },
         .terms = &.{ "on off", "setting" },
-        .use = "A setting that applies at once, such as Mute in Quick Controls.",
+        .use = "Change a setting that applies at once, such as Mute in Quick Controls.",
         .keys = "Enter switches.",
-        .result = "The word on or off repeats the position, even in Compact.",
+        .result = "The word On or Off repeats the position, even in Compact.",
     },
     .file = "switch",
 });

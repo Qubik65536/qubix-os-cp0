@@ -16,7 +16,7 @@ const DatePicker = struct {
         if (step == 0 or self.control.refused()) return .stay;
         const before = kit.Date.fromDays(@intCast(self.days));
         self.days = @max(0, self.days + step * @as(i32, if (self.control.state() == .week) 7 else 1));
-        self.control.result = if (kit.Date.fromDays(@intCast(self.days)).month != before.month) "A new month" else "";
+        self.control.result = if (kit.Date.fromDays(@intCast(self.days)).month != before.month) "A New Month" else "";
         return .stay;
     }
 
@@ -24,7 +24,7 @@ const DatePicker = struct {
         const date = kit.Date.fromDays(@intCast(self.days));
         var printed: [12]u8 = undefined;
         // In the system font: the clock font has digits only, and a date has letters.
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "day" }}, ui.column().alignment(.center).gap(.medium).disabled(self.control.disabled()).children(.{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "Day" }}, ui.column().alignment(.center).gap(.medium).disabled(self.control.disabled()).children(.{
             ui.text(ui.keepBytes(date.print(&printed))).color(.name),
             ui.text(date.weekday()),
         }));
@@ -33,12 +33,12 @@ const DatePicker = struct {
 
 pub const demo = Demo.of(DatePicker, .{
     .info = .{
-        .name = "Date picker",
+        .name = "Date Picker",
         .category = .fields,
         .kind = .recipe,
         .api = &.{"Date.fromDays"},
         .terms = &.{ "calendar", "day", "Date" },
-        .use = "A day, such as for an event.",
+        .use = "Pick a day, such as for an event.",
         .keys = "Z/C moves a day.",
         .result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
     },

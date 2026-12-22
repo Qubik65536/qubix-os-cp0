@@ -147,7 +147,7 @@ pub const Walkthrough = struct {
     pub fn atLaunch(state: State, fresh_image: bool, fresh_setup: setups.Setup) ?Walkthrough {
         var walkthrough: Walkthrough = .{ .state = state, .fresh_image = fresh_image, .fresh_setup = fresh_setup, .stage = .tour };
         if (!state.greeted) {
-            walkthrough.stage = .{ .typing = .{ .leave = if (walkthrough.needsSetup()) "setup" else "home" } };
+            walkthrough.stage = .{ .typing = .{ .leave = if (walkthrough.needsSetup()) "Setup" else "Home" } };
         } else if (walkthrough.needsSetup()) {
             walkthrough.stage = .{ .setup = fresh_setup };
         } else if (!state.tour_offered) {
@@ -255,7 +255,7 @@ pub const Walkthrough = struct {
             .begin => .begin,
             .open_app => .open_app,
             .halfway, .finale => {
-                self.stage = .{ .typing = .{ .beat = if (command == .halfway) .halfway else .finale, .leave = "end" } };
+                self.stage = .{ .typing = .{ .beat = if (command == .halfway) .halfway else .finale, .leave = "End" } };
                 return .none;
             },
             .leave => .home,
@@ -358,8 +358,8 @@ pub const Walkthrough = struct {
         if (facts.on_home) ui.pages(facts.page_count, facts.page);
         switch (self.stage) {
             .offer => |*focus| {
-                ui.hints(&.{ .{ .key = "ent", .action = "tour" }, .{ .key = "esc", .action = "later" } });
-                ui.dialog("Home is ready. Take the launcher tour? 7 key lessons, 24 examples.", &offer_answers, focus);
+                ui.hints(&.{ .{ .key = "Ent", .action = "Tour" }, .{ .key = "Esc", .action = "Later" } });
+                ui.dialog("Home is ready. Take the launcher tour? It has 7 key lessons and 24 examples.", &offer_answers, focus);
             },
             .tour => {
                 // Fn+H opens the How to of the example.
@@ -465,7 +465,7 @@ test "the keyboard guide replayed returns to where it was opened" {
 
 test "a fresh image goes from the lessons to OS setup, and then to Home's offer" {
     var walkthrough = Walkthrough.atLaunch(.{}, true, .{}).?;
-    try std.testing.expectEqualStrings("setup", walkthrough.stage.typing.leave);
+    try std.testing.expectEqualStrings("Setup", walkthrough.stage.typing.leave);
     _ = walkthrough.tapped(.esc);
     try std.testing.expect(walkthrough.stage == .setup);
     try std.testing.expect(!walkthrough.allowsLock());

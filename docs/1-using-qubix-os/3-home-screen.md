@@ -47,10 +47,10 @@ Select a tile and tap **Tab**. Then choose:
 
 ### All Apps
 
-![All Apps shows ten apps in two columns. Dice Cup is selected, and Camera and Dice Cup have the mark official.](../pictures/all-apps.png)
+![All Apps shows ten apps in two columns. Dice Cup is selected, and Camera and Dice Cup have the mark Official.](../pictures/all-apps.png)
 
 Press **A** on Home to see every app in order of name, also those that aren't on Home. Apps from the official
-catalogue have the mark `official`. The ones in this picture are invented.
+catalogue have the mark `Official`. The ones in this picture are invented.
 
 | Key | What It Does |
 | --- | --- |
@@ -70,7 +70,7 @@ The menu has **Add to Home** or **Hide from Home**, **Favourite Key**, and **Rem
 3. For an official app, wait up to half a minute while Qubix OS checks what would go with it.
 4. [Type your password](2-first-steps.md#when-qubix-asks-for-your-password) if it is asked for.
 
-![The question says: Remove Dice Cup? It goes from the stock launcher too. All apps keeps a copy.](../pictures/remove-question.png)
+![The question says: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy.](../pictures/remove-question.png)
 
 | What You Remove | What Happens |
 | --- | --- |
@@ -83,7 +83,7 @@ Esc stops the work until the app is being uninstalled. After that it can't stop.
 **No Remove in the menu?** Then the app can't be removed on its own: it is part of Qubix OS, of the stock launcher, or
 of the system. Hide it instead.
 
-**Bring an app back.** Apps with a copy stay at the end of All Apps, with the mark `removed`. Press Enter on one and
+**Bring an app back.** Apps with a copy stay at the end of All Apps, with the mark `Removed`. Press Enter on one and
 choose **Bring Back**. It is in All Apps again, not on Home. **Delete the Copy** frees the space, and then the app
 can't come back from here.
 

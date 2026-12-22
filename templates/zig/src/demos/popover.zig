@@ -5,9 +5,9 @@ const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 const control = @import("../control.zig");
 
-const rows = [_][]const u8{ "Screen timeout", "Key sounds", "Theme" };
+const rows = [_][]const u8{ "Screen Timeout", "Key Sounds", "Theme" };
 /// Short enough for the popover: 16 characters of the small font.
-const help = [_][]const u8{ "Dims the screen", "Click per key", "Screen colours" };
+const help = [_][]const u8{ "Dims the Screen", "Click Per Key", "Screen Colours" };
 
 const Popover = struct {
     control: control.Control(enum { normal, extended, disabled }) = .{},
@@ -39,12 +39,12 @@ const Popover = struct {
         }
         // The rows take half the width, so the popover has room beside them.
         self.control.view(ui, &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "explain" },
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Explain" },
         }, ui.row().fillWidth().children(.{ list, ui.spacer() }));
         if (self.open) ui.popover(focused, ui.column().font(.small).children(.{
             ui.text(help[self.focus]),
-            if (self.control.state() == .extended) ui.text("Fn+H for more").color(.text) else null,
+            if (self.control.state() == .extended) ui.text("Fn+H for More").color(.text) else null,
         }));
     }
 };
@@ -56,7 +56,7 @@ pub const demo = Demo.of(Popover, .{
         .kind = .component,
         .api = &.{ "ui.popover", "ui.listRow" },
         .terms = &.{ "tooltip", "hint", "explain", "help" },
-        .use = "A short explanation of one setting, next to it.",
+        .use = "Explain one setting briefly, next to it.",
         .keys = "F/X moves, Enter shows or hides the hint.",
         .result = "Esc closes the hint, then leaves.",
     },

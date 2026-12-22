@@ -51,7 +51,7 @@ pub const Problem = enum {
     pub fn message(self: Problem) []const u8 {
         return switch (self) {
             .missing => "rtl-sdr isn't installed.",
-            .no_receiver => "No USB receiver.",
+            .no_receiver => "There is no USB receiver.",
             .no_permission => "The receiver may not be used.",
             .busy => "The receiver is in use.",
             .taken => "Another app has the receiver.",

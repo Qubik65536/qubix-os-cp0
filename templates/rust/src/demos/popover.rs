@@ -10,14 +10,14 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.popover", "ui.listRow"],
     terms: &["tooltip", "hint", "explain", "help"],
-    use_case: "A short explanation of one setting, next to it.",
+    use_case: "Explain one setting briefly, next to it.",
     keys: "F/X moves, Enter shows or hides the hint.",
     result: "Esc closes the hint, then leaves.",
 };
 
-const ROWS: [&str; 3] = ["Screen timeout", "Key sounds", "Theme"];
+const ROWS: [&str; 3] = ["Screen Timeout", "Key Sounds", "Theme"];
 /// Short enough for the popover: 16 characters of the small font.
-const HELP: [&str; 3] = ["Dims the screen", "Click per key", "Screen colours"];
+const HELP: [&str; 3] = ["Dims the Screen", "Click Per Key", "Screen Colours"];
 
 states!(State: Normal, Extended, Disabled);
 
@@ -69,7 +69,7 @@ impl Demo for Popover {
         // The rows take half the width, so the popover has room beside them.
         self.control.view(
             ui,
-            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "explain" }],
+            &[Hint { key: "F/X", action: "Move" }, Hint { key: "Ent", action: "Explain" }],
             ui.row().fill_width().children([list, ui.spacer()]),
         );
         if self.open {
@@ -79,7 +79,7 @@ impl Demo for Popover {
                 ui.column()
                     .font(Font::Small)
                     .child(ui.text(HELP[self.focus]))
-                    .child(extended.then(|| ui.text("Fn+H for more").color(Role::Text))),
+                    .child(extended.then(|| ui.text("Fn+H for More").color(Role::Text))),
             );
         }
     }

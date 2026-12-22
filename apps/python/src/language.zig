@@ -24,11 +24,11 @@ pub const Tool = enum {
 
     /// How to get it, as lines of a notice: what to do, the command, and another way.
     pub fn install(self: Tool) Help {
-        const debian = "On Debian, install it with:";
+        const debian = "Use this command on Debian.";
         return switch (self) {
             .python3 => .{ .message = debian, .command = "sudo apt install python3" },
             .ocaml => .{ .message = debian, .command = "sudo apt install ocaml" },
-            .rustc, .cargo => .{ .message = "On Debian, install it with this, or use rustup:", .command = "sudo apt install rustc cargo" },
+            .rustc, .cargo => .{ .message = "Use this command on Debian, or use rustup.", .command = "sudo apt install rustc cargo" },
             .go => .{ .message = debian, .command = "sudo apt install golang-go" },
             // Distributions package the older version 0 of yaegi, so Qubix builds version 2.
             .yaegi => .{ .message = "Get it from the Qubix release downloads and put it in PATH, such as in ~/.local/bin." },
@@ -83,41 +83,41 @@ pub const Language = enum {
     pub fn info(self: Language) Info {
         return switch (self) {
             .python => .{
-                .name = "python",
+                .name = "Python",
                 .folder = "python",
                 .extension = ".py",
-                .recent = "Recent scripts",
-                .new = "New script",
+                .recent = "Recent Scripts",
+                .new = "New Script",
                 .file_tool = .python3,
                 .prompt = .{ .tool = .python3, .mark = ">>>" },
             },
             .ocaml => .{
-                .name = "ocaml",
+                .name = "OCaml",
                 .folder = "ocaml",
                 .extension = ".ml",
-                .recent = "Recent scripts",
-                .new = "New script",
+                .recent = "Recent Scripts",
+                .new = "New Script",
                 .file_tool = .ocaml,
                 // Not utop: it draws a full-screen interface, and the screen edits lines itself.
                 .prompt = .{ .tool = .ocaml, .mark = "#" },
             },
             .rust => .{
-                .name = "rust",
+                .name = "Rust",
                 .folder = "rust",
                 .extension = ".rs",
-                .recent = "Recent programs",
-                .new = "New program",
+                .recent = "Recent Programs",
+                .new = "New Program",
                 .file_tool = .rustc,
                 // No prompt: the REPLs for Rust need more memory than the device has.
                 .projects = true,
             },
             .go => .{
-                .name = "go",
+                .name = "Go",
                 // Not ~/go: Go's own tools keep their modules and programs there.
                 .folder = "golang",
                 .extension = ".go",
-                .recent = "Recent programs",
-                .new = "New program",
+                .recent = "Recent Programs",
+                .new = "New Program",
                 .file_tool = .go,
                 .prompt = .{ .tool = .yaegi, .mark = ">" },
             },
@@ -220,9 +220,9 @@ test "a program's name chooses its language" {
 }
 
 test "each language has its folder and files" {
-    for (std.enums.values(Language)) |language| {
+    for (std.enums.values(Language), [_][]const u8{ "Python", "OCaml", "Rust", "Go" }) |language, name| {
         const info = language.info();
-        try std.testing.expectEqualStrings(@tagName(language), info.name);
+        try std.testing.expectEqualStrings(name, info.name);
         try std.testing.expect(info.folder.len > 0);
         try std.testing.expect(info.extension[0] == '.');
     }

@@ -52,8 +52,8 @@ pub const Search = struct {
     pub fn view(self: *const Search, ui: *Ui) void {
         var buffer: [names.len][]const u8 = undefined;
         const found = matches(self.query.text(), &buffer);
-        ui.title("find");
-        ui.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+        ui.title("Find");
+        ui.hints(&.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } });
         ui.add(.{
             ui.input(&self.query, "~$"),
             if (found.len > 0) ui.list(&self.results, found, .{ .scroll_bar = true }) else ui.emptyState("no app has this in its name", .{}),
@@ -79,8 +79,8 @@ fn renderByHand(search: *const Search, canvas: *canvases.Canvas, context: app.Co
         canvas.fill(.{ .x = 317, .y = 48 + @divTrunc(track * @as(i32, @intCast(first)), count), .w = 2, .h = @divTrunc(track * rows, count) }, theme.main);
     }
     if (found.len == 0) mono.draw(canvas, 12, 58, "no app has this in its name", theme.text);
-    widgets.drawTitleBar(canvas, theme, "find", context.status);
-    widgets.drawHintBar(canvas, theme, &.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } }, null);
+    widgets.drawTitleBar(canvas, theme, "Find", context.status);
+    widgets.drawHintBar(canvas, theme, &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } }, null);
 }
 
 var by_ui: canvases.Canvas = .{};

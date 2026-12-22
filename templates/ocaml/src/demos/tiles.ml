@@ -3,16 +3,16 @@
 let apps =
   let open Qubix.Icon in
   [|
-    (settings, "settings");
-    (files, "files");
-    (terminal, "terminal");
-    (network, "network");
-    (ssh, "ssh");
-    (keyboard, "keyboard");
-    (gps, "gps");
-    (messages, "messages");
-    (listener, "listener");
-    (nfc, "nfc");
+    (settings, "Settings");
+    (files, "Files");
+    (terminal, "Terminal");
+    (network, "Network");
+    (ssh, "SSH");
+    (keyboard, "Keyboard");
+    (gps, "GPS");
+    (messages, "Messages");
+    (listener, "Listener");
+    (nfc, "NFC");
   |]
 
 let selected = ref 0
@@ -49,12 +49,12 @@ let view () =
   let open Qubix.Ui in
   if !opened then begin
     title (snd apps.(!selected));
-    hint "esc" "back";
-    text "A placeholder for the app. Esc returns to the same tile." |> wrap |> color Name |> padding Medium |> add
+    hint "Esc" "Back";
+    text "This is a placeholder for the app. Esc returns to the same tile." |> wrap |> color Name |> padding Medium |> add
   end
   else begin
     title "qubix@cp0:~$";
-    hints [ ("ent", "open"); ("fxzc", "move"); ("esc", "back") ];
+    hints [ ("Ent", "Open"); ("FXZC", "Move"); ("Esc", "Back") ];
     pages ((Array.length apps + Ui.per_page - 1) / Ui.per_page) (!selected / Ui.per_page);
     add (grid ())
   end
@@ -68,7 +68,7 @@ let demo =
       file = "tiles";
       api = [ "ui.tile"; "drawTile"; "ui.pages" ];
       terms = [ "grid"; "home" ];
-      use_case = "A launcher-style grid: big targets that four keys reach.";
+      use_case = "Show a launcher-style grid: big targets that four keys reach.";
       keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.";
       result = "A short last row ends at its last tile. The selection survives the placeholder.";
     }

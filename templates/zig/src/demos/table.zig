@@ -39,7 +39,7 @@ const Table = struct {
             line.* = .{ row.track, ui.print("{d}", .{row.peak}), ui.print("{d}", .{row.average}) };
             shown.* = line;
         }
-        self.control.view(ui, &.{.{ .key = "f/x", .action = "row" }}, ui.table(&columns, &rows, .{
+        self.control.view(ui, &.{.{ .key = "F/X", .action = "Row" }}, ui.table(&columns, &rows, .{
             .selected = if (self.control.disabled()) null else self.selected,
             .compact = true,
             .disabled = self.control.disabled(),
@@ -54,7 +54,7 @@ pub const demo = Demo.of(Table, .{
         .kind = .component,
         .api = &.{ "ui.table", "TableColumn" },
         .terms = &.{ "columns", "grid", "sort", "levels" },
-        .use = "Rows with several values each, such as track levels.",
+        .use = "Show rows with several values each, such as track levels.",
         .keys = "F/X selects a row.",
         .result = "Numbers align on the right in both orders.",
     },

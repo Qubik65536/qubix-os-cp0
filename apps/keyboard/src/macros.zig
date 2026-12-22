@@ -189,10 +189,10 @@ pub const Library = struct {
     pub fn samples() Library {
         var library: Library = .{};
         const shortcuts = [_]struct { []const u8, []const u8 }{
-            .{ "Start show", "f5" },
-            .{ "Select all", "ctrl+a" },
+            .{ "Start Show", "f5" },
+            .{ "Select All", "ctrl+a" },
             .{ "Undo", "ctrl+z" },
-            .{ "End show", "esc" },
+            .{ "End Show", "esc" },
         };
         for (shortcuts) |entry| _ = library.put(null, .initShortcut(entry[0], Shortcut.parse(entry[1]).?)) catch unreachable;
         const texts = [_]struct { []const u8, []const u8 }{
@@ -210,7 +210,7 @@ test "the samples are four shortcuts and four texts" {
     const library = Library.samples();
     try std.testing.expectEqual(4, library.countOf(.shortcut));
     try std.testing.expectEqual(4, library.countOf(.text));
-    try std.testing.expectEqualStrings("Start show", library.get(.shortcut, 0).?.name());
+    try std.testing.expectEqualStrings("Start Show", library.get(.shortcut, 0).?.name());
     try std.testing.expectEqualStrings("Back at 3", library.get(.text, 2).?.text());
     try std.testing.expectEqual(null, library.get(.text, 4));
 }

@@ -11,7 +11,7 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-constexpr std::string_view labels[] = {"Page  l/m", "Pages  f/x"};
+constexpr std::string_view labels[] = {"Page  L/M", "Pages  F/X"};
 constexpr uint32_t most = 6;
 
 struct PageDots {
@@ -39,8 +39,8 @@ struct PageDots {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"l/m", "page"},
-            {"f/x", "pages"},
+            {"L/M", "Page"},
+            {"F/X", "Pages"},
         });
         ui.pages(count, static_cast<uint32_t>(pages.selected));
         const std::string_view values[] = {
@@ -48,11 +48,11 @@ struct PageDots {
             ui.print("{}", count),
         };
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-                   ui.text("pages: a count and the current one").color(Role::highlight),
+                   ui.text("Pages: a Count and the Current One").color(Role::highlight),
                    ui.description_list(labels, values)),
                ui.spacer(),
                // Over the dots, at the right end of the hint bar.
-               ui.row().justify(qubix::Justify::end).padding(Space::small).child(ui.text("live demo  v").color(Role::highlight)));
+               ui.row().justify(qubix::Justify::end).padding(Space::small).child(ui.text("Live Demo  v").color(Role::highlight)));
     }
 };
 
@@ -62,7 +62,7 @@ constexpr std::string_view terms[] = {"drawHintBar"};
 
 extern constexpr Demo demo = Demo::of<PageDots>({
     .info = {
-        .name = "Page dots",
+        .name = "Page Dots",
         .category = Category::widgets,
         .kind = Kind::component,
         .api = api,

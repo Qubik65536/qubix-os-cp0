@@ -12,7 +12,7 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-constexpr std::string_view names[] = {"settings", "files", "terminal", "network", "ssh", "keyboard", "gps", "messages", "listener", "nfc"};
+constexpr std::string_view names[] = {"Settings", "Files", "Terminal", "Network", "SSH", "Keyboard", "GPS", "Messages", "Listener", "NFC"};
 using Matches = std::array<std::string_view, std::size(names)>;
 
 /// The names that contain the query. Names that start with it come first.
@@ -61,19 +61,19 @@ struct List {
     void view(qubix::Ui &ui) const {
         if (opened) {
             ui.title(*opened);
-            ui.hint("esc", "back");
-            ui.add(ui.text("A placeholder. Esc returns with the query and the selection kept.").wrap().color(Role::name).padding(Space::medium));
+            ui.hint("Esc", "Back");
+            ui.add(ui.text("This is a placeholder. Esc returns with the query and the selection kept.").wrap().color(Role::name).padding(Space::medium));
             return;
         }
         Matches buffer;
         auto found = matches(query.text(), buffer);
-        ui.title("find");
+        ui.title("Find");
         ui.hints({
-            {"ent", "open"},
-            {"fn+f/x", "move"},
-            {"esc", "back"},
+            {"Ent", "Open"},
+            {"Fn+F/X", "Move"},
+            {"Esc", "Back"},
         });
-        ui.add(ui.input(query, "~$"), !found.empty() ? ui.list(list, found) : ui.empty_state("no app has this in its name"));
+        ui.add(ui.input(query, "~$"), !found.empty() ? ui.list(list, found) : ui.empty_state("No app has this in its name."));
     }
 };
 
@@ -88,7 +88,7 @@ extern constexpr Demo demo = Demo::of<List>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A long list that you narrow down by typing, like Search.",
+        .use = "Narrow down a long list by typing, as in Search.",
         .keys = "Type to filter; letters type, so Fn+F/X move. Enter opens.",
         .result = "Names that start with the text come first. The fifth match scrolls into view.",
     },

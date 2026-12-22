@@ -232,7 +232,7 @@ pub const Official = struct {
             .update => "Updating",
             .remove => "Removing",
         };
-        self.password.open(self.io, .{ .sudo = self.options.tools.sudo, .user = user }, "{s} {s} needs your password", .{ act_name, kit.fit(title, title_room, .{}, &name) });
+        self.password.open(self.io, .{ .sudo = self.options.tools.sudo, .user = user }, "{s} {s} needs your password.", .{ act_name, kit.fit(title, title_room, .{}, &name) });
     }
 
     /// Asks for the password to install the app on screen, for a picture: with some of it typed, as
@@ -449,7 +449,7 @@ pub const Official = struct {
     fn emptyMessage(self: *const Official) [2][]const u8 {
         const shelf = &self.shelf;
         if (shelf.catalogue == null) {
-            if (shelf.isBusy()) return .{ "Loading the catalogue...", "" };
+            if (shelf.isBusy()) return .{ "Loading the Catalogue...", "" };
             return .{ "Can't read the catalogue.", reasons.describeLoading(shelf.problem orelse error.FileNotFound) };
         }
         return switch (shelf.tab) {
@@ -476,13 +476,13 @@ pub const Official = struct {
         ui.add(.{ self.tabs(ui), if (items.len == 0) ui.emptyState(message[0], .{ .detail = message[1] }) else self.rows(ui, items) });
         if (self.notice_left_ms == 0) return;
         var buffer: [24]u8 = undefined;
-        ui.notification(ui.print("Can't refresh: list {s} old", .{self.shelf.age(&buffer)}));
+        ui.notification(ui.print("Can't refresh. It is {s} old.", .{self.shelf.age(&buffer)}));
     }
 
     fn versionLine(self: *const Official, ui: *kit.Ui, index: usize) []const u8 {
         const listed = self.entryOf(index).version;
         const current = self.shelf.installedVersion(index) orelse return ui.print("Version {s}", .{listed});
-        return if (self.shelf.status(index) == .update) ui.print("{s}, update to {s}", .{ current, listed }) else ui.print("Version {s}, installed", .{current});
+        return if (self.shelf.status(index) == .update) ui.print("{s}, Update to {s}", .{ current, listed }) else ui.print("Version {s}, Installed", .{current});
     }
 
     /// What the job does now, or how the last action ended.
@@ -491,9 +491,9 @@ pub const Official = struct {
         if (self.isWorking()) {
             const caption = switch (self.job.phase) {
                 .downloading => ui.print("Downloading {d}%", .{percent}),
-                .checking => "Checking the package",
-                .locked => "Waiting for your password",
-                .running => ui.print("{s} {d}%. It can't stop now.", .{ if (self.job.progress.is_fetching) "Fetching" else if (self.job.kind == .remove) "Removing" else "Installing", percent }),
+                .checking => "Checking the Package",
+                .locked => "Waiting for Your Password",
+                .running => ui.print("{s} {d}%. It can't stop now.", .{ if (self.job.progress.is_fetching) "Fetched" else if (self.job.kind == .remove) "Removed" else "Installed", percent }),
                 else => "Finishing",
             };
             return ui.progress(percent, .{ .caption = caption });
@@ -536,38 +536,38 @@ pub const Official = struct {
     }
 
     pub fn listHints(self: *const Official) []const Hint {
-        if (self.picking) return &.{ .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "close" } };
-        if (self.shelf.of(self.shelf.tab).len == 0) return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "back" } };
-        if (self.shelf.tab != .browse) return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "open" }, .{ .key = "spc", .action = "find" } };
-        return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "open" }, .{ .key = "g", .action = "group" }, .{ .key = "spc", .action = "find" } };
+        if (self.picking) return &.{ .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Close" } };
+        if (self.shelf.of(self.shelf.tab).len == 0) return &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Spc", .action = "Find" }, .{ .key = "Esc", .action = "Back" } };
+        if (self.shelf.tab != .browse) return &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Spc", .action = "Find" } };
+        return &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "G", .action = "Group" }, .{ .key = "Spc", .action = "Find" } };
     }
 
     pub fn detailsHints(self: *const Official) []const Hint {
         // The prompt gives its own.
         if (self.password.isOpen()) return &.{};
-        if (self.job.canCancel()) return &.{.{ .key = "esc", .action = "cancel" }};
+        if (self.job.canCancel()) return &.{.{ .key = "Esc", .action = "Cancel" }};
         // apt goes on in the background.
-        if (self.isWorking()) return &.{.{ .key = "hold esc", .action = "home" }};
+        if (self.isWorking()) return &.{.{ .key = "Hold Esc", .action = "Home" }};
         // The question gives its own.
         if (self.details.confirming) return &.{};
-        const index = self.detailsIndex() orelse return &.{.{ .key = "esc", .action = "back" }};
+        const index = self.detailsIndex() orelse return &.{.{ .key = "Esc", .action = "Back" }};
         return switch (self.shelf.status(index)) {
-            .install => &.{ .{ .key = "ent", .action = "install" }, .{ .key = "esc", .action = "back" } },
-            .update => &.{ .{ .key = "ent", .action = "update" }, .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
-            .installed => &.{ .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
+            .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
+            .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            .installed => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 
     /// The keys that the hint bar doesn't show, for the help.
     pub fn listHelp(self: *const Official, ui: *kit.Ui) void {
-        if (self.picking) return ui.help(&.{ .{ .key = "f/x", .action = "select" }, .{ .key = "fn+l/m", .action = "page" } });
+        if (self.picking) return ui.help(&.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Fn+L/M", .action = "Page" } });
         const count = self.shelf.of(self.shelf.tab).len;
-        if (count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
-        if (count > visible_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "page" }});
+        if (count > 1) ui.help(&.{.{ .key = "F/X", .action = "Select" }});
+        if (count > visible_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Page" }});
     }
 
     pub fn detailsHelp(self: *const Official, ui: *kit.Ui) void {
-        if (self.details.page.count > self.visibleLines()) ui.help(&.{ .{ .key = "f/x", .action = "read on" }, .{ .key = "fn+l/m", .action = "page" } });
+        if (self.details.page.count > self.visibleLines()) ui.help(&.{ .{ .key = "F/X", .action = "Read On" }, .{ .key = "Fn+L/M", .action = "Page" } });
     }
 };
 

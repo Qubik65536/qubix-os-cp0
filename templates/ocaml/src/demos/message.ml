@@ -37,7 +37,7 @@ let view () =
   in
   column () |> fill_width |> gap Small |> disabled (Control.disabled control)
   |> children (Array.to_list (Array.mapi shown lines))
-  |> Control.view control ~hints:[ ("f/x", "select") ]
+  |> Control.view control ~hints:[ ("F/X", "Select") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -48,7 +48,7 @@ let demo =
       file = "message";
       api = [ "TabsState" ];
       terms = [ "chat"; "bubble"; "conversation"; "lora" ];
-      use_case = "A conversation, such as LoRa Messages.";
+      use_case = "Show a conversation, as in LoRa Messages.";
       keys = "F/X selects a message.";
       result = "Yours sit on the right. The selection shows in context.";
     }

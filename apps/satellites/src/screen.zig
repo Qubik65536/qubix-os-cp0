@@ -37,9 +37,9 @@ pub const Tab = enum {
 
     fn title(self: Tab) []const u8 {
         return switch (self) {
-            .eye => "satellites / by eye",
-            .radio => "satellites / radio",
-            .all => "satellites / all",
+            .eye => "Satellites / By Eye",
+            .radio => "Satellites / Radio",
+            .all => "Satellites / All",
         };
     }
 };
@@ -488,7 +488,7 @@ pub const Satellites = struct {
             }).grow(),
             if (is_seen) b.paint(b.selectedRole(is_selected, .highlight), drawEye).size(11, 6) else null,
             b.column(.{
-                b.text(if (is_live) "now" else self.timeText(b, during.from, false)).color(b.selectedRole(is_selected, if (is_live) .highlight else .name)),
+                b.text(if (is_live) "Now" else self.timeText(b, during.from, false)).color(b.selectedRole(is_selected, if (is_live) .highlight else .name)),
                 b.textf("{d:.0} deg", .{pass.top.elevation}).font(.small).color(quiet),
             }).alignment(.end),
         }).height(kit.ui.row_height).alignment(.center).gap(.medium).paddingX(.small), is_selected);
@@ -497,9 +497,9 @@ pub const Satellites = struct {
     /// How many passes there are, and how old what they are worked out from is.
     fn statusLine(self: *const Satellites, b: kit.Builder) Element {
         const what = switch (self.tab) {
-            .eye => "to see",
-            .radio => "to hear",
-            .all => "passes",
+            .eye => "to See",
+            .radio => "to Hear",
+            .all => "Passes",
         };
         const left = if (self.isSearching())
             b.format("Searching {d}%", .{self.search_at * 100 / self.library.count})
@@ -508,40 +508,40 @@ pub const Satellites = struct {
         const age = self.now - (self.library.oldestEpoch() orelse self.now);
         var buffer: [24]u8 = undefined;
         const right = if (self.library.is_sample)
-            "Sample data"
+            "Sample Data"
         else if (self.places.current().?.kind == .sample)
-            "Sample place"
+            "Sample Place"
         else if (age < -2 * 86400)
-            "Clock is behind"
+            "Clock Is Behind"
         else
-            b.format("{s} {s}", .{ if (age >= old_s) "Old data:" else "Data:", kit.place.writeSpan(@intFromFloat(age), &buffer) });
+            b.format("{s} {s}", .{ if (age >= old_s) "Old Data:" else "Data:", kit.place.writeSpan(@intFromFloat(age), &buffer) });
         const is_warning = age >= old_s or age < -2 * 86400;
         return b.row(.{ b.text(left), b.spacer(), b.text(right).color(if (is_warning) .highlight else .text) }).paddingX(.small);
     }
 
     fn emptyList(self: *const Satellites, b: kit.Builder) Element {
-        if (self.library.count == 0) return b.emptyState("No satellites yet.", .{ .detail = "U fetches the elements of their orbits from celestrak.org. After that this works without a network." });
+        if (self.library.count == 0) return b.emptyState("There are no satellites yet.", .{ .detail = "U fetches the elements of their orbits from celestrak.org. After that this works without a network." });
         if (self.now < least_clock) return b.emptyState("The clock isn't set.", .{ .detail = "Passes need the right time. Wi-Fi sets it, or the command date in Terminal." });
         if (self.place() == null) return b.emptyState("Where are you?", .{ .detail = "P sets the place, from GPS or typed by hand. It stays on this device." });
         if (self.isSearching()) return b.emptyState("Searching...", .{});
         return switch (self.tab) {
-            .eye => b.emptyState("Nothing to see in 24 hours.", .{ .detail = "It takes a bright satellite in the sunlight over a dark place, so mostly the hours after dusk and before dawn." }),
-            .radio => b.emptyState("Nothing to hear in 24 hours.", .{ .detail = "This view has the satellites with a known frequency. Add your own in radios.txt." }),
-            .all => b.emptyState("No passes in 24 hours.", .{}),
+            .eye => b.emptyState("There is nothing to see in 24 hours.", .{ .detail = "It takes a bright satellite in the sunlight over a dark place, so mostly the hours after dusk and before dawn." }),
+            .radio => b.emptyState("There is nothing to hear in 24 hours.", .{ .detail = "This view has the satellites with a known frequency. Add your own in radios.txt." }),
+            .all => b.emptyState("There are no passes in 24 hours.", .{}),
         };
     }
 
     fn listView(self: *const Satellites, b: kit.Builder) kit.Screen {
         // Every key but F/X, which any list has, on one line.
         b.frame.tightHints();
-        b.help(&.{ .{ .key = "f/x", .action = "select a pass" }, .{ .key = "esc", .action = "back" } });
+        b.help(&.{ .{ .key = "F/X", .action = "Select a Pass" }, .{ .key = "Esc", .action = "Back" } });
         const pages: kit.widgets.PageIndicator = .{ .count = std.enums.values(Tab).len, .current = @backingInt(self.tab) };
         if (self.shown_count == 0) {
             const has_list = self.goal > 0;
             return .{
                 .title = self.tab.title(),
                 .body = b.column(.{ if (has_list) self.statusLine(b) else null, self.emptyList(b) }),
-                .hints = kit.Hints.of(&.{ .{ .key = "z/c", .action = "view" }, .{ .key = "p", .action = "place" }, .{ .key = "u", .action = "data" }, .{ .key = "esc", .action = "back" } }),
+                .hints = kit.Hints.of(&.{ .{ .key = "Z/C", .action = "View" }, .{ .key = "P", .action = "Place" }, .{ .key = "U", .action = "Data" }, .{ .key = "Esc", .action = "Back" } }),
                 .pages = pages,
             };
         }
@@ -553,14 +553,14 @@ pub const Satellites = struct {
         return .{
             .title = self.tab.title(),
             .body = b.column(.{ self.statusLine(b), rows }).gap(.small),
-            .hints = kit.Hints.of(&.{ .{ .key = "ent", .action = "sky" }, .{ .key = "z/c", .action = "view" }, .{ .key = "p", .action = "place" }, .{ .key = "u", .action = "data" } }),
+            .hints = kit.Hints.of(&.{ .{ .key = "Ent", .action = "Sky" }, .{ .key = "Z/C", .action = "View" }, .{ .key = "P", .action = "Place" }, .{ .key = "U", .action = "Data" } }),
             .pages = pages,
         };
     }
 
     fn countdown(self: *const Satellites, b: kit.Builder) []const u8 {
         const pass = &self.sky.pass;
-        if (self.now >= pass.set.at) return "It has set";
+        if (self.now >= pass.set.at) return "It has set.";
         const is_live = pass.isLive(self.now);
         const left: i64 = @intFromFloat(@ceil((if (is_live) pass.set.at else pass.rise.at) - self.now));
         const what = if (is_live) "Sets in" else "Rises in";
@@ -575,12 +575,12 @@ pub const Satellites = struct {
 
     fn eyeText(self: *const Satellites, b: kit.Builder) []const u8 {
         const pass = &self.sky.pass;
-        if (!self.library.items[pass.satellite].isBright()) return "too faint";
-        if (pass.eye != null and !self.isSeen(pass)) return "no, too low";
+        if (!self.library.items[pass.satellite].isBright()) return "Too Faint";
+        if (pass.eye != null and !self.isSeen(pass)) return "No, Too Low";
         if (pass.eye) |eye| return b.format("{s} - {s}", .{ self.timeText(b, eye.from, false), self.timeText(b, eye.to, false) });
         return switch (pass.hidden) {
-            .daylight => "no, daylight",
-            .shadow => "no, in shadow",
+            .daylight => "No, Daylight",
+            .shadow => "No, in Shadow",
         };
     }
 
@@ -588,7 +588,7 @@ pub const Satellites = struct {
     fn radioLines(self: *const Satellites, b: kit.Builder) [2]?Element {
         var buffer: [radios.max_of_one]radios.Radio = undefined;
         const known = self.radios.of(self.library.items[self.sky.pass.satellite].number, &buffer);
-        if (known.len == 0) return .{ skyLine(b, "Freq", "not known", .text), null };
+        if (known.len == 0) return .{ skyLine(b, "Freq", "Not Known", .text), null };
         const radio = known[@min(self.sky.radio, known.len - 1)];
         const name = b.text(b.format("{d:.3} {s}", .{ radio.mhz, radio.use.get() })).color(.name);
         const which = if (known.len > 1) b.text(b.format("{d}/{d}", .{ self.sky.radio + 1, known.len })).color(.text) else null;
@@ -622,12 +622,12 @@ pub const Satellites = struct {
         }).grow().fillHeight();
         var buffer: [radios.max_of_one]radios.Radio = undefined;
         const has_choice = self.radios.of(self.library.items[pass.satellite].number, &buffer).len > 1;
-        const next: kit.widgets.Hint = .{ .key = "z/c", .action = "other pass" };
-        const back: kit.widgets.Hint = .{ .key = "esc", .action = "back" };
+        const next: kit.widgets.Hint = .{ .key = "Z/C", .action = "Other Pass" };
+        const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         return .{
             .title = self.library.items[pass.satellite].name.get(),
             .body = b.row(.{ b.paint(sky, drawSky).size(kit.ui.body_height, kit.ui.body_height), lines }).gap(.large),
-            .hints = if (has_choice) kit.Hints.of(&.{ next, .{ .key = "f/x", .action = "radio" }, back }) else kit.Hints.of(&.{ next, back }),
+            .hints = if (has_choice) kit.Hints.of(&.{ next, .{ .key = "F/X", .action = "Radio" }, back }) else kit.Hints.of(&.{ next, back }),
         };
     }
 
@@ -640,9 +640,9 @@ pub const Satellites = struct {
             const has_file = count > 0;
             _ = rows.child(b.row(.{
                 b.text(group.title()).width(14 * kit.mono.advance).color(.text),
-                b.text(if (has_file) b.format("{d}", .{count}) else "none").width(6 * kit.mono.advance).color(.name),
+                b.text(if (has_file) b.format("{d}", .{count}) else "None").width(6 * kit.mono.advance).color(.name),
                 b.spacer(),
-                b.text(if (has_file) b.format("{s} old", .{kit.place.writeSpan(@intFromFloat(age), &buffer)}) else "").color(if (age >= old_s) .highlight else .name),
+                b.text(if (has_file) b.format("{s} Old", .{kit.place.writeSpan(@intFromFloat(age), &buffer)}) else "").color(if (age >= old_s) .highlight else .name),
             }));
         }
         const fetcher: ?*const fetching.Fetcher = if (self.system) |system| system.fetcher else null;
@@ -657,14 +657,14 @@ pub const Satellites = struct {
         else if (self.library.is_sample)
             "These satellites are invented. Enter fetches real ones from celestrak.org."
         else if (wait > 0)
-            b.format("The newest there are. More in {s}.", .{kit.place.writeSpan(wait, &buffer)})
+            b.format("These are the newest. There are more in {s}.", .{kit.place.writeSpan(wait, &buffer)})
         else
-            "Enter fetches new ones from celestrak.org. Good for about a week, they get worse with each day.";
-        const back: kit.widgets.Hint = .{ .key = "esc", .action = "back" };
+            "Enter fetches new ones from celestrak.org. They are good for about a week, and get worse with each day.";
+        const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         return .{
-            .title = "satellites / data",
+            .title = "Satellites / Data",
             .body = b.column(.{ rows, b.text(says).wrap().color(if (problem != null and !is_running) .highlight else .text).paddingX(.small) }).gap(.large).paddingTop(.small),
-            .hints = if (is_running or wait > 0) kit.Hints.of(&.{back}) else kit.Hints.of(&.{ .{ .key = "ent", .action = "fetch" }, back }),
+            .hints = if (is_running or wait > 0) kit.Hints.of(&.{back}) else kit.Hints.of(&.{ .{ .key = "Ent", .action = "Fetch" }, back }),
         };
     }
 
@@ -673,7 +673,7 @@ pub const Satellites = struct {
             .list => self.listView(b),
             .sky => self.skyView(b),
             .elements => self.elementsView(b),
-            .place => |*page| page.view(b, "satellites", &self.places, @intFromFloat(self.now)),
+            .place => |*page| page.view(b, "Satellites", &self.places, @intFromFloat(self.now)),
         };
     }
 

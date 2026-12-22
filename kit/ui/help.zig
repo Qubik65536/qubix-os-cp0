@@ -4,7 +4,7 @@
 //! It lists every hint of the screen, also those the hint bar has no room for, then the keys
 //! that the app gives beside them, which it does while it builds the screen:
 //!
-//!     b.help(&.{ .{ .key = "ctrl+s", .action = "save" }, .{ .key = "ctrl+z", .action = "undo" } });
+//!     b.help(&.{ .{ .key = "Ctrl+S", .action = "Save" }, .{ .key = "Ctrl+Z", .action = "Undo" } });
 //!
 //! A screen with a help of its own, which handles the key .help itself, says so with
 //! b.ownHelp(), and gets the key. A screen drawn without the Ui gets the key too, unless it calls
@@ -115,9 +115,9 @@ pub const Layer = struct {
     }
 
     fn view(self: *const Layer, ui: *Ui) void {
-        ui.title("help");
-        if (lastFirst() > 0) ui.hint("f/x", "scroll");
-        ui.hint("esc", "close");
+        ui.title("Help");
+        if (lastFirst() > 0) ui.hint("F/X", "Scroll");
+        ui.hint("Esc", "Close");
         var badge_width: i32 = 0;
         for (page.rows[0..page.count]) |row| badge_width = @max(badge_width, mono.measure(row.key));
         badge_width += 2 * badge_padding;
@@ -220,12 +220,12 @@ const Sample = struct {
             .title = "sample",
             .body = b.text("Text"),
             .hints = .of(&.{
-                .{ .key = "ent", .action = "a rather long action" },
-                .{ .key = "z/c", .action = "another long one" },
-                .{ .key = "esc", .action = "back" },
+                .{ .key = "Ent", .action = "A Rather Long Action" },
+                .{ .key = "Z/C", .action = "Another Long One" },
+                .{ .key = "Esc", .action = "Back" },
             }),
             .focus = self.word,
-            .modal = if (self.asks) .{ .content = b.text("Sure?"), .hints = .of(&.{.{ .key = "ent", .action = "yes" }}) } else null,
+            .modal = if (self.asks) .{ .content = b.text("Sure?"), .hints = .of(&.{.{ .key = "Ent", .action = "Yes" }}) } else null,
         };
     }
 
@@ -254,7 +254,7 @@ test "the help lists every hint, also those without room in the bar, then the ot
     var held: HeldKeys = .{};
     const sample: Sample = .{};
     layer.draw(&sample, &test_canvas, context);
-    try expectRows(&.{ "a rather long action", "another long one", "back", "save" });
+    try expectRows(&.{ "A Rather Long Action", "Another Long One", "Back", "save" });
     try std.testing.expectEqualStrings("ctrl+s", page.rows[3].key);
     try std.testing.expectEqual(3, page.hint_count);
     _ = layer.handleKey(&sample, &held, held.filter(named(.help)).?, &test_canvas, context);
@@ -273,7 +273,7 @@ test "the help lists every hint, also those without room in the bar, then the ot
     // A question's keys stand alone, and so do those of a word being spelled.
     const asking: Sample = .{ .asks = true };
     layer.draw(&asking, &test_canvas, context);
-    try expectRows(&.{"yes"});
+    try expectRows(&.{"Yes"});
     var field: @import("../text_field.zig").TextField = .init(8);
     _ = field.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
     _ = field.handleKey(typed('n'));
@@ -286,7 +286,7 @@ test "a help longer than the screen scrolls by the row and stops at both ends" {
     const theme = themes.BuiltIn.orange.load();
     const context: app.Context = .{ .theme = &theme, .status = .{} };
     _ = limits.take();
-    const many: [max_keys]Hint = @splat(.{ .key = "k", .action = "act" });
+    const many: [max_keys]Hint = @splat(.{ .key = "K", .action = "Act" });
     const sample: Sample = .{ .others = &many };
     var layer: Layer = .{ .is_open = true };
     var held: HeldKeys = .{};

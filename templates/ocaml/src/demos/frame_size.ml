@@ -21,7 +21,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("z/c", "scale"); ("esc", "back") ];
+  hints [ ("Z/C", "Scale"); ("Esc", "Back") ];
   let line index =
     let scale = index + 1 in
     let bytes = Qubix.width * Qubix.height * scale * scale * pixel_bytes in
@@ -35,7 +35,7 @@ let view () =
          column () |> gap Small
          |> children
               [
-                text (Printf.sprintf "this frame: %dx, %d bytes" (Qubix.scale ()) (Qubix.frame_size ()));
+                text (Printf.sprintf "This Frame: %dx, %d bytes" (Qubix.scale ()) (Qubix.frame_size ()));
                 text "The emulator's zoom changes the scale." |> wrap;
               ];
        ]
@@ -44,7 +44,7 @@ let view () =
 let demo =
   Demo.of_view
     {
-      name = "Frame size";
+      name = "Frame Size";
       category = Drawing;
       kind = Helper;
       file = "frame_size";

@@ -2,7 +2,7 @@
 
 (* Each part and how many are in stock. *)
 let items =
-  [| ("M3 screw", 120); ("M3 nut", 80); ("M3 washer", 64); ("LoRa antenna", 2); ("USB-C cable", 3); ("SD card", 5) |]
+  [| ("M3 Screw", 120); ("M3 Nut", 80); ("M3 Washer", 64); ("LoRa Antenna", 2); ("USB-C Cable", 3); ("SD Card", 5) |]
 
 let query = Qubix.field_open 20 false
 
@@ -32,13 +32,13 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  title "stock";
-  hints [ ("fn+f/x", "move"); ("bksp", "delete"); ("esc", "back") ];
+  title "Stock";
+  hints [ ("Fn+F/X", "Move"); ("Bksp", "Delete"); ("Esc", "Back") ];
   let found = matches () in
   (* Counts sit at the right end of each row. *)
   let shown = Array.map (fun (name, count) -> item name ~value:(string_of_int count)) found in
   add (input query "~$");
-  add (if found <> [||] then list_items rows shown else empty_state "nothing in stock by that name")
+  add (if found <> [||] then list_items rows shown else empty_state "Nothing in stock has that name.")
 
 let demo =
   Demo.of_view
@@ -49,7 +49,7 @@ let demo =
       file = "search";
       api = [ "TextField"; "ui.input"; "ui.list"; "ListState"; "ui.emptyState" ];
       terms = [ "filter"; "inventory"; "stock"; "find" ];
-      use_case = "Text entry, a list and an empty state together: find a part in stock.";
+      use_case = "Find a part in stock with text entry, a list and an empty state.";
       keys = "Type m3, then lora, then zz. Fn+F/X moves through matches.";
       result = "Counts stay aligned on the right. No match says so in plain words.";
     }

@@ -44,7 +44,7 @@ The list is a text file, `~/.ssh/config`. You write it once.
 
 | What You See | What to Do |
 | --- | --- |
-| `No ~/.ssh/config yet.` or `No saved connections.` | Add a computer, as above. |
+| `There is no ~/.ssh/config yet.` or `There are no saved connections.` | Add a computer, as above. |
 | A computer is missing in the list. | Lines with `Include`, `Match` or a `*` in the name don't count. |
 | Terminal says that it can't connect. | See in [Network](18-network.md) whether you are online, and whether the address is right. |
 

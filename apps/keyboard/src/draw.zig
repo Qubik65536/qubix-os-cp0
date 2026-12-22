@@ -25,12 +25,12 @@ const shown_macros = 5;
 /// The media keys for the help, as the keyboard prints them: with Fn in Type, alone in Media.
 fn mediaHelp(comptime prefix: []const u8) [6]Hint {
     return .{
-        .{ .key = prefix ++ "q", .action = "play or pause" },
-        .{ .key = prefix ++ "w", .action = "previous" },
-        .{ .key = prefix ++ "e", .action = "next" },
-        .{ .key = prefix ++ "a", .action = "mute" },
-        .{ .key = prefix ++ "s", .action = "quieter" },
-        .{ .key = prefix ++ "d", .action = "louder" },
+        .{ .key = prefix ++ "Q", .action = "Play or Pause" },
+        .{ .key = prefix ++ "W", .action = "Previous" },
+        .{ .key = prefix ++ "E", .action = "Next" },
+        .{ .key = prefix ++ "A", .action = "Mute" },
+        .{ .key = prefix ++ "S", .action = "Quieter" },
+        .{ .key = prefix ++ "D", .action = "Louder" },
     };
 }
 
@@ -53,13 +53,24 @@ fn sessionHeader(ui: *Ui, keyboard: *const Keyboard, emphasis: bool, with_line: 
     return ui.column().paddingBottom(.small).borderBottom(.main).child(header);
 }
 
+/// The characters that fit beside "Destination".
+const notice_room = 26;
+
+/// The line above the list: what it is, and what happened. A long reason, such as why there is
+/// no root, takes two lines.
+fn listHeader(ui: *Ui, notice: []const u8) *Element {
+    const label = ui.text("Destination");
+    if (notice.len <= notice_room) return spread(ui, label, ui.text(notice).color(.highlight));
+    return ui.row().paddingX(.small).children(.{ label, ui.spacer(), ui.text(notice).wrap().width(notice_room * kit.mono.measure("0")).color(.highlight) });
+}
+
 /// The line at the bottom of a screen, with the room above it.
 fn footer(ui: *Ui, content: *Element) *Element {
     return ui.column().grow().justify(.end).child(content);
 }
 
 fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
-    const notice = keyboard.notice orelse if (keyboard.save_problem != null) "Not saved" else "Choose one";
+    const notice = keyboard.notice orelse if (keyboard.save_problem != null) "The list isn't saved." else "Choose one.";
     var items: [2 + @import("computers.zig").max_saved]kit.ui.ListItem = undefined;
     const count = keyboard.rowCount();
     for (items[0..count], 0..) |*item, index| {
@@ -72,18 +83,18 @@ fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     }
     const line = rowAt(keyboard.selected);
     const info = switch (line) {
-        .usb => "Right USB-C / device mode",
-        .pair => "Switch stays on Host",
-        .saved => "Saved computer",
+        .usb => "Right USB-C / Device Mode",
+        .pair => "The switch stays on Host.",
+        .saved => "Saved Computer",
     };
     ui.add(.{
-        spread(ui, ui.text("Destination"), ui.text(notice).color(.highlight)),
+        listHeader(ui, notice),
         ui.list(&.{ .selected = keyboard.selected, .rows = shown_devices }, items[0..count], .{ .scroll_bar = true }),
         footer(ui, spread(ui, ui.text(info), ui.text(if (line == .pair) "" else keyboard.profileOf(line).label()))),
     });
-    if (line == .pair) return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "pair" } };
-    if (line == .saved) return &.{ .{ .key = "f/x", .action = "pick" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" }, .{ .key = "d", .action = "forget" } };
-    return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" } };
+    if (line == .pair) return &.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Pair" } };
+    if (line == .saved) return &.{ .{ .key = "F/X", .action = "Pick" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "S", .action = "System" }, .{ .key = "D", .action = "Forget" } };
+    return &.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "S", .action = "System" } };
 }
 
 /// Lines of instructions, a warning and a status line, for the screens that wait.
@@ -99,16 +110,16 @@ fn waiting(ui: *Ui, lines: []const []const u8, warnings: []const []const u8, sta
 
 fn typeMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const rows = [_]struct { []const u8, []const u8, bool }{
-        .{ "Open mode list", "Fn+Space", true },
-        .{ "Send Esc to computer", "Fn+Esc", false },
+        .{ "Open the Mode List", "Fn+Space", true },
+        .{ "Send Esc to the Computer", "Fn+Esc", false },
         .{ "Return to Devices", "Esc", false },
     };
     const guide = ui.column().gap(.medium).paddingTop(.small);
     for (rows) |line| _ = guide.child(spread(ui, ui.text(line[0]), ui.text(line[1]).color(if (line[2]) .highlight else .name)));
     const status = keyboard.session.status();
     ui.add(.{ sessionHeader(ui, keyboard, true, true), guide, footer(ui, ui.row().paddingX(.small).child(ui.text(if (status.len == 0) "Ready" else status).ellipsis().color(.highlight))) });
-    ui.help(&mediaHelp("fn+"));
-    return &.{ .{ .key = "fn+space", .action = "modes" }, .{ .key = "fn+esc", .action = "send" }, .{ .key = "esc", .action = "back" } };
+    ui.help(&mediaHelp("Fn+"));
+    return &.{ .{ .key = "Fn+Space", .action = "Modes" }, .{ .key = "Fn+Esc", .action = "Send" }, .{ .key = "Esc", .action = "Back" } };
 }
 
 fn modesList(list: sessions.ModesList, ui: *Ui) []const Hint {
@@ -117,8 +128,8 @@ fn modesList(list: sessions.ModesList, ui: *Ui) []const Hint {
         item.* = .{ .label = ui.print("{d}  {s}", .{ number, mode.label() }), .value = mode.summary() };
     }
     ui.add(ui.list(&.{ .selected = @backingInt(list.selected) }, &items, .{}));
-    ui.help(&.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" } });
-    return &.{ .{ .key = "1-5", .action = "open" }, .{ .key = "esc", .action = "back" } };
+    ui.help(&.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Open" } });
+    return &.{ .{ .key = "1-5", .action = "Open" }, .{ .key = "Esc", .action = "Back" } };
 }
 
 fn mouseMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
@@ -136,30 +147,30 @@ fn mouseMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const guide = ui.column().grow().gap(.medium).children(.{
         ui.row().color(.name).children(.{ ui.text("Space / Enter"), ui.spacer(), ui.text("Left") }),
         ui.row().children(.{ ui.text("Bksp / P"), ui.spacer(), ui.text("Right / Mid") }),
-        ui.row().children(.{ ui.text("R / V"), ui.spacer(), ui.text("Scroll up/down") }),
+        ui.row().children(.{ ui.text("R / V"), ui.spacer(), ui.text("Scroll Up/Down") }),
     });
     const strip = if (state.drag) |source| keyBox(ui, true).justify(.start).children(.{
         ui.text("Dragging"),
         ui.text(switch (source) {
-            .d => "D to drop",
-            .space => "Release Space to drop",
-            .enter => "Release Enter to drop",
+            .d => "Press D to drop.",
+            .space => "Release Space to drop.",
+            .enter => "Release Enter to drop.",
         }),
-    }) else keyBox(ui, false).justify(.start).color(.highlight).children(.{ ui.text("Drag"), ui.text("Hold Space or tap D") });
+    }) else keyBox(ui, false).justify(.start).color(.highlight).children(.{ ui.text("Drag"), ui.text("Hold Space or tap D.") });
     ui.add(.{
         sessionHeader(ui, keyboard, false, true),
         ui.row().gap(.large).paddingX(.small).children(.{ pad, guide }),
         footer(ui, strip.height(kit.ui.row_height).gap(.large).paddingX(.medium)),
     });
     ui.help(&.{
-        .{ .key = "fxzc", .action = "move" },
-        .{ .key = "spc/ent", .action = "left button" },
-        .{ .key = "bksp", .action = "right button" },
-        .{ .key = "p", .action = "middle button" },
-        .{ .key = "d", .action = "drag or drop" },
-        .{ .key = "r/v", .action = "scroll" },
+        .{ .key = "FXZC", .action = "Move" },
+        .{ .key = "Spc/Ent", .action = "Left Button" },
+        .{ .key = "Bksp", .action = "Right Button" },
+        .{ .key = "P", .action = "Middle Button" },
+        .{ .key = "D", .action = "Drag or Drop" },
+        .{ .key = "R/V", .action = "Scroll" },
     });
-    return &.{.{ .key = "fn+space", .action = "modes" }};
+    return &.{.{ .key = "Fn+Space", .action = "Modes" }};
 }
 
 fn triangle(canvas: *kit.Canvas, x: f32, y: f32, pointing_right: bool, color: kit.Color) void {
@@ -242,7 +253,7 @@ fn mediaMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     ui.help(&mediaHelp(""));
     const status = if (last) |media| ui.print("Sent {s}", .{media.label()}) else "Ready";
     ui.add(.{ sessionHeader(ui, keyboard, false, false), keys, footer(ui, ui.row().paddingX(.small).child(ui.text(status).color(.highlight))) });
-    return &.{.{ .key = "fn+space", .action = "modes" }};
+    return &.{.{ .key = "Fn+Space", .action = "Modes" }};
 }
 
 fn slidesMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
@@ -270,7 +281,7 @@ fn slidesMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
             const is_over = is_countdown and left.overtime;
             var buffer: [12]u8 = undefined;
             const time = if (is_countdown) slides.formatClock(left.ms, !left.overtime, &buffer) else slides.formatClock(state.elapsed_ms, false, &buffer);
-            const length = if (is_countdown) ui.print("{d} min", .{state.minutes}) else "Count up";
+            const length = if (is_countdown) ui.print("{d} min", .{state.minutes}) else "Count Up";
             break :body ui.row().grow().gap(.large).paddingX(.small).paddingY(.small).children(.{
                 ui.column().width(kit.clock.measure("00:00")).gap(.large).children(.{
                     ui.text(if (is_countdown) state.countdownLabel() else "Elapsed").color(if (is_over) .highlight else .text),
@@ -286,16 +297,16 @@ fn slidesMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         },
     };
     const strip = ui.row().height(kit.ui.row_height).alignment(.center).gap(.large).paddingX(.medium).background(.tile).color(.highlight)
-        .children(.{ ui.text("V"), ui.text("Next view"), ui.spacer(), ui.text(state.view.next().label()) });
+        .children(.{ ui.text("V"), ui.text("Next View"), ui.spacer(), ui.text(state.view.next().label()) });
     ui.add(.{ sessionHeader(ui, keyboard, false, true), body, strip });
-    ui.help(&.{.{ .key = "v", .action = "next view" }});
+    ui.help(&.{.{ .key = "V", .action = "Next View" }});
     if (state.view == .controls) {
-        ui.help(&.{ .{ .key = "z/c", .action = "previous or next" }, .{ .key = "b", .action = "blank" } });
-        return &.{.{ .key = "fn+space", .action = "modes" }};
+        ui.help(&.{ .{ .key = "Z/C", .action = "Previous or Next" }, .{ .key = "B", .action = "Blank" } });
+        return &.{.{ .key = "Fn+Space", .action = "Modes" }};
     }
-    ui.help(&.{ .{ .key = "t", .action = if (state.running) "pause" else "start" }, .{ .key = "r", .action = "reset" } });
-    if (state.view == .countdown) ui.help(&.{.{ .key = "f/x", .action = "minutes" }});
-    return &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "b", .action = "blank" }, .{ .key = "fn+space", .action = "modes" } };
+    ui.help(&.{ .{ .key = "T", .action = if (state.running) "Pause" else "Start" }, .{ .key = "R", .action = "Reset" } });
+    if (state.view == .countdown) ui.help(&.{.{ .key = "F/X", .action = "Minutes" }});
+    return &.{ .{ .key = "Z/C", .action = "Move" }, .{ .key = "B", .action = "Blank" }, .{ .key = "Fn+Space", .action = "Modes" } };
 }
 
 /// The line under the list: progress while typing, a failed save, what was sent, or a preview of
@@ -306,7 +317,7 @@ fn macroPreview(keyboard: *const Keyboard, ui: *Ui) *Element {
         const done, const total = typing.progress();
         return ui.textf("Typing {d}/{d}", .{ done, total });
     }
-    if (keyboard.save_problem) |err| return ui.textf("Not saved: {t}", .{err});
+    if (keyboard.save_problem) |err| return ui.textf("It isn't saved: {t}.", .{err});
     if (session.show_status) return ui.text(session.status());
     const macro = keyboard.library.get(session.tab, session.selected()) orelse return ui.text("");
     switch (macro.kind) {
@@ -335,7 +346,7 @@ fn macrosMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         item.* = .{ .label = macro.name(), .value = if (macro.kind == .shortcut) ui.keepBytes(macro.shortcut.label(session.profile, &buffer)) else "Text" };
     }
     const list = if (count == 0)
-        ui.emptyState("Nothing saved yet", .{ .detail = "N adds one." })
+        ui.emptyState("Nothing is saved yet.", .{ .detail = "N adds one." })
     else
         ui.list(&.{ .selected = session.selected(), .rows = shown_macros }, items[0..count], .{ .compact = true, .scroll_bar = true });
     ui.add(.{
@@ -343,11 +354,11 @@ fn macrosMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         list,
         footer(ui, ui.row().paddingX(.small).child(macroPreview(keyboard, ui).ellipsis().color(.highlight))),
     });
-    ui.help(&.{.{ .key = "fn+space", .action = "modes" }});
-    if (session.typing != null) return &.{.{ .key = "esc", .action = "stop" }};
-    if (count > 0) ui.help(&.{.{ .key = "n", .action = "new" }});
-    if (count == 0) return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "n", .action = "new" } };
-    return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "f/x", .action = "pick" }, .{ .key = "ent", .action = "send" }, .{ .key = "e", .action = "edit" } };
+    ui.help(&.{.{ .key = "Fn+Space", .action = "Modes" }});
+    if (session.typing != null) return &.{.{ .key = "Esc", .action = "Stop" }};
+    if (count > 0) ui.help(&.{.{ .key = "N", .action = "New" }});
+    if (count == 0) return &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "N", .action = "New" } };
+    return &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "F/X", .action = "Pick" }, .{ .key = "Ent", .action = "Send" }, .{ .key = "E", .action = "Edit" } };
 }
 
 /// A field of the form. The active one is the kit's text field, with the cursor and the input
@@ -385,13 +396,13 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []con
             for (buttons) |button| _ = row.child(keyBox(ui, button[2] and !on_name).grow().height(kit.ui.field_height).justify(.start).paddingX(.small).gap(.medium).children(.{ ui.text(button[0]), ui.text(button[1]) }));
             var buffer: [48]u8 = undefined;
             const preview = editor.problem orelse if (editor.shortcut.key == .none)
-                "Type a key, or 5 for F1 to Right"
+                "Type a key, or 5 for F1 to Right."
             else
                 ui.keepBytes(editor.shortcut.label(profile, &buffer));
             ui.add(.{
                 formLabel(ui, "Name", on_name, profile.label()),
                 formField(ui, &editor.name_field, on_name),
-                formLabel(ui, "Shortcut", !on_name, "Fixed keys"),
+                formLabel(ui, "Shortcut", !on_name, "Fixed Keys"),
                 row,
                 // The combination right below the modifiers that make it.
                 ui.row().paddingX(.small).paddingTop(.small).child(ui.text(preview).color(.highlight)),
@@ -399,51 +410,51 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []con
         },
     }
     if (on_name or editor.kind == .text) {
-        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+        ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
     } else ui.help(&.{
-        .{ .key = "1-4", .action = "modifier keys" },
-        .{ .key = "5", .action = "special key" },
-        .{ .key = "bksp", .action = "clear the key" },
+        .{ .key = "1-4", .action = "Modifier Keys" },
+        .{ .key = "5", .action = "Special Key" },
+        .{ .key = "Bksp", .action = "Clear the Key" },
     });
-    return &.{ .{ .key = "tab", .action = "field" }, .{ .key = "^s", .action = "save" }, .{ .key = "esc", .action = "cancel" } };
+    return &.{ .{ .key = "Tab", .action = "Field" }, .{ .key = "Ctrl+S", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } };
 }
 
 pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
-    var title: []const u8 = "keyboard / devices";
+    var title: []const u8 = "Keyboard / Devices";
     const hints: []const Hint = switch (keyboard.screen) {
         .devices => devices(keyboard, ui),
         .usb => blk: {
-            title = "keyboard / usb";
-            const body = waiting(ui, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, &.{ "The hub and Ethernet turn off.", "USB, with ADB, drops for a moment." }, if (keyboard.password.isOpen()) "" else if (keyboard.out.transport.isSettingUp()) "Setting up USB" else "Waiting for a data cable");
+            title = "Keyboard / USB";
+            const body = waiting(ui, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, &.{ "The hub and Ethernet turn off.", "USB, with ADB, drops for a moment." }, if (keyboard.password.isOpen()) "" else if (keyboard.out.transport.isSettingUp()) "Setting Up USB" else "Waiting for a Data Cable");
             if (keyboard.password.isOpen()) {
                 keyboard.password.show(ui, body);
                 break :blk &.{};
             }
-            break :blk &.{.{ .key = "esc", .action = "back" }};
+            break :blk &.{.{ .key = "Esc", .action = "Back" }};
         },
         .pairing => blk: {
-            title = "keyboard / pair";
+            title = "Keyboard / Pair";
             const status = if (keyboard.out.transport.passkey()) |code|
-                ui.print("Type {d:0>3} {d:0>3} on the computer", .{ code / 1000 % 1000, code % 1000 })
+                ui.print("Type {d:0>3} {d:0>3} on the computer.", .{ code / 1000 % 1000, code % 1000 })
             else
-                "Waiting for a computer";
+                "Waiting for a Computer";
             _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
-            break :blk &.{.{ .key = "esc", .action = "cancel" }};
+            break :blk &.{.{ .key = "Esc", .action = "Cancel" }};
         },
         .connecting => blk: {
-            title = "keyboard / connect";
-            _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, "Connecting over Bluetooth LE");
-            break :blk &.{.{ .key = "esc", .action = "cancel" }};
+            title = "Keyboard / Connect";
+            _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, "Connecting with Bluetooth LE");
+            break :blk &.{.{ .key = "Esc", .action = "Cancel" }};
         },
         .session => blk: {
             if (keyboard.editor) |*editor| {
                 // The language of the field that has the keys, as every text field shows it.
-                const kind = if (editor.kind == .text) "text" else "shortcut";
-                title = if (editor.shownField()) |field| ui.print("macros / {s} {s}", .{ kind, field.language().label() }) else ui.print("macros / {s}", .{kind});
+                const kind = if (editor.kind == .text) "Text" else "Shortcut";
+                title = if (editor.shownField()) |field| ui.print("Macros / {s} {s}", .{ kind, field.language().label() }) else ui.print("Macros / {s}", .{kind});
                 break :blk editorScreen(editor, keyboard.session.profile, ui);
             }
             if (keyboard.session.modes) |list| {
-                title = "keyboard / modes";
+                title = "Keyboard / Modes";
                 break :blk modesList(list, ui);
             }
             const mode = keyboard.session.mode;

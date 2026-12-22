@@ -18,7 +18,7 @@ let angle = ref 0.0
 (* The guide picked another state. *)
 let state_changed () =
   running := false;
-  if Control.state control = Retry then control.result <- "Refresh failed. Enter retries."
+  if Control.state control = Retry then control.result <- "The refresh failed. Enter retries."
 
 let handle_key key : Demo.reply =
   match Control.handle_key key with
@@ -36,7 +36,7 @@ let tick_interval () = if !running then Some frame_ms else None
 let tick elapsed_ms = angle := Ui.single (!angle +. Ui.single (float_of_int elapsed_ms /. ms_per_radian))
 
 let view () =
-  Qubix.Ui.spinner !angle ~running:!running |> Control.view control ~hints:[ ("ent", if !running then "stop" else "start") ]
+  Qubix.Ui.spinner !angle ~running:!running |> Control.view control ~hints:[ ("Ent", if !running then "Stop" else "Start") ]
 
 let demo =
   Demo.of_view ~tick_interval ~tick ~states:(Control.states control ~state_changed)
@@ -47,7 +47,7 @@ let demo =
       file = "spinner";
       api = [ "ui.spinner" ];
       terms = [ "loading"; "busy"; "activity"; "refresh" ];
-      use_case = "Work of unknown length, such as refreshing the Store.";
+      use_case = "Show work of unknown length, such as refreshing the Store.";
       keys = "Enter starts or stops.";
       result = "Stopped, it asks for no ticks, so the app sleeps.";
     }

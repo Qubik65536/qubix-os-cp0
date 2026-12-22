@@ -27,10 +27,10 @@ struct Alignment {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "align"},
-            {"esc", "back"},
+            {"Z/C", "Align"},
+            {"Esc", "Back"},
         });
-        std::string_view code = side == Justify::center ? "x + (width - text width) / 2" : side == Justify::end ? "ends at the right edge" : "starts at x";
+        std::string_view code = side == Justify::center ? "x + (width - text width) / 2" : side == Justify::end ? "x + width - text width" : "x";
         ui.add(ui.column().padding(Space::large).gap(Space::large).children(
             ui.row().height(qubix::row_height).alignment(qubix::Align::center).justify(side).padding_x(Space::medium).border(Role::main)
                 .child(ui.text(sample).color(Role::name)),
@@ -51,7 +51,7 @@ extern constexpr Demo demo = Demo::of<Alignment>({
         .terms = terms,
         .use = "Numbers line up on the right, titles on the left, single words in the middle.",
         .keys = "Z/C moves the text left, centre and right.",
-        .result = "measure gives the width, so centring is plain arithmetic.",
+        .result = "The width comes from measure, so centring is plain arithmetic.",
     },
     .file = "alignment",
 });

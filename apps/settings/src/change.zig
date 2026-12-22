@@ -35,7 +35,7 @@ pub const Change = struct {
     pub const Result = enum { pending, done, failed, cancelled };
 
     pub const Options = struct {
-        /// What happens, for the prompt: "Forgetting Cafe" becomes "Forgetting Cafe needs your password".
+        /// What happens, for the prompt: "Forgetting Cafe" becomes "Forgetting Cafe needs your password."
         purpose: []const u8,
         /// A text for the program's standard input, such as the password of a network. It is
         /// overwritten once the change has ended.
@@ -127,14 +127,14 @@ pub const Change = struct {
     fn settle(self: *Change, job: *const kit.Job) Result {
         self.said_length = job.length;
         switch (job.outcome) {
-            .missing => return self.end(.failed, if (self.is_root) "There is no sudo here" else "The program for this is missing"),
-            .timed_out => return self.end(.failed, "It took too long"),
-            .failed => return self.end(.failed, "It couldn't be started"),
+            .missing => return self.end(.failed, if (self.is_root) "There is no sudo here." else "The program for this is missing."),
+            .timed_out => return self.end(.failed, "It took too long."),
+            .failed => return self.end(.failed, "It couldn't be started."),
             .exited => {},
         }
         if (job.code == 0) return self.end(.done, "");
         // env found no such program.
-        if (job.code == 127) return self.end(.failed, "The program for this is missing");
+        if (job.code == 127) return self.end(.failed, "The program for this is missing.");
         const words = job.reason();
         std.log.info("{s} failed with {d}: {s}", .{ self.words[0 .. std.mem.indexOfScalar(u8, &self.words, 0) orelse 0], job.code, words });
         if (!self.is_root and (isRefused(words) or isRefused(job.output()))) {
@@ -145,10 +145,10 @@ pub const Change = struct {
             return .pending;
         }
         if (self.is_root and std.mem.startsWith(u8, words, "sudo:")) {
-            self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password", .{self.purpose.get()});
+            self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
             return .pending;
         }
-        return self.end(.failed, if (words.len > 0) plain(words) else "It didn't work");
+        return self.end(.failed, if (words.len > 0) plain(words) else "It didn't work.");
     }
 
     /// Gives a key to the prompt. False when it isn't open.

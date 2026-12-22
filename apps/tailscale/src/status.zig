@@ -18,9 +18,9 @@ pub const Path = enum {
 
     pub fn label(self: Path) []const u8 {
         return switch (self) {
-            .direct => "direct",
-            .relay => "relay",
-            .unknown => "online",
+            .direct => "Direct",
+            .relay => "Relay",
+            .unknown => "Online",
         };
     }
 };

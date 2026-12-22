@@ -1,4 +1,4 @@
-//! All apps: every app in two columns, by name, also those that aren't on Home. `a` opens it on
+//! All Apps: every app in two columns, by title, also those that aren't on Home. `a` opens it on
 //! Home and goes back.
 //!
 //! The menu of an app is Home's, opened for the selected app: see home.zig.
@@ -29,33 +29,34 @@ const name_left = 32;
 /// The room for a name, in whole letters.
 const name_room = 14 * kit.mono.advance;
 /// An official app may have the name of a built-in one, so it says what it is.
-const mark = "official";
+const mark = "Official";
 const mark_right = row_width - 3;
 /// The room for a name before the mark.
 const marked_room = @divTrunc(mark_right - name_left - mark.len * kit.mono.advance, kit.mono.advance) * kit.mono.advance;
 
 const hints = [_]kit.widgets.Hint{
-    .{ .key = "ent", .action = "open" },
-    .{ .key = "tab", .action = "menu" },
-    .{ .key = "spc", .action = "find" },
-    .{ .key = "a", .action = "home" },
+    .{ .key = "Ent", .action = "Open" },
+    .{ .key = "Tab", .action = "Menu" },
+    .{ .key = "Spc", .action = "Find" },
+    .{ .key = "A", .action = "Home" },
 };
 
 /// On a removed app Enter opens the menu too.
-const removed_hints = [_]kit.widgets.Hint{.{ .key = "ent", .action = "menu" }} ++ hints[2..].*;
+const removed_hints = [_]kit.widgets.Hint{.{ .key = "Ent", .action = "Menu" }} ++ hints[2..].*;
 
 /// The keys that only the help lists.
 const others = [_]kit.widgets.Hint{
-    .{ .key = "fxzc", .action = "move" },
-    .{ .key = "l/m", .action = "ten apps up or down" },
-    .{ .key = "esc", .action = "home" },
-    .{ .key = "d", .action = "quick controls" },
+    .{ .key = "FXZC", .action = "Move" },
+    .{ .key = "L/M", .action = "Ten Apps Up or Down" },
+    .{ .key = "Esc", .action = "Home" },
+    .{ .key = "D", .action = "Quick Controls" },
 };
 
-/// By name, and capital letters make no difference. Of two with the same name, the one that comes
+/// By title, and capital letters make no difference. Of two with the same title, the one that comes
 /// first in the list is first here too: the built-in one before the official one.
 fn isBefore(list: []const App, a: u8, b: u8) bool {
-    return switch (std.ascii.orderIgnoreCase(list[a].name, list[b].name)) {
+    var buffers: [2][apps.max_name]u8 = undefined;
+    return switch (std.ascii.orderIgnoreCase(list[a].title(&buffers[0]), list[b].title(&buffers[1]))) {
         .lt => true,
         .gt => false,
         .eq => a < b,
@@ -72,7 +73,8 @@ fn sorted(list: []const App, buffer: *[apps.max_apps]u8) []const u8 {
 
 /// How many pixels of a name don't fit its row, for a Marquee.
 fn hiddenPixels(app: *const App) i32 {
-    return kit.Marquee.overflow(app.name, if (app.isOfficial()) marked_room else name_room);
+    var buffer: [apps.max_name]u8 = undefined;
+    return kit.Marquee.overflow(app.title(&buffer), if (app.isOfficial()) marked_room else name_room);
 }
 
 fn rowRect(offset: usize) kit.Rect {
@@ -92,9 +94,10 @@ fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, app: *c
     const text_top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
     const name_color = if (is_filled) theme.text_on_main else if (is_removed) theme.disabled else theme.name;
     const room: i32 = if (app.isOfficial()) marked_room else name_room;
-    kit.drawMarqueeLine(canvas, rect.x + name_left, text_top, room, app.name, moved, name_color);
+    var buffer: [apps.max_name]u8 = undefined;
+    kit.drawMarqueeLine(canvas, rect.x + name_left, text_top, room, app.title(&buffer), moved, name_color);
     if (!app.isOfficial()) return;
-    kit.mono.drawRightAligned(canvas, rect.x + mark_right, text_top, if (is_removed) "removed" else mark, if (is_filled) theme.text_on_main else if (is_removed) theme.disabled else theme.text);
+    kit.mono.drawRightAligned(canvas, rect.x + mark_right, text_top, if (is_removed) "Removed" else mark, if (is_filled) theme.text_on_main else if (is_removed) theme.disabled else theme.text);
 }
 
 pub const All = struct {
@@ -230,7 +233,7 @@ pub const All = struct {
         const all_rows = std.math.divCeil(usize, total, columns) catch unreachable;
         kit.ui.drawScrollBar(.{ .first = self.first, .visible = rows, .total = all_rows }, canvas, .{ .x = kit.width - 3, .y = top, .w = 2, .h = rows * row_step }, context.theme);
         var title: [32]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, context.theme, std.fmt.bufPrint(&title, "all apps {d}/{d}", .{ self.selected + 1, total }) catch unreachable, context.status);
+        kit.widgets.drawTitleBar(canvas, context.theme, std.fmt.bufPrint(&title, "All Apps {d}/{d}", .{ self.selected + 1, total }) catch unreachable, context.status);
         const shown_hints: []const kit.widgets.Hint = if (self.removedIndex(layout) == null) &hints else &removed_hints;
         kit.help.offer(context, shown_hints, &(others ++ home.everywhere));
         kit.widgets.drawHintBarWith(canvas, context.theme, shown_hints, null, .tight);
@@ -275,6 +278,16 @@ test "every app is there by name, also those off Home, and the built-in one of t
     var seen: std.StaticBitSet(apps.max_apps) = .empty;
     for (sorted(layout.apps, &buffer)) |index| seen.set(index);
     try std.testing.expectEqual(with_official.len, seen.count());
+}
+
+test "apps come by the title that shows, not by the name of their folder" {
+    const list = [_]App{ .{ .name = "beta" }, .{ .name = "alpha", .own_title = "Zebra" }, .{ .name = "tide-table" }, .{ .name = "tide-pool" } };
+    const layout = Layout.arrange(&list, "").layout;
+    var all: All = .{};
+    for ([_][]const u8{ "beta", "tide-pool", "tide-table", "alpha" }) |name| {
+        try std.testing.expectEqualStrings(name, all.app(&layout).key());
+        pressKeys(&all, &layout, "c");
+    }
 }
 
 test "a and esc go back, enter opens, and a held key only moves" {

@@ -2,7 +2,7 @@
 
 | Devices | Slides |
 | --- | --- |
-| ![The list has USB cable, Bluetooth LE and a saved laptop.](../../pictures/keyboard.png) | ![The countdown has two minutes left of a ten-minute talk.](../../pictures/keyboard-slides.png) |
+| ![The list has USB Cable, Bluetooth LE and a saved laptop.](../../pictures/keyboard.png) | ![The countdown has two minutes left of a ten-minute talk.](../../pictures/keyboard-slides.png) |
 
 Keyboard makes the device the keyboard and mouse of a computer. It can also control music and slides there, and type saved
 texts.
@@ -53,13 +53,13 @@ Bluetooth settings of the computer.
 
 1. Connect the right USB-C port to the computer, with a cable that carries data.
 2. Set the side switch to **Slave**. The other USB ports and Ethernet turn off until you set it back to **Host**.
-3. In Keyboard choose **USB cable** and press **Enter**.
+3. In Keyboard choose **USB Cable** and press **Enter**.
 4. [Type your password](../2-first-steps.md#when-qubix-asks-for-your-password). ADB stops for a moment.
 
 ### Show Slides with a Timer
 
 1. Press **Fn+Space**, then **4**.
-2. Press **V** until you see `Elapsed`, which counts up, or `Time left`, which counts down.
+2. Press **V** until you see `Elapsed`, which counts up, or `Time Left`, which counts down.
 3. For the countdown, set the minutes with **F** and **X**.
 4. Press **T** to start. **Z** and **C** still change the slides.
 
@@ -97,11 +97,11 @@ does both, disconnecting it in Music ends Keyboard's connection too.
 
 | What You See | What to Do |
 | --- | --- |
-| `Bluetooth is off` | Turn it on in Quick Controls. |
-| `Pair it again` | Forget the computer on both sides, then pair. |
-| `Stopped when you left` | You left Keyboard while it waited. Start again and stay in it. |
-| `Connection lost` | Choose the computer in the list again. |
-| `USB port in use` or `USB setup failed` | Use Bluetooth instead. |
+| `Bluetooth is off.` | Turn it on in Quick Controls. |
+| `Pair it again.` | Forget the computer on both sides, then pair. |
+| `It stopped when you left.` | You left Keyboard while it waited. Start again and stay in it. |
+| `The connection is lost.` | Choose the computer in the list again. |
+| `The USB port is in use.` or `USB setup failed.` | Use Bluetooth instead. |
 | An iPhone doesn't list the keyboard. | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. |
 | The mouse does nothing on an iPhone. | Turn AssistiveTouch on there. |
 

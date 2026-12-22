@@ -43,9 +43,9 @@ const TextEntry = struct {
 
     pub fn view(self: *const TextEntry, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "ent", .action = "commit" },
-            .{ .key = "bksp", .action = "delete" },
-            .{ .key = "ctrl+u", .action = "clear" },
+            .{ .key = "Ent", .action = "Commit" },
+            .{ .key = "Bksp", .action = "Delete" },
+            .{ .key = "Ctrl+U", .action = "Clear" },
         });
         const lines = ui.column().gap(.small);
         for (0..self.count) |index| {
@@ -94,12 +94,12 @@ test "A你好B is 8 bytes of the 30, as the count says" {
 
 pub const demo = Demo.of(TextEntry, .{
     .info = .{
-        .name = "Text entry",
+        .name = "Text Entry",
         .category = .input,
         .kind = .component,
         .api = &.{ "ui.input", "TextField", "drawTextField" },
         .terms = &.{ "typing", "field" },
-        .use = "Typing into a field. Plain letters type, so they cannot move.",
+        .use = "Type into a field. Plain letters type, so they cannot move.",
         .keys = "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.",
         .result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
     },

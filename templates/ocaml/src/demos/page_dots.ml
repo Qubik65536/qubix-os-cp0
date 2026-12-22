@@ -1,7 +1,7 @@
 (* Page dots: which page of several is showing, at the right of the hint bar. The pages turn with L
    and M and go round, as on Home. *)
 
-let labels = [| "Page  l/m"; "Pages  f/x" |]
+let labels = [| "Page  L/M"; "Pages  F/X" |]
 let most = 6
 let count = ref 3
 let shown = Qubix.Tabs_state.make ~pages:true ()
@@ -23,20 +23,20 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("l/m", "page"); ("f/x", "pages") ];
+  hints [ ("L/M", "Page"); ("F/X", "Pages") ];
   pages !count shown.selected;
   let values = [| Printf.sprintf "%d of %d" (shown.selected + 1) !count; string_of_int !count |] in
   column () |> padding Small |> gap Large
-  |> children [ text "pages: a count and the current one" |> color Highlight; description_list labels values ]
+  |> children [ text "Pages: a Count and the Current One" |> color Highlight; description_list labels values ]
   |> add;
   add (spacer ());
   (* Over the dots, at the right end of the hint bar. *)
-  add (row () |> justify End |> padding Small |> child (text "live demo  v" |> color Highlight))
+  add (row () |> justify End |> padding Small |> child (text "Live Demo  v" |> color Highlight))
 
 let demo =
   Demo.of_view
     {
-      name = "Page dots";
+      name = "Page Dots";
       category = Widgets;
       kind = Component;
       file = "page_dots";

@@ -33,7 +33,7 @@ const Chart = struct {
 
     pub fn view(self: *const Chart, ui: *kit.Ui) void {
         const dense = self.control.state() == .dense;
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "sample" }}, ui.row().fillWidth().fillHeight().gap(.large).children(.{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "Sample" }}, ui.row().fillWidth().fillHeight().gap(.large).children(.{
             ui.chart(self.shown(), .{
                 .low = -80,
                 .high = -40,
@@ -47,7 +47,7 @@ const Chart = struct {
             }),
             ui.column().justify(.center).gap(.small).children(.{
                 ui.textf("{d} dBm", .{self.shown()[self.cursor]}).color(.name),
-                ui.text("signal").font(.small),
+                ui.text("Signal").font(.small),
             }),
         }));
     }
@@ -60,7 +60,7 @@ pub const demo = Demo.of(Chart, .{
         .kind = .component,
         .api = &.{"ui.chart"},
         .terms = &.{ "graph", "bars", "line", "history", "signal" },
-        .use = "A history of values, such as Wi-Fi signal.",
+        .use = "Show a history of values, such as Wi-Fi signal.",
         .keys = "Z/C moves the cursor.",
         .result = "The selected sample gives its exact value beside the chart.",
     },

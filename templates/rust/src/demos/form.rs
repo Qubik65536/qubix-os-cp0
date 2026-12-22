@@ -9,7 +9,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["TextField", "ui.input", "ui.listRow"],
     terms: &["validation", "fields", "tab", "save"],
-    use_case: "Several fields, Tab between them, and checks before saving.",
+    use_case: "Fill several fields, with Tab between them and checks before saving.",
     keys: "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
     result: "An invalid quantity is refused and the stored value stays.",
 };
@@ -100,7 +100,7 @@ impl Form {
 
     fn save(&mut self) {
         let Some(value) = whole_number(self.quantity.text()) else {
-            self.message = "Quantity must be a whole number. Kept the last one.";
+            self.message = "Quantity must be a whole number. The last one is kept.";
             return;
         };
         if self.name.text().is_empty() {
@@ -150,9 +150,9 @@ impl Demo for Form {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "tab", action: "field" },
-            Hint { key: "ent", action: "next or save" },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Tab", action: "Field" },
+            Hint { key: "Ent", action: "Next or Save" },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let width = text_width("Quantity");
         ui.add([
@@ -160,7 +160,7 @@ impl Demo for Form {
             line(ui, "Quantity", width, &self.quantity, self.focus == Focus::Quantity),
             ui.list_row(ListItem { label: "Save", ..ListItem::default() }, self.focus == Focus::Save),
             ui.column().padding_x(Space::Small).gap(Space::Small).children([
-                ui.textf(format_args!("stored: {}", self.saved)),
+                ui.textf(format_args!("Stored: {}", self.saved)),
                 ui.text(self.message).wrap().color(Role::Name),
             ]),
         ]);

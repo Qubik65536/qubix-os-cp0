@@ -30,7 +30,7 @@ fn drawCentred(canvas: *kit.Canvas, rect: kit.Rect, character: u8, color: kit.Co
 }
 
 /// The keys that the hint bar has no room for, for the help on Fn+H.
-const other_keys = [_]kit.widgets.Hint{.{ .key = "0-9", .action = "type" }};
+const other_keys = [_]kit.widgets.Hint{.{ .key = "0-9", .action = "Type" }};
 
 pub const KeyLab = struct {
     history: History = .{},
@@ -125,7 +125,7 @@ pub const KeyLab = struct {
     fn renderPanel(self: *const KeyLab, canvas: *kit.Canvas, theme: *const kit.Theme) void {
         canvas.fill(panel, theme.tile);
         const shown = self.current();
-        kit.mono.draw(canvas, panel.x + 13, panel.y + 9, "KEY", theme.text);
+        kit.mono.draw(canvas, panel.x + 13, panel.y + 9, "Key", theme.text);
         kit.mono.draw(canvas, panel.x + 61, panel.y + 9, if (shown) |character| &.{character} else "-", theme.highlight);
         kit.mono.draw(canvas, panel.x + 13, panel.y + 30, "ASCII", theme.text);
         var buffer: [4]u8 = undefined;
@@ -160,12 +160,12 @@ pub const KeyLab = struct {
 
     fn hints(self: *const KeyLab) []const kit.widgets.Hint {
         return if (self.history.count == 0) &.{
-            .{ .key = "a-z", .action = "type" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "A-Z", .action = "Type" },
+            .{ .key = "Esc", .action = "Back" },
         } else &.{
-            .{ .key = "a-z", .action = "type" },
-            .{ .key = "spc", .action = "play" },
-            .{ .key = "esc", .action = "clear" },
+            .{ .key = "A-Z", .action = "Type" },
+            .{ .key = "Spc", .action = "Play" },
+            .{ .key = "Esc", .action = "Clear" },
         };
     }
 
@@ -175,7 +175,7 @@ pub const KeyLab = struct {
         self.renderKeyboard(canvas, theme);
         self.renderPanel(canvas, theme);
         self.renderHistory(canvas, theme);
-        kit.widgets.drawTitleBar(canvas, theme, if (self.replay == null) "key lab / live" else "key lab / replay", context.status);
+        kit.widgets.drawTitleBar(canvas, theme, if (self.replay == null) "Key Lab / Live" else "Key Lab / Replay", context.status);
         kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
         kit.help.offer(context, self.hints(), &other_keys);
     }

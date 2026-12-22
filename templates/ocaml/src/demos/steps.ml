@@ -19,7 +19,7 @@ let handle_key key : Demo.reply =
   | None ->
       let step = Control.step key in
       if step <> 0 && not (Control.refused control) then
-        if step > 0 && Control.state control = Error && !current = network then control.result <- "Fix Network first"
+        if step > 0 && Control.state control = Error && !current = network then control.result <- "Fix Network first."
         else begin
           current := max 0 (min (Array.length names - 1) (!current + step));
           control.result <- ""
@@ -28,7 +28,7 @@ let handle_key key : Demo.reply =
 
 let view () =
   let failed = if Control.state control = Error then Some network else None in
-  Qubix.Ui.steps names !current ?failed ~disabled:(Control.disabled control) |> Control.view control ~hints:[ ("z/c", "step") ]
+  Qubix.Ui.steps names !current ?failed ~disabled:(Control.disabled control) |> Control.view control ~hints:[ ("Z/C", "Step") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -39,7 +39,7 @@ let demo =
       file = "steps";
       api = [ "ui.steps" ];
       terms = [ "progress"; "wizard"; "setup"; "stepper" ];
-      use_case = "A sequence such as setup: done, current and still to come.";
+      use_case = "Show a sequence, such as setup: done, current and still to come.";
       keys = "Z/C moves between steps.";
       result = "An error stops you moving past it until it is fixed.";
     }

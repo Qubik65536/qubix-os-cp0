@@ -57,7 +57,7 @@ void styles_chain_on_one_element() {
     check(called("selectable_tile", tile.handle(), 1) && called("selectable", row_of_mine.handle(), 0), test, "selectable");
     check(ui.selected_role(true, qubix::Role::icon) == qubix::Role::text_on_main && ui.selected_role(false, qubix::Role::icon) == qubix::Role::icon, test,
           "selected role");
-    check(qubix::title_room == 22, test, "title room");
+    check(qubix::title_room == 22, test, "title Room");
 }
 
 void children_come_in_order_and_none_is_skipped_by_the_kit() {
@@ -83,7 +83,7 @@ void the_frame_ends_with_the_status_it_shows() {
     frame.context.status.wifi = 3;
     {
         qubix::Ui ui(frame.canvas, frame.context);
-        ui.title("find");
+        ui.title("Find");
         ui.status.wifi = 1;
         stand_ins::forget();
     }
@@ -231,8 +231,8 @@ qubix::ListState rows;
 constexpr std::string_view names[] = {"files", "gps", "ssh"};
 
 void view(qubix::Ui &ui) {  // C++: qubix::use_view<view>();
-    ui.title("find");
-    ui.hint("ent", "open");
+    ui.title("Find");
+    ui.hint("Ent", "Open");
     ui.add(ui.list(rows, names, {.scroll_bar = true}),
            ui.text("3 apps").color(qubix::Role::highlight).padding_x(qubix::Space::small));
 }
@@ -250,7 +250,7 @@ qubix::Status seen_status{};
 
 void view_with_status(qubix::Ui &ui) {
     seen_status = ui.status;
-    ui.title("view");
+    ui.title("View");
 }
 
 void a_whole_list_carries_coloured_values_and_bitmaps() {
@@ -447,7 +447,7 @@ void the_help_gets_the_other_keys_of_a_screen() {
     Frame frame;
     qubix::Ui ui(frame.canvas, frame.context);
     stand_ins::forget();
-    ui.help({{"ctrl+s", "save"}, {"tab", "next"}});
+    ui.help({{"Ctrl+S", "Save"}, {"Tab", "Next"}});
     ui.own_help();
     qubix::open_help();
     size_t keys = 0, own = 0, opened = 0;
@@ -456,7 +456,7 @@ void the_help_gets_the_other_keys_of_a_screen() {
         own += call.function == "own_help";
         opened += call.function == "qubix_help_open";
     }
-    check(keys == 2 && stand_ins::text() == "next", test, "the keys");
+    check(keys == 2 && stand_ins::text() == "Next", test, "the keys");
     check(own == 1 && opened == 1, test, "a help of its own, and one that a key opens");
 }
 

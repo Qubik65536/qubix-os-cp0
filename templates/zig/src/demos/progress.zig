@@ -15,7 +15,7 @@ const Progress = struct {
         const step = control.step(event);
         if (step == 0 or self.control.refused()) return .stay;
         if (self.control.state() == .paused) {
-            self.control.result = "Paused: the value stays";
+            self.control.result = "It's paused: the value stays.";
             return .stay;
         }
         self.done = @intCast(std.math.clamp(self.done + step * 10, 0, 100));
@@ -25,10 +25,10 @@ const Progress = struct {
 
     pub fn view(self: *const Progress, ui: *kit.Ui) void {
         const paused = self.control.state() == .paused;
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "-/+" }}, ui.column().fillWidth().gap(.medium).children(.{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "-/+" }}, ui.column().fillWidth().gap(.medium).children(.{
             ui.text("Copying holiday.mp4").color(.name),
             ui.progress(self.done, .{
-                .caption = ui.print("{d}%{s}", .{ self.done, if (paused) "  paused" else "" }),
+                .caption = ui.print("{d}%{s}", .{ self.done, if (paused) "  Paused" else "" }),
                 .muted = self.control.state() != .normal,
             }),
         }));
@@ -42,7 +42,7 @@ pub const demo = Demo.of(Progress, .{
         .kind = .component,
         .api = &.{"ui.progress"},
         .terms = &.{ "progress bar", "percent", "copy" },
-        .use = "Work of known size, such as copying a file.",
+        .use = "Show work of known size, such as copying a file.",
         .keys = "C advances, Z goes back.",
         .result = "Paused keeps the known value instead of resetting it.",
     },

@@ -27,9 +27,9 @@ let tick elapsed_ms = elapsed := !elapsed + elapsed_ms
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("spc", if !running then "stop" else "start"); ("ent", "lap"); ("bksp", "reset") ];
+  hints [ ("Spc", if !running then "Stop" else "Start"); ("Ent", "Lap"); ("Bksp", "Reset") ];
   let count = List.length !laps in
-  let lap index ms = text (Printf.sprintf "lap %d  %s" (count - index) (time ms)) in
+  let lap index ms = text (Printf.sprintf "Lap %d  %s" (count - index) (time ms)) in
   column () |> padding Small |> gap Large
   |> children
        [
@@ -54,7 +54,7 @@ let demo =
       file = "stopwatch";
       api = [ "tickInterval"; "tick" ];
       terms = [ "timer"; "lap"; "time" ];
-      use_case = "Time with ticks: ten a second while running, none while stopped.";
+      use_case = "Measure time with ticks: ten a second while running, none while stopped.";
       keys = "Space starts and stops. Enter takes a lap. Backspace resets when stopped.";
       result = "Stopped, the time holds still. Reset only works when stopped.";
     }

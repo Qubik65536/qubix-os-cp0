@@ -10,12 +10,12 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.sheet", "ui.list"],
     terms: &["bottom sheet", "details", "drawer", "panel"],
-    use_case: "Details of one item without leaving the list, such as a track.",
+    use_case: "Show details of one item, such as a track, without leaving the list.",
     keys: "Enter opens or closes; Esc closes.",
     result: "A strip of the list always stays visible above it.",
 };
 
-const TRACKS: [&str; 3] = ["Night train", "Harbour lights", "Slow river"];
+const TRACKS: [&str; 3] = ["Night Train", "Harbour Lights", "Slow River"];
 /// The details are those of the first track, which stays selected.
 const FIRST_TRACK: ListState = ListState::new();
 
@@ -49,15 +49,15 @@ impl Demo for Sheet {
             return Reply::Stay;
         }
         self.open = !self.open;
-        self.control.result = if self.open { "Details open" } else { "Closed" }.into();
+        self.control.result = if self.open { "Details Open" } else { "Closed" }.into();
         Reply::Stay
     }
 
     fn view(&self, ui: &mut Ui) {
         let options = ListOptions { disabled: self.control.disabled(), ..ListOptions::default() };
         let list = ui.list(&FIRST_TRACK, &TRACKS, options).fill_width();
-        let action = if self.open { "close" } else { "details" };
-        self.control.view(ui, &[Hint { key: "ent", action }], list);
+        let action = if self.open { "Close" } else { "Details" };
+        self.control.view(ui, &[Hint { key: "Ent", action }], list);
         // Expanded shows more, so it covers more of the list.
         if self.open {
             let expanded = self.control.state() == State::Expanded;
@@ -65,7 +65,7 @@ impl Demo for Sheet {
                 list,
                 ui.column()
                     .gap(Space::Medium)
-                    .child(ui.text("Night train  3:18  FLAC"))
+                    .child(ui.text("Night Train  3:18  FLAC"))
                     .child(expanded.then(|| ui.text("Album: Platforms, 2024").color(Role::Text))),
             );
         }

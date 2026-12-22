@@ -10,8 +10,8 @@ pub const Stopwatch = struct {
     /// Enter starts or pauses, and its hint says which.
     fn keys(self: *const Stopwatch) Keys {
         return .init(.{
-            .toggle = .press(.enter, if (self.running) "pause" else "start"),
-            .back = .press(.esc, "back"),
+            .toggle = .press(.enter, if (self.running) "Pause" else "Start"),
+            .back = .press(.esc, "Back"),
         });
     }
 
@@ -36,7 +36,7 @@ pub const Stopwatch = struct {
 
     pub fn view(self: *const Stopwatch, b: kit.Builder) kit.Screen {
         return .{
-            .title = "stopwatch",
+            .title = "Stopwatch",
             .body = b.textf("{d} ms", .{self.elapsed_ms}),
             .hints = self.keys().hints(),
         };

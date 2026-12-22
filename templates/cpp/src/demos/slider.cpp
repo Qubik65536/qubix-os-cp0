@@ -32,7 +32,7 @@ struct Slider {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        constexpr std::string_view at_end = "At the end";
+        constexpr std::string_view at_end = "At the End";
         switch (volume.handle_key(key)) {
         case qubix::Outcome::ignored: break;
         case qubix::Outcome::used: control.result = volume.disabled ? control::disabled_result : at_end; break;
@@ -64,7 +64,7 @@ extern constexpr Demo demo = Demo::of<Slider>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A value between two ends, such as volume.",
+        .use = "Set a value between two ends, such as volume.",
         .keys = "C raises it from 70% to 80%.",
         .result = "The same key adds one point in Fine and nothing in Disabled.",
     },

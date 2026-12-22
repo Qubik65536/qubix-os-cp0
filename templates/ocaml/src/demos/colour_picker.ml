@@ -32,12 +32,12 @@ let view () =
   let shown index (role, _) = swatch role ~contrast:(Control.state control = Contrast) ~chosen:(index = chosen.selected) in
   column () |> gap Medium |> disabled (Control.disabled control)
   |> children [ row () |> gap Small |> children (Array.to_list (Array.mapi shown roles)); text (snd roles.(chosen.selected)) |> color Name ]
-  |> Control.view control ~hints:[ ("z/c", "choose") ]
+  |> Control.view control ~hints:[ ("Z/C", "Choose") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
     {
-      name = "Colour picker";
+      name = "Colour Picker";
       category = Fields;
       kind = Recipe;
       file = "colour_picker";

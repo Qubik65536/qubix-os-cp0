@@ -93,11 +93,11 @@ It counts from the next start of the device. These commands do the same, in Term
 
 ```console
 $ qubix launcher set qubix
-Default is Qubix.
-Applies on next boot.
+The default is Qubix.
+It applies on the next boot.
 $ qubix launcher status
 Running    Stock
-Next boot  Qubix
+Next Boot  Qubix
 ```
 
 `--now` and `open` close the apps of the launcher that runs. Save your work first.

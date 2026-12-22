@@ -110,7 +110,7 @@ fn Toggle(comptime look: ToggleLook) type {
         pub const shown_as = look;
         pub const Keys = bindings.Bindings(enum { toggle });
 
-        pub const default_keys: Keys = .init(.{ .toggle = .press(.enter, "toggle") });
+        pub const default_keys: Keys = .init(.{ .toggle = .press(.enter, "Toggle") });
 
         value: bool = false,
         /// Shown muted. Enter is taken and changes nothing, and no hint offers it.
@@ -143,7 +143,7 @@ pub const ChoiceState = struct {
     pub const default_keys: Keys = Keys.init(.{
         .previous = .repeatable(.left, ""),
         .next = .repeatable(.right, ""),
-    }).group(.previous, .next, "choose");
+    }).group(.previous, .next, "Choose");
 
     /// The names of the options. They must last as long as the state.
     labels: []const []const u8,
@@ -215,7 +215,7 @@ test "other keys move a slider, and the hints follow them" {
     try std.testing.expectEqual(Outcome.ignored, level.handleKey(c));
     try std.testing.expectEqual(Outcome.changed, level.handleKey(press(.{ .character = 'x' })));
     try std.testing.expectEqual(51, level.value);
-    try std.testing.expectEqualStrings("x", level.hints().slice()[1].keys.one.badge());
+    try std.testing.expectEqualStrings("X", level.hints().slice()[1].keys.one.badge());
 }
 
 test "a disabled control takes its keys, changes nothing and offers no hint" {
@@ -251,5 +251,5 @@ test "a choice goes round, or stops at its ends" {
     try std.testing.expectEqual(Outcome.used, mode.handleKey(c));
     try std.testing.expectEqual(2, mode.value);
     var buffer: [8]u8 = undefined;
-    try std.testing.expectEqualStrings("z/c", bindings.badge(mode.hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Z/C", bindings.badge(mode.hints().slice()[0].keys, &buffer));
 }

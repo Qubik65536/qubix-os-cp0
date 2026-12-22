@@ -9,16 +9,16 @@ pub static INFO: Info = Info {
     kind: Kind::Helper,
     api: &["mono", "small", "clock", "Font"],
     terms: &["measure", "text"],
-    use_case: "One typeface in three sizes: small labels, body text and the big clock.",
+    use_case: "Write with one typeface in three sizes: small labels, body text and the big clock.",
     keys: "Z/C switches between small, mono and clock.",
     result: "Mono fits 40 characters a line. Clock has digits and : only.",
 };
 
 /// A font, a sample that it can draw whole, and the characters it has.
 const FONTS: [(&str, Font, &str, &str); 3] = [
-    ("kit.small", Font::Small, "14:07 Qubix", "has ASCII and Chinese"),
-    ("kit.mono", Font::Mono, "14:07 Qubix", "has ASCII and Chinese"),
-    ("kit.clock", Font::Clock, "14:07", "has 0 to 9 and : only"),
+    ("kit.small", Font::Small, "14:07 Qubix", "has ASCII and Chinese."),
+    ("kit.mono", Font::Mono, "14:07 Qubix", "has ASCII and Chinese."),
+    ("kit.clock", Font::Clock, "14:07", "has 0 to 9 and : only."),
 ];
 
 pub struct Fonts {
@@ -48,14 +48,14 @@ impl Demo for Fonts {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "font" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Font" }, Hint { key: "Esc", action: "Back" }]);
         let (name, font, sample, has) = FONTS[self.chosen];
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
             ui.text(sample).font(font).color(Role::Name),
             ui.column().gap(Space::Small).children([
                 ui.textf(format_args!("{name}, {has}")).color(Role::Highlight),
-                ui.textf(format_args!("advance {}  cap height {}", advance(font), cap_height(font))),
-                ui.textf(format_args!("{} characters a line", WIDTH / advance(font))),
+                ui.textf(format_args!("Advance {}  Cap Height {}", advance(font), cap_height(font))),
+                ui.textf(format_args!("{} Characters a Line", WIDTH / advance(font))),
             ]),
         ]));
     }

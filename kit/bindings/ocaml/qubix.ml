@@ -569,7 +569,7 @@ module Ui = struct
   external help_key : string -> string -> unit = "qubix_ml_ui_help" [@@noalloc]
 
   (* Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
-     ("ctrl+s", "save"). The hints are in it already. *)
+     ("Ctrl+S", "Save"). The hints are in it already. *)
   let help others = List.iter (fun (key, action) -> help_key key action) others
 
   (* This screen handles Fn+H itself, Key.help, such as to show a guide of its own. *)
@@ -897,34 +897,34 @@ module Trigger = struct
     | Character character, None -> key.named = Key.character && key.character = character
     | _, None -> key.named = named trigger
 
-  (* The key as the hint bar names it, such as "ent" or "fn+l". *)
+  (* The key as the hint bar names it, such as "Ent" or "Fn+L". *)
   let badge trigger =
     match (trigger, letter trigger) with
-    | _, Some letter -> String.make 1 letter
-    | Character character, None -> String.make 1 character
+    | _, Some letter -> String.make 1 (Char.uppercase_ascii letter)
+    | Character character, None -> String.make 1 (Char.uppercase_ascii character)
     | _, None -> (
         match named trigger with
-        | n when n = Key.enter -> "ent"
-        | n when n = Key.space -> "spc"
-        | n when n = Key.backspace -> "bksp"
-        | n when n = Key.delete -> "del"
-        | n when n = Key.insert -> "ins"
-        | n when n = Key.up -> "fn+f"
-        | n when n = Key.down -> "fn+x"
-        | n when n = Key.left -> "fn+z"
-        | n when n = Key.right -> "fn+c"
-        | n when n = Key.pgup -> "fn+l"
-        | n when n = Key.pgdn -> "fn+m"
-        | n -> Key.name n)
+        | n when n = Key.enter -> "Ent"
+        | n when n = Key.space -> "Spc"
+        | n when n = Key.backspace -> "Bksp"
+        | n when n = Key.delete -> "Del"
+        | n when n = Key.insert -> "Ins"
+        | n when n = Key.up -> "Fn+F"
+        | n when n = Key.down -> "Fn+X"
+        | n when n = Key.left -> "Fn+Z"
+        | n when n = Key.right -> "Fn+C"
+        | n when n = Key.pgup -> "Fn+L"
+        | n when n = Key.pgdn -> "Fn+M"
+        | n -> String.capitalize_ascii (Key.name n))
 end
 
 (* A hint of the bar: text of the app's own, or the keys of a binding, one or two in a badge such
-   as "f/x", and what they do. *)
+   as "F/X", and what they do. *)
 module Hint = struct
   type keys = Text of string | One of Trigger.t | Two of Trigger.t * Trigger.t
   type t = { keys : keys; action : string }
 
-  (* Two keys share what their names start with, so Page Up and Page Down give "fn+l/m". *)
+  (* Two keys share what their names start with, so Page Up and Page Down give "Fn+L/M". *)
   let badge hint =
     match hint.keys with
     | Text text -> text
@@ -964,7 +964,7 @@ end
 (* The bindings of a screen, in order: match_key gives the action of the first one a key acts
    on, and hints names them for the hint bar, so a hint can't name a key that does something
    else. A remap changes the key and its hint together; a new label or a group, such as
-   "f/x select" for two directions, changes only what the bar shows. *)
+   "F/X Select" for two directions, changes only what the bar shows. *)
 module Bindings = struct
   type 'a t = { table : 'a Binding.t list; partners : ('a * 'a) list }
 
@@ -988,7 +988,7 @@ module Bindings = struct
   let arrows_only bindings =
     { bindings with table = List.map (fun (binding : _ Binding.t) -> { binding with key = Trigger.arrow binding.key }) bindings.table }
 
-  (* The same bindings, with one hint for two actions, such as "f/x select". *)
+  (* The same bindings, with one hint for two actions, such as "F/X Select". *)
   let group bindings first second label = { (relabel bindings first label) with partners = (first, second) :: bindings.partners }
 
   (* A hint for each binding with a label, in order. A group gives one hint. *)
@@ -1029,17 +1029,18 @@ module Confirmation = struct
 
   type outcome = Pending of t | Cancelled | Confirmed
 
-  (* Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer. *)
+  (* Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer, such as
+     "Esc Keep". *)
   let default_keys =
     Bindings.group
       (Bindings.make
          [
            Binding.repeatable Previous Trigger.Left "";
            Binding.repeatable Next Trigger.Right "";
-           Binding.press Choose Trigger.Enter "choose";
+           Binding.press Choose Trigger.Enter "Choose";
            Binding.press Leave Trigger.Back "";
          ])
-      Previous Next "move"
+      Previous Next "Move"
 
   (* ~default names the answer that starts selected, and so what a fresh Enter gives: every caller
      says which. *)
@@ -1072,8 +1073,7 @@ module Confirmation = struct
     let shown =
       match Bindings.get shown Leave with
       | Some leave when leave.label = "" ->
-          let cut = String.sub question.cancel 0 (min 16 (String.length question.cancel)) in
-          Bindings.relabel shown Leave (String.lowercase_ascii cut)
+          Bindings.relabel shown Leave (String.sub question.cancel 0 (min 16 (String.length question.cancel)))
       | _ -> shown
     in
     Bindings.hints shown
@@ -1107,7 +1107,7 @@ end
 module Toggle = struct
   type t = { on : bool; disabled : bool; keys : unit Bindings.t }
 
-  let default_keys = Bindings.make [ Binding.press () Trigger.Enter "toggle" ]
+  let default_keys = Bindings.make [ Binding.press () Trigger.Enter "Toggle" ]
   let make ?(disabled = false) on = { on; disabled; keys = default_keys }
 
   let update toggle key =
@@ -1126,7 +1126,7 @@ module Choice = struct
   type t = { labels : string array; chosen : int; wrap : bool; disabled : bool; keys : command Bindings.t }
 
   let default_keys =
-    Bindings.group (Bindings.make [ Binding.repeatable Previous Trigger.Left ""; Binding.repeatable Next Trigger.Right "" ]) Previous Next "choose"
+    Bindings.group (Bindings.make [ Binding.repeatable Previous Trigger.Left ""; Binding.repeatable Next Trigger.Right "" ]) Previous Next "Choose"
   let make ?(chosen = 0) ?(wrap = true) ?(disabled = false) labels = { labels; chosen; wrap; disabled; keys = default_keys }
 
   let update choice key =
@@ -1161,7 +1161,7 @@ module Form = struct
   let default_keys =
     Bindings.group
       (Bindings.make [ Binding.repeatable Previous Trigger.Up ""; Binding.repeatable Next Trigger.Down ""; Binding.press Tab_on Trigger.Tab "" ])
-      Previous Next "field"
+      Previous Next "Field"
 
   let field name label control = { name; label; control; invalid = false }
   let make fields = { fields = Array.of_list fields; focus = 0; keys = default_keys }

@@ -97,6 +97,8 @@ pub const Canvas = canvas.Canvas;
 pub const Color = canvas.Color;
 /// A program that runs beside the app, read and written without waiting.
 pub const Command = command.Command;
+/// The name of an app as people read it, from the name of its folder. See app_title.zig.
+pub const appTitle = @import("app_title.zig").titleOf;
 /// A question with two answers that says which was given: .confirmed, .cancelled or .pending.
 pub const Confirmation = ui.confirmations.Confirmation;
 pub const Context = app.Context;

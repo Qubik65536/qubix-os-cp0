@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.badge", "ui.tile"],
     terms: &["count", "unread", "dot"],
-    use_case: "A count that waits for you, such as unread messages.",
+    use_case: "Show a count that waits for you, such as unread messages.",
     keys: "Z/C changes the count.",
     result: "Above 99 it shows 99+. At zero it disappears.",
 };
@@ -40,15 +40,15 @@ impl Demo for Badge {
             return Reply::Stay;
         }
         self.count = (i32::from(self.count) + step).clamp(0, 120) as u8;
-        self.control.result = if self.count > 99 { "Shown as 99+" } else { "" }.into();
+        self.control.result = if self.count > 99 { "It shows 99+." } else { "" }.into();
         Reply::Stay
     }
 
     fn view(&self, ui: &mut Ui) {
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "-/+" }],
-            ui.tile(icon::MESSAGES, "messages", false).child(
+            &[Hint { key: "Z/C", action: "-/+" }],
+            ui.tile(icon::MESSAGES, "Messages", false).child(
                 ui.badge(
                     self.count.into(),
                     BadgeOptions { dot: self.control.state() == State::Compact, disabled: self.control.disabled() },

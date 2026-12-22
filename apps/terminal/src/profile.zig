@@ -99,7 +99,7 @@ pub fn prepareShell(arena: std.mem.Allocator, io: std.Io, environment: *const st
         var plain = try environment.clone(arena);
         try plain.put("SHELL", "/bin/sh");
         var command = try ptys.Command.shell(arena, &plain, null, null);
-        command.notice = try std.fmt.allocPrint(arena, "can't run {s}: using sh.", .{std.fs.path.basenamePosix(path)});
+        command.notice = try std.fmt.allocPrint(arena, "{s} can't run, so sh runs.", .{std.fs.path.basenamePosix(path)});
         return command;
     }
     const bash = ptys.shellKind(path) == .bash;
@@ -149,7 +149,7 @@ pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std
     }
     var command = try prepareShell(arena, io, environment);
     const shell = std.fs.path.basenamePosix(std.mem.span(command.path));
-    command.notice = try std.fmt.allocPrint(arena, "fish isn't installed: using {s}.", .{shell});
+    command.notice = try std.fmt.allocPrint(arena, "fish isn't installed, so {s} runs.", .{shell});
     return command;
 }
 
@@ -295,7 +295,7 @@ test "fish is found in PATH; without it the shell runs and says why" {
     // SHELL names a program that isn't there: sh runs, with a prompt that it can read.
     const missing = try prepareShell(arena.allocator(), io, &environment);
     try std.testing.expectEqualStrings("/bin/sh", std.mem.span(missing.path));
-    try std.testing.expectEqualStrings("can't run zsh: using sh.", missing.notice.?);
+    try std.testing.expectEqualStrings("zsh can't run, so sh runs.", missing.notice.?);
     var index: usize = 0;
     while (missing.envp[index]) |entry| : (index += 1) {
         const variable = std.mem.span(entry);
@@ -311,7 +311,7 @@ test "fish is found in PATH; without it the shell runs and says why" {
     try std.testing.expectEqual(null, findProgram(io, &environment, "fish", &fish_buffer));
     const fallback = try prepareFish(arena.allocator(), io, &environment);
     try std.testing.expectEqualStrings(shell, std.mem.span(fallback.path));
-    try std.testing.expectEqualStrings("fish isn't installed: using zsh.", fallback.notice.?);
+    try std.testing.expectEqualStrings("fish isn't installed, so zsh runs.", fallback.notice.?);
 
     // A file named fish that may not run doesn't count; one that may, does.
     try directory.dir.writeFile(io, .{ .sub_path = "fish", .data = "#!/bin/sh\n" });

@@ -1,7 +1,7 @@
 (* Hit test: which rectangle a point is in, with Rect.contains. *)
 
 (* Areas on the screen, in screen pixels, as a pointer would see them. *)
-let targets = [| ("save", Qubix.rect 20 40 80 30); ("cancel", Qubix.rect 120 40 80 30); ("list", Qubix.rect 20 84 180 40) |]
+let targets = [| ("Save", Qubix.rect 20 40 80 30); ("Cancel", Qubix.rect 120 40 80 30); ("List", Qubix.rect 20 84 180 40) |]
 
 let step = 6
 
@@ -39,8 +39,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("fxzc", "move"); ("esc", "back") ];
-  let hit = match List.find_opt (fun (_, rect) -> Qubix.rect_contains rect !x !y) (Array.to_list targets) with Some (name, _) -> name | None -> "nothing" in
+  hints [ ("FXZC", "Move"); ("Esc", "Back") ];
+  let hit = match List.find_opt (fun (_, rect) -> Qubix.rect_contains rect !x !y) (Array.to_list targets) with Some (name, _) -> name | None -> "Nothing" in
   (* The readout sits right of the areas, which keep their screen places. *)
   row () |> grow
   |> children
@@ -53,7 +53,7 @@ let view () =
 let demo =
   Demo.of_view
     {
-      name = "Hit test";
+      name = "Hit Test";
       category = Drawing;
       kind = Recipe;
       file = "hit_test";

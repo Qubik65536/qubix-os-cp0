@@ -36,7 +36,10 @@ pub const App = struct {
     bitmap: ?kit.IconBitmap = null,
     /// An official app brings a picture. It lasts as long as the list of apps (see installed.zig).
     picture: ?*const kit.picture.Picture = null,
+    /// The name of its folder, or what the maker of an official app calls it. See title.
     name: []const u8,
+    /// The title in the app.conf of an installed app, if it has one.
+    own_title: []const u8 = "",
     /// Null for an app that was installed.
     kind: ?Kind = null,
     /// The program that the app runs. One that comes with the system is a placeholder until its
@@ -65,6 +68,12 @@ pub const App = struct {
         return if (self.isOfficial()) self.id else self.name;
     }
 
+    /// The name as the screens show it: "Bank Shot" for bank-shot. It may lie in the buffer.
+    pub fn title(self: *const App, buffer: *[max_name]u8) []const u8 {
+        if (self.isOfficial()) return self.name;
+        return if (self.own_title.len > 0) self.own_title else kit.appTitle(self.name, buffer);
+    }
+
     /// What opening the app runs.
     pub fn launch(self: *const App) ?kit.Program {
         return .{
@@ -82,9 +91,10 @@ pub const App = struct {
 
     /// A tile of Home. A long name is cut, or `moved` pixels further to the left.
     pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool, moved: i32) void {
+        var buffer: [max_name]u8 = undefined;
         const bitmap = self.bitmap orelse self.icon.bitmap();
         const shown: kit.widgets.TileIcon = if (self.picture) |picture| .{ .picture = picture } else .{ .bitmap = &bitmap };
-        kit.widgets.drawTileWith(canvas, theme, rect, shown, self.name, is_selected, moved);
+        kit.widgets.drawTileWith(canvas, theme, rect, shown, self.title(&buffer), is_selected, moved);
     }
 
     /// The icon as an element. A picture takes the same room, so that names stay in line.
@@ -192,6 +202,20 @@ test "each kind of app fits the page it starts on" {
         try std.testing.expect(count > 0 and count <= per_page);
     }
     try std.testing.expectEqual(demo_count, demos.len);
+}
+
+test "an app shows its own title or one made from its name, and an official app the name it has" {
+    var buffer: [max_name]u8 = undefined;
+    for ([_]struct { App, []const u8 }{
+        .{ .{ .name = "bank-shot" }, "Bank Shot" },
+        .{ .{ .name = "gps" }, "GPS" },
+        .{ .{ .name = "pet", .own_title = "My Pet" }, "My Pet" },
+        .{ .{ .id = "official:dice", .name = "dice-cup" }, "dice-cup" },
+    }) |case| {
+        try std.testing.expectEqualStrings(case[1], case[0].title(&buffer));
+        // The title is only for the screens.
+        try std.testing.expectEqualStrings(if (case[0].isOfficial()) case[0].id else case[0].name, case[0].key());
+    }
 }
 
 test "only keyboard gets the volume keys" {

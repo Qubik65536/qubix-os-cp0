@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Font, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Time field",
+    name: "Time Field",
     category: Category::Fields,
     kind: Kind::Recipe,
     api: &[],
     terms: &["clock", "alarm", "hours", "minutes"],
-    use_case: "A time of day, such as an alarm.",
+    use_case: "Set a time of day, such as an alarm.",
     keys: "C passes 23:59 to 00:00.",
     result: "It wraps at midnight both ways and says so.",
 };
@@ -42,7 +42,7 @@ impl Demo for TimeField {
             return Reply::Stay;
         }
         let next = self.minutes + step * if self.control.state() == State::Hours { 60 } else { 1 };
-        self.control.result = if !(0..DAY).contains(&next) { "Crossed midnight" } else { "" }.into();
+        self.control.result = if !(0..DAY).contains(&next) { "Crossed Midnight" } else { "" }.into();
         self.minutes = next.rem_euclid(DAY);
         Reply::Stay
     }
@@ -50,7 +50,7 @@ impl Demo for TimeField {
     fn view(&self, ui: &mut Ui) {
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "-/+" }],
+            &[Hint { key: "Z/C", action: "-/+" }],
             ui.column().alignment(Align::Center).gap(Space::Medium).disabled(self.control.disabled()).children([
                 ui.textf(format_args!("{:02}:{:02}", self.minutes / 60, self.minutes % 60))
                     .font(Font::Clock)

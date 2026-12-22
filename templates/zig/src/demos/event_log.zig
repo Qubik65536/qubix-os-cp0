@@ -5,7 +5,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const kinds = [_][]const u8{ "door opened", "door closed", "motion" };
+const kinds = [_][]const u8{ "Door Opened", "Door Closed", "Motion" };
 const max = 20;
 const rows = 6;
 
@@ -58,9 +58,9 @@ const EventLog = struct {
 
     pub fn view(self: *const EventLog, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "1-3", .action = "log" },
-            .{ .key = "f/x", .action = "scroll" },
-            .{ .key = "bksp", .action = "clear" },
+            .{ .key = "1-3", .action = "Log" },
+            .{ .key = "F/X", .action = "Scroll" },
+            .{ .key = "Bksp", .action = "Clear" },
         });
         const lines = ui.column().padding(.small).gap(.medium);
         if (self.count == 0) _ = lines.child(ui.text("Press 1, 2 or 3 to log an event.").wrap());
@@ -75,7 +75,7 @@ const EventLog = struct {
 
 pub const demo = Demo.of(EventLog, .{
     .info = .{
-        .name = "Event log",
+        .name = "Event Log",
         .category = .recipes,
         .kind = .recipe,
         .api = &.{ "tickInterval", "tick" },

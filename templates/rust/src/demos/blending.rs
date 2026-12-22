@@ -57,7 +57,7 @@ impl Demo for Blending {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "opacity" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Opacity" }, Hint { key: "Esc", action: "Back" }]);
         let alpha = self.alpha;
         ui.add(ui.row().grow().children([
             ui.paint(move |canvas, rect, theme| draw_squares(alpha, canvas, rect, theme)).grow(),

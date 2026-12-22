@@ -23,11 +23,11 @@ let view () =
   let off = Control.disabled control in
   (* Closed, a summary line still shows the values. *)
   let body =
-    if !opened then description_list [| "Volume"; "Key sounds" |] [| "70%"; "on" |] else text "Volume 70%, key sounds on"
+    if !opened then description_list [| "Volume"; "Key Sounds" |] [| "70%"; "On" |] else text "Volume 70%, Key Sounds On"
   in
   accordion "Audio" ~expanded:!opened body ~selected:(not off) ~disabled:off
   |> fill_width
-  |> Control.view control ~hints:[ ("ent", if !opened then "collapse" else "expand") ]
+  |> Control.view control ~hints:[ ("Ent", if !opened then "Collapse" else "Expand") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -38,8 +38,8 @@ let demo =
       file = "accordion";
       api = [ "ui.accordion"; "ui.descriptionList" ];
       terms = [ "expand"; "collapse"; "section"; "show more" ];
-      use_case = "Details that most people skip, such as extra audio settings.";
-      keys = "Enter opens or closes.";
+      use_case = "Show details that most people skip, such as extra audio settings.";
+      keys = "Enter opens or closes it.";
       result = "Closed, a summary line still shows the values.";
     }
     ~handle_key view

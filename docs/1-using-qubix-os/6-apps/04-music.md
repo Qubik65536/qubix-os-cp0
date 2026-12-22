@@ -64,10 +64,10 @@ Next time, connect from the phone. It needs no new code.
 
 | What You See | What to Do |
 | --- | --- |
-| `No songs yet.` or `There is no folder of music.` | Copy songs into `~/Music`, as above. |
+| `There are no songs yet.` or `There is no folder of music.` | Copy songs into `~/Music`, as above. |
 | `Install ffmpeg to play music.` | Type `sudo apt install ffmpeg` in [Terminal](21-terminal.md). |
-| `No sound: install pulseaudio-utils.` | Type `sudo apt install pulseaudio-utils` in Terminal. |
-| You see `Can't play` and a name. | The file is damaged or of another kind. Music goes on with the next one. |
+| `There is no sound. Install pulseaudio-utils.` | Type `sudo apt install pulseaudio-utils` in Terminal. |
+| You see `Music can't play` and a name. | The file is damaged or of another kind. Music goes on with the next one. |
 | `Bluetooth is off. Turn it on to receive music.` | Turn it on in Quick Controls. |
 | `It shows no code. Is it yours?` | Press Allow only if you are connecting your own device right now. |
 | `X takes no keys: use its own.` | X stands for the name of the phone. It plays, but you control it there. |
@@ -77,7 +77,7 @@ Next time, connect from the phone. It needs no new code.
 
 - **Kinds of files:** Music plays MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs.
 - **Covers** keep their own colours. A song without one shows a note.
-- **Any app on the phone** can play here, also videos. Many apps send no title. Then you see the name of the app, or `Another app`.
+- **Any app on the phone** can play here, also videos. Many apps send no title. Then you see the name of the app, or `Another App`.
 - **Long names** move, so that you can read all of them.
 - **In the Keyboard app** the orange keys act on the connected computer instead.
 - **Headphones:** When you pull them out, a song pauses and a phone is muted, so that the speaker stays quiet. Space goes

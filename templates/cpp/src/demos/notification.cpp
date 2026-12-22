@@ -9,7 +9,7 @@ namespace {
 using control::Control;
 
 enum class State { normal, long_text, disabled };
-constexpr std::string_view states[] = {"Normal", "Long text", "Disabled"};
+constexpr std::string_view states[] = {"Normal", "Long Text", "Disabled"};
 constexpr std::string_view chats[] = {"Chat with Ana", "Chat with Ben", "Chat with Cai"};
 
 struct Notification {
@@ -39,8 +39,8 @@ struct Notification {
         if (shown) ui.notification(control.state() == State::long_text ? "Ben: are you coming to the party tonight?" : "Ben: on my way");
         // The banner takes the top of the content, so the states go to the bottom.
         control.view_states_below(ui, {
-            {"f/x", "move"},
-            {"ent", "dismiss"},
+            {"F/X", "Move"},
+            {"Ent", "Dismiss"},
         }, ui.menu(focus, chats).fill_width().disabled(control.disabled()));
     }
 };

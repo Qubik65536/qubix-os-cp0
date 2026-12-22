@@ -29,8 +29,8 @@ function runChecks() {
     ['ListState', 'List'],
     ['kit.ListState', 'List'],
     ['list_state', 'List'],
-    ['listWindow', 'Virtual list'],
-    ['list_window', 'Virtual list'],
+    ['listWindow', 'Virtual List'],
+    ['list_window', 'Virtual List'],
     ['drawTile', 'Tiles'],
     ['confirmation', 'Dialog'],
     ['focus trap', 'Dialog'],
@@ -67,7 +67,7 @@ function runChecks() {
   press('enter')
   press('x')
   press('enter')
-  check(showing().index === named('Key hints'), 'Enter, X, Enter opens Key hints')
+  check(showing().index === named('Key Hints'), 'Enter, X, Enter opens Key Hints')
   press('esc')
   press('esc')
   check(showing().index === -1, 'Esc goes back to the grid')

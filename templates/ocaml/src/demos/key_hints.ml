@@ -9,15 +9,15 @@ let screens =
   [|
     {
       name = "Home";
-      hints = [ ("ent", "open"); ("fxzc", "move"); ("spc", "find") ];
-      others = [ ("1-6", "open a tile"); ("d", "quick controls") ];
+      hints = [ ("Ent", "Open"); ("FXZC", "Move"); ("Spc", "Find") ];
+      others = [ ("1-6", "Open a Tile"); ("D", "Quick Controls") ];
       pages = Some (2, 0);
     };
-    { name = "Search"; hints = [ ("ent", "open"); ("esc", "back") ]; others = [ ("ctrl+spc", "input language") ]; pages = None };
+    { name = "Search"; hints = [ ("Ent", "Open"); ("Esc", "Back") ]; others = [ ("Ctrl+Spc", "Input Language") ]; pages = None };
     {
-      name = "An app";
-      hints = [ ("ent", "act"); ("f/x", "state"); ("fn+h", "help") ];
-      others = [ ("ctrl+s", "save"); ("ctrl+z", "undo") ];
+      name = "An App";
+      hints = [ ("Ent", "Act"); ("F/X", "State"); ("Fn+H", "Help") ];
+      others = [ ("Ctrl+S", "Save"); ("Ctrl+Z", "Undo") ];
       pages = None;
     };
   |]
@@ -47,19 +47,19 @@ let view () =
        ]
   |> add;
   add (spacer ());
-  add (text "live demo: hint bar  v" |> color Highlight |> padding Small)
+  add (text "Live Demo: Hint Bar  v" |> color Highlight |> padding Small)
 
 let demo =
   Demo.of_view
     {
-      name = "Key hints";
+      name = "Key Hints";
       category = Widgets;
       kind = Component;
       file = "key_hints";
       api = [ "ui.hints"; "ui.help"; "help.open"; "drawHintBar"; "Hint" ];
       terms = [ "hint bar" ];
-      use_case = "The keys a screen answers to, so nobody has to remember them.";
+      use_case = "Show the keys a screen answers to, so nobody has to remember them.";
       keys = "Z/C compares Home, Search and an app. Enter opens their help.";
-      result = "Short key names in badges, actions beside them, page dots at the right. The help lists all.";
+      result = "Badges show the keys, with actions beside them and page dots at the right. The help lists all.";
     }
     ~handle_key view

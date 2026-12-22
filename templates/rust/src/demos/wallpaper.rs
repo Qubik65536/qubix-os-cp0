@@ -39,7 +39,7 @@ impl Demo for Wallpaper {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "z/c", action: "switch" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "Z/C", action: "Switch" }, Hint { key: "Esc", action: "Back" }]);
         let cube = self.cube;
         // Behind the content: the wallpaper over the whole space between the bars, or the background alone.
         let behind = ui.paint(move |canvas, _, theme| {
@@ -51,7 +51,7 @@ impl Demo for Wallpaper {
         });
         ui.add(
             behind.grow().padding(Space::Small).child(
-                ui.text(if self.cube { "the wallpaper" } else { "the plain background" }).color(Role::Highlight),
+                ui.text(if self.cube { "The Wallpaper" } else { "The Plain Background" }).color(Role::Highlight),
             ),
         );
     }

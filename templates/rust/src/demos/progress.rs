@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Component,
     api: &["ui.progress"],
     terms: &["progress bar", "percent", "copy"],
-    use_case: "Work of known size, such as copying a file.",
+    use_case: "Show work of known size, such as copying a file.",
     keys: "C advances, Z goes back.",
     result: "Paused keeps the known value instead of resetting it.",
 };
@@ -40,7 +40,7 @@ impl Demo for Progress {
             return Reply::Stay;
         }
         if self.control.state() == State::Paused {
-            self.control.result = "Paused: the value stays".into();
+            self.control.result = "It's paused: the value stays.".into();
             return Reply::Stay;
         }
         self.done = (i32::from(self.done) + step * 10).clamp(0, 100) as u8;
@@ -52,13 +52,13 @@ impl Demo for Progress {
         let paused = self.control.state() == State::Paused;
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "-/+" }],
+            &[Hint { key: "Z/C", action: "-/+" }],
             ui.column().fill_width().gap(Space::Medium).children([
                 ui.text("Copying holiday.mp4").color(Role::Name),
                 ui.progress(
                     self.done,
                     ProgressOptions {
-                        caption: &ui.print(format_args!("{}%{}", self.done, if paused { "  paused" } else { "" })),
+                        caption: &ui.print(format_args!("{}%{}", self.done, if paused { "  Paused" } else { "" })),
                         muted: self.control.state() != State::Normal,
                     },
                 ),

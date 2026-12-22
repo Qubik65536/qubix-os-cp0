@@ -37,21 +37,21 @@ pub const Content = union(enum) {
     /// The name of the format, for the top right of the screen.
     pub fn label(self: Content) []const u8 {
         return switch (self) {
-            .text => "NDEF text",
+            .text => "NDEF Text",
             .link => |link| linkLabel(link.uri),
             .contact => "vCard",
-            .pin => "geo URI",
+            .pin => "Geo URI",
             .event => "iCalendar",
-            .other => |other| if (other.problem != null) "Broken record" else "Other record",
+            .other => |other| if (other.problem != null) "Broken Record" else "Other Record",
         };
     }
 };
 
-/// The kind of a link by its scheme, such as "HTTPS link".
+/// The kind of a link by its scheme, such as "HTTPS Link".
 pub fn linkLabel(uri: []const u8) []const u8 {
     const kinds = [_]struct { []const u8, []const u8 }{
-        .{ "https:", "HTTPS link" }, .{ "http:", "HTTP link" }, .{ "mailto:", "Email link" },
-        .{ "tel:", "Phone link" },   .{ "sms:", "SMS link" },
+        .{ "https:", "HTTPS Link" }, .{ "http:", "HTTP Link" }, .{ "mailto:", "Email Link" },
+        .{ "tel:", "Phone Link" },   .{ "sms:", "SMS Link" },
     };
     for (kinds) |kind| {
         if (uri.len >= kind[0].len and std.ascii.eqlIgnoreCase(uri[0..kind[0].len], kind[0])) return kind[1];
@@ -134,15 +134,15 @@ test "every kind is built into a message and read back as the same kind" {
     var out: [1024]u8 = undefined;
     const note = try classifyBytes(try textMessage("en", "Doors open at 6", &out));
     try std.testing.expectEqualStrings("Doors open at 6", note.text.text);
-    try std.testing.expectEqualStrings("NDEF text", note.label());
+    try std.testing.expectEqualStrings("NDEF Text", note.label());
 
     const link = try classifyBytes(try uriMessage("https://example.org/events/open-day", &out));
     try std.testing.expectEqualStrings("https://example.org/events/open-day", link.link.uri);
-    try std.testing.expectEqualStrings("HTTPS link", link.label());
+    try std.testing.expectEqualStrings("HTTPS Link", link.label());
 
     const pin = try classifyBytes(try uriMessage("geo:0.00000,0.00000", &out));
     try std.testing.expectEqualStrings("0.00000", pin.pin.latitude_text);
-    try std.testing.expectEqualStrings("geo URI", pin.label());
+    try std.testing.expectEqualStrings("Geo URI", pin.label());
 
     var card: [512]u8 = undefined;
     const contact = try classifyBytes(try mediaMessage("text/vcard", try vcard.write(.{ .name = "Workshop team", .organisation = "Maker club", .title = "Host" }, &card), &out));
@@ -169,15 +169,15 @@ test "a smart poster is a link with a title, and unknown or broken records say s
     try std.testing.expectEqualStrings("https://example.org/guide", link.link.uri);
 
     const other = try classifyBytes(try ndef.write(&.{.{ .tnf = .external, .type = "example.org:thing", .payload = "x" }}, &out));
-    try std.testing.expectEqualStrings("Other record", other.label());
+    try std.testing.expectEqualStrings("Other Record", other.label());
     const broken = try classifyBytes(try mediaMessage("text/vcard", "not a card", &out));
-    try std.testing.expectEqualStrings("Broken record", broken.label());
+    try std.testing.expectEqualStrings("Broken Record", broken.label());
     // The first known record wins over an unknown one before it.
     const mixed = try classifyBytes(try ndef.write(&.{
         .{ .tnf = .external, .type = "example.org:thing", .payload = "x" },
         .{ .tnf = .well_known, .type = "U", .payload = try ndef.uriPayload("tel:+10000000000", &uri_payload) },
     }, &out));
-    try std.testing.expectEqualStrings("Phone link", mixed.label());
+    try std.testing.expectEqualStrings("Phone Link", mixed.label());
 }
 
 test "only http and https addresses can be opened" {

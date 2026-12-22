@@ -85,9 +85,9 @@ struct Motion {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"fxzc", "push"},
-            {"spc", "pause"},
-            {"ent", "stop"},
+            {"FXZC", "Push"},
+            {"Spc", "Pause"},
+            {"Ent", "Stop"},
         });
         float speed = std::sqrt(speed_x * speed_x + speed_y * speed_y);
         // The area is the top of the content box, so the ball's numbers are screen pixels.
@@ -96,7 +96,7 @@ struct Motion {
                         static_cast<uint32_t>(std::max(0.0f, x)),
                         static_cast<uint32_t>(std::max(0.0f, y)),
                         static_cast<uint32_t>(std::max(0.0f, speed)),
-                        paused ? "  paused" : "").padding_x(Space::small));
+                        paused ? "  Paused" : "").padding_x(Space::small));
     }
 };
 
@@ -111,7 +111,7 @@ extern constexpr Demo demo = Demo::of<Motion>({
         .kind = Kind::helper,
         .api = api,
         .terms = terms,
-        .use = "Animation with ticks. The app sleeps when nothing moves.",
+        .use = "Animate with ticks. The app sleeps when nothing moves.",
         .keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.",
         .result = "It slows down and stops asking for ticks. Paused, it asks for none.",
     },

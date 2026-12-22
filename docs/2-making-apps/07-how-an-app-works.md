@@ -21,11 +21,11 @@ waits doesn't use the processor.
 
 <!-- from ../../kit/ui/tests.zig -->
 ```zig
-const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "open") });
+const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "Open") });
 
 pub fn view(self: *const App, b: kit.Builder) kit.Screen {
     return .{
-        .title = "find",
+        .title = "Find",
         .body = b.column(.{
             b.list(&self.rows, &names, .{ .scroll_bar = true }),
             b.text("3 apps").color(.highlight).paddingX(.small),
@@ -62,14 +62,14 @@ key, and `keys.hints()` the hints, so the bar can't name a key that does somethi
 
 | Part | What It Does |
 | --- | --- |
-| `.press(.enter, "open")` | It acts once for each press, so a held Enter opens one thing. |
+| `.press(.enter, "Open")` | It acts once for each press, so a held Enter opens one thing. |
 | `.repeatable(.right, "+")` | It acts again while the key is held. |
 | `.up`, `.down`, `.left`, `.right` | They are F, X, Z and C, or their arrows. |
 | `.{ .named = .up }` | It is the arrow alone, for a screen where letters type. |
 | An Empty Hint, `""` | The key works, and no hint names it. |
 | `.remap(.reset, .space)` | It moves an action to another key, and its hint with it. |
-| `.relabel(.reset, "zero")` | It changes only the hint. |
-| `.group(.up, .down, "select")` | It shows two keys in one hint, `f/x select`. |
+| `.relabel(.reset, "Zero")` | It changes only the hint. |
+| `.group(.up, .down, "Select")` | It shows two keys in one hint, `F/X Select`. |
 | `kit.Hints.of` | It takes hints that you write by hand. |
 
 No binding acts together with Ctrl, Alt, Shift, Sym or Fn: test these keys in `handleKey` yourself.

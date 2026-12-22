@@ -6,7 +6,7 @@ const kit = @import("kit");
 pub const Radio = struct {
     number: u32,
     mhz: f64,
-    /// What is sent there, such as "voice".
+    /// What is sent there, such as "Voice".
     use: kit.Text(12),
 };
 

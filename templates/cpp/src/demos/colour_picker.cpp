@@ -40,7 +40,7 @@ struct ColourPicker {
         auto swatches = ui.row().gap(Space::small);
         for (size_t index = 0; index < std::size(roles); index++)
             swatches.child(swatch(ui, roles[index], control.state() == State::contrast, index == chosen.selected));
-        control.view(ui, {{"z/c", "choose"}}, ui.column().gap(Space::medium).disabled(control.disabled()).children(
+        control.view(ui, {{"Z/C", "Choose"}}, ui.column().gap(Space::medium).disabled(control.disabled()).children(
             swatches,
             ui.text(role_names[chosen.selected]).color(Role::name)));
     }
@@ -52,7 +52,7 @@ constexpr std::string_view terms[] = {"color picker", "colour role", "accent", "
 
 extern constexpr Demo demo = Demo::of<ColourPicker>({
     .info = {
-        .name = "Colour picker",
+        .name = "Colour Picker",
         .category = Category::fields,
         .kind = Kind::recipe,
         .api = api,

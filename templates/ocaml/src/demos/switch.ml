@@ -4,7 +4,7 @@ type state = Normal | Compact | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disabled, "Disabled") |]
 (* The kit's state turns it over once for each press and gives the hint. *)
-let mute = ref { (Qubix.Toggle.make false) with keys = Qubix.Bindings.relabel Qubix.Toggle.default_keys () "switch" }
+let mute = ref { (Qubix.Toggle.make false) with keys = Qubix.Bindings.relabel Qubix.Toggle.default_keys () "Switch" }
 
 (* The guide picked another state. *)
 let state_changed () = mute := { !mute with disabled = Control.disabled control }
@@ -18,11 +18,11 @@ let handle_key key : Demo.reply =
       (match outcome with
       | Qubix.Ignored -> ()
       | Used -> control.result <- Control.disabled_result
-      | Changed -> control.result <- (if next.on then "Sound muted" else "Sound on"));
+      | Changed -> control.result <- (if next.on then "Sound Muted" else "Sound On"));
       Stay
 
 let view () =
-  let label = if Control.state control = Compact then "" else "Mute sound" in
+  let label = if Control.state control = Compact then "" else "Mute Sound" in
   Qubix.Hint.add (Qubix.Toggle.hints !mute);
   Qubix.Ui.toggle_switch !mute.on ~label ~disabled:!mute.disabled |> Control.view control ~hints:[]
 
@@ -35,8 +35,8 @@ let demo =
       file = "switch";
       api = [ "ui.toggleSwitch"; "SwitchState" ];
       terms = [ "on off"; "setting" ];
-      use_case = "A setting that applies at once, such as Mute in Quick Controls.";
+      use_case = "Change a setting that applies at once, such as Mute in Quick Controls.";
       keys = "Enter switches.";
-      result = "The word on or off repeats the position, even in Compact.";
+      result = "The word On or Off repeats the position, even in Compact.";
     }
     ~handle_key view

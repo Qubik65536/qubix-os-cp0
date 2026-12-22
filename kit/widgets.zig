@@ -225,11 +225,11 @@ fn drawNotice(canvas: *Canvas, theme: *const Theme, part: u32, whole: u32, color
 pub fn drawHoldNotice(canvas: *Canvas, theme: *const Theme, hold: events.Hold) void {
     const ms = std.math.clamp(hold.ms, events.tap_ms, events.hold_ms);
     drawNotice(canvas, theme, ms - events.tap_ms, events.hold_ms - events.tap_ms, theme.highlight);
-    const key = @tagName(hold.key);
+    const key = if (hold.key == .esc) "Esc" else "Tab";
     const badge_width = mono.measure(key) + 8;
     canvas.fill(.{ .x = notice_left, .y = notice_text_top - 2, .w = badge_width, .h = mono.cap_height + 5 }, theme.main);
     mono.draw(canvas, notice_left + 4, notice_text_top, key, theme.text_on_main);
-    mono.draw(canvas, notice_left + badge_width + 5, notice_text_top, if (hold.key == .esc) "hold to go home" else "hold to lock", theme.text);
+    mono.draw(canvas, notice_left + badge_width + 5, notice_text_top, if (hold.key == .esc) "Hold to Go Home" else "Hold to Lock", theme.text);
     var buffer: [8]u8 = undefined;
     const seconds = std.fmt.bufPrint(&buffer, "{d} s", .{std.math.divCeil(u32, events.hold_ms - ms, 1000) catch unreachable}) catch unreachable;
     mono.drawRightAligned(canvas, notice_right, notice_text_top, seconds, theme.highlight);
@@ -244,7 +244,7 @@ pub fn drawMessage(canvas: *Canvas, theme: *const Theme, text: []const u8) void 
 /// The warning that the battery is low.
 pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, percent: u8) void {
     var buffer: [message_room]u8 = undefined;
-    drawMessage(canvas, theme, std.fmt.bufPrint(&buffer, "Battery at {d}%. Connect the charger", .{percent}) catch unreachable);
+    drawMessage(canvas, theme, std.fmt.bufPrint(&buffer, "Connect the charger: {d}% is left.", .{percent}) catch unreachable);
 }
 
 /// The volume or the brightness that an orange key has just set. Without sound the bar is
@@ -482,7 +482,7 @@ test "a long name is cut to fit its tile, and scrolled it shows its end" {
 
 test "many pages show as a number, and so do dots that would reach the hints" {
     const test_theme = themes.BuiltIn.default.load();
-    const hints = [_]Hint{ .{ .key = "ent", .action = "open" }, .{ .key = "tab", .action = "menu" }, .{ .key = "spc", .action = "find" } };
+    const hints = [_]Hint{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Tab", .action = "Menu" }, .{ .key = "Spc", .action = "Find" } };
     const room = roomForPages(&hints);
     try std.testing.expect((PageIndicator{ .count = 9, .current = 0 }).hasDots(room));
     try std.testing.expect(!(PageIndicator{ .count = 10, .current = 0 }).hasDots(room));
@@ -503,7 +503,7 @@ test "many pages show as a number, and so do dots that would reach the hints" {
 
 test "Home's four hints leave room for six dots, or for the longest page number" {
     const test_theme = themes.BuiltIn.default.load();
-    const hints = [_]Hint{ .{ .key = "ent", .action = "open" }, .{ .key = "tab", .action = "menu" }, .{ .key = "spc", .action = "find" }, .{ .key = "a", .action = "all" } };
+    const hints = [_]Hint{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Tab", .action = "Menu" }, .{ .key = "Spc", .action = "Find" }, .{ .key = "A", .action = "All" } };
     const last: PageIndicator = .{ .count = 32, .current = 31 };
     for ([_]PageIndicator{ .{ .count = 1, .current = 0 }, .{ .count = 6, .current = 5 }, .{ .count = 7, .current = 6 }, .{ .count = 14, .current = 11 }, last }) |pages| {
         drawn.clear(test_theme.background);

@@ -5,7 +5,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const labels = [_][]const u8{ "Page  l/m", "Pages  f/x" };
+const labels = [_][]const u8{ "Page  L/M", "Pages  F/X" };
 const most = 6;
 
 const PageDots = struct {
@@ -29,8 +29,8 @@ const PageDots = struct {
 
     pub fn view(self: *const PageDots, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "l/m", .action = "page" },
-            .{ .key = "f/x", .action = "pages" },
+            .{ .key = "L/M", .action = "Page" },
+            .{ .key = "F/X", .action = "Pages" },
         });
         ui.pages(self.count, self.pages.selected);
         const values = [_][]const u8{
@@ -39,19 +39,19 @@ const PageDots = struct {
         };
         ui.add(.{
             ui.column().padding(.small).gap(.large).children(.{
-                ui.text("pages: a count and the current one").color(.highlight),
+                ui.text("Pages: a Count and the Current One").color(.highlight),
                 ui.descriptionList(&labels, &values, .{}),
             }),
             ui.spacer(),
             // Over the dots, at the right end of the hint bar.
-            ui.row().justify(.end).padding(.small).child(ui.text("live demo  v").color(.highlight)),
+            ui.row().justify(.end).padding(.small).child(ui.text("Live Demo  v").color(.highlight)),
         });
     }
 };
 
 pub const demo = Demo.of(PageDots, .{
     .info = .{
-        .name = "Page dots",
+        .name = "Page Dots",
         .category = .widgets,
         .kind = .component,
         .api = &.{ "ui.pages", "PageIndicator", "TabsState.pages" },

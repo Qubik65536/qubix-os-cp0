@@ -38,8 +38,8 @@ const Clipping = struct {
 
     pub fn view(self: *const Clipping, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "esc", .action = "back" },
+            .{ .key = "FXZC", .action = "Move" },
+            .{ .key = "Esc", .action = "Back" },
         });
         ui.add(.{
             ui.paint(Position{ .x = self.x, .y = self.y }, drawShape).grow(),

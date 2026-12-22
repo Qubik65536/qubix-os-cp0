@@ -59,11 +59,11 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
         error.NoPower => if (power.needsPassword())
             "The chip needs an overlay, which root loads. Open NFC, and it asks for your password."
         else
-            std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
+            std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
         error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2A. Turn the device off, push the CC1101 cap on and start again.", .{identity}) catch null,
         error.OtherField => "Another reader's field is here. Move away from it and open NFC again.",
         error.NoOscillator, error.NoField => std.fmt.bufPrint(&problem_buffer, "The chip answers but doesn't start ({t}).", .{err}) catch null,
-        else => kit.caps.deviceProblem(io, st25r3916.default_path, "Run sudo dtoverlay " ++ st25r3916.overlay, &problem_buffer),
+        else => kit.caps.deviceProblem(io, st25r3916.default_path, "Run sudo dtoverlay " ++ st25r3916.overlay ++ " and open NFC again.", &problem_buffer),
     };
 }
 

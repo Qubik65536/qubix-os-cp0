@@ -250,8 +250,8 @@ const Entry = enum {
             .join => "Join",
             .leave => "Disconnect",
             .forget => "Forget",
-            .hidden => "Join a hidden network",
-            .look => "Look again",
+            .hidden => "Join a Hidden Network",
+            .look => "Look Again",
         };
     }
 };
@@ -687,19 +687,19 @@ pub const Wifi = struct {
     }
 
     fn valueOf(b: kit.Builder, network: *const Network) []const u8 {
-        if (network.is_active) return "connected";
-        const signal = network.signal orelse return "away";
-        const kind = if (network.isKnown()) "saved " else switch (network.security) {
-            .open, .enhanced => "open ",
-            .login => "login ",
-            .wep => "old ",
+        if (network.is_active) return "Connected";
+        const signal = network.signal orelse return "Away";
+        const kind = if (network.isKnown()) "Saved " else switch (network.security) {
+            .open, .enhanced => "Open ",
+            .login => "Login ",
+            .wep => "Old ",
             .wpa, .wpa3 => "",
         };
         return b.format("{s}{d}%", .{ kind, signal });
     }
 
     fn rows(self: *const Wifi, b: kit.Builder) kit.Element {
-        if (self.list.count == 0) return b.emptyState(if (self.has_read) "No networks" else "Looking for networks", .{ .detail = if (self.has_read) "Tab looks again. Wi-Fi must be on." else "" });
+        if (self.list.count == 0) return b.emptyState(if (self.has_read) "No networks were found." else "Looking for Networks", .{ .detail = if (self.has_read) "Tab looks again. Wi-Fi must be on." else "" });
         const first = self.state.first(self.list.count);
         var items: [6]kit.ui.ListItem = undefined;
         const shown = self.list.all()[first..@min(first + items.len, self.list.count)];
@@ -716,7 +716,7 @@ pub const Wifi = struct {
             .nothing => if (self.message.length > 0) self.message.get() else null,
             .adding, .joining => "Joining...",
             .keeping => self.message.get(),
-            .undoing => if (self.message.length > 0) self.message.get() else "Taking it away again...",
+            .undoing => if (self.message.length > 0) self.message.get() else "Taking It Away Again...",
             .leaving => "Disconnecting...",
             .forgetting => "Forgetting...",
         };
@@ -725,23 +725,23 @@ pub const Wifi = struct {
     pub fn view(self: *const Wifi, b: kit.Builder) kit.Screen {
         return self.change.over(b, switch (self.mode) {
             .password => .{
-                .title = "networks / join",
+                .title = "Networks / Join",
                 .body = b.column(.{
                     b.textf("Password of {s}", .{self.target.ssid.get()}).ellipsis(),
                     b.input(&self.secret, ""),
-                    b.text("At least 8 characters.").color(if (isPassword(self.secret.text())) .disabled else .text),
+                    b.text("It has at least 8 characters.").color(if (isPassword(self.secret.text())) .disabled else .text),
                 }).gap(.medium).padding(.medium),
-                .hints = .of(if (isPassword(self.secret.text())) &.{ .{ .key = "ent", .action = "join" }, kit.showHint(self.secret.is_shown), .{ .key = "esc", .action = "cancel" } } else &.{ kit.showHint(self.secret.is_shown), .{ .key = "esc", .action = "cancel" } }),
+                .hints = .of(if (isPassword(self.secret.text())) &.{ .{ .key = "Ent", .action = "Join" }, kit.showHint(self.secret.is_shown), .{ .key = "Esc", .action = "Cancel" } } else &.{ kit.showHint(self.secret.is_shown), .{ .key = "Esc", .action = "Cancel" } }),
                 .focus = &self.secret,
             },
             .hidden => .{
-                .title = "networks / hidden",
+                .title = "Networks / Hidden",
                 .body = b.column(.{ self.hidden.view(b), b.text("An open network has no password.") }).gap(.medium).padding(.medium),
                 // On the password the hint for it takes the place of the one for Esc.
                 .hints = .of(&.{
-                    .{ .key = "tab", .action = "field" },
-                    .{ .key = "ent", .action = "join" },
-                    if (self.hidden.focus == .password) kit.showHint(self.hidden.controlConst(.password).is_shown) else .{ .key = "esc", .action = "cancel" },
+                    .{ .key = "Tab", .action = "Field" },
+                    .{ .key = "Ent", .action = "Join" },
+                    if (self.hidden.focus == .password) kit.showHint(self.hidden.controlConst(.password).is_shown) else .{ .key = "Esc", .action = "Cancel" },
                 }),
                 .focus = self.hidden.textFocus(),
             },
@@ -751,21 +751,21 @@ pub const Wifi = struct {
                 const offered = self.entries(&buffer);
                 for (labels[0..offered.len], offered) |*label, entry| label.* = entry.label();
                 break :menu .{
-                    .title = if (self.selected()) |network| b.format("networks / {s}", .{network.ssid.get()}) else "networks",
+                    .title = if (self.selected()) |network| b.format("Networks / {s}", .{network.ssid.get()}) else "Networks",
                     .body = b.menu(&self.menu, labels[0..offered.len]),
-                    .hints = .of(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "back" } }),
+                    .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
                 };
             },
             .list, .question => .{
-                .title = if (self.reading == .scan or self.reading == .nearby) "settings / looking" else "settings / networks",
+                .title = if (self.reading == .scan or self.reading == .nearby) "Settings / Looking" else "Settings / Networks",
                 .body = self.rows(b),
                 .notification = self.status(),
                 .modal = if (self.mode == .question) b.dialog(&self.question) else null,
                 .hints = .of(&.{
-                    .{ .key = "f/x", .action = "move" },
-                    .{ .key = "ent", .action = if (self.selected()) |network| (if (network.is_active) "open" else "join") else "join" },
-                    .{ .key = "tab", .action = "more" },
-                    .{ .key = "esc", .action = "back" },
+                    .{ .key = "F/X", .action = "Move" },
+                    .{ .key = "Ent", .action = if (self.selected()) |network| (if (network.is_active) "Open" else "Join") else "Join" },
+                    .{ .key = "Tab", .action = "More" },
+                    .{ .key = "Esc", .action = "Back" },
                 }),
             },
         });

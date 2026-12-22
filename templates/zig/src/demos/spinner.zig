@@ -18,7 +18,7 @@ const Spinner = struct {
     /// The guide picked another state.
     pub fn stateChanged(self: *Spinner) void {
         self.running = false;
-        if (self.control.state() == .retry) self.control.result = "Refresh failed. Enter retries.";
+        if (self.control.state() == .retry) self.control.result = "The refresh failed. Enter retries.";
     }
 
     pub fn handleKey(self: *Spinner, event: kit.KeyEvent) Reply {
@@ -39,7 +39,7 @@ const Spinner = struct {
     }
 
     pub fn view(self: *const Spinner, ui: *kit.Ui) void {
-        const hints = [_]kit.widgets.Hint{.{ .key = "ent", .action = if (self.running) "stop" else "start" }};
+        const hints = [_]kit.widgets.Hint{.{ .key = "Ent", .action = if (self.running) "Stop" else "Start" }};
         self.control.view(ui, &hints, ui.spinner(self.angle, self.running));
     }
 };
@@ -51,7 +51,7 @@ pub const demo = Demo.of(Spinner, .{
         .kind = .component,
         .api = &.{"ui.spinner"},
         .terms = &.{ "loading", "busy", "activity", "refresh" },
-        .use = "Work of unknown length, such as refreshing the Store.",
+        .use = "Show work of unknown length, such as refreshing the Store.",
         .keys = "Enter starts or stops.",
         .result = "Stopped, it asks for no ticks, so the app sleeps.",
     },

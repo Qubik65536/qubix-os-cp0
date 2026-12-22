@@ -83,7 +83,7 @@ let language_named key =
   match List.assoc_opt key languages with
   | Some language -> Ok language
   | None when List.mem key planned -> Error (key ^ " templates are planned.")
-  | None -> Error ("unknown language: " ^ key ^ ". Choose zig, cpp, rust or ocaml.")
+  | None -> Error (Printf.sprintf "The language %S is unknown. Choose zig, cpp, rust or ocaml." key)
 
 (* Runs a program in a folder and stops on failure. *)
 let run_in folder command =
@@ -91,7 +91,7 @@ let run_in folder command =
   Sys.chdir folder;
   let status = Sys.command (Filename.quote_command (List.hd command) (List.tl command)) in
   Sys.chdir here;
-  if status = 0 then Ok () else Error (String.concat " " command ^ " failed in " ^ folder)
+  if status = 0 then Ok () else Error (String.concat " " command ^ " failed in " ^ folder ^ ".")
 
 let ( let* ) = Result.bind
 
@@ -113,7 +113,7 @@ let create ~root ~cwd ~language:key ~catalogue argument =
   let name = Filename.basename folder in
   if not (App.valid_name name) then
     Error (App.bad_name name)
-  else if Sys.file_exists folder then Error (folder ^ " already exists")
+  else if Sys.file_exists folder then Error (folder ^ " already exists.")
   else begin
     Files.make_folder folder;
     let kit = Files.relative ~from:folder (Filename.concat root "kit") in
@@ -168,8 +168,8 @@ let install ~root ~cwd argument =
 
 let uninstall name =
   let folder = Filename.concat (apps_folder ()) name in
-  if not (App.valid_name name) then Error (name ^ " is not an app name")
-  else if not (Sys.file_exists folder) then Error (name ^ " is not installed")
+  if not (App.valid_name name) then Error (name ^ " isn't an app name.")
+  else if not (Sys.file_exists folder) then Error (name ^ " isn't installed.")
   else Ok (Files.remove folder)
 
 (* The names of the apps installed for the emulator, and the folder they are in. Home leaves out
@@ -215,8 +215,8 @@ let compare ~root ~cwd ~only ~fuzz arguments =
       let catalogue = Sys.file_exists (Filename.concat reference_folder "src/demos") in
       let names = if catalogue then Compare.demo_names reference_folder else [] in
       let names = match only with [] -> names | only -> List.filter (fun name -> List.mem name only) names in
-      if catalogue && names = [] then Error "no demo has that name"
-      else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none"
+      if catalogue && names = [] then Error "No demo has that name."
+      else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none."
       else
         let runs =
           if catalogue then Compare.catalogue_runs ~fuzz_runs:fuzz names else Compare.counter_runs ~fuzz_runs:fuzz ()
@@ -224,13 +224,13 @@ let compare ~root ~cwd ~only ~fuzz arguments =
         (* Its own folder, so that two compares at once don't share a framebuffer. *)
         let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
         let report = Compare.programs ~runs ~reference ~others:(List.map snd others) ~output () in
-        if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "%d random runs, %d frames: all the same." fuzz report.frames)
+        if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "The %d frames of %d random runs are all the same." report.frames fuzz)
         else if report.differing = [] && catalogue then
-          Ok (Printf.sprintf "%d demos, %d frames: all the same." (List.length names) report.frames)
-        else if report.differing = [] then Ok (Printf.sprintf "%d runs, %d frames: all the same." (List.length runs) report.frames)
+          Ok (Printf.sprintf "The %d frames of %d demos are all the same." report.frames (List.length names))
+        else if report.differing = [] then Ok (Printf.sprintf "The %d frames of %d runs are all the same." report.frames (List.length runs))
         else
           Error
             (String.concat "\n" report.differing
             ^ Printf.sprintf "\n%d runs of %d frames differ. The pictures and the apps' log are in %s."
                 (List.length report.differing) report.frames output)
-  | _ -> Error "compare needs two apps or more"
+  | _ -> Error "./qubix compare needs two apps or more."

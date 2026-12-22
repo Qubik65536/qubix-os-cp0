@@ -51,7 +51,7 @@ pub fn nav(event: KeyEvent) ?Nav {
 const page_letters: TabsState.Keys = TabsState.Keys.init(.{
     .previous = .repeatable('l', ""),
     .next = .repeatable('m', ""),
-}).group(.previous, .next, "page");
+}).group(.previous, .next, "Page");
 const page_named: TabsState.Keys = page_letters.remap(.previous, .pgup).remap(.next, .pgdn);
 
 /// Whether a key turns to the next page or to the one before: L and M, or Page Up and Page Down.
@@ -89,9 +89,9 @@ pub const ListState = struct {
     pub const default_keys: Keys = Keys.init(.{
         .up = .repeatable(.up, ""),
         .down = .repeatable(.down, ""),
-        .open = .press(.enter, "open"),
-        .back = .press(.esc, "back"),
-    }).group(.up, .down, "select");
+        .open = .press(.enter, "Open"),
+        .back = .press(.esc, "Back"),
+    }).group(.up, .down, "Select");
 
     pub const Scroll = enum {
         /// Once the list scrolls, the selection is on the last row in view, as on Home and in
@@ -217,7 +217,7 @@ pub const TabsState = struct {
     pub const default_keys: Keys = Keys.init(.{
         .previous = .repeatable(.left, ""),
         .next = .repeatable(.right, ""),
-    }).group(.previous, .next, "switch");
+    }).group(.previous, .next, "Switch");
 
     pub const Event = union(enum) {
         select: usize,
@@ -368,23 +368,23 @@ test "a list and tabs give the hints of their keys, and none for what can't happ
     var list: ListState = .{};
     const all = list.hints(3);
     try std.testing.expectEqual(3, all.len);
-    try std.testing.expectEqualStrings("f/x", bindings.badge(all.slice()[0].keys, &buffer));
-    try std.testing.expectEqualStrings("open", all.slice()[1].action);
+    try std.testing.expectEqualStrings("F/X", bindings.badge(all.slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Open", all.slice()[1].action);
     try std.testing.expectEqual(1, list.hints(0).len);
     list.typing = true;
-    try std.testing.expectEqualStrings("fn+f/x", bindings.badge(list.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Fn+F/X", bindings.badge(list.hints(3).slice()[0].keys, &buffer));
     var tabs: TabsState = .{ .vertical = true };
-    try std.testing.expectEqualStrings("f/x", bindings.badge(tabs.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("F/X", bindings.badge(tabs.hints(3).slice()[0].keys, &buffer));
     tabs.disabled = true;
     try std.testing.expectEqual(0, tabs.hints(3).len);
 }
 
 test "a list's keys can move, and the hint follows" {
-    var list: ListState = .{ .keys = ListState.default_keys.remap(.open, .space).relabel(.back, "quit") };
+    var list: ListState = .{ .keys = ListState.default_keys.remap(.open, .space).relabel(.back, "Quit") };
     try std.testing.expectEqual(null, list.handleKey(press(.{ .named = .enter }), 3));
     try std.testing.expectEqual(ListState.Event{ .confirm = 0 }, list.handleKey(press(.{ .named = .space }), 3).?);
-    try std.testing.expectEqualStrings("spc", list.hints(3).slice()[1].keys.one.badge());
-    try std.testing.expectEqualStrings("quit", list.hints(3).slice()[2].action);
+    try std.testing.expectEqualStrings("Spc", list.hints(3).slice()[1].keys.one.badge());
+    try std.testing.expectEqualStrings("Quit", list.hints(3).slice()[2].action);
 }
 
 test "tabs wrap, follow their axis, and refuse while disabled" {
@@ -447,14 +447,14 @@ test "tabs that aren't pages leave L and M alone, and go round while a key is he
 test "pages leave the letters to a text field, and the hints say so" {
     var pages: TabsState = .{ .pages = true };
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("z/c", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
-    try std.testing.expectEqualStrings("l/m", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
+    try std.testing.expectEqualStrings("Z/C", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("L/M", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
     pages.typing = true;
     for ("lmzc") |letter| try std.testing.expectEqual(null, pages.handleKey(press(.{ .character = letter }), 3));
     try std.testing.expectEqual(TabsState.Event{ .select = 1 }, pages.handleKey(press(.{ .named = .pgdn }), 3).?);
     try std.testing.expectEqual(TabsState.Event{ .select = 2 }, pages.handleKey(press(.{ .named = .right }), 3).?);
-    try std.testing.expectEqualStrings("fn+z/c", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
-    try std.testing.expectEqualStrings("fn+l/m", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
+    try std.testing.expectEqualStrings("Fn+Z/C", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("Fn+L/M", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
     try std.testing.expectEqual(0, pages.hints(1).len);
 }
 

@@ -5,12 +5,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Date, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Date picker",
+    name: "Date Picker",
     category: Category::Fields,
     kind: Kind::Recipe,
     api: &["Date.fromDays"],
     terms: &["calendar", "day", "Date"],
-    use_case: "A day, such as for an event.",
+    use_case: "Pick a day, such as for an event.",
     keys: "Z/C moves a day.",
     result: "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
 };
@@ -43,7 +43,7 @@ impl Demo for DatePicker {
         let before = Date::from_days(self.days as u32);
         self.days = (self.days + step * if self.control.state() == State::Week { 7 } else { 1 }).max(0);
         let month_changed = Date::from_days(self.days as u32).month != before.month;
-        self.control.result = if month_changed { "A new month" } else { "" }.into();
+        self.control.result = if month_changed { "A New Month" } else { "" }.into();
         Reply::Stay
     }
 
@@ -52,7 +52,7 @@ impl Demo for DatePicker {
         // In the system font: the clock font has digits only, and a date has letters.
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "day" }],
+            &[Hint { key: "Z/C", action: "Day" }],
             ui.column()
                 .alignment(Align::Center)
                 .gap(Space::Medium)

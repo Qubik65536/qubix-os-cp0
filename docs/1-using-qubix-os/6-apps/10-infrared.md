@@ -20,7 +20,7 @@ Infrared makes the device a remote control for a television or another machine. 
 
 ### Learn a Button
 
-1. Choose an empty button. Below it says `new`.
+1. Choose an empty button. Below it says `New`.
 2. Press **L**.
 3. Point your old remote at the device, and press the button on it. The bottom line shows what arrived.
 4. Press **Enter** to save. **L** tries again, and Esc cancels.
@@ -34,7 +34,7 @@ Infrared makes the device a remote control for a television or another machine. 
 ### Add a Remote or a Page
 
 1. Press **M**.
-2. Choose **New remote** or **New page** with F and X, and press **Enter**.
+2. Choose **New Remote** or **New Page** with F and X, and press **Enter**.
 
 The same menu clears a button, and deletes a page or a remote. It asks first, and **Cancel** is selected.
 
@@ -42,10 +42,10 @@ The same menu clears a button, and deletes a page or a remote. It asks first, an
 
 | What You See | What to Do |
 | --- | --- |
-| `Empty / press L to learn` | Nothing is saved on this button yet. |
-| `No infrared transmitter` or `No infrared receiver` | Infrared can't find that part. The check below says more. |
-| You see `No permission for` and a name. | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
-| You see `infrared.conf line` and a number. | That line of the file has a mistake. Correct it in [Editor](02-editor.md). |
+| `It's empty. Press L to learn it.` | Nothing is saved on this button yet. |
+| `No Infrared Transmitter` or `No Infrared Receiver` | Infrared can't find that part. The check below says more. |
+| You see `No Permission for` and a name. | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
+| You see `Check line` and a number. | That line of `infrared.conf` has a mistake. Correct it in [Editor](02-editor.md). |
 
 `/usr/lib/qubix/qubix-infrared --check` in Terminal says what it finds. Then press a button of a remote within five
 seconds.

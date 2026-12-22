@@ -26,11 +26,11 @@ struct Wallpaper {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"z/c", "switch"},
-            {"esc", "back"},
+            {"Z/C", "Switch"},
+            {"Esc", "Back"},
         });
         ui.add(ui.paint<draw_behind>(cube).grow().padding(Space::small)
-                   .child(ui.text(cube ? "the wallpaper" : "the plain background").color(Role::highlight)));
+                   .child(ui.text(cube ? "The Wallpaper" : "The Plain Background").color(Role::highlight)));
     }
 };
 

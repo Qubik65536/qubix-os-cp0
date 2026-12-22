@@ -68,14 +68,14 @@ pub fn scope(writer: *std.Io.Writer, now_ms: i64, khz: u32, seconds: []const ?i1
     }
 }
 
-/// Why a reading wasn't saved, in plain words.
+/// Why a reading wasn't saved, in the few words that the hint bar has room for.
 pub fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoHomeFolder => "no home folder",
-        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/sub-ghz is read-only",
-        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
-        error.NoBurst => "the burst is gone",
-        else => "can't write ~/sub-ghz",
+        error.NoHomeFolder => "No Home Folder",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/sub-ghz Is Read-Only",
+        error.NoSpaceLeft, error.DiskQuota => "The Disk Is Full",
+        error.NoBurst => "The Burst Is Gone",
+        else => "Can't Write ~/sub-ghz",
     };
 }
 

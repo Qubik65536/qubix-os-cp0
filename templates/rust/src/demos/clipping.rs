@@ -50,7 +50,7 @@ impl Demo for Clipping {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "fxzc", action: "move" }, Hint { key: "esc", action: "back" }]);
+        ui.hints(&[Hint { key: "FXZC", action: "Move" }, Hint { key: "Esc", action: "Back" }]);
         // The rectangle at its place on the screen, wherever that is: the canvas cuts it at the edge.
         let shape = Rect::new(self.x, self.y, SHAPE_W, SHAPE_H);
         ui.add([

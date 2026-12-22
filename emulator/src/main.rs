@@ -32,14 +32,14 @@ fn open_window(path: PathBuf, panel: bool, cx: &mut App) {
         ..WindowOptions::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
-        window.set_window_title("Qubix emulator");
+        window.set_window_title("Qubix Emulator");
         let emulator = cx.new(|cx| Emulator::new(path, panel, window, cx));
         window.resize(emulator.read(cx).window_size());
         emulator
     });
     cx.spawn(async move |cx| {
         if let Err(error) = opened.await {
-            eprintln!("can't open a window: {error:#}");
+            eprintln!("The window can't open: {error:#}.");
             cx.update(|cx| cx.quit());
         }
     })

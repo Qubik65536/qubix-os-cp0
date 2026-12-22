@@ -1,7 +1,7 @@
 //! The system: which screen is shown, and the keys that work on every screen.
 //!
 //! Esc and Tab do what the stickers on the device say. A tap on Esc goes back, holding it goes
-//! home. A tap on Tab opens the menu of a tile on Home, or of an app in All apps, and holding it
+//! home. A tap on Tab opens the menu of a tile on Home, or of an app in All Apps, and holding it
 //! locks. Fn+Tab opens the app switcher.
 //!
 //! An app runs in front of the system. Its Esc at the top quits it, and Home comes back with
@@ -15,8 +15,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const All = @import("all.zig").All;
-const App = @import("apps.zig").App;
-const official_prefix = @import("apps.zig").official_prefix;
+const apps = @import("apps.zig");
 const layouts = @import("layout.zig");
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
@@ -28,6 +27,8 @@ const tours = @import("tour.zig");
 const walkthroughs = @import("walkthrough.zig");
 const Walkthrough = walkthroughs.Walkthrough;
 
+const App = apps.App;
+const official_prefix = apps.official_prefix;
 const Switcher = switcher.Switcher;
 
 /// How long a key must be down to count as held.
@@ -51,10 +52,12 @@ fn isLetter(event: kit.KeyEvent, letter: u8) bool {
 fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
     kit.wallpaper.draw(canvas, context.theme, kit.widgets.content);
     app.icon.draw(canvas, 14, 34, context.theme.icon);
-    kit.mono.draw(canvas, 14, 72, app.name, context.theme.name);
-    kit.mono.draw(canvas, 14, 92, "not built yet", context.theme.text);
-    kit.widgets.drawTitleBar(canvas, context.theme, app.name, context.status);
-    kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
+    var buffer: [apps.max_name]u8 = undefined;
+    const title = app.title(&buffer);
+    kit.mono.draw(canvas, 14, 72, title, context.theme.name);
+    kit.mono.draw(canvas, 14, 92, "This app isn't built yet.", context.theme.text);
+    kit.widgets.drawTitleBar(canvas, context.theme, title, context.status);
+    kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "Esc", .action = "Back" }}, null);
 }
 
 /// The app of an open program: an official one is found by its id, which is the program's name, and
@@ -97,9 +100,9 @@ const Message = struct {
     fn of(name: []const u8, failure: kit.Failure) Message {
         var reason_buffer: [32]u8 = undefined;
         const reason = switch (failure) {
-            .start => " can't start",
-            .exit => |code| std.fmt.bufPrint(&reason_buffer, " ended: exit {d}", .{code}) catch unreachable,
-            .signal => |number| std.fmt.bufPrint(&reason_buffer, " ended: signal {d}", .{number}) catch unreachable,
+            .start => " can't start.",
+            .exit => |code| std.fmt.bufPrint(&reason_buffer, " ended with exit {d}.", .{code}) catch unreachable,
+            .signal => |number| std.fmt.bufPrint(&reason_buffer, " ended with signal {d}.", .{number}) catch unreachable,
         };
         var message: Message = .{};
         message.length = kit.fit(name, kit.widgets.message_room, .{ .suffix = reason }, &message.buffer).len;
@@ -153,11 +156,11 @@ pub const System = struct {
     open_at_start: ?[]const u8 = null,
     /// The volume and the brightness of the device. Null in tests and in the browser.
     controls: ?*kit.DeviceControls = null,
-    /// Removes apps and brings them back, over Home and All apps. Without it no menu offers that.
+    /// Removes apps and brings them back, over Home and All Apps. Without it no menu offers that.
     removing: ?Remover = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, all, search: Search, app: App } = .home,
-    /// All apps, which stays as it was behind Search and what covers the screen.
+    /// All Apps, which stays as it was behind Search and what covers the screen.
     all: All = .{},
     /// The screen that Search was opened on, and goes back to.
     search_from: enum { home, all } = .home,
@@ -330,7 +333,7 @@ pub const System = struct {
         if (arranged.is_new) self.saveOrder();
     }
 
-    /// Shows the apps that are there now. An app stays selected in All apps, by its key.
+    /// Shows the apps that are there now. An app stays selected in All Apps, by its key.
     fn reloadApps(self: *System, selected: []const u8) void {
         const reload = self.reload_apps orelse return;
         if (self.home.show(reload())) self.saveOrder();
@@ -362,7 +365,8 @@ pub const System = struct {
     pub fn failed(self: *System, failure: kit.Failure) void {
         const key = self.front orelse return;
         const app = self.home.find(key) orelse return;
-        self.message = .of(app.name, failure);
+        var buffer: [apps.max_name]u8 = undefined;
+        self.message = .of(app.title(&buffer), failure);
     }
 
     /// The program that is leaving the front reported its example of the tour done. `left`
@@ -437,7 +441,7 @@ pub const System = struct {
         return self.quick == null and self.switcher == null and self.lock == null;
     }
 
-    /// Whether Home or All apps is what shows, so that a long name on it scrolls. The menu of an app
+    /// Whether Home or All Apps is what shows, so that a long name on it scrolls. The menu of an app
     /// is Home's on both.
     fn inFront(self: *const System) enum { home, all, other } {
         if (self.front != null or !self.isClear()) return .other;
@@ -603,15 +607,15 @@ pub const System = struct {
             .end => |key| if (self.openId(key)) |id| return .{ .end = id } else removing.go(),
             .removed => |name| {
                 self.reloadApps(removing.key.get());
-                self.message = .say(name, " is removed");
+                self.message = .say(name, " is removed.");
             },
             .returned => |key| {
                 self.reloadApps(key);
                 self.home.takeBefore(key);
                 self.saveOrder();
-                self.message = .say(removing.name.get(), " is back");
+                self.message = .say(removing.name.get(), " is back.");
             },
-            .deleted => |name| self.message = .say(name, ": copy deleted"),
+            .deleted => |name| self.message = .say(name, "'s copy is deleted."),
         }
         return .none;
     }
@@ -624,7 +628,7 @@ pub const System = struct {
             .ordered => self.saveOrder(),
             .hidden => {
                 self.saveOrder();
-                self.message = .say("Hidden.", " Press a for all apps.");
+                self.message = .say("It is hidden.", " Press A for All Apps.");
             },
             .remove => {
                 if (self.removing) |removing| removing.ask(self.home.app(), self.home.wasBefore());
@@ -644,7 +648,7 @@ pub const System = struct {
         return .none;
     }
 
-    /// A key in All apps, or in the menu of an app there.
+    /// A key in All Apps, or in the menu of an app there.
     fn handleAllKey(self: *System, event: kit.KeyEvent, is_tap: bool) kit.Action {
         if (self.home.mode != .tiles) return self.handleHomeKey(event);
         if (is_tap and event.is(.tab)) {
@@ -1006,7 +1010,7 @@ test "what was open is still there after unlocking" {
 
 test "an installed app runs, and Home has its tile selected" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const list = @import("apps.zig").bundled ++ installed;
+    const list = apps.bundled ++ installed;
     var system: System = .{ .home = .init(&list) };
     tap(&system, .space);
     for ("pet") |character| _ = system.handleKey(.{ .key = .{ .character = character }, .down = true });
@@ -1018,7 +1022,7 @@ test "an installed app runs, and Home has its tile selected" {
 
 test "an app can be opened at start" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const list = @import("apps.zig").bundled ++ installed;
+    const list = apps.bundled ++ installed;
     var system: System = .{ .home = .init(&list), .open_at_start = "pet" };
     try std.testing.expectEqualStrings("/apps/pet/app", system.start().open.path);
     system.open_at_start = "missing";
@@ -1132,7 +1136,7 @@ test "holding esc over an app goes home and keeps it open" {
 
 test "fn+tab over an app opens the switcher on it, and esc returns to it" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const list = @import("apps.zig").bundled ++ installed;
+    const list = apps.bundled ++ installed;
     var system: System = .{ .home = .init(&list) };
     system.left(.switcher, 4, &open_programs);
     try std.testing.expectEqual(1, system.switcher.?.selected);
@@ -1214,7 +1218,7 @@ fn expectRules(system: *const System) !void {
         for (values.quick_controls[0..index]) |other| try std.testing.expect(control != other);
     }
     if (system.quick) |quick| try std.testing.expect(quick.selected < kit.settings.panel_rows);
-    // The selected app of All apps is there, and the menu is open for an app only over All apps.
+    // The selected app of All Apps is there, and the menu is open for an app only over All Apps.
     if (system.screen == .all) _ = system.all.app(layout);
     if (system.home.listed != null) try std.testing.expect(system.screen == .all and system.home.mode != .tiles);
     if (system.switcher) |shown| {
@@ -1230,7 +1234,7 @@ fn expectRules(system: *const System) !void {
 }
 
 /// Esc leads Home from anywhere but the lock screen: a few taps at most, as over a word in a search
-/// that was opened in All apps.
+/// that was opened in All Apps.
 fn expectEscLeadsHome(system: *const System) !void {
     if (system.lock != null) return;
     var copy = system.*;
@@ -1243,7 +1247,7 @@ test "random keys, holds, programs and time never break the system" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const list = @import("apps.zig").bundled ++ installed;
+    const list = apps.bundled ++ installed;
     var prng: std.Random.DefaultPrng = .init(0x51ab);
     const random = prng.random();
     const named = std.enums.values(kit.NamedKey);
@@ -1409,7 +1413,7 @@ test "Home says for a moment why an app failed, and any key takes the message aw
     _ = system.openByName("official:camera");
     system.failed(.{ .exit = 1 });
     leavesFront(&system, .quit, 1, &.{});
-    try std.testing.expectEqualStrings("camera ended: exit 1", system.message.?.text());
+    try std.testing.expectEqualStrings("camera ended with exit 1.", system.message.?.text());
     try std.testing.expect(showsNotice(&system));
     system.tick(message_ms - 1);
     try std.testing.expectEqual(1, system.tickInterval().?);
@@ -1419,11 +1423,11 @@ test "Home says for a moment why an app failed, and any key takes the message aw
     _ = system.openByName("official:camera");
     system.failed(.start);
     leavesFront(&system, .quit, 1, &.{});
-    try std.testing.expectEqualStrings("camera can't start", system.message.?.text());
+    try std.testing.expectEqualStrings("camera can't start.", system.message.?.text());
     const before = system.home.place;
     tap(&system, .left);
     try std.testing.expect(system.message == null and !std.meta.eql(before, system.home.place));
-    try std.testing.expectEqualStrings("nnnnnnnnnnnnnnnnnn~ ended: signal 11", Message.of(&@as([64]u8, @splat('n')), .{ .signal = 11 }).text());
+    try std.testing.expectEqualStrings("nnnnnnnnnnnnn~ ended with signal 11.", Message.of(&@as([64]u8, @splat('n')), .{ .signal = 11 }).text());
 }
 
 test "a hidden app opens from search and by its favourite key, and tab in search shows it again" {
@@ -1508,7 +1512,7 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
     const saved: Saved = .{ .io = io, .path = path };
 
     var system: System = .{ .reload_apps = reloadSample };
-    system.loadOrder(&@import("apps.zig").bundled, saved);
+    system.loadOrder(&apps.bundled, saved);
     // The first start says at once that no official app was there.
     var text: [layouts.max_text]u8 = undefined;
     try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nbefore\n"));
@@ -1523,8 +1527,8 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
 
     // An app quits, and the Store has installed two apps, one after the other.
     var environment: kit.Environment = .init();
-    const first = @import("apps.zig").bundled ++ [_]App{.{ .name = "zebra" }};
-    const second = @import("apps.zig").bundled ++ [_]App{ .{ .name = "alpha" }, .{ .name = "zebra" } };
+    const first = apps.bundled ++ [_]App{.{ .name = "zebra" }};
+    const second = apps.bundled ++ [_]App{ .{ .name = "alpha" }, .{ .name = "zebra" } };
     for ([_][]const App{ &first, &second }) |list| {
         reloaded = list;
         system.resumed(&environment);
@@ -1952,7 +1956,7 @@ test "random keys and time never break the walkthrough" {
     }
 }
 
-test "a opens All apps and goes back to the same tile, and a held a or down opens nothing more" {
+test "a opens All Apps and goes back to the same tile, and a held a or down opens nothing more" {
     var system: System = .{};
     for ("ccc") |key| _ = press(&system, key);
     const place = system.home.place;
@@ -1979,7 +1983,7 @@ test "a opens All apps and goes back to the same tile, and a held a or down open
     try std.testing.expectEqual(0, system.all.selected);
 }
 
-test "an app opened from All apps comes back to Home, also one without a tile" {
+test "an app opened from All Apps comes back to Home, also one without a tile" {
     var system: System = .{ .home = .init(&with_official) };
     _ = press(&system, 'c');
     _ = press(&system, 'a');
@@ -1998,7 +2002,7 @@ test "an app opened from All apps comes back to Home, also one without a tile" {
     try std.testing.expectEqualStrings("camera", system.home.app().key());
 }
 
-test "Search, Quick Controls, the switcher and the lock leave All apps as it was" {
+test "Search, Quick Controls, the switcher and the lock leave All Apps as it was" {
     var system: System = .{};
     _ = press(&system, 'a');
     for ("xxxxxxx") |key| _ = press(&system, key);
@@ -2033,7 +2037,7 @@ test "Search, Quick Controls, the switcher and the lock leave All apps as it was
     try std.testing.expectEqual(0, system.home.place.page);
 }
 
-test "the menu in All apps puts an app on Home and takes it off, and Home keeps its tile" {
+test "the menu in All Apps puts an app on Home and takes it off, and Home keeps its tile" {
     var system: System = .{ .home = .init(&with_official) };
     _ = press(&system, 'c');
     _ = press(&system, 'a');
@@ -2064,7 +2068,7 @@ test "the menu in All apps puts an app on Home and takes it off, and Home keeps 
     try std.testing.expect(system.screen == .home and system.home.mode == .tiles and system.home.listed == null);
 }
 
-test "a long name scrolls in All apps, and in the title of its menu there" {
+test "a long name scrolls in All Apps, and in the title of its menu there" {
     const list = [_]App{ .{ .name = "a-very-long-name-for-an-app" }, .{ .name = "short" } };
     var system: System = .{ .home = .init(&list) };
     _ = press(&system, 'c');
@@ -2106,7 +2110,7 @@ test "official apps go off Home at the first start, a later one comes on it, and
     system.resumed(&environment);
     try std.testing.expectEqualStrings("terminal", system.all.app(layout).key());
     try std.testing.expect(layout.placeOf(layout.find("official:dice").?) != null);
-    // The next start finds the same, and both from before are still in All apps and in Search.
+    // The next start finds the same, and both from before are still in All Apps and in Search.
     var again: System = .{};
     again.loadOrder(&later, saved);
     try std.testing.expect(again.home.layout.isSame(layout));

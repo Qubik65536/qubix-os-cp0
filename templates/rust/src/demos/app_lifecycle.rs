@@ -7,7 +7,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, DescriptionListOptions, Hint, Key, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "App lifecycle",
+    name: "App Lifecycle",
     category: Category::Runtime,
     kind: Kind::Helper,
     api: &["run", "handleKey", "view", "tickInterval", "tick"],
@@ -57,12 +57,12 @@ impl Demo for AppLifecycle {
     fn view(&self, ui: &mut Ui) {
         self.frames.set(self.frames.get().wrapping_add(1));
         ui.hints(&[
-            Hint { key: "spc", action: if self.running { "pause" } else { "run" } },
-            Hint { key: "esc", action: "back" },
+            Hint { key: "Spc", action: if self.running { "Pause" } else { "Run" } },
+            Hint { key: "Esc", action: "Back" },
         ]);
         let events = ui.print(format_args!("{}", self.events));
         let frames = ui.print(format_args!("{}", self.frames.get()));
-        let ticks = ui.print(format_args!("{} s{}", self.ticks, if self.running { "" } else { ", paused" }));
+        let ticks = ui.print(format_args!("{} s{}", self.ticks, if self.running { "" } else { ", Paused" }));
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
             ui.description_list(&LABELS, &[&events, &frames, &ticks], DescriptionListOptions::default()),
             ui.text("Keys that come together make one frame. Paused, no tick comes and the app sleeps.").wrap(),

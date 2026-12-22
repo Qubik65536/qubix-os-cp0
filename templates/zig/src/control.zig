@@ -9,16 +9,18 @@ const Reply = @import("demo.zig").Reply;
 const ui = @import("ui.zig");
 
 /// What a key does in the Disabled state, which every control has.
-pub const disabled_result = "Disabled: no change";
+pub const disabled_result = "It's disabled, so nothing changes.";
 
-/// The names of the states of an enum, as the strip shows them: long_value is "Long value".
+/// The names of the states of an enum, as the strip shows them: long_value is "Long Value".
 fn stateNames(comptime State: type) [std.meta.fieldNames(State).len][]const u8 {
     return comptime names: {
         var names: [std.meta.fieldNames(State).len][]const u8 = undefined;
         for (std.meta.fieldNames(State), 0..) |field, index| {
             var name: [field.len]u8 = undefined;
-            for (field, 0..) |character, at| name[at] = if (character == '_') ' ' else character;
-            name[0] = std.ascii.toUpper(name[0]);
+            for (field, 0..) |character, at| {
+                const starts = at == 0 or field[at - 1] == '_';
+                name[at] = if (character == '_') ' ' else if (starts) std.ascii.toUpper(character) else character;
+            }
             const final = name;
             names[index] = &final;
         }
@@ -77,7 +79,7 @@ pub fn Control(comptime State: type) type {
         /// states above the control, or at the bottom under a room kept clear at the top.
         fn frame(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element, states_below: bool) void {
             screen.hints(hints);
-            screen.hint("fn+h", "state");
+            screen.hint("Fn+H", "State");
             const strip = screen.tabs(&self.states, &names, .{ .style = .segmented });
             const body = screen.column().grow().center().child(control);
             const result = screen.text(self.result).color(.highlight).padding(.small);
@@ -175,5 +177,5 @@ test "Ctrl+C is a shortcut, not a step, and a held Enter acts once" {
 test "states are named from their enum" {
     const names = stateNames(enum { normal, long_value, disabled });
     try std.testing.expectEqualStrings("Normal", names[0]);
-    try std.testing.expectEqualStrings("Long value", names[1]);
+    try std.testing.expectEqualStrings("Long Value", names[1]);
 }

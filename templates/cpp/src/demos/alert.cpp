@@ -24,18 +24,18 @@ struct Alert {
         if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         shown = !shown;
-        control.result = shown ? "" : "Dismissed. Enter shows it again.";
+        control.result = shown ? "" : "It's dismissed. Enter shows it again.";
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         bool failed = control.state() == State::error;
         auto notice = !shown ? ui.box() : ui.alert(
-            failed ? "Could not save" : "Storage almost full",
-            failed ? "Free 2 MB, then press Enter to retry." : "12 MB left. Old recordings use most.",
+            failed ? "Could Not Save" : "Storage Almost Full",
+            failed ? "Free 2 MB, then press Enter to retry." : "12 MB are left. Old recordings use most.",
             {.failed = failed}
-        ).fill_width().disabled(control.disabled()).child(ui.text("Enter dismisses"));
-        control.view(ui, {{"ent", "dismiss"}}, notice);
+        ).fill_width().disabled(control.disabled()).child(ui.text("Enter dismisses it."));
+        control.view(ui, {{"Ent", "Dismiss"}}, notice);
     }
 };
 

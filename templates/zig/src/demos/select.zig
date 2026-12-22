@@ -49,10 +49,10 @@ const Select = struct {
     pub fn view(self: *const Select, ui: *kit.Ui) void {
         const disabled = self.control.disabled();
         const hints: []const kit.widgets.Hint = if (self.open) &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "save" },
-            .{ .key = "esc", .action = "cancel" },
-        } else &.{.{ .key = "ent", .action = "open" }};
+            .{ .key = "F/X", .action = "Move" },
+            .{ .key = "Ent", .action = "Save" },
+            .{ .key = "Esc", .action = "Cancel" },
+        } else &.{.{ .key = "Ent", .action = "Open" }};
         self.control.view(ui, hints, ui.row().gap(.large).alignment(.center).disabled(disabled).children(.{
             ui.text("Theme").color(.name),
             ui.select(self.names(), self.saved, .{ .open = if (self.open) &self.choice else null, .disabled = disabled }),
@@ -82,7 +82,7 @@ pub const demo = Demo.of(Select, .{
         .kind = .component,
         .api = &.{ "ui.select", "TabsState" },
         .terms = &.{ "dropdown", "combo box", "picker", "list box" },
-        .use = "One of many choices, such as a theme.",
+        .use = "Choose one of many, such as a theme.",
         .keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },

@@ -5,7 +5,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{nav, DescriptionListOptions, Hint, Justify, Key, Nav, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Page dots",
+    name: "Page Dots",
     category: Category::Widgets,
     kind: Kind::Component,
     api: &["ui.pages", "PageIndicator", "TabsState.pages"],
@@ -15,7 +15,7 @@ pub static INFO: Info = Info {
     result: "The highlighted dot follows the page. A held key stops at the last one.",
 };
 
-const LABELS: [&str; 2] = ["Page  l/m", "Pages  f/x"];
+const LABELS: [&str; 2] = ["Page  L/M", "Pages  F/X"];
 const MOST: usize = 6;
 
 pub struct PageDots {
@@ -50,18 +50,18 @@ impl Demo for PageDots {
     }
 
     fn view(&self, ui: &mut Ui) {
-        ui.hints(&[Hint { key: "l/m", action: "page" }, Hint { key: "f/x", action: "pages" }]);
+        ui.hints(&[Hint { key: "L/M", action: "Page" }, Hint { key: "F/X", action: "Pages" }]);
         ui.pages(self.count as u32, self.pages.selected);
         let page = ui.print(format_args!("{} of {}", self.pages.selected + 1, self.count));
         let pages = ui.print(format_args!("{}", self.count));
         ui.add([
             ui.column().padding(Space::Small).gap(Space::Large).children([
-                ui.text("pages: a count and the current one").color(Role::Highlight),
+                ui.text("Pages: a Count and the Current One").color(Role::Highlight),
                 ui.description_list(&LABELS, &[&page, &pages], DescriptionListOptions::default()),
             ]),
             ui.spacer(),
             // Over the dots, at the right end of the hint bar.
-            ui.row().justify(Justify::End).padding(Space::Small).child(ui.text("live demo  v").color(Role::Highlight)),
+            ui.row().justify(Justify::End).padding(Space::Small).child(ui.text("Live Demo  v").color(Role::Highlight)),
         ]);
     }
 }

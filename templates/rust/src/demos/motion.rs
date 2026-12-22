@@ -9,7 +9,7 @@ pub static INFO: Info = Info {
     kind: Kind::Helper,
     api: &["tickInterval", "tick", "ui.paint"],
     terms: &["animation", "physics"],
-    use_case: "Animation with ticks. The app sleeps when nothing moves.",
+    use_case: "Animate with ticks. The app sleeps when nothing moves.",
     keys: "F/X/Z/C push the ball. Space pauses, Enter stops it.",
     result: "It slows down and stops asking for ticks. Paused, it asks for none.",
 };
@@ -97,13 +97,13 @@ impl Demo for Motion {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "fxzc", action: "push" },
-            Hint { key: "spc", action: "pause" },
-            Hint { key: "ent", action: "stop" },
+            Hint { key: "FXZC", action: "Push" },
+            Hint { key: "Spc", action: "Pause" },
+            Hint { key: "Ent", action: "Stop" },
         ]);
         let speed = (self.speed_x * self.speed_x + self.speed_y * self.speed_y).sqrt();
         let ball = Rect::new(self.x as i32, self.y as i32, SIZE, SIZE);
-        let paused = if self.paused { "  paused" } else { "" };
+        let paused = if self.paused { "  Paused" } else { "" };
         // The area is the top of the content box, so the ball's numbers are screen pixels.
         ui.add([
             ui.paint(move |canvas, rect, theme| {

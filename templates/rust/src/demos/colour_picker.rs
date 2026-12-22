@@ -5,7 +5,7 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{line_height, text_width, Element, Font, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
-    name: "Colour picker",
+    name: "Colour Picker",
     category: Category::Fields,
     kind: Kind::Recipe,
     api: &["Role", "TabsState"],
@@ -68,7 +68,7 @@ impl Demo for ColourPicker {
         }
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "choose" }],
+            &[Hint { key: "Z/C", action: "Choose" }],
             ui.column()
                 .gap(Space::Medium)
                 .disabled(self.control.disabled())

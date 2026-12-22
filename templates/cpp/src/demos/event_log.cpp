@@ -13,7 +13,7 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-constexpr std::string_view kinds[] = {"door opened", "door closed", "motion"};
+constexpr std::string_view kinds[] = {"Door Opened", "Door Closed", "Motion"};
 constexpr size_t max = 20;
 constexpr size_t rows = 6;
 
@@ -67,9 +67,9 @@ struct EventLog {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"1-3", "log"},
-            {"f/x", "scroll"},
-            {"bksp", "clear"},
+            {"1-3", "Log"},
+            {"F/X", "Scroll"},
+            {"Bksp", "Clear"},
         });
         auto lines = ui.column().padding(Space::small).gap(Space::medium);
         if (count == 0) lines.child(ui.text("Press 1, 2 or 3 to log an event.").wrap());
@@ -88,7 +88,7 @@ constexpr std::string_view terms[] = {"log", "history", "scroll", "timestamps"};
 
 extern constexpr Demo demo = Demo::of<EventLog>({
     .info = {
-        .name = "Event log",
+        .name = "Event Log",
         .category = Category::recipes,
         .kind = Kind::recipe,
         .api = api,

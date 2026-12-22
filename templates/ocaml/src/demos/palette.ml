@@ -47,7 +47,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("f/x", "role"); ("z/c", "theme"); ("esc", "back") ];
+  hints [ ("F/X", "Role"); ("Z/C", "Theme"); ("Esc", "Back") ];
   match built_in themes.(!theme_index) with
   | None -> ()
   | Some shown ->
@@ -88,7 +88,7 @@ let demo =
       api = [ "Theme"; "BuiltInTheme"; "Role" ];
       terms = [ "colour role"; "color"; "theme.main"; "highlight" ];
       use_case = "Ask for a role such as main or highlight. The theme picks the colour.";
-      keys = "F/X selects a role. Z/C switches the default and orange themes.";
+      keys = "F/X selects a role. Z/C switches the Default and Orange themes.";
       result = "The same role has another colour in each theme. The code stays.";
     }
     ~handle_key view

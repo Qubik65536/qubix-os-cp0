@@ -162,7 +162,7 @@ pub fn MenuApp(comptime title: []const u8, comptime pages: anytype) type {
         pub const Pages = Navigation(pages);
 
         navigation: Pages = .{},
-        menu: keys.ListState = .{ .rows = menu_rows, .keys = keys.ListState.default_keys.relabel(.back, "quit") },
+        menu: keys.ListState = .{ .rows = menu_rows, .keys = keys.ListState.default_keys.relabel(.back, "Quit") },
 
         pub fn handleKey(self: *Self, event: KeyEvent) Action {
             if (self.navigation.handleKey(event)) |action| return action;

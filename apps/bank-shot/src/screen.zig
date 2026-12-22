@@ -222,13 +222,13 @@ pub const BankShot = struct {
         drawSegment(canvas, last, end, theme.highlight);
     }
 
-    const fire_hint: kit.widgets.Hint = .{ .key = "spc", .action = "fire" };
-    const reset_hint: kit.widgets.Hint = .{ .key = "ent", .action = "reset" };
+    const fire_hint: kit.widgets.Hint = .{ .key = "Spc", .action = "Fire" };
+    const reset_hint: kit.widgets.Hint = .{ .key = "Ent", .action = "Reset" };
 
     fn hints(self: *const BankShot) [3]kit.widgets.Hint {
         return .{
-            .{ .key = "z/c", .action = "turn" },
-            .{ .key = "f/x", .action = "drive" },
+            .{ .key = "Z/C", .action = "Turn" },
+            .{ .key = "F/X", .action = "Drive" },
             if (self.arena.isComplete()) reset_hint else fire_hint,
         };
     }
@@ -247,8 +247,8 @@ pub const BankShot = struct {
         drawRover(canvas, theme, centre(self.arena.rover), self.arena.facing);
 
         var buffer: [32]u8 = undefined;
-        const done = if (self.arena.isComplete()) " done" else "";
-        const title = std.fmt.bufPrint(&buffer, "bank shot {d}/{d}{s}", .{ self.arena.litCount(), arena.receivers.len, done }) catch unreachable;
+        const done = if (self.arena.isComplete()) " Done" else "";
+        const title = std.fmt.bufPrint(&buffer, "Bank Shot {d}/{d}{s}", .{ self.arena.litCount(), arena.receivers.len, done }) catch unreachable;
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
         const bar = self.hints();
         kit.widgets.drawHintBar(canvas, theme, &bar, null);
@@ -321,10 +321,10 @@ test "Fn+H opens the help, and Esc closes it without leaving the game" {
         try std.testing.expectEqual(is_open, help.is_open);
     }
     // The key that the hints leave out, before the end and after it.
-    try std.testing.expectEqualStrings("ent", bank_shot.otherKey().key);
+    try std.testing.expectEqualStrings("Ent", bank_shot.otherKey().key);
     bank_shot.arena.lit = @splat(true);
-    try std.testing.expectEqualStrings("spc", bank_shot.otherKey().key);
-    for (bank_shot.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, "spc"));
+    try std.testing.expectEqualStrings("Spc", bank_shot.otherKey().key);
+    for (bank_shot.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, "Spc"));
 }
 
 test "the rover renders facing every way, in both themes" {

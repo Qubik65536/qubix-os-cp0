@@ -1,6 +1,6 @@
 (* RGB565: the display has 32 steps of red and blue and 64 of green. *)
 
-let names = [| "red"; "green"; "blue" |]
+let names = [| "Red"; "Green"; "Blue" |]
 let step = 4
 
 (* A swatch, large enough to compare two close colours. *)
@@ -32,7 +32,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 let view () =
   let open Qubix.Ui in
-  hints [ ("f/x", "channel"); ("z/c", "value"); ("esc", "back") ];
+  hints [ ("F/X", "Channel"); ("Z/C", "Value"); ("Esc", "Back") ];
   let red = channels.(0) and green = channels.(1) and blue = channels.(2) in
   let value = ((red lsr 3) lsl 11) lor ((green lsr 2) lsl 5) lor (blue lsr 3) in
   let line index name = text (Printf.sprintf "%-6s %3d" name channels.(index)) |> color (if index = !channel then Highlight else Name) in
@@ -52,7 +52,7 @@ let view () =
                 |> children
                      [
                        row () |> gap Small |> children [ swatch ((red lsl 16) lor (green lsl 8) lor blue); swatch (shown red green blue) ];
-                       text "24-bit   display" |> font Small;
+                       text "24-Bit   Display" |> font Small;
                      ];
               ];
          text "Dark shades between steps turn green." |> wrap;

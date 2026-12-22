@@ -21,8 +21,8 @@ const Rating = struct {
         if (self.control.handleKey(event)) |reply| return reply;
         switch (self.stars.handleKey(event)) {
             .ignored => {},
-            .used => self.control.result = if (self.stars.disabled) control.disabled_result else if (self.stars.value == 0) "Rating cleared" else "",
-            .changed => self.control.result = if (self.stars.value == 0) "Rating cleared" else "",
+            .used => self.control.result = if (self.stars.disabled) control.disabled_result else if (self.stars.value == 0) "Rating Cleared" else "",
+            .changed => self.control.result = if (self.stars.value == 0) "Rating Cleared" else "",
         }
         return .stay;
     }
@@ -45,7 +45,7 @@ pub const demo = Demo.of(Rating, .{
         .kind = .component,
         .api = &.{ "ui.rating", "StepperState" },
         .terms = &.{ "stars", "favourite", "score" },
-        .use = "A quick score, such as for a track.",
+        .use = "Give a quick score, such as for a track.",
         .keys = "Z/C removes or adds a star.",
         .result = "It stops at zero and at the most stars. Zero clears the rating.",
     },

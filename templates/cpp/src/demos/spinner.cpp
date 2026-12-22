@@ -25,7 +25,7 @@ struct Spinner {
     /// The guide picked another state.
     void state_changed() {
         running = false;
-        if (control.state() == State::retry) control.result = "Refresh failed. Enter retries.";
+        if (control.state() == State::retry) control.result = "The refresh failed. Enter retries.";
     }
 
     Reply handle_key(const qubix::Key &key) {
@@ -45,7 +45,7 @@ struct Spinner {
     void tick(uint32_t elapsed_ms) { angle += static_cast<float>(elapsed_ms) / ms_per_radian; }
 
     void view(qubix::Ui &ui) const {
-        const qubix::Hint hints[] = {{"ent", running ? "stop" : "start"}};
+        const qubix::Hint hints[] = {{"Ent", running ? "Stop" : "Start"}};
         control.view(ui, hints, ui.spinner(angle, running));
     }
 };
@@ -61,7 +61,7 @@ extern constexpr Demo demo = Demo::of<Spinner>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "Work of unknown length, such as refreshing the Store.",
+        .use = "Show work of unknown length, such as refreshing the Store.",
         .keys = "Enter starts or stops.",
         .result = "Stopped, it asks for no ticks, so the app sleeps.",
     },

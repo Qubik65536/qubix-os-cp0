@@ -43,7 +43,7 @@ struct Chart {
 
     void view(qubix::Ui &ui) const {
         bool dense = control.state() == State::dense;
-        control.view(ui, {{"z/c", "sample"}}, ui.row().fill_width().fill_height().gap(Space::large).children(
+        control.view(ui, {{"Z/C", "Sample"}}, ui.row().fill_width().fill_height().gap(Space::large).children(
             ui.chart(shown(), {
                 .low = -80,
                 .high = -40,
@@ -57,7 +57,7 @@ struct Chart {
             }),
             ui.column().justify(qubix::Justify::center).gap(Space::small).children(
                 ui.textf("{} dBm", shown()[cursor]).color(Role::name),
-                ui.text("signal").font(qubix::Font::small))));
+                ui.text("Signal").font(qubix::Font::small))));
     }
 };
 
@@ -72,7 +72,7 @@ extern constexpr Demo demo = Demo::of<Chart>({
         .kind = Kind::component,
         .api = api,
         .terms = terms,
-        .use = "A history of values, such as Wi-Fi signal.",
+        .use = "Show a history of values, such as Wi-Fi signal.",
         .keys = "Z/C moves the cursor.",
         .result = "The selected sample gives its exact value beside the chart.",
     },

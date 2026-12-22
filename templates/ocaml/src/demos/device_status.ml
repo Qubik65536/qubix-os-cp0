@@ -5,7 +5,7 @@ let handle_key (key : Qubix.key) : Demo.reply = if key.down && Qubix.is key Qubi
 
 let view () =
   let open Qubix.Ui in
-  hint "esc" "back";
+  hint "Esc" "Back";
   let status = Qubix.status () in
   let values =
     [|
@@ -16,12 +16,12 @@ let view () =
       Printf.sprintf "%d h %d min" (status.uptime / 60) (status.uptime mod 60);
     |]
   in
-  column () |> padding Small |> gap Large |> children [ text "the device status" |> color Highlight; description_list labels values ] |> add
+  column () |> padding Small |> gap Large |> children [ text "The Device Status" |> color Highlight; description_list labels values ] |> add
 
 let demo =
   Demo.of_view
     {
-      name = "Device status";
+      name = "Device Status";
       category = Runtime;
       kind = Helper;
       file = "device_status";

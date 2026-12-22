@@ -261,7 +261,7 @@ pub const Camera = struct {
                 self.step = .idle;
                 saver.result catch |err| {
                     std.log.info("photo not saved: {t}", .{err});
-                    return self.say(if (err == error.NoSpaceLeft) "The card is full: photo not saved." else "Can't save the photo.");
+                    return self.say(if (err == error.NoSpaceLeft) "The card is full. No photo was saved." else "The photo can't be saved.");
                 };
                 const area = saver.area;
                 const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
@@ -434,7 +434,7 @@ pub const Camera = struct {
         canvas.fill(.{ .x = middle - 15, .y = 25, .w = 30, .h = 1 }, theme.wallpaper);
         // Lit from the press until the photo is saved, and a moment longer.
         drawShutter(canvas, theme, middle, self.flash_left > 0 or self.step != .idle);
-        drawBadge(canvas, theme, .{ .x = middle - 16, .y = 76, .w = 32, .h = 17 }, "ent");
+        drawBadge(canvas, theme, .{ .x = middle - 16, .y = 76, .w = 32, .h = 17 }, "Ent");
         canvas.fill(.{ .x = middle - 15, .y = 102, .w = 30, .h = 1 }, theme.wallpaper);
         const place: kit.Rect = .{ .x = middle - 16, .y = thumbnail_top, .w = thumbnail_box.w, .h = thumbnail_box.h };
         drawBrackets(canvas, theme, place);
@@ -448,15 +448,17 @@ pub const Camera = struct {
     /// Why there is no picture: no camera, one that stopped, or one still starting.
     fn noPicture(self: *const Camera, ui: *kit.Ui) *kit.ui.Element {
         const message: [2][]const u8 = switch (self.source) {
-            .none => .{ "No camera.", "The Lite has none. A USB webcam works too." },
+            .none => .{ "There is no camera.", "The Lite has none. A USB webcam works too." },
             else => if (!self.source.ended())
-                .{ "Starting the camera.", "" }
+                .{ "The camera is starting.", "" }
             else if (self.source == .webcam)
                 .{ "The webcam stopped.", "Plug it in and open Camera again." }
             else
                 .{ "The camera stopped.", "Another app may hold it. Open Camera again." },
         };
-        return ui.emptyState(message[0], .{ .detail = message[1] }).grow().justify(.center).background(.background);
+        // Its own width, so that the second line wraps before the controls.
+        const width = kit.width - 2 * (strip_width + line_width);
+        return ui.emptyState(message[0], .{ .detail = message[1] }).width(width).fillHeight().justify(.center).background(.background);
     }
 
     /// The Aperture layout fills the screen without bars: the scale, the viewfinder and the
@@ -477,10 +479,10 @@ pub const Camera = struct {
         if (self.message) |message| ui.notification(message);
         // There is no hint bar here, so the help has every key.
         ui.help(&.{
-            .{ .key = "z/c", .action = "zoom" },
-            .{ .key = "fn+fxzc", .action = "pan" },
-            .{ .key = "ent/6", .action = "photo" },
-            .{ .key = "4", .action = "gallery" },
+            .{ .key = "Z/C", .action = "Zoom" },
+            .{ .key = "Fn+FXZC", .action = "Pan" },
+            .{ .key = "Ent/6", .action = "Photo" },
+            .{ .key = "4", .action = "Gallery" },
         });
     }
 
@@ -490,12 +492,12 @@ pub const Camera = struct {
 
     /// One photo at a time, as large as fits between the bars.
     fn galleryScreen(self: *const Camera, ui: *kit.Ui, index: usize) void {
-        ui.title(if (self.list.count == 0) "gallery" else ui.print("gallery / {d} of {d}", .{ index + 1, self.list.count }));
-        if (self.list.count > 1) ui.hint("z/c", "browse");
-        ui.hint("esc", "camera");
-        if (self.list.count == 0) return ui.add(ui.emptyState("No photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
+        ui.title(if (self.list.count == 0) "Gallery" else ui.print("Gallery / {d} of {d}", .{ index + 1, self.list.count }));
+        if (self.list.count > 1) ui.hint("Z/C", "Browse");
+        ui.hint("Esc", "Camera");
+        if (self.list.count == 0) return ui.add(ui.emptyState("There are no photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
         const picture = self.shown orelse
-            return ui.add(ui.emptyState("Can't open this photo.", .{ .detail = self.list.names[index].slice() }));
+            return ui.add(ui.emptyState("This photo can't be opened.", .{ .detail = self.list.names[index].slice() }));
         // The photo fills the room between the bars, from edge to edge.
         _ = ui.root().padding(.none);
         ui.add(ui.paint(picture, drawPhoto).grow().fillWidth());
@@ -659,7 +661,7 @@ test "the count and the latest shot change only when a photo is saved" {
     try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
     try std.testing.expectEqual(0, camera.flash_left);
     // It says why, for a few seconds.
-    try std.testing.expectEqualStrings("Can't save the photo.", camera.message.?);
+    try std.testing.expectEqualStrings("The photo can't be saved.", camera.message.?);
     try std.testing.expect(camera.tickInterval() != null);
     camera.tick(message_ms);
     try std.testing.expectEqual(null, camera.message);

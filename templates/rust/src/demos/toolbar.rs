@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["TabsState"],
     terms: &["formatting", "tools", "bold"],
-    use_case: "Several actions side by side, such as text styles in Editor.",
+    use_case: "Offer several actions side by side, such as text styles in Editor.",
     keys: "Z/C moves, Enter applies or removes.",
     result: "Applied styles stay filled while the focus moves on.",
 };
@@ -59,7 +59,7 @@ impl Demo for Toolbar {
         if key.is(key::ENTER) {
             let active = &mut self.active[self.focus.selected as usize];
             *active = !*active;
-            self.control.result = if *active { "Style applied" } else { "Style removed" }.into();
+            self.control.result = if *active { "Style Applied" } else { "Style Removed" }.into();
         }
         Reply::Stay
     }
@@ -70,6 +70,6 @@ impl Demo for Toolbar {
             let label = if self.control.state() == State::Compact { &name[..1] } else { name };
             row.child(tool(ui, label, active, index == self.focus.selected as usize, self.control.disabled()));
         }
-        self.control.view(ui, &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "apply" }], row);
+        self.control.view(ui, &[Hint { key: "Z/C", action: "Move" }, Hint { key: "Ent", action: "Apply" }], row);
     }
 }

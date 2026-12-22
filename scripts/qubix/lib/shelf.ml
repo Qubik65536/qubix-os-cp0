@@ -17,7 +17,7 @@ type finding =
   (* A person has to look: a program can't tell whether it is meant to be there. *)
   | Look of string
 
-let line = function Good text -> "ok       " ^ text | Correct text -> "correct  " ^ text | Look text -> "look     " ^ text
+let line = function Good text -> "OK       " ^ text | Correct text -> "Correct  " ^ text | Look text -> "Look     " ^ text
 let is_correct = function Correct _ -> true | _ -> false
 
 let is_digit character = character >= '0' && character <= '9'
@@ -44,15 +44,15 @@ let conf_findings ~name text =
       [ ("version", "1.0.0"); ("summary", "What the app does, in a sentence."); ("author", "Ada"); ("licence", "Apache-2.0") ]
   in
   let title = if value "title" = "" then title_of name else value "title" in
-  let long label text most = if String.length text > most then [ Correct (Printf.sprintf "app.conf: the %s has %d bytes. The Store shows %d at most." label (String.length text) most) ] else [] in
+  let long label text most = if String.length text > most then [ Correct (Printf.sprintf "The %s in app.conf has %d bytes. The Store shows %d at most." label (String.length text) most) ] else [] in
   let problems =
-    (if missing = [] then [] else [ Correct ("app.conf needs these lines, with your own text: " ^ String.concat " | " missing) ])
+    (if missing = [] then [] else [ Correct ("app.conf needs the lines " ^ String.concat " | " missing ^ ", with your own text.") ])
     @ (if value "version" = "" || is_version (value "version") then []
-       else [ Correct (Printf.sprintf "app.conf: %S is not a version. Write one such as 1.0.0." (value "version")) ])
+       else [ Correct (Printf.sprintf "The version %S in app.conf isn't valid. Write one such as 1.0.0." (value "version")) ])
     @ long "title" title max_title
     @ long "summary" (value "summary") max_summary
   in
-  if problems = [] then [ Good "app.conf has a version, summary, author and licence" ] else problems
+  if problems = [] then [ Good "app.conf has a version, summary, author and licence." ] else problems
 
 (* The rows of an icon, or None when it isn't 24 lines of 24 dots and hashes. *)
 let icon_rows text =
@@ -62,16 +62,16 @@ let icon_rows text =
 
 let icon_findings ~example text =
   match text with
-  | None -> [ Correct "there is no icon. Draw one in icon.txt: 24 lines of 24 marks, . and #." ]
-  | Some text when icon_rows text = None -> [ Correct "the icon isn't 24 lines of 24 marks, . and #." ]
-  | Some text when Some text = example -> [ Correct "the icon is still the one of the example. Draw your own in icon.txt." ]
-  | Some _ -> [ Good "the icon is 24 by 24" ]
+  | None -> [ Correct "There is no icon. Draw one in icon.txt: 24 lines of 24 marks, . and #." ]
+  | Some text when icon_rows text = None -> [ Correct "The icon isn't 24 lines of 24 marks, . and #." ]
+  | Some text when Some text = example -> [ Correct "The icon is still the one of the example. Draw your own in icon.txt." ]
+  | Some _ -> [ Good "The icon is 24 by 24." ]
 
 let readme_findings = function
-  | None -> [ Correct "there is no README.md. Say what the app does, its keys and what it needs." ]
+  | None -> [ Correct "There is no README.md. Say what the app does, its keys and what it needs." ]
   | Some text when Compare.contains text "This is the example that a new app starts with" ->
       [ Correct "README.md still describes the example. Say what your app does, its keys and what it needs." ]
-  | Some _ -> [ Good "README.md is your own" ]
+  | Some _ -> [ Good "README.md is your own." ]
 
 (* The words of a line, split where a name, an address or a path can't go on. *)
 let words line =
@@ -132,12 +132,12 @@ let private_findings folder =
       |> List.mapi (fun index line -> (index + 1, private_in line))
       |> List.filter_map (fun (number, found) -> Option.map (fun what -> Look (Printf.sprintf "%s:%d has %s. Take it out if it is a real one." name number what)) found)
   in
-  match List.concat_map of_file (files_in folder) with [] -> [ Good "no key, address or home folder is in the files" ] | found -> found
+  match List.concat_map of_file (files_in folder) with [] -> [ Good "No key, address or home folder is in the files." ] | found -> found
 
 let licence_findings folder =
   let is_licence name = List.exists (fun prefix -> String.starts_with ~prefix (String.uppercase_ascii name)) [ "LICENSE"; "LICENCE"; "COPYING" ] in
-  if Array.exists is_licence (Sys.readdir folder) then [ Good "the licence is there" ]
-  else [ Correct "there is no LICENSE file. Without one nobody may share or change the app." ]
+  if Array.exists is_licence (Sys.readdir folder) then [ Good "The licence is there." ]
+  else [ Correct "There is no LICENSE file. Without one nobody may share or change the app." ]
 
 let name_findings ~built_in name =
   if List.mem name built_in then [ Correct (Printf.sprintf "%s is an app of Qubix OS itself. Choose another name in app.conf." name) ] else []
@@ -194,7 +194,7 @@ let pack ~into ~name ~conf ~icon ~program =
   let version = Option.value (App.value conf "version") ~default:"" in
   let package = Printf.sprintf "packages/%s-%s.tar" name version in
   if String.length archive > max_package then
-    Error (Printf.sprintf "the package has %d MB, and the Store takes 16 at most." (String.length archive / 1024 / 1024))
+    Error (Printf.sprintf "The package has %d MB, and the Store takes 16 at most." (String.length archive / 1024 / 1024))
   else begin
     if Sys.file_exists into then Files.remove into;
     Files.make_folder (Filename.concat into "packages");
@@ -209,7 +209,7 @@ let by_hand =
   It reads well in both themes. Its colours come from the theme.
   Long names, an empty list and missing hardware show something sensible.
   It asks before it deletes or sends anything.
-  It ran on the device: ./qubix install --device|}
+  It ran on the device, with ./qubix install --device|}
 
 let check ~root ~cwd argument =
   let* ((folder, conf, language) as app) = Commands.open_app ~root ~cwd argument in
@@ -222,10 +222,11 @@ let check ~root ~cwd argument =
   show findings;
   flush stdout;
   let count = List.length (List.filter is_correct findings) in
-  if count > 0 then Error (Printf.sprintf "\nNot ready: %d to correct. The tests and the build come after that." count)
+  let things = if count = 1 then "is 1 thing" else Printf.sprintf "are %d things" count in
+  if count > 0 then Error (Printf.sprintf "\nIt isn't ready. There %s to correct. The tests and the build come after that." things)
   else
     let* () = Commands.run_in folder language.Commands.test in
-    show [ Good "the tests pass" ];
+    show [ Good "The tests pass." ];
     flush stdout;
     let* _ = Device.for_the_device app in
     let* files = Device.build_app app in
@@ -234,5 +235,5 @@ let check ~root ~cwd argument =
     let read name = Files.read (Filename.concat folder name) in
     let into = List.fold_left Filename.concat folder [ "zig-out"; "store" ] in
     let* size = pack ~into ~name:conf.name ~conf:(read "app.conf") ~icon:(read conf.icon) ~program in
-    show [ Good (Printf.sprintf "it is built for the device: a package of %d KB" ((size + 1023) / 1024)) ];
-    Ok (Printf.sprintf "\n%s %s\n\nPacked for the Store in %s" by_hand argument into)
+    show [ Good (Printf.sprintf "It is built for the device, as a package of %d KB." ((size + 1023) / 1024)) ];
+    Ok (Printf.sprintf "\n%s %s.\n\nThe package for the Store is in %s." by_hand argument into)

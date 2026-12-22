@@ -16,9 +16,9 @@ enum class State { normal, inline_, disabled };
 constexpr std::string_view states[] = {"Normal", "Inline", "Disabled"};
 /// Each change: the setting, its old value and its new one.
 constexpr std::string_view changes[][3] = {
-    {"timeout", "2 min", "5 min"},
-    {"theme", "default", "orange"},
-    {"sounds", "on", "off"},
+    {"Timeout", "2 min", "5 min"},
+    {"Theme", "Default", "Orange"},
+    {"Sounds", "On", "Off"},
 };
 constexpr qubix::TableColumn joined[] = {{}, {.color = Role::name}};
 constexpr qubix::TableColumn apart[] = {{}, {.color = Role::muted}, {.color = Role::highlight}};
@@ -49,7 +49,7 @@ struct Diff {
             }
         }
         auto columns = together ? std::span<const qubix::TableColumn>(joined) : std::span<const qubix::TableColumn>(apart);
-        control.view(ui, {{"f/x", "line"}}, ui.table(columns, std::span(cells).first(count), {
+        control.view(ui, {{"F/X", "Line"}}, ui.table(columns, std::span(cells).first(count), {
             .selected = control.disabled() ? std::nullopt : std::optional(selected),
             .disabled = control.disabled(),
         }).fill_width());

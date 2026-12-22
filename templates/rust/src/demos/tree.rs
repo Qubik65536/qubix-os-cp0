@@ -10,7 +10,7 @@ pub static INFO: Info = Info {
     kind: Kind::Recipe,
     api: &["ui.list", "ListState"],
     terms: &["folders", "hierarchy", "outline", "files"],
-    use_case: "Things inside things, as folders.",
+    use_case: "Show things in things, as folders.",
     keys: "F/X moves, Enter opens or closes a folder.",
     result: "An empty folder says so instead of showing nothing.",
 };
@@ -21,7 +21,7 @@ states!(State: Normal, EmptyFolder, Disabled);
 
 /// The visible rows: folders, and the files of open ones, indented.
 fn rows(state: State, open: [bool; 2]) -> Vec<&'static str> {
-    let docs: &[&str] = if state == State::EmptyFolder { &["  (empty)"] } else { &["  guide.md"] };
+    let docs: &[&str] = if state == State::EmptyFolder { &["  (Empty)"] } else { &["  guide.md"] };
     let files = [&["  main.zig", "  ui.zig"][..], docs];
     let mut rows = Vec::new();
     for ((folder, inside), is_open) in FOLDERS.iter().zip(files).zip(open) {
@@ -70,6 +70,6 @@ impl Demo for Tree {
     fn view(&self, ui: &mut Ui) {
         let options = ListOptions { compact: true, disabled: self.control.disabled(), ..ListOptions::default() };
         let list = ui.list(&self.list, &rows(self.control.state(), self.open), options).fill_width();
-        self.control.view(ui, &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "open" }], list);
+        self.control.view(ui, &[Hint { key: "F/X", action: "Move" }, Hint { key: "Ent", action: "Open" }], list);
     }
 }

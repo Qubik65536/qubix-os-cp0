@@ -46,8 +46,8 @@ struct Clipping {
 
     void view(qubix::Ui &ui) const {
         ui.hints({
-            {"fxzc", "move"},
-            {"esc", "back"},
+            {"FXZC", "Move"},
+            {"Esc", "Back"},
         });
         ui.add(ui.paint<draw_shape>(Position{x, y}).grow(),
                ui.textf("x {}  y {}  {} by {}", x, y, shape.w, shape.h).padding_x(Space::small));

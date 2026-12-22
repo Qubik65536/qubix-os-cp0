@@ -1,6 +1,6 @@
 (* Empty state: what a list says when nothing is in it, and how to get out of it. *)
 
-let names = [| "settings"; "files"; "terminal"; "network" |]
+let names = [| "Settings"; "Files"; "Terminal"; "Network" |]
 
 (* The first match is always the selected one here. *)
 let first_match = Qubix.List_state.make ()
@@ -31,17 +31,17 @@ let view () =
   let open Qubix.Ui in
   let text = Qubix.field_text query in
   let found = Array.of_list (List.filter (fun name -> contains name text) (Array.to_list names)) in
-  title "find";
-  hints [ ("bksp", "clear"); ("esc", "back") ];
+  title "Find";
+  hints [ ("Bksp", "Clear"); ("Esc", "Back") ];
   add (input query "~$");
   add
     (if found <> [||] then list first_match found
-     else empty_state "no app has this in its name" ~detail:"Say what is missing and how to fix it: Backspace clears the filter.")
+     else empty_state "No app has this in its name." ~detail:"Say what is missing and how to fix it: Backspace clears the filter.")
 
 let demo =
   Demo.of_view
     {
-      name = "Empty state";
+      name = "Empty State";
       category = Widgets;
       kind = Component;
       file = "empty_state";

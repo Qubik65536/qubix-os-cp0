@@ -4,12 +4,12 @@ use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Field, FieldOutcome, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
-    name: "Text entry",
+    name: "Text Entry",
     category: Category::Input,
     kind: Kind::Component,
     api: &["ui.input", "TextField", "drawTextField"],
     terms: &["typing", "field"],
-    use_case: "Typing into a field. Plain letters type, so they cannot move.",
+    use_case: "Type into a field. Plain letters type, so they cannot move.",
     keys: "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.",
     result: "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
 };
@@ -60,9 +60,9 @@ impl Demo for TextEntry {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[
-            Hint { key: "ent", action: "commit" },
-            Hint { key: "bksp", action: "delete" },
-            Hint { key: "ctrl+u", action: "clear" },
+            Hint { key: "Ent", action: "Commit" },
+            Hint { key: "Bksp", action: "Delete" },
+            Hint { key: "Ctrl+U", action: "Clear" },
         ]);
         let lines = ui.column().gap(Space::Small);
         for (index, line) in self.committed.iter().enumerate() {

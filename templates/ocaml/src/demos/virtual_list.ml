@@ -28,25 +28,25 @@ let view () =
   let open Qubix.Ui in
   (* Only the rows in view are made; the others never exist. *)
   let first = Qubix.List_state.first selection total in
-  let labels = Array.init rows (fun offset -> Printf.sprintf "event %04d" (first + offset + 1)) in
+  let labels = Array.init rows (fun offset -> Printf.sprintf "Event %04d" (first + offset + 1)) in
   column () |> fill_width
   |> children
        [
          list_window selection labels ~total ~compact:true ~scroll_bar:true ~disabled:(Control.disabled control);
-         text (Printf.sprintf "rows %d to %d of %d" (first + 1) (first + rows) total) |> font Small;
+         text (Printf.sprintf "Rows %d to %d of %d" (first + 1) (first + rows) total) |> font Small;
        ]
-  |> Control.view control ~hints:[ ("f/x", "row"); ("z/c", "page"); ("ent", "end") ]
+  |> Control.view control ~hints:[ ("F/X", "Row"); ("Z/C", "Page"); ("Ent", "End") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
     {
-      name = "Virtual list";
+      name = "Virtual List";
       category = Data;
       kind = Component;
       file = "virtual_list";
       api = [ "ui.listWindow"; "ListState"; "ListState.moveBy" ];
       terms = [ "long list"; "lazy"; "thousand rows"; "performance" ];
-      use_case = "A long list, made only where shown.";
+      use_case = "Make a long list only where it shows.";
       keys = "F/X move a row, Z/C a page. Enter jumps to the end.";
       result = "Four rows are made at any place. The bar shows where.";
     }

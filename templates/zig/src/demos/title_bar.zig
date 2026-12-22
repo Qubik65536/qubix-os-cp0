@@ -4,7 +4,7 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const labels = [_][]const u8{ "Wi-Fi  z/c", "Battery  f", "Charging  x", "Clock  ent" };
+const labels = [_][]const u8{ "Wi-Fi  Z/C", "Battery  F", "Charging  X", "Clock  Ent" };
 
 /// A simulated device, so that the demo works without hardware.
 const TitleBar = struct {
@@ -33,19 +33,19 @@ const TitleBar = struct {
         ui.status.battery = if (self.full) 100 else 82;
         ui.status.clock = if (self.late) .{ 23, 59 } else .{ 14, 7 };
         ui.hints(&.{
-            .{ .key = "z/c", .action = "wifi" },
-            .{ .key = "x", .action = "charge" },
-            .{ .key = "f", .action = "full" },
-            .{ .key = "ent", .action = "clock" },
+            .{ .key = "Z/C", .action = "Wi-Fi" },
+            .{ .key = "X", .action = "Charge" },
+            .{ .key = "F", .action = "Full" },
+            .{ .key = "Ent", .action = "Clock" },
         });
         const values = [_][]const u8{
-            ui.print("{d} of 4 bars", .{self.wifi}),
+            ui.print("{d} of 4 Bars", .{self.wifi}),
             if (self.full) "100%" else "82%",
-            if (self.charging) "on" else "off",
+            if (self.charging) "On" else "Off",
             if (self.late) "23:59" else "14:07",
         };
         ui.add(ui.column().padding(.small).gap(.large).children(.{
-            ui.text("^ live demo: title bar").color(.highlight),
+            ui.text("^ Live Demo: Title Bar").color(.highlight),
             ui.descriptionList(&labels, &values, .{}),
         }));
     }
@@ -53,14 +53,14 @@ const TitleBar = struct {
 
 pub const demo = Demo.of(TitleBar, .{
     .info = .{
-        .name = "Title bar",
+        .name = "Title Bar",
         .category = .widgets,
         .kind = .component,
         .api = &.{ "ui.title", "drawTitleBar", "Context.status" },
         .terms = &.{ "battery", "clock" },
         .use = "The title names the screen. The right side shows the device.",
-        .keys = "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.",
-        .result = "The clock stays put whatever the battery shows. No bars: Wi-Fi off.",
+        .keys = "Z/C changes Wi-Fi, F the battery, X the charging and Enter the clock.",
+        .result = "The clock stays put whatever the battery shows. No bars: Wi-Fi is off.",
     },
     .file = "title_bar",
 });

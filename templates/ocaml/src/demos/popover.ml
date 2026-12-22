@@ -3,10 +3,10 @@
 type state = Normal | Extended | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Extended, "Extended"); (Disabled, "Disabled") |]
-let rows = [| "Screen timeout"; "Key sounds"; "Theme" |]
+let rows = [| "Screen Timeout"; "Key Sounds"; "Theme" |]
 
 (* Short enough for the popover: 16 characters of the small font. *)
-let explanations = [| "Dims the screen"; "Click per key"; "Screen colours" |]
+let explanations = [| "Dims the Screen"; "Click Per Key"; "Screen Colours" |]
 
 let focus = ref 0
 let opened = ref false
@@ -35,10 +35,10 @@ let view () =
   let shown = Array.mapi (fun index label -> list_row (item label) ~selected:(index = !focus)) rows in
   let list = column () |> grow |> disabled (Control.disabled control) |> children (Array.to_list shown) in
   (* The rows take half the width, so the popover has room beside them. *)
-  row () |> fill_width |> children [ list; spacer () ] |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "explain") ];
+  row () |> fill_width |> children [ list; spacer () ] |> Control.view control ~hints:[ ("F/X", "Move"); ("Ent", "Explain") ];
   if !opened then
     column () |> font Small
-    |> children (text explanations.(!focus) :: (if Control.state control = Extended then [ text "Fn+H for more" |> color Text ] else []))
+    |> children (text explanations.(!focus) :: (if Control.state control = Extended then [ text "Fn+H for More" |> color Text ] else []))
     |> popover shown.(!focus)
 
 let demo =
@@ -50,7 +50,7 @@ let demo =
       file = "popover";
       api = [ "ui.popover"; "ui.listRow" ];
       terms = [ "tooltip"; "hint"; "explain"; "help" ];
-      use_case = "A short explanation of one setting, next to it.";
+      use_case = "Explain one setting briefly, next to it.";
       keys = "F/X moves, Enter shows or hides the hint.";
       result = "Esc closes the hint, then leaves.";
     }

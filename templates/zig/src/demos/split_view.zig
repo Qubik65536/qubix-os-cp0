@@ -17,12 +17,12 @@ const SplitView = struct {
         if (self.control.handleKey(event)) |reply| return reply;
         if (control.step(event) == 0 or self.control.refused()) return .stay;
         self.share = control.adjust(self.share, 1, smallest, largest, event);
-        self.control.result = if (self.share == smallest or self.share == largest) "Smallest pane reached" else "";
+        self.control.result = if (self.share == smallest or self.share == largest) "Smallest Pane Reached" else "";
         return .stay;
     }
 
     pub fn view(self: *const SplitView, ui: *kit.Ui) void {
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "resize" }}, ui.splitView(ui.text("Files").color(.name), ui.text("Preview").color(.name), .{
+        self.control.view(ui, &.{.{ .key = "Z/C", .action = "Resize" }}, ui.splitView(ui.text("Files").color(.name), ui.text("Preview").color(.name), .{
             .share = @intCast(self.share * 10),
             .stacked = self.control.state() == .stacked,
             .disabled = self.control.disabled(),
@@ -32,12 +32,12 @@ const SplitView = struct {
 
 pub const demo = Demo.of(SplitView, .{
     .info = .{
-        .name = "Split view",
+        .name = "Split View",
         .category = .views,
         .kind = .component,
         .api = &.{"ui.splitView"},
         .terms = &.{ "panes", "divider", "preview", "columns" },
-        .use = "Two things side by side, such as files and a preview.",
+        .use = "Show two things side by side, such as files and a preview.",
         .keys = "Z/C moves the divider.",
         .result = "Neither pane gets smaller than three tenths.",
     },

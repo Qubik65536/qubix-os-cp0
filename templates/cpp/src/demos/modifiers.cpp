@@ -2,6 +2,7 @@
 // repeats because it is held.
 #include "../demo.hpp"
 
+#include <cctype>
 #include <optional>
 #include <string_view>
 
@@ -28,14 +29,16 @@ struct Modifiers {
     }
 
     void view(qubix::Ui &ui) const {
-        ui.hint("esc", "back");
+        ui.hint("Esc", "Back");
         // Before the first key every lamp is off.
         qubix::Key shown = last.value_or(qubix::Key{});
-        std::string_view held = shown.repeat ? "  held" : "";
-        std::string_view key = "press a key";
-        if (last) key = qubix::is_character(shown) ? ui.print("key: {}{}", static_cast<char>(shown.character), held) : ui.print("key: {}{}", qubix::key_name(shown), held);
+        std::string_view held = shown.repeat ? "  Held" : "";
+        std::string_view key = "Press a key.";
+        std::string_view name = qubix::key_name(shown);
+        if (last && qubix::is_character(shown)) key = ui.print("Key: {}{}", static_cast<char>(shown.character), held);
+        else if (!name.empty()) key = ui.print("Key: {}{}{}", static_cast<char>(std::toupper(static_cast<unsigned char>(name[0]))), name.substr(1), held);
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.row().gap(qubix::px(qubix::screen_gap)).children(lamp(ui, "ctrl", shown.ctrl), lamp(ui, "alt", shown.alt), lamp(ui, "shift", shown.shift), lamp(ui, "sym", shown.sym), lamp(ui, "fn", shown.function)),
+            ui.row().gap(qubix::px(qubix::screen_gap)).children(lamp(ui, "Ctrl", shown.ctrl), lamp(ui, "Alt", shown.alt), lamp(ui, "Shift", shown.shift), lamp(ui, "Sym", shown.sym), lamp(ui, "Fn", shown.function)),
             ui.text(key).color(Role::name),
             ui.text("Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down.").wrap()));
     }
@@ -54,7 +57,7 @@ extern constexpr Demo demo = Demo::of<Modifiers>({
         .terms = terms,
         .use = "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
         .keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",
-        .result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.",
+        .result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says Held.",
     },
     .file = "modifiers",
 });

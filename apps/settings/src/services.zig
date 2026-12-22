@@ -72,11 +72,11 @@ pub const State = struct {
     }
 };
 
-/// Reads "Next boot  Qubix", as qubix launcher status prints it.
+/// Reads "Next Boot  Qubix", as qubix launcher status prints it. An older command writes "Next boot".
 fn startsQubix(text: []const u8) ?bool {
     var lines = std.mem.tokenizeScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const name = std.mem.cutPrefix(u8, line, "Next boot") orelse continue;
+        const name = std.mem.cutPrefix(u8, line, "Next Boot") orelse std.mem.cutPrefix(u8, line, "Next boot") orelse continue;
         return std.mem.eql(u8, std.mem.trim(u8, name, " "), "Qubix");
     }
     return null;
@@ -270,7 +270,8 @@ test "the clock, the cable network and ADB are read from what the programs print
     state.takeAdb("Id=adbd.service\nLoadState=not-found\nActiveState=inactive\n");
     try std.testing.expectEqual(null, state.adb);
 
-    try std.testing.expect(startsQubix("Running    Stock\nNext boot  Qubix\n").?);
-    try std.testing.expect(!startsQubix("Running    Qubix\nNext boot  Stock\n").?);
+    // The second form is that of an older command.
+    for ([_][]const u8{ "Running    Stock\nNext Boot  Qubix\n", "Running    Stock\nNext boot  Qubix\n" }) |text| try std.testing.expect(startsQubix(text).?);
+    for ([_][]const u8{ "Running    Qubix\nNext Boot  Stock\n", "Running    Qubix\nNext boot  Stock\n" }) |text| try std.testing.expect(!startsQubix(text).?);
     try std.testing.expectEqual(null, startsQubix(""));
 }
