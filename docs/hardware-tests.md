@@ -154,6 +154,40 @@ remove it as above.
 | Type a text and press Enter | `Not sent: region unverified`. That is right for now | |
 | Open GPS, go Home, open Messages, quit GPS from the app switcher | Messages keeps its radio: both apps share the cap's power, and the last one turns it off | |
 | Quit both, then run `cat /sys/class/leds/ext_5v_out/brightness` | `0`, as before | |
+| Run `sudo apt install codec2`, open Messages, press Tab and hold Space | `Not sent: region unverified`, at once. The microphone stays off | |
+
+**Voice, without the radio.** Nothing here sends, and the cap isn't needed. Use headphones, or the
+speaker reaches the microphone and howls.
+
+First only the sound, over SSH or in Terminal. Speak for ten seconds:
+
+```sh
+timeout 10 parec --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50 |
+    c2enc 1300 - - | c2dec 1300 - - |
+    pacat --playback --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
+```
+
+Then the app with a simulated peer, as an app of its own on Home:
+
+```sh
+app=~/qubix-dev/home/.local/share/qubix/apps/voice-try
+mkdir -p $app
+printf '#!/bin/sh\nQUBIX_LORA_SIM=peer exec ~/qubix-dev/bin/qubix-messages\n' > $app/app
+chmod +x $app/app
+echo 'name = voice-try' > $app/app.conf
+```
+
+| Step | What you should see and hear | Result |
+| --- | --- | --- |
+| Run the command above and speak | Your voice, thin but clear enough to follow. Note what you can't understand | |
+| Close Qubix, start it again, open voice-try, press Tab and wait 16 seconds | `Listening / Peer` with moving bars, and a made-up voice without words for 3 seconds. Note clicks and gaps | |
+| Hold Space at once after Tab and count to five, then release | The bars follow your voice. About a second later the peer says it back, from `one` to `five` | |
+| Tap Space for a moment and say one word | The word comes back whole. Note if its start is missing | |
+| Hold Space for 8 seconds | `Talk limit: 6 s per turn` | |
+| Talk, press Tab, open Editor before the answer | The answer sounds there too | |
+| Run `top` during a turn | Note CPU and RES of `qubix-messages`, `c2enc`, `c2dec`, `parec` and `pacat` | |
+| Leave Radio, run `pgrep parec` | Nothing: the microphone is off | |
+| `rm -r $app` | voice-try is gone from Home after a restart of Qubix | |
 
 **If it fails:** `PinTaken`: the overlay of NFC is still loaded. `RadioStuckBusy` or `errors` other
 than 0: note the number.

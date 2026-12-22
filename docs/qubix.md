@@ -295,7 +295,7 @@ samples to work with. Paths count from `emulator/` when you use `cargo run` ther
 | App | Try |
 | --- | --- |
 | GPS | `QUBIX_GPS=../apps/gps/src/walk.nmea` |
-| Messages | `QUBIX_LORA_SIM=peer` |
+| Messages | `QUBIX_LORA_SIM=peer`, and for voice `QUBIX_AUDIO_IN=` with a WAV file of speech. It needs [codec2](how-it-works.md#voice-in-messages) |
 | Listener | `QUBIX_RADIO=../apps/listener/src/sample.rec` |
 | NFC | `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music` |
 | Infrared | `QUBIX_IR_SIM=../apps/infrared/src/remote.ir` |

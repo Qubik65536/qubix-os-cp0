@@ -418,14 +418,33 @@ recording, and Z and C turn the pages. It goes on recording while you use other 
 
 | Chat | Radio |
 | --- | --- |
-| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with four seconds left and the airtime left](pictures/messages-radio.png) |
+| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with 4.0 s left, with bars that show how loud it was](pictures/messages-radio.png) |
 
-Short texts, and later voice, between two devices over LoRa radio. Type and press Enter to send.
-Tab switches between Chat and Radio, where you hold Space to talk.
+Short texts and voice between two devices over LoRa radio, without a network or a phone.
 
-- **Needs** the LoRa cap with its antenna.
-- **Not yet:** real sending. The app works with a simulated radio only. Its driver for the cap can
-  only listen, and a talk carries no sound.
+| Key | What it does |
+| --- | --- |
+| Enter | send the text you typed |
+| Tab | change between Chat and Radio |
+| Space, held | in Radio: talk. Release it to listen |
+| Esc | leave Radio, then the app |
+
+**Talk.** Press Tab for Radio, hold Space, speak, and release. The bars show how loud you are. A
+turn lasts 6 seconds at most. Only one person can talk at a time: while the other one talks, Radio
+says `Listening`.
+
+**Listen.** A turn plays by itself, about half a second late, also while you are in Chat or in
+another app. The other person's voice isn't recorded. `2 lost` means that two pieces of 0.16
+seconds didn't arrive.
+
+- **Needs** the LoRa cap with its antenna, and for voice the program codec2:
+  `sudo apt install codec2`. Without it Radio says so, and texts still work.
+- **Airtime:** radio rules limit how long a device may send. In Europe it is 36 seconds an hour here.
+  Radio shows what is left. A full turn takes about 1.5 seconds of it.
+- **Speech is public.** Anyone with a LoRa radio nearby could listen.
+- **Not yet:** real sending. Texts and voice work with a simulated radio only, and the driver for
+  the cap can only listen. Voice hasn't been tried on the device. To hear it now, use the
+  [simulated peer](qubix.md#environment-variables), which says back what you say.
 
 ### Listener
 

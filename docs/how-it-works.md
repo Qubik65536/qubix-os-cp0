@@ -798,15 +798,15 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 | --- | --- | --- |
 | `QUBIX_WIFI_SCAN` | Network | a file in the format of `iw dev wlan0 scan` |
 | `QUBIX_TAILSCALE_SAMPLE` | Tailscale | a folder of `tailscale` outputs, such as `apps/tailscale/sample` |
-| `QUBIX_LORA_SIM` | Messages | `peer` for a peer in the app, or a folder that two copies share |
+| `QUBIX_LORA_SIM` | Messages | `peer` for a peer in the app that texts, talks and says back what you say, or a folder that two copies share |
 | `QUBIX_LORA_FAULTS`, `QUBIX_LORA_REGION` | Messages | loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`; the region |
 | `QUBIX_NFC_SIM` | NFC | a folder of tag images, such as `apps/nfc/sample/tags`; `t` taps |
 | `QUBIX_RADIO` | Listener | a recording of signal strengths, such as `apps/listener/src/sample.rec` |
 | `QUBIX_SSH_PINS` | SSH | the file of pinned hosts |
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
-| `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
-| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
+| `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
+| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
 | `QUBIX_MUSIC` | Music, NFC | another Music folder |
 | `QUBIX_HEADPHONES` | Music | a file that says `1` while headphones are plugged in, and `0` when not |
@@ -871,6 +871,42 @@ zig test -target aarch64-linux src/paste.zig --test-no-exec -femit-bin=paste-tes
 docker run --rm --tmpfs /mnt/qubix-small:size=8m,mode=777 --tmpfs /work:mode=777 \
     --user 1000 -w /work -v "$PWD:/app:ro" debian:trixie /app/paste-test
 ```
+
+#### Voice in Messages
+
+Speech passes these parts. Each has a file in [apps/messages/src](../apps/messages/src).
+
+| Part | What it does |
+| --- | --- |
+| `Sound` in `voice.zig` | The microphone, 8,000 samples a second, through `kit.audio`. Samples are used while Space is down, else dropped |
+| `Talker` in `voice.zig` | Hands the samples to `c2enc 1300` and puts four of its frames into a packet of 160 ms. One packet waits for a clear channel; the next one takes its place |
+| `codec.zig` | Runs `c2enc` and `c2dec` beside the app, and packs 4 frames of 52 bits into 26 bytes |
+| `link.zig`, `frame.zig` | Adds 8 bytes, checks the airtime left and sends. Texts wait while someone talks |
+| `Listener` in `voice.zig` | Plays the packets of a turn by a clock, through `c2dec` and the player |
+| `screen.zig` | Decides who may talk and for how long |
+
+The listener's clock starts with the first packet it hears. It gives the player 220 ms of silence
+at once, and packet 0 is due after 160 ms, packet 1 after 320 ms, and so on. So a packet may come 160 ms later than
+the first one did, and there are always 60 ms of sound left when the next ones are written.
+
+| What happens | What you hear |
+| --- | --- |
+| A packet is missing when it is due | The last 40 ms again, fading out, then silence |
+| It comes later | Nothing: its time has passed |
+| Two or more are missing and then a newer one comes late | The turn goes on from there, a little later |
+| Nothing comes for 0.6 s | The turn ends |
+
+The tests put a stand-in in place of the codec, whose frames only keep the loudness, so every machine can check what
+arrives. One test uses the real programs where `codec2` is installed and is skipped elsewhere. On macOS,
+`brew install codec2` has them. To try it all on a computer:
+
+```sh
+cd emulator
+QUBIX_LORA_SIM=peer QUBIX_AUDIO_IN=speech.wav cargo run
+```
+
+`speech.wav` stands in for the microphone, which only Linux gives. `QUBIX_LORA_FAULTS=loss=20,late=100,busy=10`
+adds trouble.
 
 #### Music
 
