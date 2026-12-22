@@ -48,6 +48,7 @@ test {
     _ = @import("lists.zig");
     _ = @import("official.zig");
     _ = @import("package.zig");
+    _ = @import("shelf.zig");
     _ = @import("source.zig");
     _ = @import("store.zig");
     _ = @import("text.zig");
