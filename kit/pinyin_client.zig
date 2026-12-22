@@ -42,6 +42,8 @@ const rest_ms = 30_000;
 const max_failures = 3;
 
 fn isReadable(handle: std.posix.fd_t, wait_ms: i32) bool {
+    // The tests name this on Windows too, where they are skipped.
+    if (!supported) return false;
     var polled = [_]std.posix.pollfd{.{ .fd = handle, .events = std.posix.POLL.IN, .revents = 0 }};
     return (std.posix.poll(&polled, wait_ms) catch return true) > 0;
 }
