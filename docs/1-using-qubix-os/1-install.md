@@ -28,7 +28,7 @@ the home screen that the device came with. Either one can start with the device.
 
 ### Over USB
 
-1. Connect the device, as above.
+1. Connect the device, as above. It also needs Wi-Fi, as it downloads what Qubix OS needs.
 2. In the folder of the repository on your computer, type:
 
    ```sh
@@ -60,8 +60,8 @@ Use the name of your user and the address of the device instead of `ada@192.0.2.
 
 3. Restart the device once if you use Bluetooth.
 
-`apt`, the program that installs packages, also installs programs that some apps use, such as `python3` for Python. For those
-that are missing the device needs the internet. To leave them out, add `--no-install-recommends` after `apt install`.
+**The device needs the internet for this.** `apt`, the program that installs packages, also installs what Qubix OS needs: Rime, for Chinese input, and
+programs that some apps use, such as `python3` for Python. To leave out the programs for apps, add `--no-install-recommends` after `apt install`.
 
 ## Open It
 
@@ -138,7 +138,8 @@ The package takes 3 MB to download and 55 MB of storage.
 | What It Adds | What It Is For |
 | --- | --- |
 | `/usr/lib/qubix` | It has Qubix OS and its apps. |
-| `/usr/bin/qubix` | This command [chooses the launcher](#choose-which-one-starts). |
+| `/usr/bin/qubix` | This command [chooses the launcher](#choose-which-one-starts), and adds a [larger Chinese dictionary](4-typing.md#a-larger-chinese-dictionary). |
+| Rime and Its Dictionary, from Debian | They find [whole Chinese sentences](4-typing.md#whole-sentences). They take 47 MB more. |
 | A **Qubix** Tile in the Stock Launcher | It opens Qubix OS. |
 | Three User Services, and a Small Addition to That of the Stock Launcher | They make sure that only one launcher uses the screen at a time. |
 | One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. |

@@ -1,5 +1,5 @@
 #!/bin/sh
-# qubix: which launcher has the screen, and which one starts with the device.
+# qubix: which launcher has the screen, and which one starts with the device. It also starts rime-ice.
 #
 # Two files decide. The default is in the user's settings and counts from the next start on. The file in
 # XDG_RUNTIME_DIR is there while Qubix has the screen. systemd starts a launcher only if that file allows
@@ -12,11 +12,14 @@ stock=APPLaunch.service
 
 usage() {
   cat <<'EOF'
-usage: qubix launcher <command>
+usage: qubix <command>
 
-  status                     which launcher runs, and which one starts with the device
-  set qubix|stock [--now]    choose the one that starts with the device; --now opens it at once
-  open qubix|stock           open one now and leave the choice as it is
+  launcher status                    Say which launcher runs, and which one starts with the device.
+  launcher set qubix|stock [--now]   Choose the one that starts with the device. --now opens it at once.
+  launcher open qubix|stock          Open one now, and leave the choice as it is.
+  rime-ice status                    Say which Chinese dictionary is in use.
+  rime-ice install [file]            Use the larger one, from the internet or from a file.
+  rime-ice remove                    Go back to the one that came with Qubix OS.
 EOF
 }
 
@@ -110,6 +113,10 @@ give_back() {
   if has_stock; then manager start "$stock"; fi
 }
 
+if [ "${1:-}" = rime-ice ]; then
+  shift
+  exec /usr/lib/qubix/rime-ice "$@"
+fi
 if [ "${1:-}" != launcher ]; then usage; if [ $# = 0 ] || [ "$1" = help ]; then exit 0; else exit 2; fi; fi
 
 case "${2:-} ${3:-} ${4:-}" in

@@ -125,7 +125,8 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 
 | What You See | What to Do |
 | --- | --- |
-| A notice about a small dictionary and Rime. | Chinese works. For whole sentences, [install Rime](4-typing.md#whole-sentences). Enter closes the notice, and it comes once. |
+| A notice says that Rime is missing. | Chinese works, but only word by word. Type the command of the notice in Terminal for whole sentences. Enter closes the notice, and it comes once. |
+| `qubix rime-ice install` fails. | It says why, and the dictionary from before goes on. Most often the internet is missing. You can also [use a file](4-typing.md#with-a-computer). |
 | Rime doesn't give sentences. | Type `/usr/lib/qubix/qubix-pinyin --check` in Terminal. It says what is missing. |
 | Ctrl+Space doesn't switch the language. | Finish the word first. Password fields type English only. |
 | A USB keyboard does nothing. | Set the side switch to Host. In Settings, Keys, External Keyboards has to be on. |

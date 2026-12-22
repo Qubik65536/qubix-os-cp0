@@ -55,28 +55,19 @@ English. Password fields type English only.
 
 ### Whole Sentences
 
-Qubix OS has a small dictionary for single words. For sentences, install Rime once, a program for Chinese input:
-
-1. Connect the device to the internet.
-2. Type this in Terminal, and your password when it asks:
-
-   ```sh
-   sudo apt install librime1t64 rime-data-luna-pinyin
-   ```
-
-3. Close the app where you want to type, and open it again.
+Type the Pinyin of a whole sentence, without spaces, and choose it with one key. **Rime** finds it, a program for Chinese input that comes with
+Qubix OS. You don't need to set anything up.
 
 ![In Editor, a long spelling has the whole sentence as its first candidate.](../pictures/editor-sentence.png)
 
-- **Space:** This takes 147 MB of the SD card. With `--no-install-recommends` after `install` it is 47 MB, with the
-  same results.
 - **Privacy:** Rime works on the device alone. It learns the words you choose, in `~/.local/share/qubix/rime`. Delete
   that folder to make it forget them.
 - **Memory:** It takes about 25 MB, once for all apps, from when you switch to `CN` until three minutes after your last Chinese
   word. The next word starts it again.
-- **Check it:** `/usr/lib/qubix/qubix-pinyin --check` in Terminal says which version it found and tries 30 examples.
+- **If you see a notice that Rime is missing,** type the command that it shows in Terminal. Until then a small dictionary of single words helps out.
+- **Check It:** `/usr/lib/qubix/qubix-pinyin --check` in Terminal says which version it found and tries 30 examples.
 
-A [larger dictionary](#a-larger-chinese-dictionary) knows more new words. You don't need it.
+The [larger dictionary](#a-larger-chinese-dictionary) Rime-ice knows more new words. You don't need it.
 
 ## Copy and Paste
 
@@ -117,20 +108,79 @@ To use the device as a keyboard for your computer, see [Keyboard](6-apps/09-keyb
 
 ## A Larger Chinese Dictionary
 
-[rime-ice](https://github.com/iDvel/rime-ice) is an optional dictionary for [Rime](#whole-sentences). It takes 140 MB of
-the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do that on a computer with Debian 13, not
-on the device.
+[Rime-ice](https://github.com/iDvel/rime-ice) is a larger dictionary for [Rime](#whole-sentences), made by other people. It knows more new words, names and
+emoji. You can add it with one command, and go back at any time.
 
-1. On the computer:
+| | Luna Pinyin, Which Comes with Qubix OS | Rime-ice |
+| --- | --- | --- |
+| Right at Once, of 30 Examples | 25 | 26 |
+| Storage | 47 MB | 74 MB More |
+| Memory While You Type Chinese | 25 MB | Up to 100 MB |
+
+The device has 512 MB of memory for everything, so stay with Luna Pinyin if you keep many apps open.
+
+### On the Device
+
+1. Connect the device to the internet.
+2. Type this in Terminal:
 
    ```sh
-   sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
-   git clone --depth 1 https://github.com/iDvel/rime-ice rime
-   printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
-   rime_deployer --build rime /usr/share/rime-data rime/build
+   qubix rime-ice install
    ```
 
-2. Copy the folder `rime` to `~/.local/share/qubix/rime` on the device.
-3. In Terminal on the device, type `sudo apt install librime-plugin-lua`.
+   It downloads 47 MB, checks the file and tries the dictionary.
+3. Wait for `Rime-ice is in use now.` The next Chinese word comes from it.
+
+| Command | What It Does |
+| --- | --- |
+| `qubix rime-ice status` | It says which dictionary is in use. |
+| `qubix rime-ice remove` | It goes back to Luna Pinyin. The words that you taught it stay. |
+
+### With a Computer
+
+This is for a device without internet, or for a newer Rime-ice. It is the same on **Windows, macOS and every Linux**: you only download a file
+and copy it. Nothing needs to be prepared on the computer.
+
+1. In your browser, open the [releases of Rime-ice](https://github.com/iDvel/rime-ice/releases). Download **`full_compiled.zip`** from the newest one that has it.
+   Don't unpack it. On a Mac, Safari may unpack it by itself: use another browser, or turn off "Open safe files after downloading" in its settings.
+2. Copy the file to the device in one of these ways. [Install Qubix OS](1-install.md#what-you-need) explains both:
+
+   | Way | What to Do |
+   | --- | --- |
+   | Wi-Fi, with SSH | Type `scp full_compiled.zip ada@192.0.2.7:` in the folder of the file. Windows 10 and later, macOS and Linux have `scp`. |
+   | USB, with ADB | Type `adb push full_compiled.zip /tmp/`. The file is then `/tmp/full_compiled.zip` on the device. |
+
+3. Type this in Terminal on the device, with the place of the file:
+
+   ```sh
+   qubix rime-ice install ~/full_compiled.zip
+   ```
+
+4. Delete the file on the device when it works.
+
+### With Your Own Words
+
+You only need this to change the dictionary itself. Rime-ice must then be prepared again, which takes 800 MB of memory, so do it on a computer.
+A container, a small Linux that runs inside your system, does the work, and is the same everywhere.
+
+1. Install a program for containers:
+
+   | System | What to Install |
+   | --- | --- |
+   | Windows | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) |
+   | macOS | [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) or [OrbStack](https://orbstack.dev) |
+   | Debian and Ubuntu | `sudo apt install podman` |
+   | Fedora | `sudo dnf install podman` |
+   | Arch Linux | `sudo pacman -S podman` |
+
+2. [Download Rime-ice](https://github.com/iDvel/rime-ice/archive/refs/heads/main.zip) and unpack it. Change its files, such as `cn_dicts/ext.dict.yaml`.
+3. Open a command line in the unpacked folder, and type this as one line. With Podman, write `podman` instead of `docker`, and `docker.io/debian:13` instead of `debian:13`.
+
+   ```sh
+   docker run --rm -v "${PWD}:/rime" -w /rime debian:13 sh -c "apt-get update && apt-get install -y --no-install-recommends librime-bin librime-plugin-lua rime-data-luna-pinyin zip && rime_deployer --build /rime /usr/share/rime-data /rime/build && zip -qr my-rime-ice.zip build lua opencc en_dicts/cn_en.txt custom_phrase.txt LICENSE"
+   ```
+
+   The line is the same for Linux, macOS and PowerShell on Windows. So far it was tried on macOS only. On Fedora, write `:/rime:Z` instead of `:/rime` behind `${PWD}`.
+4. The folder now has `my-rime-ice.zip`. Copy and install it [as above](#with-a-computer), from step 2.
 
 **Next:** [Settings](5-settings.md) · **Back:** [Using Qubix OS](README.md)

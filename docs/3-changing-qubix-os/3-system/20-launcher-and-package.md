@@ -67,6 +67,7 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | Part | What It Does |
 | --- | --- |
 | [`qubix`](../../../packaging/qubix) | It is the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs. |
+| [`rime-ice`](../../../packaging/rime-ice) | It adds and removes the [larger Chinese dictionary](10-chinese-input.md), for `qubix rime-ice`. |
 | `qubix-launcher.service` | It runs once before either launcher. If the first file says `qubix`, it makes the second one and sets the brightness of `settings.conf`. |
 | `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |

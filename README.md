@@ -129,11 +129,12 @@ apps, and the Debian package for the device, as downloads: see [ready-made progr
 | The Bitmap Fonts in `kit/assets/fonts` | They have glyphs of Monaspace Krypton, by GitHub. | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
 | The Chinese Pixel Font `kit/assets/fonts/qubix-han-12.font` | It has glyphs of Fusion Pixel Font 12 px, by TakWolf, which combines Ark Pixel Font, Cubic 11 and Galmuri. | [OFL 1.1](kit/assets/fonts/LICENSE-fusion-pixel.txt) |
 | The Pinyin Dictionary in `kit/assets/pinyin` | It is the dictionary of the Pinyin input method of the Android Open Source Project. | [Apache-2.0](kit/assets/pinyin/LICENSE.txt) |
-| Rime | It is [librime](https://github.com/rime/librime), by the Rime developers. Better Chinese input uses it when it is installed. It isn't part of Qubix: Debian packages it, and `qubix-pinyin` opens it while it runs. | BSD-3-Clause; Debian's Package States GPL-3 |
-| Luna Pinyin, the Data for Rime | It is [rime-luna-pinyin](https://github.com/rime/rime-luna-pinyin), by the Rime developers. It also comes only from Debian's package. | LGPL-3 |
+| Rime | It is [librime](https://github.com/rime/librime), by the Rime developers. It makes whole Chinese sentences. It isn't in the package of Qubix OS, which asks `apt` to install Debian's package of it. `qubix-pinyin` opens it while it runs. | BSD-3-Clause, or GPL-3 by Debian's Package |
+| Luna Pinyin, the Data for Rime | It is [rime-luna-pinyin](https://github.com/rime/rime-luna-pinyin), by the Rime developers. It also comes from Debian's package. | LGPL-3 |
+| Rime-ice, a Larger Dictionary for Rime | It is [rime-ice](https://github.com/iDvel/rime-ice), by iDvel and others. It is in no file of Qubix OS: `qubix rime-ice install` downloads it from its makers when you ask for it. | GPL-3 |
 | The Font of the Side Panel in `emulator/assets/fonts` | It is Monaspace Krypton, by GitHub. | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | The Key Legends in `emulator/assets` | They have glyphs of Montserrat, by the Montserrat project. | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
-| `yaegi-linux-arm64.tar.gz` in the Release Downloads | It is Yaegi v2, an interpreter of Go, built unchanged. The language apps use it for Go's prompt. The archive holds its licences. | Apache-2.0 and the Licences in Its `LICENSES` Folder |
+| `yaegi-linux-arm64.tar.gz` in the Release Downloads | It is Yaegi v2, an interpreter of Go, built unchanged. The language apps use it for Go's prompt. The archive holds its licences. | Apache-2.0, and More in Its `LICENSES` Folder |
 | The Christmas Tree App in `apps/christmas-tree` | It is © 2026 Qian Qian "Qubik", the author of Qubix OS, and is also under MIT. | [MIT](apps/christmas-tree/LICENSE) |
 
 Qubix OS also uses these data and publications:

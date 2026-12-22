@@ -28,14 +28,18 @@ Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](.
 - A spelling has up to 64 letters. Where the line is too narrow, its end shows.
 - It works in Search, Editor, the forms of Files, Calculator, Messages, Keyboard's macros, Infrared's names, the Store, Terminal and so SSH, the
   prompts of the [language apps](../4-apps/22-programming-languages.md), the catalogue and the first-time setup. Your app has it in every `kit.TextField`.
-- [Typing](../../1-using-qubix-os/4-typing.md) has the guide for users, with how to install Rime and the larger dictionary.
+- [Typing](../../1-using-qubix-os/4-typing.md) has the guide for users, with how to add the larger dictionary.
 
 ## Decisions
 
 | Choice | Why |
 | --- | --- |
 | The words come from **Rime** (librime), a library for Chinese input. | It makes whole sentences and learns the user's words, all on the device. |
-| Debian's data, Luna Pinyin, is the default. | It is one result behind rime-ice, takes a quarter of the memory and comes with `apt`. |
+| The package of Qubix OS depends on Rime and Debian's data, Luna Pinyin. | Whole sentences work from the start, and nobody has to find a command first. It takes 47 MB. |
+| Luna Pinyin is the default, and Rime-ice is a choice. | Luna Pinyin is one result behind Rime-ice, and takes a quarter of the memory. |
+| `qubix rime-ice install` downloads the version that its makers prepared, and knows its checksum. | Preparing it needs 800 MB of memory, more than the device has. One command works for everybody, whatever computer they have. |
+| It tries the new dictionary in a folder of its own first. | A broken or newer file must not take Chinese input away. |
+| Removing Rime-ice keeps the learned words and `custom_phrase.txt`. | They are the user's. |
 | Rime is a program of its own, for all apps. | Its memory is taken once, and only while someone types Chinese. |
 | The kit keeps a small dictionary. | It answers at once, and goes on without Rime, or while its program starts, hangs or fails. |
 | A candidate is never cut. | You couldn't tell which one you choose. When two rows of three are too narrow, the first gets one or two lines of its own, and the page may hold fewer than six. |
@@ -90,9 +94,11 @@ turned doesn't change.
 
 ### Librime
 
-It is opened while the program runs, with `dlopen`, so Qubix OS builds without it. That needs the system's C library, so `qubix-pinyin` is the one Zig
+It is opened while the program runs, with `dlopen`, so Qubix OS builds without it, and the test copy runs where it is missing. That needs the system's C library, so `qubix-pinyin` is the one Zig
 program for the device that is linked to glibc. It uses data that is prepared already, as in Debian's package, and never prepares any: that takes many
-times the memory.
+times the memory. The makers of Rime-ice offer it prepared by a newer librime, 1.17, and Debian's 1.13 reads it.
+[rime-ice](../../../packaging/rime-ice) takes only the parts from the file that Rime opens. It needs no Lua plugin for librime: without it only extras such
+as dates are missing.
 
 On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
 and the Chinese font are listed in the [README](../../../README.md#licence).

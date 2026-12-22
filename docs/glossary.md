@@ -39,7 +39,8 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Official App** | It is an app from the catalogue of M5Stack. It wasn't made for Qubix OS, but it works there. |
 | **Pinyin** | It is the spelling of Chinese in Latin letters. |
 | **Quick Controls** | They are six settings that you can change at once. **D** on Home opens them. |
-| **Rime** | It is a program that finds whole Chinese sentences for Pinyin. You can install it once. |
+| **Rime** | It is the program that finds whole Chinese sentences for Pinyin. It comes with Qubix OS. |
+| **Rime-ice** | It is a larger Chinese dictionary for Rime, made by other people. You can add it. |
 | **Store** | It is the app that installs other apps. |
 | **Theme** | It is the set of colours of Qubix OS. |
 | **Tile** | It is the square of an app on Home. |

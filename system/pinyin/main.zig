@@ -73,7 +73,7 @@ fn check(init: std.process.Init) !void {
     try printMemory(io, out, "before");
     const before = std.Io.Clock.awake.now(io).toMilliseconds();
     var rime = Rime.open(try init.arena.allocator().dupeSentinel(u8, folder, 0)) catch {
-        try out.writeAll("missing: sudo apt install librime1t64 rime-data-luna-pinyin\n");
+        try out.writeAll("Rime is missing. Type: sudo apt install librime1t64 rime-data-luna-pinyin\n");
         return;
     };
     rime.start();

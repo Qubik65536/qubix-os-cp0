@@ -49,6 +49,7 @@ let files ~read ~licences ~programs =
   List.map (fun (name, contents) -> ("usr/lib/qubix/" ^ name, contents, 0o755)) programs
   @ [
       ("usr/bin/qubix", packaged "qubix", 0o755);
+      ("usr/lib/qubix/rime-ice", packaged "rime-ice", 0o755);
       unit_file "qubix.service";
       unit_file "qubix-launcher.service";
       unit_file "qubix-return.service";
@@ -77,9 +78,10 @@ let control ~version ~size =
       "Maintainer: Qubix OS (https://github.com/Qubik65536/qubix-os-cp0/issues)";
       Printf.sprintf "Installed-Size: %d" size;
       (* Only the Pinyin program needs the C library. The rest is static. *)
-      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux";
-      "Recommends: alsa-utils, bluez, curl, network-manager, openssh-client, pipewire-pulse, polkitd, python3, rpicam-apps";
-      "Suggests: codec2, librime1t64, rtl-sdr";
+      (* Rime and its words make Chinese input. Debian 12 has librime under its older name. *)
+      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, librime1t64 | librime1, rime-data-luna-pinyin";
+      "Recommends: alsa-utils, bluez, curl, network-manager, openssh-client, pipewire-pulse, polkitd, procps, python3, rpicam-apps, unzip";
+      "Suggests: codec2, rtl-sdr";
       "Section: misc";
       "Priority: optional";
       "Homepage: https://github.com/Qubik65536/qubix-os-cp0";

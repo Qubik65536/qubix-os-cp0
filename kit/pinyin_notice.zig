@@ -1,7 +1,8 @@
-//! Says once what to install for better Chinese input, over the app that has just switched to it.
+//! Says once what is missing for better Chinese input, over the app that has just switched to it.
 //!
-//! The Pinyin program needs librime and its data, which Qubix doesn't bring. Without them the
-//! small dictionary of the kit goes on. pinyin_client.zig remembers that the user was told.
+//! The Pinyin program needs librime and its data. The package of Qubix OS installs them, but where
+//! only the test copy is, they may be missing. Then the small dictionary of the kit goes on.
+//! pinyin_client.zig remembers that the user was told.
 
 const std = @import("std");
 const canvases = @import("canvas.zig");
@@ -11,9 +12,9 @@ const themes = @import("theme.zig");
 const widgets = @import("widgets.zig");
 
 const lines = [_][]const u8{
-    "Chinese works with a small",
-    "dictionary. For whole sentences and",
-    "words that it learns, install Rime:",
+    "Rime is missing, so Chinese uses a",
+    "small dictionary of single words.",
+    "Type this for whole sentences:",
 };
 /// One command, on two lines.
 const command = [_][]const u8{
@@ -48,7 +49,7 @@ pub const Notice = struct {
             mono.draw(canvas, rect.x + padding, y, line, theme.name);
             y += line_height;
         }
-        widgets.drawHintBar(canvas, theme, &.{.{ .key = "ent", .action = "close" }}, null);
+        widgets.drawHintBar(canvas, theme, &.{.{ .key = "ent", .action = "Close" }}, null);
     }
 };
 

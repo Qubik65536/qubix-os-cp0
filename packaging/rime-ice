@@ -1,0 +1,101 @@
+#!/bin/sh
+# rime-ice: puts the larger Chinese dictionary of that name on the device, or removes it. "qubix rime-ice" starts it.
+#
+# Its makers offer it ready to use. Preparing it here would take more memory than the device has.
+set -eu
+
+version=2026.06.30
+sum=ae810e0023f28d3eb45ff98a7c58830dd0b505c2272638a321fa6d5a6f5d5418
+address="https://github.com/iDvel/rime-ice/releases/download/$version/full_compiled.zip"
+
+folder="${XDG_DATA_HOME:-$HOME/.local/share}/qubix/rime"
+# What Rime reads of it. The rest is for other systems, or for preparing it.
+parts='build/default.yaml build/rime_ice.* build/melt_eng.* build/radical_pinyin.* lua/* opencc/* en_dicts/cn_en.txt LICENSE'
+
+usage() {
+  cat <<'EOF'
+usage: qubix rime-ice <command>
+
+  status            Say which Chinese dictionary is in use.
+  install [file]    Download Rime-ice and use it, or take it from a file that you downloaded.
+  remove            Go back to the dictionary that came with Qubix OS.
+EOF
+}
+
+fail() {
+  echo "qubix: $1" >&2
+  exit 1
+}
+
+is_there() { [ -e "$folder/build/rime_ice.schema.yaml" ]; }
+
+# The program that has the old dictionary open ends. The next Chinese word starts it again.
+start_again() { pkill -u "$(id -u)" -x qubix-pinyin || true; }
+
+# The words that were learned, and the user's own phrases, stay.
+remove_parts() { rm -rf "$folder/build" "$folder/lua" "$folder/opencc" "$folder/en_dicts" "$folder/LICENSE"; }
+
+install_from() {
+  # Each part has a file name with a star for unzip, not for the shell.
+  set -f
+  # shellcheck disable=SC2086
+  unzip -q "$1" $parts custom_phrase.txt -d "$work/new" 2>/dev/null || true
+  set +f
+  if ! [ -s "$work/new/build/rime_ice.table.bin" ] || ! [ -s "$work/new/build/rime_ice.schema.yaml" ]; then
+    fail "This file has no ready-made Rime-ice, or the disk is full. Take full_compiled.zip from its page."
+  fi
+  echo 'Trying it with 30 examples. This takes up to a minute.'
+  # In a folder of its own, so that a file that doesn't work changes nothing.
+  mkdir -p "$work/data/qubix"
+  mv "$work/new" "$work/data/qubix/rime"
+  right=$(XDG_DATA_HOME="$work/data" /usr/lib/qubix/qubix-pinyin --check 2>/dev/null | sed -n 's/^\([0-9]*\) of 30 .*/\1/p') || true
+  if [ "${right:-0}" -lt 20 ]; then
+    fail "Rime can't read this dictionary. Nothing has changed."
+  fi
+  remove_parts
+  for part in build lua opencc en_dicts LICENSE; do
+    if [ -e "$work/data/qubix/rime/$part" ]; then mv "$work/data/qubix/rime/$part" "$folder/"; fi
+  done
+  if ! [ -e "$folder/custom_phrase.txt" ] && [ -e "$work/data/qubix/rime/custom_phrase.txt" ]; then
+    mv "$work/data/qubix/rime/custom_phrase.txt" "$folder/"
+  fi
+  start_again
+  echo 'Rime-ice is in use now.'
+}
+
+install() {
+  command -v unzip >/dev/null || fail 'This needs unzip. Type: sudo apt install unzip'
+  mkdir -p "$folder"
+  # On the same disk, so that moving it is quick and can't stop halfway.
+  work=$(mktemp -d "${folder%/rime}/rime-ice.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ -n "${1:-}" ]; then
+    [ -r "$1" ] || fail "There is no file $1, or it can't be read."
+    install_from "$1"
+    return
+  fi
+  command -v curl >/dev/null || fail 'This needs curl. Type: sudo apt install curl'
+  echo "Downloading Rime-ice $version, 47 MB."
+  curl -fL --proto '=https' --progress-bar -o "$work/file.zip" "$address" || fail 'The download failed. Check the connection and try again.'
+  echo "$sum  $work/file.zip" | sha256sum --check --status || fail "The download isn't the file that it should be. Nothing has changed."
+  install_from "$work/file.zip"
+}
+
+case "${1:-} $#" in
+"status 1")
+  if is_there; then echo 'Rime-ice is in use.'; else echo 'Luna Pinyin is in use. It came with Qubix OS.'; fi
+  ;;
+"install 1" | "install 2") install "${2:-}" ;;
+"remove 1")
+  is_there || fail "Rime-ice isn't installed."
+  remove_parts
+  start_again
+  echo 'Rime-ice is gone. Luna Pinyin is in use again, and the words that you taught it stay.'
+  ;;
+" 0" | "help 1") usage ;;
+*)
+  usage >&2
+  exit 2
+  ;;
+esac

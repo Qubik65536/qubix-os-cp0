@@ -757,6 +757,7 @@ let debian () =
       ("usr/lib/systemd/user/qubix-launcher.service", "/usr/bin/qubix");
       ("usr/lib/systemd/user/qubix-return.service", "/usr/bin/qubix");
       ("usr/share/APPLaunch/applications/qubix.desktop", "/usr/bin/qubix");
+      ("usr/bin/qubix", "/usr/lib/qubix/rime-ice");
     ];
   check "the picture of the tile" (String.starts_with ~prefix:"\x89PNG" (text "usr/share/APPLaunch/share/images/qubix.png"));
   check "the cube of the tile" (Package.cube_at 0. (-0.4) = Some (0xcf, 0xda, 0xe2) && Package.cube_at 0.9 0. = None);
@@ -765,12 +766,12 @@ let debian () =
     (fun name ->
       let status = Sys.command (Filename.quote_command "sh" [ "-n"; Filename.concat root ("packaging/" ^ name) ]) in
       check (name ^ " is a shell script") (Sys.win32 || status = 0))
-    [ "qubix"; "postinst"; "prerm"; "postrm" ];
+    [ "qubix"; "rime-ice"; "postinst"; "prerm"; "postrm" ];
   let package = Package.assemble ~version:"1.2.3" ~scripts:[ ("postinst", "#!/bin/sh\n") ] ~files ~compress:Result.ok |> Result.get_ok in
   check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
   List.iter
     (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
-    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
+    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin"; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
 
 let () =
   names ();
