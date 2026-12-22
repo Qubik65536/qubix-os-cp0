@@ -24,8 +24,8 @@ Rust or OCaml.
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
 > were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
-> simulated hardware. Changing the volume and the brightness hasn't been tried there yet, and the
-> radios can't be switched from Settings. There is no installer and no published release.
+> simulated hardware. The volume and the brightness change the device; the radios can't be switched
+> from Settings yet. There is no installer and no published release.
 
 | | |
 | --- | --- |
@@ -37,8 +37,8 @@ Rust or OCaml.
 ## Try it on your computer
 
 You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
-[rustup](https://rustup.rs). The emulator asks rustup for the exact Rust version by itself. The
-first build takes a few minutes.
+[rustup](https://rustup.rs). [Building](docs/building.md) has the commands to install them, and the
+libraries that Linux needs. The first build takes a few minutes.
 
 ```sh
 zig build
@@ -83,20 +83,23 @@ Everything goes into one folder, and the stock launcher stays as it is. See
 ```
 
 The app starts as a small counter with a test. Add `--catalogue` to `new` for 72 demos to copy
-from instead. OCaml apps run in the emulator only so far. [The ./qubix command](docs/qubix.md) shows
-every command with its output.
+from instead. OCaml apps run in the emulator only so far. [Making apps](docs/make-apps.md) goes from
+here to a finished app. Apps made with the official template run in Qubix OS too.
 
 ## Documentation
 
-| Document | For | What is in it |
+| I want to | Read | What is in it |
 | --- | --- | --- |
-| [Using Qubix OS](docs/user-guide.md) | you hold the device, or try the emulator | the keys, the screens, and each app: what it does and what doesn't work yet |
-| [The ./qubix command](docs/qubix.md) | you make apps, or put Qubix OS on a device | every command with its output, where files go, troubleshooting |
-| [Hardware tests](docs/hardware-tests.md) | you have a cap, a tag or a remote to test with | what to try and what should happen |
-| [How it works](docs/how-it-works.md) | you write apps, or change Qubix OS | the kit, the emulator, the app interface and tests |
-| [Design](docs/design.md) | you want to know what a screen should do, and why | screens, keys, themes and planned features |
-| [Device](docs/device.md) | you work with the hardware | chips, caps, and what is checked or still to check |
-| [Plan](docs/plan.md) | you follow the project | the current step, what is next and what is done |
+| **use it** | [Using Qubix OS](docs/user-guide.md) | the keys, the screens, and each app: what it does and what doesn't work yet |
+| **make an app** | [Building](docs/building.md) | what to install, builds for a computer and for the CardputerZero, troubleshooting |
+| | [Making apps](docs/make-apps.md) | from the first app to one that others can use |
+| | [The ./qubix command](docs/qubix.md) | every command with its output, and where files go |
+| **build or change Qubix OS** | [Building](docs/building.md) | the same guide: the system, the emulator and their tests |
+| | [How it works](docs/how-it-works.md) | the kit, the emulator, the app interface and tests |
+| | [Design](docs/design.md) | what each screen should do, and why |
+| | [Plan](docs/plan.md) | the current step, what is next and what is done |
+| **test hardware** | [Hardware tests](docs/hardware-tests.md) | what to try with a cap, a tag or a remote, and what should happen |
+| | [Device](docs/device.md) | chips, caps, and what is checked or still to check |
 
 ## Build and test
 
@@ -105,6 +108,8 @@ zig build test                              # unit and snapshot tests of the kit
 zig build && cd emulator && cargo test      # the emulator, including the real system
 cd scripts/qubix && dune test               # the ./qubix command
 ```
+
+Start each line in the folder of the repository. [Building](docs/building.md) explains more.
 
 The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
 `zig build snapshots` accepts the new images. Look at them first. `cargo run --example
@@ -121,10 +126,8 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `scripts/` | the `./qubix` command (OCaml), and the scripts that make the font and the Pinyin dictionary |
 
 Every change is built and tested on macOS, Linux and Windows, and the system is built for the
-device. The [release workflow](.github/workflows/release.yml) makes ready-made downloads. No
-release has been published yet, but every automatic build keeps its programs as a download on its
-run page. On macOS, the downloaded programs aren't signed; allow them under Privacy & Security, or
-remove the quarantine with `xattr -dr com.apple.quarantine` on the folder.
+device. No release has been published yet. Every automatic build keeps the emulator and the system,
+without the apps, as a download: see [ready-made programs](docs/building.md#ready-made-programs).
 
 ## Licence
 
