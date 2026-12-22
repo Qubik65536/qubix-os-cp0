@@ -117,7 +117,8 @@ pub const App = struct {
 /// qubix-<name> lies beside the system runs; the others are placeholders until they exist.
 pub const bundled = [_]App{
     .{ .kind = .system, .icon = .settings, .name = "settings" },
-    .{ .kind = .system, .icon = .files, .name = "files" },
+    // A copy of a large file goes on.
+    .{ .kind = .system, .icon = .files, .name = "files", .background = true },
     // Running jobs go on.
     .{ .kind = .system, .icon = .terminal, .name = "terminal", .background = true },
     .{ .kind = .system, .icon = .network, .name = "network" },

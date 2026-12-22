@@ -125,6 +125,8 @@ const Picture = enum {
     editor_sentence,
     pinyin_notice,
     files_rename,
+    files_paste,
+    files_copying,
     tracker,
     infrared,
     infrared_rename,
@@ -494,6 +496,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "editor-sentence", .events = device, .picture = .editor_sentence },
     .{ .name = "pinyin-notice", .events = device, .picture = .pinyin_notice },
     .{ .name = "files-rename", .events = device, .picture = .files_rename },
+    .{ .name = "files-paste", .events = device, .picture = .files_paste },
+    .{ .name = "files-copying", .events = device, .picture = .files_copying },
     .{ .name = "tracker", .events = device, .picture = .tracker },
     .{ .name = "infrared", .events = device, .picture = .infrared },
     .{ .name = "infrared-rename", .events = device, .picture = .infrared_rename },
@@ -756,6 +760,13 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .files_rename => {
             try files.goTo("", "notes.md");
             files.showForm(.rename, "ideas.md");
+            files.render(&canvas, context);
+        },
+        .files_paste, .files_copying => {
+            const is_question = picture == .files_paste;
+            try files.goTo("", if (is_question) "notes.md" else "photos");
+            files.showPaste(if (is_question) .question else .copying);
+            try files.goTo("projects", null);
             files.render(&canvas, context);
         },
         .tracker => {

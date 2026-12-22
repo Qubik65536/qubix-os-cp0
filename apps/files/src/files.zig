@@ -2,14 +2,16 @@
 //! place and files open in Editor. Each folder keeps its selection while you browse.
 //!
 //! N creates a file, M a folder, R renames the selected entry and D deletes it after a
-//! question. Tab shows these keys in the hint bar. The name field takes English or Pinyin,
-//! switched with Ctrl+Space. Changes stay inside the home folder: an entry whose real place is
-//! outside it, through a link, is left alone.
+//! question. Ctrl+C or Ctrl+X takes the selected entry and Ctrl+V pastes it into the folder in
+//! view, as in Editor. Tab shows these keys in the hint bar. The name field takes English or
+//! Pinyin, switched with Ctrl+Space. Changes stay inside the home folder: an entry whose real
+//! place is outside it, through a link, is left alone.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const kit = @import("kit");
 const listing = @import("listing.zig");
+const pastes = @import("paste.zig");
 const paths = @import("paths.zig");
 
 const Listing = listing.Listing;
@@ -25,13 +27,41 @@ const editor_name = "qubix-editor" ++ (if (builtin.os.tag == .windows) ".exe" el
 const max_remembered = 32;
 const max_name = 256;
 /// The longest name Linux allows.
-const max_new_name = 255;
+const max_new_name = pastes.max_name;
+/// Cells of a name in a message, which is one line.
+const message_name_room = 18;
+/// A paste that takes no longer than this shows no progress, only its result.
+const progress_after_ms = 300;
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "files-rename";
 
 /// What a form does: create a file or a folder, rename the selected entry or delete it.
 pub const Form = enum { new_file, new_folder, rename, delete };
+
+/// What the hint bar shows: Tab goes from one to the next.
+const KeySet = enum { browse, change, copy };
+
+/// The entry that Ctrl+C or Ctrl+X took, for Ctrl+V.
+const Taken = struct { folder: pastes.Path, name: pastes.Name, is_folder: bool, is_cut: bool };
+
+/// The question when the name of a paste is taken.
+const Conflict = struct {
+    const Answer = enum { keep_both, replace, cancel };
+
+    /// The name that the entry gets beside the one that is there.
+    free: pastes.Name,
+    in_the_way: pastes.Conflict,
+    /// Keep both starts selected: it loses nothing.
+    list: kit.ListState = .{},
+
+    fn answers(self: *const Conflict) []const Answer {
+        return switch (self.in_the_way) {
+            .taken, .taken_by_folder => &.{ .keep_both, .replace, .cancel },
+            else => &.{ .keep_both, .cancel },
+        };
+    }
+};
 
 /// Whether a name has a Chinese character, as Pinyin types them.
 fn hasChinese(name: []const u8) bool {
@@ -66,7 +96,7 @@ pub const Files = struct {
     show_hidden: bool = false,
     /// Shown over the top of the list, or under the field of a form, until the next key.
     message: ?[]const u8 = null,
-    message_buffer: [48]u8 = undefined,
+    message_buffer: [160]u8 = undefined,
     /// Editor's program, or "" when there is no folder to look in.
     editor: [paths.max_path]u8 = undefined,
     editor_len: usize = 0,
@@ -86,8 +116,17 @@ pub const Files = struct {
     question_text: [4 * dialog_name_room + 64]u8 = undefined,
     /// The keys that are down, so that the one that opened a form doesn't type in it.
     held: kit.HeldKeys = .{},
-    /// The hint bar shows the keys that change files instead of those that browse.
-    more_keys: bool = false,
+    key_set: KeySet = .browse,
+    /// It stays after a paste of a copy, so that Ctrl+V can paste it again elsewhere.
+    taken: ?Taken = null,
+    /// The question about a taken name, if it is open.
+    conflict: ?Conflict = null,
+    paste: pastes.Paste = .{},
+    paste_ms: u32 = 0,
+    /// How far the paste is, once it has taken long enough to show it.
+    progress: ?pastes.Progress = null,
+    /// Esc has asked the paste to stop.
+    is_cancelling: bool = false,
     /// The result of the tour's example was seen, for the tests.
     example_reached: bool = false,
 
@@ -225,9 +264,7 @@ pub const Files = struct {
 
     /// Whether a real path is the home folder or inside it.
     fn isInsideHome(self: *const Files, real: []const u8) bool {
-        const start = self.home();
-        if (!std.mem.startsWith(u8, real, start)) return false;
-        return real.len == start.len or std.mem.endsWith(u8, start, "/") or real[start.len] == '/';
+        return pastes.isInside(real, self.home());
     }
 
     /// Whether this folder may change: its real place, past any link, is inside home.
@@ -298,18 +335,12 @@ pub const Files = struct {
             error.NameTooLong => "The name is too long",
             error.FileNotFound => "It is gone",
             error.DirNotEmpty => "The folder isn't empty",
+            error.FileBusy => "It is in use",
+            error.InputOutput => "The disk has an error",
+            error.IntoItself => "A folder can't go into itself",
+            error.TooDeep => "Too many folders in folders",
+            error.Cancelled => "Cancelled, nothing changed",
             else => "It didn't work",
-        };
-    }
-
-    /// Renames without replacing an entry that has the new name.
-    fn renameEntry(io: std.Io, parent: std.Io.Dir, old: []const u8, new: []const u8) !void {
-        parent.renamePreserve(old, parent, new, io) catch |err| switch (err) {
-            error.OperationUnsupported => {
-                if (parent.statFile(io, new, .{ .follow_symlinks = false })) |_| return error.PathAlreadyExists else |_| {}
-                try parent.rename(old, parent, new, io);
-            },
-            else => return err,
         };
     }
 
@@ -320,7 +351,7 @@ pub const Files = struct {
         switch (form) {
             .new_file => (try parent.createFile(self.io, name, .{ .exclusive = true })).close(self.io),
             .new_folder => try parent.createDir(self.io, name, .default_dir),
-            .rename => try renameEntry(self.io, parent, self.selectedName().?, name),
+            .rename => try pastes.renameEntry(self.io, parent, self.selectedName().?, parent, name),
             .delete => unreachable,
         }
     }
@@ -415,6 +446,147 @@ pub const Files = struct {
         if (event.is(.enter)) self.submitName(form);
     }
 
+    /// Shows a message with a name in it, which is cut to leave the words whole.
+    fn say(self: *Files, comptime format: []const u8, name: []const u8) void {
+        var buffer: [4 * message_name_room]u8 = undefined;
+        self.message = std.fmt.bufPrint(&self.message_buffer, format, .{kit.fit(name, message_name_room, .{}, &buffer)}) catch unreachable;
+    }
+
+    /// Ctrl+C or Ctrl+X: remembers the entry. Nothing changes before Ctrl+V.
+    fn take(self: *Files, is_cut: bool) void {
+        const name = self.selectedName() orelse return;
+        if (is_cut and !self.mayChange()) {
+            self.message = "This folder is outside home";
+            return;
+        }
+        self.taken = .{ .folder = .{}, .name = .{}, .is_folder = self.isSelectedFolder(), .is_cut = is_cut };
+        // Both fit: the listing and the path have the same limits.
+        self.taken.?.folder.set(self.folder()) catch unreachable;
+        self.taken.?.name.set(name) catch unreachable;
+        if (is_cut) self.say("Ctrl+V moves {s}", name) else self.say("Ctrl+V pastes {s}", name);
+    }
+
+    fn startPaste(self: *Files, name: []const u8, replaces: bool) void {
+        const taken = &self.taken.?;
+        self.paste.start(self.io, .{
+            .source_folder = taken.folder.slice(),
+            .target_folder = self.folder(),
+            .name = taken.name.slice(),
+            .target_name = name,
+            .is_move = taken.is_cut,
+            .replaces = replaces,
+        }) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        self.paste_ms = 0;
+        self.is_cancelling = false;
+    }
+
+    /// Ctrl+V: pastes into this folder, after a question when the name is taken.
+    fn pasteHere(self: *Files) void {
+        const taken = if (self.taken) |*entry| entry else {
+            self.message = "First take a file with Ctrl+C";
+            return;
+        };
+        if (self.entries.failed) return;
+        if (!self.mayChange()) {
+            self.message = "This folder is outside home";
+            return;
+        }
+        const name = taken.name.slice();
+        const conflict = pastes.check(self.io, taken.folder.slice(), name, self.folder()) catch |err| {
+            if (err == error.FileNotFound) self.say("{s} is gone", name) else self.message = describeError(err);
+            return;
+        };
+        if (conflict == .none) return self.startPaste(name, false);
+        if (conflict == .itself and taken.is_cut) {
+            self.say("{s} is already here", name);
+            return;
+        }
+        var question: Conflict = .{ .free = .{}, .in_the_way = conflict };
+        const free = pastes.freeName(self.io, self.folder(), name, taken.is_folder, &question.free.bytes) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        question.free.length = free.len;
+        self.conflict = question;
+        _ = self.held.handOver();
+    }
+
+    /// Keys while the question about a taken name is open.
+    fn conflictKey(self: *Files, event: kit.KeyEvent) void {
+        const question = &self.conflict.?;
+        const answers = question.answers();
+        switch (question.list.handleKey(event, answers.len) orelse return) {
+            .select => {},
+            .cancel => self.conflict = null,
+            .confirm => |index| {
+                const free = question.free;
+                self.conflict = null;
+                switch (answers[index]) {
+                    .keep_both => self.startPaste(free.slice(), false),
+                    .replace => self.startPaste(self.taken.?.name.slice(), true),
+                    .cancel => {},
+                }
+            },
+        }
+    }
+
+    /// Keys while a paste runs: only Esc does something. Once a move deletes the original it is
+    /// too late to go back.
+    fn pasteKey(self: *Files, event: kit.KeyEvent) void {
+        if (!event.is(.esc) or !event.down or event.repeat) return;
+        if (self.paste.progress().phase == .removing) return;
+        self.is_cancelling = true;
+        self.paste.cancel();
+    }
+
+    /// The paste has ended: selects the new entry, or says why there is none.
+    fn finishPaste(self: *Files) void {
+        self.progress = null;
+        self.paste.result catch |err| {
+            const trouble = self.paste.trouble.slice();
+            if (trouble.len == 0) {
+                self.message = describeError(err);
+            } else switch (err) {
+                error.AccessDenied, error.PermissionDenied => self.say("No permission: {s}", trouble),
+                error.FileNotFound => self.say("{s} is gone", trouble),
+                error.SpecialFile => self.say("{s} is no file", trouble),
+                else => self.say("Can't read {s}", trouble),
+            }
+            return self.reread();
+        };
+        const name = self.paste.target_name.slice();
+        if (listing.isHidden(name)) self.show_hidden = true;
+        self.read(name);
+        if (!self.paste.is_move) return;
+        self.taken = null;
+        if (self.paste.original_stays) |err| {
+            std.log.info("can't delete the original: {t}", .{err});
+            self.message = "Copied, but the original stays";
+        }
+    }
+
+    pub fn tickInterval(self: *const Files) ?u32 {
+        if (!self.paste.isRunning()) return null;
+        // A short paste shows its result at once.
+        return if (self.paste_ms < progress_after_ms) 20 else 100;
+    }
+
+    pub fn tick(self: *Files, elapsed_ms: u32) void {
+        if (!self.paste.isRunning()) return;
+        self.paste_ms +|= elapsed_ms;
+        if (self.paste.finished()) return self.finishPaste();
+        if (self.paste_ms >= progress_after_ms) self.progress = self.paste.progress();
+    }
+
+    /// Before the app ends: a paste that runs is cancelled and leaves nothing half done.
+    pub fn close(self: *Files) void {
+        self.paste.close();
+        self.progress = null;
+    }
+
     fn move(self: *Files, down: bool) void {
         if (down) {
             if (self.selected + 1 < self.entries.count) self.selected += 1;
@@ -468,9 +640,9 @@ pub const Files = struct {
     }
 
     /// Back in front, such as from Terminal in the app switcher: the folder may have changed. A
-    /// form keeps the entry it is about.
+    /// form keeps the entry it is about, and a paste reads the folder when it ends.
     pub fn focused(self: *Files, on: bool) void {
-        if (on and self.form == null) self.reread();
+        if (on and self.form == null and !self.paste.isRunning()) self.reread();
     }
 
     /// Puts a form in front, such as for a picture: `form` for the selected entry, with the
@@ -481,24 +653,55 @@ pub const Files = struct {
         self.name_field.setText(typed);
     }
 
+    /// Puts a paste of the selected entry on the screen for a picture, without doing it: the
+    /// question about a taken name, or how far a copy into `target` is.
+    pub fn showPaste(self: *Files, state: enum { question, copying }) void {
+        self.take(false);
+        self.message = null;
+        switch (state) {
+            .question => {
+                self.conflict = .{ .free = .{}, .in_the_way = .taken };
+                self.conflict.?.free.set("notes 2.md") catch unreachable;
+            },
+            .copying => {
+                const size = 1024 * 1024;
+                self.progress = .{ .phase = .copying, .bytes = 41 * size, .total_bytes = 118 * size, .entries = 12, .total_entries = 30 };
+            },
+        }
+    }
+
     pub fn handleKey(self: *Files, given: kit.KeyEvent) kit.Action {
         const event = self.held.filter(given) orelse return .none;
-        const in_list = self.form == null;
+        const in_list = self.form == null and self.conflict == null;
         // Shift doesn't change what a letter does in the list.
         const letter = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
         // There a held key moves, but opens, goes up and changes the view only once.
         const moves = switch (letter) {
-            'f', 'x', 'z', 'c' => true,
+            'f', 'x', 'z', 'c' => !event.ctrl,
             else => event.is(.up) or event.is(.down) or event.is(.left) or event.is(.right),
         };
         if (in_list and event.repeat and !moves) return .none;
+        if (self.paste.isRunning()) {
+            self.pasteKey(event);
+            return .none;
+        }
         if (event.down) self.message = null;
+        if (self.conflict != null) {
+            self.conflictKey(event);
+            return .none;
+        }
         // A form takes releases too: the field's input method follows held keys.
         if (self.form) |form| {
             self.formKey(form, event);
             return .none;
         }
         if (!event.down) return .none;
+        if (event.ctrl and !event.alt) switch (letter) {
+            'c' => self.take(false),
+            'x' => self.take(true),
+            'v' => self.pasteHere(),
+            else => {},
+        };
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
             .character => switch (letter) {
@@ -525,7 +728,11 @@ pub const Files = struct {
                 .esc => if (!self.goUp()) return .quit,
                 // Only up: quitting is for Esc.
                 .backspace => _ = self.goUp(),
-                .tab => self.more_keys = !self.more_keys,
+                .tab => self.key_set = switch (self.key_set) {
+                    .browse => .change,
+                    .change => .copy,
+                    .copy => .browse,
+                },
                 else => {},
             },
         }
@@ -598,22 +805,111 @@ pub const Files = struct {
         });
     }
 
+    /// The question about a taken name, with an answer on each row.
+    fn conflictScreen(self: *const Files, ui: *kit.Ui, question: *const Conflict) void {
+        const taken = &self.taken.?;
+        var folder_buffer: [paths.max_path + 2]u8 = undefined;
+        var free_buffer: [4 * 20]u8 = undefined;
+        ui.title("files / paste");
+        ui.hints(&.{ .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "don't paste" } });
+        ui.help(&.{.{ .key = "f/x", .action = "select" }});
+        var labels: [3][]const u8 = undefined;
+        const answers = question.answers();
+        for (labels[0..answers.len], answers) |*label, answer| label.* = switch (answer) {
+            .keep_both => ui.print("Keep both, as {s}", .{kit.fit(question.free.slice(), 20, .{}, &free_buffer)}),
+            .replace => if (question.in_the_way == .taken_by_folder) "Replace the folder and all in it" else "Replace the one that is here",
+            .cancel => "Don't paste",
+        };
+        ui.add(.{
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.text("This name is taken").color(.name),
+                ui.pair("Name", ui.keepBytes(taken.name.slice()), .{ .label_width = 4 * kit.mono.advance }),
+                ui.pair("In", ui.keepBytes(paths.title(self.folder(), self.home(), &folder_buffer)), .{ .label_width = 4 * kit.mono.advance }),
+            }),
+            ui.list(&question.list, labels[0..answers.len], .{ .compact = true }),
+        });
+    }
+
+    /// How far a paste is that takes a while: a bar for the bytes, and the entries below it.
+    fn progressScreen(self: *const Files, ui: *kit.Ui, progress: pastes.Progress) void {
+        const taken = &self.taken.?;
+        var folder_buffer: [paths.max_path + 2]u8 = undefined;
+        var sizes: [2][16]u8 = undefined;
+        ui.title(if (taken.is_cut) "files / moving" else "files / copying");
+        const can_cancel = progress.phase != .removing and !self.is_cancelling;
+        ui.hints(if (can_cancel) &.{.{ .key = "esc", .action = "cancel" }} else &.{});
+        const caption = if (self.is_cancelling) "Cancelling" else switch (progress.phase) {
+            .counting => ui.print("Counting: {d}", .{progress.total_entries}),
+            .copying => ui.print("{s} of {s}", .{ listing.formatSize(progress.bytes, &sizes[0]), listing.formatSize(progress.total_bytes, &sizes[1]) }),
+            .finishing => "Waiting for the disk",
+            .removing => "Deleting the original",
+        };
+        // The files may grow while they are copied.
+        const percent: u8 = switch (progress.phase) {
+            .counting => 0,
+            .copying => @intCast(@min(100, 100 * @as(u128, progress.bytes) / @max(1, progress.total_bytes))),
+            .finishing, .removing => 100,
+        };
+        ui.add(.{
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.pair("Name", ui.keepBytes(taken.name.slice()), .{ .label_width = 4 * kit.mono.advance }),
+                ui.pair("To", ui.keepBytes(paths.title(self.folder(), self.home(), &folder_buffer)), .{ .label_width = 4 * kit.mono.advance }),
+            }),
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.progress(percent, .{ .caption = caption }),
+                if (progress.phase != .counting and progress.total_entries > 1) ui.textf("{d} of {d} files and folders", .{ progress.entries, progress.total_entries }) else null,
+            }),
+        });
+    }
+
+    /// The keys don't fit in one bar, so Tab goes through three sets of them.
+    fn listHints(self: *const Files, ui: *kit.Ui) void {
+        switch (self.key_set) {
+            .browse => {
+                ui.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+                // Once an entry is taken, the next step is to paste it.
+                if (self.taken) |taken| {
+                    ui.hint("^v", if (taken.is_cut) "move" else "paste");
+                } else ui.hint(".", if (self.show_hidden) "hide" else "hidden");
+                ui.hint("tab", "more");
+            },
+            .change => ui.hints(&.{
+                .{ .key = "n", .action = "file" },
+                .{ .key = "m", .action = "folder" },
+                .{ .key = "r", .action = "rename" },
+                .{ .key = "d", .action = "delete" },
+            }),
+            .copy => ui.hints(&.{
+                .{ .key = "^c", .action = "copy" },
+                .{ .key = "^x", .action = "cut" },
+                .{ .key = "^v", .action = "paste" },
+                .{ .key = "tab", .action = "back" },
+            }),
+        }
+    }
+
     /// The keys of the list that the hint bar doesn't show, for the help: also those that Tab
     /// would bring there.
     fn listHelp(self: *const Files, ui: *kit.Ui) void {
+        const has_entries = self.entries.count > 0;
         if (self.entries.count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
         if (self.entries.count > visible_rows) ui.help(&.{.{ .key = "z/c", .action = "page" }});
         if (self.path_len > self.home_len) ui.help(&.{.{ .key = "bksp", .action = "parent folder" }});
-        if (self.more_keys) {
-            if (self.entries.count > 0) ui.help(&.{.{ .key = "ent", .action = "open" }});
-            return ui.help(&.{.{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" }});
-        }
+        if (self.key_set != .browse and has_entries) ui.help(&.{.{ .key = "ent", .action = "open" }});
+        if (self.key_set != .browse or self.taken != null) ui.help(&.{.{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" }});
         if (self.entries.failed) return;
-        ui.help(&.{ .{ .key = "n", .action = "new file" }, .{ .key = "m", .action = "new folder" } });
-        if (self.entries.count > 0) ui.help(&.{ .{ .key = "r", .action = "rename" }, .{ .key = "d", .action = "delete" } });
+        if (self.key_set != .change) {
+            ui.help(&.{ .{ .key = "n", .action = "new file" }, .{ .key = "m", .action = "new folder" } });
+            if (has_entries) ui.help(&.{ .{ .key = "r", .action = "rename" }, .{ .key = "d", .action = "delete" } });
+        }
+        if (self.key_set == .copy) return;
+        if (has_entries) ui.help(&.{ .{ .key = "ctrl+c", .action = "copy" }, .{ .key = "ctrl+x", .action = "cut" } });
+        if (self.key_set == .change or self.taken == null) ui.help(&.{.{ .key = "ctrl+v", .action = "paste" }});
     }
 
     pub fn view(self: *const Files, ui: *kit.Ui) void {
+        if (self.progress) |progress| return self.progressScreen(ui, progress);
+        if (self.conflict) |*question| return self.conflictScreen(ui, question);
         if (self.form) |form| if (form != .delete) return self.formScreen(ui, form);
         // The title bar cuts a long path at its start, so the folder's own name shows.
         var title: [paths.max_path + 2]u8 = undefined;
@@ -624,18 +920,7 @@ pub const Files = struct {
             return;
         }
         if (self.message) |message| ui.notification(message);
-        // Seven keys don't fit in one bar, so Tab swaps them.
-        ui.hints(if (self.more_keys) &.{
-            .{ .key = "n", .action = "file" },
-            .{ .key = "m", .action = "folder" },
-            .{ .key = "r", .action = "rename" },
-            .{ .key = "d", .action = "delete" },
-        } else &.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
-            .{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" },
-            .{ .key = "tab", .action = "more" },
-        });
+        self.listHints(ui);
         self.listHelp(ui);
     }
 
@@ -1061,11 +1346,11 @@ test "Tab swaps the key hints, and every form renders in both themes" {
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
         test_files.init(io, home_path, null);
         const files = &test_files;
-        _ = files.handleKey(namedKey(.tab));
-        try std.testing.expect(files.more_keys);
-        files.render(&test_canvas, context);
-        _ = files.handleKey(namedKey(.tab));
-        try std.testing.expect(!files.more_keys);
+        for ([_]KeySet{ .change, .copy, .browse }) |set| {
+            _ = files.handleKey(namedKey(.tab));
+            try std.testing.expectEqual(set, files.key_set);
+            files.render(&test_canvas, context);
+        }
         for (std.enums.values(Form)) |form| {
             files.showForm(form, "Hello");
             try std.testing.expectEqual(form, files.form.?);
@@ -1279,6 +1564,9 @@ test "the help on Fn+H has the keys that the hints leave out" {
     try expectHelp(files, "r");
     _ = files.handleKey(namedKey(.tab));
     try expectHelp(files, ".");
+    try expectHelp(files, "ctrl+x");
+    _ = files.handleKey(namedKey(.tab));
+    try expectHelp(files, "r");
     try files.goTo("projects", null);
     try expectHelp(files, "bksp");
     if (builtin.os.tag == .windows) return;
@@ -1357,6 +1645,229 @@ test "Delete starts selected: a fresh Enter deletes, Esc keeps, and a held key g
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/notes.md", .{}));
 }
 
+fn ctrlKey(letter: u8) kit.KeyEvent {
+    return .{ .key = .{ .character = letter }, .down = true, .ctrl = true };
+}
+
+/// Lets time pass until the paste has ended.
+fn settle(files: *Files) void {
+    while (files.tickInterval()) |interval| {
+        files.tick(interval);
+        std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    }
+}
+
+/// Takes an entry of home with Ctrl+C or Ctrl+X and pastes it in a folder below home.
+fn pasteInto(files: *Files, entry: []const u8, letter: u8, folder: []const u8) !void {
+    try files.goTo("", entry);
+    tap(files, ctrlKey(letter));
+    try files.goTo(folder, null);
+    tap(files, ctrlKey('v'));
+    settle(files);
+}
+
+fn leaveToHome(files: *Files) void {
+    while (files.path_len > files.home_len) tap(files, namedKey(.esc));
+}
+
+test "Ctrl+C and Ctrl+V copy as often as wanted, and Ctrl+X moves once" {
+    // As above, Windows refuses every change here.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    tap(files, ctrlKey('v'));
+    try std.testing.expectEqualStrings("First take a file with Ctrl+C", files.message.?);
+    try pasteInto(files, "notes.md", 'c', "photos");
+    try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
+    leaveToHome(files);
+    try files.goTo("projects", null);
+    tap(files, ctrlKey('v'));
+    settle(files);
+    leaveToHome(files);
+    var buffer: [16]u8 = undefined;
+    for ([_][]const u8{ "home/notes.md", "home/photos/notes.md", "home/projects/notes.md" }) |path| {
+        try std.testing.expectEqualStrings("# Notes\n", try directory.dir.readFile(io, path, &buffer));
+    }
+    // A folder with what it holds. The second Ctrl+V has nothing left to move.
+    try pasteInto(files, "projects", 'x', "photos");
+    try std.testing.expectEqualStrings("projects", files.selectedName().?);
+    _ = try directory.dir.statFile(io, "home/photos/projects/hello/main.zig", .{});
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/projects", .{}));
+    try std.testing.expectEqual(null, files.taken);
+    // The message says what the next Ctrl+V does, until the next key.
+    tap(files, ctrlKey('x'));
+    try std.testing.expectEqualStrings("Ctrl+V moves projects", files.message.?);
+}
+
+test "a taken name asks: keep both, replace or don't paste" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try directory.dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
+    try pasteInto(files, "notes.md", 'c', "photos");
+    try std.testing.expectEqual(3, files.conflict.?.answers().len);
+    try expectHelp(files, "f/x");
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+    // Esc changes nothing, and neither does a held key.
+    _ = files.handleKey(heldKey(namedKey(.enter)));
+    tap(files, namedKey(.esc));
+    try std.testing.expectEqual(null, files.conflict);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("older", try directory.dir.readFile(io, "home/photos/notes.md", &buffer));
+    // Enter keeps both.
+    tap(files, ctrlKey('v'));
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqualStrings("notes 2.md", files.selectedName().?);
+    try std.testing.expectEqualStrings("older", try directory.dir.readFile(io, "home/photos/notes.md", &buffer));
+    try std.testing.expectEqualStrings("# Notes\n", try directory.dir.readFile(io, "home/photos/notes 2.md", &buffer));
+    // The second answer replaces.
+    tap(files, ctrlKey('v'));
+    tap(files, letterKey('x'));
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
+    try std.testing.expectEqualStrings("# Notes\n", try directory.dir.readFile(io, "home/photos/notes.md", &buffer));
+    // A copy beside the original can't replace it, and there is nowhere to move it to.
+    leaveToHome(files);
+    try files.goTo("", "notes.md");
+    tap(files, ctrlKey('c'));
+    tap(files, ctrlKey('v'));
+    try std.testing.expectEqual(2, files.conflict.?.answers().len);
+    tap(files, letterKey('x'));
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.conflict);
+    try std.testing.expect(!files.paste.isRunning());
+    tap(files, ctrlKey('x'));
+    tap(files, ctrlKey('v'));
+    try std.testing.expectEqualStrings("notes.md is already here", files.message.?);
+}
+
+test "a paste says why it can't be: into itself, outside home, or nothing there" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    for ("cx") |letter| {
+        try pasteInto(files, "projects", letter, "projects/hello");
+        try std.testing.expectEqualStrings("A folder can't go into itself", files.message.?);
+        leaveToHome(files);
+        // Through a link out of home: nothing goes out.
+        try pasteInto(files, "notes.md", letter, "elsewhere");
+        try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+        leaveToHome(files);
+    }
+    try expectOutsideKept(&directory);
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "outside/notes.md", .{}));
+    // What is outside can't be cut, but a copy of it can come in.
+    try files.goTo("elsewhere", "keep.txt");
+    tap(files, ctrlKey('x'));
+    try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+    tap(files, ctrlKey('c'));
+    leaveToHome(files);
+    tap(files, ctrlKey('v'));
+    settle(files);
+    try std.testing.expectEqualStrings("keep.txt", files.selectedName().?);
+    try expectOutsideKept(&directory);
+    // A link is copied as a link.
+    try pasteInto(files, "elsewhere", 'c', "photos");
+    var link_buffer: [32]u8 = undefined;
+    const link_length = try directory.dir.readLink(io, "home/photos/elsewhere", &link_buffer);
+    try std.testing.expectEqualStrings("../outside", link_buffer[0..link_length]);
+    leaveToHome(files);
+    try files.goTo("", "todo.txt");
+    tap(files, ctrlKey('c'));
+    try directory.dir.deleteFile(io, "home/todo.txt");
+    try files.goTo("photos", null);
+    tap(files, ctrlKey('v'));
+    try std.testing.expectEqualStrings("todo.txt is gone", files.message.?);
+}
+
+test "a long paste shows its progress, Esc cancels it, and other keys do nothing" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    for ([_]bool{ true, false }) |is_cancelled| {
+        files.paste.trial.holds.store(true, .release);
+        try files.goTo("", "notes.md");
+        tap(files, ctrlKey('c'));
+        try files.goTo("photos", null);
+        tap(files, ctrlKey('v'));
+        try std.testing.expect(files.paste.isRunning());
+        files.tick(20);
+        try std.testing.expectEqual(null, files.progress);
+        while (files.paste.progress().bytes == 0) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        files.tick(progress_after_ms);
+        try std.testing.expectEqual(8, files.progress.?.bytes);
+        for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+            const theme = name.load();
+            files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        }
+        for ([_]kit.KeyEvent{ letterKey('d'), namedKey(.enter), letterKey('n'), ctrlKey('v') }) |event| tap(files, event);
+        try std.testing.expectEqual(null, files.form);
+        if (is_cancelled) {
+            try std.testing.expectEqual(kit.Action.none, files.handleKey(namedKey(.esc)));
+            _ = files.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+            settle(files);
+            try std.testing.expectEqualStrings("Cancelled, nothing changed", files.message.?);
+        } else {
+            // The system closes the app meanwhile.
+            files.close();
+        }
+        try std.testing.expectEqual(null, files.progress);
+        try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/photos/notes.md", .{}));
+        files.reread();
+        try std.testing.expectEqual(0, files.entries.count + files.entries.hidden);
+        leaveToHome(files);
+    }
+}
+
+test "a paste that fails says why and names the file" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    files.paste.trial.room = 3;
+    try pasteInto(files, "notes.md", 'c', "photos");
+    try std.testing.expectEqualStrings("The disk is full", files.message.?);
+    try std.testing.expectEqual(0, files.entries.count);
+    const Case = struct { trouble: []const u8, err: anyerror, message: []const u8 };
+    for ([_]Case{
+        .{ .trouble = "secret.txt", .err = error.AccessDenied, .message = "No permission: secret.txt" },
+        .{ .trouble = "", .err = error.AccessDenied, .message = "No permission here" },
+        .{ .trouble = "pipe", .err = error.SpecialFile, .message = "pipe is no file" },
+        .{ .trouble = "a-name-that-is-longer-than-its-room.txt", .err = error.FileNotFound, .message = "a-name-that-is-lo~ is gone" },
+    }) |case| {
+        try files.paste.trouble.set(case.trouble);
+        files.paste.result = case.err;
+        files.finishPaste();
+        try std.testing.expectEqualStrings(case.message, files.message.?);
+        // A notification is one line of the content box.
+        try std.testing.expect(kit.mono.measure(case.message) <= content_width - 2 * kit.ui.Space.medium.pixels());
+    }
+}
+
 fn expectRules(files: *const Files, home: []const u8) !void {
     try std.testing.expectEqualStrings(home, files.home());
     try std.testing.expect(std.mem.startsWith(u8, files.folder(), home));
@@ -1400,7 +1911,8 @@ test "thousands of random keys keep every rule, and change nothing outside home"
         namedKey(.enter),                                              namedKey(.esc),                                  namedKey(.backspace), namedKey(.tab),
         .{ .key = .{ .character = 'x' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false }, letterKey('n'),       letterKey('m'),
         letterKey('r'),                                                letterKey('d'),                                  letterKey('d'),       namedKey(.space),
-        letterKey('/'),                                                ctrlSpace(),                                     letterKey('1'),
+        letterKey('/'),                                                ctrlSpace(),                                     letterKey('1'),       ctrlKey('c'),
+        ctrlKey('x'),                                                  ctrlKey('v'),                                    ctrlKey('v'),
     };
     var prng: std.Random.DefaultPrng = .init(0xf11e5);
     const random = prng.random();
@@ -1423,6 +1935,7 @@ test "thousands of random keys keep every rule, and change nothing outside home"
                 try std.Io.Dir.cwd().access(io, program.argument.?, .{ .read = true });
             },
         }
+        settle(files);
         try expectRules(files, home);
         try expectOutsideKept(&directory);
         files.render(&test_canvas, context);
