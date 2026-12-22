@@ -295,8 +295,8 @@ test "an app asks to run in the background in its app.conf" {
     for (apps.bundled) |app| {
         if (app.background) running += 1;
     }
-    // Files, GPS, Messages, Terminal, Music, the recorder, the tracker, Camera and Aircraft.
-    try std.testing.expectEqual(9, running);
+    // Keyboard, Files, GPS, Messages, Terminal, Music, the recorder, the tracker, Camera and Aircraft.
+    try std.testing.expectEqual(10, running);
 }
 
 test "an app asks to keep the screen on in its app.conf" {

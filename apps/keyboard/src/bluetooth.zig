@@ -36,6 +36,8 @@ const call_ms = 5000;
 const change_ms = 10_000;
 /// How long a computer that wants the keys may take to ask for the mouse and the media keys.
 const settled_ms = 1500;
+/// BlueZ refuses a change of a setting while another change of it is on its way.
+const retry_ms = 100;
 /// How long BlueZ may take for the last reports, and for the goodbye after them.
 const drain_ms = 300;
 const goodbye_ms = 3000;
@@ -261,6 +263,13 @@ const Before = struct {
     }
 };
 
+/// Whether a name is only an address, as BlueZ writes it: with dashes.
+fn isAddress(text: []const u8) bool {
+    if (text.len != 17) return false;
+    for (text, 0..) |byte, at| if (if (at % 3 == 2) byte != '-' else !std.ascii.isHex(byte)) return false;
+    return true;
+}
+
 /// What the poll of a socket says now, or 0.
 fn pollNow(stream: net.Stream, events: i16) i16 {
     if (!dbus.supported) return 0;
@@ -367,6 +376,8 @@ pub const BluetoothLe = struct {
     is_agent: bool = false,
     is_registered: bool = false,
     is_advertised: bool = false,
+    /// A computer came, and that ended the advertisement on the air.
+    is_hidden: bool = false,
     table: [entries.len + battery_entries.len + information_entries.len]dbus.Object = undefined,
     table_count: usize = 0,
 
@@ -393,6 +404,9 @@ pub const BluetoothLe = struct {
     asked_advert: u32 = 0,
     asked_restore: u32 = 0,
     asked_remove: u32 = 0,
+    /// A setting that BlueZ was too busy for.
+    again: enum { none, pairable, restore } = .none,
+    again_ms: u32 = 0,
     left_ms: u32 = 0,
     ready_ms: u32 = 0,
     quiet_ms: u32 = 0,
@@ -444,10 +458,15 @@ pub const BluetoothLe = struct {
         return true;
     }
 
+    fn makePairable(self: *BluetoothLe) void {
+        self.asked_pairable = self.set("Pairable", .{ .boolean = true });
+    }
+
     /// Puts the adapter back to what it was, once it can be reached.
     fn restore(self: *BluetoothLe) void {
         const before = self.before orelse return;
         if (self.asked_restore != 0 or !self.adapter.isSet()) return;
+        self.again = .none;
         _ = self.set("PairableTimeout", .{ .number = before.pairable_seconds });
         self.asked_restore = self.set("Pairable", .{ .boolean = before.pairable });
     }
@@ -553,7 +572,11 @@ pub const BluetoothLe = struct {
     }
 
     fn deviceChanged(self: *BluetoothLe, device: *Device, name: []const u8, value: dbus.Variant) void {
-        if (std.mem.eql(u8, name, "Alias")) device.name = computers.cleanName(value.string() orelse return);
+        if (std.mem.eql(u8, name, "Alias")) {
+            const alias = value.string() orelse return;
+            // BlueZ writes the address until the computer has told its name.
+            device.name = if (isAddress(alias)) .{} else computers.cleanName(alias);
+        }
         // A computer that hides its address tells the real one while it pairs.
         if (std.mem.eql(u8, name, "Address")) device.address = Address.parse(value.string() orelse return);
         if (std.mem.eql(u8, name, "Paired")) {
@@ -561,7 +584,9 @@ pub const BluetoothLe = struct {
             if (device.is_paired) self.passkey = null;
         }
         if (std.mem.eql(u8, name, "Connected")) {
+            const was_connected = device.is_connected;
             device.is_connected = value.boolean() orelse return;
+            if (device.is_connected and !was_connected and self.link == .waiting) self.is_hidden = true;
             self.quiet_ms = 0;
             if (!device.is_connected and self.chosen.is(device.path.slice())) self.dropChosen();
         }
@@ -879,6 +904,26 @@ pub const BluetoothLe = struct {
         }
     }
 
+    fn advertise(self: *BluetoothLe) void {
+        self.is_advertised = true;
+        self.asked_advert = self.callWithPath(self.adapter.slice(), adverts_interface, "RegisterAdvertisement", "oa{sv}", advert_path);
+    }
+
+    /// Another computer that came must not keep the right one away: after a connection the adapter
+    /// is quiet until that one goes. So the advertisement starts anew.
+    fn showAgain(self: *BluetoothLe) void {
+        self.is_hidden = false;
+        if (!self.is_advertised or self.asked_advert != 0) return;
+        const is_other = for (self.devices[0..self.device_count]) |*device| {
+            if (!device.is_connected) continue;
+            const address = device.address orelse continue;
+            if (if (self.wanted) |wanted| wanted.is(address) else !self.isKnown(device)) break false;
+        } else true;
+        if (!is_other) return;
+        _ = self.callWithPath(self.adapter.slice(), adverts_interface, "UnregisterAdvertisement", "o", advert_path);
+        self.advertise();
+    }
+
     /// Gives BlueZ the service. Once it has it, a computer can come.
     fn register(self: *BluetoothLe) void {
         self.table_count = 0;
@@ -904,7 +949,7 @@ pub const BluetoothLe = struct {
         _ = self.call("/org/bluez", agents_interface, "RegisterAgent", "os", &body, call_ms);
         _ = self.callWithPath("/org/bluez", agents_interface, "RequestDefaultAgent", "o", agent_path);
         _ = self.set("PairableTimeout", .{ .number = waiting_ms / 1000 });
-        self.asked_pairable = self.set("Pairable", .{ .boolean = true });
+        self.makePairable();
     }
 
     /// Nobody else can come from here on.
@@ -960,6 +1005,15 @@ pub const BluetoothLe = struct {
         }
     }
 
+    /// Takes the answer to a setting. BlueZ makes the device pairable by itself when it gets an
+    /// agent, and takes that back when the agent goes, so it may be busy with it.
+    fn isBusyWith(self: *BluetoothLe, message: *const dbus.Message, what: @FieldType(BluetoothLe, "again")) bool {
+        if (!message.isFailure("org.bluez.Error.Busy")) return false;
+        self.again = what;
+        self.again_ms = 0;
+        return true;
+    }
+
     fn answered(self: *BluetoothLe, message: *const dbus.Message) dbus.Error!void {
         const is_failure = message.type == .failure;
         if (is_failure) std.log.info("bluetooth: {s}", .{message.problem});
@@ -976,13 +1030,13 @@ pub const BluetoothLe = struct {
             if (self.stage == .asking) self.begin();
         } else if (message.answers(self.asked_pairable)) {
             self.asked_pairable = 0;
-            if (is_failure) self.fail(reasons.failed);
+            if (is_failure and !self.isBusyWith(message, .pairable)) self.fail(reasons.failed);
         } else if (message.answers(self.asked_services)) {
             self.asked_services = 0;
             if (is_failure) return self.fail(reasons.failed);
             if (self.link != .waiting) return;
-            self.is_advertised = true;
-            self.asked_advert = self.callWithPath(self.adapter.slice(), adverts_interface, "RegisterAdvertisement", "oa{sv}", advert_path);
+            self.is_hidden = false;
+            self.advertise();
         } else if (message.answers(self.asked_advert)) {
             self.asked_advert = 0;
             if (is_failure) self.fail(reasons.failed);
@@ -995,8 +1049,11 @@ pub const BluetoothLe = struct {
             self.leave();
         } else if (message.answers(self.asked_restore)) {
             self.asked_restore = 0;
-            // Tried again at the next start.
-            if (is_failure) return;
+            // Any other failure is tried again at the next start.
+            if (is_failure) {
+                _ = self.isBusyWith(message, .restore);
+                return;
+            }
             self.before = null;
             if (self.state_path) |path| std.Io.Dir.cwd().deleteFile(self.io, path) catch {};
         }
@@ -1026,9 +1083,11 @@ pub const BluetoothLe = struct {
         self.has_information = false;
         self.is_registered = false;
         self.is_advertised = false;
+        self.is_hidden = false;
         self.is_agent = false;
         self.has_said_goodbye = false;
         self.leaving_ms = 0;
+        self.again = .none;
         self.problem = "";
         for ([_]*u32{ &self.asked_owner, &self.asked_objects, &self.asked_pairable, &self.asked_services, &self.asked_advert, &self.asked_restore, &self.asked_remove }) |asked| asked.* = 0;
         self.bus.passes_files = true;
@@ -1069,7 +1128,7 @@ pub const BluetoothLe = struct {
             };
             self.chosen = .{};
         }
-        if (self.bus.call_count > 0 and self.leaving_ms < goodbye_ms) return;
+        if ((self.bus.call_count > 0 or self.again != .none) and self.leaving_ms < goodbye_ms) return;
         self.bus.close();
         self.stage = .closed;
     }
@@ -1077,6 +1136,12 @@ pub const BluetoothLe = struct {
     fn passTime(self: *BluetoothLe, elapsed_ms: u32) void {
         self.quiet_ms +|= elapsed_ms;
         if (self.stage == .leaving) self.leaving_ms +|= elapsed_ms;
+        self.again_ms +|= elapsed_ms;
+        if (self.again != .none and self.again_ms >= retry_ms) {
+            const what = self.again;
+            self.again = .none;
+            if (what == .restore) self.restore() else if (self.link == .waiting) self.makePairable();
+        }
         if (self.question) |*question| {
             question.left_ms -|= elapsed_ms;
             if (question.left_ms == 0) self.answer(false);
@@ -1238,6 +1303,7 @@ pub const BluetoothLe = struct {
             if (self.stage != .closed) self.giveUp(if (self.bus.problem == .refused) reasons.not_allowed else reasons.no_service);
             return;
         }
+        if (self.is_hidden) self.showAgain();
         self.followChannels(elapsed_ms);
         if (self.stage == .leaving) self.sayGoodbye();
     }
@@ -1315,6 +1381,9 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
     is_agent: bool = false,
     is_registered: bool = false,
     is_advertised: bool = false,
+    adverts: u32 = 0,
+    /// An agent that came or went changes the pairable state, and the next change of it fails.
+    is_busy: bool = false,
     /// The service as the app described it, and the properties of its advertisement.
     objects_seen: usize = 0,
     is_discoverable: bool = false,
@@ -1454,6 +1523,10 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
             _ = try values.string();
             const name = try values.string();
             const value = try values.variant();
+            if (std.mem.eql(u8, name, "Pairable") and self.is_busy) {
+                self.is_busy = false;
+                return self.bus.refuse(message.serial, "org.bluez.Error.Busy");
+            }
             if (std.mem.eql(u8, name, "Pairable")) self.adapter.pairable = value.boolean().?;
             if (std.mem.eql(u8, name, "PairableTimeout")) self.adapter.pairable_seconds = @intCast(value.number().?);
             // It never touches these.
@@ -1461,16 +1534,21 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
             try self.bus.answer(message.serial, "", null);
             return self.say("/org/bluez/hci0", adapter_interface, &self.adapterProperties());
         }
-        if (std.mem.eql(u8, member, "RegisterAgent")) self.is_agent = true;
-        if (std.mem.eql(u8, member, "UnregisterAgent")) self.is_agent = false;
+        const is_leaving = std.mem.eql(u8, member, "UnregisterAgent");
+        if (std.mem.eql(u8, member, "RequestDefaultAgent") or is_leaving) {
+            self.is_agent = !is_leaving;
+            self.adapter.pairable = self.is_agent;
+            self.is_busy = true;
+        }
         if (std.mem.eql(u8, member, "RegisterApplication")) {
             self.is_registered = true;
             self.serial = try self.bus.call(.{ .path = root_path, .interface = objects, .member = "GetManagedObjects" }, null);
         }
         if (std.mem.eql(u8, member, "UnregisterApplication")) self.is_registered = false;
         if (std.mem.eql(u8, member, "RegisterAdvertisement")) {
-            try std.testing.expect(self.is_registered);
+            try std.testing.expect(self.is_registered and !self.is_advertised);
             self.is_advertised = true;
+            self.adverts += 1;
             body.string(advert_interface);
             self.serial = try self.bus.call(.{ .path = advert_path, .interface = properties, .member = "GetAll", .signature = "s" }, &body);
         }
@@ -1679,7 +1757,10 @@ test "a new computer pairs after a yes, gets every report, and leaves nothing be
     try std.testing.expectEqual(State.connected, app.link);
     try std.testing.expectEqualStrings("Sample Laptop", app.peer().?.name);
     try std.testing.expect(app.peer().?.address.?.is(laptop_address));
+    // BlueZ is busy at first: the agent that goes changes the same setting.
     try fake.pass(0);
+    try std.testing.expect(fake.hasStateFile());
+    try fake.pass(retry_ms);
     try std.testing.expect(!fake.is_agent and !fake.is_advertised and !fake.hasStateFile() and fake.is_registered);
     try std.testing.expectEqual(before, fake.adapter);
 
@@ -1710,10 +1791,13 @@ test "a refused computer is forgotten, gets nothing and doesn't ask again" {
     try fake.begin();
     defer fake.end();
     const app = &fake.app;
+    // A phone tells its name late. Until then BlueZ gives its address in place of it.
+    fake.computers[1].name = "02-00-00-00-00-02";
     app.pair(&.{});
     try fake.pass(0);
     try fake.become(&fake.computers[1], false, true);
     try fake.callAgent("RequestAuthorization", phone, null);
+    try std.testing.expectEqualStrings("a computer without a name", app.question.?.name.get());
     try std.testing.expectEqual(null, app.question.?.code);
     app.answer(false);
     try fake.pass(0);
@@ -1801,13 +1885,18 @@ test "only the chosen computer gets the reports, and a saved one never asks" {
     try fake.become(&fake.computers[1], true, true);
     try std.testing.expectError(error.Refused, fake.read(phone, "hid/map"));
     try std.testing.expect(app.question == null);
+    // After it has come the advertisement starts anew, or nobody else could find this device.
+    try std.testing.expect(fake.adverts == 2 and fake.is_advertised);
     app.end();
     try fake.expectClean(.{ .pairable_seconds = 7 });
 
+    fake.computers[1].is_connected = false;
     app.reconnect(laptop_address);
     try fake.pass(0);
     // Nobody can pair now, and no list shows this device.
     try std.testing.expect(!fake.is_agent and !fake.is_discoverable and fake.is_advertised and !fake.hasStateFile());
+    try fake.become(&fake.computers[1], true, true);
+    try std.testing.expectEqual(4, fake.adverts);
     try std.testing.expectError(error.Refused, fake.read(phone, "hid/map"));
     try fake.subscribe(phone, .keyboard);
     // After this name BlueZ doesn't try the way that everybody hears.

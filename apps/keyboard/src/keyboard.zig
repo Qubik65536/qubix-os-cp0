@@ -199,6 +199,21 @@ pub const Keyboard = struct {
         self.changed();
     }
 
+    /// Keeps the name that a computer has now. A phone may tell it only after it has paired.
+    fn followName(self: *Keyboard) void {
+        const index = switch (self.destination) {
+            .usb, .pair => return,
+            .saved => |index| index,
+        };
+        const saved = &self.computers.saved[index];
+        const peer = self.out.transport.peer();
+        if (peer.name.len == 0 or saved.address == null or peer.address == null) return;
+        if (!saved.address.?.is(peer.address.?) or std.mem.eql(u8, saved.name(), peer.name)) return;
+        saved.label = computers.cleanName(peer.name);
+        self.saveComputers();
+        self.changed();
+    }
+
     /// Ends the session or the wait: lets go of everything, then ends the connection.
     fn backToDevices(self: *Keyboard, notice: ?[]const u8) void {
         if (self.screen == .session) self.session.interrupt(&self.out);
@@ -312,7 +327,7 @@ pub const Keyboard = struct {
                 .needs_password => self.askPassword(),
                 .idle, .waiting => {},
             },
-            .session => if (state != .connected or self.out.failed) self.loseConnection(),
+            .session => if (state != .connected or self.out.failed) self.loseConnection() else self.followName(),
         }
         self.followQuestion();
     }
@@ -512,9 +527,12 @@ pub const Keyboard = struct {
     /// at once.
     pub fn showing(self: *Keyboard, state: Example) void {
         self.* = .{ .out = .{ .transport = .{ .simulated = .{ .delay_ms = 0 } } } };
-        if (state.saved_computer) |name| _ = self.computers.add(.parse("02:00:00:00:00:01"), name, .linux);
+        if (state.saved_computer) |name| _ = self.computers.add(.parse("02:00:00:00:00:02"), name, .linux);
         switch (state.screen) {
-            .devices => return,
+            .devices => {
+                for (state.keys) |event| _ = self.handleKey(event);
+                return;
+            },
             .usb => {
                 self.out.transport.simulated.delay_ms = 1000;
                 self.selected = 0;
@@ -962,11 +980,13 @@ test "a new computer gets the keyboard after a yes, and a no saves nothing" {
     try std.testing.expectEqual(0, simulatedOf(app).sent);
     try std.testing.expect(app.computers.saved[0].address != null);
     _ = hit(app, "esc");
-    // It reconnects without a question.
+    // It reconnects without a question, and its new name is kept.
+    app.computers.saved[0].label.set("Computer");
     app.selected = 2;
     _ = hit(app, "enter");
-    _ = send(app, "tick 100");
+    _ = send(app, "tick 100\ntick 100");
     try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqualStrings("Laptop", app.computerName());
 }
 
 test "leaving the front stops the wait for a computer and its question" {

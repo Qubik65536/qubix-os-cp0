@@ -125,8 +125,9 @@ pub const bundled = [_]App{
     .{ .kind = .system, .icon = .ssh, .name = "ssh" },
     .{ .kind = .system, .icon = .tailscale, .name = "tailscale" },
 
-    // Its volume keys are for the connected computer.
-    .{ .kind = .hardware, .icon = .keyboard, .name = "keyboard", .takes_volume = true },
+    // Its volume keys are for the connected computer. Paused, it couldn't let go of the keys
+    // there.
+    .{ .kind = .hardware, .icon = .keyboard, .name = "keyboard", .takes_volume = true, .background = true },
     // GPS keeps recording, and Messages keeps receiving.
     .{ .kind = .hardware, .icon = .gps, .name = "gps", .background = true },
     .{ .kind = .hardware, .icon = .messages, .name = "messages", .background = true },
