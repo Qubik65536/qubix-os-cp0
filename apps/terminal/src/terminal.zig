@@ -799,14 +799,22 @@ pub const Terminal = struct {
         return null;
     }
 
+    /// The letters of the word being spelled, and the column they start in: near the right edge
+    /// further left, and only their end when all are longer than the screen, so that the last
+    /// one and the cursor always show.
+    fn spellingPlace(self: *const Terminal) struct { usize, []const u8 } {
+        const shown = self.input.spellingEnd(visible_columns - 1);
+        const at = self.cursorColumn() orelse @as(usize, if (self.grid.cursor.x < self.pan) 0 else visible_columns - 1);
+        return .{ @min(at, visible_columns - 1 - shown.len), shown };
+    }
+
     /// The cursor, or the word being spelled at it, underlined, with its candidates.
     fn drawCursor(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect) void {
         const grid = &self.grid;
         if (self.lookingBack() > 0) return;
         if (self.input.isComposing()) {
-            const column = self.cursorColumn() orelse @as(usize, if (grid.cursor.x < self.pan) 0 else visible_columns - 1);
+            const column, const spelling = self.spellingPlace();
             const x, const y = cellPlace(rect, column, grid.cursor.y);
-            const spelling = self.input.spelling();
             const width = kit.mono.measure(spelling);
             // The letters cover what is under them; the program sees none of them yet.
             canvas.fill(.{ .x = x, .y = y - above_capitals, .w = width + 2, .h = row_height }, theme.background);
@@ -1293,6 +1301,19 @@ test "Esc drops a word being spelled first, and the next Esc is the program's" {
     for ("hao") |letter| _ = terminal.handleKey(.{ .key = .{ .character = letter }, .down = true });
     terminal.focused(false);
     try std.testing.expect(!terminal.input.isComposing());
+}
+
+test "the last letter of a spelling shows at the right edge, however long it is" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    terminal.grid.feed("\x1b[1;38H");
+    _ = terminal.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    for (1..kit.pinyin_protocol.max_letters + 1) |count| {
+        _ = terminal.handleKey(.{ .key = .{ .character = 'a' }, .down = true });
+        const column, const shown = terminal.spellingPlace();
+        try std.testing.expectEqual(@min(count, visible_columns - 1), shown.len);
+        try std.testing.expect(column + shown.len < visible_columns);
+    }
 }
 
 test "random keys and output never crash the view" {

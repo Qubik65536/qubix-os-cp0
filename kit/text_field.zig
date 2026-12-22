@@ -54,6 +54,12 @@ pub const TextField = struct {
         return .{ .limit = @min(limit, capacity) };
     }
 
+    /// A field for a password or another secret: it types English alone, and none of its letters
+    /// reaches the input method, which would show, ask for and learn them.
+    pub fn initSecret(limit: usize) TextField {
+        return .{ .limit = @min(limit, capacity), .input = .{ .is_off = true } };
+    }
+
     pub fn text(self: *const TextField) []const u8 {
         return self.bytes[0..self.length];
     }
@@ -590,7 +596,7 @@ test "the candidates stay on screen, above the hints, beside the word" {
     for ("shijie") |letter| _ = method.handleKey(key(letter), 64);
     const area = widgets.content;
     for ([_]i32{ 4, 120, 250, 312 }) |anchor| for ([_][2]i32{ .{ 22, 45 }, .{ 70, 85 }, .{ 120, 135 }, .{ 136, 151 } }) |line| {
-        const rect = method.popupRect(anchor, line[0], line[1], "1/2");
+        const rect = method.popupRect(anchor, line[0], line[1]);
         try std.testing.expect(rect.x >= area.x + 2 and rect.x + rect.w <= area.x + area.w - 2);
         try std.testing.expect(rect.y > area.y and rect.y + rect.h < area.y + area.h);
         // Below the line when there is room, else above it: never over the word.
@@ -624,7 +630,7 @@ test "the field draws its word and candidates in both themes, at every edge" {
             try typeText(&field, "shijie");
             test_canvas.clear(theme.background);
             field.draw(&test_canvas, &theme, rect, "~$");
-            const popup = field.input.popupRect(0, 0, 0, "1/2"); // only its size matters here
+            const popup = field.input.popupRect(0, 0, 0); // only its size matters here
             // The word is underlined in the highlight colour, and the popup has its frame.
             try std.testing.expect(countColor(&test_canvas, rect, theme.highlight) > 20);
             try std.testing.expect(countColor(&test_canvas, .{ .x = 0, .y = 19, .w = 320, .h = 134 }, theme.main) > 2 * popup.w);

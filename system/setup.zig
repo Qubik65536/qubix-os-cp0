@@ -258,6 +258,13 @@ fn isSecret(field: Field) bool {
     return field == .password or field == .confirm or field == .wifi_password;
 }
 
+/// The fields, empty. Those for passwords have no input method.
+fn emptyFields() std.EnumArray(Field, kit.TextField) {
+    var fields: std.EnumArray(Field, kit.TextField) = .initFill(.init(64));
+    for (std.enums.values(Field)) |field| if (isSecret(field)) fields.set(field, .initSecret(64));
+    return fields;
+}
+
 const Choice = enum { hidden_security, clock_mode, ssh };
 
 const Action = union(enum) {
@@ -314,7 +321,7 @@ pub const Setup = struct {
     /// Opened from review: Continue returns there.
     from_review: bool = false,
     problem: ?[]const u8 = null,
-    fields: std.EnumArray(Field, kit.TextField) = .initFill(.init(64)),
+    fields: std.EnumArray(Field, kit.TextField) = emptyFields(),
     /// The place picked, in the list of places.
     zone: ?usize = null,
     connection: Connection = .none,
@@ -752,9 +759,7 @@ pub const Setup = struct {
         const selected = shown[self.row];
         if (selected.kind == .field) {
             const field = selected.kind.field;
-            // A password stays in English: candidates would show it.
-            const is_switch = event.ctrl and event.is(.space);
-            if (!(isSecret(field) and is_switch)) switch (self.fields.getPtr(field).handleKey(event)) {
+            switch (self.fields.getPtr(field).handleKey(event)) {
                 .changed => {
                     self.problem = null;
                     // A changed value needs Continue again.
@@ -764,7 +769,7 @@ pub const Setup = struct {
                 },
                 .used => return .none,
                 .ignored => {},
-            };
+            }
         }
         if (!event.down) return .none;
         if (event.is(.esc)) {
@@ -1088,6 +1093,19 @@ const Fake = struct {
         return .{ .context = self, .scanFn = scanErased, .connectFn = connectErased, .applyFn = Simulation.connectErased, .restartFn = restartErased };
     }
 };
+
+test "a field for a password has no input method" {
+    var setup: Setup = .{};
+    for (std.enums.values(Field)) |field| {
+        const typed = setup.fields.getPtr(field);
+        _ = typed.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+        _ = typed.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
+        for ("ni1") |character| _ = typed.handleKey(.{ .key = .{ .character = character }, .down = true });
+        const language: kit.InputLanguage = if (isSecret(field)) .english else .chinese;
+        try std.testing.expectEqual(language, typed.language());
+        if (isSecret(field)) try std.testing.expectEqualStrings("ni1", typed.text());
+    }
+}
 
 test "the scan lists its networks; an empty or failed one offers another way" {
     var fake: Fake = .{};

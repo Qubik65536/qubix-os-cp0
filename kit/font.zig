@@ -148,6 +148,19 @@ pub fn cells(text: []const u8) usize {
     return count;
 }
 
+/// Whether the fonts have every character of a text. One they don't have shows as a box.
+pub fn canDraw(text: []const u8) bool {
+    var index: usize = 0;
+    while (index < text.len) {
+        const decoded = utf8.decode(text, index);
+        const face = mono.faces[0];
+        const has_glyph = decoded.code >= face.first and decoded.code <= face.last;
+        if (!has_glyph and han.find(decoded.code) == null) return false;
+        index += decoded.length;
+    }
+    return true;
+}
+
 /// Room above the capitals and below the baseline in a line of text. See Font.lineHeight.
 pub const line_room = 2;
 

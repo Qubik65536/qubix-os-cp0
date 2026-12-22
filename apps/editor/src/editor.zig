@@ -509,9 +509,15 @@ pub const Editor = struct {
         return @intCast(@divTrunc(text_height - field_count * field_room, row_height));
     }
 
-    /// The cells of the word being spelled in Edit, which shows at the cursor.
+    /// What shows of the word being spelled in Edit, at the cursor: its end, when a line is too
+    /// narrow for all of it.
+    fn shownSpelling(self: *const Editor) []const u8 {
+        if (self.mode != .edit or !self.input.isComposing()) return "";
+        return self.input.spellingEnd(columnsFor(text.lineCount(self.documents[self.current].bytes())) - 1);
+    }
+
     fn spellingCells(self: *const Editor) usize {
-        return if (self.mode == .edit) self.input.spelling().len else 0;
+        return self.shownSpelling().len;
     }
 
     /// Scrolls so that the cursor is on the screen.
@@ -1240,7 +1246,7 @@ pub const Editor = struct {
     fn renderSpelling(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme, shown: *const Document, x: i32, y: i32) void {
         const column = shown.column();
         if (column < shown.left) return;
-        const word = self.input.spelling();
+        const word = self.shownSpelling();
         const word_x = x + @as(i32, @intCast(column - shown.left)) * kit.mono.advance;
         kit.mono.draw(canvas, word_x, y + 4, word, theme.highlight);
         canvas.fill(.{ .x = word_x, .y = y + 4 + kit.mono.cap_height + 2, .w = kit.mono.measure(word), .h = 1 }, theme.highlight);
@@ -1531,6 +1537,24 @@ pub const Editor = struct {
             self.mode = .replace;
         }
         if (mode == .line) self.openField(.line);
+        self.reveal();
+    }
+
+    /// Shows notes.md with a whole sentence being spelled at its end, and the words that Rime
+    /// finds for it. Call it on an editor after init.
+    pub fn showSentence(self: *Editor) void {
+        self.showExample(.edit);
+        self.current = 1;
+        const shown = &self.documents[1];
+        shown.moveTo(shown.bytes().len);
+        self.input.showWords("yinweixiayusuoyiwomenmeiyouquxuexiaozhinengzaijiakanshu", &.{
+            "因为下雨所以我们没有去学校只能在家看书",
+            "因为",
+            "因",
+            "音",
+            "阴",
+            "印",
+        });
         self.reveal();
     }
 
@@ -1868,6 +1892,23 @@ test "the example for pictures of the screen renders in every mode" {
         try std.testing.expectEqual(mode != .view, editor.document().?.isModified());
         try expectCursor(editor, 4, if (mode == .find or mode == .replace) 13 else 24);
         renderAll(editor);
+    }
+}
+
+test "the end of a spelling longer than a line stays in view" {
+    const editor = &test_editor;
+    editor.init(std.testing.io);
+    editor.showSentence();
+    const columns = columnsFor(text.lineCount(editor.document().?.bytes()));
+    try std.testing.expect(editor.input.spelling().len >= columns);
+    try std.testing.expect(std.mem.endsWith(u8, editor.shownSpelling(), "kanshu"));
+    // The letters and the cursor after them, in a short line and at the end of a long one.
+    for (0..3) |_| {
+        const shown = editor.document().?;
+        try std.testing.expect(shown.column() - shown.left + editor.shownSpelling().len < columns);
+        renderBoth(editor);
+        editor.insert(shown, "a longer line than fits on the screen, ", .typing);
+        editor.reveal();
     }
 }
 

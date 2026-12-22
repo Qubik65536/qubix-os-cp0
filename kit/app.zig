@@ -62,6 +62,9 @@
 //!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
+//!
+//! The candidates of Chinese input come from another program. The loop looks for its answers
+//! and draws when one has come; see pinyin_client.zig.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -73,6 +76,8 @@ const events = @import("event.zig");
 const example = @import("example.zig");
 const HeldKeys = @import("held_keys.zig").HeldKeys;
 const Host = @import("host.zig").Host;
+const pinyin = &@import("pinyin_client.zig").shared;
+const PinyinNotice = @import("pinyin_notice.zig").Notice;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
 const help_module = @import("ui/help.zig");
@@ -182,6 +187,9 @@ var frame: [canvases.max_frame_size]u8 = undefined;
 var shown_frame: [canvases.max_frame_size]u8 = undefined;
 var shown_length: usize = 0;
 
+/// How often the loop looks for an answer of the Pinyin program while it waits for one.
+const answer_step_ms = 10;
+
 /// The volume and brightness of the device, in the app that owns their keys: the system.
 fn controlsOf(app: anytype) ?*DeviceControls {
     if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
@@ -258,6 +266,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     const keeps_open = comptime @hasDecl(App, "left");
     var held: HeldKeys = .{};
     var help: Help = .{};
+    // What to install for Chinese input, over the app.
+    var advice: PinyinNotice = .{};
     shown_length = 0;
     if (@hasDecl(App, "start") and try act(io, host, environment, &held, app, app.start())) return;
     var needs_frame = true;
@@ -278,10 +288,19 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             notice = null;
             needs_frame = true;
         };
+        if (pinyin.poll()) needs_frame = true;
+        if (pinyin.takeNews()) {
+            // The notice gets the keys from here, and the app the releases of those it saw.
+            for (held.handOver().all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
+            advice.is_open = true;
+            needs_frame = true;
+        }
+        const settling = pinyin.settling();
         // Events that arrived together need only one frame.
-        if (needs_frame and !hidden and !host.hasPending()) {
+        if (needs_frame and !hidden and settling != .frame_and_keys and !host.hasPending()) {
             canvas.setScale(environment.scale);
             help.draw(app, &canvas, environment.context());
+            advice.draw(&canvas, &environment.theme);
             if (hold) |shown|
                 widgets.drawHoldNotice(&canvas, &environment.theme, shown)
             else if (notice) |shown|
@@ -319,6 +338,12 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (notice) |shown| if (!manual_clock) {
             timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
         };
+        // The next key may choose one of the words that are on their way. See pinyin_client.zig.
+        if (settling != .nothing) {
+            pinyin.wait(@intCast(@min(timeout_ms orelse answer_step_ms, answer_step_ms)));
+            continue;
+        }
+        if (pinyin.isBusy()) timeout_ms = @min(timeout_ms orelse answer_step_ms, answer_step_ms);
         const event = host.next(io, timeout_ms) catch |err| switch (err) {
             error.EndOfStream => return,
             else => return err,
@@ -362,6 +387,12 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         }
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
+            if (advice.is_open) {
+                advice.handleKey(key);
+                if (!advice.is_open) _ = held.handOver();
+                needs_frame = true;
+                continue;
+            }
             if (try act(io, host, environment, &held, app, help.handleKey(app, &held, key, &canvas, environment.context()))) return;
         }
         needs_frame = true;
@@ -372,6 +403,10 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
 pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
     example.load(io, init.environ_map);
+    const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
+    // A test that sets the time sees the same candidates everywhere: those of the kit.
+    if (!manual_clock) pinyin.open(io, init.environ_map);
+    defer pinyin.close();
     var host: Host = try .open(init);
     defer host.close(io);
     // Programs kept open end with this app, rather than wait paused for ever.
@@ -384,7 +419,6 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     var settings_path: [512]u8 = undefined;
     if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
         environment.apply(.{ .theme = settings.load(io, saved).theme });
-    const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
     try loop(io, &host, &environment, app, manual_clock);
 }
 

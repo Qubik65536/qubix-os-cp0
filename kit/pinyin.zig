@@ -1,4 +1,5 @@
-//! The Pinyin dictionary: the words that a spelling can be, most common first.
+//! The kit's small Pinyin dictionary: the words that a spelling can be, most common first. It
+//! serves where the Pinyin program doesn't; see pinyin_client.zig.
 //!
 //! assets/pinyin/words.txt has one line for each spelling, sorted, so a binary search finds a
 //! line without an index in memory. scripts/pinyin.ml makes it and describes the format.
@@ -10,14 +11,14 @@ const words = @embedFile("assets/pinyin/words.txt");
 /// A word that a spelling can be, and how many letters of the spelling it uses. A word can
 /// use only the start, such as 你好 in "nihaoshijie"; the rest is spelled on.
 pub const Candidate = struct {
-    start: u32,
-    length: u16,
+    word: []const u8,
     letters: u8,
-    weight: u8,
+    /// How common it is, in the dictionary of the kit.
+    weight: u8 = 0,
 
     /// The word, in UTF-8.
     pub fn text(self: Candidate) []const u8 {
-        return words[self.start..][0..self.length];
+        return self.word;
     }
 };
 
@@ -44,7 +45,7 @@ const Line = struct {
         var start = index;
         while (index < self.end) : (index += 1) {
             if (!std.ascii.isDigit(words[index])) continue;
-            found(context, .{ .start = @intCast(start), .length = @intCast(index - start), .letters = letters, .weight = words[index] - '0' });
+            found(context, .{ .word = words[start..index], .letters = letters, .weight = words[index] - '0' });
             start = index + 1;
         }
     }
@@ -94,10 +95,10 @@ const List = struct {
 /// Words that begin with an unfinished spelling, such as 世界 for "shij", at most this many.
 const max_completions = 30;
 
-/// Finds the candidates for a spelling of lowercase letters. First the words spelled exactly
+/// Finds the candidates for lowercase letters. First the words spelled exactly
 /// so; when there are none, the words whose spelling starts with it. Then the words that use
 /// only its start, longest first.
-pub fn lookup(spelling: []const u8, buffer: []Candidate) []Candidate {
+fn lookupLetters(spelling: []const u8, buffer: []Candidate) []Candidate {
     var list: List = .{ .buffer = buffer };
     if (spelling.len == 0 or spelling.len > std.math.maxInt(u8)) return buffer[0..0];
     const letters: u8 = @intCast(spelling.len);
@@ -121,6 +122,34 @@ pub fn lookup(spelling: []const u8, buffer: []Candidate) []Candidate {
         if (find(spelling[0..length])) |line| line.each(@intCast(length), &list, List.add);
     }
     return buffer[0..list.count];
+}
+
+/// Finds the candidates for a spelling: lowercase letters, with an apostrophe where a syllable
+/// ends that could go on, such as 西安 for "xi'an". The dictionary doesn't say where syllables
+/// end, but each has a character, so a word across an apostrophe has one for each side.
+pub fn lookup(spelling: []const u8, buffer: []Candidate) []Candidate {
+    if (std.mem.indexOfScalar(u8, spelling, '\'') == null) return lookupLetters(spelling, buffer);
+    var letters: [std.math.maxInt(u8)]u8 = undefined;
+    if (spelling.len > letters.len) return buffer[0..0];
+    var length: usize = 0;
+    for (spelling) |letter| if (letter != '\'') {
+        letters[length] = letter;
+        length += 1;
+    };
+    const found = lookupLetters(letters[0..length], buffer);
+    var kept: usize = 0;
+    for (found) |candidate| {
+        // Where its letters end in the spelling, and the apostrophes on the way.
+        var left = candidate.letters;
+        var end: usize = 0;
+        while (left > 0) : (end += 1) left -= @intFromBool(spelling[end] != '\'');
+        const syllables = 1 + std.mem.count(u8, spelling[0..end], "'");
+        if ((std.unicode.utf8CountCodepoints(candidate.word) catch 0) < syllables) continue;
+        buffer[kept] = candidate;
+        buffer[kept].letters = @intCast(end);
+        kept += 1;
+    }
+    return buffer[0..kept];
 }
 
 fn texts(found: []const Candidate, buffer: *[8][]const u8) [][]const u8 {
@@ -149,6 +178,20 @@ test "an unfinished spelling finds the words that start with it" {
     for (found[1..], 0..) |candidate, index| {
         if (candidate.letters == 6) try std.testing.expect(candidate.weight <= found[index].weight);
     }
+}
+
+test "an apostrophe ends a syllable" {
+    var buffer: [120]Candidate = undefined;
+    const found = lookup("xi'an", &buffer);
+    try std.testing.expectEqualStrings("\u{897f}\u{5b89}", found[0].text()); // 西安
+    try std.testing.expectEqual(5, found[0].letters);
+    for (found) |candidate| {
+        const characters = try std.unicode.utf8CountCodepoints(candidate.text());
+        try std.testing.expect(if (candidate.letters > 2) characters > 1 else candidate.letters == 2);
+    }
+    // One at the end changes nothing yet.
+    try std.testing.expectEqualStrings(lookup("xi", buffer[0..60])[0].text(), lookup("xi'", buffer[60..])[0].text());
+    try std.testing.expectEqual(0, lookup("'", &buffer).len);
 }
 
 test "letters that spell nothing find nothing, and every line is sorted" {

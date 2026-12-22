@@ -21,6 +21,13 @@ const linux = @import("linux.zig");
 const marquee = @import("marquee.zig");
 const password = @import("password.zig");
 const pinyin = @import("pinyin.zig");
+/// The app's side of the system's Pinyin program, which the runtime opens.
+pub const pinyin_client = @import("pinyin_client.zig");
+const pinyin_notice = @import("pinyin_notice.zig");
+/// What the runtime draws once over an app when librime isn't installed.
+pub const PinyinNotice = pinyin_notice.Notice;
+/// What apps and the Pinyin program of the system say to each other.
+pub const pinyin_protocol = @import("pinyin_protocol.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
@@ -301,5 +308,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

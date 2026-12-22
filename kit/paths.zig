@@ -2,11 +2,12 @@
 //!
 //! QUBIX_HOME stands in for the home folder, so that a test or a try of an app with sample
 //! files never touches the real one. Without it, the folders of the XDG Base Directory
-//! specification apply: XDG_CONFIG_HOME and XDG_STATE_HOME when set, else ~/.config and
-//! ~/.local/state. Qubix files go into a "qubix" folder there.
+//! specification apply: XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME when set, else
+//! ~/.config, ~/.local/state and ~/.local/share. Qubix files go into a "qubix" folder there.
 //!
 //!     settings an app keeps    ~/.config/qubix/terminal.conf       config("terminal.conf")
 //!     state it can rebuild     ~/.local/state/qubix/editor         state("editor")
+//!     data that would be lost  ~/.local/share/qubix/rime           data("rime")
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -46,6 +47,12 @@ pub fn config(environment: *const Map, name: []const u8, buffer: []u8) ?[]const 
 /// could do without.
 pub fn state(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8 {
     return inBase(environment, "XDG_STATE_HOME", ".local/state", name, buffer);
+}
+
+/// A file or folder of the user's data, such as the words that Pinyin learned: what no program
+/// can make again.
+pub fn data(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8 {
+    return inBase(environment, "XDG_DATA_HOME", ".local/share", name, buffer);
 }
 
 /// PATH with ~/.local/bin in front, where a user puts programs of their own, such as yaegi. A
@@ -96,6 +103,16 @@ test "state goes to the state folder" {
     try std.testing.expectEqualStrings("/state/qubix/editor", state(&environment, "editor", &buffer).?);
     try environment.put("QUBIX_HOME", "/tmp/try");
     try std.testing.expectEqualStrings("/tmp/try/.local/state/qubix/editor", state(&environment, "editor", &buffer).?);
+}
+
+test "data goes to the data folder" {
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var buffer: [256]u8 = undefined;
+    try environment.put("HOME", "/home/pi");
+    try std.testing.expectEqualStrings("/home/pi/.local/share/qubix/rime", data(&environment, "rime", &buffer).?);
+    try environment.put("XDG_DATA_HOME", "/data");
+    try std.testing.expectEqualStrings("/data/qubix/rime", data(&environment, "rime", &buffer).?);
 }
 
 test "the user's own programs come first in PATH, once" {

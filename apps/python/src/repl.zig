@@ -430,7 +430,7 @@ pub const Repl = struct {
         }
         const line = self.editor.line();
         const cursor = self.editor.cursor;
-        const spelling = if (self.input.isComposing()) self.input.spelling() else "";
+        const spelling = self.input.spellingEnd(room -| 1);
         const spelled = kit.cells(spelling);
         var start: usize = 0;
         while (start < cursor and kit.cells(line[start..cursor]) + spelled + 1 > room) start = kit.utf8.next(line, start);

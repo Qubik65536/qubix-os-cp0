@@ -114,6 +114,8 @@ const Picture = enum {
     terminal_pinyin,
     terminal_scroll,
     editor_replace,
+    editor_sentence,
+    pinyin_notice,
     files_rename,
     tracker,
     infrared,
@@ -328,6 +330,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "terminal-pinyin", .events = device, .picture = .terminal_pinyin },
     .{ .name = "terminal-scroll", .events = device, .picture = .terminal_scroll },
     .{ .name = "editor-replace", .events = device, .picture = .editor_replace, .in_documents = false },
+    .{ .name = "editor-sentence", .events = device, .picture = .editor_sentence },
+    .{ .name = "pinyin-notice", .events = device, .picture = .pinyin_notice },
     .{ .name = "files-rename", .events = device, .picture = .files_rename },
     .{ .name = "tracker", .events = device, .picture = .tracker },
     .{ .name = "infrared", .events = device, .picture = .infrared },
@@ -555,6 +559,17 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .editor_replace => {
             editor.showExample(.replace);
             editor.render(&canvas, context);
+        },
+        .editor_sentence => {
+            editor.showSentence();
+            editor.render(&canvas, context);
+        },
+        .pinyin_notice => {
+            editor.showExample(.edit);
+            _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+            editor.render(&canvas, context);
+            const notice: kit.PinyinNotice = .{ .is_open = true };
+            notice.draw(&canvas, context.theme);
         },
         .files_rename => {
             try files.goTo("", "notes.md");
