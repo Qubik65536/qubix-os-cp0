@@ -347,8 +347,8 @@ In this order:
 3. **Try the [Debian package](install.md) on the device**, with the [steps](hardware-tests.md#15-the-installed-package).
    It is built, with [switching the default launcher](design.md#switching-the-default-launcher) and the way back
    (Dec 22, 2026), and passed its tests in a container.
-4. **What the first release still needs**: the other [hardware tests](hardware-tests.md), the open choices such as the
-   folder that [themes](design.md#themes) come from, and the owner's yes to a version tag.
+4. **What the first release still needs**: the other [hardware tests](hardware-tests.md), and the owner's yes to a version
+   tag. Your own [themes](design.md#themes) come after it.
 
 The owner set this order on Dec 22, 2026, and left the design of these screens to the agent. They keep
 the keys and patterns that Qubix has, and each choice is recorded in the [design](design.md) with its

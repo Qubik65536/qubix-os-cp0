@@ -533,7 +533,9 @@ Rules that hold for both:
 - **Text on the wallpaper must be easy to read.** Both themes come with the Qubix cube, and it
   shows only where there is room.
 
-You can add your own themes in a folder on the device.
+**Decided (Dec 22, 2026), not built:** your own themes are files in `~/.config/qubix/themes`, such as `night.theme`, and
+Settings lists them after the two that come with Qubix OS. One with a mistake is listed too, and says which line is
+wrong. It comes after the first release, as nothing else depends on it.
 
 ## Text and icons
 
