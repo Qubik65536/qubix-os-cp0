@@ -7,11 +7,16 @@
 //! Editor in front for 10 of them. Then it closes Editor from the switcher and resumes GPS. Both
 //! runs must end on the same frame, and a GPS that was paused would show 5 seconds. Editor's
 //! unsaved text must be kept as a draft.
+//!
+//! Then the system opens a stand-in for an official app, which draws over the display. Holding Esc
+//! must end it and bring Home back, as it looks after an app that ended by itself.
 
 const std = @import("std");
 
 /// How long a key must be down to go Home, with room to spare.
 const hold_ms = 3300;
+/// A frame at render scale 1.
+const frame_size = 320 * 170 * 2;
 /// How long a run may take before the test fails, rather than waiting for ever.
 const answer_ms = 20_000;
 
@@ -85,6 +90,54 @@ fn run(io: std.Io, gpa: std.mem.Allocator, environment: *const std.process.Envir
     return shown;
 }
 
+/// Opens the official app of a script at the start, holds Esc over it when it says so, and returns
+/// the frame of Home after it.
+fn runOfficial(io: std.Io, gpa: std.mem.Allocator, environment: *const std.process.Environ.Map, folder: []const u8, work: []const u8, script: []const u8, is_held: bool, frame: []u8) ![]const u8 {
+    const cwd = std.Io.Dir.cwd();
+    const launcher = try std.fs.path.join(gpa, &.{ work, "launcher" });
+    cwd.deleteTree(io, launcher) catch {};
+    const entries = try std.fs.path.join(gpa, &.{ launcher, "applications" });
+    try cwd.createDirPath(io, entries);
+    try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(gpa, &.{ launcher, "app.sh" }), .data = script });
+    const entry = "[Desktop Entry]\nType=Application\nName=Stand-in\nExec=/bin/sh app.sh %U\nTerminal=false\n";
+    try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(gpa, &.{ entries, "stand-in.desktop" }), .data = entry });
+    const frame_path = try std.fs.path.join(gpa, &.{ launcher, "frame" });
+    var map = try environment.clone(gpa);
+    defer map.deinit();
+    try map.put("QUBIX_FRAMEBUFFER", frame_path);
+    try map.put("QUBIX_DESKTOP_ENTRIES", entries);
+    try map.put("QUBIX_OPEN", "official:stand-in");
+    try map.put("QUBIX_CLOCK", "manual");
+    var child = try std.process.spawn(io, .{
+        .argv = &.{try std.fs.path.join(gpa, &.{ folder, "qubix-system" })},
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .environ_map = &map,
+    });
+    errdefer child.kill(io);
+    const input = child.stdin.?;
+    // The system draws nothing before the app it opens at its start has left the front. And no app
+    // answers "sync" while this one is there.
+    for (0..answer_ms / 10) |_| {
+        const stat: ?std.Io.File.Stat = cwd.statFile(io, frame_path, .{}) catch null;
+        if (stat != null and stat.?.size >= frame_size) break;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.NoFrame;
+    if (is_held) {
+        if (!std.mem.allEqual(u8, try cwd.readFile(io, frame_path, frame), 'x')) return error.OfficialAppDidNotDraw;
+        try input.writeStreamingAll(io, "key down esc\n");
+        try io.sleep(.fromMilliseconds(hold_ms), .awake);
+        try input.writeStreamingAll(io, "key up esc\n");
+    }
+    try input.writeStreamingAll(io, "sync\n");
+    try awaitSync(io, child.stdout.?);
+    const shown = try cwd.readFile(io, frame_path, frame);
+    input.close(io);
+    child.stdin = null;
+    _ = try child.wait(io);
+    return shown;
+}
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const gpa = init.arena.allocator();
@@ -104,8 +157,7 @@ pub fn main(init: std.process.Init) !void {
     try environment.put("QUBIX_SETTINGS", try std.fs.path.join(gpa, &.{ work, "settings.conf" }));
     try environment.put("QUBIX_GPS", walk);
 
-    const size = 320 * 170 * 2;
-    var frames: [3][size]u8 = undefined;
+    var frames: [3][frame_size]u8 = undefined;
     const in_front = try run(io, gpa, &environment, folder, work, .in_front, &frames[0]);
     const short = try run(io, gpa, &environment, folder, work, .in_front_short, &frames[1]);
     const behind = try run(io, gpa, &environment, folder, work, .behind_editor, &frames[2]);
@@ -119,4 +171,11 @@ pub fn main(init: std.process.Init) !void {
     defer drafts.close(io);
     var entries = drafts.iterate();
     if (try entries.next(io) == null) return error.NoDraft;
+
+    const after_quit = try runOfficial(io, gpa, &environment, folder, work, "exit 0\n", false, &frames[0]);
+    // It draws into the file that stands for the display, which lies in its working folder. It ends
+    // after a while by itself, in case the system doesn't end it.
+    const drawing = "head -c 108800 /dev/zero | tr '\\0' x | dd of=frame conv=notrunc 2>/dev/null\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; done\n";
+    const after_hold = try runOfficial(io, gpa, &environment, folder, work, drawing, true, &frames[1]);
+    if (!std.mem.eql(u8, after_quit, after_hold)) return error.HomeDidNotComeBack;
 }
