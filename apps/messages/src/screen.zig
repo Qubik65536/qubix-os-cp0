@@ -145,6 +145,8 @@ var example_radio: sim.Sim = undefined;
 
 pub const Messages = struct {
     link: ?links.Link = null,
+    /// Why there is no radio, for the screen, when more is known than that.
+    problem: ?[]const u8 = null,
     /// The simulated peer, which needs the time as much as the app.
     peer: ?*Peer = null,
     current: View = .chat,
@@ -422,7 +424,7 @@ pub const Messages = struct {
     fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const column = ui.column().grow().gap(.small).paddingX(.small);
         if (self.total == 0) {
-            if (self.link == null) return ui.emptyState("No radio.", .{ .detail = "Plug in the LoRa cap, or set QUBIX_LORA_SIM=peer to try it." }).grow();
+            if (self.link == null) return ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap, or set QUBIX_LORA_SIM=peer to try it." }).grow();
             return column.child(ui.text("No texts yet."));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;

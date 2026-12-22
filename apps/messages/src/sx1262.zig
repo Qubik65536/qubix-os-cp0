@@ -1,11 +1,13 @@
 //! The SX1262 radio on the LoRa cap: its commands, and a small driver over Linux's spidev and
 //! GPIO character device, without a C library.
 //!
-//! UNTESTED: there is no device or cap yet. The commands follow the SX1261/2 datasheet and the
-//! tests check them as bytes. The wiring comes from another project and is still to check: SPI0
-//! with chip select 1 (/dev/spidev0.1), reset on GPIO26 and BUSY on GPIO22 of /dev/gpiochip0.
-//! The driver doesn't switch the cap's power on: EXT 5 V must already be on. It only listens.
-//! Sending waits for a verified regional profile, as the design asks.
+//! UNTESTED with a cap. The commands follow the SX1261/2 datasheet and the tests check them as
+//! bytes. The radio is on SPI0 with chip select 1 (/dev/spidev0.1), its reset on GPIO26 and
+//! BUSY on GPIO22 of /dev/gpiochip0, which are pins 1 and 5 of the header. The cap's antenna
+//! hangs on a switch that a small chip on the I2C bus turns on. The older cap for 868 MHz has
+//! neither, so without that chip the driver goes on.
+//!
+//! It only listens. Sending waits for a verified regional profile, as the design asks.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -52,6 +54,10 @@ fn be24(value: u32) [3]u8 {
 pub const commands = struct {
     pub fn setStandby() Command {
         return .of(&.{ 0x80, 0x00 }); // the RC oscillator
+    }
+
+    pub fn setSleep() Command {
+        return .of(&.{ 0x84, 0x00 });
     }
 
     pub fn setPacketTypeLora() Command {
@@ -147,6 +153,22 @@ pub const commands = struct {
         return .of(&.{ 0x89, 0x7F });
     }
 
+    /// Forgets the error of the crystal: after a reset the chip looks for one before it knows
+    /// that a TCXO, which DIO3 powers, takes its place.
+    pub fn clearDeviceErrors() Command {
+        return .of(&.{ 0x07, 0, 0 });
+    }
+
+    /// Two bytes of what failed, such as a calibration, after a status byte.
+    pub fn getDeviceErrors() Command {
+        return .of(&.{ 0x17, 0, 0, 0 });
+    }
+
+    /// The signal strength now, as -value / 2 dBm, after a status byte.
+    pub fn getRssiInst() Command {
+        return .of(&.{ 0x15, 0, 0 });
+    }
+
     pub fn setRegulatorDcDc() Command {
         return .of(&.{ 0x96, 0x01 });
     }
@@ -163,10 +185,11 @@ pub const commands = struct {
 };
 
 /// The setup before listening, in the order of datasheet section 14.
-pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [13]Command {
+pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [14]Command {
     return .{
         commands.setStandby(),
         commands.setDio3AsTcxo(5000),
+        commands.clearDeviceErrors(),
         commands.calibrateAll(),
         commands.setDio2AsRfSwitch(),
         commands.setRegulatorDcDc(),
@@ -187,6 +210,25 @@ pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [13]Command 
 fn isStandby(status: u8) bool {
     return status & 0x71 == 0x20;
 }
+
+/// The cap's antenna switch hangs on pin P0 of a PI4IOE5V6408, an I/O expander on the I2C bus.
+pub const antenna = struct {
+    const address = 0x43;
+    const identity_register = 0x01;
+    /// The maker, in bits 7 to 5 of the identity.
+    const maker = 0b101;
+    /// The level first, then the direction, so that the pin never drives low. Then only P0
+    /// drives; the other pins stay off.
+    const writes = [_][2]u8{ .{ 0x05, 0x01 }, .{ 0x03, 0x01 }, .{ 0x07, 0xFE } };
+
+    /// Turns the switch on. False when no such chip answers, as on the older cap.
+    fn turnOn(bus: anytype) !bool {
+        const identity = bus.read(identity_register) catch return false;
+        if (identity >> 5 != maker) return false;
+        for (writes) |pair| try bus.write(pair);
+        return true;
+    }
+};
 
 /// Whether a whole packet has arrived. A header error on its own comes without rx_done and may
 /// be from an earlier packet, so it says nothing about this one.
@@ -215,8 +257,12 @@ pub const GpioLineRequest = extern struct {
 
 pub const GpioLineValues = extern struct { bits: u64, mask: u64 };
 
-/// Where the radio is wired. To check on a device: these come from another project.
+/// What the cap needs while the app runs: 5 V, and pins 1 and 3 of the header as GPIO.
+pub const need: []const kit.caps.Item = &.{ .header_pins, .power };
+
+/// Where the radio is wired.
 pub const Wiring = struct {
+    i2c: [:0]const u8 = "/dev/i2c-1",
     spi: [:0]const u8 = "/dev/spidev0.1",
     gpio_chip: [:0]const u8 = "/dev/gpiochip0",
     reset: u32 = 26,
@@ -225,6 +271,43 @@ pub const Wiring = struct {
 
 /// The SPI clock. The radio is driven in SPI mode 0.
 const spi_speed_hz = 2_000_000;
+
+/// What the driver found, for the message when it doesn't open and for `--check`.
+pub const Found = struct {
+    /// GetStatus after the reset: 0x2X is an SX1262 in standby.
+    status: u8 = 0,
+    has_antenna_switch: bool = false,
+    /// GetDeviceErrors after the setup: 0 is well.
+    errors: u16 = 0,
+};
+
+/// The expander on Linux's I2C.
+const Expander = struct {
+    fd: i32,
+
+    const linux = std.os.linux;
+    const set_address = 0x0703;
+
+    fn open(path: [:0]const u8) !Expander {
+        const opened = linux.open(path, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+        if (linux.errno(opened) != .SUCCESS) return error.NoBus;
+        const fd: i32 = @intCast(opened);
+        errdefer _ = linux.close(fd);
+        if (linux.errno(linux.ioctl(fd, set_address, antenna.address)) != .SUCCESS) return error.NoBus;
+        return .{ .fd = fd };
+    }
+
+    fn write(self: Expander, pair: [2]u8) !void {
+        if (linux.write(self.fd, &pair, 2) != 2) return error.NoAnswer;
+    }
+
+    fn read(self: Expander, register: u8) !u8 {
+        var byte = [_]u8{register};
+        if (linux.write(self.fd, &byte, 1) != 1) return error.NoAnswer;
+        if (linux.read(self.fd, &byte, 1) != 1) return error.NoAnswer;
+        return byte[0];
+    }
+};
 
 const LinuxDevice = struct {
     spi: kit.spi.Device,
@@ -249,8 +332,11 @@ const LinuxDevice = struct {
         var request: GpioLineRequest = .{ .config = .{ .flags = flags }, .num_lines = 1 };
         request.offsets[0] = offset;
         @memcpy(request.consumer[0..name.len], name);
-        if (failed(linux.ioctl(chip, IOCTL.IOWR(0xB4, 0x07, GpioLineRequest), @intFromPtr(&request)))) return error.GpioUnavailable;
-        return request.fd;
+        return switch (linux.errno(linux.ioctl(chip, IOCTL.IOWR(0xB4, 0x07, GpioLineRequest), @intFromPtr(&request)))) {
+            .SUCCESS => request.fd,
+            .BUSY => error.PinTaken,
+            else => error.GpioUnavailable,
+        };
     }
 
     fn setLine(line: i32, high: bool) void {
@@ -284,7 +370,18 @@ const LinuxDevice = struct {
         return answer;
     }
 
-    pub fn open(wiring: Wiring, settings: airtime.Settings, frequency_hz: u32) !LinuxDevice {
+    /// Tries for a while: the chip of the switch starts later than the power.
+    fn turnAntennaOn(path: [:0]const u8) bool {
+        const expander = Expander.open(path) catch return false;
+        defer _ = linux.close(expander.fd);
+        for (0..10) |_| {
+            if (antenna.turnOn(expander) catch false) return true;
+            sleepUs(50_000);
+        }
+        return false;
+    }
+
+    pub fn open(wiring: Wiring, settings: airtime.Settings, frequency_hz: u32, found: *Found) !LinuxDevice {
         const chip_result = linux.open(wiring.gpio_chip, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
         if (failed(chip_result)) return error.GpioUnavailable;
         const chip: i32 = @intCast(chip_result);
@@ -297,15 +394,33 @@ const LinuxDevice = struct {
         errdefer spi.close();
 
         const device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy };
+        found.has_antenna_switch = turnAntennaOn(wiring.i2c);
         setLine(reset, false);
-        sleepUs(1000);
+        sleepUs(20_000);
         setLine(reset, true);
         sleepUs(10_000);
-        if (!isStandby((try device.command(commands.getStatus()))[1])) return error.NoRadio;
+        found.status = (try device.command(commands.getStatus()))[1];
+        if (!isStandby(found.status)) return error.NoRadio;
         for (setupSequence(settings, frequency_hz)) |step| _ = try device.command(step);
+        const errors = try device.command(commands.getDeviceErrors());
+        found.errors = (@as(u16, errors[2]) << 8) | errors[3];
         _ = try device.command(commands.clearIrqStatus(irq.all));
         _ = try device.command(commands.setRxContinuous());
         return device;
+    }
+
+    /// The signal strength on the channel now, in dBm.
+    pub fn signal(self: *const LinuxDevice) !i16 {
+        return -@as(i16, (try self.command(commands.getRssiInst()))[2]) >> 1;
+    }
+
+    /// Leaves the radio asleep and the pins as inputs.
+    pub fn close(self: *LinuxDevice) void {
+        _ = self.command(commands.setStandby()) catch {};
+        _ = self.command(commands.setSleep()) catch {};
+        self.spi.close();
+        _ = linux.close(self.busy);
+        _ = linux.close(self.reset);
     }
 
     pub fn transmitting(_: *const LinuxDevice, _: u64) bool {
@@ -342,9 +457,15 @@ const LinuxDevice = struct {
 
 /// On other systems there is no cap to talk to.
 const NoDevice = struct {
-    pub fn open(_: Wiring, _: airtime.Settings, _: u32) !NoDevice {
+    pub fn open(_: Wiring, _: airtime.Settings, _: u32, _: *Found) !NoDevice {
         return error.Unsupported;
     }
+
+    pub fn signal(_: *const NoDevice) !i16 {
+        return error.Unsupported;
+    }
+
+    pub fn close(_: *NoDevice) void {}
 
     pub fn transmitting(_: *const NoDevice, _: u64) bool {
         return false;
@@ -385,6 +506,40 @@ test "the setup starts in standby and ends with the interrupts" {
     const steps = setupSequence(.{}, 868_300_000);
     try std.testing.expectEqual(0x80, steps[0].bytes[0]);
     try std.testing.expectEqual(0x08, steps[steps.len - 1].bytes[0]);
+}
+
+test "the crystal's error is cleared before the calibration, which would keep it" {
+    const steps = setupSequence(.{}, 868_300_000);
+    var order: [3]usize = undefined;
+    for ([_]u8{ 0x97, 0x07, 0x89 }, &order) |opcode, *at| at.* = for (steps, 0..) |step, index| {
+        if (step.bytes[0] == opcode) break index;
+    } else return error.TestUnexpectedResult;
+    try std.testing.expect(order[0] < order[1] and order[1] < order[2]);
+}
+
+test "the antenna switch is turned on without a low level first, and only on its chip" {
+    const FakeExpander = struct {
+        identity: ?u8,
+        written: [4][2]u8 = undefined,
+        count: usize = 0,
+
+        fn read(self: *@This(), _: u8) !u8 {
+            return self.identity orelse error.NoAnswer;
+        }
+
+        fn write(self: *@This(), pair: [2]u8) !void {
+            self.written[self.count] = pair;
+            self.count += 1;
+        }
+    };
+    var expander: FakeExpander = .{ .identity = 0xA2 };
+    try std.testing.expect(try antenna.turnOn(&expander));
+    try std.testing.expectEqualSlices([2]u8, &.{ .{ 0x05, 0x01 }, .{ 0x03, 0x01 }, .{ 0x07, 0xFE } }, expander.written[0..expander.count]);
+    for ([_]?u8{ null, 0x00, 0xFF }) |identity| {
+        expander = .{ .identity = identity };
+        try std.testing.expect(!try antenna.turnOn(&expander));
+        try std.testing.expectEqual(0, expander.count);
+    }
 }
 
 test "only an SX1262 in standby counts as the radio" {

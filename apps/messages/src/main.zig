@@ -1,13 +1,16 @@
 //! Messages: short texts and push-to-talk between two devices, over the LoRa cap.
 //!
-//! The radio comes from the environment:
+//! It listens with the SX1262 of the cap; sending waits for a verified regional profile. The
+//! environment can choose another radio or other settings:
 //!
 //!     QUBIX_LORA_SIM=peer        a simulated peer in this process, which texts and talks
 //!     QUBIX_LORA_SIM=<folder>    copies of the app that share the folder hear each other
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
-//!     QUBIX_LORA_SPI=/dev/spidev0.1    the cap's SX1262 (untested; it listens only)
+//!     QUBIX_LORA_SPI=/dev/spidev0.1    where the cap's SX1262 is
 //!     QUBIX_LORA_REGION=eu868 or us915    the airtime rules, eu868 by default
 //!     QUBIX_LORA_SETTINGS=sf9-125    the spreading factor and bandwidth in kHz, sf7-250 by default
+//!
+//! `qubix-messages --check` says line by line what it finds of the radio, without a screen.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -29,6 +32,9 @@ var simulated: sim.Sim = undefined;
 var folder: sim.Folder = undefined;
 var peer: Peer = undefined;
 var device: sx1262.Device = undefined;
+var power: kit.caps.Power = .{};
+var found: sx1262.Found = .{};
+var problem_buffer: [200]u8 = undefined;
 
 fn simulatedRadio(io: std.Io, environment: *const std.process.Environ.Map, place: []const u8, id: u16, seed: u64) !*sim.Sim {
     const faults = if (environment.get("QUBIX_LORA_FAULTS")) |text| sim.Faults.parse(text) catch blk: {
@@ -46,7 +52,54 @@ fn simulatedRadio(io: std.Io, environment: *const std.process.Environ.Map, place
     return &simulated;
 }
 
+fn keepPower(keeper: *kit.helper.Keeper) void {
+    kit.caps.hold(keeper, sx1262.need);
+}
+
+/// Turns the cap on and opens its radio.
+fn openRadio(io: std.Io, path: [:0]const u8, region: airtime.Region) !sx1262.Device {
+    power.on(io, sx1262.need);
+    if (power.problem() != null) return error.NoPower;
+    return sx1262.Device.open(.{ .spi = path }, settings, region.frequencyHz(), &found);
+}
+
+/// Why the radio didn't open, and what to do.
+fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
+    std.log.info("no LoRa radio on {s}: {t}, status 0x{X:0>2}", .{ path, err, found.status });
+    return switch (err) {
+        error.Unsupported => null,
+        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
+        error.NoRadio => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2X. Turn the device off, push the LoRa cap on and start again.", .{found.status}) catch null,
+        error.RadioStuckBusy => "The radio stays busy. Turn the device off, push the LoRa cap on and start again.",
+        error.PinTaken => "GPIO22 or GPIO26 is in use. After an NFC app: sudo dtoverlay -r spi0-spidev2-gpio22-overlay",
+        error.GpioUnavailable => kit.caps.deviceProblem(io, "/dev/gpiochip0", "", &problem_buffer),
+        else => kit.caps.deviceProblem(io, path, kit.caps.spi_missing, &problem_buffer),
+    };
+}
+
+fn check(io: std.Io, path: [:0]const u8, region: airtime.Region) void {
+    const out: kit.caps.Check = .init(io);
+    out.node("node", path);
+    out.node("pins", "/dev/gpiochip0");
+    out.node("i2c", "/dev/i2c-1");
+    const opened = openRadio(io, path, region);
+    defer power.off();
+    out.powered(&power);
+    if (opened) |radio| {
+        device = radio;
+        defer device.close();
+        out.line("antenna", "{s}", .{if (found.has_antenna_switch) "its switch is on" else "no switch answers at 0x43, as on the older cap"});
+        out.line("chip", "SX1262, status 0x{X:0>2}", .{found.status});
+        out.line("errors", "0x{X:0>4}, 0x0000 is well", .{found.errors});
+        for (0..5) |_| {
+            io.sleep(.fromMilliseconds(20), .awake) catch {};
+            if (device.signal()) |dbm| out.line("signal", "{d} dBm at {d} kHz", .{ dbm, region.frequencyHz() / 1000 }) else |err| out.line("signal", "{t}", .{err});
+        }
+    } else |err| out.line("chip", "{t}, status 0x{X:0>2}, 0x2X is an SX1262", .{ err, found.status });
+}
+
 pub fn main(init: std.process.Init) !void {
+    if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
     const environment = init.environ_map;
     var seed_bytes: [8]u8 = undefined;
     init.io.random(&seed_bytes);
@@ -62,17 +115,20 @@ pub fn main(init: std.process.Init) !void {
         break :blk .eu868;
     } else .eu868;
 
+    const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, path, region);
+
+    // After the radio is asleep.
+    defer power.off();
+    defer if (messages.link) |*link| if (link.radio == .device) device.close();
     if (environment.get("QUBIX_LORA_SIM")) |place| {
         if (simulatedRadio(init.io, environment, place, id, seed)) |radio| {
             messages.link = .init(.{ .simulated = radio }, id, settings, region, seed);
         } else |err| std.log.info("can't use {s} for the simulated radio: {t}", .{ place, err });
-    } else if (environment.get("QUBIX_LORA_SPI")) |spi| {
-        const path = try init.arena.allocator().dupeSentinel(u8, spi, 0);
-        if (sx1262.Device.open(.{ .spi = path }, settings, region.frequencyHz())) |opened| {
-            device = opened;
-            messages.link = .init(.{ .device = &device }, id, settings, region, seed);
-        } else |err| std.log.info("no LoRa radio on {s}: {t}", .{ spi, err });
-    }
+    } else if (openRadio(init.io, path, region)) |opened| {
+        device = opened;
+        messages.link = .init(.{ .device = &device }, id, settings, region, seed);
+    } else |err| messages.problem = problemOf(init.io, path, err);
     try kit.run(init, &messages);
 }
 
