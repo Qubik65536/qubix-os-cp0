@@ -421,8 +421,15 @@ push) [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
 esac|} );
     ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet|});
     ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
-    (* Only the pushed build counts, not an installed Qubix OS. *)
-    ("pgrep", {|[ "$1" = -f ] && [ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && [ -e "$FAKE/running" ]|});
+    (* The test copy and the installed Qubix OS are asked for by their paths. *)
+    ( "pgrep",
+      {|[ "$1" = -f ] || exit 1
+case "$2" in
+"^$FAKE/user/qubix-dev/bin/qubix-system") [ -e "$FAKE/running" ] ;;
+"^$FAKE/package/qubix-system") [ -e "$FAKE/installed-running" ] ;;
+*) exit 1 ;;
+esac|} );
+    ("journalctl", {|echo "the log of the installed one"|});
   ]
 
 let device_apps () =
@@ -452,6 +459,7 @@ let device_apps () =
   Unix.putenv "FAKE" fake;
   Unix.putenv "ANDROID_SERIAL" "";
   Unix.putenv "QUBIX_DEVICE_UID" (string_of_int (Unix.getuid ()));
+  Unix.putenv "QUBIX_DEVICE_PACKAGE" (at [ "package" ]);
   let install name = Device.install ~root:fake ~cwd:fake name in
   let installed () = Device.apps () |> Result.map (fun (_, names) -> "[" ^ String.concat " " names ^ "]") in
   let there = [ "user"; "qubix-dev"; "home"; ".local"; "share"; "qubix"; "apps"; "pet" ] in
@@ -472,7 +480,7 @@ let device_apps () =
   is "a wrong choice" "ANDROID_SERIAL names three" (install "pet");
   Unix.putenv "ANDROID_SERIAL" "";
   devices "one\tdevice\n";
-  is "never pushed" "error: Qubix isn't on the device yet" (install "pet");
+  is "nothing there" "error: Qubix isn't on the device yet" (install "pet");
   is "no log" "error: Qubix isn't on the device yet" (Device.log ());
   is "nothing to stop" "Qubix isn't running." (Device.stop ());
   is "an empty device" "[]" (installed ());
@@ -490,6 +498,7 @@ let device_apps () =
   is "install" "Home shows it after the built-in pages when Qubix starts" (install "pet");
   check "only the app is built" (Files.read (at [ "built" ]) = "build device\n");
   check "its files are there" (List.map (fun file -> Files.read (at (there @ [ file ]))) [ "app"; "icon.txt" ] = [ "new\n"; "icon" ]);
+  check "only the user may change it" (List.for_all (fun path -> (Unix.stat (at path)).st_perm land 0o022 = 0) [ there; there @ [ "app" ]; there @ [ "icon.txt" ] ]);
   check "it can run" ((Unix.stat (at (there @ [ "app" ]))).st_perm land 0o111 = 0o111);
   check "nothing is left beside it" (not (Sys.file_exists (at [ "user"; "qubix-dev"; "incoming" ])));
   is "apps" "[pet]" (installed ());
@@ -506,6 +515,33 @@ let device_apps () =
   is "uninstall again" "error: pet is not installed on the device" (Device.uninstall "pet");
   is "a path isn't a name" "error: ../bin is not an app name" (Device.uninstall "../bin");
   is "none left" "[]" (installed ());
+
+  (* With the package installed, the test copy gets the apps only while it runs. *)
+  Files.make_folder (at [ "package" ]);
+  List.iter
+    (fun name ->
+      Files.write (at [ "package"; name ]) "";
+      Unix.chmod (at [ "package"; name ]) 0o755)
+    [ "qubix-system"; "qubix-calculator" ];
+  let own = [ "user"; ".local"; "share"; "qubix"; "apps"; "pet"; "app" ] in
+  is "beside a test copy that runs" "open any app and leave it" (install "pet");
+  check "it goes to the test copy" (Sys.file_exists (at (there @ [ "app" ])) && not (Sys.file_exists (at own)));
+  Sys.remove (at [ "running" ]);
+  is "with the package" "choose the Qubix tile" (install "pet");
+  check "it goes to the installed one" (Files.read (at own) = "new\n");
+  Files.remove (at there);
+  check "a push takes it along" (Device.send_app ~test_copy:true ~dir:(at [ "user"; "qubix-dev" ]) "pet" [ (at [ "apps"; "pet"; "app.conf" ], "app") ] = Ok Device.Test_copy);
+  check "to the test copy" (Sys.file_exists (at (there @ [ "app" ])));
+  Files.write (at [ "installed-running" ]) "";
+  is "while the installed one runs" "open any app and leave it" (install "pet");
+  is "its log" "the log of the installed one" (Device.log ());
+  check "its folder" (Device.apps () = Ok (at [ "user"; ".local"; "share"; "qubix"; "apps" ], [ "pet" ]));
+  is "a built-in app of the package" "calculator comes with Qubix OS" (install "calculator");
+  Files.remove (at [ "user"; "qubix-dev" ]);
+  is "without any push" "Installed pet on the device" (install "pet");
+  check "no folder of a push is left" (not (Sys.file_exists (at [ "user"; "qubix-dev" ])));
+  is "uninstall from the installed one" "Uninstalled pet" (Device.uninstall "pet");
+  check "it is gone there" (not (Sys.file_exists (at own)));
 
   Unix.putenv "PATH" path;
   Files.remove fake

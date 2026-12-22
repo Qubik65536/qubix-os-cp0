@@ -6,7 +6,7 @@ let usage =
   new <language> <app>   create a small Counter app with tests, in zig, cpp, rust or ocaml
                          (--catalogue for the catalogue of all 72 demos instead)
   install <app>          build it and put it on Home in the emulator, after the built-in pages
-                         (--device to send it to a device that has Qubix OS from push)
+                         (--device to put it on Home on the device)
   uninstall <name>       take an installed app off Home (--device on the device)
   apps                   list the installed apps (--device for those on the device)
   run <app>              install it and open it from Home in the emulator
@@ -17,8 +17,9 @@ let usage =
                          starters, such as templates/starter/zig, the keys of Counter
                          (--only Name,Name to check some demos, --fuzz N for N runs of
                          random input instead)
-  push [<app>]           build Qubix OS for the device, send it over ADB and open it, with
-                         the app open when given; the stock launcher comes back when it quits
+  push [<app>]           build Qubix OS and send it to the device as a test copy, beside the
+                         one that is installed, and open it, or the app when given; when it
+                         ends, the launcher from before comes back
   package                build Qubix OS as a Debian package to install on the device
   stop                   quit Qubix OS on the device
   log                    show the log of Qubix OS on the device

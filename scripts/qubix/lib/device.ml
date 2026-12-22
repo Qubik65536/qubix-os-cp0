@@ -4,11 +4,14 @@
    process that draws on the display, so no name is written here. The launcher is the
    user service of that process, the stock one or an installed Qubix OS; start saves its name, stops it, and starts it again when
    Qubix ends, even after a crash. QUBIX_HOME keeps every file Qubix writes in ~/qubix-dev/home,
-   so one folder holds all that a test leaves on the device. state, add, remove and apps answer
+   so one folder holds all that a test leaves on the device. What push sends is called the test
+   copy. An app goes to it while it runs, or else to the installed Qubix OS if there is one. state, add, remove and apps answer
    with a word or with names, which the commands below read. *)
 let script =
-  {|# Qubix on the device. Usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> | remove <app> | apps
+  {|# Qubix on the device. Usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> [test-copy] | remove <app> | apps | log
 set -u
+# ADB's shell lets everyone write to what it makes, and these files are programs.
+umask 022
 display_owner() {
   for p in /proc/[0-9]*; do
     if ls -l "$p/fd" 2>/dev/null | grep -q -E '/dev/fb(0|_lcd)$'; then echo "${p#/proc/}"; return 0; fi
@@ -21,13 +24,20 @@ user=$(id -nu "$uid") || { echo "no user with ID $uid" >&2; exit 1; }
 home=$(getent passwd "$user" | cut -d: -f6)
 shell=$(getent passwd "$user" | cut -d: -f7)
 dir="$home/qubix-dev"
-apps="$dir/home/.local/share/qubix/apps"
+test_apps="$dir/home/.local/share/qubix/apps"
+package=${QUBIX_DEVICE_PACKAGE:-/usr/lib/qubix}
 as_user() {
   if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" "$@"; else "$@"; fi
 }
 # By its path: an installed Qubix OS has a program of the same name, and is a launcher like the stock one.
 program="^$dir/bin/qubix-system"
 qubix_running() { pgrep -f "$program" >/dev/null; }
+installed_running() { pgrep -f "^$package/qubix-system" >/dev/null; }
+if [ "${1:-} ${3:-}" != "add test-copy" ] && [ -x "$package/qubix-system" ] && ! qubix_running; then
+  target=installed programs=$package apps="$home/.local/share/qubix/apps"
+else
+  target=test-copy programs="$dir/bin" apps=$test_apps
+fi
 case "${1:-}" in
 where) echo "$user $home" ;;
 start)
@@ -65,33 +75,42 @@ run)
   setup="$dir/home/.config/qubix/setup.conf"
   if [ -n "$app" ]; then setup="$dir/setup-done.conf"; printf 'greeted yes\ntour-offered yes\n' >"$setup"; fi
   # ADB's shell has a temporary folder that isn't there on this device, and rustc would use it.
-  as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
+  as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$test_apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
 stop)
   if qubix_running; then pkill -f "$program"; echo "Stopped Qubix. The launcher from before comes back."; else echo "Qubix isn't running."; fi
   ;;
 state)
-  if [ ! -x "$dir/bin/qubix-system" ]; then echo missing
-  elif [ -n "${2:-}" ] && [ -e "$dir/bin/qubix-$2" ]; then echo built-in
+  if [ ! -x "$programs/qubix-system" ]; then echo missing
+  elif [ -n "${2:-}" ] && [ -e "$programs/qubix-$2" ]; then echo built-in
   else echo ready; fi
   ;;
 add)
   # The app is whole in incoming before it moves, so Home never finds half of one.
-  mkdir -p "$dir/home" && chown "$user:" "$dir/home" && as_user mkdir -p "$apps" || exit 1
-  chown -R "$user:" "$dir/incoming" && chmod 755 "$dir/incoming/app" || exit 1
+  if [ $target = test-copy ]; then mkdir -p "$dir/home" && chown "$user:" "$dir/home" || exit 1; fi
+  as_user mkdir -p "$apps" || exit 1
+  chown -R "$user:" "$dir/incoming" && chmod -R go-w "$dir/incoming" && chmod 755 "$dir/incoming/app" || exit 1
   rm -rf "${apps:?}/$2" && mv "$dir/incoming" "$apps/$2" || exit 1
-  if qubix_running; then echo running; else echo stopped; fi
+  # Without a push the folder was only there for the way.
+  rmdir "$dir" 2>/dev/null
+  if qubix_running || { [ $target = installed ] && installed_running; }; then echo running; else echo "$target"; fi
   ;;
 remove)
   if [ -d "$apps/$2" ]; then rm -rf "${apps:?}/$2" && echo removed; else echo missing; fi
   ;;
 apps)
+  echo "$apps"
   for app in "$apps"/*/; do
     if [ -f "$app/app.conf" ] && [ -f "$app/app" ]; then basename "$app"; fi
   done
   ;;
-*) echo "usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> | remove <app> | apps" >&2; exit 2 ;;
+log)
+  if installed_running; then as_user journalctl --user -u qubix.service -n 200 --no-pager -o cat
+  elif [ -e "$dir/qubix.log" ]; then cat "$dir/qubix.log"
+  else echo missing; fi
+  ;;
+*) echo "usage: sh device.sh where | start [app] | run [app] | stop | state [app] | add <app> [test-copy] | remove <app> | apps | log" >&2; exit 2 ;;
 esac
 |}
 
@@ -144,7 +163,7 @@ let parse_devices ~serial text =
   | [ (_, "device") ], _ -> Ok ()
   | [ (_, state) ], _ -> Error (Printf.sprintf "The device is on ADB, but adb calls it %s. Unplug it, plug it in again and check adb devices." state)
   | [], Some serial -> Error (Printf.sprintf "ANDROID_SERIAL names %s, which isn't on ADB. Check adb devices." serial)
-  | [], None -> Error "No device on ADB. Connect it with USB-C, switch ADB on in the stock Settings, and check adb devices."
+  | [], None -> Error "No device on ADB. Set the side switch to Slave, connect the right USB-C port, switch ADB on in the Settings of the device, and check adb devices."
   | _ ->
       Error
         (Printf.sprintf "More than one device is on ADB: %s. Name the CardputerZero, such as ANDROID_SERIAL=%s ./qubix push."
@@ -192,9 +211,12 @@ let build_app (folder, (conf : App.conf), (language : Commands.language)) =
   let icon = Filename.concat folder conf.icon in
   Ok ([ (program, "app"); (Filename.concat folder "app.conf", "app.conf") ] @ if Sys.file_exists icon then [ (icon, "icon.txt") ] else [])
 
-(* Sends a built app to ~/qubix-dev/incoming and moves it into the apps folder of
-   ~/qubix-dev/home, where Qubix finds it. Returns whether Qubix runs there now. *)
-let send_app ~dir name files =
+type home = Running | Test_copy | Installed
+
+(* Sends a built app to ~/qubix-dev/incoming and moves it into the apps folder of the Qubix OS that
+   the user sees. Returns whether that runs now, or which one it is. [test_copy]: push
+   opens the app there next. *)
+let send_app ?(test_copy = false) ~dir name files =
   let incoming = dir ^ "/incoming" in
   let* _ = adb [ "shell"; "rm"; "-rf"; incoming; "&&"; "mkdir"; "-p"; incoming ] in
   let* () =
@@ -204,13 +226,14 @@ let send_app ~dir name files =
         adb [ "push"; file; incoming ^ "/" ^ there ] |> Result.map ignore)
       (Ok ()) files
   in
-  let* answer = on_device [ "add"; name ] in
+  let* answer = on_device ([ "add"; name ] @ if test_copy then [ "test-copy" ] else []) in
   match answer with
-  | "running" -> Ok true
-  | "stopped" -> Ok false
+  | "running" -> Ok Running
+  | "test-copy" -> Ok Test_copy
+  | "installed" -> Ok Installed
   | _ -> Error ("unexpected answer from the device: " ^ answer)
 
-let never_pushed = "Qubix isn't on the device yet. Send it first with ./qubix push."
+let no_qubix = "Qubix isn't on the device yet. Install the package, or send a test copy with ./qubix push."
 
 (* Builds one app for the device and puts it on Home there, without sending Qubix again. The
    device is asked first, as a build takes longer than finding that nothing is connected. *)
@@ -221,17 +244,19 @@ let install ~root ~cwd argument =
   let* () =
     match state with
     | "ready" -> Ok ()
-    | "missing" -> Error never_pushed
+    | "missing" -> Error no_qubix
     | "built-in" -> Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix push %s sends your changes and opens it." conf.name conf.name)
     | _ -> Error ("unexpected answer from the device: " ^ state)
   in
   let* files = build_app app in
-  let* running = send_app ~dir:(folder home) conf.name files in
+  let* place = send_app ~dir:(folder home) conf.name files in
   Ok
     (Printf.sprintf "Installed %s on the device. " conf.name
     ^
-    if running then "Qubix is running there: open any app and leave it, and Home shows the new one after the built-in pages."
-    else "Home shows it after the built-in pages when Qubix starts: ./qubix push.")
+    match place with
+    | Running -> "Qubix is running there: open any app and leave it, and Home shows the new one after the built-in pages."
+    | Test_copy -> "Home shows it after the built-in pages when Qubix starts: ./qubix push."
+    | Installed -> "Home shows it after the built-in pages when Qubix OS starts: choose the Qubix tile in the stock launcher.")
 
 let uninstall name =
   if not (App.valid_name name) then Error (name ^ " is not an app name")
@@ -245,9 +270,11 @@ let uninstall name =
 
 (* The names of the apps installed on the device, and the folder they are in. *)
 let apps () =
-  let* _, home = where () in
-  let* names = on_device [ "apps" ] in
-  Ok (folder home ^ "/home/.local/share/qubix/apps", List.filter (( <> ) "") (String.split_on_char '\n' names))
+  let* _ = where () in
+  let* answer = on_device [ "apps" ] in
+  match String.split_on_char '\n' answer with
+  | folder :: names -> Ok (folder, List.filter (( <> ) "") names)
+  | [] -> Error "unexpected answer from the device"
 
 (* Builds, sends and opens Qubix. [app] is opened at start when given: a built-in app by its
    name, or an app of one's own, as for ./qubix run. *)
@@ -263,7 +290,7 @@ let push ~root ~cwd app =
         build_app app |> Result.map (fun files -> (conf.App.name, files))
     | None -> Ok ("", [])
   in
-  let* _ = adb [ "shell"; "mkdir"; "-p"; dir ] in
+  let* _ = adb [ "shell"; "mkdir"; "-p"; dir; "&&"; "chmod"; "go-w"; dir ] in
   let local = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-device-%d.sh" (Unix.getpid ())) in
   Files.write local script;
   let sent = adb [ "push"; local; dir ^ "/device.sh" ] in
@@ -271,9 +298,9 @@ let push ~root ~cwd app =
   let* _ = sent in
   let* _ = adb [ "push"; "--sync"; Filename.concat prefix "bin"; dir ] in
   let* _ = adb [ "shell"; "chown"; "-R"; user ^ ":"; dir ] in
-  let* _ = if files = [] then Ok false else send_app ~dir app files in
+  let* _ = if files = [] then Ok Test_copy else send_app ~test_copy:true ~dir app files in
   let* _ = adb [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
-  Ok "Qubix runs on the device from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop brings the stock launcher back."
+  Ok "A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back."
 
 (* The keyboard's event file. Writing input events into it, as root, reaches every program that
    reads the keyboard, as if the keys were pressed. *)
@@ -369,11 +396,11 @@ let stop () =
   let* _ = where () in
   on_device [ "stop" ]
 
+(* Of the installed Qubix OS while that runs, or else of the test copy. *)
 let log () =
-  let* _, home = where () in
-  let* state = on_device [ "state" ] in
-  let* () = if state = "missing" then Error never_pushed else Ok () in
-  adb [ "shell"; "cat"; folder home ^ "/qubix.log" ]
+  let* _ = where () in
+  let* text = on_device [ "log" ] in
+  if text = "missing" then Error no_qubix else Ok (text ^ "\n")
 
 (* Saves what the display shows. Without a path it goes into the temporary folder, so a picture
    that may show private details never lands in the repository by accident. *)
