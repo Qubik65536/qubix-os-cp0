@@ -12,10 +12,10 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
 - A held key takes one photo.
 - The shutter is lit while a photo is saved, which takes the device a few seconds. **Enter** takes the next photo once it is done.
 - The count and the small picture above `4` change only after a photo is saved. If that fails, a notification says why, such as
-  `The card is full: photo not saved.`.
+  `The card is full. No photo was saved.`
 - Gallery opens on the newest photo. Z goes to older ones, C to newer ones, and both go around at the ends. Esc returns to
   the same zoom and the same part of the frame.
-- Until the first frame is there, the screen says `Starting the camera.`.
+- Until the first frame is there, the screen says `The camera is starting.`
 
 ## Decisions
 
@@ -30,16 +30,7 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [screen.zig](../../../apps/camera/src/screen.zig) | It draws the camera screen and Gallery. |
-| [source.zig](../../../apps/camera/src/source.zig) | It says where frames come from: the camera, a webcam, or a drawn scene. |
-| [rpicam.zig](../../../apps/camera/src/rpicam.zig) | It runs the built-in camera. `rpicam-vid` streams the viewfinder. For a photo it stops, `rpicam-still` takes one frame of 1640 x 1232 pixels, and the viewfinder starts again. |
-| [v4l2.zig](../../../apps/camera/src/v4l2.zig) | It runs a USB webcam through V4L2, the video interface of Linux. It reads only the format YUYV, so a webcam that sends only MJPEG is refused. |
-| [image.zig](../../../apps/camera/src/image.zig) | It handles zoom, pan, scaling and colours. |
-| [photos.zig](../../../apps/camera/src/photos.zig) | It manages the folder `~/photos`. A photo such as `photo-20261220-141502.png` has the ending `.part` until it is whole. |
-
-In the emulator, [`QUBIX_CAMERA`](README.md#samples-for-hardware-that-isnt-there) gives a drawn scene or a picture.
+The [README of Camera](../../../apps/camera/README.md) explains the code: the camera programs, the picture formats, how a photo is saved, and the limits.
 
 ## Tested
 

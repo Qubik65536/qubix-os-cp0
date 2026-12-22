@@ -45,7 +45,7 @@ all of it.
 
 | The Demos | More Pages Than Dots |
 | --- | --- |
-| ![The page of demos has the tiles catalogue and christmas-tree.](../../pictures/home-demos.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
+| ![The page of demos has the tiles Catalogue and Christmas Tree.](../../pictures/home-demos.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
 
 ### The Menu of a Tile
 
@@ -65,7 +65,7 @@ all of it.
 
 | All Apps | Tab on an App |
 | --- | --- |
-| ![Ten apps are in two columns. Dice Cup is selected, and the mark official is beside Camera and Dice Cup.](../../pictures/all-apps.png) | ![The menu of Dice Cup has Add to Home, Favourite Key and Remove.](../../pictures/all-apps-menu.png) |
+| ![Ten apps are in two columns. Dice Cup is selected, and the mark Official is beside Camera and Dice Cup.](../../pictures/all-apps.png) | ![The menu of Dice Cup has Add to Home, Favourite Key and Remove.](../../pictures/all-apps-menu.png) |
 
 All Apps lists every app in order of name: built-in, installed and official. The official ones in these pictures are invented. Ten fit on the screen, in two columns.
 
@@ -78,14 +78,17 @@ All Apps lists every app in order of name: built-in, installed and official. The
 | Space, D | Open Search or Quick Controls. Esc there comes back here. |
 | A, Esc | Go back to Home, with the same tile selected as before. |
 
-### Long Names
+### Names
+
+Tiles, lists and titles show the title of an app: the `title` of its `app.conf`, or else one made from its name, such as Bank Shot for `bank-shot`. An official app keeps the
+name that its maker gave. The name stays what the app is known by, as in `home.conf` and the favourites.
 
 A name too long for its tile is cut and ends in `~`. A second after you select the tile, the name scrolls to its end, waits a second and starts over. The title of a menu does
 the same.
 
 | Selected | Three Seconds Later |
 | --- | --- |
-| ![The tile moon-phase~ is selected.](../../pictures/home-installed.png) | ![The same tile shows the end of moon-phase-calendar.](../../pictures/home-scrolled.png) |
+| ![The tile Moon Phase~ is selected.](../../pictures/home-installed.png) | ![The same tile shows the end of Moon Phase Calendar.](../../pictures/home-scrolled.png) |
 
 ### Number Keys on Home
 
@@ -107,7 +110,7 @@ For example, `2` opens Files on page one and GPS on page two, and `7` opens Mess
 | No tile moves for a new app. | You know where your tiles are. Satellites, Aircraft and Radio are on Tools because Radio and Hardware is full. |
 | Satellites, Aircraft and Radio are together. | Satellites and Aircraft share the place, the round map and the keys, and Radio uses the receiver of Aircraft. |
 | All Apps has two columns. | Ten apps fit. |
-| All Apps has the mark `official`. | An official app can have the name of a built-in one. |
+| All Apps has the mark `Official`. | An official app can have the name of a built-in one. |
 
 ## How It Works
 

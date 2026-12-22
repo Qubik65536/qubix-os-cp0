@@ -16,7 +16,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 | [Tailscale](04-network-ssh-and-tailscale.md#tailscale) | It shows the devices of your Tailscale network. | The Tailscale Client | [Tailscale](../../1-using-qubix-os/6-apps/20-tailscale.md) |
 | [Keyboard](05-keyboard.md) | It types and moves the pointer on another computer. | Bluetooth LE or a USB Data Cable | [Keyboard](../../1-using-qubix-os/6-apps/09-keyboard.md) |
 | [GPS](06-gps.md) | It shows position, satellites and speed, and records a track. | [LoRa Cap](../5-hardware.md) | [GPS](../../1-using-qubix-os/6-apps/11-gps.md) |
-| [Messages](07-messages.md) | It sends texts and voice between two devices. | [LoRa Cap](../5-hardware.md) | [Messages](../../1-using-qubix-os/6-apps/15-messages.md) |
+| [Messages](07-messages.md) | It sends texts and voice between devices, also in private channels. | [LoRa Cap](../5-hardware.md) | [Messages](../../1-using-qubix-os/6-apps/15-messages.md) |
 | [Listener](08-listener.md) | It compares radio channels and follows a signal. It only receives. | [CC1101 Cap](../5-hardware.md) | [Listener](../../1-using-qubix-os/6-apps/16-listener.md) |
 | [NFC](09-nfc.md) | It reads tags and shares content. | [CC1101 Cap](../5-hardware.md) | [NFC](../../1-using-qubix-os/6-apps/17-nfc.md) |
 | [Infrared](10-infrared.md) | It is a remote control, and learns from others. | | [Infrared](../../1-using-qubix-os/6-apps/10-infrared.md) |
@@ -91,15 +91,15 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_GPS` | GPS | It gives another serial port, or a file of NMEA sentences, played a second at a time. |
 | `QUBIX_LORA_SIM` | Messages | It can be `peer` for a peer that writes, talks and says back what you say, or a folder that two copies share. |
 | `QUBIX_LORA_FAULTS` | Messages | It gives loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`. |
-| `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region, the radio settings such as `sf9-125`, and the SPI device of the cap. |
+| `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region, the settings of the simulated radio such as `sf9-125`, and the SPI device of the cap. |
 | `QUBIX_RADIO` | Listener | It gives a recording of signal strengths, such as `apps/listener/src/sample.rec`. |
 | `QUBIX_NFC_SIM` | NFC | It gives a folder of tag images, such as `apps/nfc/sample/tags`. `t` taps. |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | They give recorded timings to learn from, and a file that records what is sent. |
 | `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | It gives a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence`. |
-| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio | It gives the player to use: `pacat`, `aplay`, `play` or `afplay`. `none` or `off` is silent. |
+| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio | It gives the player to use: `pacat`, `aplay`, `play`, `ffmpeg` or `afplay`. `none` or `off` is silent. |
 | `QUBIX_MUSIC` | Music, NFC | It gives another Music folder. |
 | `QUBIX_HEADPHONES` | Music | It gives a file with `1` while headphones are plugged in, and `0` when not. |
-| `QUBIX_WPCTL` | Music | It gives the program that mutes another device, instead of `wpctl`. |
+| `QUBIX_WPCTL` | Music, Settings | It gives the program that sets the volume and mutes another device, instead of `wpctl`. |
 | `DBUS_SYSTEM_BUS_ADDRESS` | Music | It gives a D-Bus to look for BlueZ on, instead of the invented device. |
 | `QUBIX_CAMERA` | Camera | It can be `scene` for a drawn scene, a PNG file, `rpicam` or `/dev/videoN`. |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | They give the program that turns speech into text, and its model. |

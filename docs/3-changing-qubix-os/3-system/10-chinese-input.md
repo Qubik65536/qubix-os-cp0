@@ -114,6 +114,8 @@ stay in `EN` there.
   more test uses librime where it is installed. With `QUBIX_CLOCK=manual` the client stays off, so tests see the same words everywhere.
 - **On the Device:** The packages of Debian work. The first start takes 0.5 s and a key 11 to 60 ms
   ([measured](../5-hardware.md#checked-on-a-device)). `qubix-pinyin --check` says which version it finds and tries 30 examples.
-- **Not Measured There:** The dictionary rime-ice is still to measure on the device.
+- **Rime-ice on the Device:** `qubix rime-ice install` worked on Dec 22, 2026, and 26 of the 30 examples were right. The numbers are in the same table.
+- **Rime-ice in a Container:** 24 checks ran with Debian 13. They cover the download, a file, one prepared in a container on macOS, a wrong file, a file that is cut, a
+  broken dictionary, and removing it. The guide's commands for Windows, Fedora and Arch Linux **haven't been tried**.
 
 **Next:** [First Start](11-first-start.md) · **Back:** [Changing Qubix OS](../README.md)

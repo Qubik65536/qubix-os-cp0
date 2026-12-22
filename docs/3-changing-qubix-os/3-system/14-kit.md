@@ -117,7 +117,7 @@ Apps use **logical pixels**: the display always has 320 x 170 of them. The rende
 direction. On the device it is 1. The emulator asks for more, so that text is rendered at the resolution of your monitor. At scale 2 a frame has
 640 x 340 pixels, and the emulator knows the scale by the size of the file.
 
-You choose between the two in the [side panel](18-emulator.md#the-side-panel), under `resolution`. There `device` shows every pixel that the device has. Use it to
+You choose between the two in the [side panel](18-emulator.md#the-side-panel), under `Resolution`. There `Device` shows every pixel that the device has. Use it to
 check a layout before you trust it.
 
 ### Font Rendering at This Size

@@ -42,7 +42,7 @@ my-app/
 - **Space** searches all demos by name, such as `motion`, or by a function of the kit, such as `drawTile`. Esc goes back and keeps the search text.
 - **A demo** keeps every key but Esc, as an app would. A component shows its states along the top, itself in the middle, and the result of the last key under it.
 - **Fn+H** opens its guide: when to use it, its keys, what to check, its kind, and the file with its source. Z and C pick a state there, such as Disabled.
-- **Title Bar, Key Hints and Page Dots** change the real part at its own place on the screen, with a small label `live demo` that points at it.
+- **Title Bar, Key Hints and Page Dots** change the real part at its own place on the screen, with a small label `Live Demo` that points at it.
 
 Each demo is one of four kinds, and its guide says which:
 

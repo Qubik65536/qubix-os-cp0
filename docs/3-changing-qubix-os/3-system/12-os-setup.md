@@ -21,7 +21,7 @@ It runs after the first five lessons of the [First Start](11-first-start.md), on
 5. **Date and Time:** Take them from the network, or type them as `YYYY-MM-DD` and `HH:MM`. Offline you always type them.
 6. **Remote Login:** Leave it off, or turn on an SSH server by which another computer can sign in. The [SSH app](../4-apps/04-network-ssh-and-tailscale.md) works without it.
 7. **Review:** Enter on a row edits it. The last row applies, after a question. If that fails you can retry or go back to the review.
-8. **Finish:** The screen says `Setup complete`, and Enter restarts. After a failed restart Enter tries only the restart again.
+8. **Finish:** The screen says `Setup Complete`, and Enter restarts. After a failed restart Enter tries only the restart again.
 
 A restart in the middle starts setup again. Nothing typed is kept.
 

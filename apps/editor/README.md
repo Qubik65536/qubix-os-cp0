@@ -1,0 +1,96 @@
+# Editor
+
+Editor edits text and code, with up to six files open. [How to Use It](../../docs/1-using-qubix-os/6-apps/02-editor.md) · [Design](../../docs/3-changing-qubix-os/4-apps/21-editor.md)
+
+## Parts
+
+| File | What It Is For |
+| --- | --- |
+| [main.zig](src/main.zig) | It opens the files that the arguments name. |
+| [editor.zig](src/editor.zig) | It has the documents, the modes, the keys and the drawing. |
+| [text.zig](src/text.zig) | It has the text of one document, its lines and columns, and undo. |
+| [files.zig](src/files.zig) | It loads and saves a file. |
+| [drafts.zig](src/drafts.zig) | It keeps copies of unsaved work. |
+| [find.zig](src/find.zig) | It finds and counts matches. |
+| [syntax.zig](src/syntax.zig) | It finds the words, strings and comments of a line, for the colours, and the partner of a bracket. |
+
+## How It Works
+
+`qubix-editor [file …]` opens each file in a tab, as Files does with one. Without a file it opens `notes.md` in the home folder, which exists only once it is saved.
+
+1. `files.zig` reads the whole file into the buffer of a document.
+2. A key goes to the mode: View, Edit, Find, Replace or Go to Line. In Edit, letters go through the input method of the kit first, for Pinyin.
+3. Each change goes through `text.zig`, which moves the bytes and records the step for undo.
+4. The view draws the lines in sight, in rows of 16 pixels. `syntax.zig` gives each part its colour role.
+
+### Text and Undo
+
+The text is one flat array of bytes in **UTF-8**, where a character takes one to four bytes. Inserting moves what comes after it, which is quick at this size. A tab shows up to the next multiple of 4 columns, the Tab key inserts four spaces, and a Chinese character takes 2 columns.
+
+A step of undo has the place, the removed bytes, the inserted bytes and the cursor. Typed letters next to each other become one step, up to a space, a new line or a move of the cursor. Replacing all matches is one step too.
+
+### Loading and Saving
+
+A file whose lines all end in CR and LF, as on Windows, has only LF in memory and gets the CRs back when it is saved. A file with both kinds is kept as it is.
+
+Saving never writes into the old file:
+
+1. The path is resolved, so a link stays a link and its target is saved. The target must be writable.
+2. The text goes into `.<name>.save` beside it, with the permissions of the old file.
+3. `fsync` waits until the disk has it.
+4. A rename puts it in the place of the old file, in one step.
+
+### Drafts
+
+A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. When the document is opened again, the draft is offered only if the file still has that time and size. Saving, discarding and quitting delete it.
+
+### The Clipboard
+
+What is copied goes to the clipboard of all apps, a file that the kit manages, and into a buffer of Editor. The clipboard takes only UTF-8, up to 256 KB. What it refuses can still be pasted in Editor. For that case Editor keeps a **hash**, a short number made from the content, of what the clipboard held at that moment. Once the hash differs, another app has copied something newer, and that is pasted.
+
+### Colours
+
+The ending of the name, or a first line such as `#!/bin/sh`, chooses the language. The program reads line by line and carries only what crosses lines: a comment, a long string or a code block. It starts at the top of the file for each frame. The partner of a bracket is found by counting, also through strings and comments.
+
+## Files and Settings
+
+| Path or Variable | What It Is |
+| --- | --- |
+| `~/.local/state/qubix/editor/<hash>.draft` | It is a draft. The name is a hash of the document's full path. |
+| `$XDG_RUNTIME_DIR/qubix/clipboard` | It is the clipboard of all apps. |
+| `QUBIX_HOME` | It gives another home folder, also for the drafts. |
+| `XDG_STATE_HOME` | It gives another folder than `~/.local/state`. |
+| `QUBIX_EXAMPLE` | The tour of Qubix OS sets it to `editor-find`, and the app opens two sample documents. |
+
+## Limits
+
+| What | Limit | Why |
+| --- | --- | --- |
+| Open Files | 6 | Each has buffers of a fixed size. |
+| Size of a File | 256 KB | The whole file is in memory and moves with each key. |
+| Undo | 1,000 Steps, 512 KB | It holds one change of the largest file. The oldest steps go first. |
+| Search Text | 40 Bytes | It must fit in the field. |
+| Kept Indentation | 128 Bytes | A new line copies it. |
+
+## When Something Fails
+
+- A file that is too large, has NUL bytes, or is a folder or a device is refused. The tab says why, and it cannot be edited.
+- A save that fails, such as on a full disk, leaves the old file and the changes in memory. The message names the reason.
+- After a crash or a power cut the draft is offered at the next start.
+
+## Run and Test
+
+From the folder of the repository, with a home folder for the test:
+
+```sh
+zig build
+mkdir -p /tmp/qubix-home
+cd emulator
+QUBIX_HOME=/tmp/qubix-home cargo run -- ../zig-out/bin/qubix-editor
+```
+
+```sh
+./qubix test editor
+```
+
+The unit tests work in temporary folders, simulate a full disk, and press random keys, after which undo must bring back the first text. Then the built app starts without a screen in a temporary folder. There `QUBIX_CLOCK=manual` lets time pass only with lines such as `tick 3000`, so the draft is written at a known moment.

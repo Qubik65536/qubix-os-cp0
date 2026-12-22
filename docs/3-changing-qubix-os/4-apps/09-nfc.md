@@ -20,7 +20,7 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 - **Sharing by tap** ends after one read, 30 seconds or Esc.
 - The ID of a tag is shown, but never written or shared.
 - **Note** is text of your own, up to 252 bytes. Esc in Share goes back to it.
-- **A music card** is a tag that `cards.txt` in `~/Music` links to an album. The screen shows the album and says how to play it: `Play it in Music`.
+- **A music card** is a tag that `cards.txt` in `~/Music` links to an album. The screen shows the album and says how to play it: `Play It in Music`.
   S shares its title as text.
 
 ## Decisions
@@ -38,7 +38,7 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 | --- | --- |
 | A link never opens by itself. Enter asks, with the whole address, and **Cancel** is selected. | You see where it leads, and a stray Enter opens nothing. |
 | An address with a space or a control character doesn't open. | No valid address has one. |
-| An address longer than 150 bytes doesn't open: `Address too long: not opened`. | The question couldn't show it whole. |
+| An address longer than 150 bytes doesn't open: `The address is too long to open.`. | The question couldn't show it whole. |
 
 Only `http://` and `https://` open. Others, such as `tel:` and `file:`, only show. A browser that doesn't answer in 10 seconds is stopped.
 
@@ -47,20 +47,7 @@ Only `http://` and `https://` open. Others, such as `tel:` and `file:`, only sho
 
 ## How It Works
 
-The content of a tag is an **NDEF message**, the standard format for tags, made of records.
-
-| File | What It Does |
-| --- | --- |
-| [screen.zig](../../../apps/nfc/src/screen.zig) | It draws the screens. |
-| [reader.zig](../../../apps/nfc/src/reader.zig) | It says where tags come from: the chip, or a folder of tag images named by `QUBIX_NFC_SIM`. There the key `t` taps the next one. |
-| [st25r3916.zig](../../../apps/nfc/src/st25r3916.zig) | It is the driver of the chip on the CC1101 cap. |
-| [type2.zig](../../../apps/nfc/src/type2.zig) | It handles the memory of tags of type 2: NTAG213, 215 and 216. |
-| [ndef.zig](../../../apps/nfc/src/ndef.zig), [content.zig](../../../apps/nfc/src/content.zig) | They have the records, and what they mean. |
-| [music.zig](../../../apps/nfc/src/music.zig) | It handles music cards. Its first lines describe `cards.txt`. |
-
-The app turns on the [power of the cap](../3-system/09-sound-light-and-radios.md). The chip also needs an **overlay**, a piece of configuration that tells Linux
-about its connection. Root loads it, so the [password prompt](../3-system/08-password-prompt.md) may open with the app. A link opens with `xdg-open`, or
-with the program that `QUBIX_OPENER` names.
+[The README of the program](../../../apps/nfc/README.md) explains the source files, the chip, the memory of a tag, the formats, writing and the simulated tags.
 
 ## Tested
 
@@ -72,7 +59,7 @@ with the program that `QUBIX_OPENER` names.
 
 These things aren't built:
 
-- The cap can't share by tap yet, and the screen says `Tap isn't built for this cap yet`. The device would act as a tag, called **card emulation**.
+- The cap can't share by tap yet, and the screen says `Tap isn't built for this cap yet.`. The device would act as a tag, called **card emulation**.
 - NFC can't start the album of a music card, and says `NFC can't start an album yet.`.
 - You can't write links, contacts, places and events of your own. Now you can only pass on what you read.
 

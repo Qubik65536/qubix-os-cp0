@@ -29,7 +29,9 @@ These were made on Dec 22, 2026. Before, ten long guides lay in one folder, and 
 - **In Title Case** small words stay small: a, an, the, and, or, of, in, on, to, for, with, from, by, at, as. The first and the last word are always large.
 - **One column, one kind.** A column of a table has sentences or names, not both.
 - **Code stays as it is.** So do commands, file names and keys. A key is written as on the keyboard, such as **Enter**.
-- **Texts of the screen** follow the same rule, and are quoted exactly in the documents.
+- **Texts of the screen** follow the same rule, and are quoted exactly in the documents. So do the messages of `./qubix` and of the emulator.
+- **On the small screen** a status of up to about four words is a name, such as `Not Connected`. Anything longer is a sentence.
+- **Units stay small,** as in `5 min` and `12 km`. What other people or programs wrote also stays as it is.
 
 ## A Page
 

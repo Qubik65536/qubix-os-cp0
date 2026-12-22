@@ -14,7 +14,7 @@ Aircraft shows the aircraft around you, from the messages that they send. [Sourc
 - It has room for 128 aircraft with their trails.
 - When something is wrong, the screen says what and what to do: the package isn't installed, there is no receiver, no permission, another program has it, or it was
   unplugged. The app tries again every 5 seconds, so plugging the receiver in is enough.
-- When Radio had the receiver, Aircraft says `radio lets go of the receiver.` and starts about a second later.
+- When Radio had the receiver, Aircraft says `Radio lets go of the receiver.` and starts about a second later.
 
 ## Decisions
 
@@ -35,24 +35,12 @@ These are all from Dec 22, 2026.
 
 ## How It Works
 
-`rtl_adsb` turns the signal into lines such as `*8D4840D6202CC371C32CE0576098;`, some hundred a second where many fly. The app decodes them itself:
-
-| File | What It Does |
-| --- | --- |
-| [mode_s.zig](../../../apps/aircraft/src/mode_s.zig) | It checks the checksum and reads one message: call sign, altitude, place and speed. |
-| [cpr.zig](../../../apps/aircraft/src/cpr.zig) | It turns the short places of the messages, **CPR**, into latitude and longitude. |
-| [traffic.zig](../../../apps/aircraft/src/traffic.zig) | It keeps the aircraft with their trails. |
-| [screen.zig](../../../apps/aircraft/src/screen.zig) | It draws the radar, the list and the details. |
-| [samples.zig](../../../apps/aircraft/src/samples.zig) | It flies nine invented aircraft and writes their messages, so that samples pass the whole decoder. |
-| [kit/rtl_sdr.zig](../../../kit/rtl_sdr.zig) | It runs the receiver, together with [Radio](20-radio.md). |
-
-A CPR place says only where in a zone an aircraft is. Two messages of the two kinds together give the zone. Later one is enough, near the last place. On the ground the zones
-are smaller, and [your place](18-satellites.md#the-users-place) chooses between them. A place that would need more than any aircraft's speed is dropped.
+The [README of the app](../../../apps/aircraft/README.md) says how it works: the messages, the checksum, the positions and the receiver.
 
 ## Tested
 
 - It was tested **headless**, without a screen, with published example messages. An independent decoder reads the sample flights the same way.
-- **In a container** with Debian 13 for arm64, the real `rtl_adsb` without a receiver gives `No USB receiver.` A stand-in that sends 500 messages a second works, also when it
+- **In a container** with Debian 13 for arm64, the real `rtl_adsb` without a receiver gives `There is no USB receiver.` A stand-in that sends 500 messages a second works, also when it
   is unplugged and comes back. The app then took 1.8 MB of memory and under 1 % of a Mac's processor.
 - **On the device** it says that `rtl-sdr` is missing, and how to install it.
 - A real receiver **hasn't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.

@@ -49,15 +49,7 @@ The apps in these pictures are invented.
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [store.zig](../../../apps/store/src/store.zig), [official_screen.zig](../../../apps/store/src/official_screen.zig) | They draw the screens of the two catalogues. |
-| [catalogue.zig](../../../apps/store/src/catalogue.zig), [official.zig](../../../apps/store/src/official.zig) | They read the two lists. The first lines of `catalogue.zig` describe Qubix's format. |
-| [source.zig](../../../apps/store/src/source.zig), [shelf.zig](../../../apps/store/src/shelf.zig) | They say where the lists come from, and keep the official one. |
-| [job.zig](../../../apps/store/src/job.zig), [package.zig](../../../apps/store/src/package.zig), [installed.zig](../../../apps/store/src/installed.zig) | They install an app of Qubix's catalogue. |
-| [apt.zig](../../../apps/store/src/apt.zig) | It installs an official app. |
-
-`QUBIX_STORE=apps/store/sample/store` shows a sample catalogue. `QUBIX_STORE_URL`, or a line `store-url` in `settings.conf`, names one on a web server.
+The [README of the app](../../../apps/store/README.md) says how it works: the two catalogues, the checks of a download, `apt`, and the variables that name another catalogue.
 
 ## Tested
 

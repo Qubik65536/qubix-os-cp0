@@ -10,7 +10,7 @@ Satellites says when satellites come over you, and where to look. [Source](../..
 
 - It works out the passes of the next 24 hours over your place, from orbits that are kept on the device.
 - Without orbits it says to press U, and without a place, P.
-- In the emulator it shows invented satellites over a public place, marked `Sample data` and `Sample place`.
+- In the emulator it shows invented satellites over a public place, marked `Sample Data` and `Sample Place`.
 - Behind other apps it is paused, as it only calculates, and catches up when it comes back.
 
 ## Decisions
@@ -31,7 +31,7 @@ These are all from Dec 22, 2026.
 | A list can be fetched every 2 hours, one after another, and a refusal stops for 2 hours. | CelesTrak updates every 2 hours, and blocks addresses that ask more often. |
 | It fetches CSV, not the older format of two lines. | The numbers of the old format have five digits, and those ran out in July 2026. Your own files may use both. |
 | Data is **old from 7 days on**, and still used. | The error grows to some seconds to a minute by then. An old pass is better than none, if it says so. |
-| It says `Clock is behind` when the time is before the data. | The clock may be wrong without a network, and then every pass would be too. |
+| It says `Clock Is Behind` when the time is before the data. | The clock may be wrong without a network, and then every pass would be too. |
 
 **The page behind P** is the same in Satellites and Aircraft, and a change counts for both:
 
@@ -45,18 +45,7 @@ The place never leaves the device, and no log has it.
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [sgp4.zig](../../../apps/satellites/src/sgp4.zig) | It calculates where a satellite is at a time, with **SGP4**, the model that published orbits are made for. [deep_space.zig](../../../apps/satellites/src/deep_space.zig) has its part for orbits of 225 minutes and more. |
-| [elements.zig](../../../apps/satellites/src/elements.zig) | It reads the **elements**, the numbers that describe an orbit, as CSV or as two lines. |
-| [passes.zig](../../../apps/satellites/src/passes.zig) | It finds rise, top and set, whether you can see a pass, and the Doppler shift. |
-| [library.zig](../../../apps/satellites/src/library.zig) | It has the satellites in memory, up to 512, each once. |
-| [fetch.zig](../../../apps/satellites/src/fetch.zig) | It asks CelesTrak through `curl`, one list after another. |
-| [radios.zig](../../../apps/satellites/src/radios.zig) | It has the frequencies. |
-| [screen.zig](../../../apps/satellites/src/screen.zig) | It draws the screens. It searches a few satellites on each tick, so the screen never waits. |
-
-A new list takes the place of the old one only when it has elements in it. After a refusal or an answer that isn't elements, a file `refused` holds back the next try for
-two hours, also after a restart.
+[The README of the program](../../../apps/satellites/README.md) explains the source files, the orbits, fetching, how passes are found, the files and the limits.
 
 ### The User's Place
 

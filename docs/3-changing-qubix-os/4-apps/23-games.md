@@ -12,24 +12,24 @@ Trace, Bank Shot and Key Lab are on the page of games on Home. Christmas Tree an
 ### Trace
 
 [Source](../../../apps/trace). You draw one line through three contacts of a circuit board. It can't cross a chip, the edge or
-itself. There is one board of 15 by 7 cells, written as text at the top of [board.zig](../../../apps/trace/src/board.zig), so
-you can change it there. The file also has a solution, which a test plays.
+itself. There is one board of 15 by 7 cells. [Its README](../../../apps/trace/README.md) explains the code, and how to change the board.
 
 ### Bank Shot
 
 [Source](../../../apps/bank-shot). You turn and drive a rover, and bounce its beam off mirrors into two receivers. Each mirror
-turns the beam by a right angle. The title counts the receivers that were hit. The arena is text too, at the top of
-[arena.zig](../../../apps/bank-shot/src/arena.zig).
+turns the beam by a right angle. The title counts the receivers that were hit. [Its README](../../../apps/bank-shot/README.md)
+explains the code, and how to change the arena.
 
 ### Key Lab
 
 [Source](../../../apps/key-lab). It lights the key that you type and shows its ASCII code as a number and as eight bits: `X` is
 88, or `01011000`. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
+[Its README](../../../apps/key-lab/README.md) explains the code.
 
 ### Christmas Tree
 
-[Source](../../../apps/christmas-tree). It shows a turning tree of about 7,000 glowing particles, with lights, snow and shooting stars. It
-is written in Rust and draws every pixel itself, and the kit shows the result as an image.
+[Source](../../../apps/christmas-tree). It shows a turning tree of glowing particles, with lights, snow and shooting stars.
+[Its README](../../../apps/christmas-tree/README.md) explains the code, which is written in Rust, and the settings file.
 
 | Key | What It Does |
 | --- | --- |
@@ -44,7 +44,7 @@ is written in Rust and draws every pixel itself, and the kit shows the result as
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
 | Home shows it only where its program was built. | A build without Rust leaves it out. |
 
-What you choose stays in `~/.config/qubix/christmas-tree.conf`, except a pause.
+What you choose is kept for the next time, except a pause.
 
 ## Tested
 

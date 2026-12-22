@@ -31,7 +31,7 @@ They do what the stickers on the device say. A press of up to 0.6 seconds is a t
 what comes, home or lock, with the seconds left and a bar that fills. After 3 seconds the key acts, while it is still down.
 Letting go before that does nothing. It counts neither as a tap nor as a hold.
 
-![Esc is held on Home. A notice says hold to go home, 2 s, with a bar filled halfway.](../../pictures/hold.png)
+![Esc is held on Home. A notice says Hold to Go Home, 2 s, with a bar filled halfway.](../../pictures/hold.png)
 
 - You can lock from everywhere, also from Search and over an app. After unlocking you are in the same place.
 - With another key, such as Shift+Tab, Ctrl+Tab or Fn+Esc, they are other keys. Those reach the app at once and never go Home or lock.
@@ -40,7 +40,7 @@ Letting go before that does nothing. It counts neither as a tap nor as a hold.
 ### Screenshots
 
 **Fn+J** saves what the screen shows, whatever is in front, as `~/screenshots/screenshot-20261222-141502.png`. A notice says
-`Saved in screenshots`, or `Can't save a screenshot`. A second picture within 1.5 seconds shows the notice of the first.
+`Saved in screenshots.` or `The screenshot wasn't saved.` A second picture within 1.5 seconds shows the notice of the first.
 
 ### Help on Fn+H
 
@@ -63,6 +63,7 @@ scrolls with F, X or the arrows. Esc or Fn+H closes it.
 | Screenshots are Fn+J. | It is the screenshot key of the device's Fn layer. |
 | The system takes the screenshot, not the app. | It works in every app and every language, and in official apps. |
 | No app gets Fn+J, not even Keyboard. | The key always does the same. |
+| Shift and a number type `!@#$%^&*()`. | Everyone knows it from a full keyboard, and it did nothing before. The driver sends only the number, so the kit adds the symbol. In official apps, which read the keyboard themselves, it stays a number (asked for by the owner). |
 | Pictures go to `~/screenshots`, beside `~/photos`. | Camera names its folder and its files in the same way. |
 | Over an official app the backlight blinks instead of a notice. | Qubix OS can't draw over a program that draws by itself. |
 
@@ -80,7 +81,7 @@ events, so a slow frame can't make a tap look held. [How Apps Run](15-how-apps-r
 can list them without a word from the app. An app adds keys that have no hint while it builds the screen:
 
 ```zig
-b.help(&.{ .{ .key = "ctrl+s", .action = "save" }, .{ .key = "ctrl+z", .action = "undo" } });
+b.help(&.{ .{ .key = "Ctrl+S", .action = "Save" }, .{ .key = "Ctrl+Z", .action = "Undo" } });
 b.ownHelp(); // this screen shows a guide of its own on Fn+H
 ```
 

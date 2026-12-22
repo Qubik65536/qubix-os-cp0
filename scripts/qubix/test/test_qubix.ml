@@ -410,8 +410,8 @@ let all_links line =
   in
   go 0 []
 
-(* Every link of the documents leads somewhere, every page can be reached from docs/README.md, and
-   every app of Home has a page for the people who use it. *)
+(* Every link of the documents leads somewhere, and every page can be reached from docs/README.md. Every
+   app of Home has a page for the people who use it, one for its design, and a README about its code. *)
 let documents () =
   let root = repository () in
   let at path = Filename.concat root path in
@@ -423,6 +423,9 @@ let documents () =
       (List.sort compare (Array.to_list (Sys.readdir (at folder))))
   in
   let pages = pages "docs" in
+  let apps = List.filter (fun app -> Sys.file_exists (at ("apps/" ^ app ^ "/app.conf"))) (List.sort compare (Array.to_list (Sys.readdir (at "apps")))) in
+  let readme app = "apps/" ^ app ^ "/README.md" in
+  List.iter (fun app -> check (Printf.sprintf "%s is there" (readme app)) (Sys.file_exists (at (readme app)))) apps;
   let linked = ref [ "docs/README.md" ] in
   let rec tidy = function
     | [] -> []
@@ -442,20 +445,20 @@ let documents () =
             if path <> page then linked := path :: !linked;
             if anchor <> "" && Filename.check_suffix path ".md" then check (Printf.sprintf "%s links to the heading %s" page link) (List.mem anchor (anchors (at path)))))
         (List.concat_map all_links (prose (at page))))
-    ([ "README.md"; "AGENTS.md" ] @ pages);
+    ([ "README.md"; "AGENTS.md" ] @ List.filter (fun page -> Sys.file_exists (at page)) (List.map readme apps) @ pages);
   (* A page at an old address only leads to the new one. *)
   let has_moved page = Str_find.contains (Files.read (at page)) "This page has moved: " in
   List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
   (* A page is named by its place and its app, such as 04-music.md. Some apps share one. *)
   let has_page folder name = Array.exists (fun file -> Filename.check_suffix file ("-" ^ name ^ ".md")) (Sys.readdir (at folder)) in
   let page is_design = function "ssh" | "tailscale" | "network" when is_design -> "network-ssh-and-tailscale" | "python" -> "programming-languages" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
-  Array.iter
+  List.iter
     (fun app ->
-      if app <> "settings" && Sys.file_exists (at ("apps/" ^ app ^ "/app.conf")) then
+      if app <> "settings" then
         List.iter
           (fun (folder, is_design) -> check (Printf.sprintf "%s has a page for %s" folder app) (has_page folder (page is_design app)))
           [ ("docs/1-using-qubix-os/6-apps", false); ("docs/3-changing-qubix-os/4-apps", true) ])
-    (Sys.readdir (at "apps"))
+    apps
 
 (* docs/2-making-apps/06-qubix-command.md has every command that ./qubix lists, and the messages it explains are ones the
    command prints. *)
@@ -480,9 +483,9 @@ let guide () =
       check ("docs/2-making-apps/06-qubix-command.md explains: " ^ message) (Str_find.contains doc message);
       check ("the command still says: " ^ message) (Str_find.contains source message))
     [
-      "adb isn't on this computer's PATH."; "No device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
+      "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
       "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
-      "OCaml apps have no build for the device yet."; "there is no app in "; " has no app.conf"; " is not a valid name"; " already exists";
+      "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
     ]
 
 let device () =
@@ -574,7 +577,7 @@ let device_apps () =
   Unix.putenv "PATH" (at [ "path" ] ^ ":/usr/bin:/bin:/usr/sbin");
   let devices text = Files.write (at [ "devices" ]) text in
   devices "";
-  is "no device" "error: No device on ADB" (install "pet");
+  is "no device" "error: There is no device on ADB." (install "pet");
   devices "one\tunauthorized\n";
   is "unauthorized" "adb calls it unauthorized" (install "pet");
   devices "one\tdevice\ntwo\tdevice\n";
@@ -599,7 +602,7 @@ let device_apps () =
     [ "qubix-system"; "qubix-calculator" ];
   is "a built-in app" "calculator comes with Qubix OS" (install "calculator");
   is "an OCaml app" "OCaml apps have no build for the device yet" (install "camel");
-  is "an unknown app" "there is no app in" (install "nope");
+  is "an unknown app" "There is no app in" (install "nope");
   is "install" "Home shows it after the built-in pages when Qubix starts" (install "pet");
   check "only the app is built" (Files.read (at [ "built" ]) = "build device\n");
   check "its files are there" (List.map (fun file -> Files.read (at (there @ [ file ]))) [ "app"; "icon.txt" ] = [ "new\n"; "icon" ]);
@@ -617,8 +620,8 @@ let device_apps () =
   is "install again" "open any app and leave it" (install "pet");
   check "the new app replaces the old" (Files.read (at (there @ [ "app" ])) = "new\n");
   is "uninstall" "Uninstalled pet from the device" (Device.uninstall "pet");
-  is "uninstall again" "error: pet is not installed on the device" (Device.uninstall "pet");
-  is "a path isn't a name" "error: ../bin is not an app name" (Device.uninstall "../bin");
+  is "uninstall again" "error: pet isn't installed on the device." (Device.uninstall "pet");
+  is "a path isn't a name" "error: ../bin isn't an app name." (Device.uninstall "../bin");
   is "none left" "[]" (installed ());
 
   (* With the package installed, the test copy gets the apps only while it runs. *)
@@ -798,4 +801,4 @@ let () =
   debian ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then device_apps ();
-  print_endline "qubix: all tests passed"
+  print_endline "All tests of ./qubix passed."

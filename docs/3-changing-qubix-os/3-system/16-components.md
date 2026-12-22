@@ -70,7 +70,7 @@ They make every screen line up with Home and Search, and keep the code of a scre
 | **Equal parts** share the width with 3 pixels between them. | Three line up with the columns of Home. |
 | **A selected row or tab** looks like the selected tile: filled or framed, as the theme says. The chosen part of a segmented control and the focused button of a dialog are filled with the main colour. | Each meaning has one look, so it is learnt once. `selectable` and `selectableTile` give a box of your own the same. |
 | **Cut, never overlap.** A title has 22 cells. A longer one ends in `~`. A path keeps its end after `...`. A list label ends in `...`, and its value stays whole. | Nothing reaches into its neighbour. `kit.fit` is the one function for all: characters stay whole, a Chinese one takes two cells. |
-| **A disabled control** keeps its place, in the disabled role: dimmer than text, but at least 3 to 1 against a tile and the background. | You see that it is there. A key that it ignores says why, such as `Disabled: no change`. |
+| **A disabled control** keeps its place, in the disabled role: dimmer than text, but at least 3 to 1 against a tile and the background. | You see that it is there. A key that it ignores says why, such as `It's disabled, so nothing changes.`. |
 | **Work in progress** shows a spinner or a bar, and a key that would start it again does nothing. | The state is always on the screen. |
 | **The kit draws the bars and layers.** An app only names its title, hints, page dots, dialog and notification. | Every screen agrees. |
 | **Behaviour is apart from looks.** States such as `ListState` take the keys. Components only draw what the state says. | |
@@ -85,8 +85,8 @@ They make every screen line up with Home and Search, and keep the code of a scre
 | One option, `pages`, for the letters and for the held key. | They belong together on Home. Two options would allow half of it, and each app would feel different. |
 | It is off by default. | L and M may have another job in an app. |
 | A held key stops at the first and last page, and a new press goes round. | So does Home. Nobody runs past the end. Tabs without `pages` still go round while a key is held. |
-| `typing` goes with it, as in lists. | Beside a text field the letters type. Then only the arrows, Page Up and Page Down turn, and the hints say `fn+l/m`. |
-| The hint `l/m page` comes after `z/c switch`. | Both work. Fn+H lists both, also when the bar has no room for one. |
+| `typing` goes with it, as in lists. | Beside a text field the letters type. Then only the arrows, Page Up and Page Down turn, and the hints say `Fn+L/M`. |
+| The hint `L/M Page` comes after `Z/C Switch`. | Both work. Fn+H lists both, also when the bar has no room for one. |
 | C got a function for it, `qubix_tabs_key_with`, and the interface stays at revision 4. | New fields in `qubix_tabs_state` would ask every app for a new revision, for an option that it may not use. |
 | Home and All Apps take the keys from the same function, `kit.pageForward`. | L and M have one definition. |
 | The App Switcher stays as it is. | It has no pages. |

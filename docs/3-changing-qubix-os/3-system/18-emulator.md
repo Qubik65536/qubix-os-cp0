@@ -21,12 +21,12 @@ Right-click the device to open it, or press Cmd and `.` (Ctrl and `.` on Linux a
 
 | Part | What It Shows |
 | --- | --- |
-| `app` | It lists Qubix OS and every built app in `apps/`. Choosing one restarts the emulator with it and keeps the simulated state. |
-| `appearance` | It sets the skin, the theme, the zoom and the resolution. |
-| `device state` | It sets the simulated battery, Wi-Fi and cap. Every change goes to the app as an event. |
-| `events` | It shows what was sent to the app, and what the app wrote into its log. |
-| `frame` | It shows the size of the last frame in pixels. |
-| `latency` | It shows the time from an event until the emulator has the new frame, with the last 40 as a graph. |
+| `App` | It lists Qubix OS and every built app in `apps/`. Choosing one restarts the emulator with it and keeps the simulated state. |
+| `Appearance` | It sets the skin, the theme, the zoom and the resolution. |
+| `Device State` | It sets the simulated battery, Wi-Fi and cap. Every change goes to the app as an event. |
+| `Events` | It shows what was sent to the app, and what the app wrote into its log. |
+| `Frame` | It shows the size of the last frame in pixels. |
+| `Latency` | It shows the time from an event until the emulator has the new frame, with the last 40 as a graph. |
 
 A frame that comes more than half a second after the last event doesn't count, because it belongs to an animation. The latency includes up to 16 ms of
 waiting, because the emulator looks for a new frame about 60 times a second. It is measured on your computer and says nothing about the speed of the

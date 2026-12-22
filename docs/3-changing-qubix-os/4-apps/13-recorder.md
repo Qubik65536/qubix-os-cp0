@@ -28,18 +28,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 
 ## How It Works
 
-Recordings are WAV files with one channel, 16 bits and 16 kHz, named by their start, such as `2026-12-20-140712.wav`. The transcript has
-the same name with `.txt`.
-
-| File | What It Does |
-| --- | --- |
-| [recorder.zig](../../../apps/recorder/src/recorder.zig) | It draws the screens. |
-| [recordings.zig](../../../apps/recorder/src/recordings.zig) | It has the folder, the list, and the hidden file of a recording that isn't finished. |
-| [player.zig](../../../apps/recorder/src/player.zig) | It hands the sound to the player as it needs it, so a long recording starts at once. |
-| [speech.zig](../../../apps/recorder/src/speech.zig) | It runs `whisper-cli`. The model is the line `speech-model` of `settings.conf`, or else the first of three files that its head lists. |
-| [transcript.zig](../../../apps/recorder/src/transcript.zig) | It makes sentences from the timed pieces of the program. |
-
-The sound goes through [kit/audio.zig](../../../kit/audio.zig): `parec` and `pacat` on the device, or `arecord` and `aplay` without them.
+The [README of Recorder](../../../apps/recorder/README.md) explains the code: the recording format, the files, speech to text and its models, and the limits.
 
 ## Tested
 

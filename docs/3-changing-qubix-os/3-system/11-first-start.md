@@ -6,7 +6,7 @@ Source: [walkthrough.zig](../../../system/walkthrough.zig) leads through [greeti
 
 | Light the Cube | A Lesson | A Combination |
 | --- | --- | --- |
-| ![The opening greeting has one letter typed, and its prompt is beside the cube.](../../pictures/walkthrough-greeting.png) | ![The prompt of the first lesson is shown after a wrong key.](../../pictures/walkthrough-lesson.png) | ![The Shift lesson has A in the cursor. Under it are the keys shift, which is down, and a.](../../pictures/walkthrough-shift.png) |
+| ![The opening greeting has one letter typed, and its prompt is beside the cube.](../../pictures/walkthrough-greeting.png) | ![The prompt of the first lesson is shown after a wrong key.](../../pictures/walkthrough-lesson.png) | ![The Shift lesson has A in the cursor. Under it are the keys Shift, which is down, and a.](../../pictures/walkthrough-shift.png) |
 
 ## What It Does Now
 
@@ -51,7 +51,7 @@ In lesson 5 these keys don't leave the lesson.
 
 | Home Offers the Tour | The Guide After an Example | An App Was Left Early | A List of Apps |
 | --- | --- | --- | --- |
-| ![The offer is over Home, with Tour and Later.](../../pictures/tour-offer.png) | ![The guide comes after Turn the Page, with the screen of the example.](../../pictures/tour-guide.png) | ![The guide comes after Camera, which is marked tried.](../../pictures/tour-tried.png) | ![The list of games and demos shows that Trace was seen and two apps are still to try.](../../pictures/tour-list.png) |
+| ![The offer is over Home, with Tour and Later.](../../pictures/tour-offer.png) | ![The guide comes after Turn the Page, with the screen of the example.](../../pictures/tour-guide.png) | ![The guide comes after Camera, which is marked Tried.](../../pictures/tour-tried.png) | ![The list of games and demos shows that Trace was seen and two apps are still to try.](../../pictures/tour-list.png) |
 
 Each example runs on the real screen: Home, the Lock Screen, Search or an app. The hint bar shows the first key. In an app its own hints show, and the app has the keys.
 
@@ -93,8 +93,8 @@ When an example is done, the guide opens once, with the result, what you learned
 | Tab | Open **All Topics**, to choose an example. |
 | Fn+H | Open **How To**, with three steps for this example. |
 
-The guide marks an example `done`, or `paused` when you left it early. The mark `tried` means that you left the app before it reported the result. Tried examples count apart. On Home, in Search and on the Lock Screen a check mark follows the hints once
-the task is done, with `esc guide` beside it. In the network, sound and games examples Esc leads to a list of their apps, and from there to the guide.
+The guide marks an example `Done`, or `Paused` when you left it early. The mark `Tried` means that you left the app before it reported the result. Tried examples count apart. On Home, in Search and on the Lock Screen a check mark follows the hints once
+the task is done, with `Esc Guide` beside it. In the network, sound and games examples Esc leads to a list of their apps, and from there to the guide.
 
 ### Typing in the Tour
 
@@ -175,7 +175,7 @@ The system can't see inside an app. So there are two ways:
 
 - **Headless:** All of it was tested with simulated keys and a clock that the test moves. All 24 examples come back as done.
 - **On the Device:** The lessons were tried. The tour and OS Setup weren't tried there.
-- **Still to Check on the Device:** A fresh image is untested there, and so is a talk without a radio, which leaves its example at `tried`. See [the list](../5-hardware.md#to-check).
+- **Still to Check on the Device:** A fresh image is untested there, and so is a talk without a radio, which leaves its example at `Tried`. See [the list](../5-hardware.md#to-check).
 
 ## Ideas
 

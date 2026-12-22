@@ -51,7 +51,7 @@ An app runs unchanged in the emulator and on the device, because the kit gets it
    cargo run
    ```
 
-3. Close the emulator. Open [system/search.zig](../../system/search.zig) and look for `nothing has this in its name`. It is there twice, in the view of Search, and further down in a test that draws the same screen another way. Write other words in both.
+3. Close the emulator. Open [system/search.zig](../../system/search.zig) and look for `Nothing has this in its name.`. It is there twice, in the view of Search, and further down in a test that draws the same screen another way. Write other words in both.
 4. Run `zig build` in the folder of the repository, and then `cargo run` in `emulator` again. Press Space and type `zzz`. You see your words.
 5. Run `zig build test` in the folder of the repository. It compares screens with saved pictures, so it now says that `search-nothing` differs, and saves the new one in `zig-out/snapshots`.
 6. When you want to keep a change like this, run `zig build snapshots`, and look at the new pictures in `system/snapshots`.
@@ -110,7 +110,8 @@ Before you commit, read [AGENTS.md](../../AGENTS.md), which has the rules for co
 
 ### The Apps
 
-[The Design of the Apps](4-apps/README.md) has what they share. Each has a page with what it does, its decisions and how it works:
+[The Design of the Apps](4-apps/README.md) has what they share. Each has a page with what it does, its decisions and what was tested. A `README.md` beside the code
+of each app, such as [that of Messages](../../apps/messages/README.md), explains how the program works:
 
 | Kind | Pages |
 | --- | --- |
@@ -120,5 +121,20 @@ Before you commit, read [AGENTS.md](../../AGENTS.md), which has the rules for co
 | Tools | [Store](4-apps/16-store.md) · [Calculator](4-apps/17-calculator.md) · [Satellites](4-apps/18-satellites.md) · [Aircraft](4-apps/19-aircraft.md) · [Radio](4-apps/20-radio.md) |
 | Code | [Editor](4-apps/21-editor.md) · [Python, OCaml, Rust and Go](4-apps/22-programming-languages.md) |
 | Games and Demos | [Trace, Bank Shot, Key Lab and the Demos](4-apps/23-games.md) |
+
+## All Decisions
+
+Each page has a table with every choice and its reason, also those that the agent made alone. What the owner asked for is marked there. These links lead to the tables:
+
+| Area | Decisions |
+| --- | --- |
+| Screens and Keys | [Home](3-system/01-home-screen.md#decisions) · [Search](3-system/02-search.md#decisions) · [System Keys](3-system/05-system-keys.md#decisions) · [External Keyboards](3-system/06-external-keyboards.md#decisions) · [Lock and Battery](3-system/07-screen-lock-and-battery.md#decisions) · [Password Prompt](3-system/08-password-prompt.md#decisions) · [Sound and Radios](3-system/09-sound-light-and-radios.md#decisions) · [Chinese Input](3-system/10-chinese-input.md#decisions) |
+| The First Start | [Lessons and Tour](3-system/11-first-start.md#decisions) · [OS Setup](3-system/12-os-setup.md#decisions) · [In the Browser](3-system/13-first-start-in-the-browser.md#decisions) |
+| Inside | [Kit](3-system/14-kit.md#decisions) · [How Apps Run](3-system/15-how-apps-run.md#decisions) · [Components](3-system/16-components.md#decisions) · [Templates](3-system/17-app-templates.md#decisions) · [Emulator](3-system/18-emulator.md#decisions) · [Official Apps](3-system/19-official-apps.md#decisions) · [Launcher and Package](3-system/20-launcher-and-package.md#decisions) |
+| System Apps | [Settings](4-apps/01-settings.md#decisions) · [Files](4-apps/02-files.md#decisions) · [Terminal](4-apps/03-terminal.md#decisions) |
+| Hardware Apps | [Keyboard](4-apps/05-keyboard.md#decisions) · [GPS](4-apps/06-gps.md#decisions) · [Messages](4-apps/07-messages.md#decisions) · [Listener](4-apps/08-listener.md#decisions) · [NFC](4-apps/09-nfc.md#decisions) · [Infrared](4-apps/10-infrared.md#decisions) |
+| Media Apps | [Music](4-apps/11-music.md#decisions) · [Camera](4-apps/12-camera.md#decisions) · [Recorder](4-apps/13-recorder.md#decisions) · [Scope](4-apps/14-scope.md#decisions) · [Tracker](4-apps/15-tracker.md#decisions) |
+| Tools and Code | [Store](4-apps/16-store.md#decisions) · [Calculator](4-apps/17-calculator.md#decisions) · [Satellites](4-apps/18-satellites.md#decisions) · [Aircraft](4-apps/19-aircraft.md#decisions) · [Radio](4-apps/20-radio.md#decisions) · [Editor](4-apps/21-editor.md#decisions) · [Programming Languages](4-apps/22-programming-languages.md#decisions) |
+| Documents | [Writing Documents](8-writing-documents.md#decisions) |
 
 **Next:** [Build and Test](1-build-and-test.md) · **Back:** [Documents](../README.md)

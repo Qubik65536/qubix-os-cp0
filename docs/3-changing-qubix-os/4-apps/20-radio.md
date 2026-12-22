@@ -33,7 +33,7 @@ These are all from Dec 22, 2026.
 | B and N seek down and up. | N is next, and B is beside it. It stays in the band and goes around it. Any key ends it, and Esc only that. |
 | A digit starts to type a frequency. | Nothing else needs digits here. The number is in MHz, or in kHz when it is over 1766. A frequency in a known band brings the band's mode. |
 | Enter opens the stations. | Enter opens what there is, as the songs in Music. N saves, R renames, D asks and deletes. |
-| Four bands come after the saved stations: FM broadcast, airband, 2 m amateur and 433 MHz. | They are the same nearly everywhere. Real stations differ in each town, so none are listed. |
+| Four bands come after the saved stations: FM Broadcast, Airband, 2 m Amateur and 433 MHz. | They are the same nearly everywhere. Real stations differ in each town, so none are listed. |
 | Stations are in `~/.config/qubix/radio.conf`. | Each has one line, which you can read and edit. With a mistake in it the file is left alone, the screen names the line, and changes last until the app quits. |
 | It plays on behind other apps, and Space stops it. | A radio is for listening while you do something else. Space also frees the receiver and the processor. |
 | **When two apps want the receiver, the one that came to the front last has it.** | What you look at should work. Radio falls silent when Aircraft opens, and goes on by itself when Aircraft leaves the front. Both say so. |
@@ -42,28 +42,8 @@ These are all from Dec 22, 2026.
 
 ## How It Works
 
-`rtl_tcp` sends 1.44 million samples a second over a connection inside the device. Each is a pair of bytes, I and Q, which together say how strong the signal is and at
-which angle. The app takes them 5 ms at a time:
-
-| Step | Rate | What Happens |
-| --- | --- | --- |
-| Receive ([tuner.zig](../../../apps/radio/src/tuner.zig)) | 1.44 MHz | It starts `rtl_tcp`, tunes it 240 kHz below the station, and drops 200 ms after each change, which are still of the frequency before. |
-| Channel ([dsp.zig](../../../apps/radio/src/dsp.zig)) | 240 kHz | A filter moves the station to the middle and keeps every sixth sample. NFM and AM get a second, narrower one, to 48 kHz. |
-| Demodulate (dsp.zig) | 240 or 48 kHz | For FM it measures how fast the angle turns, and for AM how long the pair is. |
-| Sound (dsp.zig) | 48 kHz | A low-pass filter runs. For FM broadcast the high notes are lowered too. |
-| Squelch ([chain.zig](../../../apps/radio/src/chain.zig)) | 10 a Second | It compares the channel with the noise beside it. |
-| Play ([speaker.zig](../../../apps/radio/src/speaker.zig)) | 48 kHz | Sound of 200 ms waits for the player. A sample in 240 more or less keeps it so, as the clocks of receiver and speaker differ. |
-| Spectrum ([spectrum.zig](../../../apps/radio/src/spectrum.zig)) | 10 Rows a Second | It takes the mean of 20 Fourier transforms of 1024 samples, in decibels above the noise. |
-| Seek ([seek.zig](../../../apps/radio/src/seek.zig)) | | It looks for peaks in the spectrum, about a megahertz at a time. |
-
-[samples.zig](../../../apps/radio/src/samples.zig) makes the invented band: stations with tones, weaker ones beside them, and noise.
-[stations.zig](../../../apps/radio/src/stations.zig) has the bands and the file of stations.
-
-**Handing over the receiver.** An app that wants it writes its name to `~/.local/state/qubix/usb-receiver`. The one that has it looks there four times a second, ends its program and
-says that another app has the receiver. The new one waits 1.2 seconds before it starts. When it lets go it deletes the file, and the other goes on.
-
-**Ending `rtl_tcp`.** It takes the first signal to end only as the end of its connection, so it is asked every 100 ms, and killed after 700. The app starts it through `setpriv`, with which
-Linux ends it even when the app is killed.
+The [README of the app](../../../apps/radio/README.md) says how it works: from the samples to the sound, the spectrum, and
+[how two apps share the receiver](../../../apps/radio/README.md#sharing-the-receiver).
 
 ## Tested
 

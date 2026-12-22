@@ -16,10 +16,10 @@ Source: [packaging](../../../packaging), [package.ml](../../../scripts/qubix/lib
 ```console
 $ qubix launcher status
 Running    Stock
-Next boot  Stock
+Next Boot  Stock
 $ qubix launcher set qubix
-Default is Qubix.
-Applies on next boot.
+The default is Qubix.
+It applies on the next boot.
 ```
 
 | Command on the Device | What It Does |
@@ -46,7 +46,7 @@ Applies on next boot.
 | The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. Everything else still asks. |
 | Starting straight into Qubix OS ends the maker's logo, and sets the brightness chosen in Qubix OS, or all of it. | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75%. |
 | The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers. | As the device comes, music from a phone breaks off. It counts from the next restart, and removing the package undoes it. A file that somebody else put there stays. |
-| Settings shows `One moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
+| Settings shows `One Moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
 | The tile's picture is the cube of the Lock Screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |
 
 ## How It Works

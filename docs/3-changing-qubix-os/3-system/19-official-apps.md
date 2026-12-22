@@ -12,15 +12,15 @@ The guide for users is [Official Apps](../../1-using-qubix-os/6-apps/08-official
 
 | Official Apps After Three Installed Ones | One That Failed | In the Menu of a Tile |
 | --- | --- | --- |
-| ![Dice Cup, Pocket Radio and Star Chart are below three installed apps.](../../pictures/home-official.png) | ![A message over the tiles says Pocket Radio ended: exit 1.](../../pictures/home-official-failed.png) | ![The menu has Pocket Radio with its picture above Move, Favourite Key, Hide and Reset Home.](../../pictures/home-official-menu.png) |
+| ![Dice Cup, Pocket Radio and Star Chart are below three installed apps.](../../pictures/home-official.png) | ![A message over the tiles says Pocket Radio ended with exit 1.](../../pictures/home-official-failed.png) | ![The menu has Pocket Radio with its picture above Move, Favourite Key, Hide and Reset Home.](../../pictures/home-official-menu.png) |
 
-- [All Apps](01-home-screen.md#all-apps) shows every official app that is installed, with the mark `official`. Home shows those that came after Qubix OS, after the
+- [All Apps](01-home-screen.md#all-apps) shows every official app that is installed, with the mark `Official`. Home shows those that came after Qubix OS, after the
   installed apps.
 - Move, Hide and the favourite keys work as for any app. Search finds them.
 - An app may have the name of a built-in one. Both show, and Home keeps their places apart.
 - Enter opens the app. It has the screen and the keyboard until it quits. Then Home is back, with its tile selected.
 - An app for a terminal opens in [Terminal](../4-apps/03-terminal.md). A shell that is open there stays open beside it.
-- When an app can't start, or ends with an error within about 2 seconds, Home says so for 6 seconds, such as `Pocket Radio ended: exit 1`.
+- When an app can't start, or ends with an error within about 2 seconds, Home says so for 6 seconds, such as `Pocket Radio ended with exit 1.`.
 - An app that runs as root starts with `sudo`. The official packages for the caps bring a `sudo` rule for their own program, so nothing asks. One without a
   rule ends at once, with that message.
 
@@ -50,7 +50,7 @@ once. Without a picture that can be read, the tile has Qubix's icon for the app'
 
 | The Question | The Work | The End of All Apps |
 | --- | --- | --- |
-| ![The screen asks: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy. The answers are Keep and Remove.](../../pictures/remove-question.png) | ![A bar is at 45%, with the text Making a copy.](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark removed.](../../pictures/all-apps-removed.png) |
+| ![The screen asks: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy. The answers are Keep and Remove.](../../pictures/remove-question.png) | ![A bar is at 45%, with the text Making a Copy.](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark Removed.](../../pictures/all-apps-removed.png) |
 
 **Remove** is in the menu of a tile and in All Apps. It asks first, with **Keep** selected.
 

@@ -1,6 +1,10 @@
 # Hardware Tests
 
-These tests are for a person with a CardputerZero in the hand. Each stands alone: do them in any order, and stop after any of them.
+These tests are for a person with a CardputerZero in the hand. Each one needs something special: you turn the device off, disconnect ADB, or
+connect extra hardware. A few others are here because the owner put them off, such as songs of your own. What needs none of this is tried
+right after it is built.
+
+Each test stands alone: do them in any order, and stop after any of them.
 
 **No test with a cap has been done yet.** So far simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
 
@@ -12,7 +16,7 @@ These tests are for a person with a CardputerZero in the hand. Each stands alone
 | [2. GPS](#2-gps) | It is open. | You need the LoRa cap with its antenna, or a GPS unit for the Grove port, and open sky. |
 | [3. Listener](#3-listener) | It is open. | You need the CC1101 cap, and something that sends at 433.92 MHz. |
 | [4. NFC](#4-nfc) | It is open. | You need the CC1101 cap, a blank NTAG tag, and a phone that reads tags. |
-| [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna. For the voice you only need headphones. |
+| [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna, and a second device with one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
 | [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone doesn't show it in its list. | You need a laptop and a phone. |
 | [7. Installing in the Store](#7-installing-in-the-store) | It is partly done. Two steps are open. | You need a network, and your password. |
@@ -24,15 +28,15 @@ These tests are for a person with a CardputerZero in the hand. Each stands alone
 | [13. External Keyboards](#13-external-keyboards) | It is open. Only a keyboard that Linux simulates was tried. | You need a USB or a Bluetooth keyboard. |
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
+| [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
 
 ## Safety
 
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- No cap sends in these tests, except NFC, whose field reaches a few centimetres. If a later
-  version sends over LoRa, the frequency has to be legal where you are: 868 MHz in Europe, 915
-  MHz in the USA.
+- **Messages sends over LoRa** with 22 dBm. Choose the region where you are before you send: the frequencies of another one may be forbidden.
+  No other cap sends in these tests, except NFC, whose field reaches a few centimetres.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
   left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
@@ -141,27 +145,27 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Open NFC before you load the overlay by hand. | It says `The NFC cap needs your password`. After the right one it says `Setting up the cap`, and then `Hold a tag near the cap`. | |
+| 1 | Open NFC before you load the overlay by hand. | It says `The NFC cap needs your password.` After the right one it says `The cap is being set up.`, and then `Hold a tag near the cap.` | |
 | 2 | Quit, open it again and press Esc in the prompt. | The screen says why there is no reader. | |
 | 3 | Load the overlay by hand and run `./qubix-nfc --check`. | You see `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), and `supply` near 5000 mV. | |
-| 4 | Open NFC. | It says `Hold a tag near the cap`. | |
+| 4 | Open NFC. | It says `Hold a tag near the cap.` | |
 | 5 | Hold the blank tag flat on the cap. | You see its type and ID within a second. When you take it away, the screen waits again. | |
-| 6 | Press `N`, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified`. | |
+| 6 | Press `N`, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
 | 9 | Hold a bank or travel card at the cap. | It is seen but not read, and nothing is written. | |
-| 10 | Take the tag away in the middle of writing. | A message says that the tag is gone, not `Written and verified`. | |
+| 10 | Take the tag away in the middle of writing. | A message says that the tag is gone, not `Written and verified.` | |
 | 11 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
 
-Sharing by tap isn't built for the cap, so `Tap isn't built for this cap yet` is right.
+Sharing by tap isn't built for the cap, so `Tap isn't built for this cap yet.` is right.
 
 **If it fails:** When the chip answers but no tag is seen, try all places of the cap, and a second tag.
 Note the supply, and the lines of the log with `nfc:`.
 
 ## 5. Messages
 
-**You need** the LoRa cap **with its antenna**. The app only listens for now: sending waits for
-verified radio rules, so a second device can't receive anything from it either.
+**You need** the LoRa cap **with its antenna**. The steps from 7 on need a second CardputerZero with one. **These are the first packets that
+Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 
 **Prepare:** Turn the device off, plug in the cap, and turn it on. If you loaded the overlay of NFC since the last restart,
 remove it as above.
@@ -169,11 +173,16 @@ remove it as above.
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, and five `signal` lines around -120 to -90 dBm. | |
-| 2 | Open Messages. | It shows the chat, not `No radio.` | |
-| 3 | Type a text and press Enter. | It says `Not sent: region unverified`. That is right for now. | |
+| 2 | Open Messages. | It shows the chat, not `There is no radio.` | |
+| 3 | Type a text and press Enter. Choose your region, and press Enter again. | Messages asks for the region once. Then the text shows `..`, and after some seconds `Fail`, because nobody answers. No notice says that the radio doesn't answer. | |
 | 4 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |
 | 5 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | |
-| 6 | Run `sudo apt install codec2`, open Messages, press Tab and hold Space. | It says `Not sent: region unverified` at once. The microphone stays off. | |
+| 6 | Run `sudo apt install codec2`, open Messages, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. | |
+| 7 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, and shows `OK` at the sender. Note how long that takes. | |
+| 8 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, and the texts arrive. | |
+| 9 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `Fail`. | |
+| 10 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
+| 11 | Walk away until texts fail. | Note the distance, and whether houses stood between. | |
 
 **Voice Without the Radio**
 
@@ -205,7 +214,7 @@ echo 'name = voice-try' > $app/app.conf
 | 2 | Close Qubix, start it again, open voice-try, press Tab and wait 16 seconds. | You see `Listening / Peer` with moving bars, and hear a made-up voice without words for 3 seconds. Note clicks and gaps. | |
 | 3 | Hold Space at once after Tab, count to five, and then release it. | The bars follow your voice. About a second later the peer says it back, from `one` to `five`. | |
 | 4 | Tap Space for a moment and say one word. | The word comes back whole. Note if its start is missing. | |
-| 5 | Hold Space for 8 seconds. | It says `Talk limit: 6 s per turn`. | |
+| 5 | Hold Space for 8 seconds. | It says `A turn ends after 6 s.` | |
 | 6 | Talk, press Tab, and open Editor before the answer. | The answer sounds there too. | |
 | 7 | Run `top` during a turn. | Note CPU and RES of `qubix-messages`, `c2enc`, `c2dec`, `parec` and `pacat`. | |
 | 8 | Leave Radio, and run `pgrep parec`. | It prints nothing, because the microphone is off. | |
@@ -228,13 +237,13 @@ as a second way in.
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-keyboard --check`. It only looks. | You see the controller, `g1 has the controller`, no `left over` line, and what sudo says. | |
-| 2 | Open Keyboard, choose USB Cable, press Enter, and then press Esc. | It says `Keyboard over USB needs your password`. After Esc the list says `Password needed`. | |
+| 2 | Open Keyboard, choose USB Cable, press Enter, and then press Esc. | It says `Keyboard over USB needs your password.` After Esc the list says `Password Needed`. | |
 | 3 | Do it again, with a wrong password. | It says `Checking` for about two seconds, and then `Wrong password. 2 tries left.` | |
-| 4 | Type the right password and press Enter. | It says `Setting up USB`, and after about 5 to 10 seconds a session starts. A computer may first ask to allow the accessory. | |
+| 4 | Type the right password and press Enter. | It says `Setting Up USB`, and after about 5 to 10 seconds a session starts. A computer may first ask to allow the accessory. | |
 | 5 | Type in an editor on the computer, also with Shift. | The same text appears, and no key stays down. | |
 | 6 | Press Fn+Space, choose Mouse, move and click. | The pointer moves and clicks. | |
 | 7 | Press Esc to end. | The computer loses the keyboard. ADB is back within a minute, and `adb devices` on the computer lists the device. | |
-| 8 | Start a session again and pull the cable. | It says `Connection lost`, and you are back in the list. | |
+| 8 | Start a session again and pull the cable. | It says `The connection is lost.`, and you are back in the list. | |
 | 9 | Set the switch back to Host. | Ethernet and the USB ports work again. | |
 
 **If ADB doesn't come back:** Unplug the cable, wait 5 seconds, and plug it in again. If that doesn't
@@ -273,7 +282,7 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-keyboard --check`. | It says that `bluetooth` is ready, and has the name of this device. | |
-| 2 | Open Keyboard, choose Bluetooth LE, and press Enter. | You see the name to choose, and `Waiting for a computer`. | |
+| 2 | Open Keyboard, choose Bluetooth LE, and press Enter. | You see the name to choose, and `Waiting for a Computer`. | |
 | 3 | On the laptop add a Bluetooth device and choose the name. | The laptop shows it as a keyboard. The device asks `Let … use this as its keyboard?` and shows a code, the same on both. | |
 | 4 | Press Enter, which is **No**. | The laptop says that it failed. `bluetoothctl devices` doesn't list it. | |
 | 5 | Press Esc and Enter, and pair again. Choose **Allow** with C and Enter. | A session starts within a few seconds, with the laptop's name at the top. | |
@@ -285,9 +294,9 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 | 11 | Go back to Keyboard and type. | It types at once, because the connection stayed. | |
 | 12 | Press Esc. | The laptop loses the keyboard. `bluetoothctl show` has the values from before. | |
 | 13 | Press Enter on the laptop's line in the list. | It connects within some seconds, by itself or after you choose it on the laptop. There is no question. | |
-| 14 | Turn Bluetooth off on the laptop while a letter is held. | It says `Connection lost`, and the letter stops on the laptop. | |
+| 14 | Turn Bluetooth off on the laptop while a letter is held. | It says `The connection is lost.`, and the letter stops on the laptop. | |
 | 15 | Start a long macro and turn Bluetooth off on the laptop. Turn it on and reconnect. | The macro doesn't go on. | |
-| 16 | Run `bluetoothctl power off`, and then press Enter on the laptop's line. | It says `Bluetooth is off`. It stays off. | |
+| 16 | Run `bluetoothctl power off`, and then press Enter on the laptop's line. | It says `Bluetooth is off.`, and it stays off. | |
 | 17 | Turn the power on, connect, hold a letter, and end the app from another shell with `pkill -9 qubix-keyboard`. | Note whether the letter stops on the laptop, and after how long. | |
 
 **A Phone**
@@ -315,7 +324,7 @@ what `journalctl -u bluetooth -n 50` prints. Take addresses out before you share
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Open Store, open the official catalogue, choose a small app, and press Enter twice. | You see the download, and then `Installing … needs your password` with your user's name. | It worked. |
+| 1 | Open Store, open the official catalogue, choose a small app, and press Enter twice. | You see the download, and then `Installing … needs your password.` with your user's name. | It worked. |
 | 2 | Type three characters, go Home and come back. | The field is empty, and says `Type it again.` | |
 | 3 | Press Esc. | It says `Cancelled. Nothing changed.` | It worked. |
 | 4 | Start again and type a wrong password. | It says `Checking` for about two seconds, and then `Wrong password. 2 tries left.` | It worked. |
@@ -355,7 +364,7 @@ Settings, Wireless. Start with a low volume.
 | # | Step | What You Should See and Hear | Result |
 | --- | --- | --- | --- |
 | 1 | Run `cat /proc/bus/input/devices`. | One device has a name with headphone or jack, and a line `B: SW=`. Note both lines. | |
-| 2 | Plug them in, play a song, and pull them out. | The song pauses at once, and you see `Headphones out: paused.` The speaker stays silent. | |
+| 2 | Plug them in, play a song, and pull them out. | The song pauses at once, and you see `The headphones are out, so the music is paused.` The speaker stays silent. | |
 | 3 | Press Space. | It goes on from the speaker. | |
 
 **Another Device**
@@ -366,7 +375,7 @@ installation, and `ls /usr/lib/firmware/updates/brcm` then lists one file.
 | # | Step | What You Should See and Hear | Result |
 | --- | --- | --- | --- |
 | 1 | Run `bluetoothctl show` and note Discoverable and Pairable. | They are usually `no` and `no`. | |
-| 2 | In Music press S, choose Bluetooth, and press Enter. | You see `visible 3:00`, counting down, and the name of this device. | |
+| 2 | In Music press S, choose Bluetooth, and press Enter. | You see `Visible 3:00`, counting down, and the name of this device. | |
 | 3 | Choose that name on the other device. | You see the question, with the same code as over there. | |
 | 4 | Press Esc. | The other device says that it failed. `bluetoothctl devices` doesn't list it. | |
 | 5 | Choose the name again. | Nothing asks, because a refused device waits for the next time. | |
@@ -375,7 +384,7 @@ installation, and `ls /usr/lib/firmware/updates/brcm` then lists one file.
 | 8 | Play a song here, and then start one there. | The song here pauses. The other one sounds, with its title, artist and time. | |
 | 9 | Press Space, Space, C and Z. | It pauses, goes on and skips over there. A new cover comes a few seconds after the song, if the device gives covers. | |
 | 9A | Go Home and press Fn+Q, Fn+Q, Fn+E and Fn+W. | The same happens from Home. | It worked with an iPhone, without Fn+W. |
-| 10 | Pull out the headphones while it plays. | You see `Headphones out. Space goes on.` and hear nothing. Space brings the sound back. | |
+| 10 | Pull out the headphones while it plays. | You see `The headphones are out. Press Space to go on.` and hear nothing. Space brings the sound back. | |
 | 11 | Press Enter on a song here. | It plays, and the other device pauses. | |
 | 12 | Turn Bluetooth off on the other device while it plays. | Music shows the song from here again, paused. | |
 | 13 | Connect it again from over there. | There is no question, and it plays. | |
@@ -402,8 +411,8 @@ work, so turn the same switch on again there. After a restart ADB comes back onl
 | 3 | Press C on Airplane Mode, and then C on Bluetooth. | First both radios are off. Then Bluetooth is on, Wi-Fi stays off and Airplane Mode is off. | |
 | 4 | Open Networks, press Enter on a network, and type a wrong password. | It says `The password doesn't fit.`, and the network isn't saved. | |
 | 5 | Do the same with the right password. | It says `Joined`. A test copy may ask for your account's password first, but Qubix OS doesn't. After a restart it joins by itself. | |
-| 6 | Press Tab on it and choose Forget. | It loses `saved`. | |
-| 7 | Open Bluetooth Devices, and press Enter on headphones that wait for pairing. | It says `connected`. Music plays through them. | |
+| 6 | Press Tab on it and choose Forget. | It loses `Saved`. | |
+| 7 | Open Bluetooth Devices, and press Enter on headphones that wait for pairing. | It says `Connected`. Music plays through them. | |
 | 8 | Open Date and Time, choose another time zone, and then yours again. | The clock changes within a minute. | |
 | 9 | Press Z on Set by Network, set the time an hour back, and then press C. | The clock follows, and goes right again by itself. | |
 | 10 | Open Wired, press Z on ADB, answer Turn Off, and then press C. | `adb devices` on the computer loses the device, and then lists it. | |
@@ -442,13 +451,13 @@ You need a USB stick for the last two steps. Use copies of your files, not the o
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Choose a small file, press Ctrl+C, open another folder, and press Ctrl+V. | It is there at once, selected. The original is still in its place. | |
-| 2 | Press Ctrl+V again. | It says `This name is taken`. Enter gives a second one with a 2 in its name. | |
-| 3 | Choose `big`, press Ctrl+C, open another folder, and press Ctrl+V. | You see a bar that moves. Note how long it takes, and whether it waits at `Waiting for the disk`. | |
+| 2 | Press Ctrl+V again. | It says `This name is taken.` Enter gives a second one with a 2 in its name. | |
+| 3 | Choose `big`, press Ctrl+C, open another folder, and press Ctrl+V. | You see a bar that moves. Note how long it takes, and whether it waits at `Waiting for the Disk`. | |
 | 4 | During such a copy hold Esc, open another app, and come back. | The bar has gone on. | |
-| 5 | Start it again and press Esc in the middle. | It says `Cancelled, nothing changed` within a second. Press `.` to see that no hidden file is left. | |
+| 5 | Start it again and press Esc in the middle. | It says `Cancelled. Nothing changed.` within a second. Press `.` to see that no hidden file is left. | |
 | 6 | Choose `big`, press Ctrl+X, open another folder, and press Ctrl+V. | It moves at once, because the disk is the same. | |
 | 7 | Mount the stick on a folder in `~`, and move `big` there. | You see a bar, and then `big` is on the stick and gone here. | |
-| 8 | Copy more than the stick holds. | It says `The disk is full`, and nothing new is on the stick. | |
+| 8 | Copy more than the stick holds. | It says `The disk is full.`, and nothing new is on the stick. | |
 
 ## 11. Satellites
 
@@ -463,7 +472,7 @@ You need a USB stick for the last two steps. Use copies of your files, not the o
 | 1 | Open Satellites. | It shows `U` for data and `P` for a place, whatever is missing. | |
 | 2 | Press P, choose By Hand, type your place, and press Enter. | By Hand has a mark. A place such as `95 0` is refused. | |
 | 3 | Press U, and then Enter. | Three lists come one after another, each with its number of satellites and `0 s old`. | |
-| 4 | Press Enter again at once. | It says `The newest there are. More in …` with the time until it can fetch again. | |
+| 4 | Press Enter again at once. | It says `These are the newest. There are more in ….` with the time until it can fetch again. | |
 | 5 | Press Esc. | You see `Searching`, and then passes. Note how many seconds it takes, and RES of `qubix-satellites` in `top`. | |
 | 6 | Turn the network off, quit and open the app again. | It shows the same passes, without a network. | |
 | 7 | Compare a pass of the space station with a web site for your place. | The times are within some seconds, and the directions are the same. | |
@@ -483,7 +492,7 @@ receiver into the USB-A port.
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Before the installation, open Aircraft. | It says `rtl-sdr isn't installed.` and shows the command. | |
-| 2 | Before you plug the receiver in, open Aircraft. | It says `No USB receiver.` | |
+| 2 | Before you plug the receiver in, open Aircraft. | It says `There is no USB receiver.` | |
 | 3 | Plug it in and wait 10 seconds. | It starts by itself. | |
 | 4 | Quit the app and run `./qubix-aircraft --check` as your own user. | It says `receiver works`, and after ten seconds the number of lines with a right checksum. `The receiver may not be used.` means a missing permission. Then note what `id` prints. | |
 | 5 | Open Aircraft and press P. | It shows the place from GPS or Satellites. | |
@@ -514,7 +523,7 @@ When you see `The receiver is in use.`, maybe the driver for television holds it
 | 5 | Press the logo key with Tab, H and J. | You get the App Switcher, help, and a picture in `screenshots`. | |
 | 6 | Press the volume keys. | The volume changes. If not, note what `cat /proc/bus/input/devices` prints for the keyboard. | |
 | 7 | Open an official app and use it, and then hold Esc for 3 seconds. | It gets the keys. Then you are Home. | |
-| 8 | Open Settings, Wireless, Bluetooth Devices, and pair the Bluetooth keyboard. | You see a code to type on it, and then `connected`. It types. | |
+| 8 | Open Settings, Wireless, Bluetooth Devices, and pair the Bluetooth keyboard. | You see a code to type on it, and then `Connected`. It types. | |
 | 9 | Leave it until it sleeps, and then press a key. | After a moment it types again. | |
 | 10 | Let the screen go dark and press a key. | The screen comes on, and the key isn't typed. | |
 | 11 | Open Settings, Keys, and press Z on External Keyboards. | The keyboard does nothing more. C brings it back. | |
@@ -535,10 +544,10 @@ receives.
 | 5 | Press N some times, and then B. | It stops at stations that you can hear, and not beside them. | |
 | 6 | Hold C for some seconds and let go. | The numbers run, and the sound is back within half a second. | |
 | 7 | Press Enter and N, type a name, and press Enter. Quit and open the app again. | It plays the same station. The name is in the list. | |
-| 8 | Type `121.5` or an airport's frequency near you, and press F and X. | It shows AM, and you hear silence or a voice. With squelch `off` you hear noise. | |
+| 8 | Type `121.5` or an airport's frequency near you, and press F and X. | It shows AM, and you hear silence or a voice. With squelch `Off` you hear noise. | |
 | 9 | Use NFM with a handheld radio, if you may use one. | The voice is clear. It is silent when the radio stops sending. | |
 | 10 | Hold Esc, open Editor and type for a while. | The sound goes on without gaps. | |
-| 11 | Open Aircraft. | It says `radio lets go of the receiver.`, and Aircraft works within three seconds. | |
+| 11 | Open Aircraft. | It says `Radio lets go of the receiver.`, and Aircraft works within three seconds. | |
 | 12 | Hold Esc. | Radio goes on by itself. | |
 | 13 | Pull out the receiver, wait, and plug it in again. | It says that the receiver is gone or missing, and goes on by itself. | |
 | 14 | Press Space, and then run `pgrep rtl_tcp` in Terminal. Run it again after you quit Radio. | It prints nothing. | |
@@ -572,5 +581,15 @@ everywhere, the signal is too strong. Take a shorter antenna and note it.
 | 15 | Set Qubix again, and then run `apt-get remove qubix-os` over ADB. | The stock launcher comes at once, and also after a restart. Its Qubix tile is gone. | It worked, without the restart. |
 
 The results are from Dec 22, 2026, over ADB with written key events.
+
+## 16. The Battery Warning
+
+**You need** a device whose battery is below 20%, without a cable. ADB is off then.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Unplug the device and use it until the battery is at 10%. | A notice at the bottom says that you should connect the charger. It goes away by itself. | |
+| 2 | Go on until 5%. | The notice comes once more. | |
+| 3 | Plug in the charger. | A bolt is beside the battery at the top. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

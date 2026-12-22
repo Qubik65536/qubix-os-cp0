@@ -15,12 +15,12 @@ Editor edits text and code. [Source](../../../apps/editor) · [How to Use It](..
 - **Line numbers** stand on the left. The bracket at the cursor and its partner are marked.
 - **Tabs:** Up to three show, with dots when more files are open. `*` marks a file with changes, and `~` ends a name that is too long.
 - **A Chinese character** takes two columns and moves as one. A character that the font doesn't have shows as a box.
-- **Pinyin** works in Edit, Find and Replace, and each keeps its own language. The title shows it, such as `editor / edit CN`.
+- **Pinyin** works in Edit, Find and Replace, and each keeps its own language. The title shows it, such as `Editor / Edit CN`.
   While you spell a word, Esc drops the word first.
 
-- **Saving:** A read-only file isn't replaced, and Editor says `no permission`. A file keeps its line ends, also when both kinds are in it; a CR then shows
+- **Saving:** A read-only file isn't replaced, and Editor says why, such as `Can't save notes.md: no permission.`. A file keeps its line ends, also when both kinds are in it; a CR then shows
   as a box. Esc in View warns once about unsaved changes.
-- **Copying:** What the clipboard of all apps refuses, such as text that isn't UTF-8, says `copied here only` and still pastes in Editor. Text
+- **Copying:** What the clipboard of all apps refuses, such as text that isn't UTF-8, says `Copied here only` and still pastes in Editor. Text
   from another app gets the line ends of the file, and control characters other than tabs are left out.
 
 **New lines.** Enter keeps the indentation of the line above. After `{`, `(`, `[` or `:` it goes one level deeper. A closing bracket at the
@@ -37,14 +37,7 @@ start of a line moves the line back one level, and one undo takes back both.
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [editor.zig](../../../apps/editor/src/editor.zig) | It has the tabs, the modes and the screen. It draws the text itself, in rows of 16 pixels. |
-| [text.zig](../../../apps/editor/src/text.zig) | It has the text of one file, with up to 1,000 steps of undo. |
-| [files.zig](../../../apps/editor/src/files.zig), [drafts.zig](../../../apps/editor/src/drafts.zig) | They read, save, and keep the drafts. A draft is offered only while its file is as it was when the draft was written. |
-| [find.zig](../../../apps/editor/src/find.zig), [syntax.zig](../../../apps/editor/src/syntax.zig) | They do the finding, and the colours. |
-
-`qubix-editor file …` opens each file in a tab. Files starts it like this, with one file.
+The [README of the app](../../../apps/editor/README.md) says how it works: the text and its undo, saving, drafts, the clipboard and the colours.
 
 ## Tested
 

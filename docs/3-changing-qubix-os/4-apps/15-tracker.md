@@ -10,7 +10,7 @@ Tracker makes a loop of chip music on one screen. [Source](../../../apps/tracker
 - The line below the grid names the selected step, its part, its note and its sound.
 - `+` and `-` change a note by a semitone, from C1 to C7. In the drum row they go through kick, snare, hat and tom.
 - It plays on behind other apps.
-- The title has the name of the pattern and its speed, such as `tracker / p01 120 bpm`.
+- The title has the name of the pattern and its speed, such as `Tracker / P01 120 BPM`.
 
 ## Decisions
 
@@ -23,13 +23,7 @@ Tracker makes a loop of chip music on one screen. [Source](../../../apps/tracker
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [pattern.zig](../../../apps/tracker/src/pattern.zig) | It has the pattern and its file. Its first lines describe the format. |
-| [synth.zig](../../../apps/tracker/src/synth.zig) | It makes the sound at 44.1 kHz from two square waves, a triangle, and a drum of noise and a falling tone. The square waves are band-limited, so high notes stay clean. |
-| [player.zig](../../../apps/tracker/src/player.zig) | It makes the sound a little ahead, and says which step is heard now. |
-| [screen.zig](../../../apps/tracker/src/screen.zig) | It has the grid and the keys. |
-| [wav.zig](../../../apps/tracker/src/wav.zig) | `qubix-tracker --export song.wav 8` writes the loop 8 times into a file. Without a number it writes it 4 times. |
+The [README of Tracker](../../../apps/tracker/README.md) explains the code: the pattern file, the synthesizer, playing, and the export.
 
 ## Tested
 

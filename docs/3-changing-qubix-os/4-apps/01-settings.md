@@ -31,7 +31,7 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
 - **Bluetooth Devices** looks for new ones while the page is open. Devices without a name aren't listed.
 - **Airplane Mode** turns both radios off. Turning one of them on ends it, and the other stays off.
 - **Key Repeat** repeats a held key after 400 ms, 30 times a second. Esc, Tab and keys such as Shift never repeat.
-- A change that can't be saved says why, such as `Not saved: the disk is full`.
+- A change that can't be saved says why, such as `The disk is full, so it isn't saved.`.
 
 ## Decisions
 
@@ -49,26 +49,14 @@ These are all from Dec 22, 2026.
 | Restart, Turn Off, Forget, and turning ADB off ask first, and the answer that changes nothing is selected. | You can't undo them from where you are. |
 | Turning Wi-Fi off doesn't ask. | One key in Quick Controls turns it on again. |
 | Others see this device for three minutes at most, and only while the page is open. A device that wants to pair needs your yes. | Nobody pairs unseen. |
+| The first row of the updates is Update All, and Enter on a package updates that one. | A list with one key for everything looked as if it installed the selected package (asked for by the owner). |
 | Updates go on when Settings closes. | Half an update breaks a system. |
 | There is no way to rename the device in the network or to change the user. | A name that `/etc/hosts` doesn't have makes every `sudo` wait and complain. |
 | Settings can't calibrate the battery. | It takes a whole day of charging, and a mistake makes the gauge worse. |
 
 ## How It Works
 
-A change runs as the user first. When the system refuses it, it runs again as root, and the [password prompt](../3-system/08-password-prompt.md) opens
-if a password is needed.
-
-| File | What It Does |
-| --- | --- |
-| [screen.zig](../../../apps/settings/src/screen.zig) | It has the groups and their rows. |
-| [change.zig](../../../apps/settings/src/change.zig) | It runs a program that changes the system, as described above. |
-| [wifi.zig](../../../apps/settings/src/wifi.zig) | It manages networks through `nmcli`, which gets the password on its input, never as an argument, which other programs could read. |
-| [bluetooth.zig](../../../apps/settings/src/bluetooth.zig) | It manages devices through BlueZ, the Bluetooth service of Linux. |
-| [services.zig](../../../apps/settings/src/services.zig) | It manages the clock, Ethernet and ADB. |
-| [updates.zig](../../../apps/settings/src/updates.zig) | It installs updates through `apt`. |
-| [facts.zig](../../../apps/settings/src/facts.zig), [zone_page.zig](../../../apps/settings/src/zone_page.zig), [licences.zig](../../../apps/settings/src/licences.zig) | They show the battery, the storage and the device, the time zone, and the licences. |
-
-`qubix-settings time-zone` opens the app at one setting, as [Search](../3-system/02-search.md) does.
+The [README of the app](../../../apps/settings/README.md) says how it works: the programs it starts, the password, networks, Bluetooth and updates.
 
 ## Tested
 

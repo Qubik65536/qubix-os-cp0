@@ -36,7 +36,7 @@ brightness keys still change the device. No installed app can ask for this.
 | EXT Power, Grove Power | It writes a number into `/sys/class/leds/ext_5v_out/brightness` or `grove_5v_out/brightness`. | It is read from the same file. |
 
 Reading starts no program, so it is quick. A program that doesn't end within 8 seconds is stopped, and the screen says
-`Wi-Fi couldn't be switched` or `Bluetooth couldn't be switched`. Linux keeps the radios as they are over a restart. The 5 V outputs are off
+`Wi-Fi couldn't be switched.` or `Bluetooth couldn't be switched.` Linux keeps the radios as they are over a restart. The 5 V outputs are off
 after one.
 
 ### Power for a Cap

@@ -10,10 +10,10 @@ Calculator calculates with functions, units, bits and complex numbers, and draws
 
 ### The History and the Tools
 
-- The history shows four lines, each with its result on the right. A mistake is named there, such as `? division by zero`.
+- The history shows four lines, each with its result on the right. A mistake is named there, such as `? Division by Zero`.
 - **Tab** opens a search over 36 tools, by name or by example. Fn+F and Fn+X choose, because letters type. Enter puts the example
   into the line at the cursor. Tab or Esc closes the list and keeps the line.
-- The title shows both modes and the input language, such as `calc rad real EN`.
+- The title shows both modes and the input language, such as `Calc rad real EN`.
 - `ans` is the last result, and `r = 2` stores a number under a name.
 
 ### Numbers
@@ -21,7 +21,7 @@ Calculator calculates with functions, units, bits and complex numbers, and draws
 | Kind | What You Can Type | Details |
 | --- | --- | --- |
 | Angles | `deg` or `rad` | The mode stays until Calculator quits. In degrees `sin(180)` is 0. |
-| Complex Numbers | `3 + 4i`, `2j`, `2 ang 90` | `polar(3+4i)` writes `5 ang 53.13010235`. `abs`, `arg`, `re`, `im` and `conj` take a number apart. A part that is ten digits smaller than the other shows as 0. |
+| Complex Numbers | `3 + 4i`, `2j`, `2 ang 90` | `polar(3+4i)` writes `5 ang 53.13010235`. `abs`, `arg`, `re`, `im` and `conj` take a number apart. A part that is a million million times smaller than the other shows as 0. |
 | Whole Numbers | `0xFF`, `0b1010`, `0o17` | `hex(144)`, `bin(10)` and `oct(64)` write one in that base. They are exact below 2^53. |
 | Bits | `&` `\|` `xor` `~` `<<` `>>` | `1 << 2 + 1` is 8, as in C. A negative result keeps its sign: `hex(-1)` is `-0x1`. |
 | Bits of a Width | `hex(-1, 32)` | It gives `0xFFFFFFFF`, as a program stores it. The width is 1 to 53 bits. A width of 8 takes -128 to 255. |
@@ -37,7 +37,7 @@ is made of them, inches to miles, tonnes to ounces, litres, hours and days, ener
   `plot(f(x), -2, 2, 0, 4)` that of y too.
 - Z and C move the cursor by a fifth of a square, so x stays a round number. At the edge the graph follows.
 - F and X zoom by two around the cursor. Fn with F X Z C moves the graph by a quarter of the screen.
-- The line above the graph has the function, and `x` and `y` at the cursor, or `no real y`.
+- The line above the graph has the function, and `x` and `y` at the cursor, or `No Real y`.
 
 ## Decisions
 
@@ -51,13 +51,7 @@ is made of them, inches to miles, tonnes to ounces, litres, hours and days, ener
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [expression.zig](../../../apps/calculator/src/expression.zig) | It reads and calculates a line. Its first lines have the order of the operators. |
-| [number.zig](../../../apps/calculator/src/number.zig) | It has a number, complex or with units, and writes a result with ten digits. |
-| [units.zig](../../../apps/calculator/src/units.zig), [tools.zig](../../../apps/calculator/src/tools.zig) | They have the tables of units and tools. A test runs the example of every tool. |
-| [graph.zig](../../../apps/calculator/src/graph.zig) | It draws the graph and its cursor. |
-| [calculator.zig](../../../apps/calculator/src/calculator.zig) | It draws the screens. |
+The [README of the app](../../../apps/calculator/README.md) says how it works: the parser, the values with their units, and the graph.
 
 ## Tested
 

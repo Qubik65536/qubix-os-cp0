@@ -13,8 +13,9 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 1. Find out why an iPhone doesn't list [Keyboard](4-apps/05-keyboard.md). A Mac does. The [Hardware Tests](6-hardware-tests.md) have the
    steps for the owner.
-2. Look at the size of the download for Linux, 309 MB. Most of it is probably information for debuggers.
-3. Ask the owner for a yes to the version tag.
+2. Bring private messages to the CC1101 cap too, if its small packets and the rules leave room.
+3. Look at the size of the download for Linux, 309 MB. Most of it is probably information for debuggers.
+4. Ask the owner for a yes to the version tag.
 
 **How we decide** (set by the owner on Dec 22, 2026): The agent designs the screens, keeps the keys and patterns that
 Qubix OS already has, and records each choice with its reason on the page of the app or the part. Risky changes to the device and version tags need the
@@ -98,6 +99,8 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 21 | **Qubix OS ran on a CardputerZero for the first time.** We added `./qubix push`, the password prompt, and Pinyin through Rime. We reviewed the whole kit and built each of the findings: `kit.Screen`, forms, questions, menus and key hints. |
 | Dec 22 | We added All Apps and Remove, Music, the rest of Settings, voice in Messages, Satellites, Aircraft, Radio, external keyboards and screenshots. We also made the Debian package, and tried it with a restart straight into Qubix OS. |
 | Dec 22 | From the owner's tests came names of their own for Music and Keyboard in Bluetooth lists, covers from a phone, long names that scroll, and the orange music keys. These documents got their new order. |
+| Dec 22 | Rime comes with the package, and one command adds the larger dictionary Rime-ice. The pages are numbered in reading order. Every text, also on the screen, is a full sentence or a name in Title Case, and apps show their titles, such as Bank Shot. |
+| Dec 22 | Messages got private channels with a password, regions with their own airtime, and sending over the LoRa cap, which nobody has tried yet. Settings updates everything or one package. Shift and a number types a symbol. Music has a calmer minimal look and a song list with larger rows. Each app has a README about how its program works. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

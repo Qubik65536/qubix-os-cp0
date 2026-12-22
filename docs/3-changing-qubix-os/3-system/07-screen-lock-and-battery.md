@@ -24,8 +24,8 @@ Hold Tab for 3 seconds to lock. Tab and then Enter unlock.
 | --- | --- |
 | Time and Date | They show the time, and a date such as `Dec 18, 2026`. Dates look like this everywhere. |
 | **Bat** | It shows the charge of the battery. |
-| **Net** | It shows the name of the Wi-Fi network, cut with `~` when it is long. It says `wi-fi` when there is no name that is text, or `off`. |
-| **Cap** | It says `none`, `lora + gps` or `radio + nfc`. |
+| **Net** | It shows the name of the Wi-Fi network, cut with `~` when it is long. It says `Wi-Fi` when there is no name that is text, or `Off`. |
+| **Cap** | It says `None`, `LoRa + GPS` or `Radio + NFC`. |
 | **Up** | It shows the time since the start. |
 
 The cube scrambles and solves itself, in the colours of the theme. After the Screen Timeout the screen shows only its background, the
@@ -33,7 +33,7 @@ cube stops, and the system asks for no more frames.
 
 ### Low Battery
 
-![Home has an orange 10% at the top right, and a notice says: Battery at 10%. Connect the charger.](../../pictures/battery-low.png)
+![Home has an orange 10% at the top right, and a notice says: Connect the charger: 10% is left.](../../pictures/battery-low.png)
 
 At 10%, and again at 5%, a notice shows for four seconds over whatever is in front. From 10% down the number at the top is in the
 highlight colour. On the charger there is neither. An official app can't show the notice, but the number is there when you are Home

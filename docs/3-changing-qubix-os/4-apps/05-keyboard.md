@@ -19,18 +19,18 @@ Keyboard makes the device the keyboard, mouse and media remote of another comput
 - The computer sees a keyboard, a mouse and media keys in one. Over Bluetooth LE it also sees the battery level. It needs no driver.
 - A key that was down when the screen or the mode changed sends nothing. A fresh press always goes out.
 - **S** changes the system of a computer: Linux, Windows or Mac. That changes only the name of the system key.
-- When USB can't work, the list says why, such as `Password needed`, `No USB device port` or `USB port in use`.
+- When USB can't work, the list says why, such as `Password Needed`, `No USB Device Port` or `The USB port is in use.`
 - For Bluetooth it says one of these:
 
 | Notice | What It Means |
 | --- | --- |
-| `Bluetooth is off` | Bluetooth is off. Turn it on, as the app doesn't do that. |
-| `Bluetooth is blocked` | Airplane Mode or a switch blocks the radio. |
-| `No Bluetooth here`, `No Bluetooth LE here` | There is no adapter, or it can't be a keyboard. |
-| `No Bluetooth service` | BlueZ, the Bluetooth service of Linux, isn't running. |
-| `Bluetooth isn't allowed` | This user may not use BlueZ. On Debian every user may. |
-| `Pair it again` | This device no longer has the pairing. |
-| `No computer connected` | Three minutes have passed. |
+| `Bluetooth is off.` | Bluetooth is off. Turn it on, as the app doesn't do that. |
+| `Bluetooth is blocked.` | Airplane Mode or a switch blocks the radio. |
+| `No Bluetooth Here`, `No Bluetooth LE Here` | There is no adapter, or it can't be a keyboard. |
+| `No Bluetooth Service` | BlueZ, the Bluetooth service of Linux, isn't running. |
+| `Bluetooth isn't allowed.` | This user may not use BlueZ. On Debian every user may. |
+| `Pair it again.` | This device no longer has the pairing. |
+| `No computer connected.` | Three minutes have passed. |
 
 ## Decisions
 
@@ -75,9 +75,9 @@ This was built on Dec 22, 2026. It needs no root and no password.
 | The pairing screen says that Music and Keyboard pair separately. | A phone sends music over Bluetooth Classic and takes keys over Bluetooth LE, and it may keep a pairing for each. An iPhone asked twice, and nothing said why. |
 | A saved computer that comes while you pair another is turned away without a question. | It has a line of its own in the list. |
 | Only the chosen computer can read the keys or get them. The service exists only during a wait or a session. | Nothing can listen, and nothing is typed on the wrong computer. |
-| Nothing of the service can be read or changed without encryption. | The standard asks for it, and the keys may be a password. |
+| The keys, the report map and the lights can't be read or changed without encryption. | The standard asks for it, and the keys may be a password. |
 | Reconnecting is quiet: the device is in no list, gives no name, and nobody can pair. | Only the saved computer has to find it. |
-| Leaving the front ends a wait: `Stopped when you left`. A session stays, with every key released. | Nobody would see who asks. A look at another app shouldn't cost the connection. |
+| Leaving the front ends a wait, and the list says `It stopped when you left.` A session stays, with every key released. | Nobody would see who asks. A look at another app shouldn't cost the connection. |
 | Keyboard goes on running behind other apps. | A paused program can't release a key. |
 | Ending a session sends the releases first, then disconnects a computer that came for the keyboard. One that was connected before stays. | No key stays down, and music from that computer goes on. |
 | **D** forgets a computer after a question. | Without it a computer whose own pairing is gone could never pair again. The question says that Music needs a new pairing too, as BlueZ keeps one for both. |
@@ -120,7 +120,7 @@ Only the volume keys repeat while you hold them.
 
 ![The countdown of a ten-minute talk has two minutes left.](../../pictures/keyboard-slides.png)
 
-**V** changes between three views. They show only the keys, the elapsed time, or a countdown of 1 to 180 minutes. After the end it says `Time up` and counts on.
+**V** changes between three views. They show only the keys, the elapsed time, or a countdown of 1 to 180 minutes. After the end it says `Time Up`, then `Overtime`, and counts on.
 
 | Choice | Why |
 | --- | --- |
@@ -148,45 +148,11 @@ Esc. A shortcut is the exact keys, on every computer: a saved Ctrl+S sends Ctrl+
 
 ## How It Works
 
-| File | What It Does |
-| --- | --- |
-| [keyboard.zig](../../../apps/keyboard/src/keyboard.zig) | It has the list of computers, the waiting, and the questions. |
-| [session.zig](../../../apps/keyboard/src/session.zig) | It decides what the computer gets for each key, in the five modes. |
-| [mouse.zig](../../../apps/keyboard/src/mouse.zig), [slides.zig](../../../apps/keyboard/src/slides.zig), [macros.zig](../../../apps/keyboard/src/macros.zig), [editor.zig](../../../apps/keyboard/src/editor.zig) | They have the pointer, the timer, the macros and their form. |
-| [output.zig](../../../apps/keyboard/src/output.zig) | It knows what the computer holds down, so that everything can be released. |
-| [hid.zig](../../../apps/keyboard/src/hid.zig), [profile.zig](../../../apps/keyboard/src/profile.zig) | They have the reports, which are the bytes that a computer gets from a keyboard, and know which key types a character. |
-| [transport.zig](../../../apps/keyboard/src/transport.zig) | It is the way to the computer: USB, Bluetooth LE, or a simulated computer. |
-| [gadget.zig](../../../apps/keyboard/src/gadget.zig) | It handles USB. A small helper runs as root, joins ADB's **gadget**, which is what the computer sees on the cable, and goes back at the end. |
-| [computers.zig](../../../apps/keyboard/src/computers.zig) | It has the saved computers. |
+[The README of the program](../../../apps/keyboard/README.md) explains the source files, the reports, USB, the saved files and the limits.
 
 ### How Bluetooth LE Works
 
-[bluetooth.zig](../../../apps/keyboard/src/bluetooth.zig) makes the device a keyboard with BlueZ, as the user, over **D-Bus**, the way in which programs on Linux call each other. **GATT** is how Bluetooth LE offers values that another device
-can read or subscribe to, in groups called services. A keyboard is the HID service, `0x1812`.
-
-| Step | What Happens on D-Bus |
-| --- | --- |
-| Enter on Bluetooth LE | The app asks who owns `org.bluez`, and reads everything that BlueZ knows. |
-| Only for a New Computer | The app keeps Pairable and its time limit in `~/.local/state/qubix/keyboard/bluetooth`, registers an agent at `/qubix/keyboard_agent`, which BlueZ asks about pairing, and sets Pairable for 180 seconds. |
-| The Service | The app calls `RegisterApplication`. BlueZ asks for the objects under `/qubix/keyboard`, with the HID service, the battery if there is one, and the device information if BlueZ has none. |
-| Being Found | The app calls `RegisterAdvertisement`. For a new computer the device is discoverable and has the name with `Keyboard` after it, cut to the 29 bytes that fit. For a saved one it is not discoverable and gives no name. |
-| Music at the Same Time | The agent lets a device that had paired before use the services for sound. At the end a device with a `MediaTransport1` stays connected. |
-| A Computer Reads or Subscribes | BlueZ passes each call on with the computer's path. Only the chosen one gets an answer; one that nobody has decided about yet waits up to 24 seconds for the user. |
-| A Computer Subscribes to a Report | BlueZ calls `AcquireNotify`. The app makes a pair of sockets and gives BlueZ one end. Each kind of report has its own. |
-| The Session | It starts once the computer wants the keyboard, the mouse and the media keys, or 1.5 seconds after it wants the keyboard. The advertisement and the agent go, and Pairable is put back. |
-| The End | The app sends the releases, waits up to 0.3 seconds until BlueZ has read them, and then takes everything back. |
-
-**One socket for one computer.** BlueZ can also send a value to every computer that has subscribed. The app refuses that way, with the error after which BlueZ doesn't try it. So
-another computer that is connected can't hear the keys.
-
-**No key stays down.** Each socket starts with an empty report, so nothing stays from an earlier session. If the app crashes, BlueZ takes the service away. What the
-computer then does with a key that was down is still to check with real ones.
-
-**What real BlueZ showed.** It changes Pairable by itself when an agent comes and goes, and answers `Busy` to the app's own change meanwhile, so the app tries again after 0.1
-seconds. A connection ends the advertisement: when a computer comes that isn't the right one, the app registers it again. When a saved computer encrypts just as BlueZ takes the
-connection, BlueZ can drop it after four seconds; the computer then comes again, and the wait goes on.
-
-**After a crash** BlueZ ends pairing itself after the 180 seconds. The next start finds the state file and puts both values back.
+[Its Section in the README](../../../apps/keyboard/README.md#bluetooth-le) has the steps between the app, BlueZ and the computer.
 
 ## Tested
 
@@ -198,6 +164,8 @@ connection, BlueZ can drop it after four seconds; the computer then comes again,
 - It was tested **headless**, without a screen, with a simulated computer that records every report. This covers each mode over USB and over Bluetooth LE.
 - **With the real BlueZ 5.82** in a virtual machine with Debian's kernel 6.12, simulated radios and a scripted laptop and phone, these were tested once by hand: pairing with a code and without, a refusal,
   reconnecting, two computers at once, forgetting, a crash of the app, and a BlueZ that was killed in a session. That test isn't part of the repository.
+  When a saved computer encrypts just as BlueZ takes the connection, BlueZ can drop it after four seconds. The computer then comes again, and the wait goes on.
+- What a computer does with a key that was down when the app crashed is **still to check**. BlueZ takes the service away then.
 - Other computers and phones **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 In the emulator an invented laptop asks after a second.

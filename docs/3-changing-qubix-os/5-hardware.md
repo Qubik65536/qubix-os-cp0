@@ -110,6 +110,7 @@ Each key has up to three legends:
   On `A S D` they are mute, quieter and louder. See the
   [emulator keyboard layout](../../emulator/src/keyboard.rs) and
   [Media Remote](4-apps/05-keyboard.md#media-remote).
+- **Shift with a number has no code of its own.** The driver sends Shift and the number, and the kit makes the symbol of a PC keyboard of it.
 - **The Sym characters have codes of their own.** `!` arrives with the code that means `[` on a PC keyboard.
   [keyboard.zig](../../kit/keyboard.zig) maps those codes to their printed symbols.
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
@@ -154,7 +155,7 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | USB Gadget Bound Again | After an unbind and a bind without a gap the computer didn't see the change: `state` stayed `not attached` for ten minutes, with `UDC` set, until the cable was plugged in again. After that the computer took ADB, a boot keyboard and a pointer in one gadget, and `/dev/hidg0` took a report. `soft_connect` beside `state` takes `disconnect` and `connect`, for root only. Whether it does the same as the cable is to check. |
 | Sudo | `sudo` asks the first user for a password, so `sudo -n` is refused. In a container with the same Debian, trixie with `sudo` 1.9.16p2, `sudo -S -v` with the password lets `sudo -n` of the same app work after it. This was checked on the device, also that a wrong password is refused. `/etc/sudoers.d/010_global-tty` sets `timestamp_type=global`, so after the right password every program of the user can use `sudo` for a while. |
 | Official Apps | Their desktop entries are in `/usr/share/APPLaunch/applications`: 15 on the stock image. They read the keyboard and draw to `/dev/fb0` by themselves, run without root and survive SIGSTOP, but keys typed meanwhile wait in their queue. The packages for the CC1101 and GPS caps bring a `sudo` rule for their own program, so these three run as root without a password. |
-| Chinese Input | `librime1t64` 1.13.1 and `rime-data-luna-pinyin` come from Debian. The first start takes 0.5 s, a key 11 to 60 ms, and `qubix-pinyin` has 13 MB resident when it starts and 24 MB after 30 sentences. |
+| Chinese Input | `librime1t64` 1.13.1 and `rime-data-luna-pinyin` come from Debian. The first start takes 0.5 s, a key 11 to 60 ms, and `qubix-pinyin` has 13 MB resident when it starts and 24 MB after 30 sentences. With Rime-ice the first start takes 1.7 s, the slowest key of a sentence 15 to 100 ms, and it has 44 MB and then 76 MB resident, of which 30 MB can't be read from the card again. Downloading and trying Rime-ice took 76 s over Wi-Fi. |
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not. |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click. |
 | Camera | It is an IMX219, mounted upside down, and `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor. |
@@ -216,7 +217,7 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 - Check SPI through [spi.zig](../../kit/spi.zig), and that the user may open `/dev/spidev0.1` without root with a cap on.
 - Try [NFC](4-apps/09-nfc.md) with real tags. Use a second reader for a written tag and for a card that the device imitates. Record which phones and apps read each type of message.
 - Try [Infrared](4-apps/10-infrared.md) with a real remote, also with held buttons that send repeat codes.
-- Try [push-to-talk](4-apps/07-messages.md) between two devices. Note the delay, how well speech is understood, and lost packets. Check which radio settings and how much airtime are allowed in the region.
+- Try [push-to-talk](4-apps/07-messages.md) between two devices. Note the delay, how well speech is understood, and lost packets. [Its README](../../apps/messages/README.md#regions) has the settings and the airtime of each region.
 
 **Keyboard for a Computer**
 

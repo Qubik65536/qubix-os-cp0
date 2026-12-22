@@ -9,13 +9,13 @@ Source: [password.zig](../../../kit/password.zig) and [helper.zig](../../../kit/
 
 | It Asks | Ctrl+P Shows It | After a Wrong Password |
 | --- | --- | --- |
-| ![Installing Pocket Dice needs your password. The account is sample, and the field has eight dots.](../../pictures/store-password.png) | ![The same field has sample-1 in it, and the hint is ctrl+p hide.](../../pictures/store-password-shown.png) | ![The field is empty, and the line under it says: Wrong password. 2 tries left.](../../pictures/store-password-wrong.png) |
+| ![Installing Pocket Dice needs your password. The account is sample, and the field has eight dots.](../../pictures/store-password.png) | ![The same field has sample-1 in it, and the hint is Ctrl+P, Hide.](../../pictures/store-password-shown.png) | ![The field is empty, and the line under it says: Wrong password. 2 tries left.](../../pictures/store-password-wrong.png) |
 
 `kit.Password` is one sheet for all: the Store, [Remove](19-official-apps.md#remove), [Settings](../4-apps/01-settings.md), Keyboard and NFC.
 An app first tries its step without a question, since some systems need none and `sudo` remembers a password for some minutes. Only
 when that is refused does the sheet open.
 
-- It says what is about to happen, such as `Keyboard over USB needs your password`, and the account.
+- It says what is about to happen, such as `Keyboard over USB needs your password.`, and the account.
 - The field shows a dot for each character. When there are more than fit, a number says how many.
 - Enter goes on. Esc cancels, and then nothing has changed.
 - **Ctrl+P** shows the text and hides it again. Each prompt starts with dots.
@@ -43,7 +43,7 @@ started a second time through `sudo -n`, which never asks for a password. Keyboa
 | In the App | In the Helper |
 | --- | --- |
 | `helper.start(io, "usb", .{ .root = true })` runs `sudo -n -- <its own path> --helper usb`. | `kit.helper.serve`, the first line of `main`, runs the step of that name and refuses any other word. |
-| `helper.poll()` reads the answer on each tick, without waiting. | It answers with `keeper.ready("3f980000.usb 0 1")` or `keeper.failed("USB port in use")`. |
+| `helper.poll()` reads the answer on each tick, without waiting. | It answers with `keeper.ready("3f980000.usb 0 1")` or `keeper.failed("The USB port is in use.")`. |
 | `helper.end()` closes the pipe between them. | `keeper.wait` returns false, and the step puts back what it changed. |
 
 - **The way back doesn't depend on the app.** The pipe also closes when the app crashes or is killed.
@@ -62,7 +62,7 @@ the app runs its step with `sudo -n` again, which now works, because `sudo` reme
 password: kit.Password = .{},
 
 // The step was refused.
-self.password.open(io, .{}, "Installing {s} needs your password", .{title});
+self.password.open(io, .{}, "Installing {s} needs your password.", .{title});
 
 // In handleKey, before everything else: the prompt has every key.
 if (self.password.isOpen()) {
@@ -76,7 +76,7 @@ if (self.password.isOpen()) self.password.show(ui, body);
 ```
 
 - The app also calls `leave` when it leaves the front, and `close` when it ends.
-- With `given`, a second refusal is a failure, `sudo refused the step`, so it doesn't ask for ever.
+- With `given`, a second refusal is a failure, `sudo refused the step.`, so it doesn't ask for ever.
 - The screen stays alive while `sudo` checks, which takes about two seconds for a wrong password.
 - The input method is off in the field, and a key held from before does nothing.
 
