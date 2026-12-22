@@ -7,6 +7,7 @@ const kit = @import("kit");
 const nec = @import("nec.zig");
 const remotes = @import("remotes.zig");
 const timings = @import("timings.zig");
+const lirc = @import("lirc.zig");
 const ports = @import("port.zig");
 const Command = @import("command.zig").Command;
 
@@ -143,6 +144,9 @@ const Hold = struct {
 pub const Infrared = struct {
     io: std.Io,
     port: Port = .none,
+    /// What to do without a transmitter or a receiver, when that is known.
+    transmitter_problem: ?[]const u8 = null,
+    receiver_problem: ?[]const u8 = null,
     remotes: Remotes = .{},
     /// Where the remotes are kept. Null keeps changes in memory, as after a file with a mistake.
     path: ?[]const u8 = null,
@@ -642,8 +646,8 @@ pub const Infrared = struct {
                 .rename_not_saved => "Renamed, but not saved",
                 .edited, .refused => self.edit_note,
                 .edit_not_saved => std.fmt.bufPrint(buffer, "{s}, not saved", .{self.edit_note}) catch "",
-                .no_transmitter => "No infrared transmitter",
-                .no_receiver => "No infrared receiver",
+                .no_transmitter => self.transmitter_problem orelse "No infrared transmitter",
+                .no_receiver => self.receiver_problem orelse "No infrared receiver",
                 .send_failed => "Sending failed",
                 // Line 0: the file itself couldn't be read, so no line has the mistake.
                 .file_error => if (self.file_line == 0)
@@ -655,6 +659,15 @@ pub const Infrared = struct {
                 else
                     (if (self.port.canSend()) "Ready to send" else "No infrared transmitter"),
             },
+        };
+    }
+
+    /// The line has a command to type, which needs the room of the page's number too.
+    fn showsCommand(self: *const Infrared) bool {
+        return switch (self.message) {
+            .no_transmitter => self.transmitter_problem != null,
+            .no_receiver => self.receiver_problem != null,
+            else => false,
         };
     }
 
@@ -753,7 +766,7 @@ pub const Infrared = struct {
             self.buttons(ui),
             ui.row().paddingX(.tiny).children(.{
                 ui.text(ui.keepBytes(self.status(&status_buffer))).color(.highlight).grow(),
-                ui.textf("{d} / {d}", .{ self.page() + 1, shown.pages() }).color(.name),
+                if (self.showsCommand()) null else ui.textf("{d} / {d}", .{ self.page() + 1, shown.pages() }).color(.name),
             }),
         });
     }
@@ -1160,6 +1173,21 @@ test "a held button sends its frame, then repeat codes only while held" {
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(6, test_simulated.sends);
     try std.testing.expectEqual(null, app.hold);
+}
+
+test "a missing driver is named with the command that loads it, in full" {
+    test_app = .{ .io = std.testing.io, .transmitter_problem = lirc.transmitter_missing, .receiver_problem = lirc.receiver_missing };
+    const app = &test_app;
+    app.load();
+    var buffer: [48]u8 = undefined;
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqualStrings("sudo dtoverlay gpio-ir-tx gpio_pin=12", app.status(&buffer));
+    _ = letter(app, 'l');
+    try std.testing.expectEqualStrings("sudo dtoverlay gpio-ir gpio_pin=13", app.status(&buffer));
+    var device: lirc.Device = .{};
+    try std.testing.expectEqualStrings(lirc.receiver_missing, device.problem(lirc.receiver_missing));
+    device.found[1] = .{ .is_denied = true };
+    try std.testing.expectEqualStrings("No permission for /dev/lirc1", device.problem(lirc.receiver_missing));
 }
 
 test "without a device it says so, and a file with a mistake is left alone" {

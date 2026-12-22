@@ -49,7 +49,12 @@ const set_send_carrier = request(1, 0x13);
 
 /// The receiver and transmitter are two devices; which number each gets depends on the order
 /// in which their drivers start, so each is known by its features.
-const paths = [_][*:0]const u8{ "/dev/lirc0", "/dev/lirc1", "/dev/lirc2", "/dev/lirc3" };
+const paths = [_][:0]const u8{ "/dev/lirc0", "/dev/lirc1", "/dev/lirc2", "/dev/lirc3" };
+/// What loads the kernel's drivers of the two, until the next restart. The device's config.txt
+/// has both overlays.
+pub const receiver_missing = "sudo dtoverlay gpio-ir gpio_pin=13";
+pub const transmitter_missing = "sudo dtoverlay gpio-ir-tx gpio_pin=12";
+const no_permission = "No permission for ";
 /// A frame still open after this much silence is ended, in case no timeout sample comes.
 const quiet_ms = 200;
 
@@ -57,11 +62,15 @@ pub const Device = struct {
     receiver: ?i32 = null,
     transmitter: ?i32 = null,
     transmitter_features: u32 = 0,
+    /// Each device file that is there, for `--check`: its features, or null when it doesn't open.
+    found: [paths.len]?Found = @splat(null),
     /// Samples read but not yet used.
     pending: [64]u32 = undefined,
     pending_at: usize = 0,
     pending_len: usize = 0,
     silent_ms: u32 = 0,
+
+    const Found = struct { features: ?u32 = null, is_denied: bool = false };
 
     fn control(fd: i32, number: u32, value: *u32) bool {
         return linux.errno(linux.ioctl(fd, number, @intFromPtr(value))) == .SUCCESS;
@@ -71,14 +80,22 @@ pub const Device = struct {
     pub fn open() !Device {
         if (!supported) return error.Unsupported;
         var device: Device = .{};
-        for (paths) |path| {
+        for (paths, &device.found) |path, *found| {
             const opened = linux.open(path, .{ .ACCMODE = .RDWR, .NONBLOCK = true, .CLOEXEC = true }, 0);
-            if (linux.errno(opened) != .SUCCESS) continue;
+            switch (linux.errno(opened)) {
+                .SUCCESS => found.* = .{},
+                .NOENT => continue,
+                else => |err| {
+                    found.* = .{ .is_denied = err == .ACCES or err == .PERM };
+                    continue;
+                },
+            }
             const fd: i32 = @intCast(opened);
             var features: u32 = 0;
             var mode: u32 = undefined;
             var kept = false;
             if (control(fd, get_features, &features)) {
+                found.*.?.features = features;
                 if (device.receiver == null and features & can_rec_mode2 != 0) {
                     mode = mode_mode2;
                     if (control(fd, set_rec_mode, &mode)) {
@@ -97,8 +114,16 @@ pub const Device = struct {
             }
             if (!kept) _ = linux.close(fd);
         }
-        if (device.receiver == null and device.transmitter == null) return error.NoInfraredDevice;
         return device;
+    }
+
+    /// Why there is no receiver, or no transmitter, and what to do. Short enough for a line.
+    pub fn problem(self: *const Device, missing: []const u8) []const u8 {
+        // One that can't be opened may be the one that is missing.
+        inline for (paths, 0..) |path, index| {
+            if (self.found[index]) |found| if (found.is_denied) return no_permission ++ path;
+        }
+        return missing;
     }
 
     pub fn close(self: *Device) void {
