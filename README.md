@@ -4,55 +4,28 @@
 
 **A pocket terminal for the [M5Stack CardputerZero](https://docs.m5stack.com/en/CardputerZero), and an emulator to try it on your desk.**
 
-## Goal
-
 The CardputerZero is a Linux computer about the size of a credit card, with a keyboard and a tiny
 screen. Qubix OS gives it one clear look, made for that keyboard and that screen: a home
 screen like a terminal, a few good tools, and an easy way to add your own apps in Zig, C++,
 Rust or OCaml.
 
-## Current status
+## What works today
 
-These parts are built: **the home screen, search, the lock screen, a first version of every app,
-and the emulator that runs them.**
-
-- Five pages of tiles that you move through with the keyboard, in two themes.
-- Search, and a lock screen with a cube that solves itself.
-- A device skin with all 46 keys, including the Fn and Sym layers.
-- A side panel to change the skin, the theme and the simulated device state, with a live view of events
-  and latency.
-- Text rendered at the resolution of your monitor, or the exact pixels of the device.
-- On macOS and Linux, run a [compatible framebuffer app](docs/how-it-works.md)
-  with `cargo run -- path/to/app`.
-- `./qubix new <language> <app>` creates a small Counter app with a test in Zig, C++, Rust or
-  OCaml, and with `--catalogue` the native demo catalogue: 72 demos that look the same in every
-  language.
-  `./qubix run <app>` installs it and opens it from Home in the emulator. The command
-  needs OCaml 5 with dune.
+- **Home, Search, Quick Controls, the lock screen, the app switcher and help on Fn+H**, in two
+  themes, with English and Pinyin typing.
+- **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
+  GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Recorder, Scope,
+  Tracker, Camera, Python, OCaml, Rust, Go, Store, and three games.
+- **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
+  tested on all three, but has only been used on macOS.
+- **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and
+  opens Qubix OS on the device.
 
 > [!IMPORTANT]
-> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** `./qubix push` opens it there.
-> Most apps have only been tested with the emulator and simulated Linux files.
-
-Every Home tile opens a first version of its app: Settings, Files, Terminal, Network, SSH,
-Keyboard and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor,
-Tailscale, Python, OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace,
-Bank Shot and Key Lab. Text fields take Pinyin with Ctrl+Space, starting with Search. Apps for the caps and the
-radios have only run on simulated hardware. Settings only stores its values so far.
-The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
-
-### Offline demos
-
-Download either HTML file from GitHub with **Download raw file** and open it in a browser.
-
-- [First-time setup](docs/walkthrough.html) starts with a greeting. Type `hi` to light
-  the first face of the cube. Press Enter for five keyboard lessons. A fresh image
-  continues to simulated Linux setup. Home then offers the launcher tour.
-- [UI Kit catalogue](docs/catalogue.html) runs the Zig launcher and widgets alongside
-  interactive component sketches. Press Space to search for a component.
-
-To [rebuild both demos](docs/how-it-works.md#browser-catalogue), run
-`zig build catalogue` with Zig and Python 3 installed.
+> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
+> were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
+> simulated hardware, and the settings are only stored: they don't change the backlight, the volume
+> or the radios yet. There is no installer and no published release.
 
 | | |
 | --- | --- |
@@ -61,102 +34,75 @@ To [rebuild both demos](docs/how-it-works.md#browser-catalogue), run
 | ![Search](docs/pictures/search.png) | ![Lock screen](docs/pictures/lock.png) |
 | Search | The lock screen |
 
-## Where it's going
-
-The [plan](docs/plan.md) tracks each step. [Steps 1–5 are complete](docs/plan.md#done).
-Steps 6 and 7 have first versions of every app. The apps are being checked on the device now.
-
-1. [Emulator](docs/design.md#the-emulator) and [home screen](docs/design.md#home).
-2. [The connection to Linux](docs/how-it-works.md#the-two-hosts), tested with simulated files.
-3. [Automatic builds](#build-and-test) for macOS, Linux and Windows.
-4. [Search](docs/design.md#search) and the [lock screen](docs/design.md#lock-screen).
-5. [The `./qubix` command](docs/design.md#apps) to create, install, run and compare apps, with an
-   [interactive demo catalogue](docs/design.md#app-templates) in four languages.
-6. **Now** · [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
-   [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the [app switcher](docs/design.md#app-switcher).
-7. [Network](docs/design.md#network), [SSH](docs/design.md#ssh), [Tailscale](docs/design.md#tailscale),
-   [Keyboard and mouse](docs/design.md#keyboard-and-mouse), [GPS](docs/design.md#gps-track-logging), [LoRa messages](docs/design.md#lora-text-and-voice),
-   the [Sub-GHz listener](docs/design.md#sub-ghz-listener) and [NFC](docs/design.md#nfc).
-8. [Install alongside your current launcher](docs/plan.md#8-on-the-device).
-   [Switch the default](docs/design.md#switching-the-default-launcher) in either
-   direction on the next boot or immediately with `--now`. Not built yet.
-9. [An SD card image](docs/plan.md#9-sd-card-image) built from the same package.
-
-## Try it
+## Try it on your computer
 
 You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
-[rustup](https://rustup.rs). The emulator asks rustup for the exact Rust version by itself.
+[rustup](https://rustup.rs). The emulator asks rustup for the exact Rust version by itself. The
+first build takes a few minutes.
 
-1. Build the system, then start the emulator. The first time takes a few minutes, because the
-   window library is large.
-
-   ```sh
-   zig build
-   cd emulator
-   cargo run
-   ```
-
-2. Press **C** to move right, until you reach the second page.
-3. Press **Enter** to open a tile, and **Esc** to go back.
-4. Press **X** to move down. Then click **fn** on the device and after it **F**: the selection
-   moves up, as on the real keyboard.
-5. Right-click the device. In the panel, choose **gray** and **orange**.
+```sh
+zig build
+cd emulator
+cargo run
+```
 
 | To | Do this |
 | --- | --- |
 | move | F X Z C, or the arrow keys |
+| open, and go back | Enter, and Esc |
 | search | Space, then type |
-| lock | hold Tab; then Tab and Enter to unlock |
-| go back, or go home | tap Esc, or hold it |
-| open or close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
-| move the window | drag the skin |
-| see the real pixels of the display | choose **device** under **resolution** in the side panel |
+| see all keys of a screen | click **fn** on the device, then **H** |
+| open the side panel, with the skin, theme and simulated battery | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
-![The emulator with its side panel open](docs/pictures/panel.png)
+[Using Qubix OS](docs/user-guide.md) explains the rest.
 
-### Your own app
+**In a browser, without building anything:** download [First-time setup](docs/walkthrough.html) or
+the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub and open it.
+
+## Use it on a device
+
+You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the stock Settings and
+connect the device with USB-C.
 
 ```sh
-./qubix new rust my-app    # or zig, cpp, ocaml; the app goes into apps/my-app
-./qubix run my-app         # builds it, installs it and opens it from Home
+./qubix push    # builds Qubix OS, sends it and opens it
+./qubix stop    # brings the stock launcher back
 ```
 
-The app starts as Counter: `src/counter.rs` (or `.zig`, `.cpp`, `.ml`) has its keys, its view
-and its tests, and `./qubix test my-app` runs them. Add `--catalogue` to `new` for the
-catalogue of 72 demos to copy from instead. Esc on the app's first screen quits it, and Home
-shows it on a page of its own. Holding Esc goes Home from anywhere,
-and Fn+Tab switches back to it.
-`./qubix` without arguments lists every command. See
-[apps from a template](docs/how-it-works.md#apps-from-a-template).
+Everything goes into one folder, and the stock launcher stays as it is. See
+[Open Qubix OS on the device](docs/qubix.md#open-qubix-os-on-the-device).
 
-### Ready-made downloads
+## Make an app
 
-The [release workflow](.github/workflows/release.yml) builds the emulator and the system
-for macOS, Linux and Windows and attaches them to each GitHub release. No release has
-been published yet. Every automatic build also keeps its programs as a download on its
-run page. On macOS, the downloaded programs aren't signed; allow them under Privacy &
-Security, or remove the quarantine with `xattr -dr com.apple.quarantine` on the folder.
+```sh
+./qubix new rust my-app            # or zig, cpp, ocaml; the app goes into apps/my-app
+./qubix run my-app                 # builds it and opens it from Home in the emulator
+./qubix install --device my-app    # puts it on Home on the device, after a push
+```
 
-## How it works
-
-The emulator runs an app as a child process. It sends input events to the app and displays the frames
-that the app writes into a [framebuffer](docs/how-it-works.md#the-framebuffer).
+The app starts as a small counter with a test. Add `--catalogue` to `new` for 72 demos to copy
+from instead. OCaml apps run in the emulator only so far. [The ./qubix command](docs/qubix.md) shows
+every command with its output.
 
 ## Documentation
 
-| To read about | Go to |
-| --- | --- |
-| screens, keyboard controls and [planned tools](docs/design.md#tools-in-the-first-version) | [Design](docs/design.md) |
-| completed work, the current step and [design review order](docs/plan.md#design-review) | [Plan](docs/plan.md) |
-| the emulator, the app interface and tests | [How it works](docs/how-it-works.md) |
-| hardware, caps and [checks still needed](docs/device.md#to-check) | [Device](docs/device.md) |
+| Document | For | What is in it |
+| --- | --- | --- |
+| [Using Qubix OS](docs/user-guide.md) | you hold the device, or try the emulator | the keys, the screens, and each app: what it does and what doesn't work yet |
+| [The ./qubix command](docs/qubix.md) | you make apps, or put Qubix OS on a device | every command with its output, where files go, troubleshooting |
+| [Hardware tests](docs/hardware-tests.md) | you have a cap, a tag or a remote to test with | what to try and what should happen |
+| [How it works](docs/how-it-works.md) | you write apps, or change Qubix OS | the kit, the emulator, the app interface and tests |
+| [Design](docs/design.md) | you want to know what a screen should do, and why | screens, keys, themes and planned features |
+| [Device](docs/device.md) | you work with the hardware | chips, caps, and what is checked or still to check |
+| [Plan](docs/plan.md) | you follow the project | the current step, what is next and what is done |
 
 ## Build and test
 
 ```sh
-zig build test                              # unit and snapshot tests of the kit and the system
+zig build test                              # unit and snapshot tests of the kit, the system and the apps
 zig build && cd emulator && cargo test      # the emulator, including the real system
+cd scripts/qubix && dune test               # the ./qubix command
 ```
 
 The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
@@ -166,13 +112,18 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | Folder | What is in it |
 | --- | --- |
 | `kit/` | the library for apps: canvas, text, widgets, themes, events (Zig) |
-| `system/` | the home screen (Zig) |
+| `system/` | Home, Search, the lock screen, the app switcher and the tour (Zig) |
+| `apps/` | the apps |
+| `templates/` | what `./qubix new` copies |
 | `emulator/` | the emulator (Rust) |
-| `catalogue/` | the browser preview, Zig adapter and browser checks |
-| `scripts/` | `font.py`, which rasterises the font |
+| `catalogue/` | the browser preview and its checks |
+| `scripts/` | the `./qubix` command (OCaml), and the scripts that make the font and the Pinyin dictionary |
 
-Tested on macOS with Zig 0.17.0 and Rust 1.100.1. Every change is also built and
-tested on Linux and Windows, and the system is built for the device.
+Every change is built and tested on macOS, Linux and Windows, and the system is built for the
+device. The [release workflow](.github/workflows/release.yml) makes ready-made downloads. No
+release has been published yet, but every automatic build keeps its programs as a download on its
+run page. On macOS, the downloaded programs aren't signed; allow them under Privacy & Security, or
+remove the quarantine with `xattr -dr com.apple.quarantine` on the folder.
 
 ## Licence
 
