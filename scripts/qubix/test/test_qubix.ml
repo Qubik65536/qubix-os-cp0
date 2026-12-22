@@ -421,7 +421,8 @@ push) [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
 esac|} );
     ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet|});
     ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
-    ("pgrep", {|[ -e "$FAKE/running" ]|});
+    (* Only the pushed build counts, not an installed Qubix OS. *)
+    ("pgrep", {|[ "$1" = -f ] && [ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && [ -e "$FAKE/running" ]|});
   ]
 
 let device_apps () =
@@ -589,6 +590,39 @@ let shelf () =
   check "the package is there" (Sys.file_exists (Filename.concat into "packages/pixel-pet-1.2.0.tar"));
   Files.remove app
 
+(* The Debian package that ./qubix package makes, with a stand-in for the programs. *)
+let debian () =
+  let root = repository () in
+  let read path = Files.read (Filename.concat root path) in
+  check "the version" (Package.version_of (read "build.zig.zon") |> Result.is_ok);
+  check "no version" (Result.is_error (Package.version_of ".name = .qubix,\n"));
+  let files = Package.files ~read ~licences:Package.licences ~programs:[ ("qubix-system", "\x7fELF") ] in
+  let there = List.map (fun (path, _, _) -> "/" ^ path) files in
+  let text path = match List.find_opt (fun (name, _, _) -> name = path) files with Some (_, text, _) -> text | None -> "" in
+  (* A path that is wrong in a service or the tile would show only on the device. *)
+  List.iter
+    (fun (file, path) ->
+      check (file ^ " names " ^ path) (Str_find.contains (text file) path);
+      check (path ^ " is in the package") (List.mem path there))
+    [
+      ("usr/lib/systemd/user/qubix.service", "/usr/lib/qubix/qubix-system");
+      ("usr/lib/systemd/user/qubix-launcher.service", "/usr/bin/qubix");
+      ("usr/lib/systemd/user/qubix-return.service", "/usr/bin/qubix");
+      ("usr/share/APPLaunch/applications/qubix.desktop", "/usr/bin/qubix");
+    ];
+  check "the picture of the tile" (String.starts_with ~prefix:"\x89PNG" (text "usr/share/APPLaunch/share/images/qubix.png"));
+  check "folders come before what is in them" (Package.folders_of [ "usr/lib/a"; "usr/b" ] = [ "usr"; "usr/lib" ]);
+  List.iter
+    (fun name ->
+      let status = Sys.command (Filename.quote_command "sh" [ "-n"; Filename.concat root ("packaging/" ^ name) ]) in
+      check (name ^ " is a shell script") (Sys.win32 || status = 0))
+    [ "qubix"; "postinst"; "prerm"; "postrm" ];
+  let package = Package.assemble ~version:"1.2.3" ~scripts:[ ("postinst", "#!/bin/sh\n") ] ~files ~compress:Result.ok |> Result.get_ok in
+  check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
+  List.iter
+    (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
+    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
+
 let () =
   names ();
   conf ();
@@ -607,6 +641,7 @@ let () =
   device ();
   emulator_apps ();
   shelf ();
+  debian ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then device_apps ();
   print_endline "qubix: all tests passed"

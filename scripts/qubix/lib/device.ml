@@ -1,8 +1,8 @@
 (* The device commands: push a build to the CardputerZero over ADB, install and remove apps there, stop it, read its log, take a screenshot. *)
 
 (* Runs on the device: as root over ADB, or as the user over SSH. It finds the user by the
-   process that draws on the display, so no name is written here. The stock launcher is the
-   user service of that process; start saves its name, stops it, and starts it again when
+   process that draws on the display, so no name is written here. The launcher is the
+   user service of that process, the stock one or an installed Qubix OS; start saves its name, stops it, and starts it again when
    Qubix ends, even after a crash. QUBIX_HOME keeps every file Qubix writes in ~/qubix-dev/home,
    so one folder holds all that a test leaves on the device. state, add, remove and apps answer
    with a word or with names, which the commands below read. *)
@@ -25,12 +25,14 @@ apps="$dir/home/.local/share/qubix/apps"
 as_user() {
   if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" "$@"; else "$@"; fi
 }
-qubix_running() { pgrep -x qubix-system >/dev/null; }
+# By its path: an installed Qubix OS has a program of the same name, and is a launcher like the stock one.
+program="^$dir/bin/qubix-system"
+qubix_running() { pgrep -f "$program" >/dev/null; }
 case "${1:-}" in
 where) echo "$user $home" ;;
 start)
   if qubix_running; then
-    pkill -x qubix-system
+    pkill -f "$program"
     for _ in 1 2 3 4 5 6 7 8 9 10; do qubix_running || break; sleep 0.5; done
   elif [ -n "$pid" ]; then
     unit=$(sed -n 's|.*/\([^/]*\.service\)$|\1|p' "/proc/$pid/cgroup")
@@ -67,7 +69,7 @@ run)
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
 stop)
-  if qubix_running; then pkill -x qubix-system; echo "Stopped Qubix. The stock launcher comes back."; else echo "Qubix isn't running."; fi
+  if qubix_running; then pkill -f "$program"; echo "Stopped Qubix. The launcher from before comes back."; else echo "Qubix isn't running."; fi
   ;;
 state)
   if [ ! -x "$dir/bin/qubix-system" ]; then echo missing
