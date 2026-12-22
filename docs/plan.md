@@ -15,9 +15,9 @@ device.
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
 **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
-the password prompt, Pinyin through Rime, and opening an official app from Home. The Store's
-[open points](design.md#store) are design rounds. The Store's official catalogue, the new order
-of Home, the bolt for the charger, the way to a cap's hardware, volume and brightness, and the
+opening an official app from Home. The Store's [open points](design.md#store) are design rounds.
+The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
+cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
 [guides](user-guide.md) are built (Dec 21, 2026).
 
 Before it, on Dec 21, 2026, every app was compared with its design, code, tests and pictures,
@@ -82,15 +82,17 @@ of the official CardputerZero catalogue as well as Qubix's own. Browsing them an
 install them with `apt` are built. To build: Home shows an installed official app and hands it the
 screen and keyboard.
 
-**Decided (Dec 21, 2026), not built yet:**
+**Decided and built (Dec 21, 2026):**
 
 - **Root through a password prompt.** Installing in the Store, Keyboard over USB and NFC's overlay
   need root, and `sudo` on the stock system asks for a password. Qubix asks for it on the screen,
   gives it to `sudo` and never keeps it. Qubix adds no `sudo` rule: one for `apt-get` would give
-  every program of the user full root.
+  every program of the user full root. Tried on the device: the prompt, a wrong password and
+  cancelling. Still to try there: the right password, so an install and Keyboard over USB.
 - **Pinyin through [Rime](https://rime.im/).** One small program holds it for all apps. It starts
   when a field switches to Chinese and ends after 3 minutes without typing, and its memory is free
-  again. Without Rime, as in the browser, the small built-in dictionary stays.
+  again. Without Rime, as in the browser, the small built-in dictionary stays. On the device it
+  finds 25 of 30 test sentences at once, answers a key within 60 ms and takes up to 24 MB.
 
 **Not connected yet.** Settings and Quick Controls change the volume, mute and the backlight at once,
 tried on the device on Dec 21, 2026. They only store the radios and the power switches; an app
