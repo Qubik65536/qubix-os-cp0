@@ -341,14 +341,13 @@ only to people who are signed in:
 3. Under **Artifacts**, take `qubix-emulator-macos`, `qubix-emulator-linux` or
    `qubix-emulator-windows`.
 
-Unpack it and start `qubix-emulator`. It finds `qubix-system` beside it. **The download has only
-these two programs.** Home, Search, Quick Controls and the lock screen work, but the tiles of the
-apps open a placeholder. Build Qubix OS yourself to use the apps.
+Unpack it and start `qubix-emulator`. It finds Qubix OS and its apps beside it. `qubix-os-device` in the same
+list is the [Debian package](install.md) for a CardputerZero.
 
 - **macOS** blocks the programs, because they aren't signed. Allow them under **Privacy & Security**
   in System Settings, or run `xattr -dr com.apple.quarantine <folder>`.
 - **macOS and Linux:** when the terminal says `Permission denied`, run
-  `chmod +x qubix-emulator qubix-system`.
+  `chmod +x qubix-*` in the folder.
 - **Linux** needs the libraries of the [Linux part](#linux).
 
 A [release workflow](../.github/workflows/release.yml) is ready to make the downloads of a first
@@ -378,4 +377,4 @@ build can make again. Delete them when you need the room. An app has its own `zi
 
 ---
 
-[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · **Building** · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [How it works](how-it-works.md) · [Device](device.md)
+[README](../README.md#documentation) · [Installing](install.md) · [Using Qubix OS](user-guide.md) · **Building** · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [How it works](how-it-works.md) · [Device](device.md)

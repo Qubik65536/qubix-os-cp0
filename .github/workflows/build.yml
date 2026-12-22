@@ -103,9 +103,38 @@ jobs:
       - name: Collect the programs
         run: |
           mkdir download
-          cp zig-out/bin/qubix-system* emulator/target/debug/qubix-emulator* download/
+          cp zig-out/bin/qubix-* emulator/target/debug/qubix-emulator* download/
           rm -f download/*.d download/*.pdb
       - uses: actions/upload-artifact@v7
         with:
           name: qubix-emulator-${{ matrix.name }}
           path: download
+
+  # The Debian package for the device. Debian 13 has OCaml 5, which Ubuntu 24.04 doesn't.
+  package:
+    name: package for the device
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 45
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev ocaml ocaml-dune xz-utils
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Install Rust for the device
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target aarch64-unknown-linux-gnu
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Test the ./qubix command
+        working-directory: scripts/qubix
+        run: dune test
+      - name: Build the package
+        run: ./qubix package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qubix-os-device
+          path: zig-out/package/*.deb
