@@ -1,9 +1,10 @@
 //! Transports: how reports reach the computer. The simulated one records every report for the
 //! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device: the USB
-//! gadget is untested, and Bluetooth LE is planned and only reports its state.
+//! gadget is untested with a computer, and Bluetooth LE is planned and only reports its state.
 
 const std = @import("std");
-const builtin = @import("builtin");
+const kit = @import("kit");
+const gadget = @import("gadget.zig");
 const hid = @import("hid.zig");
 
 pub const Kind = enum {
@@ -114,115 +115,34 @@ pub const Simulated = struct {
     }
 };
 
-/// The USB gadget: a boot keyboard, and the mouse and media keys on a second device, set up
-/// through configfs when a session starts and taken away when it ends. Untested: it needs root, the dwc2 controller in device mode and the
-/// side switch on Slave, which turns off the internal hub with Ethernet and the other ports.
+/// The USB gadget: a boot keyboard, and the mouse and media keys on a second device. A helper
+/// that runs as root sets it up when a session starts and takes it away when it ends (see
+/// gadget.zig); this side writes the reports. Untested with a computer. It needs the side
+/// switch on Slave, which turns off the internal hub with Ethernet and the other ports.
 pub const UsbGadget = struct {
     const check_ms = 250;
     /// The computer asks for reports every few milliseconds. One that takes none for this long
     /// is asleep or gone, and an app that waited for it would stand still.
     const write_timeout_ms = 500;
-    const function_names = [_][]const u8{ "keyboard", "pointer" };
 
     io: std.Io,
-    /// The folder of this gadget in configfs, the folder of the controllers, and the start of
-    /// the names of the devices that take reports. The tests put a folder of their own here.
-    root: []const u8 = "/sys/kernel/config/usb_gadget/qubix-keyboard",
+    helper: kit.helper.Helper = .{},
+    /// The tests put a helper and folders of their own here.
+    helper_options: kit.helper.Helper.Options = .{ .root = true },
     controllers: []const u8 = "/sys/class/udc",
     nodes: []const u8 = "/dev/hidg",
-    /// Why it is unavailable, for the screen.
-    reason: []const u8 = "",
     link: State = .idle,
     keyboard_node: ?std.Io.File = null,
     pointer_node: ?std.Io.File = null,
+    /// What the helper said: the controller, and the numbers of the two devices.
     controller: [64]u8 = undefined,
     controller_len: usize = 0,
+    numbers: [2]u32 = undefined,
     since_check_ms: u32 = 0,
 
-    fn pathOf(self: *const UsbGadget, buffer: []u8, comptime format: []const u8, arguments: anytype) ![]const u8 {
-        return std.fmt.bufPrint(buffer, "{s}/" ++ format, .{self.root} ++ arguments) catch error.NameTooLong;
-    }
-
-    fn setting(self: *UsbGadget, sub_path: []const u8, value: []const u8) !void {
-        var buffer: [512]u8 = undefined;
-        try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = try self.pathOf(&buffer, "{s}", .{sub_path}), .data = value });
-    }
-
-    fn folder(self: *UsbGadget, sub_path: []const u8) !void {
-        var buffer: [512]u8 = undefined;
-        try std.Io.Dir.cwd().createDirPath(self.io, try self.pathOf(&buffer, "{s}", .{sub_path}));
-    }
-
-    fn removeFolder(self: *UsbGadget, sub_path: []const u8) void {
-        var buffer: [512]u8 = undefined;
-        std.Io.Dir.cwd().deleteDir(self.io, self.pathOf(&buffer, "{s}", .{sub_path}) catch return) catch {};
-    }
-
-    /// Takes the gadget apart, in the order that configfs asks for. The functions of a gadget
-    /// that is left standing are busy, so the next session couldn't set them up. What isn't
-    /// there is skipped: after a crash or a failed set up only some of it is.
-    fn takeDown(self: *UsbGadget) void {
-        var buffer: [512]u8 = undefined;
-        const cwd = std.Io.Dir.cwd();
-        cwd.access(self.io, self.root, .{}) catch return;
-        self.setting("UDC", "\n") catch {};
-        for (function_names) |name| {
-            cwd.deleteFile(self.io, self.pathOf(&buffer, "configs/c.1/hid.{s}", .{name}) catch return) catch {};
-        }
-        for ([_][]const u8{ "configs/c.1/strings/0x409", "configs/c.1", "functions/hid.keyboard", "functions/hid.pointer", "strings/0x409" }) |sub_path| {
-            self.removeFolder(sub_path);
-        }
-        cwd.deleteDir(self.io, self.root) catch {};
-    }
-
-    fn function(self: *UsbGadget, comptime name: []const u8, protocol: []const u8, length: []const u8, descriptor: []const u8) !void {
-        try self.folder("functions/hid." ++ name);
-        try self.setting("functions/hid." ++ name ++ "/protocol", protocol);
-        try self.setting("functions/hid." ++ name ++ "/subclass", protocol);
-        try self.setting("functions/hid." ++ name ++ "/report_length", length);
-        try self.setting("functions/hid." ++ name ++ "/report_desc", descriptor);
-        var target: [512]u8 = undefined;
-        var link: [512]u8 = undefined;
-        try std.Io.Dir.cwd().symLink(
-            self.io,
-            try self.pathOf(&target, "functions/hid.{s}", .{name}),
-            try self.pathOf(&link, "configs/c.1/hid.{s}", .{name}),
-            .{},
-        );
-    }
-
-    /// The first USB device controller, such as the dwc2 one.
-    fn findController(self: *UsbGadget) !void {
-        var dir = try std.Io.Dir.cwd().openDir(self.io, self.controllers, .{ .iterate = true });
-        defer dir.close(self.io);
-        var entries = dir.iterate();
-        const entry = try entries.next(self.io) orelse return error.NoController;
-        if (entry.name.len > self.controller.len) return error.NameTooLong;
-        @memcpy(self.controller[0..entry.name.len], entry.name);
-        self.controller_len = entry.name.len;
-    }
-
-    fn setUp(self: *UsbGadget) !void {
-        try self.findController();
-        // The kernel makes this folder when its gadget module is loaded.
-        const parent = std.fs.path.dirnamePosix(self.root) orelse return error.NoGadgets;
-        std.Io.Dir.cwd().access(self.io, parent, .{}) catch return error.NoGadgets;
-        try self.folder("strings/0x409");
-        try self.folder("configs/c.1/strings/0x409");
-        try self.setting("idVendor", "0x1d6b"); // the Linux Foundation, for gadgets
-        try self.setting("idProduct", "0x0104"); // a composite gadget
-        try self.setting("bcdDevice", "0x0100");
-        try self.setting("bcdUSB", "0x0200");
-        try self.setting("strings/0x409/manufacturer", "Qubix");
-        try self.setting("strings/0x409/product", "Qubix keyboard and mouse");
-        try self.setting("strings/0x409/serialnumber", "qubix");
-        try self.setting("configs/c.1/strings/0x409/configuration", "Keyboard and mouse");
-        // Self-powered: the device has its own battery.
-        try self.setting("configs/c.1/bmAttributes", "0xc0");
-        try self.setting("configs/c.1/MaxPower", "100");
-        try self.function("keyboard", "1", "8", hid.usb_keyboard_descriptor);
-        try self.function("pointer", "0", "6", hid.usb_pointer_descriptor);
-        try self.setting("UDC", self.controller[0..self.controller_len]);
+    /// Why it is unavailable, for the screen.
+    pub fn reason(self: *const UsbGadget) []const u8 {
+        return self.helper.text();
     }
 
     /// The controller's state, such as "configured" once a computer has taken the gadget.
@@ -233,23 +153,15 @@ pub const UsbGadget = struct {
         return std.mem.trim(u8, text, " \n");
     }
 
-    /// The device that takes the reports of a function. The kernel numbers them in turn over all
-    /// gadgets, so the function says which one is its own.
-    fn openNode(self: *UsbGadget, name: []const u8) !std.Io.File {
-        var path_buffer: [512]u8 = undefined;
-        var buffer: [32]u8 = undefined;
-        const cwd = std.Io.Dir.cwd();
-        const text = try cwd.readFile(self.io, try self.pathOf(&path_buffer, "functions/hid.{s}/dev", .{name}), &buffer);
-        var numbers = std.mem.splitScalar(u8, std.mem.trim(u8, text, " \n"), ':');
-        _ = numbers.first(); // the driver's number, the same for all
-        const minor = try std.fmt.parseInt(u32, numbers.rest(), 10);
-        const path = std.fmt.bufPrint(&path_buffer, "{s}{d}", .{ self.nodes, minor }) catch return error.NameTooLong;
-        return cwd.openFile(self.io, path, .{ .mode = .write_only });
+    fn openNode(self: *UsbGadget, number: u32) !std.Io.File {
+        var buffer: [512]u8 = undefined;
+        const path = std.fmt.bufPrint(&buffer, "{s}{d}", .{ self.nodes, number }) catch return error.NameTooLong;
+        return std.Io.Dir.cwd().openFile(self.io, path, .{ .mode = .write_only });
     }
 
     fn openNodes(self: *UsbGadget) !void {
-        if (self.keyboard_node == null) self.keyboard_node = try self.openNode("keyboard");
-        if (self.pointer_node == null) self.pointer_node = try self.openNode("pointer");
+        if (self.keyboard_node == null) self.keyboard_node = try self.openNode(self.numbers[0]);
+        if (self.pointer_node == null) self.pointer_node = try self.openNode(self.numbers[1]);
     }
 
     fn closeNodes(self: *UsbGadget) void {
@@ -259,39 +171,53 @@ pub const UsbGadget = struct {
         self.pointer_node = null;
     }
 
-    fn reasonFor(err: anyerror) []const u8 {
-        return switch (err) {
-            error.AccessDenied, error.PermissionDenied => "Needs root",
-            error.FileNotFound, error.NoController => "No USB device port",
-            error.NoGadgets => "No USB gadget driver",
-            error.DeviceBusy => "USB port in use",
-            else => "Not available",
-        };
+    /// Reads "<controller> <number> <number>".
+    fn readAnswer(self: *UsbGadget, text: []const u8) !void {
+        var words = std.mem.tokenizeScalar(u8, text, ' ');
+        const name = words.next() orelse return error.NoController;
+        if (name.len > self.controller.len) return error.NameTooLong;
+        for (&self.numbers) |*number| number.* = try std.fmt.parseInt(u32, words.next() orelse return error.NoNumber, 10);
+        @memcpy(self.controller[0..name.len], name);
+        self.controller_len = name.len;
     }
 
     pub fn start(self: *UsbGadget) void {
-        // What a session left that never ended, such as after a crash.
-        self.takeDown();
-        self.setUp() catch |err| {
-            std.log.info("USB device mode is not available: {t}", .{err});
-            self.takeDown();
-            self.reason = reasonFor(err);
-            self.link = .unavailable;
-            return;
-        };
-        self.link = .waiting;
+        self.closeNodes();
+        self.controller_len = 0;
         self.since_check_ms = check_ms;
+        self.link = .waiting;
+        self.helper.start(self.io, gadget.step_name, self.helper_options);
+        if (self.helper.state == .failed) self.link = .unavailable;
+    }
+
+    fn followHelper(self: *UsbGadget) void {
+        const state = self.helper.poll();
+        if (self.link != .waiting and self.link != .connected) return;
+        switch (state) {
+            .ready => if (self.controller_len == 0) self.readAnswer(self.helper.text()) catch {
+                self.link = .unavailable;
+            },
+            .failed => {
+                self.closeNodes();
+                self.link = if (self.link == .connected) .lost else .unavailable;
+            },
+            else => {},
+        }
     }
 
     pub fn advance(self: *UsbGadget, elapsed_ms: u32) void {
-        if (self.link != .waiting and self.link != .connected) return;
+        self.followHelper();
+        if (self.controller_len == 0 or (self.link != .waiting and self.link != .connected)) return;
         self.since_check_ms +|= elapsed_ms;
         if (self.since_check_ms < check_ms) return;
         self.since_check_ms = 0;
         var buffer: [32]u8 = undefined;
         const is_configured = if (self.controllerState(&buffer)) |state| std.mem.eql(u8, state, "configured") else false;
         if (is_configured and self.link == .waiting) {
-            self.openNodes() catch return;
+            self.openNodes() catch |err| {
+                std.log.info("usb: the devices {d} and {d}: {t}", .{ self.numbers[0], self.numbers[1], err });
+                return;
+            };
             self.link = .connected;
         } else if (!is_configured and self.link == .connected) {
             self.closeNodes();
@@ -315,10 +241,11 @@ pub const UsbGadget = struct {
         _ = try result.file_write_streaming;
     }
 
-    /// Takes the gadget away, so that the computer sees the keyboard unplugged.
+    /// Takes the gadget away, so that the computer sees the keyboard unplugged. The helper does
+    /// it, also when this app is gone.
     pub fn end(self: *UsbGadget) void {
         self.closeNodes();
-        if (self.link != .idle and self.link != .unavailable) self.takeDown();
+        self.helper.end();
         self.link = .idle;
     }
 };
@@ -364,7 +291,7 @@ pub const Transport = union(enum) {
     pub fn advance(self: *Transport, elapsed_ms: u32) void {
         switch (self.*) {
             .simulated => |*simulated| simulated.advance(elapsed_ms),
-            .device => |*device| if (device.kind == .usb) device.usb.advance(elapsed_ms),
+            .device => |*device| device.usb.advance(elapsed_ms),
         }
     }
 
@@ -383,14 +310,21 @@ pub const Transport = union(enum) {
         return switch (self.*) {
             .simulated => "Not available",
             .device => |*device| switch (device.kind) {
-                .usb => device.usb.reason,
+                .usb => device.usb.reason(),
                 .bluetooth => "Not built yet",
             },
         };
     }
 
+    /// USB is still being set up, before a cable can be found.
+    pub fn isSettingUp(self: *const Transport) bool {
+        return self.* == .device and self.device.kind == .usb and self.device.usb.helper.state == .working;
+    }
+
     /// How often the transport needs time to pass, or never.
     pub fn pollInterval(self: *const Transport) ?u32 {
+        // Until the helper has put everything back.
+        if (self.* == .device and self.device.usb.helper.state == .ending) return 100;
         return switch (self.state()) {
             .waiting => 100,
             .connected => if (self.* == .device) UsbGadget.check_ms else null,
@@ -477,88 +411,108 @@ test "Bluetooth LE is planned and says so" {
     try std.testing.expectEqual(State.idle, transport.state());
 }
 
-/// Folders that stand in for the kernel's, with one controller that a computer has taken.
+/// A helper that stands in for sudo and the root side, and files that stand in for the kernel's.
 const FakeUsb = struct {
     directory: std.testing.TmpDir,
-    root: [1024]u8 = undefined,
+    sudo: [1024]u8 = undefined,
     controllers: [1024]u8 = undefined,
     nodes: [1024]u8 = undefined,
 
-    fn init(self: *FakeUsb) !UsbGadget {
+    fn init(self: *FakeUsb, script: []const u8) !UsbGadget {
         const io = std.testing.io;
         self.directory = std.testing.tmpDir(.{});
         const dir = self.directory.dir;
-        try dir.createDirPath(io, "gadgets/qubix/functions/hid.keyboard");
-        try dir.createDirPath(io, "gadgets/qubix/functions/hid.pointer");
         try dir.createDirPath(io, "udc/port");
         try dir.writeFile(io, .{ .sub_path = "udc/port/state", .data = "configured\n" });
-        // Another gadget has the first devices.
-        try dir.writeFile(io, .{ .sub_path = "gadgets/qubix/functions/hid.keyboard/dev", .data = "236:3\n" });
-        try dir.writeFile(io, .{ .sub_path = "gadgets/qubix/functions/hid.pointer/dev", .data = "236:4\n" });
-        try dir.writeFile(io, .{ .sub_path = "hidg3", .data = "" });
-        try dir.writeFile(io, .{ .sub_path = "hidg4", .data = "" });
+        for ([_][]const u8{ "hidg3", "hidg4" }) |name| try dir.writeFile(io, .{ .sub_path = name, .data = "" });
+        try dir.writeFile(io, .{ .sub_path = "sudo", .data = script, .flags = .{ .permissions = .fromMode(0o755) } });
         var here: [900]u8 = undefined;
         const path = here[0..try dir.realPathFile(io, ".", &here)];
         return .{
             .io = io,
-            .root = try std.fmt.bufPrint(&self.root, "{s}/gadgets/qubix", .{path}),
+            .helper_options = .{ .root = true, .program = "/bin/qubix-keyboard", .sudo = try std.fmt.bufPrint(&self.sudo, "{s}/sudo", .{path}) },
             .controllers = try std.fmt.bufPrint(&self.controllers, "{s}/udc", .{path}),
             .nodes = try std.fmt.bufPrint(&self.nodes, "{s}/hidg", .{path}),
         };
     }
-
-    fn linkCount(self: *FakeUsb) usize {
-        var count: usize = 0;
-        var target: [1024]u8 = undefined;
-        for ([_][]const u8{ "gadgets/qubix/configs/c.1/hid.keyboard", "gadgets/qubix/configs/c.1/hid.pointer" }) |link| {
-            count += @intFromBool(if (self.directory.dir.readLink(std.testing.io, link, &target)) |_| true else |_| false);
-        }
-        return count;
-    }
 };
 
-test "a USB session writes to the devices of its own functions, and leaves nothing linked" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+const working_helper = "#!/bin/sh\necho 'ready port 3 4'\nread line\n";
+
+/// Lets time pass until the gadget is in a state.
+fn advanceUntil(usb: *UsbGadget, wanted: State) !void {
+    for (0..2000) |_| {
+        usb.advance(UsbGadget.check_ms);
+        if (usb.link == wanted) return;
+        usb.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "a USB session writes to the devices that the helper names, again and again" {
+    if (!kit.helper.supported) return error.SkipZigTest;
     var fake: FakeUsb = undefined;
-    var usb = try fake.init();
+    var usb = try fake.init(working_helper);
     defer fake.directory.cleanup();
-    // The second session needs what the first took apart.
     for (0..2) |_| {
         usb.start();
         try std.testing.expectEqual(State.waiting, usb.link);
-        try std.testing.expectEqual(2, fake.linkCount());
-        usb.advance(UsbGadget.check_ms);
-        try std.testing.expectEqual(State.connected, usb.link);
+        try advanceUntil(&usb, .connected);
         try usb.send(.{ .keyboard = .{ .keys = .{ 4, 0, 0, 0, 0, 0 } } });
         usb.end();
-        try std.testing.expectEqual(0, fake.linkCount());
+        try std.testing.expectEqual(State.idle, usb.link);
     }
+    // The last helper ends once its pipe has closed.
+    for (0..2000) |_| {
+        usb.advance(100);
+        if (!usb.helper.isRunning()) break;
+        usb.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    } else return error.TestUnexpectedResult;
     var buffer: [32]u8 = undefined;
     const sent = try fake.directory.dir.readFile(std.testing.io, "hidg3", &buffer);
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 4, 0, 0, 0, 0, 0 }, sent);
 }
 
-test "a USB set up that fails is taken apart and says why" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
-    const io = std.testing.io;
+test "a computer that goes and a helper that dies end the session" {
+    if (!kit.helper.supported) return error.SkipZigTest;
     var fake: FakeUsb = undefined;
-    var usb = try fake.init();
-    defer fake.directory.cleanup();
-    // A folder where the mouse's setting goes, so that only the keyboard is linked.
-    try fake.directory.dir.createDirPath(io, "gadgets/qubix/functions/hid.pointer/protocol/busy");
-    var transport: Transport = .{ .device = .{ .usb = usb } };
-    transport.start(.usb);
-    try std.testing.expectEqual(State.unavailable, transport.state());
-    try std.testing.expectEqualStrings("Not available", transport.reason());
-    try std.testing.expectEqual(0, fake.linkCount());
-    usb.controllers = "/nowhere";
+    var usb = try fake.init(working_helper);
     usb.start();
-    try std.testing.expectEqualStrings("No USB device port", usb.reason);
-    try std.testing.expectEqualStrings("Needs root", UsbGadget.reasonFor(error.AccessDenied));
+    try advanceUntil(&usb, .connected);
+    try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "udc/port/state", .data = "not attached\n" });
+    try advanceUntil(&usb, .lost);
+    try std.testing.expectError(error.NotConnected, usb.send(.{ .keyboard = .{} }));
+    usb.end();
+    fake.directory.cleanup();
+
+    usb = try fake.init("#!/bin/sh\necho 'ready port 3 4'\nsleep 0.1\n");
+    defer fake.directory.cleanup();
+    usb.start();
+    try advanceUntil(&usb, .connected);
+    try advanceUntil(&usb, .lost);
+    usb.end();
+}
+
+test "USB that can't be set up says why, for each way it can fail" {
+    if (!kit.helper.supported) return error.SkipZigTest;
+    for ([_][2][]const u8{
+        .{ "#!/bin/sh\nexit 1\n", "Needs root: sudo refused" },
+        .{ "#!/bin/sh\necho 'failed USB port in use'\n", "USB port in use" },
+    }) |case| {
+        var fake: FakeUsb = undefined;
+        var transport: Transport = .{ .device = .{ .usb = try fake.init(case[0]) } };
+        defer fake.directory.cleanup();
+        transport.start(.usb);
+        try std.testing.expect(transport.isSettingUp());
+        try advanceUntil(&transport.device.usb, .unavailable);
+        try std.testing.expectEqualStrings(case[1], transport.reason());
+        try std.testing.expect(!transport.isSettingUp());
+        transport.end();
+    }
 }
 
 test "a computer that takes no reports doesn't stop the app" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (!kit.helper.supported) return error.SkipZigTest;
     const io = std.testing.io;
     // A pipe that nobody reads fills up, as the queue of a sleeping computer does.
     const ends = try std.Io.Threaded.pipe2(.{});

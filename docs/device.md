@@ -123,6 +123,8 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
 | Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
 | ADB and SSH | `adbd` runs as root and an SSH server runs |
+| USB gadget | One USB device controller, `/sys/class/udc/3f980000.usb`, and ADB's gadget holds it: `g1` in `/sys/kernel/config/usb_gadget`, with the function `ffs.adb` in `configs/c.1`. A second gadget can't be bound (`EBUSY`), so other functions have to join this one. `usb_f_hid` is a module that isn't loaded, so there is no `/dev/hidg*` at first. A service, `cardputer-adb-hotplug`, watches the gadget to recover ADB |
+| sudo | The first user has `sudo` without a password |
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click |
 | Camera | An IMX219, mounted upside down: `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor |
@@ -177,8 +179,9 @@ source or notes. Check it before relying on it.
 - Check the memory of Go's prompt, `yaegi -i` from the release downloads, on the device. On
   x86-64 it used about 69 MB after `import "fmt"`; the arm64 binary is 43 MB, static and
   stripped.
-- Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
-  block when the computer doesn't read.
+- Check that the USB keyboard and mouse can join ADB's gadget, that ADB comes back after both
+  the start and the end of a session, and whether writes to `/dev/hidg0` block when the
+  computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.
   The [decoder](../kit/keyboard.zig) ignores Fn itself (code 389).
   Check that Ctrl+Tab changes files without inserting a tab or locking.

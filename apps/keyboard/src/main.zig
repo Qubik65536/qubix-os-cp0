@@ -7,6 +7,7 @@
 const std = @import("std");
 const kit = @import("kit");
 const computers = @import("computers.zig");
+const gadget = @import("gadget.zig");
 const macros = @import("macros.zig");
 const storage = @import("storage.zig");
 const Keyboard = @import("keyboard.zig").Keyboard;
@@ -18,6 +19,7 @@ var computers_path: [1024]u8 = undefined;
 var file_buffer: [macros.max_file_size]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
+    if (try kit.helper.serve(init, &.{.{ .name = gadget.step_name, .root = true, .run = gadget.keep }})) return;
     const io = init.io;
     // In the emulator there is no USB port or radio of the device: a simulated computer answers.
     const simulated = init.environ_map.get("QUBIX_FRAMEBUFFER") != null;
@@ -38,6 +40,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
+    _ = @import("gadget.zig");
     _ = @import("hid.zig");
     _ = @import("profile.zig");
     _ = @import("keys.zig");

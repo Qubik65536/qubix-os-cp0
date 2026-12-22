@@ -1712,10 +1712,14 @@ Ethernet while it waits for the cable. All five modes, the Modes list, macros
 and the macro form work against a simulated computer that records every report. The tests
 run each mode over USB and over Bluetooth LE, and check that every report reaches the
 computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
-Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget
-is written but untested on the device. It is set up when a USB session starts and taken away
-when the session ends. When it can't work, the list says why, such as `Needs root`,
-`No USB device port` or `USB port in use`. Bluetooth LE only says `Not built yet`. Macros are saved in
+Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget,
+the kernel's side of a USB device, is written but untested with a computer. It is set up when a
+USB session starts and taken away when the session ends, or when the app does, also after a
+crash. Only that step runs as root, through `sudo` without a password. The device has room for
+one gadget, and ADB has it: the keyboard and the mouse join ADB's gadget and leave it as it was,
+so USB drops for a moment at the start and at the end, and the screen says so. When USB can't
+work, the list says why, such as `Needs root: sudo refused`, `No USB device port` or
+`USB port in use`. Bluetooth LE only says `Not built yet`. Macros are saved in
 `~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
 such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
 field turns Shift on. Tested headless.
@@ -1754,7 +1758,7 @@ Only one destination receives input at a time.
 
 - **USB** uses a data cable in the right USB-C port. Show the
   [effect on the USB hub and Ethernet](device.md#official) before asking
-  the user to set the switch to Slave. Unplugging the cable leaves the
+  the user to set the switch to Slave, and that USB, with ADB, reconnects. Unplugging the cable leaves the
   switch in place. Set it back to Host to restore the hub.
 - **Bluetooth LE** lets you pair a computer or reconnect to a saved one.
   Leave the switch in Host mode to keep the hub available.
