@@ -220,6 +220,9 @@ help, restart the device: the gadget is as before after a restart.
 
 ## 7. Installing in the Store
 
+*Checked on Dec 22, 2026: the prompt, Esc, a wrong password, and an installation with the right one. The other
+steps are open.*
+
 **Needed:** a network, and the password of your user. The Store installs and removes a real package.
 
 | Step | What you should see | Result |

@@ -14,12 +14,16 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Finish the apps that have missing parts**, [step 1 below](#next). [Settings](design.md#settings) has
-everything now; its switches still need a try on the device with the owner's yes.
+**Finish the apps that have missing parts**, [step 1 below](#next). Built and tried on the device on Dec 22, 2026:
+[Settings](design.md#settings), whose switches still need a try with the owner's yes,
+[screenshots](design.md#screenshots) with Fn+J, the [screen timeout](design.md#the-screen-timeout) in every app, Ctrl+P
+to see a typed password, copying and moving in [Files](design.md#files), voice in
+[Messages](design.md#lora-text-and-voice) over the simulated radio, and [Satellites](design.md#satellites).
+[Aircraft](design.md#aircraft) is built and waits for a USB receiver.
 
 [All apps](design.md#all-apps), Remove and [Music](design.md#local-music-and-bluetooth-receiver) are built and
-tried on the device (Dec 22, 2026). Still to try there, by the owner: removing an official app with the
-password and bringing it back, and music from another device over Bluetooth.
+tried on the device (Dec 22, 2026), with the password too. Still to try there, by the owner: music from another
+device over Bluetooth.
 The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
 colours of the theme. Still to decide there: which keys Qubix keeps.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
@@ -85,8 +89,8 @@ Without it, the guide still comes back as tried.
 
 **Decided (Dec 21, 2026), partly built:** the [Store](design.md#store) offers every app
 of the official CardputerZero catalogue as well as Qubix's own. Browsing them, the way to
-install them with `apt`, and opening them from Home are built. An install with the right password
-hasn't been tried on the device yet.
+install them with `apt`, and opening them from Home are built. An install and a removal with the password
+worked on the device on Dec 22, 2026.
 
 **Decided and built (Dec 21, 2026):**
 
@@ -94,17 +98,16 @@ hasn't been tried on the device yet.
   need root, and `sudo` on the stock system asks for a password. Qubix asks for it on the screen,
   gives it to `sudo` and never keeps it. Qubix adds no `sudo` rule: one for `apt-get` would give
   every program of the user full root. Tried on the device: the prompt, a wrong password and
-  cancelling. Still to try there: the right password, so an install and Keyboard over USB.
+  cancelling, and the right password for an install and a removal. Still to try there: Keyboard over USB.
 - **Pinyin through [Rime](https://rime.im/).** One small program holds it for all apps. It starts
   when a field switches to Chinese and ends after 3 minutes without typing, and its memory is free
   again. Without Rime, as in the browser, the small built-in dictionary stays. On the device it
   finds 25 of 30 test sentences at once, answers a key within 60 ms and takes up to 24 MB.
 
 **Not connected yet.** Settings and Quick Controls change the volume, mute and the backlight at once,
-tried on the device on Dec 21, 2026. They only store the radios and the power switches; an app
-for a cap turns the cap's power on itself. OS setup simulates its apply. There
+tried on the device on Dec 21, 2026. Settings also switches the radios and the 5 V outputs, which wasn't tried there. OS setup simulates its apply. There
 is no Debian package, no command to switch the default launcher and no published release.
-Bluetooth LE in Keyboard only shows its state, and Messages has no voice audio.
+Bluetooth LE in Keyboard only shows its state, and Messages sends over a simulated radio only.
 
 **Not checked:** keys on real Windows, and OCaml apps on the device (they have no device
 build).
@@ -334,12 +337,12 @@ What to try in each:
 
 In this order:
 
-1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, copy and move
-   in Files, and external keyboards. USB webcams are not needed.
+1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, and external keyboards. USB
+   webcams are not needed.
    For makers: pages that go round as an option in the kit, in all four languages.
 2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
-   Aircraft and [Satellites](design.md#satellites) are built and tested headless (Dec 22, 2026); their
-   [hardware tests](hardware-tests.md#9-satellites) are still to do.
+   Aircraft and [Satellites](design.md#satellites) are built (Dec 22, 2026); their
+   [hardware tests](hardware-tests.md#11-satellites) are still to do.
 3. **A Debian package to test**, [below](#8-on-the-device).
 4. **What an installation beside the stock launcher still needs**: switching the default launcher,
    the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that

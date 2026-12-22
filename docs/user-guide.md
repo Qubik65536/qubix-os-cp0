@@ -330,7 +330,7 @@ the other folder and press Ctrl+V. You can paste a copy as often as you like.
 - A link is copied as a link, not as what it points to.
 - Deleting asks first. There is no bin: a deleted file is gone.
 - Files can't leave the home folder.
-- **Not yet:** choosing several files at once. Copying and moving haven't been tried on the device.
+- **Not yet:** choosing several files at once. Copying to a USB stick hasn't been tried on the device.
 
 ### Terminal
 
@@ -461,7 +461,6 @@ to set on your receiver now.
 - **Your own satellites:** put elements in `own.txt`, as CSV or as two-line elements, and frequencies in
   `radios.txt` with lines such as `25544 145.800 voice`. Both go into `~/.local/share/qubix/satellites`.
 - **The clock must be right.** `Clock is behind` means that it is earlier than the data.
-- **It hasn't been tried on the device.**
 
 ### Aircraft
 
@@ -494,7 +493,7 @@ An aircraft goes away a minute after its last message.
 - When something is missing the screen says what to do. `./qubix-aircraft --check` in
   `~/qubix-dev/bin` listens for ten seconds and says what it finds.
 - While another app is in front, Aircraft stops the receiver, so that other programs can use it.
-- **It hasn't been tried on the device or with a real receiver.**
+- **It hasn't been tried with a real receiver.**
 
 ### Messages
 
@@ -525,7 +524,7 @@ seconds didn't arrive.
   Radio shows what is left. A full turn takes about 1.5 seconds of it.
 - **Speech is public.** Anyone with a LoRa radio nearby could listen.
 - **Not yet:** real sending. Texts and voice work with a simulated radio only, and the driver for
-  the cap can only listen. Voice hasn't been tried on the device. To hear it now, use the
+  the cap can only listen. To hear voice now, use the
   [simulated peer](qubix.md#environment-variables), which says back what you say.
 
 ### Listener

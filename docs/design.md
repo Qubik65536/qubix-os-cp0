@@ -196,8 +196,9 @@ without them, so there everything you install goes on Home.
 ### Remove
 
 **Built on Dec 22, 2026; tested headless with stand-ins for dpkg, apt and sudo, and its copies in a
-Debian container. On the device an app from the Store was installed, opened and removed.** It is in both menus,
-on Home and in All apps. It asks first, with Keep selected.
+Debian container.** On the device (Dec 22, 2026) an app of the Store was installed, opened and removed, and a package
+that the Store doesn't have was removed with a copy, brought back whole, and removed again. No other package
+changed. Remove is in both menus, on Home and in All apps. It asks first, with Keep selected.
 
 | The question | The work | The end of All apps |
 | --- | --- | --- |
@@ -333,7 +334,8 @@ brightness keys still change the CardputerZero. No installed app can ask for thi
 | `~/screenshots`, beside `~/photos` | Camera names its folder and its files in the same way |
 | Over an official app the backlight blinks | Qubix can't draw a notice over a program that draws by itself |
 
-A second picture within 1.5 seconds shows the notice of the first.
+A second picture within 1.5 seconds shows the notice of the first. Tried on the device on Home, in Files and in
+an official app.
 
 ### The screen timeout
 
@@ -348,7 +350,8 @@ backlight goes off, over every screen and every app, official ones too.
 | Camera keeps the screen on | Its picture is looked at without keys. An installed app asks for it with `keep-screen-on = yes` in `app.conf` |
 | Only the backlight goes off, not the panel | It uses the most, and it comes back at once |
 
-In the emulator nothing goes dark but the lock screen, as there is no backlight.
+Tried on the device on Home, in Files, in Camera and in an official app. When Qubix is stopped while it is dark, the
+stock launcher comes back lit. In the emulator nothing goes dark but the lock screen, as there is no backlight.
 
 ### Shortcuts
 
@@ -1184,7 +1187,8 @@ that is refused does the sheet open.
 
 Tested headless with a script in place of `sudo`, and with the real `sudo` and `apt` of Debian
 trixie in a container: a step of a helper, an install and a removal. On the device: a wrong password,
-cancelling, and the right one for a look for updates and a removal.
+cancelling, the right one for a look for updates, an installation and two removals, Ctrl+P, and an app switcher
+without a picture of the prompt.
 
 #### Navigation within an app
 
@@ -1408,7 +1412,7 @@ themes](#themes) from a folder are still planned.
 Tested headless, with stand-ins for `nmcli`, BlueZ, `apt` and `sudo`. On the device (Dec 22, 2026) every
 page was opened, and the networks, the battery, the storage, the time zones and the state of ADB were read.
 **Not tried there yet:** joining and forgetting a network, turning a radio, the 5 V outputs or ADB off,
-setting the clock, updates, and restarting. The [hardware tests](hardware-tests.md) have steps for them.
+setting the clock, installing updates, and restarting. The look for updates worked, with the password. The [hardware tests](hardware-tests.md) have steps for them.
 
 ### Quick access to settings
 
@@ -1761,7 +1765,7 @@ The details of the screens:
 | --- | --- |
 | ![This name is taken: notes.md in ~/projects/, with Keep both, as notes 2.md selected above Replace and Don't paste](pictures/files-paste.png) | ![Copying photos to ~/projects/: a bar, 41 M of 118 M, 12 of 30 files and folders](pictures/files-copying.png) |
 
-**Built (Dec 22, 2026), not tried on the device.** Ctrl+C or Ctrl+X takes the selected file or
+**Built (Dec 22, 2026).** Ctrl+C or Ctrl+X takes the selected file or
 folder, and Ctrl+V pastes it into the folder in view. After Ctrl+C the entry can be pasted again
 elsewhere; after Ctrl+X it moves once. Nothing changes before Ctrl+V. For example, select
 `notes.md`, press Ctrl+X, open `projects` and press Ctrl+V.
@@ -1790,7 +1794,9 @@ Decided, each with its reason:
 - **What isn't a file, a folder or a link**, such as a pipe, stops the paste and is named.
 
 Tested headless: on macOS, and on Debian 13 in a container as a normal user, with a second file
-system of 8 MB for a move across file systems and for a disk that fills up.
+system of 8 MB for a move across file systems and for a disk that fills up. On the device a file of 300 MB was
+copied while Calculator was in front, cancelled halfway, and moved beside one of the same name. A USB stick
+hasn't been tried there.
 
 ### Text Editor
 
@@ -2560,7 +2566,7 @@ Both timings are examples.
 | --- | --- | --- |
 | ![Talking with 4.0 s left, and ten bars that show how loud it was](pictures/messages-radio.png) | ![Listening to the peer, 2 packets lost, and the loudness of the turn so far](pictures/messages-listening.png) | ![Voice needs codec2, with sudo apt install codec2 beside Voice](pictures/messages-no-codec.png) |
 
-**Built (Dec 22, 2026), with the simulated radio, and not tried on the device.** Hold Space in
+**Built (Dec 22, 2026), with the simulated radio.** Hold Space in
 Radio, speak and release. The other device plays the turn about half a second behind. It follows
 the [format below](#voice-format). Nothing goes out over a real radio: the cap's driver refuses to
 send, as before.
@@ -2601,7 +2607,8 @@ Not built: a volume of its own, and choosing the microphone.
 
 Tested headless, with loss, late packets and a busy channel. The real codec ran in a Debian 13
 container on arm64, where the whole app also recorded from and played to a stand-in for the sound
-card. The played sound had no gaps.
+card. The played sound had no gaps. On the device the same was measured: a turn of the peer without a gap, and one
+from the microphone that came back. Nobody has listened to speech there yet.
 
 #### Voice format
 
@@ -2692,11 +2699,12 @@ and changes in elevation. Elapsed time keeps running.
 | --- | --- | --- |
 | ![Four passes to see by eye, with time, directions and highest elevation](pictures/satellites.png) | ![A pass from the north-west to the south, now 25 degrees high](pictures/satellites-sky.png) | ![A radio satellite with the frequency to tune to now](pictures/satellites-radio.png) |
 
-**Built on Dec 22, 2026; tested headless, not yet on the device.** The `satellites` tile opens it. It works
+**Built on Dec 22, 2026; tested headless and on the device.** The `satellites` tile opens it. It works
 out the passes of the next 24 hours over the user's place from orbits kept on the device. The search was compared
 with an independent program, for eight real satellites on low, medium and long orbits: rise, top and set agree within 0.2 seconds
 and 0.05 degrees. Fetching was tried with a stand-in for `curl` that answers, refuses, sends a web page
-or isn't there. The app itself hasn't fetched from the real server yet.
+or isn't there. On the device the app fetched 326 satellites from the real server, had their passes a few
+seconds later, and took 2.5 MB of memory. No pass has been compared with the sky yet.
 
 | Choice | Why |
 | --- | --- |
@@ -2741,7 +2749,8 @@ or `51.4779 N, 0.0015 W`.
 | --- | --- |
 | ![The same radar in the orange theme](pictures/aircraft-orange.png) | ![The same pass in the orange theme](pictures/satellites-sky-orange.png) |
 
-**Built on Dec 22, 2026; tested headless, not yet on the device nor with a real receiver.** The `aircraft` tile
+**Built on Dec 22, 2026; tested headless, not yet with a real receiver.** On the device it says that `rtl-sdr` is
+missing, and how to install it. The `aircraft` tile
 opens it. It shows aircraft that send **ADS-B**: their address, call sign, altitude, place and speed on 1090
 MHz, for everyone to hear. The decoder is Qubix's own, tested with published example messages. An independent
 decoder reads the sample flights the same way. In a container with Debian 13 for arm64, the real `rtl_adsb` without a
@@ -3129,8 +3138,8 @@ stays the user's. The [password prompt](#the-password-prompt) opens over the det
 wants a password, after the download and its checks. Esc drops the download, and nothing has
 changed.
 
-**Built (Dec 21, 2026).** The catalogue with its categories, search and details, which were tried on
-the device, and installing, updating and removing with `apt`, which were not. Tested headless with a stand-in
+**Built (Dec 21, 2026).** The catalogue with its categories, search and details, and installing, updating and
+removing with `apt`. All but updating was tried on the device. Tested headless with a stand-in
 for `apt` and a local web server, and with the real `apt` in a Debian container. The apps open from
 [Home](#official-apps-on-home).
 
