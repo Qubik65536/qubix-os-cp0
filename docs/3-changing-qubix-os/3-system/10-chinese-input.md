@@ -97,8 +97,8 @@ turned doesn't change.
 It is opened while the program runs, with `dlopen`, so Qubix OS builds without it, and the test copy runs where it is missing. That needs the system's C library, so `qubix-pinyin` is the one Zig
 program for the device that is linked to glibc. It uses data that is prepared already, as in Debian's package, and never prepares any: that takes many
 times the memory. The makers of Rime-ice offer it prepared by a newer librime, 1.17, and Debian's 1.13 reads it.
-[rime-ice](../../../packaging/rime-ice) takes only the parts from the file that Rime opens. It needs no Lua plugin for librime: without it only extras such
-as dates are missing.
+[rime-ice](../../../packaging/rime-ice) takes only the parts from the file that Rime opens. Its extras, such as dates, need the Lua plugin for librime, which the package
+recommends. The words come without it too.
 
 On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
 and the Chinese font are listed in the [README](../../../README.md#licence).

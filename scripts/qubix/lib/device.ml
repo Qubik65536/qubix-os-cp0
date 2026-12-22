@@ -307,7 +307,8 @@ let push ~root ~cwd app =
 let install_package path =
   let there = "/tmp/" ^ Filename.basename path in
   let* _ = adb [ "push"; path; there ] in
-  let installed = adb [ "shell"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ] in
+  (* ADB names a folder for temporary files that the device may not have. *)
+  let installed = adb [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ] in
   let _ = adb [ "shell"; "rm"; "-f"; there ] in
   let* said = installed in
   let notes = List.filter (String.starts_with ~prefix:"Restart the device once") (String.split_on_char '\n' said) in

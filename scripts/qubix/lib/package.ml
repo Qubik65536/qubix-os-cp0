@@ -80,7 +80,7 @@ let control ~version ~size =
       (* Only the Pinyin program needs the C library. The rest is static. *)
       (* Rime and its words make Chinese input. Debian 12 has librime under its older name. *)
       "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, librime1t64 | librime1, rime-data-luna-pinyin";
-      "Recommends: alsa-utils, bluez, curl, network-manager, openssh-client, pipewire-pulse, polkitd, procps, python3, rpicam-apps, unzip";
+      "Recommends: alsa-utils, bluez, curl, librime-plugin-lua, network-manager, openssh-client, pipewire-pulse, polkitd, procps, python3, rpicam-apps, unzip";
       "Suggests: codec2, rtl-sdr";
       "Section: misc";
       "Priority: optional";
