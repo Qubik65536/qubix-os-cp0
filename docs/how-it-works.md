@@ -673,8 +673,8 @@ everything as it was.
 
 1. **Look.** `dpkg-query --search` finds the package that owns the app's desktop entry. There
    is no Remove when no package or more than one owns it, when the system needs the package, or when the
-   package has the program or the service of the stock launcher. This takes about 15 ms and happens
-   when the menu opens.
+   package has the program or the service of the stock launcher. It happens when the menu opens, and took
+   about 15 ms in the container.
 2. **Simulate.** `apt-get -s remove` says what would go. When that is more than the one package,
    the job stops and names the others.
 3. **Copy**, only for an app that was there before Qubix. dpkg knows the package's files, fields,
@@ -718,7 +718,7 @@ sees a name, and a package's name must follow Debian's rules before it is used.
 - Everything else runs as the user: dpkg-query, the simulation, packing the other files, and writing and checking
   the `.deb`.
 - `tar` writes to a file that the job has opened already. So root opens no path in the user's
-  folders, writes nothing itself and needs no temporary folder.
+  folders and needs no temporary folder.
 - Each folder on the way to such a file must belong to root, and nobody else may write in it.
   Otherwise a program could put a link there and have root read another file. The job looks at them again after
   the password. `tar` stores a link as a link and doesn't follow it.
