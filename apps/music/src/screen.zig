@@ -622,6 +622,8 @@ pub const Music = struct {
             self.mute.set(false);
         }
         if (device == null and self.source == .bluetooth) self.source = .here;
+        // Without songs here, what the other device has says more than an empty list.
+        if (device != null and self.library.count() == 0 and !self.library.isBusy()) self.source = .bluetooth;
         self.was_streaming = is_streaming;
         self.mute.work();
     }
@@ -664,7 +666,7 @@ pub const Music = struct {
     fn remoteEntry(self: *Music) ?Entry {
         const device = self.receiver.current() orelse return null;
         const name = device.cover.slice();
-        if (name.len == 0) return null;
+        if (name.len == 0 or device.isUnnamed()) return null;
         var entry: Entry = .{ .path = "", .title = "", .artist = "", .album = "", .beside = "", .seconds = 0, .cover = .none, .cover_offset = 0, .cover_length = 0 };
         if (self.receiver.is_sample) {
             entry.cover = .drawn;
@@ -798,13 +800,15 @@ pub const Music = struct {
         const size = self.look.coverSize();
         if (self.isRemote()) {
             const device = self.receiver.current().?;
-            const title = device.title.slice();
             const remote = self.remoteEntry();
+            // What the player tells is about another song then.
+            const is_unnamed = device.isUnnamed();
+            const title = if (is_unnamed) "Another app" else if (!device.title.isEmpty()) device.title.slice() else if (!device.app.isEmpty()) device.app.slice() else "Music";
             return .{
-                .title = if (title.len > 0) title else "Music",
-                .artist = device.artist.slice(),
-                .position_ms = device.position_ms,
-                .seconds = @intCast(@min(device.length_ms / 1000, std.math.maxInt(u32))),
+                .title = title,
+                .artist = if (is_unnamed) "" else device.artist.slice(),
+                .position_ms = if (is_unnamed) device.unnamed_ms else device.position_ms,
+                .seconds = if (is_unnamed) 0 else @intCast(@min(device.length_ms / 1000, std.math.maxInt(u32))),
                 .is_playing = device.isPlaying(),
                 .turn = self.turn,
                 .volume = self.values.volume,
@@ -1275,6 +1279,27 @@ test "another device takes over, gets the keys, and gives back" {
     _ = press(.{ .named = .enter });
     passTime(100);
     try expectSong("Paper Lanterns", false);
+    test_music.close();
+}
+
+test "a connected device shows without songs here, and sound without a name says so" {
+    showExample(&test_music, std.testing.io, .empty);
+    sample_device.connect(&test_music.receiver);
+    const device = &test_music.receiver.devices[0];
+    device.status = .paused;
+    device.is_streaming = false;
+    passTime(100);
+    try expectSong("Glass Garden", false);
+    device.is_streaming = true;
+    device.began_later = true;
+    passTime(3000);
+    try expectSong("Another app", true);
+    try std.testing.expectEqual(0, test_music.nowPlaying().seconds);
+    device.status = .playing;
+    device.title.set("");
+    device.app.set("Clips");
+    passTime(100);
+    try expectSong("Clips", true);
     test_music.close();
 }
 

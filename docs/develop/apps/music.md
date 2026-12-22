@@ -31,6 +31,10 @@ All songs and covers in these pictures are invented.
 | The record shows the name of the other device in place of the word Bluetooth | The name says which one plays |
 | In Minimal a title of three lines starts higher up | Nothing touches the line for the time |
 | **The orange keys** for pause and skip reach Music on each of its screens, and behind other apps | They have no other use here, and you shouldn't have to go back for them |
+| Sound counts as playing, also when the phone says `paused`. After 2 seconds the title is `Another app` | An iPhone goes on telling about the paused song when another app plays. Music then showed `No songs yet` over sound (found by the owner) |
+| After a pause Music waits 30 seconds before it believes the sound | A stream may go on for a moment after a pause |
+| Without a title, the name of the app on the phone is shown | Better than nothing, and the phone tells it |
+| Without songs on the device, a connected device shows at once, also when it is paused | It says more than an empty list |
 | Keyboard keeps the orange keys while it is in front | There they are for the computer that it controls |
 | Z in the first three seconds goes to the song before, and later to the start of this one | Other players do the same |
 | Others see the device for 3 minutes, and only after Enter | Nobody finds it by chance |
@@ -98,7 +102,7 @@ songs with tunes and covers. Songs of your own play there if `ffmpeg` is install
 
 ## Tested
 
-- **Headless:** 61 tests with invented songs, a stand-in for BlueZ and an invented phone that gives covers. Also in a container of Debian 13 with ffmpeg,
+- **Headless:** 63 tests with invented songs, a stand-in for BlueZ and an invented phone that gives covers. Also in a container of Debian 13 with ffmpeg,
   PipeWire and a real D-Bus. There 5000 songs took about a second the first time, on a Mac.
 - **On the device, on Dec 22, 2026, with an iPhone:** the sound, the title and the cover in all three looks, a cover after each change of the song, long names, and the orange keys for
   pause and next, also on Home and in Calculator. While names scroll, Music took 9 to 23% of the processor.

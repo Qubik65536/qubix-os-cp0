@@ -77,6 +77,7 @@ Next time, connect from the phone. It needs no new code.
 
 - **Kinds of files:** MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs.
 - **Covers** keep their own colours. A song without one shows a note.
+- **Any app on the phone** can play here, also videos. Many apps send no title. Then you see the name of the app, or `Another app`.
 - **Long names** move, so that you can read all of them.
 - **In the Keyboard app** the orange keys act on the connected computer instead.
 - **Headphones:** when you pull them out, a song pauses and a phone is muted, so that the speaker stays quiet. Space goes

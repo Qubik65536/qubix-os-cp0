@@ -31,6 +31,10 @@ const change_ms = 10_000;
 const retry_ms = 5000;
 /// How long the end of the app may take.
 const farewell_ms = 400;
+/// How long sound comes against the word of the player until it counts as sound from another app:
+/// when it began after that word, and when it may be the end of a song that was just paused.
+const sure_ms = 2000;
+const linger_ms = 30_000;
 const max_devices = 32;
 const max_refused = 8;
 
@@ -95,6 +99,12 @@ pub const Device = struct {
     /// The player on the other device, which some don't tell about.
     player: Path = .{},
     status: Status = .stopped,
+    /// The app that plays over there, such as "Podcasts".
+    app: Text = .{},
+    /// How long sound has come although the player says that nothing plays, and whether the sound
+    /// began after it said so.
+    unnamed_ms: u32 = 0,
+    began_later: bool = false,
     title: Text = .{},
     artist: Text = .{},
     length_ms: u64 = 0,
@@ -105,12 +115,28 @@ pub const Device = struct {
 
     /// Whether it plays, as far as is known.
     pub fn isPlaying(self: *const Device) bool {
-        return if (self.player.length > 0) self.status == .playing else self.is_streaming;
+        return if (self.player.length > 0) self.status == .playing or self.isUnnamed() else self.is_streaming;
+    }
+
+    /// Whether the sound is from something that the player doesn't tell about. A phone goes on
+    /// telling about the song that was paused when another app plays, which gives no names.
+    pub fn isUnnamed(self: *const Device) bool {
+        return self.unnamed_ms >= @as(u32, if (self.began_later) sure_ms else linger_ms);
+    }
+
+    /// Lets the time pass for a song, or for sound without a name.
+    fn pass(self: *Device, elapsed_ms: u32) void {
+        if (self.player.length > 0 and self.is_streaming and self.status != .playing) self.unnamed_ms +|= elapsed_ms else self.unnamed_ms = 0;
+        if (self.player.length == 0 or self.status != .playing) return;
+        self.position_ms += elapsed_ms;
+        if (self.length_ms > 0) self.position_ms = @min(self.position_ms, self.length_ms);
     }
 
     fn endPlayer(self: *Device) void {
         self.player = .{};
         self.status = .stopped;
+        self.app = .{};
+        self.unnamed_ms = 0;
         self.title = .{};
         self.artist = .{};
         self.cover = .{};
@@ -429,13 +455,22 @@ pub const Receiver = struct {
             }
             self.endVisible();
         }
-        if (std.mem.eql(u8, name, "State") and device.transport.is(path)) device.is_streaming = std.mem.eql(u8, value.string() orelse return, "active");
+        if (std.mem.eql(u8, name, "State") and device.transport.is(path)) {
+            device.is_streaming = std.mem.eql(u8, value.string() orelse return, "active");
+            device.began_later = true;
+        }
     }
 
     fn playerChanged(device: *Device, path: []const u8, name: []const u8, value: dbus.Variant) void {
-        device.player = .of(path);
+        if (!device.player.is(path)) {
+            device.endPlayer();
+            device.player = .of(path);
+        }
+        if (std.mem.eql(u8, name, "Name")) device.app.set(value.string() orelse return);
         if (std.mem.eql(u8, name, "Status")) {
             const status = value.string() orelse return;
+            device.began_later = false;
+            device.unnamed_ms = 0;
             device.status = if (std.mem.eql(u8, status, "playing")) .playing else if (std.mem.eql(u8, status, "paused")) .paused else .stopped;
         }
         // Devices that don't know the place send the largest number.
@@ -510,6 +545,8 @@ pub const Receiver = struct {
                 try self.applyObject(path, &entries);
             }
         }
+        // Which came first isn't known, and most often a pause ends the sound soon.
+        for (self.devices[0..self.device_count]) |*device| device.began_later = true;
     }
 
     fn removed(self: *Receiver, message: *const dbus.Message) dbus.Error!void {
@@ -549,6 +586,10 @@ pub const Receiver = struct {
             var body = try message.body("sa{sv}as");
             const interface = try body.string();
             var entries = try body.array(8);
+            // A phone may have several players. The last that came is the one it uses.
+            if (std.mem.eql(u8, interface, player_interface)) if (self.holderOf(message.path)) |device| {
+                if (device.player.length > 0 and !device.player.is(message.path)) return;
+            };
             return self.apply(message.path, interface, &entries);
         }
         if (message.is(objects, "InterfacesAdded")) {
@@ -766,11 +807,7 @@ pub const Receiver = struct {
 
     /// Takes what has come, and lets the time pass. Never waits.
     pub fn work(self: *Receiver, elapsed_ms: u32) void {
-        for (self.devices[0..self.device_count]) |*device| {
-            if (device.player.length == 0 or device.status != .playing) continue;
-            device.position_ms += elapsed_ms;
-            if (device.length_ms > 0) device.position_ms = @min(device.position_ms, device.length_ms);
-        }
+        for (self.devices[0..self.device_count]) |*device| device.pass(elapsed_ms);
         if (self.question) |*question| {
             question.left_ms -|= elapsed_ms;
             if (question.left_ms == 0) self.answer(false);
@@ -1311,6 +1348,38 @@ test "of two devices the one that plays counts, and then the last one" {
     try std.testing.expect(receiver.current().?.path.is(phone));
     try fake.gone(phone, device_interface);
     try std.testing.expectEqual(null, receiver.current());
+}
+
+test "sound without a name counts as playing, also when the player tells of a paused song" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    try fake.start();
+    try addDevice(phone, "Sample Phone");
+    try addTransport(phone, a2dp_sink);
+    const paused = [_]Property{ .{ "Name", .{ .text = "Songs" } }, .{ "Status", .{ .text = "paused" } }, .{ "Track", .{ .track = &.{.{ "Title", .{ .text = "Field Notes" } }} } } };
+    try fake.added(phone ++ "/player0", player_interface, &paused);
+    const device = fake.receiver.current().?;
+    try std.testing.expect(!device.isPlaying());
+    // Another app starts, and the player says nothing.
+    try fake.changed(phone ++ "/fd0", transport_interface, &.{.{ "State", .{ .text = "active" } }});
+    try fake.pass(sure_ms - 1);
+    try std.testing.expect(!device.isPlaying());
+    try fake.pass(1);
+    try std.testing.expect(device.isPlaying() and device.isUnnamed());
+    // Then its player comes, with a name but without a song, and the old one is ignored.
+    try fake.added(phone ++ "/player2", player_interface, &.{ .{ "Name", .{ .text = "Clips" } }, .{ "Status", .{ .text = "playing" } } });
+    try std.testing.expect(device.isPlaying() and !device.isUnnamed() and device.title.isEmpty());
+    try std.testing.expectEqualStrings("Clips", device.app.slice());
+    try fake.changed(phone ++ "/player0", player_interface, paused[1..]);
+    try std.testing.expect(device.isPlaying() and device.title.isEmpty());
+    // After a pause the sound may last a moment longer.
+    try fake.changed(phone ++ "/player2", player_interface, &.{.{ "Status", .{ .text = "paused" } }});
+    try fake.pass(10_000);
+    try std.testing.expect(!device.isPlaying());
+    try fake.changed(phone ++ "/fd0", transport_interface, &.{.{ "State", .{ .text = "idle" } }});
+    try fake.pass(60_000);
+    try std.testing.expect(!device.isPlaying());
 }
 
 test "a settings file that makes no sense is the safe side" {
