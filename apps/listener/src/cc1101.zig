@@ -1,9 +1,15 @@
 //! The CC1101 radio of the CC1101 cap, as a receiver only: it tunes to a channel and reads the
-//! received signal strength (RSSI). A placeholder, untested: no device or cap has been at hand.
+//! received signal strength (RSSI). Untested with a cap: the tests stand in for the chip.
 //! Reading the demodulated pulses from its GDO0 pin isn't built.
 //!
-//! To check on the device: the radio answers on /dev/spidev0.1 in SPI mode 0 once the cap has
-//! power, its crystal runs at 26 MHz, and GDO0 reaches GPIO 15.
+//! The radio is on SPI0 with chip select 1, in mode 0. The cap also has two switches that lead
+//! the antenna through the filter of a band. Without them hardly anything arrives. The first,
+//! RF_SW0, is pin 12 of the header, GPIO14. The second, RF_SW1, is the chip's own pin GDO2:
+//!
+//!     band       RF_SW0  RF_SW1
+//!     315 MHz    low     high
+//!     433 MHz    high    low
+//!     868, 915   high    high
 //!
 //! The listener never transmits. The strobe that would, STX, is not in Strobe, and nothing
 //! writes the power table.
@@ -12,12 +18,22 @@ const std = @import("std");
 const kit = @import("kit");
 
 pub const default_path = "/dev/spidev0.1";
+/// What the cap needs while the listener runs: pin 1 of the header, POWER_EN, turns on the
+/// 3.3 V of its chips, and RF_SW0 is high for the 433 MHz band of every channel here. GPIO14 is
+/// also the serial port's TXD, which gets its pin back at the end.
+pub const need: []const kit.caps.Item = &.{
+    .header_pins,
+    .{ .pin = .{ .number = "26", .state = "op dh" } },
+    .{ .pin = .{ .number = "14", .state = "op dh" } },
+    .power,
+};
 const speed_hz = 4_000_000;
 const crystal_hz = 26_000_000;
 /// The RSSI offset at 433 MHz from the datasheet's table. It changes with the data rate.
 const rssi_offset = 74;
-/// Time to calibrate, enter receive mode and let the RSSI settle. To check on the device.
-const settle_us = 3000;
+/// Time to calibrate, enter receive mode and let the RSSI settle. Measured on other software
+/// for this cap; sooner it reads the same level on every channel.
+const settle_us = 3500;
 
 const linux = if (kit.spi.supported) std.os.linux else struct {};
 
@@ -39,9 +55,11 @@ const burst_flag = 0x40;
 const register_frequency = 0x0D;
 const status_version = 0x31;
 const status_rssi = 0x34;
+const status_state = 0x35;
 
 /// Settings for receiving on-off keying, chosen from the datasheet's register descriptions.
 const receive_settings = [_][2]u8{
+    .{ 0x00, 0x2F }, // IOCFG2: GDO2 is low, which is RF_SW1 for 433 MHz
     .{ 0x02, 0x0D }, // IOCFG0: GDO0 gives the demodulated data, for pulses later
     .{ 0x08, 0x32 }, // PKTCTRL0: asynchronous serial data, no packets
     .{ 0x0B, 0x06 }, // FSCTRL1: intermediate frequency of 152 kHz
@@ -49,9 +67,10 @@ const receive_settings = [_][2]u8{
     .{ 0x11, 0x32 }, // MDMCFG3: data rate, which RSSI readings don't depend on
     .{ 0x12, 0x30 }, // MDMCFG2: on-off keying, no sync word
     .{ 0x18, 0x18 }, // MCSM0: calibrate each time from idle to receive
-    .{ 0x1B, 0x03 }, // AGCCTRL2
+    .{ 0x1B, 0x07 }, // AGCCTRL2: a target of 42 dB in the channel filter, for weak signals
     .{ 0x1C, 0x00 }, // AGCCTRL1
     .{ 0x1D, 0x91 }, // AGCCTRL0
+    .{ 0x2E, 0x09 }, // TEST0: no extra calibration step of the oscillator, as above 430 MHz
 };
 
 /// The three FREQ bytes for a channel: f / 26 MHz * 2^16, rounded.
@@ -79,56 +98,136 @@ fn sleepMicroseconds(us: u32) void {
     _ = linux.nanosleep(&time, null);
 }
 
-pub const Radio = struct {
-    spi: kit.spi.Device,
+/// The radio on a bus: spidev, or the tests' chip.
+fn RadioOn(comptime Bus: type) type {
+    return struct {
+        const Self = @This();
 
-    fn strobe(self: Radio, command: Strobe) !void {
-        var bytes = [_]u8{@backingInt(command)};
-        try self.spi.exchange(&bytes);
-    }
+        spi: Bus,
 
-    fn writeRegisters(self: Radio, address: u8, values: []const u8) !void {
-        var bytes: [8]u8 = undefined;
-        bytes[0] = address | @as(u8, if (values.len > 1) burst_flag else 0);
-        @memcpy(bytes[1..][0..values.len], values);
-        try self.spi.exchange(bytes[0 .. values.len + 1]);
-    }
+        fn strobe(self: Self, command: Strobe) !void {
+            var bytes = [_]u8{@backingInt(command)};
+            try self.spi.exchange(&bytes);
+        }
 
-    /// The chip's status, then the register.
-    fn readStatus(self: Radio, address: u8) ![2]u8 {
-        var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
-        try self.spi.exchange(&bytes);
-        return bytes;
-    }
+        fn writeRegisters(self: Self, address: u8, values: []const u8) !void {
+            var bytes: [8]u8 = undefined;
+            bytes[0] = address | @as(u8, if (values.len > 1) burst_flag else 0);
+            @memcpy(bytes[1..][0..values.len], values);
+            try self.spi.exchange(bytes[0 .. values.len + 1]);
+        }
 
-    /// Opens the radio, checks that it is a CC1101 and sets it up to receive.
-    pub fn open(path: [*:0]const u8) !Radio {
-        const radio: Radio = .{ .spi = try kit.spi.Device.open(path, 0, speed_hz) };
-        errdefer radio.spi.close();
-        try radio.strobe(.reset);
-        sleepMicroseconds(1000);
-        const version = (try radio.readStatus(status_version))[1];
-        if (version != 0x14 and version != 0x04) return error.NotFound;
-        for (receive_settings) |setting| try radio.writeRegisters(setting[0], &.{setting[1]});
-        return radio;
-    }
+        /// The chip's status, then the register.
+        fn readStatus(self: Self, address: u8) ![2]u8 {
+            var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
+            try self.spi.exchange(&bytes);
+            return bytes;
+        }
 
-    /// Tunes to a channel and reads its signal strength.
-    pub fn measure(self: Radio, khz: u32) !i16 {
-        try self.strobe(.idle);
-        const word = frequencyWord(khz);
-        try self.writeRegisters(register_frequency, &.{ @truncate(word >> 16), @truncate(word >> 8), @truncate(word) });
-        try self.strobe(.receive);
-        sleepMicroseconds(settle_us);
-        return measured(try self.readStatus(status_rssi));
-    }
+        /// Checks that a CC1101 answers and sets it up to receive. `version` is what answered.
+        pub fn start(spi: Bus, version: *u8) !Self {
+            const radio: Self = .{ .spi = spi };
+            try radio.strobe(.reset);
+            sleepMicroseconds(1000);
+            version.* = (try radio.readStatus(status_version))[1];
+            if (version.* != 0x14 and version.* != 0x04) return error.NotFound;
+            for (receive_settings) |setting| try radio.writeRegisters(setting[0], &.{setting[1]});
+            return radio;
+        }
 
-    pub fn close(self: Radio) void {
-        self.strobe(.idle) catch {};
-        self.strobe(.power_down) catch {};
-        self.spi.close();
-    }
+        /// Tunes to a channel and reads its signal strength.
+        pub fn measure(self: Self, khz: u32) !i16 {
+            try self.strobe(.idle);
+            const word = frequencyWord(khz);
+            try self.writeRegisters(register_frequency, &.{ @truncate(word >> 16), @truncate(word >> 8), @truncate(word) });
+            try self.strobe(.receive);
+            sleepMicroseconds(settle_us);
+            return measured(try self.readStatus(status_rssi));
+        }
+
+        /// The state of the radio's control, MARCSTATE: 0x0D is receiving.
+        pub fn state(self: Self) !u8 {
+            return (try self.readStatus(status_state))[1] & 0x1F;
+        }
+
+        /// Leaves the radio asleep.
+        pub fn close(self: Self) void {
+            self.strobe(.idle) catch {};
+            self.strobe(.power_down) catch {};
+            self.spi.close();
+        }
+    };
+}
+
+pub const Radio = RadioOn(kit.spi.Device);
+
+pub fn open(path: [*:0]const u8, version: *u8) !Radio {
+    const spi = try kit.spi.Device.open(path, 0, speed_hz);
+    errdefer spi.close();
+    return Radio.start(spi, version);
+}
+
+/// Stands in for the chip: its registers, and an answer to each access.
+const FakeChip = struct {
+    registers: [0x40]u8 = @splat(0),
+    version: u8 = 0x14,
+    state: u8 = 1,
+    transmitted: bool = false,
+
+    const Bus = struct {
+        chip: *FakeChip,
+
+        fn exchange(self: Bus, bytes: []u8) !void {
+            const chip = self.chip;
+            const first = bytes[0];
+            const address = first & 0x3F;
+            const status: u8 = if (chip.state == 0x0D) 0x1F else 0x0F;
+            if (bytes.len == 1) {
+                switch (address) {
+                    0x30 => chip.registers = @splat(0),
+                    0x34 => chip.state = 0x0D,
+                    0x35 => chip.transmitted = true,
+                    0x36 => chip.state = 0x01,
+                    else => {},
+                }
+            } else if (first & read_flag == 0) {
+                for (bytes[1..], address..) |byte, at| chip.registers[at] = byte;
+            } else bytes[1] = switch (address) {
+                status_version => chip.version,
+                status_rssi => if (chip.registers[register_frequency] == 0x10) 0xD4 else 0x80,
+                status_state => chip.state,
+                else => chip.registers[address],
+            };
+            bytes[0] = status;
+        }
+
+        fn close(_: Bus) void {}
+    };
 };
+
+test "the radio is set up for 433 MHz through the cap's switches, and measures" {
+    var chip: FakeChip = .{};
+    var version: u8 = 0;
+    const radio = try RadioOn(FakeChip.Bus).start(.{ .chip = &chip }, &version);
+    try std.testing.expectEqual(0x14, version);
+    // RF_SW1 low, through GDO2, and RF_SW0 high: the 433 MHz filter.
+    try std.testing.expectEqual(0x2F, chip.registers[0x00]);
+    try std.testing.expectEqualStrings("op dh", for (need) |item| {
+        if (item == .pin and std.mem.eql(u8, item.pin.number, "14")) break item.pin.state;
+    } else "");
+    try std.testing.expectEqual(-96, try radio.measure(433_920));
+    try std.testing.expectEqualSlices(u8, &.{ 0x10, 0xB0, 0x71 }, chip.registers[register_frequency..][0..3]);
+    try std.testing.expectEqual(0x0D, try radio.state());
+    radio.close();
+    try std.testing.expect(!chip.transmitted);
+}
+
+test "what answers in place of a CC1101 is kept for the message" {
+    var chip: FakeChip = .{ .version = 0xFF };
+    var version: u8 = 0;
+    try std.testing.expectError(error.NotFound, RadioOn(FakeChip.Bus).start(.{ .chip = &chip }, &version));
+    try std.testing.expectEqual(0xFF, version);
+}
 
 test "frequency words and signal strength, as the datasheet computes them" {
     try std.testing.expectEqual(0x10B071, frequencyWord(433_920));

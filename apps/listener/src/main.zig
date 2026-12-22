@@ -5,6 +5,8 @@
 //! "cc1101" for the radio. Without it the app looks for the radio. Readings are saved in
 //! ~/sub-ghz, or in sub-ghz of QUBIX_HOME. Bursts show, and readings are named by, the local
 //! time: TZ, else /etc/localtime.
+//!
+//! `qubix-listener --check` says line by line what it finds of the radio, without a screen.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -17,6 +19,48 @@ var listener: Listener = undefined;
 var playback: recording.Playback = undefined;
 var radio: cc1101.Radio = undefined;
 var recorded: [1 << 20]u8 = undefined;
+var power: kit.caps.Power = .{};
+var problem_buffer: [200]u8 = undefined;
+/// What answered in place of the chip's version.
+var version: u8 = 0;
+
+fn keepPower(keeper: *kit.helper.Keeper) void {
+    kit.caps.hold(keeper, cc1101.need);
+}
+
+/// Turns the cap on and opens its radio.
+fn openRadio(io: std.Io) !cc1101.Radio {
+    power.on(io, cc1101.need);
+    if (power.problem() != null) return error.NoPower;
+    return cc1101.open(cc1101.default_path, &version);
+}
+
+/// Why the radio didn't open, and what to do.
+fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
+    std.log.info("no CC1101 radio: {t}, version 0x{X:0>2}", .{ err, version });
+    return switch (err) {
+        error.Unsupported => null,
+        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
+        error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x14. Turn the device off, push the CC1101 cap on and start again.", .{version}) catch null,
+        else => kit.caps.deviceProblem(io, cc1101.default_path, kit.caps.spi_missing, &problem_buffer),
+    };
+}
+
+fn check(io: std.Io) void {
+    const out: kit.caps.Check = .init(io);
+    out.node("node", cc1101.default_path);
+    const opened = openRadio(io);
+    defer power.off();
+    out.powered(&power);
+    if (opened) |found| {
+        defer found.close();
+        out.line("chip", "CC1101, version 0x{X:0>2}", .{version});
+        for (0..5) |_| {
+            if (found.measure(433_920)) |dbm| out.line("signal", "{d} dBm at 433.92 MHz", .{dbm}) else |err| out.line("signal", "{t}", .{err});
+        }
+        if (found.state()) |state| out.line("state", "0x{X:0>2}, 0x0D is receiving", .{state}) else |err| out.line("state", "{t}", .{err});
+    } else |err| out.line("chip", "{t}, version 0x{X:0>2}, 0x14 is a CC1101", .{ err, version });
+}
 
 fn openRecording(io: std.Io, path: []const u8) !void {
     const text = try std.Io.Dir.cwd().readFile(io, path, &recorded);
@@ -24,15 +68,17 @@ fn openRecording(io: std.Io, path: []const u8) !void {
 }
 
 pub fn main(init: std.process.Init) !void {
+    if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
+    if (try kit.caps.Check.isAsked(init)) return check(init.io);
     const environment = init.environ_map;
     const home = kit.paths.home(environment) orelse "";
     listener = .init(init.io, .none, home);
     const source = environment.get("QUBIX_RADIO") orelse "cc1101";
     if (std.mem.eql(u8, source, "cc1101")) {
-        if (cc1101.Radio.open(cc1101.default_path)) |opened| {
+        if (openRadio(init.io)) |opened| {
             radio = opened;
             listener = .init(init.io, .{ .cc1101 = &radio }, home);
-        } else |err| std.log.info("no CC1101 radio: {t}", .{err});
+        } else |err| listener.problem = problemOf(init.io, err);
     } else if (openRecording(init.io, source)) {
         listener = .init(init.io, .{ .recorded = &playback }, home);
     } else |err| std.log.info("can't play {s}: {t}", .{ source, err });
@@ -40,6 +86,8 @@ pub fn main(init: std.process.Init) !void {
     listener.real_clock = !manual;
     listener.zone = .load(init.io, environment);
     if (!manual) listener.now_ms = std.Io.Clock.real.now(init.io).toMilliseconds();
+    // After the radio is asleep.
+    defer power.off();
     defer if (listener.radio == .cc1101) radio.close();
     try kit.run(init, &listener);
 }

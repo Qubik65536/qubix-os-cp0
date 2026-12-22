@@ -84,6 +84,8 @@ const example_name = "listener-bursts";
 pub const Listener = struct {
     io: std.Io,
     radio: Radio = .none,
+    /// Why there is no radio, for the screen, when more is known than that.
+    problem: ?[]const u8 = null,
     /// The home folder, where readings are saved.
     home: []const u8 = "",
     real_clock: bool = false,
@@ -382,7 +384,7 @@ pub const Listener = struct {
         if (self.channels().len == 0) {
             ui.title("sub-ghz");
             ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No radio.", .{ .detail = "Plug in the CC1101 cap, which has one. QUBIX_RADIO names a recording to play instead, such as src/sample.rec." }));
+            return ui.add(ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_RADIO names a recording to play instead, such as src/sample.rec." }));
         }
         ui.title(switch (self.current) {
             .levels => "sub-ghz / levels",
