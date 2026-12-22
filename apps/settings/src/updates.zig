@@ -1,4 +1,5 @@
-//! Updates of the system: looks which installed packages have a newer version, and installs them with apt.
+//! Updates of the system: looks which installed packages have a newer version, and installs all of them or
+//! one with apt.
 //!
 //! apt writes to a log in the state folder and holds its lock. It goes on when Settings closes, as half
 //! an update breaks a system, and the page then says so until apt has ended.
@@ -27,6 +28,13 @@ const Stage = enum {
     failed,
 };
 
+/// Whether a text can be the name of a package. One goes to apt as an argument, so it must not be an option.
+fn isPackage(name: []const u8) bool {
+    if (name.len < 2 or name.len > max_name or !std.ascii.isAlphanumeric(name[0])) return false;
+    for (name) |letter| if (!std.ascii.isAlphanumeric(letter) and std.mem.indexOfScalar(u8, "+-.:", letter) == null) return false;
+    return true;
+}
+
 /// The names in the lines "Inst name [old] (new ...)" of "apt-get -s upgrade".
 const Packages = struct {
     text: []const u8,
@@ -37,11 +45,15 @@ const Packages = struct {
             const line = self.text[0..end];
             self.text = self.text[@min(end + 1, self.text.len)..];
             const rest = std.mem.cutPrefix(u8, line, "Inst ") orelse continue;
-            return rest[0 .. std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len];
+            const name = rest[0 .. std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len];
+            if (isPackage(name)) return name;
         }
         return null;
     }
 };
+
+/// The longest name of a package that is kept.
+const max_name = 100;
 
 // Large, and only used while the packages are counted.
 var said: [512 * 1024]u8 = undefined;
@@ -62,8 +74,11 @@ pub const Updates = struct {
     password: kit.Password = .{},
     question: ?kit.Confirmation = null,
     question_text: kit.Text(96) = .{},
-    names: [max_listed]kit.Text(40) = undefined,
+    names: [max_listed]kit.Text(max_name) = undefined,
     total: usize = 0,
+    /// The number of the package to install, or null for all of them.
+    chosen: ?usize = null,
+    /// The first row is Update All, and the packages follow.
     list: kit.ListState = .{ .rows = 5, .scroll = .as_needed },
     /// How it ended, for the start and the failed page.
     message: kit.Text(80) = .{},
@@ -106,7 +121,12 @@ pub const Updates = struct {
         const log = folder.createFile(self.io, log_name, .{ .read = true, .lock = .exclusive, .lock_nonblocking = true }) catch |err|
             return if (err == error.WouldBlock) self.fail("An update is still running.", "") else self.fail("The log can't be written.", "");
         self.log = log;
-        const arguments = if (stage == .fetching) kit.apt.updateArguments(self.apt) else kit.apt.upgradeArguments(self.apt);
+        const arguments = if (stage == .fetching)
+            kit.apt.updateArguments(self.apt)
+        else if (self.chosen) |number|
+            kit.apt.upgradeOneArguments(self.apt, self.names[number].get())
+        else
+            kit.apt.upgradeArguments(self.apt);
         self.run = kit.apt.Run.start(self.io, log, arguments, .{ .is_fetching = true, .percent = 0 }) catch {
             self.closeLog();
             return self.fail("This system has no apt or no sudo.", "");
@@ -139,8 +159,31 @@ pub const Updates = struct {
 
     fn install(self: *Updates) void {
         if (!self.is_sample) return self.begin(.installing);
-        self.total = 0;
+        const number = self.chosen orelse self.total;
+        if (number < self.total) {
+            for (number..self.total - 1) |place| self.names[place] = self.names[place + 1];
+            self.total -= 1;
+        } else self.total = 0;
+        self.list.reset();
         self.stage = .ready;
+    }
+
+    /// How many rows the list has: Update All and the packages.
+    fn rows(self: *const Updates) usize {
+        return if (self.total == 0) 0 else 1 + @min(self.total, max_listed);
+    }
+
+    /// Asks before the selected row is installed.
+    fn ask(self: *Updates) void {
+        self.chosen = if (self.list.selected == 0) null else self.list.selected - 1;
+        if (self.chosen) |number| {
+            var buffer: [96]u8 = undefined;
+            self.question_text.print("Update {s}? Connect the charger.", .{kit.fit(self.names[number].get(), 48, .{}, &buffer)});
+        } else if (self.total == 1)
+            self.question_text.set("Install the update? Connect the charger.")
+        else
+            self.question_text.print("Install all {d} updates? It can take long. Connect the charger.", .{self.total});
+        self.question = .init(.{ .message = self.question_text.get(), .confirm_label = "Update", .cancel_label = "Not Now", .default_choice = .cancel });
     }
 
     /// apt has ended.
@@ -152,8 +195,8 @@ pub const Updates = struct {
         const problem = kit.apt.reasonIn(text);
         if (problem == error.NoRoot and kit.apt.isOnlySudo(text)) {
             if (self.stage == .fetching) {
-                self.password.open(self.io, .{}, "Looking for updates needs your password", .{});
-            } else self.password.open(self.io, .{}, "Installing updates needs your password", .{});
+                self.password.open(self.io, .{}, "Looking for updates needs your password.", .{});
+            } else self.password.open(self.io, .{}, "Installing updates needs your password.", .{});
             return;
         }
         const reason = kit.apt.describe(problem) orelse kit.apt.Reason{ .message = "apt failed." };
@@ -196,7 +239,7 @@ pub const Updates = struct {
 
     pub fn handleKey(self: *Updates, event: kit.KeyEvent) kit.Action {
         if (self.password.isOpen()) {
-            if (self.password.handleKey(event) == .cancelled) self.fail(if (self.password.reason().len > 0) self.password.reason() else "Not done: it needs your password.", "");
+            if (self.password.handleKey(event) == .cancelled) self.fail(if (self.password.reason().len > 0) self.password.reason() else "Nothing was done without a password.", "");
             return .none;
         }
         if (self.question) |*question| {
@@ -217,20 +260,19 @@ pub const Updates = struct {
                 self.look();
                 return .none;
             }
-            self.question_text.print("Install {d} update{s}? It can take long. Connect the charger.", .{ self.total, if (self.total == 1) "" else "s" });
-            self.question = .init(.{ .message = self.question_text.get(), .confirm_label = "Install", .cancel_label = "Not now", .default_choice = .cancel });
+            self.ask();
             return .none;
         }
-        if (self.stage == .ready) _ = self.list.handleKey(event, @min(self.total, max_listed));
+        if (self.stage == .ready) _ = self.list.handleKey(event, self.rows());
         return .none;
     }
 
     fn progressBody(self: *const Updates, b: kit.Builder) kit.Element {
         const progress = self.run.progress;
         const words = switch (self.stage) {
-            .fetching => "Looking for updates",
-            .counting => "Counting them",
-            else => if (progress.is_fetching) "Fetching the updates" else "Installing the updates",
+            .fetching => "Looking for Updates",
+            .counting => "Counting Them",
+            else => if (progress.is_fetching) "Fetching the Updates" else "Installing the Updates",
         };
         return b.column(.{
             b.text(words),
@@ -242,37 +284,40 @@ pub const Updates = struct {
 
     fn body(self: *const Updates, b: kit.Builder) kit.Element {
         switch (self.stage) {
-            .start => return b.emptyState("Enter looks for updates", .{ .detail = "Newer versions of Debian's packages." }),
+            .start => return b.emptyState("Enter looks for updates.", .{ .detail = "They are newer versions of Debian's packages." }),
             .fetching, .counting, .installing => return self.progressBody(b),
-            .elsewhere => return b.emptyState("An update is running", .{ .detail = "Keep the device on until it has ended." }),
+            .elsewhere => return b.emptyState("An update is running.", .{ .detail = "Keep the device on until it has ended." }),
             .failed => return b.emptyState(b.format("{s}", .{self.message.get()}), .{ .detail = b.format("{s}", .{self.note.get()}) }),
             .ready => {},
         }
-        if (self.total == 0) return b.emptyState("Everything is up to date", .{});
+        if (self.total == 0) return b.emptyState("Everything is up to date.", .{});
         var items: [5]kit.ui.ListItem = undefined;
-        const listed = @min(self.total, max_listed);
-        const first = self.list.first(listed);
-        const shown = self.names[first..@min(first + items.len, listed)];
-        for (items[0..shown.len], shown) |*item, *name| item.* = .{ .label = b.format("{s}", .{name.get()}) };
+        const all = self.rows();
+        const first = self.list.first(all);
+        const shown = items[0..@min(items.len, all - first)];
+        for (shown, first..) |*item, row| item.* = if (row == 0)
+            .{ .label = "Update All", .value = b.format("{d}", .{self.total}) }
+        else
+            .{ .label = b.format("{s}", .{self.names[row - 1].get()}) };
         return b.column(.{
-            b.textf("{d} update{s}", .{ self.total, if (self.total == 1) "" else "s" }).color(.highlight).paddingLeft(.small),
-            b.listWindow(&self.list, items[0..shown.len], listed, .{ .density = .compact, .scroll_bar = true }),
+            b.textf("{d} Update{s}", .{ self.total, if (self.total == 1) "" else "s" }).color(.highlight).paddingLeft(.small),
+            b.listWindow(&self.list, shown, all, .{ .density = .compact, .scroll_bar = true }),
         }).gap(.screen);
     }
 
     pub fn view(self: *const Updates, b: kit.Builder) kit.Screen {
-        const back: kit.widgets.Hint = .{ .key = "esc", .action = "back" };
+        const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         const main_body = self.body(b);
         const asks = self.password.isOpen();
         return .{
-            .title = "device / updates",
+            .title = "Device / Updates",
             .body = main_body,
             .sheet = if (asks) .{ .over = main_body, .content = self.password.content(b.frame) } else null,
             .modal = if (self.question) |*question| b.dialog(question) else null,
             .hints = if (asks) self.password.hints() else .of(switch (self.stage) {
                 .fetching, .counting, .installing, .elsewhere => &.{back},
-                .start, .failed => &.{ .{ .key = "ent", .action = "look" }, back },
-                .ready => if (self.total == 0) &.{ .{ .key = "ent", .action = "look again" }, back } else &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "install" }, back },
+                .start, .failed => &.{ .{ .key = "Ent", .action = "Look" }, back },
+                .ready => if (self.total == 0) &.{ .{ .key = "Ent", .action = "Look Again" }, back } else &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = if (self.list.selected == 0) "Update All" else "Update" }, back },
             }),
         };
     }
@@ -302,8 +347,9 @@ test "updates are looked for, listed and installed after a question" {
         \\#!/bin/sh
         \\cd "$(dirname "$0")"
         \\case "$*" in
-        \\  "-s upgrade") [ -e installed ] || printf 'NOTE\nInst libc6 [2.41-12] (2.41-13 Debian [arm64])\nInst curl [8] (9 Debian [arm64])\nConf libc6\n';;
+        \\  "-s upgrade") [ -e installed ] || { printf 'NOTE\nInst libc6 [2.41-12] (2.41-13 Debian [arm64])\nInst --yes [1]\n'; [ -e curl ] || printf 'Inst curl [8] (9 Debian [arm64])\n'; echo 'Conf libc6'; };;
         \\  update*) echo 'dlstatus:1:50.0:Retrieving';;
+        \\  "install --only-upgrade"*" curl") touch curl;;
         \\  upgrade*) [ -e broken ] && { echo 'E: Something new' >&2; exit 100; }; echo 'pmstatus:libc6:60.0:Unpacking'; touch installed;;
         \\esac
         \\
@@ -322,10 +368,22 @@ test "updates are looked for, listed and installed after a question" {
     try std.testing.expectEqualStrings("curl", updates.names[1].get());
     kit.ui.draw(updates, &test_canvas, .{ .theme = &theme, .status = .{} });
 
-    // Enter in the question alone says no.
+    // A row of its own updates one package, and the others stay.
+    for (0..2) |_| _ = updates.handleKey(.{ .key = .{ .character = 'x' }, .down = true });
+    _ = updates.handleKey(enter);
+    try std.testing.expectEqualStrings("Update curl? Connect the charger.", updates.question_text.get());
+    _ = updates.handleKey(.{ .key = .{ .character = 'c' }, .down = true });
+    _ = updates.handleKey(enter);
+    try pass(updates);
+    try std.testing.expectEqual(1, updates.total);
+    try std.testing.expectEqualStrings("libc6", updates.names[0].get());
+    try std.testing.expectEqual(0, updates.list.selected);
+
+    // The first row is Update All. Enter in the question alone says no.
     _ = updates.handleKey(enter);
     _ = updates.handleKey(enter);
     try std.testing.expectEqual(Stage.ready, updates.stage);
+    try std.testing.expectEqual(null, updates.chosen);
     try directory.dir.writeFile(io, .{ .sub_path = "broken", .data = "" });
     const confirm = [_]kit.KeyEvent{ enter, .{ .key = .{ .character = 'c' }, .down = true }, enter };
     for (confirm) |event| _ = updates.handleKey(event);

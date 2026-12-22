@@ -50,6 +50,11 @@ pub fn upgradeArguments(apt: []const []const u8) Arguments {
     return .init(&.{ apt, &.{ "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option });
 }
 
+/// Installs the newer version of one package that is installed, and what that needs.
+pub fn upgradeOneArguments(apt: []const []const u8, name: []const u8) Arguments {
+    return .init(&.{ apt, &.{ "install", "--only-upgrade", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{name} });
+}
+
 /// Removes an installed package. Its settings files stay.
 pub fn removeArguments(apt: []const []const u8, name: []const u8) Arguments {
     return .init(&.{ apt, &.{ "remove", "-y" }, &status_option, &.{name} });
