@@ -8,6 +8,8 @@ Qubix OS has three parts:
 | **The apps** | the home screen is one; each app is a process of its own | Zig today |
 | **The emulator** | shows the device on your desktop and runs an app in it | Rust |
 
+[Building](building.md) says how to build each part, and [Making apps](make-apps.md) how to write an app.
+
 **On this page:** [what is emulated](#what-is-emulated) · [the two hosts](#the-two-hosts) ·
 [from a key to a frame](#from-a-key-to-a-frame) ·
 [the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
@@ -1874,4 +1876,4 @@ See [Build and test](../README.md#build-and-test) for the commands.
 
 ---
 
-[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [The ./qubix command](qubix.md) · [Design](design.md) · [Plan](plan.md) · **How it works** · [Device](device.md)
+[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [Building](building.md) · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [Design](design.md) · [Plan](plan.md) · **How it works** · [Device](device.md)

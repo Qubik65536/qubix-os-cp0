@@ -199,3 +199,7 @@ help, restart the device: the gadget is as before after a restart.
 | Run `./qubix log` on the computer | The password is nowhere in it | |
 
 **If it fails:** note the line under the message, which has `sudo`'s own words.
+
+---
+
+[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [Building](building.md) · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · **Hardware tests** · [Device](device.md)

@@ -3438,4 +3438,4 @@ future consideration.
 
 ---
 
-[README](../README.md#documentation) · **Design** · [Plan](plan.md) · [How it works](how-it-works.md) · [Device](device.md)
+[README](../README.md#documentation) · [Building](building.md) · [Making apps](make-apps.md) · **Design** · [Plan](plan.md) · [How it works](how-it-works.md) · [Device](device.md)

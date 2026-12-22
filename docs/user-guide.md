@@ -606,4 +606,4 @@ adb pull /home/ada/qubix-dev/home/photos    # with your own user's name
 
 ---
 
-[README](../README.md#documentation) · **Using Qubix OS** · [The ./qubix command](qubix.md) · [Hardware tests](hardware-tests.md) · [Design](design.md) · [Device](device.md)
+[README](../README.md#documentation) · **Using Qubix OS** · [Building](building.md) · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [Hardware tests](hardware-tests.md) · [Design](design.md) · [Device](device.md)

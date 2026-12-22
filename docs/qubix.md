@@ -14,16 +14,19 @@ to use the device itself, read [Using Qubix OS](user-guide.md).
 
 ## What it needs
 
-Run `./qubix` from any folder of the repository, or with its path from anywhere else. The first
-run compiles the command itself, which takes a few seconds.
-
 | For | You need |
 | --- | --- |
-| every command | [OCaml](https://ocaml.org/install) 5 with dune |
-| building Qubix OS, and apps in any language | [Zig](https://ziglang.org/download/) 0.17 |
-| the emulator, and apps in Rust | Rust through [rustup](https://rustup.rs) |
+| every command | OCaml 5 with dune |
+| building Qubix OS, and apps in any language | Zig 0.17 |
+| the emulator, and apps in Rust | Rust through rustup |
 | a Rust app on the device | `rustup target add aarch64-unknown-linux-gnu` |
-| the commands for the device | `adb`, from Android's [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools), and a USB-C cable |
+| the commands for the device | `adb` and a USB-C data cable |
+
+[Building](building.md#what-you-need) has the commands to install them on macOS, Linux and Windows.
+
+Run `./qubix` from any folder of the repository, or with its path from anywhere else. The first
+run compiles the command itself, which takes a few seconds. Dune 3.17, as in Debian 13, also prints two
+lines with `Entering directory` and `Leaving directory` each time.
 
 ADB, the Android Debug Bridge, runs commands on the device and copies files to it. The stock image
 of the CardputerZero has it. Switch ADB on in the stock Settings, connect the device, and check
@@ -63,6 +66,7 @@ The outputs below are real. The home folders in them are examples: `/home/ada`.
 ## Try Qubix OS in the emulator
 
 This needs only Zig and Rust. The first build takes a few minutes.
+[Desktop builds](building.md#desktop-builds) has more ways to build and run it.
 
 ```sh
 zig build
@@ -100,29 +104,12 @@ Run it:
 ```
 
 This builds the app, installs it for the emulator, builds Qubix OS and opens the emulator with your
-app in front. Z and C change the number, Enter asks to reset it, and Esc goes back to Home, where
-the app has a tile. After an edit, run the command again.
+app in front. After an edit, run the command again.
 
-A name has up to 32 lowercase letters, digits and hyphens, and starts with a letter. The new
-folder holds:
+A name has up to 32 lowercase letters, digits and hyphens, and starts with a letter. An app made
+outside `apps/` still takes the kit from this repository, so don't move either of them.
 
-| File | What it is |
-| --- | --- |
-| `README.md` | the app's own guide: its keys, how to build it, where things are and what to do next |
-| `AGENTS.md` | short rules for AI agents that work on the app |
-| `app.conf` | the app's `name`, `language` and `icon`; `background = yes` keeps it running behind other apps. `summary`, `author` and `licence` may be added; nothing shows them yet |
-| `icon.txt` | the icon: 24 lines of 24 characters, where `#` is a pixel |
-| `src/main.zig` | opens the first screen: `main.cpp` in C++, `lib.rs` in Rust, `app.ml` in OCaml |
-| `src/screens/` | the screens: what is shown, and what the keys do |
-| `src/model/` | the app's data and rules, without drawing |
-| `test/` | the tests in C++ and OCaml. In Zig and Rust they are in the files of `src/` |
-| `build.zig`, `build.zig.zon` | the build, and where the kit is |
-
-Rust and OCaml apps also have the files of cargo and dune.
-
-See [apps from a template](how-it-works.md#apps-from-a-template) for what to edit first in each
-language. An app made outside `apps/` still takes the kit from this repository, so don't move
-either of them.
+[Making apps](make-apps.md) explains the files of the new app and how to go on from there.
 
 ## Install an app
 
@@ -328,7 +315,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 
 | It says | Do this |
 | --- | --- |
-| `dune: not found` | Install dune with `opam install dune`, and run `eval $(opam env)` in this shell. |
+| `dune: not found` | Install [OCaml and dune](building.md#what-you-need). If opam has them, run `eval $(opam env)` in this shell. |
 | `adb isn't on this computer's PATH.` | Install Android's SDK Platform-Tools, or add their folder to `PATH`. |
 | `No device on ADB.` | Connect the device with a USB-C data cable, switch ADB on in the stock Settings, and check `adb devices`. |
 | `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
@@ -352,4 +339,4 @@ last lines, and ends with `qubix-system ended with status` and a number.
 
 ---
 
-[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · **The ./qubix command** · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)
+[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [Building](building.md) · [Making apps](make-apps.md) · **The ./qubix command** · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)

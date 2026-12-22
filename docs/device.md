@@ -258,4 +258,4 @@ source or notes. Check it before relying on it.
 
 ---
 
-[README](../README.md#documentation) · [Design](design.md) · [Plan](plan.md) · [How it works](how-it-works.md) · **Device**
+[README](../README.md#documentation) · [Building](building.md) · [Making apps](make-apps.md) · [Design](design.md) · [Plan](plan.md) · [How it works](how-it-works.md) · **Device**

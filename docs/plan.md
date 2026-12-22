@@ -684,4 +684,4 @@ Not decided, just kept:
 
 ---
 
-[README](../README.md#documentation) · [Design](design.md) · **Plan** · [How it works](how-it-works.md) · [Device](device.md)
+[README](../README.md#documentation) · [Building](building.md) · [Making apps](make-apps.md) · [Design](design.md) · **Plan** · [How it works](how-it-works.md) · [Device](device.md)
