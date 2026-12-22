@@ -145,6 +145,54 @@ Home keeps the order in `home.conf` beside the settings file, also through a res
 that the file doesn't name is added at the end, so a broken file never loses an app
 ([how it works](how-it-works.md#the-order-of-home)).
 
+### All apps
+
+**Decided on Dec 22, 2026; not built yet.** Home has the apps you want there. **All apps** has
+every app: built-in, installed and official.
+
+```
+all apps 9/43                    14:07  82%
+ bank-shot              calculator
+ camera                 Camera       official
+ catalogue              christmas-tree
+ Compass      official  editor
+>FactoryTest  official  files
+ent open  tab menu  spc find  a home
+```
+
+- **`a`** on Home opens it, and the bar at the bottom of Home shows the key. `a` or Esc goes back
+  to Home, with the same tile selected as before.
+- It has two columns, so ten apps fit on the screen. They are in order of name; capital letters
+  make no difference. An official app has the mark **official**, because one can have the name of
+  a built-in app. A long name scrolls while it is selected.
+- `F X Z C` move, Enter opens, and Space opens [Search](#search). Closing the app goes back to Home.
+- Tab opens the menu of an app: **Add to Home** or **Hide from Home**, **Favourite key**, and
+  **Remove** where the app can be removed.
+
+**Which apps start on Home?** The built-in ones, and each app that you install later. The official
+apps that were there before Qubix start only in All apps, since several do what a built-in one does.
+Home remembers which those were. Reset Home takes them off Home again. An SD card image of Qubix comes
+without them, so there everything you install goes on Home.
+
+**Remove** is in both menus, on Home and in All apps. It asks first, with Keep selected.
+
+| App | What Remove does |
+| --- | --- |
+| Built-in | not offered: Hide takes it off Home |
+| Installed from the Store's own shelf | deletes its folder, without a password |
+| Official, there before Qubix | keeps a copy, then removes its package with apt |
+| Official, installed later | removes its package with apt; the Store has it |
+| Part of the stock launcher, such as ZClaw | not offered: removing it would remove that launcher |
+
+- apt needs root, so Qubix asks for [your password](#the-password-prompt) when `sudo` wants it.
+- The app goes from the stock launcher too. The question says so.
+- The Store doesn't have the official apps of the stock system, so Qubix first makes a package
+  again from the installed files. Without a good copy it doesn't remove the app.
+- An app with a copy stays at the end of All apps, in the colour for disabled things. Its menu has
+  **Bring back**, which installs the copy, and **Delete the copy**, which asks first.
+- Qubix refuses when apt would remove other packages along with the app, and names them.
+- An open app is ended before it is removed.
+
 ### Long names
 
 **Built on Dec 21, 2026; tested headless and on the device.** A name too long for its
