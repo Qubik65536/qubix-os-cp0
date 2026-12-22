@@ -29,7 +29,8 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
 ## Writing
 
 - Short, clear sentences. Use the standard technical terms, and explain one briefly where it
-  first appears. Never invent a word for something that has a name.
+  first appears. Never invent a word for something that has a name. The parts of Qubix OS have
+  their names in [Names](docs/design.md#names).
 - Each source file starts with a line saying what it is for. Comments say why, not
   what.
 - Order code by need: helpers first, the things that use them after, `main` last.

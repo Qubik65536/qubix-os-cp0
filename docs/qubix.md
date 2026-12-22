@@ -5,7 +5,7 @@ CardputerZero. It is for people who build apps or try Qubix OS from this reposit
 to use the device itself, read [Using Qubix OS](user-guide.md).
 
 **On this page:** [what it needs](#what-it-needs) · [every command](#every-command) ·
-[try the emulator](#try-qubix-os-in-the-emulator) · [make an app](#make-an-app) ·
+[try the emulator](#try-qubix-os-in-the-emulator) · [make an app](#make-an-app) · [three places for Qubix OS](#three-places-for-qubix-os) ·
 [install an app](#install-an-app) · [test](#run-an-apps-tests) ·
 [check](#check-an-app-before-you-share-it) · [compare](#compare-apps) ·
 [open Qubix OS on the device](#open-qubix-os-on-the-device) ·
@@ -26,13 +26,13 @@ to use the device itself, read [Using Qubix OS](user-guide.md).
 
 [Building](building.md#what-you-need) has the commands to install them on macOS, Linux and Windows.
 
-Run `./qubix` from any folder of the repository, or with its path from anywhere else. The first
+Run `./qubix` in the folder of the repository. From another folder, give its path, such as `../qubix`. The first
 run compiles the command itself, which takes a few seconds. Dune 3.17, as in Debian 13, also prints two
 lines with `Entering directory` and `Leaving directory` each time.
 
 ADB, the Android Debug Bridge, runs commands on the device and copies files to it. The stock image
-of the CardputerZero has it. Switch ADB on in the stock Settings, connect the device, and check
-that `adb devices` lists it.
+of the CardputerZero has it. Switch ADB on in the Settings of the device, set the side switch to **Slave**, connect
+the right USB-C port, and check that `adb devices` lists it.
 
 ## Every command
 
@@ -51,7 +51,7 @@ that `adb devices` lists it.
 | `./qubix apps --device` | lists the apps installed on the device | device |
 | `./qubix compare <app> <app>…` | checks that apps draw the same frames after the same keys | computer |
 | `./qubix package` | builds Qubix OS as a Debian package to install on the device | computer |
-| `./qubix push` | builds Qubix OS, sends it to the device and opens it | device |
+| `./qubix push` | builds Qubix OS, sends it to the device as a [test copy](#three-places-for-qubix-os) and opens it | device |
 | `./qubix push <app>` | the same, with this app open | device |
 | `./qubix stop` | quits Qubix OS on the device; the stock launcher comes back | device |
 | `./qubix log` | shows the log of Qubix OS on the device | device |
@@ -115,6 +115,19 @@ outside `apps/` still takes the kit from this repository, so don't move either o
 
 [Making apps](make-apps.md) explains the files of the new app and how to go on from there.
 
+## Three places for Qubix OS
+
+The guides use one name for each:
+
+| Name | Where it is | What it is |
+| --- | --- | --- |
+| **Qubix OS** | on the device | the one you use. It is installed from the package, stays there and can start with the device |
+| **test copy** | on the device, in the folder `~/qubix-dev` | a second Qubix OS that a developer sends over with `./qubix push` to try a change. It has its own apps, settings and files. When it stops, what was open before comes back |
+| **emulator** | on your computer | a window that imitates the device. It puts nothing on the device |
+
+The test copy lets you try a change without touching the Qubix OS that you use. Only one of them has the screen at a time.
+Without the package, the test copy is the only Qubix OS on the device.
+
 ## Install an app
 
 **In the emulator.** `install` does what `run` does without opening the emulator.
@@ -129,8 +142,8 @@ $ ./qubix uninstall my-app
 Uninstalled my-app.
 ```
 
-**On the device.** Add `--device`. Qubix OS must be on the device already:
-[`./qubix push`](#open-qubix-os-on-the-device) sends it once. After that, `install --device`
+**On the device.** Add `--device`. There must be a Qubix OS on the device already:
+[installed](install.md), or a [test copy](#open-qubix-os-on-the-device). `install --device`
 builds and sends only this app, which is much faster than a push. It doesn't stop Qubix or the
 app you have open there.
 
@@ -144,6 +157,8 @@ $ ./qubix uninstall --device my-app
 Uninstalled my-app from the device. A running Home drops it when you open any app and leave it.
 ```
 
+- **Which one gets the app?** The one that you use at the moment. While a test copy runs, the app goes there. Otherwise it goes
+  to the installed Qubix OS. `uninstall --device` and `apps --device` choose the same way, and `apps --device` shows the folder.
 - **When Home shows it.** Home reads the installed apps when Qubix starts and each time an app
   leaves the screen. A Home that just sits there doesn't notice a new one: open any app and press
   Esc.
@@ -203,7 +218,9 @@ device and doesn't start on a computer.
 - **An update** needs a higher `version`.
 - **OCaml apps** can't be packed yet, because they have no build for the device.
 - **There is no Qubix server yet**, so the package stays with you. To add the app to a store of your own, copy its block
-  from `index` into that store's `index`, and the package beside it. Each app needs its own `code`.
+  from `index` into that store's `index`, and the package beside it.
+- **`code`** is the share code that people type in the Store to find the app. `check` makes it from the first eight letters of
+  the name. If two apps have the same one, change it in `index`.
 
 ## Compare apps
 
@@ -221,9 +238,11 @@ the runs and the folder with the pictures.
 
 ## Open Qubix OS on the device
 
+This sends a [test copy](#three-places-for-qubix-os) and opens it. To keep Qubix OS on the device, [install it](install.md).
+
 ```console
 $ ./qubix push
-Qubix runs on the device from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop brings the stock launcher back.
+A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back.
 ```
 
 `push` builds Qubix OS and all its apps for the device, copies the files that changed, stops the
@@ -247,19 +266,20 @@ open Qubix.
 
 ### What push changes on the device
 
+- It leaves an installed Qubix OS and its files alone.
 - It writes only into the folder `qubix-dev` in the user's home folder.
-- It stops the stock launcher's service while Qubix runs, and starts it again afterwards.
+- It stops the launcher that runs, the stock one or the installed Qubix OS, and starts it again afterwards.
 - It never changes the stock launcher's files, the default launcher, system settings or packages.
 
 Apps can do more once you use them: Files deletes what you tell it to, and Terminal runs any
 command.
 
-To remove Qubix from the device, stop it and delete its folder. **This also deletes the
-recordings, photos and settings that you made in Qubix**, because they are in there too.
+To remove the test copy from the device, stop it and delete its folder. **This also deletes the
+recordings, photos and settings that you made in the test copy**, because they are in there too.
 
 ```sh
 ./qubix stop
-adb shell rm -r /home/ada/qubix-dev    # with the home folder that ./qubix apps --device shows
+adb shell rm -r /home/ada/qubix-dev    # with the home folder of your user
 ```
 
 ## Make the Debian package
@@ -272,11 +292,12 @@ On the device: sudo apt install ./qubix-os_0.1.0_arm64.deb
 
 `push` is for trying a change. The package is for keeping Qubix OS: it installs beside the stock launcher, and either
 one can start with the device. [Installing Qubix OS](install.md) has the steps. The command needs `xz`, and builds without
-connecting to a device. `push` still works on a device that has the package. While the pushed Qubix OS runs, the installed one waits.
+connecting to a device. `push` still works on a device that has the package: while the test copy runs, the installed Qubix OS is closed,
+and it opens again afterwards.
 
 ## Check the device from your computer
 
-**The log.** What Qubix and its apps reported since the last start:
+**The log.** What Qubix and its apps reported: the installed Qubix OS while it runs, or else the last start of the test copy.
 
 ```sh
 ./qubix log
@@ -301,8 +322,8 @@ nothing when all went well.
 ```
 
 Letters, digits and symbols go by themselves; quote those that your shell reads, such as `'&'`. The other names are
-`esc`, `tab`, `enter`, `space`, `backspace`, `up`, `down`, `left`, `right`, `f1` to `f10`,
-`ctrl`, `shift`, `alt`, `sym` and `fn`. The keys go to the program on the screen. If that isn't
+`esc`, `tab`, `enter`, `space`, `backspace`, `up`, `down`, `left`, `right`, `home`, `end`, `pgup`,
+`pgdn`, `delete`, `help`, `f1` to `f10`, `ctrl`, `shift`, `alt`, `sym` and `fn`. The keys go to the program on the screen. If that isn't
 Qubix, the command refuses, unless you add `--any`.
 
 ## Where files go
@@ -317,7 +338,7 @@ Qubix, the command refuses, unless you add `--any`.
 | `~/.local/share/qubix/apps/<name>` | an app installed for the emulator: `app`, `app.conf` and `icon.txt` |
 | the temporary folder | screenshots without a name, and the pictures of a failed `compare` |
 
-**On the device**, all in `~/qubix-dev`:
+**On the device**, for a test copy all in `~/qubix-dev`:
 
 | Path | What it is |
 | --- | --- |
@@ -347,7 +368,7 @@ folder in `$HOME`.
 `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` on the device.
 
 **Sample hardware.** The emulator has no radio, GPS or NFC reader. These variables give the apps
-samples to work with. Paths count from `emulator/` when you use `cargo run` there.
+samples to work with. Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 
 | App | Try |
 | --- | --- |
@@ -377,11 +398,11 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | --- | --- |
 | `dune: not found` | Install [OCaml and dune](building.md#what-you-need). If opam has them, run `eval $(opam env)` in this shell. |
 | `adb isn't on this computer's PATH.` | Install Android's SDK Platform-Tools, or add their folder to `PATH`. |
-| `No device on ADB.` | Connect the device with a USB-C data cable, switch ADB on in the stock Settings, and check `adb devices`. |
+| `No device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
 | `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
 | `More than one device is on ADB: …` | Unplug the other one, such as a phone, or name the CardputerZero: `ANDROID_SERIAL=<serial> ./qubix push`. |
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
-| `Qubix isn't on the device yet.` | Run `./qubix push` once. |
+| `Qubix isn't on the device yet.` | Run `./qubix push` once, or [install the package](install.md). |
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Run `./qubix push` first. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to send a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |

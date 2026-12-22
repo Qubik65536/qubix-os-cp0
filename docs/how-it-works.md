@@ -5,10 +5,15 @@ Qubix OS has three parts:
 | Part | What it does | Language |
 | --- | --- | --- |
 | **The kit** | the library that apps are built with: canvas, text, widgets, themes, events | Zig |
-| **The apps** | the home screen is one; each app is a process of its own | Zig today |
+| **The apps** | the home screen is one; each app is a process of its own | Zig, and one in Rust |
 | **The emulator** | shows the device on your desktop and runs an app in it | Rust |
 
 [Building](building.md) says how to build each part, and [Making apps](make-apps.md) how to write an app.
+
+**For an app of your own:** [apps from a template](#apps-from-a-template) · [layout](#layout) ·
+[keys and their hints](#keys-and-their-hints) · [controls, forms, questions and menus](#controls-forms-questions-and-menus) ·
+[helpers for apps](#helpers-for-apps) · [the component reference](#component-reference) ·
+[C++, Rust and OCaml](#apps-in-c-rust-and-ocaml) · [asking for the password](#asking-for-the-password)
 
 **On this page:** [what is emulated](#what-is-emulated) · [the two hosts](#the-two-hosts) ·
 [from a key to a frame](#from-a-key-to-a-frame) ·
@@ -123,7 +128,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `tick 100` | 100 ms have passed |
 | `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
 | `hold esc 900`, `hold tab 900`, `hold off` | Esc or Tab has been held for 900 ms, longer than a tap: the kit draws a notice over the app until the key acts at 3 s or comes up |
-| `modifiers shift sym`, `modifiers none` | the modifier keys that are down now, for a screen that shows them, such as the keyboard lessons. An app that wants them has `pub fn modifiersChanged(self: *App, modifiers: kit.Modifiers) void` |
+| `modifiers shift sym`, `modifiers none` | the modifier keys that are down now, for a screen that shows them, such as the keyboard lessons. An app that wants them has `pub fn modifiersChanged(self: *App, modifiers: kit.Modifiers) void`, in Zig only. Fn is the field `function`. Out of the front it isn't called, so set your copy to `.{}` in `focused`. A `kit.MenuApp` doesn't pass it on to its pages |
 | `screenshot saved`, `screenshot failed` | Fn+J has saved what the screen shows, or couldn't: the kit says so over the app for 1.5 s |
 | `level volume 60`, `level muted 60`, `level brightness 60` | an orange key has set the volume or the brightness: the kit shows it over the app for 1.5 s |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
@@ -230,8 +235,8 @@ own, and two of them inside a menu, each with its own count.
 
 The older form of `view` takes a `*kit.Ui` and returns nothing: `ui.title`, `ui.hint` and
 `ui.add` say the same things one call at a time. The kit draws both forms with the same
-layout and painting, and most built-in apps still use it. So do the C++, Rust and OCaml
-templates below, until their bindings take a screen too. The same screen in those languages,
+layout and painting. Most built-in apps and the demos of the catalogue still use it. **In a new app, return a
+screen**, as the starters do in every language. This is the older form in C++, Rust and OCaml,
 with `names` and the list's state kept by the app. The comment in each view says how the
 program sets it when it starts. The kit's tests build the Zig view and each template's tests
 build its own, so the code here keeps compiling:
@@ -308,6 +313,8 @@ a second parent or a sheet beside an element that isn't shown, leaves that part 
 with safety checks says once in its log which mistake it was, and tests read it as
 `ui.problem`.
 
+### Layout
+
 **How layout shares room.** A row or a column first gives each child the size of its
 content plus padding, or its fixed or percentage size, with the gaps between them; a spacer
 counts as a child, so it brings a gap on each side. Across its direction a child is
@@ -340,7 +347,9 @@ every hint keeps the last, usually Esc, and as many from the start as fit; it le
 for the page dots. Elements are pointers that carry their frame's number, so an element from
 an earlier frame is found and reported without handles.
 
-**Keys and their hints.** A screen's `kit.Bindings` pair each action with its key and the
+### Keys and their hints
+
+A screen's `kit.Bindings` pair each action with its key and the
 hint that names it. `keys.match(event)` gives the action a key event stands for, and
 `keys.hints()` the hints, so the bar can't name a key that does something else. A
 `.press` acts once for each press, so a held Enter opens one thing; a `.repeatable` key,
@@ -353,7 +362,9 @@ two keys in one hint, `f/x select`. A `.modal`, such as a question, brings its o
 which replace the screen's until it closes. While a text field spells a word, its hints
 replace them too. `kit.Hints.of` takes hints written by hand.
 
-**Controls, forms, questions and menus.** A control keeps its value with its keys: a
+### Controls, forms, questions and menus
+
+A control keeps its value with its keys: a
 `kit.SliderState` or `kit.StepperState` moves by a step between two limits with Z and C,
 a `kit.SwitchState` or `kit.CheckboxState` turns over with Enter, and a
 `kit.ChoiceState` chooses one of a few options with Z and C. Each answers a key as a text
@@ -493,14 +504,19 @@ skips the frame. Music does so while a song is paused.
 
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
-`handleKey` returns `.none`, `.back`, `.quit`, `.{ .open = .{ .path = program } }` or `.{ .end = id }`.
-Screens return the same actions as apps. `.back` leaves a screen: a parent, such as a menu,
-returns to itself, and at the root the app ends. `.quit` ends the whole app from any screen,
-so a parent passes it on. With `.open` the kit runs
-another program in front of the app until it quits; this is how Qubix OS starts an
-installed app, and how Files opens a file in Editor with `.argument`, the file's path.
-`.background = true` lets the program keep running when it leaves the front. `.end` closes
-an open program, as the app switcher does with Backspace. [child.zig](../kit/child.zig) does it. In the emulator the events still
+### Actions
+
+`handleKey` returns what to do next. Screens return the same actions as apps:
+
+| Action | What happens |
+| --- | --- |
+| `.none` | the app stays |
+| `.back` | leaves the screen. A menu shows its list again, and at the root the app ends |
+| `.quit` | ends the whole app from any screen, so a parent passes it on |
+| `.{ .open = .{ .path = program } }` | runs another program in front until it quits. `.argument` gives it a file, as Files does for Editor. `.background = true` lets it keep running when it leaves the front |
+| `.{ .end = id }` | closes an open program, as the app switcher does with Backspace |
+
+[child.zig](../kit/child.zig) runs the programs. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
 only watches for Esc, Tab, Fn+Tab and the
@@ -828,12 +844,14 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 The settings file keeps lines it doesn't know, such as `store-url` or `speech-model`, when
 Settings saves it, so apps can keep their own settings there.
 
-**Helpers for apps.** What several apps need is in the kit once, tested there:
+### Helpers for apps
+
+What several apps need is in the kit once, tested there:
 
 | In the kit | What it does |
 | --- | --- |
 | `kit.Command`, `kit.Job` ([command.zig](../kit/command.zig)) | Runs a program beside the app. A `Command` is read and written a little on each tick, never waiting, and `stop` ends it, as arecord or rpicam-vid need. `room` says whether a write would wait, for a player that takes sound at its own pace. A `Job` runs a command to its end within a time limit and keeps its output, as `iw dev wlan0 scan` needs; `finished` says once that it has ended, and how. |
-| `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, `music()` for the user's Music folder, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
+| `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, `data` in `~/.local/share/qubix`, `music()` for the user's Music folder, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples, mono or stereo, to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
 | `kit.dbus` ([dbus.zig](../kit/dbus.zig)) | A client for D-Bus, over which Linux's services such as Bluetooth take calls. It also answers calls to objects of the app: `answerFrom` gives their properties, and `replyWithFile` passes an open file. See how [Music](#music) and [Keyboard](#keyboard-over-bluetooth-le) use it. |
@@ -1149,11 +1167,11 @@ Terminal ends that at once. A system whose
 and the app says so.
 
 > [!IMPORTANT]
-> **The program that `sudo` starts lies in your own folder for now.** With `./qubix push` the apps are in
+> **With `./qubix push`, the program that `sudo` starts lies in your own folder.** The apps are in
 > `~/qubix-dev/bin`, where every program that runs as you can replace them. Such a program could
 > put its own in place of Keyboard, and the password would give root to that one. A
-> program that runs as you could also imitate the prompt. The later Debian package puts the apps where
-> only root can write, which closes the first way.
+> program that runs as you could also imitate the prompt. The [Debian package](install.md) puts the apps into
+> `/usr/lib/qubix`, where only root can write. That closes the first way.
 
 #### Power for a cap
 
@@ -1969,6 +1987,9 @@ on any image.
 
 ![The side panel next to the device](pictures/panel.png)
 
+Right-click the device to open it, or press Cmd and `.` (Ctrl and `.` on Linux and Windows). `cargo run -- --panel` starts
+with it open.
+
 | Part | What it shows |
 | --- | --- |
 | **app** | Qubix OS and every built app in `apps/`; choosing one restarts the emulator with it |
@@ -2116,11 +2137,12 @@ there. A small shell script, `device.sh`, does the work on the device:
 4. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, a trap in the script
    starts the stock launcher again.
 
-**Installing one app.** `./qubix install --device` first asks the device whether Qubix was pushed
+**Installing one app.** `./qubix install --device` first asks the device whether Qubix is there
 and whether the app is a built-in one, since a build takes longer than that. It then builds the
 app and copies its program, `app.conf` and `icon.txt` to `~/qubix-dev/incoming`. When all of them
 are there, the script gives them to the user and moves the folder to
-`~/qubix-dev/home/.local/share/qubix/apps/<name>`, so Home never finds half an app. Home reads that
+the apps of the [test copy](qubix.md#three-places-for-qubix-os) while that runs or when it is the only Qubix OS there, in
+`~/qubix-dev/home/.local/share/qubix/apps/<name>`, or else to those of the installed one, in `~/.local/share/qubix/apps/<name>`. So Home never finds half an app. Home reads that
 folder at its start and each time an app leaves the front
 ([system.zig](../system/system.zig), `resumed`); nothing tells a Home in front about a new app.
 `uninstall --device` and `apps --device` run commands of the same script, which goes to the device

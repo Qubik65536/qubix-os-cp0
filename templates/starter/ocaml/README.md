@@ -29,8 +29,8 @@ cd ../../..    # the Qubix repository
 ## Desktop build
 
 You need [Zig](https://ziglang.org/download/) 0.17, and [OCaml](https://ocaml.org/install) 5 with
-dune. Zig runs dune and links the program. This is tested on macOS; Linux and Windows are not
-tested yet. In this folder:
+dune. Zig runs dune and links the program. This is tested on macOS and on Linux, there in a
+Debian container, but not on Windows yet. In this folder:
 
 ```sh
 zig build         # the program: zig-out/bin/my_app
@@ -72,11 +72,11 @@ AGENTS.md                 short rules for AI agents that work on this app
   their tests. Keep drawing out of the model, so that its rules can be tested without a screen.
 - **Add a second screen.** Put it in `src/screens/`, where dune finds it. Add its test to
   `test/dune`. To open both screens from a menu, mount a `Menu_app` in `src/app.ml`.
-- **Change the icon.** `icon.txt` has 24 lines of 24 characters, where `#` is a pixel.
+- **Change the icon.** `icon.txt` has 24 lines of 24 characters, where `#` is a pixel and `.` is empty.
 - **Save settings.** `Qubix.config_path` gives the path of a file such as `my-app.conf` in the
   folder where Qubix apps keep their settings.
 
-[Make apps](../../../docs/make-apps.md) explains these steps, and
+[Making apps](../../../docs/make-apps.md) explains these steps, and
 [How it works](../../../docs/how-it-works.md#apps-from-a-template) what the kit does.
 
 ## Licence

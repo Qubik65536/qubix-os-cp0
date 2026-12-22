@@ -56,8 +56,9 @@ rustup target add aarch64-unknown-linux-gnu
 zig build device    # a program for the CardputerZero: zig-out/device/my_app
 ```
 
-To put the app on Home on the device, connect it with USB-C, with ADB switched on. Qubix OS must
-be there first, which one `./qubix push` does. Then, in the Qubix repository:
+To put the app on Home on the device, switch ADB on there, set its side switch to **Slave** and connect
+the right USB-C port. Qubix OS must be there first: installed, or as a test copy from `./qubix push`. Then,
+in the Qubix repository:
 
 ```sh
 ./qubix install --device apps/my-app
@@ -86,11 +87,11 @@ AGENTS.md                 short rules for AI agents that work on this app
   their tests. Keep drawing out of the model, so that its rules can be tested without a screen.
 - **Add a second screen.** Put it in `src/screens/` and add a line for it to `src/screens/mod.rs`.
   To open both screens from a menu, register a `qubix::MenuApp` in `src/lib.rs`.
-- **Change the icon.** `icon.txt` has 24 lines of 24 characters, where `#` is a pixel.
+- **Change the icon.** `icon.txt` has 24 lines of 24 characters, where `#` is a pixel and `.` is empty.
 - **Save settings.** `qubix::config_path` gives the path of a file such as `my-app.conf` in the
   folder where Qubix apps keep their settings.
 
-[Make apps](../../../docs/make-apps.md) explains these steps, and
+[Making apps](../../../docs/make-apps.md) explains these steps, and
 [How it works](../../../docs/how-it-works.md#apps-from-a-template) what the kit does.
 
 ## Licence

@@ -13,7 +13,29 @@ its source, start with [The ./qubix command](qubix.md).
 [Home](#home) · [all apps](#all-apps) · [Search](#search) · [Quick Controls](#quick-controls) · [lock](#lock-the-screen) ·
 [switch between apps](#switch-between-apps) · [help](#help) · [typing](#typing) ·
 [copy and paste](#copy-and-paste) · [the apps](#the-apps) · [your password](#when-qubix-asks-for-your-password) ·
-[where your files are](#where-your-files-are)
+[where your files are](#where-your-files-are) · [a larger Chinese dictionary](#a-larger-chinese-dictionary)
+
+| I want to | Go to |
+| --- | --- |
+| join a Wi-Fi network, set the clock, turn it off | [Settings](#settings) |
+| type symbols, capitals or Chinese | [Typing](#typing) |
+| play music from my phone | [Music](#music) |
+| type on my computer or phone with this keyboard | [Keyboard](#keyboard) |
+| add or remove apps | [Store](#store), [Remove an app](#remove-an-app) |
+| go back to the stock launcher | [Settings](#settings), or [Installing](install.md#open-it) |
+
+**Words in this guide**
+
+- A **cap** is a module that plugs into the 14-pin connector of the device. The LoRa cap has LoRa radio and GPS. The
+  CC1101 cap has a radio below 1 GHz and NFC.
+- The **Grove port** is a small socket for sensors and other units.
+- **EXT power** and **Grove power** are the 5 volts for a cap and for the Grove port.
+- The **side switch** has two positions. On **Host** the device uses keyboards, USB sticks and Ethernet. On **Slave** a
+  computer can use the device, for ADB or as a keyboard.
+- **ADB** is a program on your computer that copies files to the device and runs commands there, over USB.
+- The **stock launcher** is the home screen that the device came with.
+- A **test copy** is a second Qubix OS on the device, which a developer sends over from a computer with `./qubix push` to try a
+  change. If you installed Qubix OS and nobody develops on your device, you have none and can skip those lines.
 
 ## Keys that work everywhere
 
@@ -43,6 +65,9 @@ and does nothing else. In Camera the screen stays on.
 **Low battery:** at 10% and at 5% a notice says `Battery at 10%. Connect the charger`, and the number at the top turns to the
 theme's bright colour. Qubix doesn't turn the device off by itself, so save your work.
 
+The bar at the top shows the name of the screen, the Wi-Fi signal, the time and the battery. A bolt means that the charger is
+connected.
+
 The bar at the bottom of each screen names the most useful keys. While you hold Esc or Tab, a
 notice counts down. Let go before it ends and nothing happens.
 
@@ -50,8 +75,8 @@ notice counts down. Let go before it ends and nothing happens.
 
 ## The first start
 
-A greeting asks you to type `hi`, and five short lessons teach the keys. Press **0** to skip the
-lessons. Home then offers a tour, with seven more lessons and small tasks in the apps: Enter starts it,
+A greeting asks you to type `hi` and press **Enter**. Then five short lessons teach the keys. **0** skips the lessons, and
+Esc at the greeting skips both. Home then offers a tour, with seven more lessons and small tasks in the apps: Enter starts it,
 Esc says later. To see them again, press Space on Home and type `tour` or `guide`.
 
 ## Home
@@ -59,7 +84,7 @@ Esc says later. To see them again, press Space on Home and type `tour` or `guide
 ![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
 
 Home shows your apps as tiles, six to a page. The pages are, in this order: system, radio and
-hardware, media, tools, code, games, and demos. The apps you installed come after them, then the
+hardware, media, tools, code, games, and demos. Satellites, Aircraft and Radio are on the tools page. The apps you installed come after them, then the
 [official apps](#official-apps) you installed since you have Qubix. The dots or the number at the
 bottom right show which page you are on. Moving past the edge of a page turns it. A name too long for its tile
 scrolls, so you can read all of it.
@@ -81,7 +106,7 @@ key.
 
 **Arrange Home.** Tap Tab on a tile to open its menu:
 
-- **Move** puts the tile somewhere else.
+- **Move** puts the tile somewhere else: F X Z C move it, Enter drops it, and Esc puts it back.
 - **Favourite key** gives the app 7, 8, 9 or 0.
 - **Hide** takes the tile off Home. The app stays in [all apps](#all-apps).
 - **Remove** uninstalls the app, where that is possible. See [Remove an app](#remove-an-app).
@@ -132,8 +157,7 @@ the space, and then the app can't come back from here.
 When Remove is missing in a menu, the app can't be removed on its own: it is part of Qubix, of the
 stock launcher, or of the system.
 
-Before the password, Qubix asks `apt` what would go. That takes up to half a minute. On the device this
-was tried up to the password; a whole removal wasn't yet.
+Before the password, Qubix asks `apt` what would go. That takes up to half a minute.
 
 ## Search
 
@@ -227,23 +251,13 @@ the same results.
 Rime works on the device alone and learns the words you choose, in `~/.local/share/qubix/rime`.
 Delete that folder to make it forget them. It takes about 25 MB of memory, once for all apps,
 from when you switch to `CN` until three minutes after your last Chinese word. The next word
-starts it again. `qubix-pinyin --check` says which version it found and tries 30 examples.
+starts it again. `/usr/lib/qubix/qubix-pinyin --check` says which version it found and tries 30 examples.
 
-*Optional:* the larger dictionary [rime-ice](https://github.com/iDvel/rime-ice) knows more new
-words. It takes 140 MB of the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do
-that on a computer with Debian 13, not on the device:
-
-    sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
-    git clone --depth 1 https://github.com/iDvel/rime-ice rime
-    printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
-    rime_deployer --build rime /usr/share/rime-data rime/build
-
-Copy the folder `rime` to `~/.local/share/qubix/rime` on the device, and install
-`librime-plugin-lua` there too.
+*Optional:* a [larger dictionary](#a-larger-chinese-dictionary) knows more new words.
 
 ### A keyboard over USB or Bluetooth
 
-Plug it into a USB port, with the USB switch on *Host*, or pair it in Settings, Wireless, Bluetooth
+Plug it into a USB port, with the side switch on **Host**, or pair it in Settings, Wireless, Bluetooth
 devices. It types in every app at once, also in official ones, beside the keys of the device.
 
 ![Settings, Keys: key repeat and external keyboards, both on](pictures/settings-keys.png)
@@ -277,6 +291,9 @@ All apps share one clipboard for text.
 The tables name the main keys. **Fn+H** in the app shows all of them. `~` is your home folder; see
 [where your files are](#where-your-files-are).
 
+**Self-checks.** Some apps have a check that you run in Terminal, such as `/usr/lib/qubix/qubix-gps --check`. In a
+test copy the programs are in the folder `qubix-dev/bin` of your user's home folder instead.
+
 [Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
 [Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Satellites](#satellites) ·
 [Aircraft](#aircraft) · [Radio](#radio) · [Messages](#messages) ·
@@ -291,6 +308,8 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 | --- | --- | --- |
 | ![The connected network first, then a saved one and the others by signal](pictures/settings-networks.png) | ![This device's name, whether others see it, and four devices](pictures/settings-devices.png) | ![Charge, state, time left, voltage, current and temperature](pictures/settings-battery.png) |
 
+The groups are Display, Sound, Wireless, Wired, Keys, Power, Date and time, Quick Controls, Device and Launcher.
+
 | Keys | |
 | --- | --- |
 | F X · Enter · Esc | choose · open a group or a row with `>` · go back |
@@ -302,23 +321,30 @@ You can also press Space on Home and type a setting's name, such as `time zone`.
 
 | To do this | Open | Then |
 | --- | --- | --- |
+| Change the brightness, the theme or the screen timeout | Display | Z C |
 | Join a Wi-Fi network | Wireless, Networks | Enter on it, type its password, Enter |
 | Join one that hides its name | Wireless, Networks | Tab, Join a hidden network |
 | Leave or forget a network | Wireless, Networks | Tab on it, Disconnect or Forget |
 | Pair headphones or a keyboard | Wireless, Bluetooth devices | make it visible, wait until it is listed, Enter |
+| Forget a Bluetooth device | Wireless, Bluetooth devices | Tab on it, Forget |
+| Give this device another Bluetooth name | Wireless, Bluetooth devices | Enter on This device, type the name, Enter |
 | Let another device find this one | Wireless, Bluetooth devices | C on Visible to others, for three minutes |
 | Set the clock by hand | Date and time | Z on Set by network, then Enter on Date and time |
 | Choose the time zone | Date and time, Time zone | type a city, Enter |
-| Use the device from a computer | Wired, ADB | C, then `adb devices` on the computer |
-| Power a cap or the Grove port | Power | C on EXT power or Grove power |
+| Use the device from a computer | Wired, ADB | C. Set the side switch to Slave, connect the right USB-C port, and run `adb devices` on the computer |
+| Power a cap or the Grove port | Power | C on EXT power or Grove power. Both are off again after a restart |
+| See how the battery is | Power, Battery | Enter |
+| See the free storage, or the licences | Device | Enter on Storage or Licences |
+| Make a held key repeat, or not | Keys | Z C on Key repeat |
 | Update the system | Device, Updates | Enter looks, Enter again installs |
 | Restart or turn off | Power | Enter on Restart or Turn off, then choose it again in the question. Cancel is selected at first |
 | Leave a keyboard to another program | Keys | Z on External keyboards |
 | Go back to the stock launcher | Launcher, Stock launcher | Enter, then choose Open |
 | Choose which launcher starts with the device | Launcher | Z for the stock one, C for Qubix; only when [installed](install.md) |
 
-- **Your password:** joining and forgetting networks, Ethernet, the clock, the time zone, ADB, updates, restarting
-  and turning off change the system, so they may [ask for the password](#when-qubix-asks-for-your-password) of your account.
+- **Your password:** Ethernet, the clock, the time zone, ADB and updates change the system, so they may
+  [ask for the password](#when-qubix-asks-for-your-password) of your account. In a test copy, networks, restarting and
+  turning off may ask too.
 - **Connected through Wi-Fi or ADB?** Turning that off ends your connection. You then need the device's
   own keys to turn it on.
 - **Networks with a user name**, as in offices, show `login`. Join them with `nmcli` in Terminal.
@@ -371,7 +397,9 @@ Your Linux shell. It keeps running while another app is in front.
 | F6 | switch between 40 and 80 columns |
 | F4 F5 | look left and right at 80 columns |
 | Fn+L Fn+M | scroll back and forward; Esc returns to the newest line |
+| Fn+Alt+L Fn+Alt+M | scroll by a screen, or turn the mouse wheel in a program that uses it |
 | Ctrl+V | paste |
+| Fn+Ctrl+V · Ctrl+F4 to F6 | send Ctrl+V or F4 to F6 to the program |
 | Esc, tapped | goes to the program in Terminal; hold it to go Home |
 
 F4 to F6 are Fn with 4 to 6. Type `exit` to close Terminal. If you use the Fish shell, a line
@@ -423,15 +451,29 @@ Makes the CardputerZero the keyboard, mouse, media remote or slide remote of ano
 **Fn+Space** then 1 to 5 chooses Type, Mouse, Media, Slides or Macros. In Type, Fn+Esc sends Esc to
 the computer, and Esc alone ends the session. While a macro is being typed, Esc stops the macro.
 
-**Over Bluetooth**, with a computer, a phone or a tablet. Bluetooth must be on; Keyboard doesn't turn it on.
+| Mode | Keys |
+| --- | --- |
+| Type | every key goes to the computer |
+| Mouse | F X Z C move · Space or Enter left button · Backspace right · P middle · D starts and ends a drag · R V scroll |
+| Media | Q play or pause · W E song before and next · A mute · S D quieter and louder |
+| Slides | Z C slide before and next · B blank screen · V next view. With a timer: T starts and pauses, R resets, and F X set the minutes of the countdown |
+| Macros | Z shortcuts · C texts · F X choose · Enter sends · N new · E edit |
+
+**A new macro.** Press N. Tab changes the field, and Ctrl+S saves. For a shortcut, 1 to 4 choose Ctrl, Shift, Alt and the
+system key; then type the key, or press 5 for a special one. There is room for 32 macros, and a text has up to 120 bytes.
+To delete one, remove its line in the file named below.
+
+**Over Bluetooth**, with a computer, a phone or a tablet. Turn Bluetooth on first, in
+Settings, Wireless, or in [Quick Controls](#quick-controls).
 
 | Pair | A computer asks |
 | --- | --- |
-| ![Add a Bluetooth device on the computer or the phone: Qubix](pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too](pictures/keyboard-question.png) |
+| ![Add a Bluetooth device on the computer or the phone: Qubix Keyboard](pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too](pictures/keyboard-question.png) |
 
 1. Choose Bluetooth LE and press **Enter**. For three minutes others can see this device.
 2. On the computer or phone, open the Bluetooth settings, add a device and choose the name that Keyboard shows. It is this
    device's name with `Keyboard` after it, such as `Qubix Keyboard`. Music uses the name alone.
+   You can change the name in Settings, Wireless, Bluetooth devices, This device.
 3. Keyboard asks whether this computer may use it. Compare the codes if both show one, move to **Allow** with **C** and press
    **Enter**. After a **No** the other side is forgotten.
 4. Type. The computer is now in the list, under its name.
@@ -444,28 +486,34 @@ released and the connection stays; Esc in Keyboard ends it.
 | --- | --- |
 | Enter | pairs or connects |
 | S | changes the system: Linux, Windows or Mac. It only names the system key |
-| D | forgets the computer. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
+| D | forgets the computer, for Music too. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
 
-**A phone that already plays music here** pairs once more for Keyboard. They are two kinds of Bluetooth, and phones may keep a
-pairing for each. After pairing, some may show the name without `Keyboard`, as Linux gives both the same one.
+**A phone that already plays music here** pairs once more for Keyboard, because music and keyboards use two kinds of
+Bluetooth. After pairing, some phones may show the name without `Keyboard`.
 
-**Music and Keyboard at the same time** are meant to work, with one phone for both or with two devices, such as a phone that plays
-and a laptop that you type on. Pair each one first. Music goes on behind Keyboard. The orange volume and play keys then go to
-the computer, so change the volume here in [Quick Controls](#quick-controls) or in Music. With one phone for both, disconnecting it in Music ends
-Keyboard's session too. This hasn't been tried with real devices yet.
+**Music and Keyboard at the same time** should work, with one phone for both or with two devices, such as a phone that plays
+and a laptop that you type on. This hasn't been tried with real devices yet.
+
+- Pair each one first. Music plays on behind Keyboard.
+- In Keyboard the orange sound keys change the other device. Change the volume here in [Quick Controls](#quick-controls) or
+  in Music.
+- With one phone for both, disconnecting it in Music ends Keyboard's session too.
 
 If it doesn't work, the top line says why, such as `Bluetooth is off`. After `Pair it again` forget the computer on both
 sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on.
 
 **Over USB:**
 
-- **Needs** a USB data cable in the right USB-C port, and the USB switch on *Slave*. That turns
-  off Ethernet and the other USB ports until you switch it back to *Host*.
+- **Needs** a USB data cable in the right USB-C port, and the side switch on **Slave**. That turns
+  off Ethernet and the other USB ports until you switch it back to **Host**.
+- **Your password:** setting up the port [asks for it](#when-qubix-asks-for-your-password).
+
+**For both:**
+
 - **Files:** `~/.config/qubix/keyboard-macros.txt` has your macros, and `keyboard.conf` beside it the saved
   computers and their systems.
-- **Your password:** setting up the port [asks for it](#when-qubix-asks-for-your-password).
-- **Not yet:** neither USB nor Bluetooth has worked with a real computer. USB failed in a first try, and Bluetooth
-  is tested only with simulated radios.
+- **Tried so far:** an iPhone paired over Bluetooth and was typed on. No computer has been tried over Bluetooth yet, and
+  USB failed in a first try.
 
 ### GPS
 
@@ -482,7 +530,7 @@ apps. Esc stops and saves a recording first; press it again to leave.
   use only one of them. GPS turns their power on by itself.
 - `Waiting for a fix` means that the receiver works but doesn't know its position yet. Go to a window or outside.
   `The GPS says nothing.` means that nothing arrives from a receiver, and `No GPS.` that the port can't be used.
-- `./qubix-gps --check` in `~/qubix-dev/bin` says what it finds, without your position.
+- `/usr/lib/qubix/qubix-gps --check` in Terminal says what it finds, without your position.
 - **It hasn't been tried with a real receiver.** The [hardware test](hardware-tests.md#2-gps) says how to try it.
 
 > [!WARNING]
@@ -511,7 +559,8 @@ pictures are invented.
 1. Press **P**. Choose **GPS** to use the last position that the [GPS](#gps) app had, or **By hand**
    and type it, such as `51.4779 -0.0015`: north and east are positive. Your place stays on the device.
 2. Press **U**, then **Enter**. Satellites asks celestrak.org for three lists: the brightest satellites,
-   amateur radio and weather. This needs a network. After that the app works without one.
+   amateur radio and weather. This needs a network, and the program `curl`: `sudo apt install curl` adds it if it is
+   missing. After that the app works without a network.
 3. Esc goes back. The passes are there after some seconds.
 
 **By eye** lists only what you can really see without binoculars: the satellite is in sunlight, your
@@ -553,7 +602,7 @@ MHz; this is called **ADS-B**. The app only receives, and uses no network. The f
 **What you need:** a USB receiver with an **RTL2832U** chip and an antenna for 1090 MHz.
 
 1. In Terminal: `sudo apt install rtl-sdr`. It takes under 1 MB.
-2. Set the switch on the side of the device to **Host**, and plug the receiver into the USB-A port.
+2. Set the side switch to **Host**, and plug the receiver into the USB-A port.
 3. Open Aircraft. Press **P** once and set your place, so that the radar has a middle.
 
 On the radar you are in the middle, north is at the top, and each arrow points where the aircraft flies, with
@@ -562,8 +611,8 @@ An aircraft goes away a minute after its last message.
 
 - **What you hear** depends on the antenna. At a window it may be 50 km, and on a hill 300 km. Some
   aircraft don't send a position, and stand only in the list.
-- When something is missing the screen says what to do. `./qubix-aircraft --check` in
-  `~/qubix-dev/bin` listens for ten seconds and says what it finds.
+- When something is missing the screen says what to do. `/usr/lib/qubix/qubix-aircraft --check`
+  in Terminal listens for ten seconds and says what it finds.
 - While another app is in front, Aircraft stops the receiver, so that other programs can use it.
 - **It hasn't been tried with a real receiver.**
 
@@ -590,7 +639,7 @@ Plays radio stations, and shows what is on the air beside them. It uses the same
 **What you need:** a USB receiver with an **RTL2832U** chip and an antenna.
 
 1. In Terminal: `sudo apt install rtl-sdr`. It takes under 1 MB.
-2. Set the switch on the side of the device to **Host**, and plug the receiver into the USB-A port.
+2. Set the side switch to **Host**, and plug the receiver into the USB-A port.
 3. Open Radio. It starts at 98.5 MHz the first time, and later at the station you had last. Press **N** to find a
    station.
 
@@ -608,8 +657,8 @@ type in one of the four bands sets this for you.
   their frequency, in millionths (ppm).
 - **What you may listen to** differs by country, and so does what you may tell others about it. Look up the rules
   where you are.
-- When something is missing the screen says what to do. `./qubix-radio --check` in `~/qubix-dev/bin` listens for five
-  seconds and says what it finds.
+- When something is missing the screen says what to do. `/usr/lib/qubix/qubix-radio --check` in Terminal listens for
+  five seconds and says what it finds.
 - **Not yet:** stereo, station names sent by the station, single sideband, a gain set by hand, and recording. **It
   hasn't been tried with a real receiver.**
 
@@ -642,8 +691,8 @@ seconds didn't arrive.
 - **Airtime:** radio rules limit how long a device may send. In Europe it is 36 seconds an hour here.
   Radio shows what is left. A full turn takes about 1.5 seconds of it.
 - **Speech is public.** Anyone with a LoRa radio nearby could listen.
-- **Not yet:** real sending. Texts and voice work with a simulated radio only, and the driver for
-  the cap can only listen. To hear voice now, use the
+- **Not yet:** real sending. With the cap, Messages says `Not sent: region unverified`, because the radio rules of each
+  country aren't checked yet. To hear voice now, use the
   [simulated peer](qubix.md#environment-variables), which says back what you say.
 
 ### Listener
@@ -753,13 +802,17 @@ keeps playing when you hold Esc to go Home. The songs in the pictures are invent
 adb push "My Album" /home/ada/Music/    # with your own user's name
 ```
 
+For a test copy, use `/home/ada/qubix-dev/home/Music/` instead.
+
 - **Files:** MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs. The list is in order of artist, album and
   track, which come from the files. New songs show when you open Music again.
 - **Covers** come from the song's file, or from a picture in its folder: `cover.jpg`, `cover.png`,
   `folder.jpg` or `folder.png`. They keep their own colours. A song without one shows a note.
 - `Install ffmpeg to play music.` means that a program is missing: `sudo apt install ffmpeg` adds it.
+  `No sound: install pulseaudio-utils.` is the same for the program that plays the sound.
 
-**From another device.** Bluetooth must be on; Music doesn't turn it on.
+**From another device.** Turn Bluetooth on first, in Settings, Wireless, or in
+[Quick Controls](#quick-controls).
 
 | Visible for three minutes | The question |
 | --- | --- |
@@ -774,8 +827,8 @@ adb push "My Album" /home/ada/Music/    # with your own user's name
 
 Next time, connect from the other device; it needs no new code. Many devices send no cover over Bluetooth,
 so Music shows the note. If the music breaks off, [install the package](install.md) and restart the device once: it lets Wi-Fi and
-Bluetooth take turns. To disconnect, press Enter on Bluetooth in the sources. To forget a device for good, run
-`bluetoothctl remove` with its address in Terminal.
+Bluetooth take turns. To disconnect, press Enter on Bluetooth in the sources. To forget a device for good, open
+Settings, Wireless, Bluetooth devices, press Tab on it and choose **Forget**.
 
 **When you pull out the headphones,** a song pauses and another device is muted, so the speaker
 stays quiet. Space goes on.
@@ -818,7 +871,9 @@ Makes a loop with three melody parts and a drum. F X Z C choose the part and the
 note, `+` and `-` change it, and Space plays and stops. Hold Esc to go Home and let it play behind other
 apps; a tapped Esc stops it and leaves.
 
-- **File:** `~/tracker/p01.txt`, saved after each edit. There is one pattern.
+- **File:** `~/tracker/p01.txt`, saved after each edit. There is one pattern. To change the speed, close Tracker and edit the
+  line `tempo 120` there: 40 to 240 beats a minute.
+- **A WAV file of the loop:** run `/usr/lib/qubix/qubix-tracker --export song.wav` in Terminal.
 
 ### Camera
 
@@ -850,7 +905,11 @@ none.
 | Rust | `~/rust` | `rustc`, or `cargo` for a project | no |
 | Go | `~/golang` | `go`, and `yaegi` for the prompt | no |
 
-When a program is missing, the app says how to get it.
+While a program runs, **Ctrl+C** stops it. After it, **F5** runs it again and E edits it. In the prompt, **Ctrl+D** leaves,
+Fn+F brings back an earlier line, and Fn+L and Fn+M scroll. In Go's prompt Ctrl+C ends the session.
+
+When a program is missing, the app says how to get it. **Not yet:** `yaegi` comes with a release of Qubix, and there is none
+so far.
 
 ### Store
 
@@ -943,17 +1002,44 @@ programs, not only for this app. To end it sooner, run `sudo -k` in Terminal.
 
 ## Where your files are
 
-Each app keeps its files in a folder of your home folder, such as `~/photos`, and its settings in
-`~/.config/qubix`.
+`~` is your home folder, such as `/home/ada`.
 
-**If Qubix was started with `./qubix push`,** `~` in this guide means `~/qubix-dev/home`. This keeps
-everything that Qubix writes in one folder while it is being tested. Files shows that folder as
+| Folder or file | What is in it |
+| --- | --- |
+| `~/Music` | your songs |
+| `~/photos` · `~/screenshots` | Camera · pictures of the screen |
+| `~/recordings` | Recorder |
+| `~/notes.md` | the first file of Editor |
+| `~/python` `~/ocaml` `~/rust` `~/golang` | your programs |
+| `~/tracks` | tracks of GPS |
+| `~/sub-ghz` | readings of Listener |
+| `~/tracker` | the loop of Tracker |
+| `~/.config/qubix` | settings |
+| `~/.local/share/qubix` | installed apps |
+| `~/.local/state/qubix` | what apps remember, such as unsaved work of Editor |
+
+**In a test copy** `~` in this guide means `~/qubix-dev/home`. This keeps
+everything that the test copy writes in one folder, apart from your own files. Files shows that folder as
 `~` and Terminal starts in it, but the shell's own `~` is still your normal home folder. To copy
 photos to your computer:
 
 ```sh
 adb pull /home/ada/qubix-dev/home/photos    # with your own user's name
 ```
+
+## A larger Chinese dictionary
+
+[rime-ice](https://github.com/iDvel/rime-ice) is an optional dictionary for [Rime](#typing). It knows more new
+words. It takes 140 MB of the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do
+that on a computer with Debian 13, not on the device:
+
+    sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
+    git clone --depth 1 https://github.com/iDvel/rime-ice rime
+    printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
+    rime_deployer --build rime /usr/share/rime-data rime/build
+
+Copy the folder `rime` to `~/.local/share/qubix/rime` on the device, and install
+`librime-plugin-lua` there too.
 
 ---
 

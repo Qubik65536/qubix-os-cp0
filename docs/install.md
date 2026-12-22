@@ -5,8 +5,8 @@ the home screen that the device came with. Either one can start with the device,
 everything back.
 
 > [!IMPORTANT]
-> **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026. Starting the device
-> straight into Qubix OS [is still to try again](hardware-tests.md#15-the-installed-package) after a fix. To look at
+> **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
+> device started straight into Qubix OS. The [test results](hardware-tests.md#15-the-installed-package) say what is still open. To look at
 > Qubix OS without installing it, use [the emulator](../README.md#try-it-on-your-computer) or
 > [`./qubix push`](qubix.md#open-qubix-os-on-the-device).
 
@@ -28,7 +28,8 @@ The package takes 3 MB to download and 55 MB of storage.
 | a rule for Wi-Fi, restarting, turning off and the logo at the start | Settings does the first three without a password, and Qubix OS ends the logo when it is ready |
 
 **It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
-installation the device looks as before, with one more tile. The stock launcher's Bluetooth gains from the file too.
+installation the device looks as before, with one more tile. Bluetooth in the stock launcher should get steadier too, as the file counts for the whole
+device.
 If your image already has a file of that name, it stays as it is.
 
 ## What you need
@@ -41,7 +42,10 @@ If your image already has a file of that name, it stays as it is.
   ```
 
   [Building](building.md#what-you-need) says what to install for that. It also needs `xz`.
-- A way to the device: a USB-C data cable with ADB switched on in the stock Settings, or SSH.
+- A way to the device, one of these:
+  - **ADB:** a USB-C data cable in the right USB-C port, the side switch on **Slave**, and ADB switched on in the stock
+    Settings. `adb devices` on the computer lists the device then.
+  - **SSH** over Wi-Fi.
 
 ## Install
 
@@ -117,7 +121,8 @@ adb shell apt-get remove -y qubix-os    # or over USB
 ```
 
 The stock launcher comes back at once and starts with the device again. Typed in Qubix's own Terminal, the command
-removes the package, and Qubix OS stays on the screen until you restart the device.
+removes the package, and Qubix OS stays on the screen until you restart the device. Restart once in any case, so that
+Wi-Fi uses its own settings again.
 
 **Your files stay**, see below. To delete them too, look through these folders first and then remove
 `~/.config/qubix`, `~/.local/share/qubix` and `~/.local/state/qubix`.
@@ -128,14 +133,14 @@ Recordings, photos, notes and songs are in the folders of your home folder that
 [Using Qubix OS](user-guide.md#where-your-files-are) lists. Settings are in `~/.config/qubix`, and installed apps in
 `~/.local/share/qubix/apps`.
 
-A Qubix OS that `./qubix push` started keeps its files apart, in `~/qubix-dev/home`. To take them along, copy them once
-as your user, before you open the installed one:
+**If you develop on the device:** a [test copy](qubix.md#three-places-for-qubix-os), which `./qubix push` sends, keeps its files
+apart in `~/qubix-dev/home`. To take them along, copy them once as your user, before you open Qubix OS:
 
 ```sh
 cp -an ~/qubix-dev/home/. ~/    # never replaces a file that is there already
 ```
 
-You can go on using `./qubix push` with Qubix OS installed. When the pushed one ends, the launcher from before comes back.
+You can go on using a test copy beside Qubix OS. When it stops, the launcher from before comes back.
 
 ## Troubleshooting
 
@@ -148,7 +153,7 @@ You can go on using `./qubix push` with Qubix OS installed. When the pushed one 
 | `qubix: nobody is logged in on this device.` | The command ran as root before your user's session began. Wait until the device has started |
 | `qubix: there is no stock launcher on this device.` | Its package, `applaunch`, isn't installed. Qubix OS is the only launcher then |
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb` |
-| Settings shows `None here` beside Start with | This Qubix OS was started by `./qubix push`, and the package isn't installed |
+| Settings shows `None here` beside Start with | This is a [test copy](qubix.md#three-places-for-qubix-os), and the package isn't installed |
 
 ---
 

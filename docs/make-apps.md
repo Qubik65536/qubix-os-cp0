@@ -28,8 +28,8 @@ its own, such as a Python script, needs neither: run it in Terminal or in the Py
 
 ## Your first app
 
-Install Zig, Rust and OCaml first, as [Building](building.md#what-you-need) says. Then, in the
-folder of this repository:
+Install Zig, Rust and OCaml, and [get the source](building.md#get-the-source).
+[Building](building.md#what-you-need) has the commands. Then, in the folder of the repository:
 
 ```sh
 ./qubix new zig my-app     # or cpp, rust, ocaml
@@ -38,10 +38,11 @@ folder of this repository:
 
 `new` makes a small app in `apps/my-app`: Counter. `run` builds it, puts it on Home and opens it in
 the emulator. The first time this takes some minutes. Z and C change the number, Enter asks to reset
-it, Fn+H shows all keys, and Esc goes back to Home.
+it, and Esc goes back to Home. **Fn+H** shows all keys: in the emulator, click **fn** on the device and then press H.
 
 **Change one thing.** Open `src/screens/counter.zig` in your editor. In `view`, change the text
-`"count"` to `"cups of tea"`, save, and run `./qubix run my-app` again. The label is new.
+`"count"` to `"cups of tea"`, save, and run `./qubix run my-app` again. The label is new. In the other languages the file is
+`counter.cpp`, `counter.rs` or `counter.ml`.
 
 **Test it.** An app comes with tests:
 
@@ -50,19 +51,21 @@ $ ./qubix test my-app
 All tests passed.
 ```
 
-Now change a rule. In `src/model/count.zig`, the function `more` adds 1 to the count: make it 5.
-`./qubix test my-app` fails and names the tests that expected the old number, in the model and in
-the screen. Correct them, and all pass again.
+Now change a rule. In `src/model/count.zig`, `more` adds 1 to the count and `less` takes 1 away: make both 5.
+`./qubix test my-app` fails and names three tests, in the model and in the screen: `expected 8, found 12`. Write 12 in
+place of 8 there, and all pass again. The model is `count.hpp`, `count.rs` or `count.ml` in the other languages.
 
-**Put it on the device.** Switch ADB on in the stock Settings and connect the device with USB-C:
+**Put it on the device.** Switch ADB on in the Settings of the device, set the side switch to **Slave** and connect the right
+USB-C port. `adb devices` then lists the device.
 
 ```sh
-./qubix push                      # once: sends Qubix OS and opens it
+./qubix push                      # only if Qubix OS isn't installed there: sends a test copy
 ./qubix install --device my-app   # sends the app; again after each change
 ```
 
-Home shows a new app when you open any other app and leave it. The stock launcher stays as it is,
-and `./qubix stop` brings it back. Apps in OCaml have no build for the device yet.
+Home shows a new app when you open any other app and leave it. If you use a
+[test copy](qubix.md#three-places-for-qubix-os), `./qubix stop` ends it and brings the stock launcher back. With
+[Qubix OS installed](install.md) you need none. Apps in OCaml have no build for the device yet.
 [The ./qubix command](qubix.md) shows each command with its output.
 
 ## Where things are
@@ -82,7 +85,7 @@ and `./qubix stop` brings it back. Apps in OCaml have no build for the device ye
 Apps in Rust and OCaml also have the files of cargo and dune. **Why a model apart from the screen?**
 You can test a rule without pressing keys, and two screens can share it.
 
-A name has up to 32 lowercase letters, digits and hyphens, and starts with a letter. With a path,
+A name has up to 32 lowercase letters, digits and hyphens, starts with a letter and doesn't end with a hyphen. With a path,
 such as `./qubix new rust ~/code/my-app`, the app goes there. It still takes the kit from this
 repository, so don't move either of them.
 
@@ -156,6 +159,19 @@ pub const Stopwatch = struct {
 - **Time.** `tickInterval` asks for a call of `tick` every so many milliseconds. `null` asks for
   none, and the app sleeps, which saves the battery.
 
+**More functions, if you need them.** The kit calls each one that your app has:
+
+| Function | When |
+| --- | --- |
+| `focused(self, on: bool)` | the app has left the front, or is back. End here what a held key started |
+| `changed(self) bool` | after each tick. `false` skips the new frame and saves the battery |
+| `start(self) kit.Action` | once, before the first event |
+| `levelChanged(self, level: kit.Level)` | an orange key has set the volume or the brightness |
+| `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up |
+
+This is for Zig. C++, Rust and OCaml have `focused` of these. The comment at the top of
+[app.zig](../kit/app.zig) says more about each.
+
 The entry file gives the first screen to the kit:
 
 <!-- from ../kit/examples/tools/counter_main.zig -->
@@ -169,7 +185,8 @@ pub fn main(init: std.process.Init) !void {
 **The keys that Qubix keeps:** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks,
 Fn+Tab opens the running apps, Fn+J saves a screenshot, and the orange keys set the sound and the light.
 Tapped, Esc and Tab reach your app. The key that turns the screen on after the screen timeout doesn't.
-*Decided, not built yet: keyboards connected over USB or Bluetooth work too.*
+Keyboards connected over USB or Bluetooth work too, and your app does nothing for it. Only a simulated one has been
+tried on the device.
 
 ### The look
 
@@ -320,7 +337,7 @@ pub const Draft = kit.Form(.{
 ```
 
 A field can also be a slider, a stepper, a switch, a checkbox or a choice. `b.form` draws the rows.
-[Controls, forms, questions and menus](how-it-works.md#how-an-app-works) shows the handling of keys,
+[Controls, forms, questions and menus](how-it-works.md#controls-forms-questions-and-menus) shows the handling of keys,
 and a question before something is lost.
 
 ### A second screen
@@ -346,7 +363,7 @@ which ended the app before, now goes back to the menu.
 
 ### The icon and app.conf
 
-`icon.txt` is a picture made of text: 24 lines of 24 characters, where `#` is a pixel. Edit it in
+`icon.txt` is a picture made of text: 24 lines of 24 characters, where `#` is a pixel and `.` is empty. Edit it in
 any editor. `app.conf` has a line for each fact. This one is of GPS:
 
 <!-- from ../apps/gps/app.conf -->
@@ -361,6 +378,9 @@ background = yes
 
 **`background = yes`** lets the app work on while the user is elsewhere, as a recorder must. It gets
 its ticks but draws nothing and gets no keys. Every other app is paused when it leaves the front.
+
+**Save each change as it happens.** A paused app does nothing more, and the battery may run down before it comes back. When
+the user closes your app in the app switcher, `kit.run` returns and you have a second to finish.
 
 **`keep-screen-on = yes`** is for an app that is looked at without keys, such as a camera or a clock: the
 screen timeout waits while it is in front. It uses the battery, so leave it out otherwise.
@@ -394,16 +414,20 @@ Ask the kit where a file goes. Then the app works on the device, in the emulator
 | What | Zig | C++, Rust, OCaml |
 | --- | --- | --- |
 | what the user chose, in `~/.config/qubix` | `kit.paths.config` | `config_path` |
+| what no program can make again, in `~/.local/share/qubix` | `kit.paths.data` | not there yet |
 | what the app can rebuild, in `~/.local/state/qubix` | `kit.paths.state` | `state_path` |
 | the user's own files, such as `~/recordings` | `kit.paths.home` | `QUBIX_HOME`, or else `HOME` |
 
-**`QUBIX_HOME`** replaces the home folder. On the device `./qubix push` sets it to
+**`QUBIX_HOME`** replaces the home folder. In a test copy it is
 `~/qubix-dev/home`. On your computer it keeps a try away from your own files:
 
 ```sh
 mkdir -p /tmp/qubix-home
 QUBIX_HOME=/tmp/qubix-home ./qubix run my-app
 ```
+
+In Zig these functions need the environment, which `main` gets as `init.environ_map`, and a buffer for the path. They
+return `null` when there is no home folder. See the `main` of [SSH](../apps/ssh/src/main.zig).
 
 Write a new file first and then give it the real name, so that a failure never leaves half a file.
 SSH saves its pinned computers this way:
@@ -439,14 +463,15 @@ An app in Rust that does the same is the Christmas tree, in
 
 These are for Zig. C++, Rust and OCaml have the status, the paths, SPI, the clipboard and local time
 from the kit, and run commands with their own libraries.
-[Helpers for apps](how-it-works.md#the-programs-of-the-built-in-apps) has the details. **GPS,
+[Helpers for apps](how-it-works.md#helpers-for-apps) has the details. **GPS,
 Listener and the other apps for caps haven't been tried with their hardware yet.** Before you plug
 in a cap, read [The device](device.md#caps): turn the device off first, and never power the LoRa cap
 without its antenna.
 
 **The emulator has no hardware.** Let your app read a sample instead, chosen by an environment
 variable, as GPS does with `QUBIX_GPS`. Then you can work without the device, and your tests can use
-the same sample. [Sample hardware](qubix.md#environment-variables) lists those of the built-in apps.
+the same sample. Set it in front of the command, with the whole path, as the emulator starts in its own folder:
+`MY_APP_SAMPLE=$PWD/apps/my-app/sample.txt ./qubix run my-app`. [Sample hardware](qubix.md#environment-variables) lists those of the built-in apps.
 
 ## Test and look inside
 
@@ -473,7 +498,7 @@ test "the standalone counter goes back on a fresh Esc, which ends it at the root
 **The log.** What your app writes to its standard error is its log: `std.log.info` in Zig,
 `std::cerr`, `eprintln!` or `prerr_endline`. Don't write to the standard output: the kit uses it.
 The emulator shows the log in its [side panel](how-it-works.md#the-side-panel), under **events**.
-For the device:
+Right-click the device there to open the panel. `std.log.debug` shows only in a build with `-Doptimize=debug`. For the device:
 
 ```sh
 ./qubix log                    # what Qubix and its apps wrote
@@ -485,8 +510,8 @@ For the device:
 **device** to see the real pixels.
 
 **What the emulator can't tell you:** how fast the app is on the device, how much memory it takes
-there, and how its colours look on the real display. The device has 512 MB of memory, and Linux
-takes a part of it.
+there, and how its colours look on the real display. The device has 512 MB of memory, of which Linux and all
+apps share 352 MB.
 
 ## Before you share an app
 

@@ -23,9 +23,9 @@ Rust or OCaml.
 
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
-> were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
-> simulated hardware. Satellites, Aircraft and Radio haven't been tried on the device, and the last two
-> not yet with a USB receiver. The volume and the brightness change the device. Settings also switches Wi-Fi
+> were tried there. GPS, Messages, the listener, NFC and Infrared have only run with
+> simulated hardware. Keyboard has typed on one iPhone over Bluetooth. Aircraft and Radio still need a test with a USB
+> receiver. The volume and the brightness change the device. Settings also switches Wi-Fi
 > and Bluetooth, which is still to try there. There is no published release.
 
 | | |
@@ -64,12 +64,12 @@ the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub
 
 ## Use it on a device
 
-You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the stock Settings and
-connect the device with USB-C.
+You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the stock Settings, set the side switch to
+**Slave** and connect the right USB-C port.
 
 ```sh
-./qubix push    # builds Qubix OS, sends it and opens it
-./qubix stop    # brings the stock launcher back
+./qubix push    # builds Qubix OS, sends a test copy and opens it
+./qubix stop    # ends it and brings the stock launcher back
 ```
 
 Everything goes into one folder, and the stock launcher stays as it is. See
@@ -128,12 +128,13 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `apps/` | the apps |
 | `templates/` | what `./qubix new` copies |
 | `emulator/` | the emulator (Rust) |
+| `packaging/` | what the Debian package adds: services, the `qubix` command, rules |
 | `catalogue/` | the browser preview and its checks |
 | `scripts/` | the `./qubix` command (OCaml), and the scripts that make the font and the Pinyin dictionary |
 
 Every change is built and tested on macOS, Linux and Windows, and the system is built for the
-device. No release has been published yet. Every automatic build keeps the emulator and the system,
-without the apps, as a download: see [ready-made programs](docs/building.md#ready-made-programs).
+device. No release has been published yet. Every automatic build keeps the emulator with Qubix OS and its
+apps, and the Debian package for the device, as downloads: see [ready-made programs](docs/building.md#ready-made-programs).
 
 ## Licence
 

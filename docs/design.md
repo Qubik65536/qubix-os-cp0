@@ -591,6 +591,16 @@ commands help with checks on the device:
 ./qubix key h i enter          press keys on the device: ctrl+c, or esc:3200 to hold Esc
 ```
 
+**Built on Dec 22, 2026; tested with stand-ins and on the device,** where a new app was installed on the installed Qubix OS,
+opened from Search and removed.
+
+| Choice | Why |
+| --- | --- |
+| `install --device` puts an app on the Qubix OS that you use at the moment: the [test copy](#names) while it runs, or else the installed one | Nobody should have to know in which folder each keeps its apps. Before, an app always went to the test copy, where the installed Qubix OS never looks |
+| `push <app>` always takes the app along to the test copy | It opens the app there next |
+| `log` shows the installed Qubix OS while that runs | The question is what happened on the screen just now |
+| Only the user may write to what these commands copy | ADB's shell lets everyone write to new files by default, and these are programs |
+
 ### Installed apps
 
 ![Home with two installed apps on a page after the built-in ones](pictures/home-installed.png)
@@ -616,7 +626,7 @@ front and comes back ([how it works](how-it-works.md#how-an-app-works)).
 `./qubix run` installs the app, starts Qubix OS in the emulator and opens the app at
 once, so trying a change takes one command. The emulator shows `… has quit` over the
 last frame when a program it runs on its own ends, and a key starts it again. Tested in
-the emulator and headless; not yet on the device. Holding Tab locks while an app
+the emulator, headless and on the device. Holding Tab locks while an app
 runs, and the app waits, paused, behind the lock screen.
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
@@ -3908,6 +3918,37 @@ future consideration.
 | Signal meter | Find your own beacon with a peak marker and optional audio cue | Signal strength varies with reflections and antenna direction |
 | Range diary | Compare reception at named checkpoints during a walk | Use manual labels since the GPS cap uses the same connector |
 | NFC inventory | Tap a tagged parts box to open its local list | Handle unreadable tags and duplicate identifiers |
+
+## The guides
+
+**Decided on Dec 22, 2026,** after a review of every guide against the source, once as a new owner of the device and once as a
+maker.
+
+| Choice | Why |
+| --- | --- |
+| [Using Qubix OS](user-guide.md) starts with a table "I want to" and the few words that a newcomer can't know, such as cap and side switch | People open a guide with a question, not to read it from the start |
+| Each app there has its keys, its files, what it needs and what doesn't work yet | These are the questions that the screen can't answer |
+| What was tried on a real device is said in the place where it matters | A reader must be able to tell what to rely on |
+| One switch and one port have one name everywhere: the side switch, on Host or Slave, and the right USB-C port | Three names for one switch made ADB look broken |
+| The guides give the paths of the installed Qubix OS first, then those of a test copy | Most people will install it |
+
+### Names
+
+**Decided on Dec 22, 2026,** because "installed one" and "pushed one" didn't say that both are on the device. Guides, screens and
+messages use these names and no others:
+
+| Name | Where it is | What it is |
+| --- | --- | --- |
+| **Qubix OS** | on the device | the one you use. It is installed from the package, stays there and can start with the device |
+| **test copy** | on the device, in the folder `~/qubix-dev` | a second Qubix OS that a developer sends over with `./qubix push` to try a change. It has its own apps, settings and files. When it stops, what was open before comes back |
+| **emulator** | on your computer | a window that imitates the device. It puts nothing on the device |
+| **stock launcher** | on the device | the home screen that the device came with |
+| **your app** | in a folder on your computer, until you install it | an app that somebody makes with `./qubix new` |
+| **side switch**, on **Host** or **Slave** | on the case | chooses whether the device uses USB devices, or a computer uses the device |
+
+- "Installed Qubix OS" is only for a sentence that also speaks of the test copy.
+- A name says where the thing is or what it is for, not by which command it came there.
+- A new name goes into this table first, and is explained where a guide uses it first.
 
 ## Which language for what
 

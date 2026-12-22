@@ -30,6 +30,6 @@ zig build test    # or, in the Qubix repository: ./qubix test apps/my-app
 
 ## Guides
 
-- [Make apps](../../../docs/make-apps.md): the steps from this folder to a finished app.
+- [Making apps](../../../docs/make-apps.md): the steps from this folder to a finished app.
 - [How it works](../../../docs/how-it-works.md): the kit, its components and the app interface.
 - [Demos](../../../templates/cpp/src/demos): one small file for each component of the kit.

@@ -1,11 +1,15 @@
 # Hardware tests
 
-These tests are for a person with a CardputerZero and its caps. They try the six apps that
-speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
-Store, Music, Settings, copying in Files, Satellites, Aircraft and Radio with a USB receiver, external
-keyboards, and the installed package. These need no cap. **No test with a cap has been done
-yet**: so far stand-ins for the chips have answered. Where one was tried, its table says so. The tests start
-with the quickest and safest. Each stands alone, so stop after any of them.
+These tests are for a person with a CardputerZero. GPS, Listener, NFC and Messages need a cap; the others don't. **No test
+with a cap has been done yet**: so far, simulated chips have answered. Where a test was tried, its section says so. Each
+test stands alone, so do them in any order and stop after any of them.
+
+**On this page:** [safety](#safety) · [before you start](#before-you-start) · [1 Infrared](#1-infrared) ·
+[2 GPS](#2-gps) (cap) · [3 Listener](#3-listener) (cap) · [4 NFC](#4-nfc) (cap) · [5 Messages](#5-messages) (cap) ·
+[6 Keyboard](#6-keyboard) · [7 Installing in the Store](#7-installing-in-the-store) · [8 Music](#8-music) ·
+[9 Settings](#9-settings) · [10 Copying in Files](#10-copying-in-files) · [11 Satellites](#11-satellites) ·
+[12 Aircraft](#12-aircraft) · [13 External keyboards](#13-external-keyboards) · [14 Radio](#14-radio) ·
+[15 The installed package](#15-the-installed-package)
 
 Write what you saw into the Result column, such as `ok` or what was different.
 
@@ -17,17 +21,20 @@ Write what you saw into the Result column, such as `ok` or what was different.
 - Nothing here sends by radio, except NFC, whose field reaches a few centimetres. If a later
   version sends over LoRa, the frequency has to be legal where you are: 868 MHz in Europe, 915
   MHz in the USA.
-- Keyboard needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
-  left USB-C port, and ADB drops for some seconds. Do this test last, and have another way in,
+- Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
+  left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
 - Don't read out or share a GPS track of your home. `--check` never prints a position.
 
 ## Before you start
 
-1. On the computer, in the folder of Qubix OS, run `./qubix push`. Qubix opens on the device.
+1. Open Qubix OS on the device: [install it](install.md#install). A developer can use a
+   [test copy](qubix.md#three-places-for-qubix-os) instead, which `./qubix push` sends from the computer.
 2. Open a shell **as your own user**, in Qubix's Terminal or over SSH. A shell from `adb shell` is
    root, so it doesn't show whether your user has the permission.
-3. Go to the programs: `cd ~/qubix-dev/bin`.
+3. Go to the programs: `cd /usr/lib/qubix`, or `cd ~/qubix-dev/bin` for a test copy.
+
+Where a table names a folder such as `~/tracks`, a test copy has it as `~/qubix-dev/home/tracks`.
 
 Each app has a self-check, such as `./qubix-infrared --check`. It prints one line for each thing
 it finds and ends by itself. Close the app before you run its check. If a test fails, note:
@@ -79,7 +86,7 @@ Grove port works too, but not together with the cap: both use the same serial po
 | Run `./qubix-gps --check` | `power on`, `console not on this port`, some `sentence` lines such as `$GNGGA`, and more than 0 sentences | |
 | Open GPS | Numbers, not `The GPS says nothing.` Satellites in view rise within a minute or two | |
 | Wait outside, up to 15 minutes the first time | A fix, with speed, altitude and course | |
-| Press Enter, walk 200 m, press Enter | The trail on the left; a notification with the name of the saved track. The file is in `~/qubix-dev/home/tracks` | |
+| Press Enter, walk 200 m, press Enter | The trail on the left; a notification with the name of the saved track. The file is in `~/tracks` | |
 | Record again, hold Esc to go Home, open another app for a minute, come back | The recording went on | |
 
 **If it fails:** 0 bytes: no power, or the receiver isn't on this port. Bytes but 0 sentences:
@@ -100,7 +107,7 @@ doorbell or a garage remote. The app only listens.
 | Open Listener | Six channels, each with a bar that moves a little | |
 | Select 433.92 and press the button of the sender a few times | The bar jumps while it sends | |
 | Press `C` for Scope, then again for Bursts, and send again | A high bar over "now" in Scope, a new row in Bursts | |
-| Press Enter | The line says what was saved. The file is in `~/qubix-dev/home/sub-ghz` | |
+| Press Enter | The line says what was saved. The file is in `~/sub-ghz` | |
 | Quit with Esc and use Home for a minute | **The display still changes.** If it stands still, note it, and run `echo 1 > /sys/class/leds/ext_5v_out/brightness` over SSH | |
 
 **If it fails:** the signal never moves although the sender works: note which channel and the
@@ -157,7 +164,8 @@ remove it as above.
 | Quit both, then run `cat /sys/class/leds/ext_5v_out/brightness` | `0`, as before | |
 | Run `sudo apt install codec2`, open Messages, press Tab and hold Space | `Not sent: region unverified`, at once. The microphone stays off | |
 
-**Voice, without the radio.** Nothing here sends, and the cap isn't needed. Use headphones, or the
+**Voice, without the radio.** Nothing here sends, and the cap isn't needed. Install the program first:
+`sudo apt install codec2`. Use headphones, or the
 speaker reaches the microphone and howls.
 
 First only the sound, over SSH or in Terminal. Speak for ten seconds:
@@ -197,8 +205,7 @@ than 0: note the number.
 
 **Needed:** a computer and a USB data cable. This test cuts ADB for some seconds at its start and its end.
 
-**Wait with this test until the plan says that the way back works.** In a first try ADB didn't
-come back until the cable was plugged in again. The step needs root, so the app asks for your
+**Have a second way in,** such as SSH. In a first try ADB didn't come back until the cable was plugged in again. The step needs root, so the app asks for your
 password. Esc there changes nothing, and is safe to try now.
 
 **Prepare:** set the side switch to **Slave** and connect the right USB-C port. Have SSH over Wi-Fi
@@ -224,7 +231,7 @@ help, restart the device: the gadget is as before after a restart.
 **Needed:** a laptop and a phone. No cable, no password. The switch stays on **Host**. On Dec 22, 2026 an iPhone paired and
 was typed on. The rest is to try.
 
-**Prepare:** `bluetoothctl power on` in Terminal. Run `bluetoothctl show` and note Pairable, PairableTimeout and
+**Prepare:** turn Bluetooth on in Settings, Wireless. In Terminal, run `bluetoothctl show` and note Pairable, PairableTimeout and
 Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 
 **A laptop**
@@ -268,8 +275,7 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 
 ## 7. Installing in the Store
 
-*Checked on Dec 22, 2026: the prompt, Esc, a wrong password, and an installation with the right one. The other
-steps are open.*
+*Checked on Dec 22, 2026: the prompt, Esc, a wrong password, an installation and a removal. The other steps are open.*
 
 **Needed:** a network, and the password of your user. The Store installs and removes a real package.
 
@@ -290,9 +296,9 @@ steps are open.*
 **Needed:** a few songs of your own, wired headphones, a laptop and a phone. The songs by ear, on the speaker and with
 headphones, are still to try.
 
-**Prepare:** copy an album with a cover to the Music folder: `adb push` it to `~/qubix-dev/home/Music`
-if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth on with
-`bluetoothctl power on` in Terminal. Start with a low volume.
+**Prepare:** copy an album with a cover to the Music folder: `adb push` it to `~/Music`, or to
+`~/qubix-dev/home/Music` for a test copy. Turn Bluetooth on in
+Settings, Wireless. Start with a low volume.
 
 **Songs**
 
@@ -355,7 +361,7 @@ work, so turn the same switch on again there. After a restart ADB comes back onl
 | Z and C on Bluetooth, then open Bluetooth devices | The list says that Bluetooth is off, then shows this device's name | |
 | C on Airplane mode, then C on Bluetooth | Both radios off. Then Bluetooth is on, Wi-Fi stays off and Airplane mode is off | |
 | Networks: Enter on a network, type a wrong password | `The password doesn't fit.`, and the network isn't saved | |
-| The same with the right password | Your account's password once, then `Joined`. After a restart it joins by itself | |
+| The same with the right password | `Joined`. A test copy may ask for your account's password first; Qubix OS doesn't. After a restart it joins by itself | |
 | Tab on it, Forget | It loses `saved` | |
 | Bluetooth devices: Enter on headphones that wait for pairing | `connected`. Music plays through them | |
 | Date and time: another time zone, then yours again | The clock changes within a minute | |
@@ -420,7 +426,7 @@ A USB stick for the last two steps. Use copies of your files, not the only ones.
 **Needed:** a USB receiver with an RTL2832U chip, an antenna for 1090 MHz, and a window with much
 sky. A whip antenna of 6.9 cm, or the shortest that came with the receiver, is enough. The app only receives.
 
-**Prepare:** install the program with `sudo apt install rtl-sdr`. Set the switch on the side to **Host**, and plug the
+**Prepare:** install the program with `sudo apt install rtl-sdr`. Set the side switch to **Host**, and plug the
 receiver into the USB-A port.
 
 | Step | What you should see | Result |
@@ -442,7 +448,7 @@ receiver into the USB-A port.
 
 ## 13. External keyboards
 
-**Needed:** a USB keyboard, a Bluetooth keyboard, or both. The switch on the side on **Host** for USB.
+**Needed:** a USB keyboard, a Bluetooth keyboard, or both. The side switch on **Host** for USB.
 **What can go wrong:** nothing. The keys of the device always work. So far only simulated keyboards have been tried.
 
 | Step | What you should see | Result |

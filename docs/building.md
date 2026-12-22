@@ -281,11 +281,11 @@ Linux computer too.
 
 ### Put it on the device
 
-Switch ADB on in the stock Settings, connect the device with USB-C, and check that `adb devices`
-lists it.
+Switch ADB on in the Settings of the device, set the side switch to **Slave**, connect the right USB-C port, and check that
+`adb devices` lists it.
 
 ```sh
-./qubix push                      # once: Qubix OS and its apps
+./qubix push                      # only if Qubix OS isn't installed there: a test copy
 ./qubix install --device my-app   # your app, as often as you like
 ```
 
@@ -293,8 +293,8 @@ Both build first, so you can skip the commands above.
 [The ./qubix command](qubix.md#open-qubix-os-on-the-device) says what they change on the device and
 how to undo it.
 
-**Without the cable.** The device also runs an SSH server. After the first `./qubix push`, you can
-copy an app over the network instead. For the app `my-app`, in its folder, with the user name and
+**Without the cable.** The device also runs an SSH server. You can copy an app over the
+network instead, here for a [test copy](qubix.md#three-places-for-qubix-os) of Qubix OS. For the app `my-app`, in its folder, with the user name and
 address of your device:
 
 ```sh
@@ -303,6 +303,8 @@ ssh ada@192.0.2.10 mkdir -p qubix-dev/home/.local/share/qubix/apps/my-app
 scp zig-out/device/my_app ada@192.0.2.10:qubix-dev/home/.local/share/qubix/apps/my-app/app
 scp app.conf icon.txt ada@192.0.2.10:qubix-dev/home/.local/share/qubix/apps/my-app/
 ```
+
+For the [installed](install.md) Qubix OS leave out `qubix-dev/home/` in the paths.
 
 The program must be called `app` there. End the app on the device before you copy it again. This was
 tried between a Debian container and itself, where Qubix OS found and opened the app, but not with a
@@ -322,7 +324,7 @@ somebody at a computer.
 | Apps in Zig | by hand and automatic | automatic, and by hand in the container | automatic |
 | Apps in C++ and Rust | by hand and automatic | automatic, and by hand in the container | **not tested** |
 | Apps in OCaml | by hand | by hand in the container | **not tested** |
-| `./qubix` | by hand | by hand in the container, without a device | **not tested** |
+| `./qubix` | by hand | its tests and `package` automatic; the rest by hand in the container, without a device | **not tested** |
 | The system for the device | by hand; it runs on the device | the build only | the build only |
 | One app for the device | by hand; apps in Zig and Rust run on the device | the build only, by hand in the container | **not tested** |
 
