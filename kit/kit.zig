@@ -65,6 +65,11 @@ pub const wallpaper = @import("wallpaper.zig");
 /// WAV files of 16-bit PCM.
 pub const wav = @import("wav.zig");
 pub const widgets = @import("widgets.zig");
+/// The places of the time zone database.
+pub const zones = @import("zones.zig");
+
+/// The version of Qubix OS and its kit, such as 0.1.0.
+pub const version: []const u8 = @import("config").version;
 
 /// The revision of the C interface that an app's build.zig names, for c_app.zig to check. Null
 /// when it names none, as the build of an app made before revision 2 does.

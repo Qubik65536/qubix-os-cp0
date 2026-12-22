@@ -11,7 +11,6 @@
 const std = @import("std");
 const kit = @import("kit");
 const wifi = @import("wifi.zig");
-const zones = @import("zones.zig");
 
 pub const Section = enum {
     zone,
@@ -65,25 +64,6 @@ pub const samples = [_]Sample{
     .{ .name = "New York", .zone = "America/New_York", .minutes = -300 },
     .{ .name = "Sao Paulo", .zone = "America/Sao_Paulo", .minutes = -180 },
 };
-
-/// The offset as UTC+1 or UTC+5:45.
-fn printOffset(minutes: i16, buffer: *[16]u8) []const u8 {
-    const size = @abs(minutes);
-    const sign: u8 = if (minutes < 0) '-' else '+';
-    if (size % 60 == 0) return std.fmt.bufPrint(buffer, "UTC{c}{d}", .{ sign, size / 60 }) catch unreachable;
-    return std.fmt.bufPrint(buffer, "UTC{c}{d}:{d:0>2}", .{ sign, size / 60, size % 60 }) catch unreachable;
-}
-
-/// Places match where a word of their name, or their zone, starts with the text, as names
-/// match in Search.
-fn placeMatches(place: zones.Place, query: []const u8) bool {
-    const wanted = std.mem.trim(u8, query, " ");
-    if (wanted.len == 0) return true;
-    if (std.ascii.startsWithIgnoreCase(place.zone, wanted)) return true;
-    var words = std.mem.tokenizeScalar(u8, place.name, ' ');
-    while (words.next()) |word| if (std.ascii.startsWithIgnoreCase(word, wanted)) return true;
-    return false;
-}
 
 /// A host name: letters, digits and hyphens inside, 1 to 63 of them.
 pub fn isHostname(name: []const u8) bool {
@@ -337,7 +317,7 @@ pub const Setup = struct {
     /// The confirmation before apply. Apply is selected first, as before the kit had one.
     question: kit.Confirmation = apply_question,
     /// The places of the time zone database, or null for the samples.
-    database: ?*const zones.Database = null,
+    database: ?*const kit.zones.Database = null,
     linux: ?Linux = null,
     failure: ?anyerror = null,
 
@@ -349,7 +329,7 @@ pub const Setup = struct {
         return if (self.database) |database| database.count else samples.len;
     }
 
-    fn place(self: *const Setup, index: usize) zones.Place {
+    fn place(self: *const Setup, index: usize) kit.zones.Place {
         if (self.database) |database| return database.places[index];
         return .{ .name = samples[index].name, .zone = samples[index].zone };
     }
@@ -361,7 +341,7 @@ pub const Setup = struct {
     }
 
     fn printPlaceOffset(self: *const Setup, index: usize, buffer: *[16]u8) []const u8 {
-        return if (self.offsetOf(index)) |minutes| printOffset(minutes, buffer) else "";
+        return if (self.offsetOf(index)) |minutes| kit.zones.printOffset(minutes, buffer) else "";
     }
 
     fn joinsHidden(self: *const Setup) bool {
@@ -393,7 +373,7 @@ pub const Setup = struct {
                     var shown: usize = 0;
                     for (0..self.placeCount()) |index| {
                         const each = self.place(index);
-                        if (!placeMatches(each, self.text(.place)) or shown == shown_places) continue;
+                        if (!each.matches(self.text(.place)) or shown == shown_places) continue;
                         shown += 1;
                         var offset: [16]u8 = undefined;
                         const value = if (ui) |frame| frame.keepBytes(self.printPlaceOffset(index, &offset)) else "";
@@ -938,12 +918,12 @@ test "names, addresses, dates and times are checked" {
 
 test "places match the start of a word or of their zone" {
     const setup: Setup = .{};
-    try std.testing.expect(placeMatches(setup.place(19), "ang")); // Los Angeles
-    try std.testing.expect(placeMatches(setup.place(3), "par") and placeMatches(setup.place(3), "europe"));
-    try std.testing.expect(!placeMatches(setup.place(3), "aris"));
+    try std.testing.expect(setup.place(19).matches("ang")); // Los Angeles
+    try std.testing.expect(setup.place(3).matches("par") and setup.place(3).matches("europe"));
+    try std.testing.expect(!setup.place(3).matches("aris"));
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("UTC+5:45", printOffset(345, &buffer));
-    try std.testing.expectEqualStrings("UTC-8", printOffset(-480, &buffer));
+    try std.testing.expectEqualStrings("UTC+5:45", kit.zones.printOffset(345, &buffer));
+    try std.testing.expectEqualStrings("UTC-8", kit.zones.printOffset(-480, &buffer));
 }
 
 test "a whole setup, with a mismatched password and a review edit" {
@@ -1180,7 +1160,7 @@ test "a failed restart retries only the restart" {
 }
 
 test "places come from the time zone database, with their offset now" {
-    var database: zones.Database = undefined;
+    var database: kit.zones.Database = undefined;
     var path: [256]u8 = undefined;
     if (!database.load(std.testing.io, "", &path)) return error.SkipZigTest;
     database.now = 1_797_768_420; // Dec 20, 2026

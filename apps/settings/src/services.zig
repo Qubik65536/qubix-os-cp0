@@ -1,0 +1,242 @@
+//! What Linux keeps itself: the clock's settings, the cable network and ADB. Settings asks for them when it
+//! opens a group that shows one, and changes them through change.zig.
+
+const builtin = @import("builtin");
+const std = @import("std");
+const kit = @import("kit");
+const changes = @import("change.zig");
+
+const read_ms = 5000;
+const poll_ms = 100;
+
+/// The cable network. Without a cable it can't be switched.
+pub const Ethernet = enum { missing, off, no_cable, on };
+
+pub const State = struct {
+    /// Whether the clock follows the network, or null when nobody has said.
+    network_time: ?bool = null,
+    is_synced: bool = false,
+    zone: kit.Text(64) = .{},
+    ethernet: Ethernet = .missing,
+    /// Linux's name for the cable network, such as eth0.
+    ethernet_name: kit.Text(16) = .{},
+    /// Null without ADB.
+    adb: ?bool = null,
+    /// A second service starts ADB again when the cable comes back.
+    has_adb_watcher: bool = false,
+
+    /// Reads "NTP=yes" and the like, as timedatectl show prints them.
+    fn takeClock(self: *State, text: []const u8) void {
+        self.network_time = null;
+        var lines = std.mem.tokenizeScalar(u8, text, '\n');
+        while (lines.next()) |line| {
+            const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+            const name = line[0..equals];
+            const value = line[equals + 1 ..];
+            if (std.mem.eql(u8, name, "NTP")) self.network_time = std.mem.eql(u8, value, "yes");
+            if (std.mem.eql(u8, name, "NTPSynchronized")) self.is_synced = std.mem.eql(u8, value, "yes");
+            if (std.mem.eql(u8, name, "Timezone")) self.zone.set(value);
+        }
+    }
+
+    /// Reads "eth0:ethernet:connected", as nmcli lists the devices.
+    fn takeNetwork(self: *State, text: []const u8) void {
+        self.ethernet = .missing;
+        var lines = std.mem.tokenizeScalar(u8, text, '\n');
+        while (lines.next()) |line| {
+            var fields = std.mem.splitScalar(u8, line, ':');
+            const name = fields.first();
+            if (!std.mem.eql(u8, fields.next() orelse continue, "ethernet")) continue;
+            const state = fields.next() orelse continue;
+            // ADB's own network over USB is no Ethernet port.
+            if (std.mem.startsWith(u8, name, "usb") or std.mem.eql(u8, state, "unmanaged")) continue;
+            self.ethernet_name.set(name);
+            self.ethernet = if (std.mem.startsWith(u8, state, "connect")) .on else if (std.mem.eql(u8, state, "unavailable")) .no_cable else .off;
+            if (self.ethernet == .on) return;
+        }
+    }
+
+    /// Reads the services of ADB, a block of lines for each, as systemctl show prints them.
+    fn takeAdb(self: *State, text: []const u8) void {
+        self.adb = null;
+        self.has_adb_watcher = false;
+        var blocks = std.mem.splitSequence(u8, text, "\n\n");
+        while (blocks.next()) |block| {
+            if (std.mem.indexOf(u8, block, "LoadState=loaded") == null) continue;
+            if (std.mem.indexOf(u8, block, "Id=adbd.service") != null) {
+                self.adb = std.mem.indexOf(u8, block, "ActiveState=active") != null or std.mem.indexOf(u8, block, "ActiveState=activating") != null;
+            } else self.has_adb_watcher = true;
+        }
+    }
+};
+
+pub const Wanted = union(enum) {
+    network_time: bool,
+    ethernet: bool,
+    adb: bool,
+    zone: []const u8,
+    /// Such as "2026-12-22 14:05:00".
+    time: []const u8,
+    restart,
+    power_off,
+
+    fn purpose(self: Wanted) []const u8 {
+        return switch (self) {
+            .network_time => "Changing the clock",
+            .ethernet => "Changing Ethernet",
+            .adb => "Changing ADB",
+            .zone => "Changing the time zone",
+            .time => "Setting the clock",
+            .restart => "Restarting",
+            .power_off => "Turning off",
+        };
+    }
+};
+
+const Step = enum { nothing, clock, network, adb };
+
+pub const Services = struct {
+    io: std.Io = undefined,
+    /// Invented values that change in memory alone, in the emulator and in pictures.
+    is_sample: bool = true,
+    state: State = .{},
+    has_read: bool = false,
+    step: Step = .nothing,
+    job: ?kit.Job = null,
+    output: [4096]u8 = undefined,
+    change: changes.Change = .{},
+    is_changing: bool = false,
+    /// Why the last change failed.
+    problem: kit.Text(120) = .{},
+
+    /// Invented values for pictures.
+    pub fn showSample(self: *Services) void {
+        self.is_sample = true;
+        self.has_read = true;
+        self.state = .{ .network_time = true, .is_synced = true, .zone = .init("Europe/Lisbon"), .ethernet = .no_cable, .ethernet_name = .init("eth0"), .adb = true };
+    }
+
+    fn ask(self: *Services, step: Step) void {
+        self.step = step;
+        const argv: []const []const u8 = switch (step) {
+            .nothing => return,
+            .clock => &.{ "env", changes.language, "timedatectl", "show" },
+            .network => &.{ "env", changes.language, "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device" },
+            .adb => &.{ "env", changes.language, "systemctl", "show", "-p", "Id,LoadState,ActiveState", "adbd.service", "cardputer-adb-hotplug.service" },
+        };
+        self.job = .init(self.io, &self.output);
+        _ = self.job.?.start(argv, read_ms);
+    }
+
+    /// Asks Linux for everything. The answers come with the ticks.
+    pub fn read(self: *Services) void {
+        if (self.is_sample) return self.showSampleOnce();
+        if (self.job == null) self.ask(.clock);
+    }
+
+    fn showSampleOnce(self: *Services) void {
+        if (!self.has_read) self.showSample();
+    }
+
+    fn settle(self: *Services, job: *const kit.Job) void {
+        const text = if (job.outcome == .exited and job.code == 0) job.output() else "";
+        switch (self.step) {
+            .nothing => {},
+            .clock => {
+                self.state.takeClock(text);
+                self.ask(.network);
+            },
+            .network => {
+                self.state.takeNetwork(text);
+                self.ask(.adb);
+            },
+            .adb => {
+                self.state.takeAdb(text);
+                self.step = .nothing;
+                self.has_read = true;
+            },
+        }
+    }
+
+    pub fn set(self: *Services, wanted: Wanted) void {
+        if (self.is_changing) return;
+        self.problem.length = 0;
+        if (self.is_sample) return switch (wanted) {
+            .network_time => |on| self.state.network_time = on,
+            .ethernet => |on| self.state.ethernet = if (on) .on else .off,
+            .adb => |on| self.state.adb = on,
+            .zone => |zone| self.state.zone.set(zone),
+            .time => {},
+            .restart, .power_off => self.problem.set("The emulator doesn't do that."),
+        };
+        var words: [6][]const u8 = undefined;
+        var count: usize = 0;
+        const parts: []const []const u8 = switch (wanted) {
+            .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
+            .ethernet => |on| &.{ "nmcli", "device", if (on) "connect" else "disconnect", self.state.ethernet_name.get() },
+            // The watcher first, as it would start ADB again.
+            .adb => |on| &.{ "systemctl", if (on) "enable" else "disable", "--now", if (self.state.has_adb_watcher and !on) "cardputer-adb-hotplug.service" else "adbd.service", if (self.state.has_adb_watcher) (if (on) "cardputer-adb-hotplug.service" else "adbd.service") else "" },
+            .zone => |zone| &.{ "timedatectl", "set-timezone", zone },
+            .time => |time| &.{ "timedatectl", "set-time", time },
+            .restart => &.{ "systemctl", "reboot" },
+            .power_off => &.{ "systemctl", "poweroff" },
+        };
+        for (parts) |part| if (part.len > 0) {
+            words[count] = part;
+            count += 1;
+        };
+        self.is_changing = true;
+        self.change.start(self.io, words[0..count], .{ .purpose = wanted.purpose(), .limit_ms = 40_000 });
+    }
+
+    pub fn tickInterval(self: *const Services) ?u32 {
+        const own: ?u32 = if (self.job != null) poll_ms else null;
+        const other = self.change.tickInterval() orelse return own;
+        return @min(own orelse other, other);
+    }
+
+    /// True once a change has been carried out.
+    pub fn tick(self: *Services, elapsed_ms: u32) bool {
+        const result = self.change.tick(elapsed_ms);
+        if (self.is_changing and result != .pending) {
+            self.is_changing = false;
+            if (result == .failed) self.problem.set(self.change.reason());
+            self.read();
+        }
+        if (self.job) |*job| if (job.finished()) {
+            const ended = job.*;
+            self.job = null;
+            self.settle(&ended);
+        };
+        return result == .done;
+    }
+
+    pub fn close(self: *Services) void {
+        if (self.job) |*job| job.cancel();
+        self.job = null;
+        self.change.close();
+    }
+};
+
+test "the clock, the cable network and ADB are read from what the programs print" {
+    var state: State = .{};
+    state.takeClock("Timezone=Etc/GMT+5\nLocalRTC=no\nCanNTP=yes\nNTP=yes\nNTPSynchronized=no\n");
+    try std.testing.expect(state.network_time.? and !state.is_synced);
+    try std.testing.expectEqualStrings("Etc/GMT+5", state.zone.get());
+    state.takeClock("");
+    try std.testing.expectEqual(null, state.network_time);
+
+    state.takeNetwork("wlan0:wifi:connected\nlo:loopback:connected (externally)\n");
+    try std.testing.expectEqual(.missing, state.ethernet);
+    state.takeNetwork("eth0:ethernet:unavailable\nwlan0:wifi:connected\n");
+    try std.testing.expectEqual(.no_cable, state.ethernet);
+    state.takeNetwork("eth0:ethernet:unavailable\neth1:ethernet:connected\n");
+    try std.testing.expect(state.ethernet == .on and std.mem.eql(u8, state.ethernet_name.get(), "eth1"));
+    state.takeNetwork("eth0:ethernet:disconnected\nusb0:ethernet:connected\n");
+    try std.testing.expectEqual(.off, state.ethernet);
+
+    state.takeAdb("Id=adbd.service\nLoadState=loaded\nActiveState=active\n\nId=cardputer-adb-hotplug.service\nLoadState=not-found\nActiveState=inactive\n");
+    try std.testing.expect(state.adb.? and !state.has_adb_watcher);
+    state.takeAdb("Id=adbd.service\nLoadState=not-found\nActiveState=inactive\n");
+    try std.testing.expectEqual(null, state.adb);
+}

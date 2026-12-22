@@ -32,7 +32,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_SETTINGS", "settings.conf");
     // Display: brightness down; Quick Controls: swap rows 3 and 7; then out.
     run.setStdIn(.{ .bytes = "key down enter\nkey down z\nkey down esc\nkey down down\nkey down x\nkey down x\n" ++
-        "key down x\nkey down x\nkey down enter\nkey down 3\nkey down 7\nkey down esc\nkey down esc\n" });
+        "key down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\nkey down 7\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

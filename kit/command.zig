@@ -211,15 +211,26 @@ pub const Job = struct {
     /// Starts the command. Returns false when one is already running. A command that can't
     /// start is finished at once, with the outcome that says why.
     pub fn start(self: *Job, argv: []const []const u8, timeout_ms: u32) bool {
+        return self.startWith(argv, null, timeout_ms);
+    }
+
+    /// The same, and gives the command a short text on its standard input, such as a password, which
+    /// others could read among its arguments.
+    pub fn startWith(self: *Job, argv: []const []const u8, input: ?[]const u8, timeout_ms: u32) bool {
         if (self.isRunning()) return false;
         self.length = 0;
         self.errors_length = 0;
         self.code = 0;
         self.is_done = false;
-        self.command = Command.start(self.io, argv, .{ .errors = true }) catch |err| {
+        self.command = Command.start(self.io, argv, .{ .input = input != null, .errors = true }) catch |err| {
             self.end(if (err == error.FileNotFound) .missing else .failed);
             return true;
         };
+        if (input) |text| {
+            // One that has ended without reading it says why itself.
+            self.command.?.write(text) catch {};
+            self.command.?.closeInput();
+        }
         self.has_output = true;
         self.has_errors = true;
         self.deadline_ms = self.now() + timeout_ms;
@@ -393,4 +404,12 @@ test "a stopped command can be stopped again" {
     command.stop();
     try std.testing.expect(!command.isRunning());
     try std.testing.expectError(error.FileNotFound, Command.start(std.testing.io, &.{"qubix-no-such-program"}, .{}));
+}
+
+test "a command reads the text it is given, and its end" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var job: Job = .init(std.testing.io, &test_buffer);
+    try std.testing.expect(job.startWith(&.{"cat"}, "one\ntwo", 5000));
+    waitFor(&job);
+    try std.testing.expectEqualStrings("one\ntwo", job.output());
 }

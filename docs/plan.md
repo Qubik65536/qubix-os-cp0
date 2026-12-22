@@ -14,8 +14,8 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Finish [Settings](design.md#settings)**: everything that the settings of the stock launcher have and ours
-lack, the first part of [step 1 below](#next).
+**Finish the apps that have missing parts**, [step 1 below](#next). [Settings](design.md#settings) has
+everything now; its switches still need a try on the device with the owner's yes.
 
 [All apps](design.md#all-apps), Remove and [Music](design.md#local-music-and-bluetooth-receiver) are built and
 tried on the device (Dec 22, 2026). Still to try there, by the owner: removing an official app with the
@@ -334,15 +334,9 @@ What to try in each:
 
 In this order:
 
-1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
-   radio and power switches and more settings, copy and move in Files, and a key for a screenshot.
-   USB webcams are not needed. Settings gets what the settings of the stock launcher have and ours lack:
-   join, add and forget a Wi-Fi network, a hidden one too; Ethernet; Bluetooth devices, the name and being visible;
-   battery readings; the clock and network time; ADB; the user; storage; updates; licences; restart
-   and power off. After Hide, Home says where the app is now. Joining a network needs NetworkManager's
-   permission, see [the device](device.md#checked-on-a-device). The 5 V of the ports is off after each
-   start and its switches are not kept. BlueZ turns Bluetooth on by itself after a start, so a stored
-   "off" has to be set again once it has.
+1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, copy and move
+   in Files, a key for a screenshot, external keyboards, and the screen timeout while an app is in front:
+   today it darkens only the lock screen. USB webcams are not needed.
    For makers: pages that go round as an option in the kit, in all four languages.
 2. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
 3. **A Debian package to test**, [below](#8-on-the-device).
@@ -425,6 +419,9 @@ only when needed.
    device: MP3, FLAC and WAV, and no gap between songs.
 10. **Guides for makers** (Dec 22, 2026). [Building](building.md) and [Making apps](make-apps.md), and new apps
    with a light structure and guides of their own.
+11. **The rest of Settings** (Dec 22, 2026). Networks, Bluetooth devices, Ethernet, ADB, battery, clock, time
+   zone, storage, updates, licences, restart and turn off. The radios and the 5 V outputs really switch. On the
+   device: every page opened and read, nothing switched yet.
 
 ## Design review
 

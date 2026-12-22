@@ -139,10 +139,11 @@ Press **D** on Home. F and X choose a control, Z lowers it or turns it off, C ra
 it on. Settings chooses which six controls are here and in which order.
 
 > [!IMPORTANT]
-> **Brightness, volume and mute act at once**, here, in Settings and with the orange keys: Fn+A
-> mutes, Fn+S and Fn+D change the volume, Fn+U and Fn+I the brightness. In Keyboard the three
-> sound keys go to the connected computer. Wi-Fi, Bluetooth, airplane mode, and EXT and Grove
-> power are only stored for now.
+> **They act at once**, here and in Settings. Turning Wi-Fi off, or airplane mode on, ends a connection
+> over Wi-Fi. Airplane mode turns Wi-Fi and Bluetooth off; turning one on again ends it.
+>
+> The orange keys change the levels from anywhere: Fn+A mutes, Fn+S and Fn+D change the volume, Fn+U
+> and Fn+I the brightness. In Keyboard the three sound keys go to the connected computer.
 
 ## Lock the screen
 
@@ -250,19 +251,42 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 
 ### Settings
 
-![Display with Screen timeout at 2 min and its choices below](pictures/settings-display.png)
-
-Display, sound, radio, keys, power, and the order of Quick Controls.
+| Networks | Bluetooth devices | Battery |
+| --- | --- | --- |
+| ![The connected network first, then a saved one and the others by signal](pictures/settings-networks.png) | ![This device's name, whether others see it, and four devices](pictures/settings-devices.png) | ![Charge, state, time left, voltage, current and temperature](pictures/settings-battery.png) |
 
 | Keys | |
 | --- | --- |
-| F X · Enter | choose a group · open it |
-| Z C | change the value; it is saved at once |
+| F X · Enter · Esc | choose · open a group or a row with `>` · go back |
+| Z C | change the value; it acts and is saved at once |
+| Tab | in Networks and Bluetooth devices: the menu of the selected one |
 | 1 to 8 | in Quick Controls: press two numbers to swap them |
 
-- **File:** `~/.config/qubix/settings.conf`.
-- **Not yet:** the radios and the power switches are only stored, see [Quick Controls](#quick-controls). There is no
-  setting for the time zone or the device's name.
+You can also press Space on Home and type a setting's name, such as `time zone`.
+
+| To do this | Open | Then |
+| --- | --- | --- |
+| Join a Wi-Fi network | Wireless, Networks | Enter on it, type its password, Enter |
+| Join one that hides its name | Wireless, Networks | Tab, Join a hidden network |
+| Leave or forget a network | Wireless, Networks | Tab on it, Disconnect or Forget |
+| Pair headphones or a keyboard | Wireless, Bluetooth devices | make it visible, wait until it is listed, Enter |
+| Let another device find this one | Wireless, Bluetooth devices | C on Visible to others, for three minutes |
+| Set the clock by hand | Date and time | Z on Set by network, then Enter on Date and time |
+| Choose the time zone | Date and time, Time zone | type a city, Enter |
+| Use the device from a computer | Wired, ADB | C, then `adb devices` on the computer |
+| Power a cap or the Grove port | Power | C on EXT power or Grove power |
+| Update the system | Device, Updates | Enter looks, Enter again installs |
+| Restart or turn off | Power | Enter, then choose Restart or Turn off |
+
+- **Your password:** joining and forgetting networks, the clock, ADB and updates change the system, so
+  they may ask for the password of your account.
+- **Connected through Wi-Fi or ADB?** Turning that off ends your connection. You then need the device's
+  own keys to turn it on.
+- **Networks with a user name**, as in offices, show `login`. Join them with `nmcli` in Terminal.
+- **Updates** can take long. Connect the charger, and don't turn the device off until they have ended;
+  you may leave Settings meanwhile.
+- **File:** `~/.config/qubix/settings.conf` has the brightness, theme and the like. Networks, devices and
+  the clock belong to Linux, so other programs see the same ones.
 
 ### Files
 
@@ -307,7 +331,7 @@ Enter shows how many Wi-Fi networks are on each channel; there Z and C choose a 
 band.
 
 - The CardputerZero has 2.4 GHz Wi-Fi only, so its 5 GHz chart stays empty.
-- **Not yet:** joining a network. Use `nmcli` in Terminal, or the stock Settings.
+- To join a network, open Settings, Wireless, Networks.
 
 ### SSH
 

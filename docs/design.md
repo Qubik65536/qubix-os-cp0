@@ -385,7 +385,7 @@ or type, not both. So home moves, and search types.
 | --- |
 | ![Screen timeout selected below settings and ssh, with its value of 2 min](pictures/search-setting.png) |
 
-**Built.** Space finds apps, the eleven settings and Quick Controls. Enter on a setting
+**Built.** Space finds apps, every row of Settings and Quick Controls. Enter on a setting
 opens Settings on its row, and Esc brings back the query, the selection and the new
 value. Fn+L and Fn+M move three results. The input language switch is still planned.
 Tested headless.
@@ -1291,49 +1291,78 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 
 ### Settings
 
-| Groups | Display | Quick Controls |
+| Groups | Wireless | Networks |
 | --- | --- | --- |
-| ![Settings with six groups and their summaries](pictures/settings.png) | ![Display with Screen timeout at 2 min and its choices below](pictures/settings-display.png) | ![The eight controls with Airplane picked for a swap](pictures/settings-order.png) |
+| ![Settings with its groups and a summary of each](pictures/settings.png) | ![Wireless with Networks selected and a line that says what it does](pictures/settings-wireless.png) | ![Networks with the connected one first, then a saved one and the others by signal](pictures/settings-networks.png) |
 
-**Built: the first version.** The `settings` tile opens six groups: Display (brightness,
-screen timeout, theme), Sound (volume, mute), Radio (Wi-Fi, Bluetooth, airplane mode), Keys
-(key repeat), Power (EXT and Grove power) and Quick Controls (the order of the eight
-controls). Each change is saved at once, and a new theme shows at once. A change that can't be
-saved says why, such as `Not saved: the disk is full`. Back in front, Settings reads the values
-again, as Quick Controls on Home may have changed one. On the device the kit repeats a held key
-after 400 ms, 30 times a second, while Key repeat is on; Esc, Tab and the modifiers never
-repeat. Pressing two row numbers in Quick Controls swaps them. The groups are compact list rows, each with a summary on
-the right. In a group each setting is a list row with its value; under them, a setting with
-up to five choices shows them as a segmented control, and brightness and volume as a slider
-with the value beside it. Quick Controls shows all eight in dense rows, with a line under the
-six that Home shows, in the same order as [Home's panel](#quick-access-to-settings). Airplane mode
-leaves the stored Wi-Fi and Bluetooth values alone.
+| Bluetooth devices | Power | Updates |
+| --- | --- | --- |
+| ![This device's name, whether others see it, and four devices](pictures/settings-devices.png) | ![Battery, EXT and Grove power, Restart and Turn off](pictures/settings-power.png) | ![Seven updates by name](pictures/settings-updates.png) |
 
-**Brightness, volume and mute act on the device at once**, while the slider moves. Settings and
-Quick Controls show what the device has, not what was stored: at the start Qubix reads the
-levels and changes none, so nothing gets louder by itself. A level between two steps, such as
-34%, shows as the nearest one and stays until you change it. Tested headless with stand-ins for
-the sound and the backlight.
+**Built.** The `settings` tile opens nine groups. Each has a summary on the right, so the list answers
+most questions without opening one.
 
-**Wi-Fi, Bluetooth, airplane mode, EXT power and Grove power are only stored.** Switching a
-radio could cut the connection you use the device with, and the power switches could power a
-cap, so they wait for [checks on the device](device.md#to-check).
-
-Theme offers the two themes that come with Qubix; [your own themes](#themes) from a folder
-are still planned. Tested headless, through the system as the emulator runs it, and opened on
-the device on Dec 21, 2026.
-
-The Settings tile opens a list of categories. Each row summarizes
-current values, so you can check several settings without opening each category.
-
-| Sketch · Categories | Sketch · Display |
+| Group | What it has |
 | --- | --- |
-| ![Settings with Display selected and a two-minute timeout](pictures/sketch-settings.png) | ![Display settings with Screen timeout set to two minutes](pictures/sketch-settings-display.png) |
+| Display | brightness, screen timeout, theme |
+| Sound | volume, mute |
+| Wireless | Wi-Fi, networks, Bluetooth, Bluetooth devices, airplane mode |
+| Wired | Ethernet, ADB |
+| Keys | key repeat |
+| Power | battery, EXT power, Grove power, restart, turn off |
+| Date and time | set by network, date and time, time zone |
+| Quick Controls | the order of the eight controls |
+| Device | about, storage, updates, licences |
 
-Use `F/X` to select a category and Enter to open it. Inside, use `F/X` to move
-and `Z/C` to change a value in place. Esc returns to the same category with
-its summary updated. Reopening the category restores the selected row.
-The categories and values in the sketches are examples.
+`F/X` move and `Z/C` change a value in place, as before. A row with `>` opens a page with Enter, and Esc
+comes back to the row. Under the rows, a setting with up to five choices shows them as a segmented
+control, brightness and volume show a slider, and a row that opens something says what it is for.
+Quick Controls shows all eight in dense rows, with a line under the six that Home shows, in the same
+order as [Home's panel](#quick-access-to-settings). Pressing two row numbers swaps them.
+
+**Networks** lists the connected network first, then the saved ones in range, the others by signal, and
+the saved ones that are away. Enter joins, and asks for a password only when it is needed. Tab has the
+rest: disconnect, forget, join a hidden network, look again. A new network that can't be joined is taken
+away again, so a typing mistake leaves nothing behind. A network with a user name and a password for
+each person, as in offices, needs `nmcli` in Terminal.
+
+**Bluetooth devices** has this device's name, whether others can see it, and the devices. It looks for
+new ones while it is open. Enter pairs and connects; if there is a code, both screens show it and you
+compare them. Others see this device for three minutes at most, only while this page is open, and pairing
+from their side needs your yes. Devices that send no name aren't listed: nobody could tell them apart.
+
+**The clock** follows the network or is set by hand. The date and time open only when the network
+doesn't set them. **Updates** looks for newer versions of Debian's packages, lists them, and installs
+them after a question. An update goes on when you leave Settings.
+
+| Decision (Dec 22, 2026) | Why |
+| --- | --- |
+| Nine groups in a list that scrolls, instead of a second level of menus | You go one level deep, as before, and each summary stays on the list |
+| Radio is now called Wireless | The networks and devices belong there too, and Wired is its opposite |
+| Tab opens the menu of a network or device | It is the key for the menu of a tile on Home |
+| Networks and devices look for new ones by themselves | There is no extra key to learn |
+| The password of a network shows while you type it | You type it once on small keys, and it is often on a label beside you |
+| Restart, Turn off, Forget and turning ADB off ask first, and the answer that changes nothing is selected | They can't be undone from where you are |
+| Wi-Fi off doesn't ask | It is one key in Quick Controls, and one key turns it on again |
+| Settings has no way to rename the device or change the user | A name that `/etc/hosts` doesn't have makes every `sudo` wait and complain. OS setup will do it once, at the start |
+| Battery calibration isn't there | It takes a whole day of charging, and a mistake makes the gauge worse |
+
+**What acts on the device.** All switches do, at once. Settings and Quick Controls show what the device
+has, not what was stored: at the start Qubix reads the levels, the radios and the power of the caps and
+changes none. A level between two steps, such as 34%, shows as the nearest one and stays until you change
+it. Airplane mode turns both radios off; turning one of them on ends it, and the other stays off.
+What only the administrator may change asks for your password, see
+[the password prompt](#the-password-prompt). A change that can't be saved says why, such as `Not saved: the
+disk is full`.
+
+On the device the kit repeats a held key after 400 ms, 30 times a second, while Key repeat is on; Esc, Tab
+and the modifiers never repeat. Theme offers the two themes that come with Qubix; [your own
+themes](#themes) from a folder are still planned.
+
+Tested headless, with stand-ins for `nmcli`, BlueZ, `apt` and `sudo`. On the device (Dec 22, 2026) every
+page was opened, and the networks, the battery, the storage, the time zones and the state of ADB were read.
+**Not tried there yet:** joining and forgetting a network, turning a radio, the 5 V outputs or ADB off,
+setting the clock, updates, and restarting. The [hardware tests](hardware-tests.md) have steps for them.
 
 ### Quick access to settings
 
@@ -1342,8 +1371,7 @@ The categories and values in the sketches are examples.
 | ![Six controls with brightness selected at 70%](pictures/quick.png) |
 
 **Built.** D on Home opens the six Quick Controls in the saved order. Z/C change a value in
-place and save it. As in [Settings](#settings), brightness, volume and mute act on the device at
-once, and the radios and the power of the caps are only stored. The
+place and save it. As in [Settings](#settings), all of them act on the device at once. The
 [orange keys](#orange-keys-for-sound-and-light) change the same three without the panel. Tested
 headless.
 
@@ -1359,14 +1387,16 @@ Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or rais
 Esc returns to Home.
 
 The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
-The two spare controls are EXT power and Grove power. Both still need
-[hardware checks](device.md#to-check).
+The two spare controls are EXT power and Grove power, the 5 V outputs for caps and for the Grove
+port. Switching them still needs [hardware checks](device.md#to-check).
 
 #### Customising Quick Controls
 
 **Built** in [Settings](#settings). In Settings, all eight controls appear in one numbered list.
 The first six rows appear in the Home `D` panel. A line separates them
 from the two spares.
+
+![The eight controls with Airplane picked for a swap](pictures/settings-order.png)
 
 | Sketch · Pick Airplane | Sketch · Swap with EXT power |
 | --- | --- |

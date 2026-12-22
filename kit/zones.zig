@@ -1,4 +1,4 @@
-//! The places of the time zone database, for OS setup: each zone of Linux's zoneinfo, named
+//! The places of the time zone database, for OS setup and Settings: each zone of Linux's zoneinfo, named
 //! after its city, with its offset from UTC now.
 //!
 //! The list is zone.tab in /usr/share/zoneinfo, under QUBIX_LINUX_ROOT in tests: one zone of
@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const kit = @import("kit");
+const time = @import("time.zig");
 
 pub const max_places = 512;
 /// zone.tab is about 19 KB.
@@ -18,7 +18,26 @@ const folder = "/usr/share/zoneinfo";
 pub const Place = struct {
     name: []const u8,
     zone: []const u8,
+
+    /// A place matches where a word of its name, or its zone, starts with the text, as names
+    /// match in Search.
+    pub fn matches(self: Place, query: []const u8) bool {
+        const wanted = std.mem.trim(u8, query, " ");
+        if (wanted.len == 0) return true;
+        if (std.ascii.startsWithIgnoreCase(self.zone, wanted)) return true;
+        var words = std.mem.tokenizeScalar(u8, self.name, ' ');
+        while (words.next()) |word| if (std.ascii.startsWithIgnoreCase(word, wanted)) return true;
+        return false;
+    }
 };
+
+/// The offset as UTC+1 or UTC+5:45.
+pub fn printOffset(minutes: i16, buffer: *[16]u8) []const u8 {
+    const size = @abs(minutes);
+    const sign: u8 = if (minutes < 0) '-' else '+';
+    if (size % 60 == 0) return std.fmt.bufPrint(buffer, "UTC{c}{d}", .{ sign, size / 60 }) catch unreachable;
+    return std.fmt.bufPrint(buffer, "UTC{c}{d}:{d:0>2}", .{ sign, size / 60, size % 60 }) catch unreachable;
+}
 
 /// The city of a zone, as people write it: the last part, with spaces for underscores.
 fn cityOf(zone: []const u8, buffer: []u8) []const u8 {
@@ -89,13 +108,13 @@ pub const Database = struct {
         if (builtin.os.tag == .freestanding) return null;
         // Large, and used for one zone at a time.
         const parsed = struct {
-            var zone_data: kit.time.Zone = .{};
+            var zone_data: time.Zone = .{};
             var file: [16 * 1024]u8 = undefined;
         };
         var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const path = std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ self.folder, zone }) catch return null;
         const bytes = std.Io.Dir.cwd().readFile(self.io, path, &parsed.file) catch return null;
-        parsed.zone_data = kit.time.Zone.parse(bytes) catch return null;
+        parsed.zone_data = time.Zone.parse(bytes) catch return null;
         const now = self.now orelse std.Io.Clock.real.now(self.io).toSeconds();
         return @intCast(@divTrunc(parsed.zone_data.offsetAt(now), 60));
     }

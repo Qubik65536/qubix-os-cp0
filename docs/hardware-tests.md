@@ -1,8 +1,8 @@
 # Hardware tests
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
-speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last two are for the
-password of the Store and for Music, and need no cap. **None of them has been
+speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last three are for the
+password of the Store, for Music and for Settings, and need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -251,6 +251,33 @@ if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth o
 
 **If it fails:** `You may not use Bluetooth here.`: note what `id` prints. No sound from another device:
 note `wpctl status -n` while it should play.
+
+## 9. Settings
+
+**Needed:** no cap. A second way in, such as the USB cable while you test Wi-Fi, and Wi-Fi while you test
+ADB. Bluetooth headphones or a keyboard for one step.
+
+**What can go wrong:** you lose the connection that you use the device with. The keys of the device always
+work, so turn the same switch on again there. After a restart ADB comes back only if it was on.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Wireless: Z on Wi-Fi, wait, then C | `Off`, the bars go, then they come back within half a minute | |
+| Z and C on Bluetooth, then open Bluetooth devices | The list says that Bluetooth is off, then shows this device's name | |
+| C on Airplane mode, then C on Bluetooth | Both radios off. Then Bluetooth is on, Wi-Fi stays off and Airplane mode is off | |
+| Networks: Enter on a network, type a wrong password | `The password doesn't fit.`, and the network isn't saved | |
+| The same with the right password | Your account's password once, then `Joined`. After a restart it joins by itself | |
+| Tab on it, Forget | It loses `saved` | |
+| Bluetooth devices: Enter on headphones that wait for pairing | `connected`. Music plays through them | |
+| Date and time: another time zone, then yours again | The clock changes within a minute | |
+| Z on Set by network, set the time an hour back, then C | The clock follows, and goes right again by itself | |
+| Wired: Z on ADB, answer Turn off, then C | `adb devices` on the computer loses the device, then lists it | |
+| Device, Updates: Enter | The number of updates. **Install them only if you want to**: it can take more than an hour | |
+| Power: Restart | The device restarts | |
+
+**The 5 V outputs, without a cap and with nothing in the Grove port:** note
+`cat /sys/class/leds/ext_5v_out/brightness` first. Z and C on EXT power change it between 0 and 255, the
+same with `grove_5v_out` and Grove power. At the end put both back as they were.
 
 ---
 

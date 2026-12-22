@@ -1,7 +1,9 @@
-//! The device's own sound and light: reads the volume, mute and brightness that it really has, and
-//! changes them. Qubix OS uses it for Quick Controls and the orange keys, and Settings for its rows.
+//! The device's own sound, light and switches: reads the volume, mute, brightness, radios and 5 V that
+//! it really has, and changes them. Qubix OS uses it for Quick Controls and the orange keys, and
+//! Settings for its rows.
 //!
-//! The sound goes through PipeWire's wpctl, the brightness through the backlight's folder in /sys.
+//! The sound goes through PipeWire's wpctl, the brightness through the backlight's folder in /sys, and
+//! the radios and the 5 V through switches.zig.
 //! wpctl takes a moment, so it never holds up the screen: `apply` starts it, and `poll` collects
 //! it later. When changes come faster than it finishes, only the last one is still sent.
 //!
@@ -13,6 +15,7 @@ const std = @import("std");
 const Job = @import("command.zig").Job;
 const events = @import("event.zig");
 const settings = @import("settings.zig");
+const Switches = @import("switches.zig").Switches;
 
 const Values = settings.Values;
 const Dir = std.Io.Dir;
@@ -31,21 +34,26 @@ const max_retries = 15;
 /// a key goes from silent to loud in a second rather than at once.
 const repeats_per_step = 3;
 
-/// The settings that this file carries out. The others are only stored: switching a radio or the
-/// power of a cap could cut the link to the device or power its hardware.
+/// The settings that this file carries out.
 pub const Levels = struct {
     volume: u8,
     mute: bool,
     brightness: u8,
+    /// With airplane mode, what the radios go back to after it.
+    wifi: bool = true,
+    bluetooth: bool = false,
+    airplane: bool = false,
+    ext_power: bool = false,
+    grove_power: bool = false,
 
     pub fn of(values: *const Values) Levels {
-        return .{ .volume = values.volume, .mute = values.mute, .brightness = values.brightness };
+        var levels: Levels = undefined;
+        inline for (comptime std.meta.fieldNames(Levels)) |name| @field(levels, name) = @field(values, name);
+        return levels;
     }
 
     pub fn put(self: Levels, values: *Values) void {
-        values.volume = self.volume;
-        values.mute = self.mute;
-        values.brightness = self.brightness;
+        inline for (comptime std.meta.fieldNames(Levels)) |name| @field(values, name) = @field(self, name);
     }
 
     /// Takes over what a key changed.
@@ -104,6 +112,8 @@ pub const DeviceControls = struct {
     wpctl: ?[]const u8 = null,
     /// The folder of the backlight, or null where the brightness is only stored.
     backlight: ?[]const u8 = null,
+    /// The radios and the 5 V.
+    switches: Switches = .{},
     /// The settings file, where a key keeps what it changed.
     settings_path: ?[]const u8 = null,
     levels: Levels = .of(&.{}),
@@ -135,6 +145,7 @@ pub const DeviceControls = struct {
             .io = io,
             .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null,
             .backlight = environment.get("QUBIX_BACKLIGHT") orelse if (is_device) default_backlight else null,
+            .switches = if (is_device) .ofDevice(io) else .{ .io = io },
             .settings_path = settings_path,
             .levels = .of(values),
             .saved = .of(values),
@@ -238,8 +249,40 @@ pub const DeviceControls = struct {
         }
     }
 
-    /// Reads what the device has now: the brightness at once, the sound with a later `poll`.
+    /// Takes over what is on. A radio that is on ends airplane mode: somebody turned it on elsewhere.
+    fn readSwitches(self: *DeviceControls) void {
+        // What is on its way counts.
+        if (self.switches.isBusy()) return;
+        const wifi = self.switches.isOn(.wifi);
+        const bluetooth = self.switches.isOn(.bluetooth);
+        if ((wifi orelse false) or (bluetooth orelse false)) self.levels.airplane = false;
+        if (!self.levels.airplane) {
+            if (wifi) |on| self.levels.wifi = on;
+            if (bluetooth) |on| self.levels.bluetooth = on;
+        }
+        if (self.switches.hasPower(.ext_power)) |on| self.levels.ext_power = on;
+        if (self.switches.hasPower(.grove_power)) |on| self.levels.grove_power = on;
+    }
+
+    /// Gives the radios and the 5 V what changed.
+    fn applySwitches(self: *DeviceControls, before: *const Values, after: *const Values) void {
+        inline for (.{ .wifi, .bluetooth }) |radio| {
+            const on = after.isRadioOn(radio);
+            if (on != before.isRadioOn(radio)) self.switches.set(radio, on);
+        }
+        inline for (.{ .ext_power, .grove_power }) |port| {
+            const on = @field(after, @tagName(port));
+            if (on != @field(before, @tagName(port))) self.switches.setPower(port, on) catch |err| {
+                std.log.info("can't switch the 5 V of {t}: {t}", .{ @as(@import("switches.zig").Port, port), err });
+                self.readSwitches();
+            };
+        }
+    }
+
+    /// Reads what the device has now: the brightness and the switches at once, the sound with a later
+    /// `poll`.
     pub fn refresh(self: *DeviceControls) void {
+        self.readSwitches();
         self.readBrightness() catch |err| {
             std.log.info("no backlight at {s}, {t}: the brightness is only stored", .{ self.backlight.?, err });
             self.backlight = null;
@@ -251,7 +294,7 @@ pub const DeviceControls = struct {
     }
 
     fn isBusy(self: *const DeviceControls) bool {
-        return self.job != null;
+        return self.job != null or self.switches.isBusy();
     }
 
     /// When `poll` wants to be called again, in milliseconds, or null when nothing is going on.
@@ -260,8 +303,9 @@ pub const DeviceControls = struct {
         return if (self.read_due) retry_ms else null;
     }
 
-    /// Collects wpctl if it has ended and starts what is due. Never waits.
+    /// Collects the programs that have ended and starts what is due. Never waits.
     pub fn poll(self: *DeviceControls) void {
+        if (self.switches.poll()) self.readSwitches();
         const job = if (self.job) |*running| running else return self.advance();
         if (!job.finished()) return;
         self.settle(job);
@@ -281,6 +325,7 @@ pub const DeviceControls = struct {
     /// Gives the device what changed between two values, and leaves the rest as it is.
     pub fn apply(self: *DeviceControls, before: *const Values, after: *const Values) void {
         self.levels = .of(after);
+        self.applySwitches(before, after);
         if (after.brightness != before.brightness) self.writeBrightness() catch |err| {
             std.log.info("can't change the brightness: {t}", .{err});
             self.readBrightness() catch {};
@@ -605,4 +650,48 @@ test "the emulator only stores the levels, unless a stand-in is named" {
     const named: DeviceControls = .init(std.testing.io, &environment, null, &values);
     try std.testing.expectEqualStrings("/sample/wpctl", named.wpctl.?);
     try std.testing.expectEqualStrings("/sample/backlight", named.backlight.?);
+}
+
+test "the radios and the 5 V follow the device, and airplane mode turns both radios off" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    try directory.dir.createDirPath(io, "wlan");
+    try directory.dir.createDirPath(io, "ext_5v_out");
+    for ([_][]const u8{ "wlan/type", "wlan/soft", "ext_5v_out/brightness" }, [_][]const u8{ "wlan\n", "0\n", "0\n" }) |name, data|
+        try directory.dir.writeFile(io, .{ .sub_path = name, .data = data });
+    const script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$*\" >> asked\n[ -e broken ] && exit 1\n[ $3 = on ]\necho $? > wlan/soft\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "program", .data = script, .flags = .{ .permissions = .executable_file } });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const program = try std.fmt.bufPrint(&path_buffer, "{s}/program", .{folder});
+    var controls: DeviceControls = .{ .io = io, .switches = .{ .io = io, .radios = folder, .ports = folder, .nmcli = program, .rfkill = program, .bluetoothctl = program } };
+
+    // Stored as off and as in airplane mode, but the device has Wi-Fi on.
+    var values: Values = .{ .wifi = false, .bluetooth = true, .airplane = true };
+    controls.levels = .of(&values);
+    controls.refresh();
+    controls.levels.put(&values);
+    try std.testing.expect(values.wifi and !values.airplane);
+
+    var after = values;
+    after.change(.airplane, true);
+    after.change(.ext_power, true);
+    controls.apply(&values, &after);
+    controls.finish();
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("radio wifi off\nblock bluetooth\n", try directory.dir.readFile(io, "asked", &text));
+    try std.testing.expectEqualStrings("1\n", try directory.dir.readFile(io, "ext_5v_out/brightness", &text));
+    // It stays, and so does what the radios go back to.
+    try std.testing.expect(controls.levels.airplane and controls.levels.wifi and controls.levels.bluetooth and controls.levels.ext_power);
+
+    // A change that is refused shows what the device has.
+    try directory.dir.writeFile(io, .{ .sub_path = "broken", .data = "" });
+    values = after;
+    after.change(.wifi, true);
+    controls.apply(&values, &after);
+    controls.finish();
+    try std.testing.expect(!controls.levels.wifi and controls.switches.problem != null);
 }

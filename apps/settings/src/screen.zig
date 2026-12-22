@@ -1,8 +1,15 @@
-//! The Settings screen: the groups with a summary of each, the rows of one group, and the
-//! order of Quick Controls.
+//! The Settings screen: the groups with a summary of each, the rows of one group, the order of
+//! Quick Controls, and the pages that some rows open.
 
 const std = @import("std");
 const kit = @import("kit");
+const Bluetooth = @import("bluetooth.zig").Bluetooth;
+const Facts = @import("facts.zig").Facts;
+const Licences = @import("licences.zig").Licences;
+const Services = @import("services.zig").Services;
+const Updates = @import("updates.zig").Updates;
+const Wifi = @import("wifi.zig").Wifi;
+const zone_pages = @import("zone_page.zig");
 
 const settings = kit.settings;
 const Control = settings.Control;
@@ -18,11 +25,64 @@ pub const Row = enum {
     volume,
     mute,
     wifi,
+    networks,
     bluetooth,
+    devices,
     airplane,
+    ethernet,
+    adb,
     key_repeat,
+    battery,
     ext_power,
     grove_power,
+    restart,
+    power_off,
+    network_time,
+    clock,
+    time_zone,
+    about,
+    storage,
+    updates,
+    licences,
+
+    const Kind = enum {
+        /// Z and C change it, and it is kept in the settings file.
+        value,
+        /// A switch that Linux keeps.
+        linux,
+        /// Enter opens a page.
+        page,
+        /// Enter does it, after a question.
+        action,
+    };
+
+    fn kind(self: Row) Kind {
+        return switch (self) {
+            .ethernet, .adb, .network_time => .linux,
+            .networks, .devices, .battery, .clock, .time_zone, .about, .storage, .updates, .licences => .page,
+            .restart, .power_off => .action,
+            else => .value,
+        };
+    }
+
+    /// What a row is for, when its choices don't say it.
+    fn note(self: Row) []const u8 {
+        return switch (self) {
+            .networks => "Join, leave and forget networks",
+            .devices => "Pair headphones, keyboards and more",
+            .battery => "Its charge, health and time left",
+            .restart, .power_off => "What isn't saved is lost",
+            .clock => "For when no network sets the clock",
+            .time_zone => "The place whose time the clock shows",
+            .about => "Names and versions of this device",
+            .storage => "The room on the card",
+            .updates => "Newer versions of Debian's packages",
+            .licences => "Qubix OS and the parts by others in it",
+            .adb => "For a computer on the USB cable",
+            .ethernet => "Needs the side switch on Host",
+            else => "",
+        };
+    }
 
     /// The same setting as Search names it.
     fn setting(self: Row) settings.Setting {
@@ -42,25 +102,32 @@ pub const Row = enum {
 pub const Group = enum {
     display,
     sound,
-    radio,
+    wireless,
+    wired,
     keys,
     power,
+    date_time,
     quick_controls,
+    device,
 
     fn label(self: Group) []const u8 {
         return switch (self) {
             .display => "Display",
             .sound => "Sound",
-            .radio => "Radio",
+            .wireless => "Wireless",
+            .wired => "Wired",
             .keys => "Keys",
             .power => "Power",
+            .date_time => "Date and time",
             .quick_controls => "Quick Controls",
+            .device => "Device",
         };
     }
 
     fn title(self: Group) []const u8 {
         return switch (self) {
             .quick_controls => "settings / order",
+            .date_time => "settings / date",
             inline else => |group| "settings / " ++ @tagName(group),
         };
     }
@@ -70,9 +137,12 @@ pub const Group = enum {
         return switch (self) {
             .display => &.{ .brightness, .screen_timeout, .theme },
             .sound => &.{ .volume, .mute },
-            .radio => &.{ .wifi, .bluetooth, .airplane },
+            .wireless => &.{ .wifi, .networks, .bluetooth, .devices, .airplane },
+            .wired => &.{ .ethernet, .adb },
             .keys => &.{.key_repeat},
-            .power => &.{ .ext_power, .grove_power },
+            .power => &.{ .battery, .ext_power, .grove_power, .restart, .power_off },
+            .date_time => &.{ .network_time, .clock, .time_zone },
+            .device => &.{ .about, .storage, .updates, .licences },
             .quick_controls => &.{},
         };
     }
@@ -84,6 +154,8 @@ pub const Group = enum {
 };
 
 const group_count = std.meta.fieldNames(Group).len;
+/// How many groups show at once. The list scrolls.
+const shown_groups = 6;
 
 const percent_labels = [_][]const u8{ "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" };
 const brightness_offset = settings.min_brightness / settings.percent_step;
@@ -116,7 +188,8 @@ fn currentChoice(values: *const Values, row: Row) usize {
         .volume => values.volume / settings.percent_step,
         .screen_timeout => @backingInt(values.screen_timeout),
         .theme => @backingInt(values.theme),
-        inline else => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
+        inline .mute, .wifi, .bluetooth, .airplane, .key_repeat, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
+        else => 0,
     };
 }
 
@@ -156,11 +229,27 @@ fn summary(values: *const Values, group: Group, buffer: *[24]u8) []const u8 {
     return switch (group) {
         .display => std.fmt.bufPrint(buffer, "{d}% / {s}", .{ values.brightness, values.screen_timeout.label() }),
         .sound => if (values.mute) "Muted" else std.fmt.bufPrint(buffer, "{d}%", .{values.volume}),
-        .radio => if (values.airplane) "Airplane" else std.fmt.bufPrint(buffer, "Wi-Fi {s}", .{on_off[@intFromBool(values.wifi)]}),
+        .wireless => if (values.airplane) "Airplane" else std.fmt.bufPrint(buffer, "Wi-Fi {s}", .{on_off[@intFromBool(values.wifi)]}),
+        .wired => if (the_pages.services.state.adb) |on| std.fmt.bufPrint(buffer, "ADB {s}", .{on_off[@intFromBool(on)]}) else "",
         .keys => std.fmt.bufPrint(buffer, "Repeat {s}", .{on_off[@intFromBool(values.key_repeat)]}),
         .power => std.fmt.bufPrint(buffer, "EXT {s}", .{on_off[@intFromBool(values.ext_power)]}),
+        .date_time => if (the_pages.services.state.network_time) |on| (if (on) "By network" else "By hand") else "",
         .quick_controls => std.fmt.bufPrint(buffer, "{d} on Home", .{settings.panel_rows}),
+        .device => "Qubix OS " ++ kit.version,
     } catch unreachable;
+}
+
+/// The city of a zone such as America/New_York. The zones named after an offset have its sign the other way
+/// round: Etc/GMT+5 is five hours behind UTC.
+fn cityOf(zone: []const u8, buffer: *[24]u8) []const u8 {
+    if (std.mem.cutPrefix(u8, zone, "Etc/GMT")) |offset| if (offset.len > 1) {
+        const sign: u8 = if (offset[0] == '+') '-' else '+';
+        return std.fmt.bufPrint(buffer, "UTC{c}{s}", .{ sign, offset[1..] }) catch zone;
+    };
+    const city = std.fs.path.basenamePosix(zone);
+    const length = @min(city.len, buffer.len);
+    for (city[0..length], buffer[0..length]) |character, *out| out.* = if (character == '_') ' ' else character;
+    return buffer[0..length];
 }
 
 /// The key as these screens read it: Shift doesn't change what a letter does.
@@ -203,6 +292,28 @@ pub const Storage = struct {
     path: []const u8,
 };
 
+/// The pages that rows open, and what Linux keeps. They show invented values until begin says that this is
+/// the device.
+const Pages = struct {
+    services: Services = .{},
+    wifi: Wifi = .{},
+    bluetooth: Bluetooth = .{},
+    facts: Facts = .{},
+    zone: zone_pages.ZonePage = .{},
+    clock: zone_pages.ClockPage = .{},
+    updates: Updates = .{},
+    licences: Licences = .{},
+};
+
+// Too large for the stack, and an app has them once.
+var the_pages: Pages = .{};
+
+/// The date and time that the clock's page starts with in the emulator.
+const sample_now: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 22, .hour = 14, .minute = 5 };
+
+/// The most rows of a group at full height. More are compact, so that all show.
+const max_tall_rows = 3;
+
 /// The most choices a segmented control shows. A row with more, such as brightness, has a slider.
 const max_segments = 5;
 
@@ -226,9 +337,41 @@ pub const Settings = struct {
     /// Opened on one setting, as from Search: Esc there goes back, which ends Settings and
     /// shows Search again.
     direct: bool = false,
+    /// The page on screen, named by the row that opened it.
+    page: ?Row = null,
+    /// A question about a row, such as whether to restart.
+    question: ?kit.Confirmation = null,
+    asked: Row = .restart,
+    io: std.Io = undefined,
+    /// Null in the emulator, in tests and in pictures, where the pages have invented values.
+    environment: ?*const std.process.Environ.Map = null,
+
+    /// Lets the pages read and change the device. Without it their values are invented.
+    pub fn begin(self: *Settings, io: std.Io, environment: *const std.process.Environ.Map, state_path: []const u8) void {
+        self.io = io;
+        self.environment = environment;
+        the_pages.zone.io = io;
+        the_pages.services.io = io;
+        the_pages.services.is_sample = false;
+        the_pages.facts = .{ .io = io, .is_sample = false, .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
+        the_pages.updates = .{ .io = io, .is_sample = false, .path = state_path };
+        the_pages.services.read();
+    }
+
+    /// Ends what the pages have started. An update goes on by itself.
+    pub fn close(self: *Settings) void {
+        self.closePage();
+        if (self.environment == null) return;
+        the_pages.wifi.close();
+        the_pages.wifi.change.close();
+        the_pages.services.close();
+        the_pages.updates.close();
+    }
 
     /// The app in a given state, such as for a picture in the documentation.
     pub fn showing(values: Values, open: ?Group, row: usize, picked: ?usize) Settings {
+        the_pages = .{};
+        the_pages.services.showSample();
         var screen: Settings = .{ .values = values, .open = open, .picked = picked };
         if (open) |group| {
             screen.group = group;
@@ -261,8 +404,14 @@ pub const Settings = struct {
     /// Back in front: Quick Controls on Home may have changed a value meanwhile, which the next
     /// save would undo.
     pub fn focused(self: *Settings, on: bool) void {
+        if (!on) {
+            the_pages.services.change.leave();
+            the_pages.wifi.leave();
+            the_pages.bluetooth.leave();
+            the_pages.updates.leave();
+            return;
+        }
         const storage = self.storage orelse return;
-        if (!on) return;
         const before = self.values.theme;
         self.values = settings.load(storage.io, storage.path);
         self.save_error = null;
@@ -287,15 +436,38 @@ pub const Settings = struct {
         if (self.controls) |controls| controls.levels = levels;
     }
 
-    /// Time passes only while the device takes a change or is asked for its volume.
-    pub fn tickInterval(self: *const Settings) ?u32 {
-        return if (self.controls) |controls| controls.pollInterval() else null;
+    fn soonest(a: ?u32, b: ?u32) ?u32 {
+        const first = a orelse return b;
+        return @min(first, b orelse return a);
     }
 
-    pub fn tick(self: *Settings, _: u32) void {
-        const controls = self.controls orelse return;
-        controls.poll();
-        controls.levels.put(&self.values);
+    /// Time passes while the device takes a change or is asked for something, and on some pages.
+    pub fn tickInterval(self: *const Settings) ?u32 {
+        var interval: ?u32 = if (self.controls) |controls| controls.pollInterval() else null;
+        interval = soonest(interval, the_pages.services.tickInterval());
+        interval = soonest(interval, the_pages.updates.tickInterval());
+        if (self.page == .networks or the_pages.wifi.doing != .nothing) interval = soonest(interval, the_pages.wifi.tickInterval());
+        return switch (self.page orelse return interval) {
+            .devices => soonest(interval, the_pages.bluetooth.tickInterval()),
+            .battery, .storage, .about => soonest(interval, the_pages.facts.tickInterval()),
+            else => interval,
+        };
+    }
+
+    pub fn tick(self: *Settings, elapsed_ms: u32) void {
+        if (self.controls) |controls| {
+            controls.poll();
+            controls.levels.put(&self.values);
+        }
+        _ = the_pages.services.tick(elapsed_ms);
+        the_pages.updates.tick(elapsed_ms);
+        // Joining a network goes on without its page.
+        if (self.page == .networks or the_pages.wifi.doing != .nothing) the_pages.wifi.tick(elapsed_ms);
+        switch (self.page orelse return) {
+            .devices => the_pages.bluetooth.tick(elapsed_ms),
+            .battery, .storage, .about => the_pages.facts.tick(elapsed_ms),
+            else => {},
+        }
     }
 
     fn save(self: *Settings) void {
@@ -308,9 +480,8 @@ pub const Settings = struct {
         self.save_error = null;
     }
 
-    /// Called after every change of a value. The volume, mute and the brightness act on the device
-    /// at once. The radios and the power of the caps are only stored: switching them could cut the
-    /// link to the device or power its hardware.
+    /// Called after every change of a value. The levels, the radios and the power of the caps act on
+    /// the device at once.
     fn changed(self: *Settings, row: Row, before: *const Values) void {
         if (row == .theme) self.theme = self.values.theme.load();
         if (self.controls) |controls| controls.apply(before, &self.values);
@@ -329,14 +500,127 @@ pub const Settings = struct {
         return .none;
     }
 
-    /// F/X move, Z lowers and C raises the selected value, Esc closes the group.
-    fn handleGroupKey(self: *Settings, group: Group, event: kit.KeyEvent) void {
-        if (moveIn(&self.rows[@backingInt(group)], event, group.length())) |outcome| if (outcome == .cancel) {
-            self.open = null;
+    fn openPage(self: *Settings, row: Row) void {
+        const is_sample = self.environment == null;
+        switch (row) {
+            .networks => the_pages.wifi.open(self.io, is_sample),
+            .devices => the_pages.bluetooth.open(self.io, self.environment, is_sample),
+            .battery => the_pages.facts.open(.battery),
+            .storage => the_pages.facts.open(.storage),
+            .about => the_pages.facts.open(.about),
+            .updates => the_pages.updates.open(),
+            .licences => the_pages.licences = .{},
+            .time_zone => {
+                the_pages.zone.open(the_pages.services.state.zone.get());
+            },
+            .clock => {
+                if (the_pages.services.state.network_time orelse false) return the_pages.services.problem.set("Turn off Set by network first");
+                the_pages.clock.open(if (self.environment) |environment| kit.time.Zone.load(self.io, environment).local(std.Io.Clock.real.now(self.io).toSeconds()) else sample_now);
+            },
+            else => return,
+        }
+        self.page = row;
+    }
+
+    fn closePage(self: *Settings) void {
+        switch (self.page orelse return) {
+            .networks => the_pages.wifi.close(),
+            .devices => the_pages.bluetooth.close(),
+            else => {},
+        }
+        self.page = null;
+    }
+
+    fn handlePageKey(self: *Settings, page: Row, event: kit.KeyEvent) void {
+        const outcome: zone_pages.ZonePage.Outcome = switch (page) {
+            .time_zone => the_pages.zone.handleKey(event),
+            .clock => the_pages.clock.handleKey(event),
+            else => if (switch (page) {
+                .networks => the_pages.wifi.handleKey(event),
+                .devices => the_pages.bluetooth.handleKey(event),
+                .updates => the_pages.updates.handleKey(event),
+                .licences => the_pages.licences.handleKey(event),
+                else => the_pages.facts.handleKey(event),
+            } == .back) .back else .none,
         };
+        switch (outcome) {
+            .none => return,
+            .back => {},
+            .chosen => |text| the_pages.services.set(if (page == .clock) .{ .time = text } else .{ .zone = text }),
+        }
+        self.closePage();
+    }
+
+    fn ask(self: *Settings, row: Row) void {
+        self.asked = row;
+        const words, const confirm = switch (row) {
+            .restart => .{ "Restart now? Apps close, and what isn't saved is lost.", "Restart" },
+            .power_off => .{ "Turn off now? Apps close, and what isn't saved is lost.", "Turn off" },
+            else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn off" },
+        };
+        self.question = .init(.{ .message = words, .confirm_label = confirm, .cancel_label = "Cancel", .default_choice = .cancel });
+    }
+
+    fn answer(self: *Settings, event: kit.KeyEvent) void {
+        switch (self.question.?.handleKey(event)) {
+            .pending => return,
+            .cancelled => {},
+            .confirmed => the_pages.services.set(switch (self.asked) {
+                .restart => .restart,
+                .power_off => .power_off,
+                else => .{ .adb = false },
+            }),
+        }
+        self.question = null;
+    }
+
+    /// The state of a switch that Linux keeps, or null when there is none or it can't be switched now.
+    fn linuxSwitch(row: Row) ?bool {
+        const state = &the_pages.services.state;
+        return switch (row) {
+            .ethernet => switch (state.ethernet) {
+                .missing, .no_cable => null,
+                .on => true,
+                .off => false,
+            },
+            .adb => state.adb,
+            .network_time => state.network_time,
+            else => null,
+        };
+    }
+
+    fn setLinuxSwitch(self: *Settings, row: Row, on: bool) void {
+        const current = linuxSwitch(row) orelse return;
+        if (on == current or the_pages.services.is_changing) return;
+        switch (row) {
+            .ethernet => the_pages.services.set(.{ .ethernet = on }),
+            .network_time => the_pages.services.set(.{ .network_time = on }),
+            .adb => if (on) the_pages.services.set(.{ .adb = true }) else self.ask(.adb),
+            else => {},
+        }
+    }
+
+    /// F/X move, Z lowers and C raises the selected value, Enter opens a page, Esc closes the group.
+    fn handleGroupKey(self: *Settings, group: Group, event: kit.KeyEvent) void {
+        if (moveIn(&self.rows[@backingInt(group)], event, group.length())) |outcome| {
+            the_pages.services.problem.length = 0;
+            const row = group.rows()[self.selectedRow(group)];
+            switch (outcome) {
+                .cancel => self.open = null,
+                .select => {},
+                .confirm => if (!event.repeat) switch (row.kind()) {
+                    .page => self.openPage(row),
+                    .action => self.ask(row),
+                    .value, .linux => {},
+                },
+            }
+            return;
+        }
         const direction = kit.nav(event) orelse return;
         if (direction != .left and direction != .right) return;
         const row = group.rows()[self.selectedRow(group)];
+        if (row.kind() == .linux) return self.setLinuxSwitch(row, direction == .right);
+        if (row.kind() != .value) return;
         const before = self.values;
         change(&self.values, row, direction == .right);
         if (!std.meta.eql(before, self.values)) self.changed(row, &before);
@@ -375,6 +659,16 @@ pub const Settings = struct {
     }
 
     pub fn handleKey(self: *Settings, event: kit.KeyEvent) kit.Action {
+        // The password of a change comes first, then a question, and a page has its keys as they are.
+        if (the_pages.services.change.handleKey(event)) return .none;
+        if (self.question != null) {
+            self.answer(event);
+            return .none;
+        }
+        if (self.page) |page| {
+            self.handlePageKey(page, event);
+            return .none;
+        }
         if (!event.down or event.ctrl or event.alt) return .none;
         const key = lowered(event);
         const group = self.open orelse return self.handleListKey(key);
@@ -383,30 +677,58 @@ pub const Settings = struct {
         return .none;
     }
 
-    /// The groups, each with its values in a few words. The rows are compact, so all six show.
+    /// The groups, each with its values in a few words. The rows are compact, so six show at once.
     fn groupList(self: *const Settings, b: kit.Builder) kit.Element {
         var items: [group_count]kit.ui.ListItem = undefined;
         for (&items, std.enums.values(Group)) |*item, group| {
             var buffer: [24]u8 = undefined;
             item.* = .{ .label = group.label(), .value = b.format("{s} >", .{summary(&self.values, group, &buffer)}) };
         }
-        return b.list(&.{ .selected = @backingInt(self.group) }, &items, .{ .density = .compact });
+        const list: kit.ListState = .{ .selected = @backingInt(self.group), .rows = shown_groups };
+        const first = list.first(group_count);
+        return b.listWindow(&list, items[first..][0..shown_groups], group_count, .{ .density = .compact, .scroll_bar = true });
+    }
+
+    /// What a row shows on the right: its value, or a mark that Enter opens something.
+    fn rowValue(self: *const Settings, b: kit.Builder, row: Row) []const u8 {
+        const state = &the_pages.services.state;
+        switch (row.kind()) {
+            .value => {
+                var buffer: [8]u8 = undefined;
+                return b.format("{s}", .{valueText(&self.values, row, &buffer)});
+            },
+            .linux => {
+                if (linuxSwitch(row)) |on| return if (on) "On" else "Off";
+                if (!the_pages.services.has_read) return "...";
+                return if (row == .ethernet and state.ethernet == .no_cable) "No cable" else "None here";
+            },
+            .page => {
+                var buffer: [24]u8 = undefined;
+                return if (row == .time_zone and state.zone.length > 0) b.format("{s} >", .{cityOf(state.zone.get(), &buffer)}) else ">";
+            },
+            .action => return "",
+        }
     }
 
     /// The rows of a group, each with its value. The list copies the values into the frame.
     fn groupRows(self: *const Settings, b: kit.Builder, group: Group) kit.Element {
         var items: [std.meta.fieldNames(Row).len]kit.ui.ListItem = undefined;
-        var buffers: [items.len][8]u8 = undefined;
         const rows = group.rows();
-        for (items[0..rows.len], rows, buffers[0..rows.len]) |*item, row, *buffer| {
-            item.* = .{ .label = row.label(), .value = valueText(&self.values, row, buffer) };
-        }
-        return b.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{});
+        for (items[0..rows.len], rows) |*item, row| item.* = .{ .label = row.label(), .value = self.rowValue(b, row) };
+        return b.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{ .density = if (rows.len > max_tall_rows) .compact else .standard });
     }
 
     /// The choices of a row: up to five as the parts of a segmented control, the current one
     /// filled, and more on a slider with the value beside it.
-    fn choices(self: *const Settings, b: kit.Builder, row: Row) kit.Element {
+    fn choices(self: *const Settings, b: kit.Builder, row: Row) ?kit.Element {
+        switch (row.kind()) {
+            .value => {},
+            .linux => {
+                const on = linuxSwitch(row) orelse return null;
+                return b.tabs(&.{ .selected = @intFromBool(on) }, &.{ "Off", "On" }, .{ .style = .segmented });
+            },
+            .page, .action => return b.text(row.note()).paddingLeft(.small),
+        }
         const count = choiceCount(row);
         if (count > max_segments) {
             var buffer: [8]u8 = undefined;
@@ -441,10 +763,17 @@ pub const Settings = struct {
         });
     }
 
-    /// A failed save, on the line under the rows.
-    fn saveMessage(self: *const Settings, b: kit.Builder) ?kit.Element {
-        const problem = self.save_error orelse return null;
-        return b.text(saveFailure(problem)).ellipsis().color(.highlight).paddingLeft(.small);
+    /// What went wrong, on the line under the rows: a failed save, a radio or something of Linux's.
+    fn problem(self: *const Settings) ?[]const u8 {
+        if (self.save_error) |err| return saveFailure(err);
+        if (the_pages.services.is_changing) return "One moment...";
+        if (the_pages.services.problem.length > 0) return the_pages.services.problem.get();
+        const controls = self.controls orelse return null;
+        return controls.switches.problem;
+    }
+
+    fn message(self: *const Settings, b: kit.Builder) ?kit.Element {
+        return b.text(self.problem() orelse return null).ellipsis().color(.highlight).paddingLeft(.small);
     }
 
     fn title(self: *const Settings, b: kit.Builder) []const u8 {
@@ -461,10 +790,22 @@ pub const Settings = struct {
             .{ .key = "ent", .action = "open" },
             .{ .key = "esc", .action = "back" },
         };
-        if (group != .quick_controls) return &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "z/c", .action = "change" },
-            .{ .key = "esc", .action = "back" },
+        if (group != .quick_controls) return switch (group.rows()[self.selectedRow(group)].kind()) {
+            .value, .linux => &.{
+                .{ .key = "f/x", .action = "move" },
+                .{ .key = "z/c", .action = "change" },
+                .{ .key = "esc", .action = "back" },
+            },
+            .page => &.{
+                .{ .key = "f/x", .action = "move" },
+                .{ .key = "ent", .action = "open" },
+                .{ .key = "esc", .action = "back" },
+            },
+            .action => &.{
+                .{ .key = "f/x", .action = "move" },
+                .{ .key = "ent", .action = "choose" },
+                .{ .key = "esc", .action = "back" },
+            },
         };
         if (self.picked != null) return &.{
             .{ .key = "f/x", .action = "pick" },
@@ -484,14 +825,15 @@ pub const Settings = struct {
         const group = self.open orelse return b.column(.{
             self.groupList(b),
             b.spacer(),
-            self.saveMessage(b) orelse b.text("Choose a group").paddingLeft(.small),
+            self.message(b) orelse b.text("Choose a group").paddingLeft(.small),
         }).gap(.screen);
         if (group == .quick_controls) return self.quickRows(b);
+        const row = group.rows()[self.selectedRow(group)];
         return b.column(.{
             self.groupRows(b, group),
             b.spacer(),
-            self.saveMessage(b),
-            self.choices(b, group.rows()[self.selectedRow(group)]),
+            self.message(b) orelse if (row.kind() == .linux and row.note().len > 0) b.text(row.note()).paddingLeft(.small) else null,
+            self.choices(b, row),
         }).gap(.screen);
     }
 
@@ -501,11 +843,21 @@ pub const Settings = struct {
         if (self.theme) |*own| b.useTheme(own);
         // While a row is picked, its hints have no room for the numbers.
         if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "swap" }});
-        return .{
+        if (self.page) |page| return switch (page) {
+            .networks => the_pages.wifi.view(b),
+            .devices => the_pages.bluetooth.view(b),
+            .time_zone => the_pages.zone.view(b),
+            .clock => the_pages.clock.view(b),
+            .updates => the_pages.updates.view(b),
+            .licences => the_pages.licences.view(b),
+            else => the_pages.facts.view(b),
+        };
+        return the_pages.services.change.over(b, .{
             .title = self.title(b),
             .body = self.body(b),
+            .modal = if (self.question) |*question| b.dialog(question) else null,
             .hints = .of(self.hints()),
-        };
+        });
     }
 
     /// The whole frame, for the snapshots, which draw Settings outside the runtime.
@@ -556,14 +908,14 @@ test "the list sums up each group" {
     var values: Values = .{};
     try std.testing.expectEqualStrings("70% / 2 min", summary(&values, .display, &buffer));
     try std.testing.expectEqualStrings("50%", summary(&values, .sound, &buffer));
-    try std.testing.expectEqualStrings("Wi-Fi On", summary(&values, .radio, &buffer));
+    try std.testing.expectEqualStrings("Wi-Fi On", summary(&values, .wireless, &buffer));
     try std.testing.expectEqualStrings("Repeat On", summary(&values, .keys, &buffer));
     try std.testing.expectEqualStrings("EXT Off", summary(&values, .power, &buffer));
     try std.testing.expectEqualStrings("6 on Home", summary(&values, .quick_controls, &buffer));
     values.mute = true;
     values.airplane = true;
     try std.testing.expectEqualStrings("Muted", summary(&values, .sound, &buffer));
-    try std.testing.expectEqualStrings("Airplane", summary(&values, .radio, &buffer));
+    try std.testing.expectEqualStrings("Airplane", summary(&values, .wireless, &buffer));
 }
 
 test "a value changes in place, and Esc returns to the same group" {
@@ -606,7 +958,7 @@ test "a new theme shows at once" {
 
 test "airplane mode keeps Wi-Fi and Bluetooth as they were" {
     var screen: Settings = .{};
-    _ = press(&screen, "xx\nxcxxc");
+    _ = press(&screen, "xx\nxxcxxc");
     try std.testing.expect(screen.values.airplane and screen.values.wifi and screen.values.bluetooth);
 }
 
@@ -722,7 +1074,7 @@ test "every change is saved, and a failed save is shown" {
     var screen: Settings = .{ .storage = .{ .io = io, .path = path } };
     _ = press(&screen, "x\nz");
     try std.testing.expectEqual(40, settings.load(io, path).volume);
-    _ = press(&screen, "qvvvvv\n12");
+    _ = press(&screen, "qvvvvvv\n12");
     try std.testing.expectEqual(Control.bluetooth, settings.load(io, path).quick_controls[0]);
     try std.testing.expectEqual(null, screen.save_error);
 
@@ -806,14 +1158,73 @@ test "random keys keep every rule" {
         // Esc leads out from anywhere: cancel a pick, close the group, leave the app.
         var leaving = screen;
         var presses: usize = 0;
-        while (press(&leaving, "q") != .back) : (presses += 1) try std.testing.expect(presses < 3);
+        // A page may have a menu open, or a question over it.
+        while (press(&leaving, "q") != .back) : (presses += 1) try std.testing.expect(presses < 6);
+        screen.page = null;
     }
+}
+
+test "the pages open from their rows, and Esc comes back to them" {
+    const theme = kit.BuiltInTheme.default.load();
+    var screen = Settings.showing(.{}, null, 0, null);
+    var pages: usize = 0;
+    for (std.enums.values(Group)) |group| for (group.rows(), 0..) |row, index| {
+        screen = Settings.showing(.{}, group, index, null);
+        // The clock has a page once the network doesn't set it.
+        the_pages.services.state.network_time = row != .clock;
+        _ = press(&screen, "\n");
+        screen.tick(1000);
+        screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        try std.testing.expectEqual(row.kind() == .page, screen.page != null);
+        try std.testing.expectEqual(row.kind() == .action, screen.question != null);
+        if (screen.page == null and screen.question == null) continue;
+        _ = press(&screen, "q");
+        try std.testing.expect(screen.page == null and screen.question == null and screen.open == group and screen.selectedRow(group) == index);
+        if (row.kind() == .page) pages += 1;
+    };
+    try std.testing.expectEqual(9, pages);
+}
+
+test "a zone shows as its city, or as the offset that it means" {
+    var buffer: [24]u8 = undefined;
+    try std.testing.expectEqualStrings("New York", cityOf("America/New_York", &buffer));
+    try std.testing.expectEqualStrings("UTC-5", cityOf("Etc/GMT+5", &buffer));
+    try std.testing.expectEqualStrings("UTC+12", cityOf("Etc/GMT-12", &buffer));
+    try std.testing.expectEqualStrings("UTC", cityOf("Etc/UTC", &buffer));
+}
+
+test "what Linux keeps changes with Z and C, and ADB asks before it goes" {
+    const state = &the_pages.services.state;
+    var screen = Settings.showing(.{}, .wired, 0, null);
+    // Without a cable there is nothing to switch.
+    _ = press(&screen, "c");
+    try std.testing.expectEqual(.no_cable, state.ethernet);
+    state.ethernet = .on;
+    _ = press(&screen, "z");
+    try std.testing.expectEqual(.off, state.ethernet);
+    _ = press(&screen, "xz\n");
+    try std.testing.expect(state.adb.? and screen.question == null);
+    _ = press(&screen, "zc\n");
+    try std.testing.expect(!state.adb.?);
+    _ = press(&screen, "c");
+    try std.testing.expect(state.adb.?);
+
+    // While the network sets the clock, it has no page, and the line under the rows says why.
+    screen = Settings.showing(.{}, .date_time, 1, null);
+    _ = press(&screen, "\n");
+    try std.testing.expect(screen.page == null and screen.problem() != null);
+    _ = press(&screen, "fzx\n");
+    try std.testing.expectEqual(Row.clock, screen.page.?);
+    _ = press(&screen, "\n");
+    try std.testing.expect(screen.page == null and !state.network_time.?);
+    _ = press(&screen, "x\nkath\n");
+    try std.testing.expectEqualStrings("Asia/Kathmandu", state.zone.get());
 }
 
 test "each screen is built without mistakes, in a small part of the frame's storage" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
-    for ([_]?Group{ null, .display, .sound, .radio, .keys, .power, .quick_controls }) |group| {
+    for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .quick_controls }) |group| {
         var screen = Settings.showing(.{}, group, 2, if (group == .quick_controls) 1 else null);
         screen.save_error = error.AccessDenied;
         screen.theme = kit.BuiltInTheme.orange.load();
@@ -829,7 +1240,7 @@ test "every screen renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
-        for ([_]?Group{ null, .display, .sound, .radio, .keys, .power, .quick_controls }) |group| {
+        for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .quick_controls }) |group| {
             var screen = Settings.showing(.{ .mute = true, .airplane = true }, group, 7, null);
             screen.render(&test_canvas, context);
         }

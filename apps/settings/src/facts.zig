@@ -1,0 +1,253 @@
+//! Pages of readings: the battery, the storage, and the device itself. They only show, and are read again
+//! every few seconds while they are open.
+
+const builtin = @import("builtin");
+const std = @import("std");
+const kit = @import("kit");
+
+const read_every_ms = 3000;
+const max_facts = 12;
+const version = kit.version;
+
+pub const Subject = enum { battery, storage, about };
+
+const Fact = struct { label: []const u8, value: kit.Text(40) = .{} };
+
+/// Reads a number of a line such as "POWER_SUPPLY_VOLTAGE_NOW=4102000".
+fn number(text: []const u8, name: []const u8) ?i64 {
+    return std.fmt.parseInt(i64, word(text, name) orelse return null, 10) catch null;
+}
+
+fn word(text: []const u8, name: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        if (std.mem.eql(u8, line[0..equals], name)) return std.mem.trim(u8, line[equals + 1 ..], "\" \r");
+    }
+    return null;
+}
+
+/// A value of so many thousandths with some digits after the point, such as 4.10.
+fn decimal(b: *kit.Text(40), thousandths: i64, digits: usize, unit: []const u8) void {
+    const size: u64 = @abs(thousandths);
+    const sign: []const u8 = if (thousandths < 0) "-" else "";
+    if (digits == 1) {
+        b.print("{s}{d}.{d} {s}", .{ sign, size / 1000, size % 1000 / 100, unit });
+    } else b.print("{s}{d}.{d:0>2} {s}", .{ sign, size / 1000, size % 1000 / 10, unit });
+}
+
+pub const Facts = struct {
+    io: std.Io = undefined,
+    subject: Subject = .battery,
+    is_sample: bool = true,
+    /// The root of Linux's files. Tests have a folder of their own.
+    root: []const u8 = "",
+    user: []const u8 = "",
+    home: []const u8 = "",
+    facts: [max_facts]Fact = undefined,
+    count: usize = 0,
+    list: kit.ListState = .{ .rows = 6, .scroll = .as_needed },
+    left_ms: u32 = 0,
+
+    fn add(self: *Facts, label: []const u8) *kit.Text(40) {
+        self.facts[self.count] = .{ .label = label };
+        self.count += 1;
+        return &self.facts[self.count - 1].value;
+    }
+
+    fn put(self: *Facts, label: []const u8, comptime format: []const u8, arguments: anytype) void {
+        self.add(label).print(format, arguments);
+    }
+
+    fn readFile(self: *const Facts, path: []const u8, buffer: []u8) []const u8 {
+        var path_buffer: [256]u8 = undefined;
+        const whole = std.fmt.bufPrint(&path_buffer, "{s}{s}", .{ self.root, path }) catch return "";
+        return std.mem.trim(u8, std.Io.Dir.cwd().readFile(self.io, whole, buffer) catch return "", " \n\x00");
+    }
+
+    /// Takes what the driver of the battery says about it, in millionths and tenths.
+    fn takeBattery(self: *Facts, text: []const u8) void {
+        const charge = number(text, "POWER_SUPPLY_CAPACITY");
+        const status = word(text, "POWER_SUPPLY_STATUS") orelse "";
+        const current = number(text, "POWER_SUPPLY_CURRENT_NOW");
+        if (charge) |percent| self.put("Charge", "{d}%", .{percent});
+        if (status.len > 0) self.put("State", "{s}", .{status});
+        if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| if (flow < -1000) {
+            const minutes: u64 = @intCast(@divTrunc(now * 60, -flow));
+            self.put("Lasts about", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
+        };
+        if (number(text, "POWER_SUPPLY_VOLTAGE_NOW")) |voltage| decimal(self.add("Voltage"), @divTrunc(voltage, 1000), 2, "V");
+        if (current) |flow| self.put("Current", "{d} mA", .{@divTrunc(flow, 1000)});
+        if (number(text, "POWER_SUPPLY_TEMP")) |temperature| decimal(self.add("Temperature"), temperature * 100, 1, "C");
+        const full = number(text, "POWER_SUPPLY_CHARGE_FULL");
+        if (full) |size| self.put("Full charge", "{d} mAh", .{@divTrunc(size, 1000)});
+        if (number(text, "POWER_SUPPLY_CHARGE_FULL_DESIGN")) |design| if (design > 0) if (full) |size| self.put("Of a new battery", "{d}%", .{@divTrunc(size * 100, design)});
+        if (number(text, "POWER_SUPPLY_CYCLE_COUNT")) |cycles| self.put("Charge cycles", "{d}", .{cycles});
+    }
+
+    fn readBattery(self: *Facts) void {
+        var path: [256]u8 = undefined;
+        const folder = std.fmt.bufPrint(&path, "{s}/sys/class/power_supply", .{self.root}) catch return;
+        var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return;
+        defer supplies.close(self.io);
+        var entries = supplies.iterate();
+        while (entries.next(self.io) catch null) |entry| {
+            var name: [128]u8 = undefined;
+            var buffer: [2048]u8 = undefined;
+            const file = std.fmt.bufPrint(&name, "{s}/uevent", .{entry.name}) catch continue;
+            const text = supplies.readFile(self.io, file, &buffer) catch continue;
+            if (!std.mem.eql(u8, word(text, "POWER_SUPPLY_TYPE") orelse continue, "Battery")) continue;
+            return self.takeBattery(text);
+        }
+    }
+
+    fn takeSpace(self: *Facts, name: []const u8, space: kit.apt.Space) void {
+        const sizes = [_]struct { []const u8, u64 }{ .{ name, space.total }, .{ "  used", space.total -| space.free }, .{ "  free", space.free } };
+        for (sizes) |size| {
+            const megabytes = size[1] / (1000 * 1000);
+            const value = self.add(size[0]);
+            if (megabytes < 1000) value.print("{d} MB", .{megabytes}) else decimal(value, @intCast(megabytes), 1, "GB");
+        }
+    }
+
+    fn readStorage(self: *Facts) void {
+        const places = [_][2][]const u8{ .{ "Card", if (self.home.len > 0) self.home else "/" }, .{ "Start partition", "/boot/firmware" } };
+        for (places) |place| {
+            var folder = std.Io.Dir.cwd().openDir(self.io, place[1], .{}) catch continue;
+            defer folder.close(self.io);
+            self.takeSpace(place[0], kit.apt.spaceOf(folder) orelse continue);
+        }
+    }
+
+    fn readAbout(self: *Facts) void {
+        var buffer: [4096]u8 = undefined;
+        const name = self.readFile("/etc/hostname", &buffer);
+        if (name.len > 0) self.add("Name").setForeign(name);
+        if (self.user.len > 0) self.add("User").setForeign(self.user);
+        self.put("Qubix OS", "{s}", .{version});
+        const model = self.readFile("/proc/device-tree/model", &buffer);
+        if (model.len > 0) self.add("Computer").setForeign(if (std.mem.startsWith(u8, model, "Raspberry Pi ")) model["Raspberry Pi ".len..] else model);
+        const system = word(self.readFile("/etc/os-release", &buffer), "PRETTY_NAME") orelse "";
+        if (system.len > 0) {
+            var short: kit.Text(40) = .{};
+            // The long name of Debian has no room.
+            if (std.mem.cutPrefix(u8, system, "Debian GNU/Linux ")) |release| short.print("Debian {s}", .{release}) else short.set(system);
+            self.add("System").setForeign(short.get());
+        }
+        const release = self.readFile("/proc/sys/kernel/osrelease", &buffer);
+        if (release.len > 0) self.add("Linux").setForeign(release);
+        var lines = std.mem.tokenizeScalar(u8, self.readFile("/proc/meminfo", &buffer), '\n');
+        while (lines.next()) |line| {
+            const rest = std.mem.cutPrefix(u8, line, "MemTotal:") orelse continue;
+            const size = std.mem.trim(u8, rest, " kB");
+            self.put("Memory", "{d} MB", .{(std.fmt.parseInt(u64, size, 10) catch break) / 1024});
+            break;
+        }
+        const seconds = std.fmt.parseInt(u64, std.mem.sliceTo(self.readFile("/proc/uptime", &buffer), '.'), 10) catch return;
+        self.put("On for", "{d} h {d} min", .{ seconds / 3600, seconds / 60 % 60 });
+    }
+
+    fn showSample(self: *Facts) void {
+        switch (self.subject) {
+            .battery => self.takeBattery("POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=78\nPOWER_SUPPLY_VOLTAGE_NOW=3962000\nPOWER_SUPPLY_CURRENT_NOW=-212000\nPOWER_SUPPLY_TEMP=271\n" ++
+                "POWER_SUPPLY_CHARGE_NOW=1134000\nPOWER_SUPPLY_CHARGE_FULL=1454000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n"),
+            .storage => {
+                self.takeSpace("Card", .{ .total = 30_400_000_000, .free = 20_200_000_000 });
+                self.takeSpace("Start partition", .{ .total = 528_000_000, .free = 436_000_000 });
+            },
+            .about => {
+                const values = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Qubix OS", version }, .{ "Computer", "Compute Module 0" }, .{ "System", "Debian 13" }, .{ "Memory", "352 MB" } };
+                for (values) |value| self.put(value[0], "{s}", .{value[1]});
+            },
+        }
+    }
+
+    fn read(self: *Facts) void {
+        self.count = 0;
+        self.left_ms = read_every_ms;
+        if (self.is_sample) return self.showSample();
+        switch (self.subject) {
+            .battery => self.readBattery(),
+            .storage => self.readStorage(),
+            .about => self.readAbout(),
+        }
+    }
+
+    pub fn open(self: *Facts, subject: Subject) void {
+        self.subject = subject;
+        self.list.reset();
+        self.read();
+    }
+
+    pub fn tickInterval(self: *const Facts) ?u32 {
+        return if (self.is_sample) null else self.left_ms;
+    }
+
+    pub fn tick(self: *Facts, elapsed_ms: u32) void {
+        self.left_ms -|= elapsed_ms;
+        if (self.left_ms == 0) self.read();
+    }
+
+    pub fn handleKey(self: *Facts, event: kit.KeyEvent) kit.Action {
+        if (!event.down) return .none;
+        const outcome = self.list.handleKey(event, self.count) orelse return .none;
+        return if (outcome == .cancel) .back else .none;
+    }
+
+    pub fn view(self: *const Facts, b: kit.Builder) kit.Screen {
+        var items: [6]kit.ui.ListItem = undefined;
+        const first = self.list.first(self.count);
+        const shown = self.facts[first..@min(first + items.len, self.count)];
+        for (items[0..shown.len], shown) |*item, *fact| item.* = .{ .label = fact.label, .value = b.format("{s}", .{fact.value.get()}) };
+        return .{
+            .title = switch (self.subject) {
+                .battery => "power / battery",
+                .storage => "device / storage",
+                .about => "device / about",
+            },
+            .body = if (self.count == 0) b.emptyState("Linux says nothing about it", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
+            .hints = .of(if (self.count > items.len) &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } } else &.{.{ .key = "esc", .action = "back" }}),
+        };
+    }
+};
+
+fn valueOf(facts: *const Facts, label: []const u8) ?[]const u8 {
+    for (facts.facts[0..facts.count]) |*fact| if (std.mem.eql(u8, fact.label, label)) return fact.value.get();
+    return null;
+}
+
+test "the battery's readings in units that people know" {
+    var facts: Facts = .{};
+    facts.open(.battery);
+    const expected = [_][2][]const u8{ .{ "Charge", "78%" }, .{ "Lasts about", "5 h 20 min" }, .{ "Voltage", "3.96 V" }, .{ "Current", "-212 mA" }, .{ "Temperature", "27.1 C" }, .{ "Full charge", "1454 mAh" }, .{ "Of a new battery", "96%" }, .{ "Charge cycles", "12" } };
+    for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
+    // A charging battery lasts no time, and a silent driver gives no rows.
+    facts.count = 0;
+    facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n");
+    try std.testing.expectEqual(1, facts.count);
+}
+
+test "the device's facts come from Linux's files" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_][]const u8{ "etc", "proc/device-tree", "proc/sys/kernel", "sys/class/power_supply/gauge" }) |path| try directory.dir.createDirPath(io, path);
+    const files = [_][2][]const u8{
+        .{ "etc/hostname", "sample-device\n" },
+        .{ "etc/os-release", "NAME=Debian\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n" },
+        .{ "proc/device-tree/model", "Raspberry Pi Compute Module 0 Rev 1.0\x00" },
+        .{ "proc/sys/kernel/osrelease", "6.18.39\n" },
+        .{ "proc/meminfo", "MemTotal:         361392 kB\nMemFree: 1 kB\n" },
+        .{ "proc/uptime", "7384.35 1.0\n" },
+        .{ "sys/class/power_supply/gauge/uevent", "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=63\n" },
+    };
+    for (files) |file| try directory.dir.writeFile(io, .{ .sub_path = file[0], .data = file[1] });
+    var root: [std.fs.max_path_bytes]u8 = undefined;
+    var facts: Facts = .{ .io = io, .is_sample = false, .user = "ada", .root = root[0..try directory.dir.realPathFile(io, ".", &root)] };
+    facts.open(.about);
+    const expected = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Computer", "Compute Module 0 Rev 1.0" }, .{ "System", "Debian 13 (trixie)" }, .{ "Linux", "6.18.39" }, .{ "Memory", "352 MB" }, .{ "On for", "2 h 3 min" } };
+    for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
+    facts.open(.battery);
+    try std.testing.expectEqualStrings("63%", valueOf(&facts, "Charge").?);
+}

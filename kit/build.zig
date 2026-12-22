@@ -7,6 +7,8 @@
 
 const std = @import("std");
 
+pub const version: []const u8 = @import("build.zig.zon").version;
+
 /// The tests of c_app.zig, with the header translated for a target.
 fn addInterfaceTests(b: *std.Build, kit: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const header = b.addTranslateC(.{ .root_source_file = b.path("include/qubix.h"), .target = target, .optimize = optimize });
@@ -29,6 +31,8 @@ pub fn build(b: *std.Build) void {
         @as(u8, if (is_device) 1 else 4);
     const config = b.addOptions();
     config.addOption(u8, "max_scale", max_scale);
+    // The kit and the system are released together, so they have one version.
+    config.addOption([]const u8, "version", version);
     // An app in C++, Rust or OCaml names the revision of the C interface it was written for, and
     // c_app.zig stops a build whose revision isn't the kit's, before it links.
     config.addOption(?u32, "app_interface", b.option(u32, "interface", "The revision of the C interface that the app was written for"));

@@ -409,8 +409,22 @@ const snapshots = [_]Snapshot{
     .{ .name = "gps", .events = device ++ "key down enter\n" ++ seconds(75), .subject = .gps },
     .{ .name = "gps-trip", .events = device ++ "key down enter\n" ++ seconds(75) ++ "key down c\nkey down c\n", .subject = .gps, .in_documents = false },
     .{ .name = "settings", .events = device, .subject = .settings },
-    .{ .name = "settings-display", .events = device ++ "key down enter\nkey down x\n", .subject = .settings },
-    .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
+    .{ .name = "settings-display", .events = device ++ "key down enter\nkey down x\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
+    .{ .name = "settings-wireless", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-networks", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-join", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down enter\nkey down s\nkey down e\nkey down s\nkey down a\nkey down m\nkey down e\nkey down 1\nkey down 2\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-network-menu", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down tab\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-devices", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-power", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\n", .subject = .settings },
+    .{ .name = "settings-battery", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down enter\n", .subject = .settings },
+    .{ .name = "settings-date", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-zone", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down enter\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-updates", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down enter\nkey down enter\n", .subject = .settings },
+    .{ .name = "settings-about", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down enter\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-storage", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down enter\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-licences", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down enter\n", .subject = .settings, .in_documents = false },
+    .{ .name = "settings-wired", .events = device ++ "key down x\nkey down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings, .in_documents = false },
     .{ .name = "files", .events = device, .subject = .files },
     .{ .name = "editor", .events = device, .subject = .editor },
     .{ .name = "editor-edit", .events = device ++ "key down enter\n", .subject = .editor },
@@ -914,7 +928,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     gps = .{ .io = io, .source = .{ .replay = .{ .text = gps_screen.sample } } };
     gps.tick(1000); // the first second of the walk
     // Without a file to save to: a picture changes nothing.
-    settings = .{};
+    settings = .showing(.{}, null, 0, null);
     files.init(io, "apps/files/sample", null);
     editor.init(io);
     editor.showExample(.view);

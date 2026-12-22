@@ -92,6 +92,20 @@ pub const Setting = enum {
     key_repeat,
     ext_power,
     grove_power,
+    networks,
+    devices,
+    ethernet,
+    adb,
+    battery,
+    restart,
+    power_off,
+    network_time,
+    clock,
+    time_zone,
+    storage,
+    updates,
+    about,
+    licences,
     quick_controls,
 
     pub fn label(self: Setting) []const u8 {
@@ -107,6 +121,20 @@ pub const Setting = enum {
             .key_repeat => "Key repeat",
             .ext_power => "EXT power",
             .grove_power => "Grove power",
+            .networks => "Networks",
+            .devices => "Bluetooth devices",
+            .ethernet => "Ethernet",
+            .adb => "ADB",
+            .battery => "Battery",
+            .restart => "Restart",
+            .power_off => "Turn off",
+            .network_time => "Set by network",
+            .clock => "Date and time",
+            .time_zone => "Time zone",
+            .storage => "Storage",
+            .updates => "Updates",
+            .about => "About",
+            .licences => "Licences",
             .quick_controls => "Quick Controls",
         };
     }
@@ -116,9 +144,12 @@ pub const Setting = enum {
         return switch (self) {
             .brightness, .screen_timeout, .theme => "Display",
             .volume, .mute => "Sound",
-            .wifi, .bluetooth, .airplane => "Radio",
+            .wifi, .networks, .bluetooth, .devices, .airplane => "Wireless",
+            .ethernet, .adb => "Wired",
             .key_repeat => "Keys",
-            .ext_power, .grove_power => "Power",
+            .battery, .ext_power, .grove_power, .restart, .power_off => "Power",
+            .network_time, .clock, .time_zone => "Date and time",
+            .storage, .updates, .about, .licences => "Device",
             .quick_controls => "Quick Controls",
         };
     }
@@ -246,11 +277,18 @@ pub const Values = struct {
         return buffer[0..length];
     }
 
+    /// Whether a radio is on, which airplane mode prevents.
+    pub fn isRadioOn(self: *const Values, comptime radio: enum { wifi, bluetooth }) bool {
+        return !self.airplane and @field(self, @tagName(radio));
+    }
+
     /// The value of a control as the panel shows it, such as "On" or "70%".
     pub fn describe(self: *const Values, control: Control, buffer: *[8]u8) []const u8 {
         return switch (control) {
             .brightness => std.fmt.bufPrint(buffer, "{d}%", .{self.brightness}) catch unreachable,
             .volume => std.fmt.bufPrint(buffer, "{d}%", .{self.volume}) catch unreachable,
+            .wifi => if (self.isRadioOn(.wifi)) "On" else "Off",
+            .bluetooth => if (self.isRadioOn(.bluetooth)) "On" else "Off",
             inline else => |switch_control| if (@field(self, @tagName(switch_control))) "On" else "Off",
         };
     }
@@ -262,18 +300,30 @@ pub const Values = struct {
             .theme => themeLabel(self.theme),
             .key_repeat => if (self.key_repeat) "On" else "Off",
             .quick_controls => std.fmt.bufPrint(buffer, "{d} on Home", .{panel_rows}) catch unreachable,
-            inline else => |control| self.describe(@field(Control, @tagName(control)), buffer[0..8]),
+            inline .brightness, .volume, .mute, .wifi, .bluetooth, .airplane, .ext_power, .grove_power => |control| self.describe(@field(Control, @tagName(control)), buffer[0..8]),
+            // Linux keeps these, and Settings asks it once it is open.
+            else => ">",
         };
     }
 
     /// Lowers a value or turns a switch off, or raises it or turns it on. Raising the volume also
-    /// turns the sound on, as someone who does wants to hear something.
+    /// turns the sound on, as someone who does wants to hear something. A radio that is turned on
+    /// ends airplane mode, and the other one stays off.
     pub fn change(self: *Values, control: Control, raise: bool) void {
         switch (control) {
             .brightness => self.brightness = stepPercent(self.brightness, min_brightness, raise),
             .volume => {
                 self.volume = stepPercent(self.volume, 0, raise);
                 if (raise) self.mute = false;
+            },
+            .wifi, .bluetooth => {
+                if (self.airplane) {
+                    if (!raise) return;
+                    self.airplane = false;
+                    self.wifi = false;
+                    self.bluetooth = false;
+                }
+                if (control == .wifi) self.wifi = raise else self.bluetooth = raise;
             },
             inline else => |switch_control| @field(self, @tagName(switch_control)) = raise,
         }
@@ -495,6 +545,23 @@ test "values are changed in steps and stay in range" {
     try std.testing.expectEqualStrings("On", values.describe(.bluetooth, &buffer));
     try std.testing.expectEqualStrings("Off", values.describe(.wifi, &buffer));
     try std.testing.expectEqualStrings("10%", values.describe(.brightness, &buffer));
+}
+
+test "a radio that is turned on ends airplane mode, and the other one stays off" {
+    var values: Values = .{ .wifi = true, .bluetooth = true, .airplane = true };
+    var buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("Off", values.describe(.wifi, &buffer));
+    // Off already.
+    values.change(.wifi, false);
+    try std.testing.expect(values.airplane and values.wifi);
+    values.change(.bluetooth, true);
+    try std.testing.expect(!values.airplane and !values.wifi and values.bluetooth);
+    try std.testing.expectEqualStrings("On", values.describe(.bluetooth, &buffer));
+    // After airplane mode both are what they were.
+    values.change(.wifi, true);
+    values.change(.airplane, true);
+    values.change(.airplane, false);
+    try std.testing.expect(values.wifi and values.bluetooth);
 }
 
 test "favourites are written and read, and a bad line keeps the default" {

@@ -344,6 +344,9 @@ pub const Linux = struct {
     input: Input,
     decoder: keyboard.Decoder,
     zone: Zone,
+    /// Where the time zone is looked up again each minute, as Settings may have changed it.
+    environment: ?*const std.process.Environ.Map = null,
+    zone_minute: i64 = 0,
     /// The system's lines on standard input, when the system opened this program.
     control: ?Input = null,
     /// The environment of the programs this one opens, which names this one as their system.
@@ -370,6 +373,7 @@ pub const Linux = struct {
             .decoder = .{ .layout = if (simulated == null) .device else .us },
             // Without a time zone the clock shows UTC.
             .zone = .load(io, environment),
+            .environment = environment,
             .control = if (controlled) .{ .file = std.Io.File.stdin() } else null,
             .hold_back = if (controlled) .{} else null,
             .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
@@ -405,6 +409,11 @@ pub const Linux = struct {
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
         self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
+        const minute = @divTrunc(now_ms, 60_000);
+        if (self.environment) |environment| if (minute != self.zone_minute) {
+            self.zone = .load(io, environment);
+            self.zone_minute = minute;
+        };
         setTime(&self.current, &self.zone, @divTrunc(now_ms, 1000));
         // Wake up at the full minute at the latest, so that the clock is never late.
         self.read_at = now_ms + @min(state_interval_ms, 60_000 - @mod(now_ms, 60_000));

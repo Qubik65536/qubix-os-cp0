@@ -233,6 +233,11 @@ const snapshot_screens = [_]struct { []const u8, []const u8 }{
 /// One app for several languages, each its own program; it reads its language from its name.
 const languages = [_][]const u8{ "python", "ocaml", "rust", "go" };
 
+comptime {
+    // Settings shows the kit's version as that of Qubix OS.
+    if (!std.mem.eql(u8, @import("build.zig.zon").version, @import("kit").version)) @compileError("build.zig.zon and kit/build.zig.zon must have the same version");
+}
+
 pub fn build(b: *std.Build) void {
     catalogue(b);
     const target = b.standardTargetOptions(.{});

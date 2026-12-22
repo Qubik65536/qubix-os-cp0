@@ -518,8 +518,35 @@ or the one in `QUBIX_HOME` when that is set.
 the same values. A save writes a new file and renames it over the old one, so a failed
 save never leaves half a file. On the device every app starts with the saved theme; in the
 emulator its panel chooses the theme, and a theme changed in Settings applies when Settings
-quits. The volume, mute and the brightness reach the hardware, as the next section says. The
-radios and the power of the caps are only stored.
+quits. The levels, the radios and the power of the caps reach the hardware, as the next sections say.
+
+What isn't in that file belongs to Linux, and each part of Settings asks the program that keeps it:
+
+| Part | Goes through | File |
+| --- | --- | --- |
+| Networks | `nmcli` | [wifi.zig](../apps/settings/src/wifi.zig) |
+| Bluetooth devices | BlueZ, over [D-Bus](../kit/dbus.zig) | [bluetooth.zig](../apps/settings/src/bluetooth.zig) |
+| Ethernet, ADB, clock, restart | `nmcli`, `systemctl`, `timedatectl` | [services.zig](../apps/settings/src/services.zig) |
+| Battery, storage, about | `/sys`, `/proc` and `fstatfs` | [facts.zig](../apps/settings/src/facts.zig) |
+| Updates | `apt-get` | [updates.zig](../apps/settings/src/updates.zig) |
+
+[change.zig](../apps/settings/src/change.zig) runs each change: first as the user, then, when that is
+refused, as root with `sudo -n`, and only when that wants a password it opens the
+[prompt](design.md#the-password-prompt). So nothing asks where the system already allows it. The password
+of a network goes to `nmcli` on its standard input, never as an argument, which every user could read.
+
+An update runs outside Settings, as an install of the [Store](../apps/store) does. It writes to
+`~/.local/state/qubix/settings/updates.log` and holds that file's lock until it ends, so Settings can tell
+later that it still runs.
+
+In the emulator and in the tests all of this is invented, so nothing changes your computer.
+
+### Radios and power
+
+[switches.zig](../kit/switches.zig) switches them for Quick Controls and Settings: Wi-Fi with `nmcli radio
+wifi`, Bluetooth with `rfkill` and then `bluetoothctl power on`, and the 5 V outputs with `brightness` in
+`/sys/class/leds/ext_5v_out` and `grove_5v_out`. Whether they are on is read from `/sys` alone, which starts
+no program.
 
 ### Volume and brightness
 
@@ -1226,7 +1253,7 @@ state file, without the password, and restarts nothing. Then the state file says
 `os-setup yes`, and Home offers the tour.
 
 The places of the time zone step come from the time zone database
-([zones.zig](../system/zones.zig)): `zone.tab` in `/usr/share/zoneinfo`, under
+([zones.zig](../kit/zones.zig)): `zone.tab` in `/usr/share/zoneinfo`, under
 `QUBIX_LINUX_ROOT` when that is set. A place's offset is read from its zone file with the
 kit's `kit.time`, at the current moment, so summer time counts. Without the database, setup
 lists 24 sample places. To try it with a sample scan:

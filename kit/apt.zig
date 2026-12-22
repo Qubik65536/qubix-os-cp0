@@ -40,6 +40,16 @@ pub fn installArguments(apt: []const []const u8, path: []const u8) Arguments {
     return .init(&.{ apt, &.{ "install", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{path} });
 }
 
+/// Fetches the lists of packages again.
+pub fn updateArguments(apt: []const []const u8) Arguments {
+    return .init(&.{ apt, &.{"update"}, &status_option });
+}
+
+/// Installs the newer versions of what is installed, and keeps the settings files that the user changed.
+pub fn upgradeArguments(apt: []const []const u8) Arguments {
+    return .init(&.{ apt, &.{ "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option });
+}
+
 /// Removes an installed package. Its settings files stay.
 pub fn removeArguments(apt: []const []const u8, name: []const u8) Arguments {
     return .init(&.{ apt, &.{ "remove", "-y" }, &status_option, &.{name} });
@@ -123,14 +133,23 @@ pub fn describe(problem: anyerror) ?Reason {
     };
 }
 
-/// The bytes free on the disk of a folder, or null where the system doesn't say.
-pub fn freeSpace(folder: std.Io.Dir) ?u64 {
+/// How large a disk is, and what of it is free for a user, in bytes.
+pub const Space = struct { total: u64, free: u64 };
+
+/// The space of the disk of a folder, or null where the system doesn't say.
+pub fn spaceOf(folder: std.Io.Dir) ?Space {
     if (builtin.os.tag != .linux or @sizeOf(usize) != 8) return null;
-    // struct statfs: its second word is the size of a block, its fifth the blocks that are free
-    // for a user.
+    // struct statfs: its second word is the size of a block, its third the number of blocks, and its
+    // fifth the blocks that are free for a user.
     var words: [32]u64 = @splat(0);
     const result = std.os.linux.syscall2(.fstatfs, @bitCast(@as(isize, folder.handle)), @intFromPtr(&words));
-    return if (std.os.linux.errno(result) == .SUCCESS) words[1] *| words[4] else null;
+    if (std.os.linux.errno(result) != .SUCCESS) return null;
+    return .{ .total = words[1] *| words[2], .free = words[1] *| words[4] };
+}
+
+/// The bytes free on the disk of a folder, or null where the system doesn't say.
+pub fn freeSpace(folder: std.Io.Dir) ?u64 {
+    return if (spaceOf(folder)) |space| space.free else null;
 }
 
 /// The browser and Windows have no waitpid.

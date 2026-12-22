@@ -13,7 +13,7 @@ const userOf = @import("home.zig").userOf;
 const System = @import("system.zig").System;
 const walkthrough = @import("walkthrough.zig");
 const wifi = @import("wifi.zig");
-const Database = @import("zones.zig").Database;
+const Database = kit.zones.Database;
 const Simulation = @import("setup.zig").Simulation;
 
 // The apps live as long as the system; too large for the stack.
@@ -116,5 +116,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("wifi.zig"), @import("zones.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

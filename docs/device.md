@@ -153,6 +153,9 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click |
 | Camera | An IMX219, mounted upside down: `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor |
+| 5 V outputs | `/sys/class/leds/ext_5v_out` and `grove_5v_out`: a `brightness` of 255 is on and 0 is off. EXT was on and Grove off. Switching them is to check |
+| Battery gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles |
+| ADB | `adbd.service`, and `cardputer-adb-hotplug.service`, which starts it again when the cable comes back |
 | Radio switches | `nmcli radio wifi` says whether Wi-Fi is on, and `/sys/class/rfkill` lists Bluetooth and Wi-Fi. Turning them off is to check |
 | Wi-Fi permissions | `nmcli general permissions`, as the user without a login session: scanning and turning Wi-Fi on or off are allowed. `network-control` and `settings.modify.system`, which joining and forgetting a network need, ask for an administrator (Dec 22, 2026) |
 | Sleeping display | With the backlight at 0, the panel switched off through `/sys/class/graphics/fb0/blank` and the governor `powersave`, as a sleeping stock launcher can leave them, Qubix OS started with a dark screen. Now it switches the panel and the backlight on. Only root may write the governor here; newer packages of the stock launcher open it to the group `gpio` (Dec 22, 2026) |
@@ -192,8 +195,8 @@ source or notes. Check it before relying on it.
 
 - For [Camera](design.md#camera), compare the preview with the saved photo after zooming
   and panning. Check the missing-camera case on the Lite.
-- Whether Linux can read and switch EXT and Grove power independently for
-  [Quick Controls](design.md#quick-access-to-settings).
+- Whether switching EXT and Grove power works from [Quick Controls](design.md#quick-access-to-settings) and
+  what a cap does then. With the CC1101 cap, a low GPIO26 while its 5 V is on may stop the display.
 - Do the [hardware tests](hardware-tests.md) for Infrared, GPS, Listener, NFC, Messages and
   Keyboard. Check that the display still changes after Listener or NFC has closed.
 - Check the cap pin assignments against the Zero connector and Linux driver configuration,
