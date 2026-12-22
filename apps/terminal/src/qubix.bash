@@ -90,6 +90,8 @@ __qubix_prompt() {
 
 if [ -n "$__qubix_starship" ] && command -v starship >/dev/null 2>&1; then
     export STARSHIP_CONFIG=$__qubix_starship
+    # An older starship warns at every start about a part of the preset that it doesn't know.
+    export STARSHIP_LOG=${STARSHIP_LOG:-error}
     eval "$(starship init bash)"
 else
     shopt -s checkwinsize

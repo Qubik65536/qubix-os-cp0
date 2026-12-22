@@ -117,6 +117,10 @@ style = "bg:red"
 success_symbol = "[\\$](yellow)"
 error_symbol = "[\\$](yellow)"
 
+# How long the last command took doesn't fit beside the blocks.
+[cmd_duration]
+disabled = true
+
 # No git branch, as in Terminal's own prompt.
 [git_branch]
 disabled = true

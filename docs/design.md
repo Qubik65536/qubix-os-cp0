@@ -1202,7 +1202,7 @@ as the program sets them, and a command that Terminal runs for another app keeps
 title. Tested headless on macOS with bash 3.2 and a `~/.bashrc` that sets a long prompt, a
 failing command, a narrow folder, a virtual environment and a background job, and with fish
 4.9 and starship 1.27. On the device, bash showed the strip, a cut folder and a failure's
-block on Dec 21, 2026; zsh and starship aren't installed there.
+block on Dec 21, 2026; zsh and starship did too.
 
 **Built: starship.** Beside the rc file Terminal writes a preset for
 [starship](https://starship.rs/), `~/.local/state/qubix/terminal/starship.toml`, from

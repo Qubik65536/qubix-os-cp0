@@ -144,6 +144,8 @@ end
 if set -q QUBIX_STARSHIP_CONFIG
     if command -q starship
         set -gx STARSHIP_CONFIG $QUBIX_STARSHIP_CONFIG
+        # An older starship warns at every start about a part of the preset that it doesn't know.
+        set -q STARSHIP_LOG; or set -gx STARSHIP_LOG error
         starship init fish | source
     end
     set -e QUBIX_STARSHIP_CONFIG

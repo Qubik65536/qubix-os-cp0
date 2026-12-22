@@ -2102,7 +2102,8 @@ test "bash shows the prompt of two lines, after a ~/.bashrc that sets a long one
     try waitForQuit(terminal);
     var buffer: [4096]u8 = undefined;
     try std.testing.expectEqualStrings(long_prompt_rc, try directory.dir.readFile(io, ".bashrc", &buffer));
-    try std.testing.expectEqualStrings(profiles.bash_rc, try directory.dir.readFile(io, ".local/state/qubix/terminal/bashrc", &buffer));
+    var written: [profiles.bash_rc.len + 1]u8 = undefined;
+    try std.testing.expectEqualStrings(profiles.bash_rc, try directory.dir.readFile(io, ".local/state/qubix/terminal/bashrc", &written));
     try std.testing.expectEqualStrings(profiles.starship_preset, try directory.dir.readFile(io, ".local/state/qubix/terminal/starship.toml", &buffer));
 }
 

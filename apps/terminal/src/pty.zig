@@ -121,7 +121,9 @@ pub fn isRoot() bool {
 /// Fish profile draw theirs in their own files. zsh can't drop user@host as a block or show a
 /// virtual environment from PS1 alone, so its first line is cut at the start when it is too
 /// wide, keeping the folder's end. A plain POSIX shell shows the whole folder from PWD.
-const zsh_prompt = "%-1<...<%K{blue} %n@%m %K{8} %~ %(1j.%K{white} %j .)%(?..%K{red} %? )%<<%k\n%F{yellow}%(!.#.$)%f ";
+// The folder's block by its own code: zsh draws %K{8} only where the terminal's description has
+// more than 8 colours, which Debian's doesn't.
+const zsh_prompt = "%-1<...<%K{blue} %n@%m %{\x1b[100m%} %~ %(1j.%K{white} %j .)%(?..%K{red} %? )%<<%k\n%F{yellow}%(!.#.$)%f ";
 const bash_prompt = "\\[\\e[100m\\] \\w \\[\\e[m\\]\\n\\[\\e[33m\\]\\$\\[\\e[m\\] ";
 const posix_prompt = "\x1b[100m ${PWD} \x1b[m\n\x1b[33m$\x1b[m ";
 const posix_root_prompt = "\x1b[100m ${PWD} \x1b[m\n\x1b[33m#\x1b[m ";
@@ -705,6 +707,6 @@ test "each kind of shell gets Terminal's prompt: bash through its rc file, other
     try std.testing.expect(hasVariable(zsh.envp, "PS1=" ++ zsh_prompt));
     try std.testing.expect(!hasVariable(zsh.envp, starship_variable ++ "=/state/starship.toml"));
     // Two lines: the blocks, then the mark; the first line keeps its end when it is cut.
-    try std.testing.expect(std.mem.startsWith(u8, zsh_prompt, "%-1<...<%K{blue} %n@%m %K{8} %~ "));
+    try std.testing.expect(std.mem.startsWith(u8, zsh_prompt, "%-1<...<%K{blue} %n@%m %{\x1b[100m%} %~ "));
     try std.testing.expect(std.mem.endsWith(u8, zsh_prompt, "%k\n%F{yellow}%(!.#.$)%f "));
 }

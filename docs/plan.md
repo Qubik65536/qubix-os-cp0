@@ -86,8 +86,8 @@ the backlight, the volume, the radios or the cap power. OS setup simulates its a
 is no Debian package, no command to switch the default launcher and no published release.
 Bluetooth LE in Keyboard only shows its state, and Messages has no voice audio.
 
-**Not checked:** keys on real Windows, Terminal's zsh and starship prompts on the device
-(neither program is on it), and OCaml apps on the device (they have no device build).
+**Not checked:** keys on real Windows, and OCaml apps on the device (they have no device
+build).
 
 **Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus
 `./qubix compare templates/zig templates/cpp templates/rust templates/ocaml` (it must say
