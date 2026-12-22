@@ -39,18 +39,11 @@ device drivers already installed. A Qubix SD card image is planned.
 
 ### Switching the default launcher
 
-*Planned.* Try Qubix OS from a new tile in your current launcher after installing
-the Debian package. Installation keeps your default. Switching keeps both
-launchers installed and leaves the original files untouched.
+![Settings, Launcher, with Start with set to Qubix](pictures/settings-launcher.png)
 
-One command sets the default in either direction. The change takes effect
-on the **next boot**, so the current session stays open. Change the default
-back before rebooting to cancel a pending switch.
-
-Add **`--now`** to change the default and switch immediately.
-Save your work first. Stopping a launcher may also close apps it started.
-
-These provisional commands use `stock` for the launcher that was already installed.
+**Built** (Dec 22, 2026), and tested in a container, **not on a device yet**. The Debian package puts Qubix OS beside the stock launcher as a
+tile there. [Installing Qubix OS](install.md) explains it for users. `stock` is the launcher that the device came
+with.
 
 ```console
 $ qubix launcher set qubix
@@ -61,10 +54,18 @@ Running    Stock
 Next boot  Qubix
 ```
 
-After booting into Qubix, `qubix launcher set stock` restores the previous
-launcher on the next boot. Use `qubix launcher set stock --now` to return immediately.
-Removing Qubix or repeated startup failures also restore the previous
-launcher. See the [device test plan](plan.md#8-on-the-device).
+| Decision | Why |
+| --- | --- |
+| Installing changes neither what runs nor what starts | You can try Qubix OS and forget it again |
+| The tile opens Qubix OS now and leaves the choice alone | Opening something isn't deciding on it |
+| A new choice counts from the **next boot**. `--now` also opens it | Switching closes the apps that are open |
+| Settings has a group Launcher with both: which one starts, and opening the stock one | It is used rarely, so it needs no tile. Search finds it by name |
+| Opening the stock launcher asks first, choosing what starts doesn't | The first closes apps. The second is changed back with one key |
+| After four ends within a minute the stock launcher is back and is the default again | Otherwise a Qubix OS that can't start would leave a device without a screen, at every boot. `status` tells the reason |
+| Removing the package gives the screen and the next boot back, and keeps the user's files | Removing a program must not delete recordings |
+| An update of either launcher leaves the running one alone | Neither may close apps with unsaved work |
+| Home and All apps don't show Qubix's own tile | It would open what is open already |
+| The user may join networks, restart and turn off without a password | Whoever holds the device could press its power key too. Everything else still asks |
 
 ## Home
 
@@ -1388,7 +1389,7 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 | --- | --- | --- |
 | ![This device's name, whether others see it, and four devices](pictures/settings-devices.png) | ![Battery, EXT and Grove power, Restart and Turn off](pictures/settings-power.png) | ![Seven updates by name](pictures/settings-updates.png) |
 
-**Built.** The `settings` tile opens nine groups. Each has a summary on the right, so the list answers
+**Built.** The `settings` tile opens ten groups. Each has a summary on the right, so the list answers
 most questions without opening one.
 
 | Group | What it has |
@@ -1402,6 +1403,7 @@ most questions without opening one.
 | Date and time | set by network, date and time, time zone |
 | Quick Controls | the order of the eight controls |
 | Device | about, storage, updates, licences |
+| Launcher | [which one starts](#switching-the-default-launcher), opening the stock one |
 
 `F/X` move and `Z/C` change a value in place, as before. A row with `>` opens a page with Enter, and Esc
 comes back to the row. Under the rows, a setting with up to five choices shows them as a segmented

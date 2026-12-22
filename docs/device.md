@@ -143,7 +143,8 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Battery | `/sys/class/power_supply/bq27220-0` |
 | Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each: 0 on a device without a cap. The group `gpio` may write them. That they switch the 5 V below is to check |
 | User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
-| Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
+| Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back. It is `APPLaunch.service` of the package `applaunch` (0.6.111), with `Restart=always`. An update of the package turns it on and starts it. Its tiles are the files in `/usr/share/APPLaunch/applications`, with pictures of 80 to 100 pixels (Dec 22, 2026) |
+| Service manager | systemd 257. The first user has a user session from the start, also without a login (`linger`) |
 | ADB and SSH | `adbd` runs as root and an SSH server runs |
 | USB gadget | One USB device controller, `/sys/class/udc/3f980000.usb`, and ADB's gadget holds it: `g1` in `/sys/kernel/config/usb_gadget`, with the function `ffs.adb` in `configs/c.1`. A second gadget can't be bound (`EBUSY`), so other functions have to join this one. `usb_f_hid` is a module that isn't loaded, so there is no `/dev/hidg*` at first. A service, `cardputer-adb-hotplug`, watches the controller's `state` and starts ADB's daemon over 1 to 2 s after it becomes `configured`, which unbinds the gadget and ends every program started from an ADB shell |
 | USB gadget bound again | After an unbind and a bind without a gap the computer didn't see the change: `state` stayed `not attached` for ten minutes, with `UDC` set, until the cable was plugged in again. After that the computer took ADB, a boot keyboard and a pointer in one gadget, and `/dev/hidg0` took a report. `soft_connect` beside `state` takes `disconnect` and `connect`, for root only; whether it does the same as the cable is to check |
@@ -268,4 +269,4 @@ source or notes. Check it before relying on it.
 
 ---
 
-[README](../README.md#documentation) · [Building](building.md) · [Making apps](make-apps.md) · [Design](design.md) · [Plan](plan.md) · [How it works](how-it-works.md) · **Device**
+[README](../README.md#documentation) · [Installing](install.md) · [Building](building.md) · [Making apps](make-apps.md) · [Design](design.md) · [Plan](plan.md) · [How it works](how-it-works.md) · **Device**

@@ -2,8 +2,8 @@
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
 speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
-Store, Music, Settings, copying in Files, Satellites, Aircraft and Radio with a USB receiver, and external
-keyboards. These need no cap. **None of them has been
+Store, Music, Settings, copying in Files, Satellites, Aircraft and Radio with a USB receiver, external
+keyboards, and the installed package. These need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -479,6 +479,27 @@ receives.
 
 **If it fails:** `starting` that doesn't end: run `rtl_test` in Terminal and note what it prints. A station that is
 everywhere: the signal is too strong, so take a shorter antenna and note it.
+
+## 15. The installed package
+
+**Needed:** the package from `./qubix package`, ADB or SSH, and ten minutes. **What can go wrong:** the screen stays empty. Then run
+`qubix launcher set stock --now` over ADB. If that doesn't help, `apt-get remove qubix-os` and a restart of the device.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| [Install it](install.md#install) while the stock launcher runs | The stock launcher goes on. `qubix launcher status` says Stock twice | |
+| Look for the Qubix tile, without a restart and then after one | Its picture. Note whether it needed the restart | |
+| Open the tile | The greeting of Qubix OS within three seconds. Nothing of the stock launcher flickers through | |
+| Open Network and Settings, Wireless, Networks | The networks around you, without a password prompt | |
+| Play music | Sound | |
+| Settings, Launcher, Stock launcher | A question, then the stock launcher | |
+| Open the tile, then Settings, Launcher: C on Start with. Restart from Settings, Power | The device restarts without a password, into Qubix OS | |
+| Leave it for a minute, let the screen go dark, press a key | It wakes. The keys work | |
+| `pkill -KILL -x qubix-system` over ADB | Qubix OS is back after a second | |
+| The same, five times quickly | The stock launcher comes back. `qubix launcher status` tells the reason | |
+| `./qubix push`, then `./qubix stop` | The launcher from before comes back | |
+| Home and All apps in Qubix OS | The official apps, and no tile for Qubix itself | |
+| Set Qubix again, then `apt-get remove qubix-os` over ADB | The stock launcher at once, and after a restart. Its Qubix tile is gone | |
 
 ---
 

@@ -1,8 +1,8 @@
 # Using Qubix OS
 
 This guide is for the person holding the CardputerZero: the keys, the screens, and what each app
-does today. To put Qubix OS on a device or try it in the emulator, start with
-[The ./qubix command](qubix.md).
+does today. To put Qubix OS on a device, start with [Installing](install.md). To try it in the emulator or from
+its source, start with [The ./qubix command](qubix.md).
 
 > [!NOTE]
 > Qubix OS is young. Every app opens and works on its own, but some parts that need hardware are
@@ -314,6 +314,8 @@ You can also press Space on Home and type a setting's name, such as `time zone`.
 | Update the system | Device, Updates | Enter looks, Enter again installs |
 | Restart or turn off | Power | Enter on Restart or Turn off, then choose it again in the question. Cancel is selected at first |
 | Leave a keyboard to another program | Keys | Z on External keyboards |
+| Go back to the stock launcher | Launcher, Stock launcher | Enter, then choose Open |
+| Choose which launcher starts with the device | Launcher | Z for the stock one, C for Qubix; only when [installed](install.md) |
 
 - **Your password:** joining and forgetting networks, Ethernet, the clock, the time zone, ADB, updates, restarting
   and turning off change the system, so they may [ask for the password](#when-qubix-asks-for-your-password) of your account.
@@ -945,4 +947,4 @@ adb pull /home/ada/qubix-dev/home/photos    # with your own user's name
 
 ---
 
-[README](../README.md#documentation) · **Using Qubix OS** · [Building](building.md) · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [Hardware tests](hardware-tests.md) · [Design](design.md) · [Device](device.md)
+[README](../README.md#documentation) · [Installing](install.md) · **Using Qubix OS** · [Building](building.md) · [Making apps](make-apps.md) · [The ./qubix command](qubix.md) · [Hardware tests](hardware-tests.md) · [Design](design.md) · [Device](device.md)

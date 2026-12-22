@@ -1653,6 +1653,7 @@ smoke test.
 
 ```
 qubix                     the launcher: runs scripts/qubix
+packaging/                what the Debian package has beside the programs
 scripts/qubix/            the command, in OCaml (bin, lib, test)
 kit/                      the kit, a Zig package that apps depend on
 kit/ui/                   the Ui: elements, layout, components, list and tab states
@@ -2127,6 +2128,34 @@ on standard input, so they don't depend on the version that the last push left t
 writes Linux input events into the keyboard's event file. Every program that reads the
 keyboard gets them as key presses, so a check on the device can run without anyone at the
 keys.
+
+### The Debian package
+
+`./qubix package` ([package.ml](../scripts/qubix/lib/package.ml)) builds the programs for arm64 Linux without debug
+information and puts them into a package together with the files of [packaging](../packaging). A Debian package is an `ar`
+archive of two `tar` archives, and [archive.ml](../scripts/qubix/lib/archive.ml) writes both, so no Debian tools are needed.
+The files have no time in them: the same source gives the same package.
+
+Two launchers must never draw at once. Two files decide which one may:
+
+| File | What it says |
+| --- | --- |
+| `~/.config/qubix/launcher` | `qubix` when Qubix OS starts with the device. Missing for the stock launcher |
+| `$XDG_RUNTIME_DIR/qubix-launcher` | exists while Qubix OS has the screen. It is in memory, so a restart forgets it |
+
+| Part | What it does |
+| --- | --- |
+| `qubix-launcher.service` | runs once before either launcher, and makes the second file if the first one says `qubix` |
+| `qubix.service` | Qubix OS. systemd starts it only if the second file exists. It ends the stock launcher first |
+| `APPLaunch.service.d/50-qubix.conf` | adds a condition to the service of the stock launcher: only without that file. So an update that starts it can't take the screen |
+| `qubix-return.service` | removes the file, stops Qubix OS and starts the stock launcher. systemd runs it when Qubix OS ended four times within a minute, and `qubix launcher open stock` runs it too |
+| [`qubix`](../packaging/qubix) | the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs |
+
+The switch runs as a service of its own because stopping a launcher ends everything that it started, which may be the
+command itself. For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
+
+**Tested** in a container with Debian 13 and systemd, with a stand-in for the stock launcher: 30 checks, such as switching
+both ways, a restart, updates of both packages, one crash, many crashes, and removing it from outside and from inside.
 
 ## Tests
 

@@ -75,6 +75,10 @@ connect the device with USB-C.
 Everything goes into one folder, and the stock launcher stays as it is. See
 [Open Qubix OS on the device](docs/qubix.md#open-qubix-os-on-the-device).
 
+**To keep it,** `./qubix package` makes a Debian package. It installs Qubix OS beside the stock launcher, and either one can
+start with the device. It has been tested in a container, not on a device yet:
+[Installing Qubix OS](docs/install.md).
+
 ## Make an app
 
 ```sh
@@ -92,6 +96,7 @@ here to a finished app. Apps made with the official template run in Qubix OS too
 | I want to | Read | What is in it |
 | --- | --- | --- |
 | **use it** | [Using Qubix OS](docs/user-guide.md) | the keys, the screens, and each app: what it does and what doesn't work yet |
+| **install it** | [Installing Qubix OS](docs/install.md) | the Debian package, which launcher starts, updating, removing |
 | **make an app** | [Building](docs/building.md) | what to install, builds for a computer and for the CardputerZero, troubleshooting |
 | | [Making apps](docs/make-apps.md) | from the first app to one that others can use |
 | | [The ./qubix command](docs/qubix.md) | every command with its output, and where files go |

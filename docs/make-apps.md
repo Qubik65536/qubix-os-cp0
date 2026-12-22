@@ -538,4 +538,4 @@ that runs as root is different: Qubix can't pause or end it, so it needs a way t
 
 ---
 
-[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [Building](building.md) · **Making apps** · [The ./qubix command](qubix.md) · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)
+[README](../README.md#documentation) · [Installing](install.md) · [Using Qubix OS](user-guide.md) · [Building](building.md) · **Making apps** · [The ./qubix command](qubix.md) · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)

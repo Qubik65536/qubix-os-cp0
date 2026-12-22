@@ -9,6 +9,7 @@ to use the device itself, read [Using Qubix OS](user-guide.md).
 [install an app](#install-an-app) · [test](#run-an-apps-tests) ·
 [check](#check-an-app-before-you-share-it) · [compare](#compare-apps) ·
 [open Qubix OS on the device](#open-qubix-os-on-the-device) ·
+[make the Debian package](#make-the-debian-package) ·
 [check the device from your computer](#check-the-device-from-your-computer) ·
 [where files go](#where-files-go) · [environment variables](#environment-variables) ·
 [troubleshooting](#troubleshooting)
@@ -49,6 +50,7 @@ that `adb devices` lists it.
 | `./qubix apps` | lists the apps installed for the emulator | computer |
 | `./qubix apps --device` | lists the apps installed on the device | device |
 | `./qubix compare <app> <app>…` | checks that apps draw the same frames after the same keys | computer |
+| `./qubix package` | builds Qubix OS as a Debian package to install on the device | computer |
 | `./qubix push` | builds Qubix OS, sends it to the device and opens it | device |
 | `./qubix push <app>` | the same, with this app open | device |
 | `./qubix stop` | quits Qubix OS on the device; the stock launcher comes back | device |
@@ -236,7 +238,7 @@ Go back to the stock launcher:
 
 ```console
 $ ./qubix stop
-Stopped Qubix. The stock launcher comes back.
+Stopped Qubix. The launcher from before comes back.
 ```
 
 The stock launcher also comes back by itself if Qubix crashes. After a restart of the device it
@@ -259,6 +261,18 @@ recordings, photos and settings that you made in Qubix**, because they are in th
 ./qubix stop
 adb shell rm -r /home/ada/qubix-dev    # with the home folder that ./qubix apps --device shows
 ```
+
+## Make the Debian package
+
+```console
+$ ./qubix package
+/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb, 3 MB.
+On the device: sudo apt install ./qubix-os_0.1.0_arm64.deb
+```
+
+`push` is for trying a change. The package is for keeping Qubix OS: it installs beside the stock launcher, and either
+one can start with the device. [Installing Qubix OS](install.md) has the steps. The command needs `xz`, and builds without
+connecting to a device. `push` still works on a device that has the package. While the pushed Qubix OS runs, the installed one waits.
 
 ## Check the device from your computer
 
@@ -385,4 +399,4 @@ last lines, and ends with `qubix-system ended with status` and a number.
 
 ---
 
-[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [Building](building.md) · [Making apps](make-apps.md) · **The ./qubix command** · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)
+[README](../README.md#documentation) · [Installing](install.md) · [Using Qubix OS](user-guide.md) · [Building](building.md) · [Making apps](make-apps.md) · **The ./qubix command** · [How it works](how-it-works.md) · [Design](design.md) · [Device](device.md)
