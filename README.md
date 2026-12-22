@@ -25,8 +25,8 @@ Rust or OCaml.
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
 > were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
 > simulated hardware. Satellites, Aircraft and Radio haven't been tried on the device, and the last two
-> not yet with a USB receiver. The volume and the brightness change the device; the radios can't be switched
-> from Settings yet. There is no installer and no published release.
+> not yet with a USB receiver. The volume and the brightness change the device. Settings also switches Wi-Fi
+> and Bluetooth, which is still to try there. There is no installer and no published release.
 
 | | |
 | --- | --- |

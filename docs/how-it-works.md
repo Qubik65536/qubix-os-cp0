@@ -37,7 +37,7 @@ provides its own version of these two. An app that uses the kit can't tell the d
 | Fn and Sym | layers of the keyboard | the same layers, from a table made after the printed legends |
 | Battery | the BQ27220 measures it | a value that you set in the side panel |
 | Wi-Fi | the radio reports the signal strength | a value that you set |
-| Caps | chips on the cap connector | only the name of the cap; no radio, GPS or NFC data yet |
+| Caps | chips on the cap connector | only the name of the cap. Simulated radio, GPS and NFC data comes from [variables](#the-programs-of-the-built-in-apps) |
 | Processor and memory | four Cortex-A53 cores, 512 MB | **not emulated**: the app is compiled for your computer and runs natively |
 | Linux and its drivers | a full Linux system | **not emulated** |
 
