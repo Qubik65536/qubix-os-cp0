@@ -63,6 +63,10 @@ jobs:
         shell: bash
       - name: Build the system for the device
         run: zig build -Dtarget=aarch64-linux --prefix zig-out/device
+      # The same on every computer, so one is enough.
+      - name: Build the pages for the browser
+        if: matrix.name == 'linux'
+        run: zig build catalogue
 
       # rustup installs the version in emulator/rust-toolchain.toml by itself.
       - uses: Swatinem/rust-cache@v2
