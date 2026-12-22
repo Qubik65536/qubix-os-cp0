@@ -15,6 +15,13 @@ const hold_ms = 3300;
 /// How long a run may take before the test fails, rather than waiting for ever.
 const answer_ms = 20_000;
 
+/// The lines for keys that are pressed one after the other.
+fn keys(comptime names: []const []const u8) []const u8 {
+    var lines: []const u8 = "";
+    for (names) |name| lines = lines ++ "key down " ++ name ++ "\nkey up " ++ name ++ "\n";
+    return lines;
+}
+
 fn ticks(io: std.Io, input: std.Io.File, count: usize) !void {
     for (0..count) |_| try input.writeStreamingAll(io, "tick 1000\n");
 }
@@ -61,8 +68,8 @@ fn run(io: std.Io, gpa: std.mem.Allocator, environment: *const std.process.Envir
             // Hold Esc: GPS leaves the front and keeps recording behind Home.
             try input.writeStreamingAll(io, "key down esc\n");
             try io.sleep(.fromMilliseconds(hold_ms), .awake);
-            // 6 opens Editor from the page of GPS. Edit, type, and let a draft be written.
-            try input.writeStreamingAll(io, "key up esc\nkey down 6\nkey up 6\nkey down enter\nkey up enter\nkey down a\nkey up a\n");
+            // Search opens Editor. Edit, type, and let a draft be written.
+            try input.writeStreamingAll(io, "key up esc\n" ++ comptime keys(&.{ "space", "e", "d", "i", "enter", "enter", "a" }));
             try ticks(io, input, 10);
             // Close Editor in the switcher. GPS takes its place, and Enter resumes it.
             try input.writeStreamingAll(io, "key down fn+tab\nkey up fn+tab\nkey down backspace\nkey up backspace\nkey down enter\nkey up enter\n");

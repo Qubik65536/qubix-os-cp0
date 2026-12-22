@@ -662,10 +662,10 @@ pub const Ui = struct {
         return .{ .x = 0, .y = top, .w = canvases.width, .h = bottom - top };
     }
 
-    /// The width of the hint bar left for hints: all of it but the page dots.
+    /// The width of the hint bar left for hints: all of it but the page dots or their number.
     fn hintRoom(self: *const Ui) i32 {
-        const dots: i32 = if (self.page_indicator) |indicator| @intCast(indicator.count * 8 + 4) else 0;
-        return canvases.width - dots;
+        const pages_width = if (self.page_indicator) |indicator| indicator.width(canvases.width) else 0;
+        return canvases.width - pages_width;
     }
 
     /// The hints of the screen, or those of a word being spelled.

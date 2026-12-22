@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .kit = .{ .path = "kit" },
+        .christmas_tree = .{ .path = "apps/christmas-tree" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "LICENSE" },
+    .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "templates/zig", "LICENSE" },
 }

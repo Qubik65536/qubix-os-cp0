@@ -17,6 +17,7 @@ const keyboard = @import("keyboard.zig");
 /// The limits of the kit's fixed buffers, and the log line that says one was reached.
 pub const limits = @import("limits.zig");
 const linux = @import("linux.zig");
+const marquee = @import("marquee.zig");
 const pinyin = @import("pinyin.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
@@ -89,6 +90,8 @@ pub const HeldKeys = held_keys.HeldKeys;
 pub const help = ui.help;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
+/// A line too long for its room, which scrolls to its end and starts over. See marquee.zig.
+pub const Marquee = marquee.Marquee;
 pub const ListOptions = ui.screens.ListOptions;
 /// An app that is a menu of pages, each with its own state. See ui/navigation.zig.
 pub const MenuApp = ui.navigation.MenuApp;
@@ -285,5 +288,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, child, clipboard, command, date, event, example, fitting, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, child, clipboard, command, date, event, example, fitting, font, held_keys, host, icon, input, input_method, keyboard, linux, marquee, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

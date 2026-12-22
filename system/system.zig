@@ -1,7 +1,8 @@
 //! The system: which screen is shown, and the keys that work on every screen.
 //!
 //! Esc and Tab do what the stickers on the device say. A tap on Esc goes back, holding it goes
-//! home. Holding Tab locks. Fn+Tab opens the app switcher.
+//! home. A tap on Tab opens the menu of a tile on Home, and holding it locks. Fn+Tab opens the
+//! app switcher.
 //!
 //! An app runs in front of the system. Its Esc at the top quits it, and Home comes back with
 //! the app's tile selected. Holding Esc or Tab, or Fn+Tab, pauses it instead: it stays open
@@ -13,7 +14,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const App = @import("apps.zig").App;
-const Pages = @import("apps.zig").Pages;
+const layouts = @import("layout.zig");
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
 const Quick = @import("quick.zig").Quick;
@@ -41,11 +42,12 @@ fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
     kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
 }
 
-/// The app of an open program, found by its path. One that no page has is named after its file.
-fn appOf(pages: Pages, path: []const u8) App {
-    for (pages) |page| for (page) |app| {
+/// The app of an open program, found by its path. One that isn't in the list is named after its
+/// file.
+fn appOf(list: []const App, path: []const u8) App {
+    for (list) |app| {
         if (app.program) |program| if (std.mem.eql(u8, program, path)) return app;
-    };
+    }
     return .{ .name = std.fs.path.basename(path) };
 }
 
@@ -72,8 +74,11 @@ const WalkthroughFrame = struct {
 pub const System = struct {
     home: Home = .{},
     saved: ?Saved = null,
+    /// Where the order of Home is: home.conf.
+    order_saved: ?Saved = null,
     /// Reads the installed apps again when an app quits, as the Store may have changed them.
-    reload_apps: ?*const fn () @import("apps.zig").Pages = null,
+    /// The list before must last until Home shows the new one.
+    reload_apps: ?*const fn () []const App = null,
     /// The settings as the file had them when it was read last. The emulator can choose another
     /// theme since.
     values: kit.settings.Values = .{},
@@ -139,7 +144,7 @@ pub const System = struct {
         self.screen = .home;
         self.quick = null;
         self.switcher = null;
-        self.home = .{ .pages = self.home.pages, .prompt = self.home.prompt };
+        self.home.goToStart();
     }
 
     /// Runs a program in front, and tells the tour.
@@ -158,13 +163,11 @@ pub const System = struct {
 
     /// Opens Settings on one setting. Search stays behind it, with its query and selection.
     fn openSetting(self: *System, setting: kit.settings.Setting) kit.Action {
-        for (self.home.pages) |page| for (page) |app| {
-            if (!std.mem.eql(u8, app.name, "settings")) continue;
-            var program = app.launch() orelse return self.showPlaceholder(app, .search, self.home.group);
-            program.argument = setting.name();
-            return self.bringToFront(app.name, .search, self.home.group, program);
-        };
-        return .none;
+        const app = self.home.find("settings") orelse return .none;
+        const page = self.home.place.page;
+        var program = app.launch() orelse return self.showPlaceholder(app, .search, page);
+        program.argument = setting.name();
+        return self.bringToFront(app.name, .search, page, program);
     }
 
     /// The example of the tour that an app is opened for: the one that runs now, when it
@@ -178,19 +181,20 @@ pub const System = struct {
     /// Runs an installed app, or shows the placeholder of a built-in one. An app that is
     /// open already comes back as it was, unless it opens for an example of the tour.
     fn openApp(self: *System, app: App, by: tours.By) kit.Action {
-        const page = self.home.group;
+        const page = self.home.place.page;
         var program = app.launch() orelse return self.showPlaceholder(app, by, page);
         program.example = self.exampleFor(app.name);
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
+        self.home.cancel();
         _ = self.home.select(app.name);
         return self.bringToFront(app.name, by, page, program);
     }
 
     /// Opens an app by its name on Home, as its tile does, for the tour.
     fn openByName(self: *System, name: []const u8) kit.Action {
-        if (!self.home.select(name)) return .none;
-        return self.openApp(self.home.pages[self.home.group][self.home.selected], .tour);
+        _ = self.home.select(name);
+        return self.openApp(self.home.find(name) orelse return .none, .tour);
     }
 
     /// Keeps a change from Quick Controls. A failed save leaves the change on screen.
@@ -201,6 +205,21 @@ pub const System = struct {
         kit.settings.save(saved.io, saved.path, &self.values) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
     }
 
+    /// Keeps the order of Home. A failed save leaves it as it is on screen.
+    fn saveOrder(self: *System) void {
+        if (builtin.os.tag == .freestanding) return;
+        const saved = self.order_saved orelse return;
+        layouts.save(saved.io, saved.path, &self.home.layout) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
+    }
+
+    /// Shows the apps in the order that home.conf has, and adds those that are new to it.
+    pub fn loadOrder(self: *System, list: []const App, saved: Saved) void {
+        self.order_saved = saved;
+        const arranged = layouts.load(saved.io, saved.path, list);
+        self.home.layout = arranged.layout;
+        if (arranged.is_new) self.saveOrder();
+    }
+
     /// Reads the settings that an app may have changed. Applies a theme that was changed in
     /// Settings, and leaves the theme alone otherwise.
     pub fn resumed(self: *System, environment: *kit.Environment) void {
@@ -209,7 +228,7 @@ pub const System = struct {
             self.front = null;
             self.watch();
         }
-        if (self.reload_apps) |reload| self.home.show(reload());
+        if (self.reload_apps) |reload| if (self.home.show(reload())) self.saveOrder();
         const saved = self.saved orelse return;
         const values = kit.settings.load(saved.io, saved.path);
         defer self.values = values;
@@ -236,7 +255,7 @@ pub const System = struct {
         self.front = null;
         self.open_count = programs.len;
         for (programs, self.open[0..programs.len]) |program, *entry| {
-            const app = appOf(self.home.pages, program.path);
+            const app = appOf(self.home.layout.apps, program.path);
             entry.* = .{
                 .id = program.id,
                 .app = app,
@@ -271,29 +290,39 @@ pub const System = struct {
 
     pub fn start(self: *System) kit.Action {
         const name = self.open_at_start orelse return .none;
-        if (!self.home.select(name)) {
+        const app = self.home.find(name) orelse {
             std.log.info("no installed app is called {s}", .{name});
             return .none;
-        }
-        return self.openApp(self.home.pages[self.home.group][self.home.selected], .tile);
+        };
+        _ = self.home.select(name);
+        return self.openApp(app, .tile);
+    }
+
+    /// Whether nothing covers Home or the screen in front of it.
+    fn isClear(self: *const System) bool {
+        return self.quick == null and self.switcher == null and self.lock == null;
+    }
+
+    /// Whether Home is what shows, so that a long name on it scrolls.
+    fn showsHome(self: *const System) bool {
+        if (self.screen != .home or self.front != null or !self.isClear()) return false;
+        return if (self.walkthrough) |*walkthrough| !walkthrough.takesKeys() else true;
     }
 
     /// What the examples of the tour need to know about the screens.
     fn facts(self: *const System) tours.Facts {
-        const is_clear = self.quick == null and self.switcher == null and self.lock == null;
         var found: tours.Facts = .{
-            .on_home = self.screen == .home and is_clear,
-            .page = self.home.group,
-            .page_count = self.home.pages.len,
+            // Its menu has keys of its own.
+            .on_home = self.screen == .home and self.isClear() and self.home.mode == .tiles,
+            .page = self.home.place.page,
+            .page_count = self.home.layout.count,
             .locked = self.lock != null,
-            .in_search = self.screen == .search and is_clear,
+            .in_search = self.screen == .search and self.isClear(),
             .values = &self.values,
         };
-        if (found.in_search) {
-            var buffer: [@import("search.zig").max_results]@import("search.zig").Result = undefined;
-            const results = self.screen.search.matches(self.home.pages, &buffer);
-            if (self.screen.search.selected < results.len) found.search_pick = results[self.screen.search.selected].name();
-        }
+        if (found.in_search) if (self.screen.search.pick(&self.home.layout)) |result| {
+            found.search_pick = result.name();
+        };
         return found;
     }
 
@@ -372,6 +401,7 @@ pub const System = struct {
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
         const was_held = if (self.held) |held| held.is_done or held.time_ms >= tap_ms else false;
+        const is_tap = if (self.held) |held| !event.down and event.is(held.key) and !was_held else false;
         if (self.trackHold(event)) return .none;
         if (self.lock == null) if (self.walkthrough) |*walkthrough| {
             if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
@@ -387,18 +417,40 @@ pub const System = struct {
                 return .none;
             }
         };
-        const action = self.handleSystemKey(event);
+        const action = self.handleSystemKey(event, is_tap);
         self.watch();
         return action;
     }
 
-    fn handleSystemKey(self: *System, event: kit.KeyEvent) kit.Action {
+    /// A key for the tiles of Home, or for the menu of one.
+    fn handleHomeKey(self: *System, event: kit.KeyEvent) kit.Action {
+        switch (self.home.handleKey(event, &self.values.favourites)) {
+            .none => {},
+            .ordered => self.saveOrder(),
+            .favourites => self.saveValues(),
+            .open => |app| {
+                const by: tours.By = if (event.key != .character)
+                    .tile
+                else if (std.mem.indexOfScalar(u8, kit.settings.favourite_keys, event.key.character) != null)
+                    .favourite_key
+                else
+                    .position_key;
+                return self.openApp(app, by);
+            },
+        }
+        return .none;
+    }
+
+    /// Esc or Tab also acts when it comes up after a tap, as a key that may be held.
+    fn handleSystemKey(self: *System, event: kit.KeyEvent, is_tap: bool) kit.Action {
         if (self.lock) |*lock| {
             if (!lock.handleKey(event)) return .none;
             self.lock = null;
+            // The Tab before the Enter may still be down: its release is no tap on Home.
+            if (self.held) |*held| held.is_done = true;
             const id = self.locked_over orelse return .none;
             self.locked_over = null;
-            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.name, .unlock, self.home.group, entry.program);
+            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.name, .unlock, self.home.place.page, entry.program);
             return .none;
         }
         if (event.down and event.is(.home)) {
@@ -407,7 +459,9 @@ pub const System = struct {
         }
         if (event.down and event.function and event.is(.tab)) {
             // Held, it opens the switcher once, rather than start it over.
-            if (!event.repeat) self.switcher = .init(self.open[0..self.open_count], null);
+            if (event.repeat) return .none;
+            self.home.cancel();
+            self.switcher = .init(self.open[0..self.open_count], null);
             return .none;
         }
         if (self.switcher) |*shown| {
@@ -417,7 +471,7 @@ pub const System = struct {
                 .end => |id| return .{ .end = id },
                 .open => |program| {
                     self.switcher = null;
-                    return self.bringToFront(appOf(self.home.pages, program.path).name, .switcher, self.home.group, program);
+                    return self.bringToFront(appOf(self.home.layout.apps, program.path).name, .switcher, self.home.place.page, program);
                 },
                 .close => {
                     self.switcher = null;
@@ -433,30 +487,30 @@ pub const System = struct {
             return .none;
         }
         switch (self.screen) {
-            .home => if (event.down and event.is(.space)) {
+            .home => if (self.home.mode != .tiles) {
+                return self.handleHomeKey(event);
+            } else if (is_tap and event.is(.tab)) {
+                self.home.openMenu();
+            } else if (event.down and event.is(.space)) {
                 self.screen = .{ .search = .init(self.input_language) };
                 // A held Space opens search once and types nothing into it.
                 self.screen.search.field.input.holdKey(event.key);
             } else if (event.down and !event.ctrl and !event.alt and event.key == .character and event.key.character == 'd') {
                 self.quick = .{};
-            } else if (self.home.handleKey(event, &self.values.favourites)) |app| {
-                const by: tours.By = if (event.key != .character)
-                    .tile
-                else if (std.mem.indexOfScalar(u8, kit.settings.favourite_keys, event.key.character) != null)
-                    .favourite_key
-                else
-                    .position_key;
-                return self.openApp(app, by);
-            },
+            } else return self.handleHomeKey(event),
             // Esc cancels a word being spelled before it leaves search.
             .search => |*search| {
-                const outcome = search.handleKey(event, self.home.pages);
+                if (is_tap and event.is(.tab)) if (search.pick(&self.home.layout)) |found| if (found == .hidden) {
+                    self.home.unhide(found.hidden.name);
+                    self.saveOrder();
+                };
+                const outcome = search.handleKey(event, &self.home.layout);
                 self.input_language = search.field.language();
                 switch (outcome) {
                     .none => {},
                     .back => self.screen = .home,
                     .open => |found| switch (found) {
-                        .app => |app| return self.openApp(app, .search),
+                        .app, .hidden => |app| return self.openApp(app, .search),
                         .setting => |setting| return self.openSetting(setting),
                         // Search stays behind the guide, with its query.
                         .guide => |guide| self.walkthrough = if (guide == .tour) .launcherTour() else .keyboardGuide(),
@@ -480,12 +534,16 @@ pub const System = struct {
         if (self.walkthrough) |*walkthrough| if (walkthrough.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
+        if (self.showsHome()) if (self.home.tickInterval()) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
         return interval;
     }
 
     pub fn tick(self: *System, elapsed_ms: u32) void {
         if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
+        if (self.showsHome()) self.home.tick(elapsed_ms);
         const held = if (self.held) |*held| held else return;
         held.time_ms +|= elapsed_ms;
         if (held.is_done or held.time_ms < hold_ms) return;
@@ -507,7 +565,7 @@ pub const System = struct {
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         switch (self.screen) {
             .home => self.home.render(canvas, context, &self.values.favourites),
-            .search => |*search| kit.ui.draw(&search_module.Frame{ .search = search, .pages = self.home.pages, .values = &self.values }, canvas, context),
+            .search => |*search| kit.ui.draw(&search_module.Frame{ .search = search, .layout = &self.home.layout, .values = &self.values }, canvas, context),
             .app => |app| drawPlaceholder(canvas, context, app),
         }
     }
@@ -574,14 +632,20 @@ test "space opens search, and esc goes back" {
     try std.testing.expect(system.screen == .home);
 }
 
-test "a tap on tab does nothing, holding it locks" {
+test "a tap on tab opens the menu of the tile, holding it locks" {
     var system: System = .{};
     try std.testing.expect(system.tickInterval() == null); // nothing to wait for
     send(&system, .tab, true);
     system.tick(hold_ms - 1);
     send(&system, .tab, false);
     system.tick(hold_ms);
-    try std.testing.expect(system.lock == null);
+    try std.testing.expect(system.lock == null and system.home.mode == .tiles); // too long for a tap
+
+    send(&system, .tab, true);
+    try std.testing.expect(system.home.mode == .tiles); // not before it comes up
+    send(&system, .tab, false);
+    try std.testing.expect(system.home.mode == .menu);
+    tap(&system, .esc);
 
     send(&system, .tab, true);
     try std.testing.expectEqual(tap_ms, system.tickInterval().?);
@@ -613,7 +677,7 @@ test "a held key says what it will do, and does nothing when it comes up early" 
         send(&system, key, false);
         try std.testing.expect(!showsNotice(&system));
         try std.testing.expect(system.lock == null and system.tickInterval() == null);
-        try std.testing.expectEqual(1, system.home.group);
+        try std.testing.expectEqual(1, system.home.place.page);
     }
 }
 
@@ -681,20 +745,20 @@ test "what was open is still there after unlocking" {
 
 test "an installed app runs, and Home has its tile selected" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
-    var system: System = .{ .home = .{ .pages = &pages } };
+    const list = @import("apps.zig").bundled ++ installed;
+    var system: System = .{ .home = .init(&list) };
     tap(&system, .space);
     for ("pet") |character| _ = system.handleKey(.{ .key = .{ .character = character }, .down = true });
     const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expectEqualStrings("/apps/pet/app", action.open.path);
     try std.testing.expect(system.screen == .home);
-    try std.testing.expectEqual(@import("apps.zig").built_in.len, system.home.group);
+    try std.testing.expectEqual(5, system.home.place.page);
 }
 
 test "an app can be opened at start" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
-    var system: System = .{ .home = .{ .pages = &pages }, .open_at_start = "pet" };
+    const list = @import("apps.zig").bundled ++ installed;
+    var system: System = .{ .home = .init(&list), .open_at_start = "pet" };
     try std.testing.expectEqualStrings("/apps/pet/app", system.start().open.path);
     system.open_at_start = "missing";
     try std.testing.expect(system.start() == .none);
@@ -703,10 +767,10 @@ test "an app can be opened at start" {
 test "holding esc goes to the first page" {
     var system: System = .{};
     for (0..3) |_| tap(&system, .right);
-    try std.testing.expectEqual(1, system.home.group);
+    try std.testing.expectEqual(1, system.home.place.page);
     send(&system, .esc, true);
     system.tick(hold_ms);
-    try std.testing.expectEqual(0, system.home.group);
+    try std.testing.expectEqual(0, system.home.place.page);
 }
 
 fn press(system: *System, character: u8) kit.Action {
@@ -732,9 +796,8 @@ test "d opens Quick Controls, which change values in place, and esc goes back" {
 }
 
 test "a setting found in search opens Settings on it, and search stays behind" {
-    const first = [_]App{.{ .icon = .settings, .name = "settings", .program = "/bin/qubix-settings" }};
-    const pages = [_][]const App{&first};
-    var system: System = .{ .home = .{ .pages = &pages } };
+    const list = [_]App{.{ .icon = .settings, .name = "settings", .program = "/bin/qubix-settings" }};
+    var system: System = .{ .home = .init(&list) };
     tap(&system, .space);
     for ("scr") |character| _ = press(&system, character);
     const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
@@ -808,8 +871,8 @@ test "holding esc over an app goes home and keeps it open" {
 
 test "fn+tab over an app opens the switcher on it, and esc returns to it" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
-    var system: System = .{ .home = .{ .pages = &pages } };
+    const list = @import("apps.zig").bundled ++ installed;
+    var system: System = .{ .home = .init(&list) };
     system.left(.switcher, 4, &open_programs);
     try std.testing.expectEqual(1, system.switcher.?.selected);
     try std.testing.expectEqualStrings("pet", system.switcher.?.entries[0].app.name);
@@ -855,9 +918,8 @@ test "backspace in the switcher closes an app, and closing the last leaves for H
 }
 
 test "an app that works in the background opens as one, and the switcher marks it running" {
-    const first = [_]App{.{ .icon = .gps, .name = "gps", .program = "/bin/qubix-gps", .background = true }};
-    const pages = [_][]const App{&first};
-    var system: System = .{ .home = .{ .pages = &pages } };
+    const list = [_]App{.{ .icon = .gps, .name = "gps", .program = "/bin/qubix-gps", .background = true }};
+    var system: System = .{ .home = .init(&list) };
     const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expect(action.open.background);
     system.left(.home, 6, fuzz_programs[2..]);
@@ -877,8 +939,12 @@ fn typesAtEnd(field: *const kit.TextField) bool {
 /// What must hold after anything.
 fn expectRules(system: *const System) !void {
     // The selection is on a tile of a page that exists.
-    try std.testing.expect(system.home.group < system.home.pages.len);
-    try std.testing.expect(system.home.selected < system.home.pages[system.home.group].len);
+    const layout = &system.home.layout;
+    try std.testing.expect(system.home.place.page < layout.count);
+    try std.testing.expect(system.home.place.slot < layout.page(system.home.place.page).len);
+    try layouts.expectWhole(layout);
+    // Settings keeps its tile, where it is.
+    if (layout.find("settings")) |settings| if (layout.apps[settings].kind != null) try std.testing.expect(layout.placeOf(settings) != null);
     // Values stay in range, and the panel shows six different controls.
     const values = system.values;
     try std.testing.expect(values.brightness >= kit.settings.min_brightness and values.brightness <= 100 and values.brightness % 10 == 0);
@@ -893,8 +959,8 @@ fn expectRules(system: *const System) !void {
         try std.testing.expectEqual(system.open_count, shown.count);
     }
     if (system.screen == .search) {
-        var buffer: [@import("search.zig").max_results]@import("search.zig").Result = undefined;
-        const count = system.screen.search.matches(system.home.pages, &buffer).len;
+        var buffer: [search_module.max_results]search_module.Result = undefined;
+        const count = system.screen.search.matches(layout, &buffer).len;
         try std.testing.expect(system.screen.search.selected < @max(count, 1));
     }
 }
@@ -905,20 +971,20 @@ fn expectEscLeadsHome(system: *const System) !void {
     var copy = system.*;
     copy.held = null;
     for (0..3) |_| tap(&copy, .esc);
-    try std.testing.expect(copy.screen == .home and copy.quick == null and copy.switcher == null);
+    try std.testing.expect(copy.screen == .home and copy.quick == null and copy.switcher == null and copy.home.mode == .tiles);
 }
 
 test "random keys, holds, programs and time never break the system" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
+    const list = @import("apps.zig").bundled ++ installed;
     var prng: std.Random.DefaultPrng = .init(0x51ab);
     const random = prng.random();
     const named = std.enums.values(kit.NamedKey);
     const leaves = std.enums.values(kit.Leave);
     for (0..20) |_| {
-        var system: System = .{ .home = .{ .pages = &pages } };
+        var system: System = .{ .home = .init(&list) };
         // The programs the kit would list, as the system was last told.
         var programs: [fuzz_programs.len]kit.OpenProgram = undefined;
         var program_count: usize = 0;
@@ -976,6 +1042,142 @@ test "random keys, holds, programs and time never break the system" {
     }
 }
 
+/// Opens the menu of the selected tile and gives it keys.
+fn inMenu(system: *System, letters: []const u8) void {
+    tap(system, .tab);
+    typeAll(system, letters);
+    tap(system, .enter);
+}
+
+test "the keys of Home's menu are its own, and a held Tab or Esc works there too" {
+    var system: System = .{};
+    inMenu(&system, ""); // Move
+    // Space, D and the numbers open nothing while a tile moves.
+    tap(&system, .space);
+    typeAll(&system, "d17");
+    try std.testing.expect(system.screen == .home and system.quick == null and system.home.mode == .moving);
+    _ = press(&system, 'c');
+    holdKey(&system, .tab);
+    try std.testing.expect(system.lock != null);
+    // The Tab of unlocking is still down when Enter unlocks: it opens no menu.
+    send(&system, .tab, true);
+    tap(&system, .enter);
+    send(&system, .tab, false);
+    try std.testing.expect(system.lock == null and system.home.mode == .moving);
+    // Going Home puts the tile back.
+    holdKey(&system, .esc);
+    try std.testing.expect(system.home.mode == .tiles);
+    try std.testing.expect(system.home.layout.isSame(&layouts.initial));
+    // Unlocking Home itself opens no menu either.
+    holdKey(&system, .tab);
+    send(&system, .tab, true);
+    tap(&system, .enter);
+    send(&system, .tab, false);
+    try std.testing.expect(system.lock == null and system.home.mode == .tiles);
+}
+
+test "a hidden app opens from search and by its favourite key, and tab in search shows it again" {
+    var system: System = .{};
+    tap(&system, .space);
+    typeAll(&system, "files");
+    tap(&system, .tab); // it is on Home: nothing
+    try std.testing.expect(system.home.layout.isSame(&layouts.initial));
+    holdKey(&system, .esc);
+    _ = press(&system, 'c');
+    inMenu(&system, "xx");
+    try std.testing.expect(system.home.find("files") != null and !system.home.select("files"));
+    _ = press(&system, '0');
+    try std.testing.expectEqualStrings("files", system.screen.app.name);
+    tap(&system, .esc);
+    tap(&system, .space);
+    typeAll(&system, "files");
+    try std.testing.expect(system.screen.search.pick(&system.home.layout).? == .hidden);
+    holdKey(&system, .tab); // locks, as everywhere
+    tap(&system, .tab);
+    tap(&system, .enter);
+    tap(&system, .tab);
+    try std.testing.expect(system.screen.search.pick(&system.home.layout).? == .app);
+    try std.testing.expectEqualStrings("files", system.screen.search.query());
+    try std.testing.expect(system.home.select("files"));
+}
+
+test "a long name scrolls only while Home is in front" {
+    const list = [_]App{ .{ .name = "christmas-tree" }, .{ .name = "short", .program = "/bin/short" } };
+    var system: System = .{ .home = .init(&list) };
+    try std.testing.expect(system.tickInterval() != null);
+    system.tick(1500);
+    try std.testing.expectEqual(1500, system.home.marquee.elapsed_ms);
+    // Quick Controls, Search and the switcher cover it.
+    _ = press(&system, 'd');
+    try std.testing.expectEqual(null, system.tickInterval());
+    tap(&system, .esc);
+    tap(&system, .space);
+    try std.testing.expectEqual(null, system.tickInterval());
+    tap(&system, .esc);
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = true, .function = true });
+    try std.testing.expectEqual(null, system.tickInterval());
+    tap(&system, .esc);
+    try std.testing.expect(system.tickInterval() != null);
+    // So does an app, and the lock screen, which goes dark.
+    system.front = "short";
+    try std.testing.expectEqual(null, system.tickInterval());
+    system.front = null;
+    holdKey(&system, .tab);
+    system.tick(10 * 60 * 1000);
+    try std.testing.expectEqual(null, system.tickInterval());
+    tap(&system, .tab);
+    tap(&system, .tab);
+    tap(&system, .enter);
+    _ = press(&system, 'c');
+    try std.testing.expectEqual(null, system.tickInterval());
+}
+
+var reloaded: []const App = &.{};
+
+fn reloadSample() []const App {
+    return reloaded;
+}
+
+test "the order and the hidden apps are kept in home.conf, and a new app comes last" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const path = layouts.pathBeside(try std.fmt.bufPrint(buffer[length..], "{s}/settings.conf", .{buffer[0..length]}), &path_buffer).?;
+    const saved: Saved = .{ .io = io, .path = path };
+
+    var system: System = .{ .reload_apps = reloadSample };
+    system.loadOrder(&@import("apps.zig").bundled, saved);
+    // Nothing changed yet, so there is no file.
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "home.conf", .{}));
+    // Move settings one to the right, then hide gps.
+    inMenu(&system, "");
+    _ = press(&system, 'c');
+    tap(&system, .enter);
+    _ = system.home.select("gps");
+    inMenu(&system, "xx");
+    var text: [layouts.max_text]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, try directory.dir.readFile(io, "home.conf", &text), "page files, settings, terminal, network, ssh, tailscale\npage keyboard, messages,") != null);
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nhidden gps\n"));
+
+    // An app quits, and the Store has installed two apps, one after the other.
+    var environment: kit.Environment = .init();
+    const first = @import("apps.zig").bundled ++ [_]App{.{ .name = "zebra" }};
+    const second = @import("apps.zig").bundled ++ [_]App{ .{ .name = "alpha" }, .{ .name = "zebra" } };
+    for ([_][]const App{ &first, &second }) |list| {
+        reloaded = list;
+        system.resumed(&environment);
+    }
+    var again: System = .{};
+    again.loadOrder(&second, saved);
+    try std.testing.expect(again.home.layout.isSame(&system.home.layout));
+    try std.testing.expectEqualStrings("files", again.home.app().name);
+    try std.testing.expectEqualStrings("zebra", again.home.layout.at(.{ .page = 5 }).name);
+    try std.testing.expectEqualStrings("alpha", again.home.layout.at(.{ .page = 5, .slot = 1 }).name);
+}
+
 test "a theme changed in Settings applies when the app quits" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -1013,7 +1215,8 @@ fn holdKey(system: *System, named: kit.NamedKey) void {
 }
 
 test "Home keeps the user and the device in its title after a held Esc and after the lock" {
-    var system: System = .{ .home = .{ .pages = &tour_pages, .prompt = "ada@cardputer:~$" } };
+    var system: System = .{ .home = tour_home };
+    system.home.prompt = "ada@cardputer:~$";
     _ = press(&system, 'c');
     holdKey(&system, .esc);
     try std.testing.expectEqualStrings("ada@cardputer:~$", system.home.prompt);
@@ -1052,11 +1255,11 @@ test "first launch: the greeting, the five lessons with held keys kept inside, t
     try std.testing.expect(system.walkthrough.?.state.greeted);
     // The offer sits over Home and takes the keys: c moves nothing.
     _ = press(&system, 'c');
-    try std.testing.expectEqual(0, system.home.selected);
+    try std.testing.expectEqual(0, system.home.place.slot);
     tapShort(&system, .esc);
     try std.testing.expect(system.walkthrough == null and system.screen == .home);
     _ = press(&system, 'c');
-    try std.testing.expectEqual(1, system.home.selected);
+    try std.testing.expectEqual(1, system.home.place.slot);
 }
 
 test "the tour's examples run on the real Home, lock screen and Search" {
@@ -1072,7 +1275,7 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
     // Esc resumes on page two, and the example doesn't interrupt again.
     tapShort(&system, .esc);
-    try std.testing.expectEqual(1, system.home.group);
+    try std.testing.expectEqual(1, system.home.place.page);
     _ = press(&system, 'z');
     _ = press(&system, 'c');
     try std.testing.expect(!system.walkthrough.?.takesKeys());
@@ -1081,7 +1284,7 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     send(&system, .esc, false);
     system.tick(tours.settle_ms);
     tap(&system, .enter);
-    try std.testing.expectEqual(0, system.home.group);
+    try std.testing.expectEqual(0, system.home.place.page);
     // Lock and unlock.
     send(&system, .tab, true);
     system.tick(hold_ms);
@@ -1131,11 +1334,11 @@ const tour_apps = [_]App{
     .{ .icon = .bank_shot, .name = "bank-shot", .program = "/bin/qubix-bank-shot" },
     .{ .icon = .key_lab, .name = "key-lab", .program = "/bin/qubix-key-lab" },
 };
-const tour_pages = [_][]const App{ tour_apps[0..6], tour_apps[6..] };
+const tour_home: Home = .init(&tour_apps);
 
 /// The system in the middle of the tour, with an example begun: what the kit runs first.
 fn inExample(system: *System, stop: usize) kit.Action {
-    system.* = .{ .home = .{ .pages = &tour_pages } };
+    system.* = .{ .home = tour_home };
     return system.beginExample(stop);
 }
 
@@ -1205,8 +1408,10 @@ test "GPS keeps recording behind Editor, and comes back from the switcher" {
     const gps: kit.OpenProgram = .{ .id = 1, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = null, .background = true };
     const editor: kit.OpenProgram = .{ .id = 2, .path = "/bin/qubix-editor", .argument = null, .preview = null, .memory_kib = null };
     leavesFront(&system, .home, 1, &.{gps});
-    // 3 opens Editor on GPS's page.
-    try std.testing.expectEqualStrings("/bin/qubix-editor", press(&system, '3').open.path);
+    // Editor is on another page: Search finds it from here.
+    tap(&system, .space);
+    typeAll(&system, "editor");
+    try std.testing.expectEqualStrings("/bin/qubix-editor", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
     leavesFront(&system, .switcher, 2, &.{ gps, editor });
     _ = press(&system, 'z');
     try std.testing.expectEqualStrings("/bin/qubix-gps", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
@@ -1246,7 +1451,7 @@ test "a list example lists its apps when one quits, and opens the one chosen" {
 test "number keys on two pages and a favourite finish the shortcuts example" {
     var system: System = undefined;
     _ = inExample(&system, 9);
-    system.home.pages = &@import("apps.zig").built_in;
+    system.home = .{};
     _ = press(&system, '2');
     tap(&system, .esc);
     for ("ccc") |key| _ = press(&system, key);
@@ -1322,7 +1527,7 @@ test "random keys and time never break the walkthrough" {
     for (0..20) |_| {
         var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = random.boolean() }, random.boolean(), .{}) };
         // Apps that run as programs, so that examples open them and they leave the front.
-        if (random.boolean()) system.home.pages = &tour_pages;
+        if (random.boolean()) system.home = tour_home;
         const leave_kinds = std.enums.values(kit.Leave);
         var environment: kit.Environment = .init();
         for (0..2000) |step| {

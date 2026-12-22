@@ -45,19 +45,24 @@ export fn view() View {
     };
 }
 export fn homePage() usize {
-    return system.home.group;
+    return system.home.place.page;
 }
 export fn homeSelection() usize {
-    return system.home.selected;
+    return system.home.place.slot;
 }
-// Number shortcuts are a sketch. Open the sample app without moving the cursor.
-export fn previewTile(page: usize, index: usize) void {
-    const counts = [_]usize{ 6, 4 };
-    if (view() != .home or page >= counts.len or index >= counts[page]) return;
-    const previous = system.home;
-    defer system.home = previous;
-    system.home = .{ .group = page, .selected = index };
-    _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+/// What the keys do on Home, in the order that tour.js names them.
+export fn homeMode() u32 {
+    return switch (system.home.mode) {
+        .tiles => 0,
+        .menu => 1,
+        .favourite => 2,
+        .moving => 3,
+        .reset => 4,
+    };
+}
+/// The selected entry of the menu of a tile.
+export fn homeEntry() usize {
+    return system.home.menu.selected;
 }
 var icon_set: u32 = 0;
 

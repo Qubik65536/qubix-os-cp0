@@ -187,7 +187,7 @@ pub const stops = [_]Stop{
     } },
     .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .name = "gps-record", .check = .keep_recording, .how = .{
         "GPS opens. Enter records. C turns to Position and Trip.",
-        "Hold Esc for Home. GPS keeps recording. Press 6 for Editor.",
+        "Hold Esc for Home. GPS keeps recording. Find Editor with Space.",
         "Press Fn+Tab, Z for GPS and Enter. The time has moved on.",
     } },
     .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .name = "scope-clipping", .how = .{
@@ -800,7 +800,8 @@ pub fn drawDoneMark(canvas: *kit.Canvas, theme: *const kit.Theme, hints: []const
     canvas.fillPolygon(&.{ .{ from + 4, top + 5 }, .{ from + 9, top }, .{ from + 11, top + 2 }, .{ from + 4, top + 8 } }, theme.highlight);
     const word = "done";
     const word_left = x + 11 + kit.ui.Space.small.pixels();
-    const dots_left: i32 = kit.width - 2 - @as(i32, @intCast(page_count * 8));
+    const pages: kit.widgets.PageIndicator = .{ .count = page_count, .current = 0 };
+    const dots_left = kit.width - if (page_count > 0) pages.width(kit.widgets.roomForPages(hints)) else 0;
     if (word_left + kit.mono.measure(word) + kit.ui.Space.small.pixels() <= dots_left)
         kit.mono.draw(canvas, word_left, kit.widgets.content.y + kit.widgets.content.h + 4, word, theme.text);
 }

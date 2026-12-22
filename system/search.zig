@@ -4,13 +4,17 @@
 //! query come first, apps before settings. The query is a kit text field, so plain letters and digits
 //! type and Ctrl+Space switches to Pinyin. Fn+F/X (up, down) move one result and Fn+L/M
 //! (Page Up, Page Down) three. The keys and the hints come from the same bindings.
+//!
+//! An app that is hidden from Home is found too, and Tab puts it there again.
 
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const layouts = @import("layout.zig");
 const everywhere = @import("home.zig").everywhere;
 
 const App = apps.App;
+const Layout = layouts.Layout;
 const Setting = kit.settings.Setting;
 
 /// A result is two line boxes with room around them, so three fit under the query.
@@ -23,6 +27,8 @@ const others = [_]kit.widgets.Hint{
     .{ .key = "fn+f/x", .action = "move" },
     .{ .key = "ctrl+spc", .action = "input language" },
 };
+/// With a hidden app selected, its Tab has the room of the page keys in the hint bar.
+const others_with_page = [_]kit.widgets.Hint{.{ .key = "fn+l/m", .action = "page" }} ++ others;
 
 /// The walkthrough again, at any time: the launcher tour or the keyboard guide.
 pub const Guide = enum {
@@ -40,12 +46,14 @@ pub const Guide = enum {
 /// A result: an app to open, a setting to open in Settings, or a guide.
 pub const Result = union(enum) {
     app: App,
+    /// An app that isn't on Home.
+    hidden: App,
     setting: Setting,
     guide: Guide,
 
     pub fn name(self: *const Result) []const u8 {
         return switch (self.*) {
-            .app => |*app| app.name,
+            .app, .hidden => |*app| app.name,
             .setting => |setting| setting.label(),
             .guide => |guide| guide.label(),
         };
@@ -64,7 +72,7 @@ fn place(setting: Setting, buffer: *[32]u8) []const u8 {
 /// One result: its icon, its name, and under it what it is. A setting also shows its value.
 fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.Values, is_selected: bool) kit.Element {
     const icon = switch (result.*) {
-        .app => |*app| if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon),
+        .app, .hidden => |*app| if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon),
         .setting => b.icon(.settings),
         .guide => |guide| b.icon(if (guide == .tour) .home else .keyboard),
     };
@@ -72,6 +80,7 @@ fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.
     var value_buffer: [16]u8 = undefined;
     const detail = switch (result.*) {
         .app => b.text("App"),
+        .hidden => b.text("Hidden"),
         .guide => b.text("Guide"),
         .setting => |setting| b.row(.{
             b.text(place(setting, &place_buffer)).grow(),
@@ -101,6 +110,13 @@ pub const Search = struct {
         .back = .press(.esc, "back"),
     }).group(.page_up, .page_down, "page");
 
+    /// The system passes Tab's tap on, since holding it locks.
+    const hidden_hints = [_]kit.widgets.Hint{
+        .{ .key = "ent", .action = "open" },
+        .{ .key = "tab", .action = "show on home" },
+        .{ .key = "esc", .action = "back" },
+    };
+
     /// What a key did that concerns the system: leave search, or open a result.
     pub const Outcome = union(enum) {
         none,
@@ -121,15 +137,15 @@ pub const Search = struct {
 
     /// Finds the apps, settings and guides whose names contain the query. Names that start with it
     /// come first.
-    pub fn matches(self: *const Search, pages: apps.Pages, buffer: *[max_results]Result) []const Result {
+    pub fn matches(self: *const Search, layout: *const Layout, buffer: *[max_results]Result) []const Result {
         var count: usize = 0;
         for ([_]bool{ true, false }) |at_start| {
-            for (pages) |group| for (group) |app| {
+            for (layout.apps, 0..) |app, index| {
                 const position = std.ascii.findIgnoreCase(app.name, self.query()) orelse continue;
-                if ((position == 0) != at_start or count == apps.max_apps) continue;
-                buffer[count] = .{ .app = app };
+                if ((position == 0) != at_start) continue;
+                buffer[count] = if (layout.hidden.isSet(index)) .{ .hidden = app } else .{ .app = app };
                 count += 1;
-            };
+            }
             for (std.enums.values(Setting)) |setting| {
                 const position = std.ascii.findIgnoreCase(setting.label(), self.query()) orelse continue;
                 if ((position == 0) != at_start) continue;
@@ -146,10 +162,17 @@ pub const Search = struct {
         return buffer[0..count];
     }
 
-    /// Moves the selection, and stops at the first and the last result.
-    fn move(self: *Search, pages: apps.Pages, steps: isize) void {
+    /// The selected result, if anything was found.
+    pub fn pick(self: *const Search, layout: *const Layout) ?Result {
         var buffer: [max_results]Result = undefined;
-        const count = self.matches(pages, &buffer).len;
+        const found = self.matches(layout, &buffer);
+        return if (self.selected < found.len) found[self.selected] else null;
+    }
+
+    /// Moves the selection, and stops at the first and the last result.
+    fn move(self: *Search, layout: *const Layout, steps: isize) void {
+        var buffer: [max_results]Result = undefined;
+        const count = self.matches(layout, &buffer).len;
         if (count == 0) return;
         const target = @as(isize, @intCast(self.selected)) + steps;
         self.selected = @intCast(std.math.clamp(target, 0, @as(isize, @intCast(count - 1))));
@@ -157,7 +180,7 @@ pub const Search = struct {
 
     /// The field gets every key first, its releases too, so that a word being spelled keeps
     /// them, and Esc ends the word before it leaves search.
-    pub fn handleKey(self: *Search, event: kit.KeyEvent, pages: apps.Pages) Outcome {
+    pub fn handleKey(self: *Search, event: kit.KeyEvent, layout: *const Layout) Outcome {
         switch (self.field.handleKey(event)) {
             .changed => {
                 self.selected = 0;
@@ -167,15 +190,11 @@ pub const Search = struct {
             .ignored => {},
         }
         switch (keys.match(event) orelse return .none) {
-            .up => self.move(pages, -1),
-            .down => self.move(pages, 1),
-            .page_up => self.move(pages, -page),
-            .page_down => self.move(pages, page),
-            .open => {
-                var buffer: [max_results]Result = undefined;
-                const found = self.matches(pages, &buffer);
-                if (found.len > 0) return .{ .open = found[self.selected] };
-            },
+            .up => self.move(layout, -1),
+            .down => self.move(layout, 1),
+            .page_up => self.move(layout, -page),
+            .page_down => self.move(layout, page),
+            .open => if (self.pick(layout)) |found| return .{ .open = found },
             .back => return .back,
         }
         return .none;
@@ -183,10 +202,11 @@ pub const Search = struct {
 
     /// The query, and under it the results in view. The candidates of a word being spelled
     /// cover the results.
-    pub fn view(self: *const Search, b: kit.Builder, pages: apps.Pages, values: *const kit.settings.Values) kit.Screen {
+    pub fn view(self: *const Search, b: kit.Builder, layout: *const Layout, values: *const kit.settings.Values) kit.Screen {
         var buffer: [max_results]Result = undefined;
-        const found = self.matches(pages, &buffer);
-        b.help(&(others ++ everywhere));
+        const found = self.matches(layout, &buffer);
+        const is_hidden = self.selected < found.len and found[self.selected] == .hidden;
+        b.help(if (is_hidden) &(others_with_page ++ everywhere) else &(others ++ everywhere));
         const first = (self.selected + 1) -| visible_rows;
         const in_view = found[first..@min(first + visible_rows, found.len)];
         var rows: [visible_rows]kit.Element = undefined;
@@ -198,7 +218,7 @@ pub const Search = struct {
                 b.input(&self.field, "~$"),
                 if (found.len == 0) b.emptyState("nothing has this in its name", .{}) else b.column(rows[0..in_view.len]),
             }).gap(.screen),
-            .hints = keys.hints(),
+            .hints = if (is_hidden) .of(&hidden_hints) else keys.hints(),
         };
     }
 };
@@ -207,19 +227,19 @@ pub const Search = struct {
 /// runtime to draw.
 pub const Frame = struct {
     search: *const Search,
-    pages: apps.Pages,
+    layout: *const Layout,
     values: *const kit.settings.Values,
 
     pub fn view(self: *const Frame, b: kit.Builder) kit.Screen {
-        return self.search.view(b, self.pages, self.values);
+        return self.search.view(b, self.layout, self.values);
     }
 };
 
-const all_apps = apps.built_in_count;
+const all_apps = apps.bundled.len;
 const all_results = all_apps + std.meta.fieldNames(Setting).len + guide_count;
 
 fn typeText(search: *Search, text: []const u8) void {
-    for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true }, &apps.built_in);
+    for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true }, &layouts.initial);
 }
 
 /// The result that a key opens, if any.
@@ -231,12 +251,12 @@ fn opened(outcome: Search.Outcome) ?Result {
 }
 
 fn press(search: *Search, named: kit.NamedKey) ?Result {
-    return opened(search.handleKey(.{ .key = .{ .named = named }, .down = true }, &apps.built_in));
+    return opened(search.handleKey(.{ .key = .{ .named = named }, .down = true }, &layouts.initial));
 }
 
 fn names(search: *const Search, buffer: *[max_results]Result) [max_results][]const u8 {
     var found: [max_results][]const u8 = @splat("");
-    for (search.matches(&apps.built_in, buffer), 0..) |*result, index| found[index] = result.name();
+    for (search.matches(&layouts.initial, buffer), 0..) |*result, index| found[index] = result.name();
     return found;
 }
 
@@ -245,7 +265,7 @@ test "names that start with the query come first, apps before settings" {
     typeText(&search, "S");
     var buffer: [max_results]Result = undefined;
     const found = names(&search, &buffer);
-    // Apps in the order of Home's pages, then settings, then names with an s further in.
+    // Apps in the order Home starts with, then settings, then names with an s further in.
     for ([_][]const u8{ "settings", "ssh", "store", "scope", "Screen timeout" }, found[0..5]) |expected, name|
         try std.testing.expectEqualStrings(expected, name);
     try std.testing.expectEqualStrings("files", found[5]); // has an s at its end
@@ -320,11 +340,25 @@ test "a long query is cut" {
     try std.testing.expectEqual(max_query, search.query().len);
 }
 
+test "a hidden app is found as one, and still opens" {
+    var layout = layouts.initial;
+    layout.hide(layout.placeOf(layout.find("scope").?).?);
+    var search: Search = .{};
+    typeText(&search, "scope");
+    try std.testing.expectEqualStrings("scope", search.pick(&layout).?.hidden.name);
+    const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    try std.testing.expectEqualStrings("scope", opened(search.handleKey(enter, &layout)).?.hidden.name);
+    layout.show(layout.find("scope").?);
+    try std.testing.expectEqualStrings("scope", search.pick(&layout).?.app.name);
+    typeText(&search, "q");
+    try std.testing.expectEqual(null, search.pick(&layout));
+}
+
 fn send(search: *Search, event: kit.KeyEvent) ?Result {
-    const result = opened(search.handleKey(event, &apps.built_in));
+    const result = opened(search.handleKey(event, &layouts.initial));
     var up = event;
     up.down = false;
-    _ = search.handleKey(up, &apps.built_in);
+    _ = search.handleKey(up, &layouts.initial);
     return result;
 }
 
@@ -366,7 +400,7 @@ const by_hand = struct {
         canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
         if (is_selected and !filled) canvas.stroke(rect, 1, theme.main);
         const icon = switch (result.*) {
-            .app => |*app| app.bitmap orelse app.icon.bitmap(),
+            .app, .hidden => |*app| app.bitmap orelse app.icon.bitmap(),
             .setting => kit.Icon.settings.bitmap(),
             .guide => |guide| (if (guide == .tour) kit.Icon.home else kit.Icon.keyboard).bitmap(),
         };
@@ -377,6 +411,7 @@ const by_hand = struct {
         const detail_color = if (filled) theme.text_on_main else theme.text;
         switch (result.*) {
             .app => kit.mono.draw(canvas, rect.x + name_left, second_line, "App", detail_color),
+            .hidden => kit.mono.draw(canvas, rect.x + name_left, second_line, "Hidden", detail_color),
             .guide => kit.mono.draw(canvas, rect.x + name_left, second_line, "Guide", detail_color),
             .setting => |setting| {
                 var place_buffer: [32]u8 = undefined;
@@ -387,10 +422,11 @@ const by_hand = struct {
         }
     }
 
-    fn render(search: *const Search, canvas: *kit.Canvas, context: kit.Context, pages: apps.Pages, values: *const kit.settings.Values) void {
+    fn render(search: *const Search, canvas: *kit.Canvas, context: kit.Context, layout: *const Layout, values: *const kit.settings.Values) void {
         const theme = context.theme;
         var buffer: [max_results]Result = undefined;
-        const found = search.matches(pages, &buffer);
+        const found = search.matches(layout, &buffer);
+        const is_hidden = search.selected < found.len and found[search.selected] == .hidden;
         const first = (search.selected + 1) -| visible_rows;
         for (found[first..@min(first + visible_rows, found.len)], 0..) |*result, row| {
             drawResult(canvas, theme, result, values, row, first + row == search.selected);
@@ -399,7 +435,11 @@ const by_hand = struct {
         search.field.draw(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$");
         var title: [16]u8 = undefined;
         kit.widgets.drawTitleBar(canvas, theme, search.field.title("find", &title), context.status);
-        kit.widgets.drawHintBar(canvas, theme, search.field.hints() orelse &.{
+        kit.widgets.drawHintBar(canvas, theme, search.field.hints() orelse if (is_hidden) &.{
+            .{ .key = "ent", .action = "open" },
+            .{ .key = "tab", .action = "show on home" },
+            .{ .key = "esc", .action = "back" },
+        } else &.{
             .{ .key = "fn+l/m", .action = "page" },
             .{ .key = "ent", .action = "open" },
             .{ .key = "esc", .action = "back" },
@@ -413,7 +453,9 @@ var drawn: kit.Canvas = .{};
 
 test "the screen built with the kit has the pixels it had when drawn by hand" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app", .bitmap = .{ .rows = @splat(0x0f0f0f) } }};
-    const pages = apps.built_in ++ [_][]const App{&installed};
+    const list = apps.bundled ++ installed;
+    var layout = Layout.arrange(&list, "").layout;
+    for ([_][]const u8{ "ssh", "scope", "pet" }) |name| layout.hide(layout.placeOf(layout.find(name).?).?);
     var prng: std.Random.DefaultPrng = .init(0x5ea7c4);
     const random = prng.random();
     const keys = [_]kit.KeyEvent{
@@ -434,13 +476,13 @@ test "the screen built with the kit has the pixels it had when drawn by hand" {
         for (0..400) |step| {
             if (step % 50 == 0) values.screen_timeout = @fromBackingInt(@intCast(random.uintLessThan(u8, 4)));
             const event = keys[random.uintLessThan(usize, keys.len)];
-            _ = search.handleKey(event, &pages);
+            _ = search.handleKey(event, &layout);
             var up = event;
             up.down = false;
-            _ = search.handleKey(up, &pages);
+            _ = search.handleKey(up, &layout);
             drawn.clear(theme.background);
-            by_hand.render(&search, &drawn, context, &pages, &values);
-            const frame: Frame = .{ .search = &search, .pages = &pages, .values = &values };
+            by_hand.render(&search, &drawn, context, &layout, &values);
+            const frame: Frame = .{ .search = &search, .layout = &layout, .values = &values };
             built.clear(theme.background);
             var ui: kit.Ui = .begin(&built, context);
             kit.ui.build(&ui, &frame);

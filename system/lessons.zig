@@ -113,6 +113,7 @@ pub const shortcuts = [_]kit.ui.ListItem{
     .{ .label = "Fn+L / M", .value = "Up / down 3" },
     .{ .label = "Fn+B", .value = "Insert" },
     .{ .label = "Home, D", .value = "Quick Controls" },
+    .{ .label = "Home, Tab", .value = "Menu of a tile" },
     .{ .label = "Home, 1-6", .value = "Visible tiles" },
     .{ .label = "Home, 7-0", .value = "Favourites" },
     .{ .label = "Fn+Tab", .value = "Switch apps" },

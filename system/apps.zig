@@ -1,13 +1,21 @@
-//! The apps that Home and Search show: the built-in groups, then the installed apps.
+//! The apps that Home and Search show: those that come with the system, then the installed ones.
 
+const std = @import("std");
 const kit = @import("kit");
+
+/// The kinds of the apps that come with the system. Each has a page of its own on Home, in this
+/// order.
+pub const Kind = enum { system, hardware, tools, code, games, demos };
 
 pub const App = struct {
     icon: kit.Icon = .apps,
     /// An installed app brings its own icon.
     bitmap: ?kit.IconBitmap = null,
     name: []const u8,
-    /// The program of an installed app. The built-in apps aren't programs yet.
+    /// Null for an app that was installed.
+    kind: ?Kind = null,
+    /// The program that the app runs. One that comes with the system is a placeholder until its
+    /// program exists.
     program: ?[]const u8 = null,
     /// It keeps running when it leaves the front, such as GPS while it records. Others are
     /// paused. An installed app asks for it with `background = yes` in its app.conf.
@@ -18,9 +26,10 @@ pub const App = struct {
         return .{ .path = self.program orelse return null, .background = self.background };
     }
 
-    pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
-        if (self.bitmap) |*bitmap| return kit.widgets.drawTileWith(canvas, theme, rect, bitmap, self.name, is_selected);
-        kit.widgets.drawTile(canvas, theme, rect, self.icon, self.name, is_selected);
+    /// A tile of Home. A long name is cut, or `moved` pixels further to the left.
+    pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool, moved: i32) void {
+        const bitmap = self.bitmap orelse self.icon.bitmap();
+        kit.widgets.drawTileWith(canvas, theme, rect, &bitmap, self.name, is_selected, moved);
     }
 
     pub fn drawListItem(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
@@ -29,65 +38,71 @@ pub const App = struct {
     }
 };
 
-/// Home's pages, one for each group of apps.
-pub const Pages = []const []const App;
+/// The apps that come with the system, in the order Home starts with. An app whose program
+/// qubix-<name> lies beside the system runs; the others are placeholders until they exist.
+pub const bundled = [_]App{
+    .{ .kind = .system, .icon = .settings, .name = "settings" },
+    .{ .kind = .system, .icon = .files, .name = "files" },
+    // Running jobs go on.
+    .{ .kind = .system, .icon = .terminal, .name = "terminal", .background = true },
+    .{ .kind = .system, .icon = .network, .name = "network" },
+    .{ .kind = .system, .icon = .ssh, .name = "ssh" },
+    .{ .kind = .system, .icon = .tailscale, .name = "tailscale" },
 
-/// The built-in groups. An app whose program qubix-<name> lies beside the system runs; the
-/// others are placeholders until they exist.
-pub const built_in = [_][]const App{
-    &.{
-        .{ .icon = .settings, .name = "settings" },
-        .{ .icon = .files, .name = "files" },
-        // Running jobs go on.
-        .{ .icon = .terminal, .name = "terminal", .background = true },
-        .{ .icon = .network, .name = "network" },
-        .{ .icon = .ssh, .name = "ssh" },
-        .{ .icon = .keyboard, .name = "keyboard" },
-    },
-    &.{
-        // GPS keeps recording, and Messages keeps receiving.
-        .{ .icon = .gps, .name = "gps", .background = true },
-        .{ .icon = .messages, .name = "messages", .background = true },
-        .{ .icon = .listener, .name = "listener" },
-        .{ .icon = .nfc, .name = "nfc" },
-        .{ .icon = .calculator, .name = "calculator" },
-        .{ .icon = .editor, .name = "editor" },
-    },
-    &.{
-        .{ .icon = .tailscale, .name = "tailscale" },
-        .{ .icon = .python, .name = "python" },
-        .{ .icon = .ocaml, .name = "ocaml" },
-        .{ .icon = .rust, .name = "rust" },
-        .{ .icon = .go, .name = "go" },
-        .{ .icon = .store, .name = "store" },
-    },
-    &.{
-        // The recorder keeps recording, and the tracker keeps playing.
-        .{ .icon = .recorder, .name = "recorder", .background = true },
-        .{ .icon = .scope, .name = "scope" },
-        .{ .icon = .tracker, .name = "tracker", .background = true },
-        // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
-        .{ .icon = .camera, .name = "camera", .background = true },
-        .{ .icon = .infrared, .name = "infrared" },
-    },
-    &.{
-        .{ .icon = .trace, .name = "trace" },
-        .{ .icon = .bank_shot, .name = "bank-shot" },
-        .{ .icon = .key_lab, .name = "key-lab" },
-    },
+    .{ .kind = .hardware, .icon = .keyboard, .name = "keyboard" },
+    // GPS keeps recording, and Messages keeps receiving.
+    .{ .kind = .hardware, .icon = .gps, .name = "gps", .background = true },
+    .{ .kind = .hardware, .icon = .messages, .name = "messages", .background = true },
+    .{ .kind = .hardware, .icon = .listener, .name = "listener" },
+    .{ .kind = .hardware, .icon = .nfc, .name = "nfc" },
+    .{ .kind = .hardware, .icon = .infrared, .name = "infrared" },
+
+    .{ .kind = .tools, .icon = .store, .name = "store" },
+    .{ .kind = .tools, .icon = .calculator, .name = "calculator" },
+    // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
+    .{ .kind = .tools, .icon = .camera, .name = "camera", .background = true },
+    // The recorder keeps recording, and the tracker keeps playing.
+    .{ .kind = .tools, .icon = .recorder, .name = "recorder", .background = true },
+    .{ .kind = .tools, .icon = .scope, .name = "scope" },
+    .{ .kind = .tools, .icon = .tracker, .name = "tracker", .background = true },
+
+    .{ .kind = .code, .icon = .editor, .name = "editor" },
+    .{ .kind = .code, .icon = .python, .name = "python" },
+    .{ .kind = .code, .icon = .ocaml, .name = "ocaml" },
+    .{ .kind = .code, .icon = .rust, .name = "rust" },
+    .{ .kind = .code, .icon = .go, .name = "go" },
+
+    .{ .kind = .games, .icon = .trace, .name = "trace" },
+    .{ .kind = .games, .icon = .bank_shot, .name = "bank-shot" },
+    .{ .kind = .games, .icon = .key_lab, .name = "key-lab" },
 };
+
+/// The demo apps. They show only where their program is, as not every build has them.
+pub const demos = [_]App{
+    .{ .kind = .demos, .name = "catalogue", .bitmap = iconOf(@embedFile("catalogue-icon")) },
+    .{ .kind = .demos, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
+};
+const demo_count = 2;
+
+fn iconOf(comptime text: []const u8) kit.IconBitmap {
+    @setEvalBranchQuota(20_000);
+    return kit.IconBitmap.parse(text) catch unreachable;
+}
 
 pub const per_page = 6;
-/// Home shows this many installed apps, on five pages of their own.
-pub const max_installed = 30;
-pub const max_pages = built_in.len + max_installed / per_page;
-pub const built_in_count = count: {
-    var total: usize = 0;
-    for (built_in) |group| total += group.len;
-    break :count total;
-};
-pub const max_apps = count: {
-    var total: usize = max_installed;
-    for (built_in) |group| total += group.len;
-    break :count total;
-};
+/// Home and Search show this many installed apps.
+pub const max_installed = 96;
+pub const max_apps = bundled.len + demo_count + max_installed;
+/// The longest name of an app in bytes. More of an installed app's name is left out.
+pub const max_name = 64;
+
+test "each kind of app fits the page it starts on" {
+    for (std.enums.values(Kind)) |kind| {
+        var count: usize = 0;
+        for (bundled ++ demos) |app| {
+            if (app.kind == kind) count += 1;
+        }
+        try std.testing.expect(count > 0 and count <= per_page);
+    }
+    try std.testing.expectEqual(demo_count, demos.len);
+}

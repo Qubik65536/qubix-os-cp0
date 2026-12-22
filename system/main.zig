@@ -4,6 +4,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const Installed = @import("installed.zig").Installed;
+const layouts = @import("layout.zig");
 const max_prompt = @import("home.zig").max_prompt;
 const promptOf = @import("home.zig").promptOf;
 const userOf = @import("home.zig").userOf;
@@ -16,6 +17,7 @@ const Simulation = @import("setup.zig").Simulation;
 // The apps live as long as the system; too large for the stack.
 var installed: Installed = .{};
 var settings_path: [512]u8 = undefined;
+var order_path: [512]u8 = undefined;
 var walkthrough_path: [512]u8 = undefined;
 var simulation: Simulation = undefined;
 var database: Database = undefined;
@@ -50,9 +52,9 @@ fn readPrompt(io: std.Io, environment: *const std.process.Environ.Map) ?[]const 
 }
 
 /// Reads the installed apps again, such as after the Store installed one.
-fn reloadApps() @import("apps.zig").Pages {
-    installed.reload(started.arena.allocator(), started.io, started.environ_map);
-    return installed.pages();
+fn reloadApps() []const @import("apps.zig").App {
+    installed.load(started.arena.allocator(), started.io, started.environ_map);
+    return installed.all();
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -60,17 +62,18 @@ pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     // For the apps it opens, which look for programs such as yaegi and whisper-cli.
     if (try kit.paths.withUserPrograms(arena, init.environ_map)) |path| try init.environ_map.put("PATH", path);
-    // The built-in apps lie beside the system.
+    // The apps that come with the system lie beside it.
     const folder = std.process.executableDirPathAlloc(init.io, arena) catch null;
-    installed.findBuiltIn(arena, init.io, folder);
+    installed.findBundled(arena, init.io, folder);
     installed.load(arena, init.io, init.environ_map);
-    var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .network_name = networkName };
+    var system: System = .{ .home = .init(installed.all()), .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .network_name = networkName };
     if (readPrompt(init.io, init.environ_map)) |read| system.home.prompt = read;
     simulation = .{ .io = init.io, .path = "", .scan_path = wifi.samplePath(init.environ_map, &scan_path) };
     const settings = kit.settings.path(init.environ_map, &settings_path);
     if (settings) |path| {
         system.saved = .{ .io = init.io, .path = path };
         system.values = kit.settings.load(init.io, path);
+        if (layouts.pathBeside(path, &order_path)) |order| system.loadOrder(installed.all(), .{ .io = init.io, .path = order });
     }
     // The greeting on the first launch, OS setup on a fresh image, and the tour's offer until
     // it is answered.
@@ -92,5 +95,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("cube.zig"), @import("home.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("lock.zig"), @import("wifi.zig"), @import("zones.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("lock.zig"), @import("wifi.zig"), @import("zones.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

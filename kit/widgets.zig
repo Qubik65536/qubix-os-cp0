@@ -7,6 +7,7 @@ const font = @import("font.zig");
 const Date = @import("date.zig").Date;
 const fitting = @import("fit.zig");
 const icons = @import("icon.zig");
+const marquees = @import("marquee.zig");
 const themes = @import("theme.zig");
 
 const Canvas = canvases.Canvas;
@@ -53,8 +54,41 @@ pub fn hintWidth(hint: Hint) i32 {
     return mono.measure(hint.key) + 8 + 5 + mono.measure(hint.action) + 10;
 }
 
-/// The page indicator at the right end of the hint bar.
-pub const PageIndicator = struct { count: usize, current: usize };
+/// Past this many pages the page dots would be hard to count.
+const max_dots = 12;
+const dot_advance = 8;
+
+/// The page indicator at the right end of the hint bar: a dot for each page, or "7/18" when
+/// there are many or the hints leave too little room.
+pub const PageIndicator = struct {
+    count: usize,
+    current: usize,
+
+    fn text(self: PageIndicator, buffer: *[16]u8) []const u8 {
+        return std.fmt.bufPrint(buffer, "{d}/{d}", .{ self.current + 1, self.count }) catch "";
+    }
+
+    /// Whether the dots fit, with this much room at the right end of the hint bar.
+    fn hasDots(self: PageIndicator, room: i32) bool {
+        return self.count <= max_dots and @as(i32, @intCast(self.count * dot_advance)) + 4 <= room;
+    }
+
+    /// The width it takes, its margin included, with this much room. The number is as wide as
+    /// that of the last page, so the hints beside it don't depend on the page.
+    pub fn width(self: PageIndicator, room: i32) i32 {
+        if (self.hasDots(room)) return @intCast(self.count * dot_advance + 4);
+        var buffer: [16]u8 = undefined;
+        const last: PageIndicator = .{ .count = self.count, .current = self.count -| 1 };
+        return mono.measure(last.text(&buffer)) + 8;
+    }
+};
+
+/// The room right of the hints for the page indicator.
+pub fn roomForPages(hints: []const Hint) i32 {
+    var used: i32 = 4;
+    for (hints) |hint| used += hintWidth(hint);
+    return canvases.width - used;
+}
 
 fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32, strength: u3) void {
     for (0..4) |index| {
@@ -90,11 +124,18 @@ fn drawBolt(canvas: *Canvas, x: i32, top: i32, color: canvases.Color) void {
 pub const TitleFit = struct {
     keep: fitting.Keep = .start,
     suffix: []const u8 = "",
+    /// How far a long title has scrolled to the left. See marquee.zig.
+    moved: i32 = 0,
 
     fn options(self: TitleFit) fitting.Options {
         return .{ .keep = self.keep, .suffix = self.suffix, .marker = if (self.keep == .end) "..." else "~" };
     }
 };
+
+/// How many pixels of a title don't fit, for a Marquee.
+pub fn titleOverflow(title: []const u8) i32 {
+    return marquees.Marquee.overflow(title, title_room * mono.advance);
+}
 
 /// A title, and its suffix, in title_room cells.
 pub fn fittedTitle(title: []const u8, how: TitleFit, buffer: *[4 * title_room]u8) []const u8 {
@@ -113,8 +154,12 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     canvas.fill(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = 1 }, theme.main);
 
     const top = @divTrunc(title_bar_height - mono.cap_height, 2);
-    var title_buffer: [4 * title_room]u8 = undefined;
-    mono.draw(canvas, title_x, top, fittedTitle(title, how, &title_buffer), theme.highlight);
+    if (how.moved > 0) {
+        marquees.drawLine(canvas, title_x, top, title_room * mono.advance, title, how.moved, theme.highlight);
+    } else {
+        var title_buffer: [4 * title_room]u8 = undefined;
+        mono.draw(canvas, title_x, top, fittedTitle(title, how, &title_buffer), theme.highlight);
+    }
 
     var battery_buffer: [4]u8 = undefined;
     const on_charger = status.charging or status.plugged;
@@ -173,19 +218,29 @@ pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pa
     }
 
     const indicator = pages orelse return;
+    if (!indicator.hasDots(roomForPages(hints))) {
+        var buffer: [16]u8 = undefined;
+        return mono.drawRightAligned(canvas, canvases.width - 4, text_top, indicator.text(&buffer), theme.highlight);
+    }
     for (0..indicator.count) |page| {
-        const from_right: i32 = @intCast((indicator.count - page) * 8);
+        const from_right: i32 = @intCast((indicator.count - page) * dot_advance);
         const color = if (page == indicator.current) theme.highlight else theme.main;
         canvas.fill(.{ .x = canvases.width - 2 - from_right, .y = hint_bar_top + 8, .w = 4, .h = 4 }, color);
     }
 }
 
-/// A name that fits a tile. A longer one is cut and ends in ~, as short file names once did.
-fn fitted(name: []const u8, width: i32, buffer: []u8) []const u8 {
-    return fitting.fit(name, @intCast(@max(0, @divTrunc(width - 13, mono.advance))), .{}, buffer);
+/// The room for the name of a tile, whole letters of it.
+fn nameRoom(width: i32) i32 {
+    return @divTrunc(width - 13, mono.advance) * mono.advance;
 }
 
-/// A tile with an icon read at run time, such as that of an installed app.
+/// How many pixels of a name don't fit its tile, for a Marquee.
+pub fn tileOverflow(width: i32, name: []const u8) i32 {
+    return marquees.Marquee.overflow(name, nameRoom(width));
+}
+
+/// A tile with an icon read at run time, such as that of an installed app. A name that doesn't
+/// fit is cut and ends in ~, as short file names once did, until it has moved to the left.
 pub fn drawTileWith(
     canvas: *Canvas,
     theme: *const Theme,
@@ -193,19 +248,19 @@ pub fn drawTileWith(
     icon: *const icons.Bitmap,
     name: []const u8,
     is_selected: bool,
+    moved: i32,
 ) void {
     const icon_x = rect.x + 8;
     const icon_y = rect.y + 8;
     const name_x = rect.x + 9;
     const name_y = rect.y + 44;
-    var buffer: [32]u8 = undefined;
-    const shown = fitted(name, rect.w, &buffer);
+    const name_room = nameRoom(rect.w);
 
     if (!is_selected) {
         canvas.fill(rect, theme.tile);
         canvas.strokeCorners(rect, 4, theme.main);
         icon.draw(canvas, icon_x, icon_y, theme.icon);
-        mono.draw(canvas, name_x, name_y, shown, theme.name);
+        marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.name);
         return;
     }
     canvas.fill(rect, theme.selected_tile);
@@ -213,7 +268,7 @@ pub fn drawTileWith(
         .fill => {
             canvas.strokeCorners(rect, 4, theme.highlight);
             icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
-            mono.draw(canvas, name_x, name_y, shown, theme.text_on_main);
+            marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.text_on_main);
         },
         .frame => {
             const padding = 2;
@@ -221,7 +276,7 @@ pub fn drawTileWith(
             canvas.stroke(rect, 2, theme.main);
             canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
             icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
-            mono.draw(canvas, name_x, name_y, shown, theme.name);
+            marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.name);
         },
     }
 }
@@ -235,7 +290,7 @@ pub fn drawTile(
     name: []const u8,
     is_selected: bool,
 ) void {
-    drawTileWith(canvas, theme, rect, &icon.bitmap(), name, is_selected);
+    drawTileWith(canvas, theme, rect, &icon.bitmap(), name, is_selected, 0);
 }
 
 /// One line of a list: an optional icon and a name. Without an icon the name moves left.
@@ -303,8 +358,56 @@ test "a path in the title keeps its end, and a suffix stays whole" {
     try std.testing.expectEqualStrings("calc rad real EN", fittedTitle("calc rad real", .{ .suffix = " EN" }, &buffer));
 }
 
-test "a long name is cut to fit its tile" {
-    var buffer: [32]u8 = undefined;
-    try std.testing.expectEqualStrings("settings", fitted("settings", 102, &buffer));
-    try std.testing.expectEqualStrings("christmas-~", fitted("christmas-tree", 102, &buffer));
+// Too large for the stack.
+var drawn: Canvas = .{};
+var expected: Canvas = .{};
+
+/// Whether a part of the screen is the same in both canvases.
+fn samePart(part: Rect) bool {
+    const scale: usize = drawn.scale;
+    for (0..canvases.height * scale) |y| for (0..canvases.width * scale) |x| {
+        if (!part.contains(@intCast(x / scale), @intCast(y / scale))) continue;
+        const index = y * canvases.width * scale + x;
+        if (!std.meta.eql(drawn.pixels[index], expected.pixels[index])) return false;
+    };
+    return true;
+}
+
+test "a long name is cut to fit its tile, and scrolled it shows its end" {
+    const test_theme = themes.BuiltIn.default.load();
+    const tile: Rect = .{ .x = 4, .y = 22, .w = 102, .h = 62 };
+    try std.testing.expectEqual(0, tileOverflow(tile.w, "field-notes"));
+    const overflow = tileOverflow(tile.w, "christmas-tree");
+    try std.testing.expectEqual(3 * mono.advance, overflow);
+    const icon = icons.Icon.apps.bitmap();
+    drawn.clear(test_theme.background);
+    expected.clear(test_theme.background);
+    drawTileWith(&drawn, &test_theme, tile, &icon, "christmas-tree", true, 0);
+    drawTileWith(&expected, &test_theme, tile, &icon, "christmas-~", true, 0);
+    try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+    drawTileWith(&drawn, &test_theme, tile, &icon, "christmas-tree", true, overflow);
+    drawTileWith(&expected, &test_theme, tile, &icon, "istmas-tree", true, 0);
+    // The letter before the first one leans a pixel into the room.
+    try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+}
+
+test "many pages show as a number, and so do dots that would reach the hints" {
+    const test_theme = themes.BuiltIn.default.load();
+    const hints = [_]Hint{ .{ .key = "ent", .action = "open" }, .{ .key = "tab", .action = "menu" }, .{ .key = "spc", .action = "find" } };
+    const room = roomForPages(&hints);
+    try std.testing.expect((PageIndicator{ .count = 9, .current = 0 }).hasDots(room));
+    try std.testing.expect(!(PageIndicator{ .count = 10, .current = 0 }).hasDots(room));
+    try std.testing.expect((PageIndicator{ .count = 12, .current = 0 }).hasDots(canvases.width));
+    try std.testing.expect(!(PageIndicator{ .count = 13, .current = 0 }).hasDots(canvases.width));
+    var buffer: [16]u8 = undefined;
+    const many: PageIndicator = .{ .count = 18, .current = 6 };
+    try std.testing.expectEqualStrings("7/18", many.text(&buffer));
+    // The number stays clear of Home's hints, also on the last of the most pages.
+    try std.testing.expect((PageIndicator{ .count = 32, .current = 0 }).width(room) < room);
+    drawn.clear(test_theme.background);
+    drawHintBar(&drawn, &test_theme, &hints, many);
+    expected.clear(test_theme.background);
+    drawHintBar(&expected, &test_theme, &hints, null);
+    try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width - many.width(room), .h = canvases.height }));
+    try std.testing.expect(!samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
 }

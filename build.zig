@@ -123,9 +123,45 @@ fn catalogue(b: *std.Build) void {
     }
 }
 
-/// The apps that come with the system. Each lives in apps/<name> and can be built there on
-/// its own; here each becomes qubix-<name> beside the system, which looks for it there.
-const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener", "tracker", "infrared", "camera", "recorder", "scope", "store" };
+/// The apps that come with the system. Each lives in a folder of its own and can be built there; here each becomes qubix-<name> beside the system, which looks for it there.
+const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener", "tracker", "infrared", "camera", "recorder", "scope", "store", "catalogue" };
+
+/// The folder of an app. The catalogue is the template for apps in Zig.
+fn appFolder(b: *std.Build, name: []const u8) []const u8 {
+    return if (std.mem.eql(u8, name, "catalogue")) "templates/zig" else b.fmt("apps/{s}", .{name});
+}
+
+/// Home shows the demo apps with the icons of their folders.
+fn addDemoIcons(b: *std.Build, module: *std.Build.Module) void {
+    module.addAnonymousImport("catalogue-icon", .{ .root_source_file = b.path("templates/zig/icon.txt") });
+    module.addAnonymousImport("christmas-tree-icon", .{ .root_source_file = b.path("apps/christmas-tree/icon.txt") });
+}
+
+/// Whether Rust can build for a target here: cargo is there, and so is the target's library.
+fn hasRust(b: *std.Build, rust_target: ?[]const u8) bool {
+    if (b.findProgram(.{ .names = &.{"cargo"} }) == null) return false;
+    const triple = rust_target orelse return true;
+    var exit_code: u8 = 0;
+    const folder = b.runAllowFail(&.{ "rustc", "--print", "target-libdir", "--target", triple }, &exit_code, .ignore) catch return false;
+    std.Io.Dir.cwd().access(b.graph.io, std.mem.trim(u8, folder, " \r\n"), .{}) catch return false;
+    return true;
+}
+
+/// The Christmas tree, a demo in Rust, beside the system. Cargo builds it, so a computer without
+/// Rust, or without its library for the device, leaves it out, and Home doesn't show it.
+fn addChristmasTree(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) void {
+    const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64 and !target.query.isNative();
+    // Windows names the library of the Rust code differently.
+    if (target.result.os.tag == .windows or (!is_device and !target.query.isNative())) return;
+    if (!hasRust(b, if (is_device) "aarch64-unknown-linux-gnu" else null)) {
+        std.log.info("left out christmas-tree, which needs Rust{s}", .{if (is_device) " and: rustup target add aarch64-unknown-linux-gnu" else ""});
+        return;
+    }
+    // Rust's library for the device needs glibc.
+    const wanted = if (is_device) b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu }) else target;
+    const app = b.dependency("christmas_tree", .{ .target = wanted, .optimize = optimize }).artifact("christmas_tree");
+    b.getInstallStep().dependOn(&b.addInstallArtifact(app, .{ .dest_sub_path = "qubix-christmas-tree" }).step);
+}
 /// The screens that the snapshots render: the name they are imported by, and their file.
 const snapshot_screens = [_]struct { []const u8, []const u8 }{
     .{ "calculator", "apps/calculator/src/calculator.zig" },
@@ -177,7 +213,9 @@ pub fn build(b: *std.Build) void {
             .imports = &imports,
         }),
     });
+    addDemoIcons(b, system.root_module);
     b.installArtifact(system);
+    addChristmasTree(b, target, optimize);
 
     // One program renders the snapshots: it either saves them or compares them. It renders the
     // built-in apps' screens too, each imported by name.
@@ -187,6 +225,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &imports,
     });
+    addDemoIcons(b, snapshot_root);
     for (snapshot_screens) |screen| {
         const name, const path = screen;
         snapshot_root.addImport(name, b.createModule(.{
@@ -221,7 +260,7 @@ pub fn build(b: *std.Build) void {
         const app = b.addExecutable(.{
             .name = b.fmt("qubix-{s}", .{name}),
             .root_module = b.createModule(.{
-                .root_source_file = b.path(b.fmt("apps/{s}/src/main.zig", .{name})),
+                .root_source_file = b.path(b.fmt("{s}/src/main.zig", .{appFolder(b, name)})),
                 .target = target,
                 .optimize = optimize,
                 .imports = &imports,
@@ -234,7 +273,7 @@ pub fn build(b: *std.Build) void {
             _ = headless_folder.addCopyFile(app.getEmittedBin(), app.out_filename);
         // In the app's folder, where its sample files are.
         const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app.root_module }));
-        app_tests.setCwd(b.path(b.fmt("apps/{s}", .{name})));
+        app_tests.setCwd(b.path(appFolder(b, name)));
         test_step.dependOn(&app_tests.step);
     }
     for (languages) |language| {

@@ -52,8 +52,9 @@ const Snapshot = struct {
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
-    /// With two installed apps after the built-in pages.
-    installed: bool = false,
+    /// The apps on Home: those that come with the system, also with the demos and three
+    /// installed ones, or with as many as fit.
+    apps: enum { bundled, installed, many } = .bundled,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
     /// Fresh with Linux failing: no networks, no connection, no restart.
     walkthrough: enum { none, first_launch, offer, fresh_image, fresh_image_failing } = .none,
@@ -164,7 +165,11 @@ const take_tour = "key down enter\nkey down 0\n";
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
-const installed_page = second_page ++ second_page;
+/// From page one to the demos, then over the two of them to the installed apps.
+const demo_page = repeated(second_page, 5);
+const installed_page = demo_page ++ "key down right\nkey down right\n";
+/// The menu of the selected tile, with an entry further down chosen.
+const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
 
 /// Lets that many seconds pass, one at a time.
 fn seconds(comptime count: usize) []const u8 {
@@ -196,11 +201,18 @@ fn typed(comptime line: []const u8) []const u8 {
     return drafted(line) ++ "key down enter\n";
 }
 
-const sample_installed = [_]apps.App{
-    .{ .icon = .apps, .name = "christmas-tree", .program = "app" },
-    .{ .icon = .tools, .name = "pixel-pet", .program = "app" },
+const with_installed = apps.bundled ++ apps.demos ++ [_]apps.App{
+    .{ .icon = .files, .name = "field-notes" },
+    .{ .icon = .apps, .name = "moon-phase-calendar" },
+    .{ .icon = .tools, .name = "pixel-pet" },
 };
-const with_installed = apps.built_in ++ [_][]const apps.App{&sample_installed};
+/// As many installed apps as Home shows, with numbers for names.
+const many_apps = many: {
+    @setEvalBranchQuota(20_000);
+    var list: [apps.max_installed]apps.App = undefined;
+    for (&list, 1..) |*app, number| app.* = .{ .name = std.fmt.comptimePrint("app-{d:0>2}", .{number}) };
+    break :many apps.bundled ++ list;
+};
 
 const snapshots = [_]Snapshot{
     .{ .name = "home", .events = device },
@@ -221,7 +233,18 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
-    .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
+    .{ .name = "home-demos", .events = device ++ demo_page, .apps = .installed },
+    .{ .name = "home-installed", .events = device ++ installed_page ++ "key down right\n", .apps = .installed },
+    // A long name on its way to its end.
+    .{ .name = "home-scrolled", .events = device ++ installed_page ++ "key down right\nwait 3000\n", .apps = .installed },
+    .{ .name = "home-many", .events = device ++ repeated(second_page, 6), .apps = .many },
+    .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
+    .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down right\n" ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
+    .{ .name = "home-move", .events = device ++ "key down c\n" ++ tab ++ "key down enter\nkey down c\nkey down c\n" },
+    .{ .name = "home-move-orange", .events = device ++ "theme orange\n" ++ tab ++ "key down enter\nkey down x\n", .in_documents = false },
+    .{ .name = "home-favourite", .events = device ++ second_page ++ "key down c\n" ++ tab ++ "key down x\nkey down enter\n" },
+    .{ .name = "home-reset", .events = device ++ "key down c\n" ++ tab ++ "key down x\nkey down x\nkey down x\nkey down enter\n", .in_documents = false },
+    .{ .name = "search-hidden", .events = device ++ "key down c\n" ++ menu_hide ++ "key down space\nkey down f\nkey down i\nkey down l\nkey down e\n" },
     .{ .name = "calculator", .events = device ++ calculator_lines ++ drafted("plot(square(x))"), .subject = .calculator },
     .{ .name = "calculator-orange", .events = device ++ "theme orange\n" ++ calculator_lines, .subject = .calculator, .in_documents = false },
     .{ .name = "calculator-tools", .events = device ++ calculator_lines ++ "key down tab\n", .subject = .calculator },
@@ -350,7 +373,6 @@ const switcher_apps = [_]apps.App{
     .{ .icon = .calculator, .name = "calculator", .program = "qubix-calculator" },
     .{ .icon = .gps, .name = "gps", .program = "qubix-gps", .background = true },
 };
-const switcher_pages = [_][]const apps.App{&switcher_apps};
 var previews: [switcher_apps.len][kit.preview_size]u8 = undefined;
 
 var canvas: kit.Canvas = .{};
@@ -619,7 +641,7 @@ fn openSwitcher(system: *System) void {
         }
         canvas.encodeRgb565(&previews[index]);
     }
-    system.home.pages = &switcher_pages;
+    system.home = .init(&switcher_apps);
     const programs = [_]kit.OpenProgram{
         .{ .id = 1, .path = "qubix-settings", .argument = "screen-timeout", .preview = &previews[0], .memory_kib = 9 * 1024 },
         .{ .id = 2, .path = "qubix-calculator", .argument = null, .preview = &previews[1], .memory_kib = 12 * 1024 },
@@ -655,7 +677,11 @@ fn sampleNetwork(buffer: *[32]u8) []const u8 {
 /// Renders a snapshot and returns its frame in RGB565.
 fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{ .network_name = sampleNetwork };
-    if (snapshot.installed) system.home.pages = &with_installed;
+    switch (snapshot.apps) {
+        .bundled => {},
+        .installed => system.home = .init(&with_installed),
+        .many => system.home = .init(&many_apps),
+    }
     system.walkthrough = switch (snapshot.walkthrough) {
         .none => null,
         .first_launch => Walkthrough.atLaunch(.{}, false, .{}),
