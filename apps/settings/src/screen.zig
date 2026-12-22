@@ -32,6 +32,7 @@ pub const Row = enum {
     ethernet,
     adb,
     key_repeat,
+    external_keyboards,
     battery,
     ext_power,
     grove_power,
@@ -80,6 +81,7 @@ pub const Row = enum {
             .licences => "Qubix OS and the parts by others in it",
             .adb => "For a computer on the USB cable",
             .ethernet => "Needs the side switch on Host",
+            .external_keyboards => "Over USB and Bluetooth, in every app",
             else => "",
         };
     }
@@ -139,7 +141,7 @@ pub const Group = enum {
             .sound => &.{ .volume, .mute },
             .wireless => &.{ .wifi, .networks, .bluetooth, .devices, .airplane },
             .wired => &.{ .ethernet, .adb },
-            .keys => &.{.key_repeat},
+            .keys => &.{ .key_repeat, .external_keyboards },
             .power => &.{ .battery, .ext_power, .grove_power, .restart, .power_off },
             .date_time => &.{ .network_time, .clock, .time_zone },
             .device => &.{ .about, .storage, .updates, .licences },
@@ -188,7 +190,7 @@ fn currentChoice(values: *const Values, row: Row) usize {
         .volume => values.volume / settings.percent_step,
         .screen_timeout => @backingInt(values.screen_timeout),
         .theme => @backingInt(values.theme),
-        inline .mute, .wifi, .bluetooth, .airplane, .key_repeat, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
+        inline .mute, .wifi, .bluetooth, .airplane, .key_repeat, .external_keyboards, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
         else => 0,
     };
 }
@@ -214,6 +216,7 @@ fn change(values: *Values, row: Row, raise: bool) void {
         .screen_timeout => values.screen_timeout = @fromBackingInt(@intCast(next)),
         .theme => values.theme = @fromBackingInt(@intCast(next)),
         .key_repeat => values.key_repeat = raise,
+        .external_keyboards => values.external_keyboards = raise,
         else => unreachable,
     }
 }
@@ -832,7 +835,7 @@ pub const Settings = struct {
         return b.column(.{
             self.groupRows(b, group),
             b.spacer(),
-            self.message(b) orelse if (row.kind() == .linux and row.note().len > 0) b.text(row.note()).paddingLeft(.small) else null,
+            self.message(b) orelse if ((row.kind() == .linux or row.kind() == .value) and row.note().len > 0) b.text(row.note()).paddingLeft(.small) else null,
             self.choices(b, row),
         }).gap(.screen);
     }

@@ -24,7 +24,8 @@ const right_ctrl = 97;
 const left_alt = 56;
 const right_alt = 100;
 /// What the Fn key of the device sends, and the code Linux has for Fn on other keyboards.
-const function_codes = [_]u16{ 389, 464 };
+pub const function_code = 389;
+const function_codes = [_]u16{ function_code, 464 };
 /// What the Sym key of the device sends.
 const sym_code = 383;
 
@@ -103,7 +104,8 @@ fn isSymCode(layout: Layout, code: u16) bool {
     return false;
 }
 
-fn character(layout: Layout, code: u16, shift: bool) ?u8 {
+/// What a key types, or null for one that types nothing.
+pub fn character(layout: Layout, code: u16, shift: bool) ?u8 {
     for (letter_rows) |row| {
         if (code < row.first or code >= row.first + row.letters.len) continue;
         const letter = row.letters[code - row.first];
@@ -119,6 +121,18 @@ fn character(layout: Layout, code: u16, shift: bool) ?u8 {
         },
     }
     return null;
+}
+
+/// The code that the keyboard of the device sends for a character that isn't a letter.
+pub fn deviceCode(typed: u8) ?u16 {
+    if (std.mem.indexOfScalar(u8, "1234567890", typed)) |index| return @intCast(index + 2);
+    for (sym_codes) |entry| if (entry[1] == typed) return entry[0];
+    return null;
+}
+
+/// The event file of the keyboard. The variable is the one that the stock system has for it.
+pub fn devicePath(environment: *const std.process.Environ.Map) []const u8 {
+    return environment.get("LV_LINUX_KEYBOARD_DEVICE") orelse "/dev/input/by-path/platform-3f804000.i2c-event";
 }
 
 /// Whether Fn is worth telling with a key. Fn+F already arrives as Up, with Fn still down: the

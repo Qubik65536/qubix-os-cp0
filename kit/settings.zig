@@ -90,6 +90,7 @@ pub const Setting = enum {
     bluetooth,
     airplane,
     key_repeat,
+    external_keyboards,
     ext_power,
     grove_power,
     networks,
@@ -119,6 +120,7 @@ pub const Setting = enum {
             .bluetooth => "Bluetooth",
             .airplane => "Airplane mode",
             .key_repeat => "Key repeat",
+            .external_keyboards => "External keyboards",
             .ext_power => "EXT power",
             .grove_power => "Grove power",
             .networks => "Networks",
@@ -146,7 +148,7 @@ pub const Setting = enum {
             .volume, .mute => "Sound",
             .wifi, .networks, .bluetooth, .devices, .airplane => "Wireless",
             .ethernet, .adb => "Wired",
-            .key_repeat => "Keys",
+            .key_repeat, .external_keyboards => "Keys",
             .battery, .ext_power, .grove_power, .restart, .power_off => "Power",
             .network_time, .clock, .time_zone => "Date and time",
             .storage, .updates, .about, .licences => "Device",
@@ -217,6 +219,8 @@ pub const Values = struct {
     /// Kept apart from Wi-Fi and Bluetooth, so that turning it off brings back what they were.
     airplane: bool = false,
     key_repeat: bool = true,
+    /// Whether a keyboard over USB or Bluetooth types here. Off, it is left to a desktop on an HDMI screen.
+    external_keyboards: bool = true,
     ext_power: bool = false,
     grove_power: bool = false,
     /// Every control once: the first panel_rows are on Home, the rest are spares.

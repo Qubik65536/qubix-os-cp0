@@ -14,7 +14,6 @@ const host = @import("host.zig");
 const icon = @import("icon.zig");
 const input = @import("input.zig");
 const input_method = @import("input_method.zig");
-const keyboard = @import("keyboard.zig");
 /// The limits of the kit's fixed buffers, and the log line that says one was reached.
 pub const limits = @import("limits.zig");
 const linux = @import("linux.zig");
@@ -52,6 +51,8 @@ pub const geo = @import("geo.zig");
 /// A second run of the app's own program, with root if it needs it, for a change of the system
 /// that is put back when the app ends.
 pub const helper = @import("helper.zig");
+/// The key codes of Linux, and what the keyboard of the device sends.
+pub const keyboard = @import("keyboard.zig");
 /// Where apps keep their files: the home folder, settings and state.
 pub const paths = @import("paths.zig");
 /// A small picture, such as the one an official app brings, in the colours of the theme.

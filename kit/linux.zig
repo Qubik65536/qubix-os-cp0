@@ -28,7 +28,6 @@ const Event = events.Event;
 const KeyEvent = events.KeyEvent;
 
 const default_framebuffers = [_][]const u8{ "/dev/fb_lcd", "/dev/fb0" };
-const default_keyboard = "/dev/input/by-path/platform-3f804000.i2c-event";
 
 /// How often the battery and Wi-Fi are read. Linux doesn't report a charger by itself.
 const state_interval_ms = 5000;
@@ -363,7 +362,7 @@ pub const Linux = struct {
 
     pub fn open(io: std.Io, gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) !Linux {
         const simulated = environment.get("CARDPUTER_INPUT");
-        const path = simulated orelse environment.get("LV_LINUX_KEYBOARD_DEVICE") orelse default_keyboard;
+        const path = simulated orelse keyboard.devicePath(environment);
         const framebuffer = try Framebuffer.open(io, environment);
         errdefer framebuffer.file.close(io);
         const controlled = isControlled(environment);
