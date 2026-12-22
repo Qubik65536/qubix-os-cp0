@@ -412,16 +412,20 @@ test "the app that asked last has the receiver, and the other goes on after it" 
 test "a program that needs a second signal ends, and one that works without the receiver is ended" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
-    var receiver: Receiver = .init(io, &.{ "sh", "-c", "n=0; trap 'n=$((n+1)); [ $n -ge 2 ] && echo done && exit 0' TERM; echo ready; while :; do sleep 0.01; done" });
+    // It leaves a file when it ends by itself. Killed, it would leave none.
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/ended", .{directory.sub_path});
+    var receiver: Receiver = .init(io, &.{ "sh", "-c", "n=0; trap 'n=$((n+1)); [ $n -ge 2 ] && : > \"$1\" && exit 0' TERM; echo ready; while :; do sleep 0.01; done", "sh", path });
     receiver.start();
     var buffer: [16]u8 = undefined;
     for (0..1000) |_| {
         if (receiver.read(&buffer) > 0) break;
         try io.sleep(.fromMilliseconds(5), .awake);
     }
-    const before = std.Io.Clock.awake.now(io).toMilliseconds();
     receiver.fail(.lost);
-    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < patience_ms);
+    _ = try directory.dir.statFile(io, "ended", .{});
     try std.testing.expect(receiver.command == null);
     receiver.tick(retry_ms);
     try std.testing.expect(receiver.command != null);
