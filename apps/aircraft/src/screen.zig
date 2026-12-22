@@ -35,6 +35,7 @@ pub const Source = union(enum) {
 /// Lines of a file for each tick: 200 messages a second.
 const lines_a_tick = 20;
 pub const tick_ms = 100;
+const notice_ms = 4000;
 
 /// Puts lines together from what comes in pieces.
 const LineReader = struct {
@@ -114,6 +115,9 @@ pub const Radar = struct {
     counted_at: i64 = 0,
     is_changed: bool = true,
     drawn_at: i64 = 0,
+    /// Another app gave up the receiver for this one, and the user was told.
+    is_told: bool = false,
+    notice_left_ms: u32 = 0,
 
     fn here(self: *const Radar) ?geo.Place {
         return (self.places.current() orelse return null).place;
@@ -168,6 +172,11 @@ pub const Radar = struct {
             .none => {},
             .receiver => |receiver| {
                 receiver.tick(elapsed_ms);
+                self.notice_left_ms -|= elapsed_ms;
+                if (!self.is_told and receiver.other() != null) {
+                    self.is_told = true;
+                    self.notice_left_ms = notice_ms;
+                }
                 var buffer: [4096]u8 = undefined;
                 // A limit, so that a program that never stops writing can't stop the keys.
                 for (0..32) |_| {
@@ -232,6 +241,7 @@ pub const Radar = struct {
     pub fn focused(self: *Radar, on: bool) void {
         if (self.source != .receiver) return;
         if (on) self.source.receiver.start() else self.source.receiver.stop();
+        self.is_told = false;
         self.is_changed = true;
     }
 
@@ -298,7 +308,7 @@ pub const Radar = struct {
             .missing => "no rtl-sdr",
             .no_receiver, .lost => "no receiver",
             .no_permission => "no permission",
-            .busy => "in use",
+            .busy, .taken => "in use",
             .failed => "failed",
         }, .highlight };
         return .{ b.format("{d} msg/s", .{self.rate}), .text };
@@ -433,6 +443,7 @@ pub const Radar = struct {
             else
                 kit.Hints.of(&.{ open, views, place }),
             .pages = pages,
+            .notification = if (self.notice_left_ms == 0 or self.source != .receiver) null else if (self.source.receiver.other()) |name| b.format("{s} lets go of the receiver.", .{name}) else null,
         };
     }
 

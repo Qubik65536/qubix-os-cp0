@@ -7,11 +7,16 @@
 //!     receiver.start();
 //!     on each tick: receiver.tick(elapsed_ms); const count = receiver.read(&buffer);
 //!
-//! A receiver has one user at a time, so an app stops it when it leaves the front.
+//! A receiver has one user at a time. With `share`, the app that came to the front last has it: it
+//! writes its name to ~/.local/state/qubix/usb-receiver, the one that had the receiver sees that and
+//! lets go, and goes on once the name is gone.
 
 const builtin = @import("builtin");
 const std = @import("std");
 const Command = @import("command.zig").Command;
+const paths = @import("paths.zig");
+
+const Map = std.process.Environ.Map;
 
 /// How long after a problem it tries again.
 const retry_ms = 5000;
@@ -19,6 +24,15 @@ const retry_ms = 5000;
 const settled_ms = 2000;
 /// The last errors that are kept, to tell what went wrong.
 const max_errors = 1024;
+/// How often a running app looks whether another one wants the receiver, and how long that one waits
+/// before it starts.
+const look_ms = 250;
+const hand_over_ms = 1200;
+/// How long a program has to end, less than the system gives an app that it closes, and how often it
+/// is asked.
+const patience_ms = 700;
+const ask_again_ms = 100;
+const max_name = 32;
 
 pub const Problem = enum {
     /// The program isn't installed.
@@ -27,6 +41,8 @@ pub const Problem = enum {
     no_permission,
     /// Another program or a driver of the kernel has it.
     busy,
+    /// Another app of Qubix has it, see `share`.
+    taken,
     /// It worked, and then the program ended, as when the receiver was pulled out.
     lost,
     failed,
@@ -38,6 +54,7 @@ pub const Problem = enum {
             .no_receiver => "No USB receiver.",
             .no_permission => "The receiver may not be used.",
             .busy => "The receiver is in use.",
+            .taken => "Another app has the receiver.",
             .lost => "The receiver is gone.",
             .failed => "The receiver doesn't start.",
         };
@@ -50,6 +67,7 @@ pub const Problem = enum {
             .no_receiver => "Plug one with an RTL2832U into the USB-A port, and set the switch on the side to Host. It starts by itself.",
             .no_permission => "In Terminal: sudo usermod -aG plugdev $USER. Then restart the device.",
             .busy => "Close the other program that uses it. If there is none, unplug the receiver and plug it in again.",
+            .taken => "The app that came to the front last has it. This one goes on when that one lets go.",
             .lost => "Is it still plugged in? It starts again by itself.",
             .failed => "Run rtl_test in Terminal to see why. It is tried again every few seconds.",
         };
@@ -66,6 +84,8 @@ fn problemIn(errors: []const u8) ?Problem {
         .{ "fix the device permissions", .no_permission },
         .{ "usb_claim_interface error -6", .busy },
         .{ "device is claimed", .busy },
+        // setpriv, which an app can put before the program, starts also without it.
+        .{ "failed to execute", .missing },
     };
     for (signs) |sign| if (std.mem.indexOf(u8, errors, sign[0]) != null) return sign[1];
     return null;
@@ -83,9 +103,103 @@ pub const Receiver = struct {
     retry_left_ms: u32 = 0,
     errors: [max_errors]u8 = undefined,
     errors_length: usize = 0,
+    /// The name of this app for the others, or nothing without `share`.
+    name: []const u8 = "",
+    claim_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    claim_length: usize = 0,
+    since_look_ms: u32 = 0,
+    other_buffer: [max_name]u8 = undefined,
+    other_length: usize = 0,
 
     pub fn init(io: std.Io, argv: []const []const u8) Receiver {
         return .{ .io = io, .argv = argv };
+    }
+
+    /// Shares the receiver with the other apps of Qubix. The name is this app's, and must outlive this.
+    pub fn share(self: *Receiver, environment: *const Map, name: []const u8) void {
+        self.name = name;
+        self.claim_length = (paths.state(environment, "usb-receiver", &self.claim_buffer) orelse return).len;
+    }
+
+    /// The other app that had the receiver when this one asked for it, or that has it now.
+    pub fn other(self: *const Receiver) ?[]const u8 {
+        return if (self.other_length > 0) self.other_buffer[0..self.other_length] else null;
+    }
+
+    /// Who wants the receiver.
+    fn claimant(self: *const Receiver, buffer: *[max_name]u8) ?[]const u8 {
+        if (self.claim_length == 0 or builtin.os.tag == .freestanding) return null;
+        const text = std.Io.Dir.cwd().readFile(self.io, self.claim_buffer[0..self.claim_length], buffer) catch return null;
+        const name = std.mem.trim(u8, text, " \r\n");
+        return if (name.len > 0) name else null;
+    }
+
+    fn remember(self: *Receiver, name: []const u8) void {
+        @memcpy(self.other_buffer[0..name.len], name);
+        self.other_length = name.len;
+    }
+
+    fn claim(self: *Receiver) void {
+        self.other_length = 0;
+        if (self.claim_length == 0 or builtin.os.tag == .freestanding) return;
+        var buffer: [max_name]u8 = undefined;
+        if (self.claimant(&buffer)) |name| if (!std.mem.eql(u8, name, self.name)) self.remember(name);
+        const path = self.claim_buffer[0..self.claim_length];
+        paths.makeParent(self.io, path) catch {};
+        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = self.name }) catch |err| std.log.info("can't ask for the receiver: {t}", .{err});
+    }
+
+    fn unclaim(self: *Receiver) void {
+        var buffer: [max_name]u8 = undefined;
+        const name = self.claimant(&buffer) orelse return;
+        if (std.mem.eql(u8, name, self.name)) std.Io.Dir.cwd().deleteFile(self.io, self.claim_buffer[0..self.claim_length]) catch {};
+    }
+
+    /// Reads and drops what the program still writes. True once it has closed its output, as when it
+    /// ended.
+    fn hasEnded(command: *Command) bool {
+        var buffer: [4096]u8 = undefined;
+        for (0..256) |_| if ((command.read(&buffer) catch return true) == 0) return false;
+        return false;
+    }
+
+    /// Ends the program and waits for it, so that the receiver is free afterwards. It is asked more
+    /// than once: rtl_tcp takes the first signal for the end of its connection and listens again. It
+    /// is killed only if it doesn't end, as that leaves the receiver switched on and warm.
+    fn halt(self: *Receiver) void {
+        const command = if (self.command) |*running| running else return;
+        defer self.command = null;
+        if (builtin.os.tag == .windows or builtin.os.tag == .freestanding) return command.stop();
+        const pid = command.child.id orelse return command.stop();
+        var waited: u32 = 0;
+        while (waited < patience_ms) : (waited += 10) {
+            if (waited % ask_again_ms == 0) std.posix.kill(pid, .TERM) catch break;
+            if (hasEnded(command)) {
+                _ = command.wait();
+                return;
+            }
+            self.io.sleep(.fromMilliseconds(10), .awake) catch break;
+        }
+        std.posix.kill(pid, .KILL) catch {};
+        command.stop();
+    }
+
+    /// Looks whether another app wants the receiver, or has let go of it.
+    fn look(self: *Receiver, elapsed_ms: u32) void {
+        self.since_look_ms +|= elapsed_ms;
+        if (self.claim_length == 0 or self.since_look_ms < look_ms) return;
+        self.since_look_ms = 0;
+        var buffer: [max_name]u8 = undefined;
+        const name = self.claimant(&buffer);
+        if (name == null or std.mem.eql(u8, name.?, self.name)) {
+            if (self.problem != .taken) return;
+            self.problem = null;
+            self.claim();
+            return self.launch();
+        }
+        self.remember(name.?);
+        self.halt();
+        self.problem = .taken;
     }
 
     fn launch(self: *Receiver) void {
@@ -100,18 +214,32 @@ pub const Receiver = struct {
         };
     }
 
+    /// Starts the program. Another app that has the receiver gets a moment to let go of it.
     pub fn start(self: *Receiver) void {
-        if (self.is_wanted) return;
+        if (self.is_wanted and self.problem != .taken) return;
         self.is_wanted = true;
-        self.launch();
+        self.problem = null;
+        self.since_look_ms = 0;
+        self.claim();
+        if (self.other() == null) return self.launch();
+        self.retry_left_ms = hand_over_ms;
     }
 
     /// Ends the program and lets go of the receiver.
     pub fn stop(self: *Receiver) void {
+        if (!self.is_wanted) return;
         self.is_wanted = false;
         self.problem = null;
-        if (self.command) |*command| command.stop();
-        self.command = null;
+        self.halt();
+        self.unclaim();
+    }
+
+    /// Ends a program that goes on although the receiver has a problem, and tries again later, as after
+    /// one that ended by itself.
+    pub fn fail(self: *Receiver, problem: Problem) void {
+        self.halt();
+        self.problem = problem;
+        self.retry_left_ms = retry_ms;
     }
 
     /// The program runs and nothing has gone wrong with it.
@@ -162,6 +290,8 @@ pub const Receiver = struct {
 
     pub fn tick(self: *Receiver, elapsed_ms: u32) void {
         if (!self.is_wanted) return;
+        self.look(elapsed_ms);
+        if (self.problem == .taken) return;
         if (self.command == null) {
             self.retry_left_ms -|= elapsed_ms;
             // The problem stays until the program has the receiver, so the screen doesn't flicker.
@@ -233,4 +363,67 @@ test "it reads the output, notices the end and starts again" {
     receiver.stop();
     receiver.tick(retry_ms);
     try std.testing.expect(receiver.command == null);
+}
+
+test "the app that asked last has the receiver, and the other goes on after it" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try directory.dir.realPath(io, &home);
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HOME", home[0..length]);
+    var music: Receiver = .init(io, &.{ "sleep", "5" });
+    var planes: Receiver = .init(io, &.{ "sleep", "5" });
+    music.share(&environment, "music");
+    planes.share(&environment, "planes");
+    music.start();
+    try std.testing.expect(music.command != null and music.other() == null);
+    planes.start();
+    try std.testing.expectEqualStrings("music", planes.other().?);
+    // It waits until the first one has let go.
+    try std.testing.expect(planes.command == null and planes.problem == null);
+    music.tick(look_ms);
+    try std.testing.expect(music.command == null);
+    try std.testing.expectEqual(.taken, music.problem.?);
+    try std.testing.expectEqualStrings("planes", music.other().?);
+    planes.tick(hand_over_ms);
+    try std.testing.expect(planes.command != null);
+    music.tick(60_000);
+    try std.testing.expect(music.command == null);
+    planes.stop();
+    music.tick(look_ms);
+    try std.testing.expect(music.command != null and music.problem == null);
+    // An app that comes back to the front asks again.
+    planes.start();
+    music.tick(look_ms);
+    music.start();
+    try std.testing.expect(music.problem == null);
+    planes.tick(look_ms);
+    try std.testing.expectEqual(.taken, planes.problem.?);
+    music.stop();
+    planes.stop();
+    var buffer: [max_name]u8 = undefined;
+    try std.testing.expectEqual(null, music.claimant(&buffer));
+}
+
+test "a program that needs a second signal ends, and one that works without the receiver is ended" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var receiver: Receiver = .init(io, &.{ "sh", "-c", "n=0; trap 'n=$((n+1)); [ $n -ge 2 ] && echo done && exit 0' TERM; echo ready; while :; do sleep 0.01; done" });
+    receiver.start();
+    var buffer: [16]u8 = undefined;
+    for (0..1000) |_| {
+        if (receiver.read(&buffer) > 0) break;
+        try io.sleep(.fromMilliseconds(5), .awake);
+    }
+    const before = std.Io.Clock.awake.now(io).toMilliseconds();
+    receiver.fail(.lost);
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < patience_ms);
+    try std.testing.expect(receiver.command == null);
+    receiver.tick(retry_ms);
+    try std.testing.expect(receiver.command != null);
+    receiver.stop();
 }

@@ -62,6 +62,7 @@ pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     if (environment.get("QUBIX_RTL_ADSB")) |program| arguments[0] = program;
     receiver = .init(io, &arguments);
+    receiver.share(environment, "aircraft");
     if (try kit.caps.Check.isAsked(init)) return check(io);
     defer receiver.stop();
     const is_emulated = environment.get("QUBIX_FRAMEBUFFER") != null;
