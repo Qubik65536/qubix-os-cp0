@@ -13,8 +13,6 @@ const Text = @import("text.zig").Text;
 
 const Folders = installed_apps.Folders;
 
-/// How long a download from the web may go without a byte before it stops.
-pub const timeout_ms = 20_000;
 /// How much of a package a tick copies from a folder.
 const chunk_size = 16 * 1024;
 
@@ -48,8 +46,6 @@ pub const Job = struct {
     to: ?std.Io.File = null,
     on_web: bool = false,
     transfer: sources.Transfer = .{},
-    /// Time since the last byte from the web.
-    waited_ms: u32 = 0,
     problem: ?anyerror = null,
     chunk: [chunk_size]u8 = undefined,
 
@@ -126,16 +122,11 @@ pub const Job = struct {
     /// Copies a chunk from the store folder, or looks how far the web is.
     fn download(self: *Job, elapsed_ms: u32) !void {
         if (self.on_web) {
-            const received = self.transfer.received.load(.acquire);
-            self.waited_ms = if (received != self.received) 0 else self.waited_ms +| elapsed_ms;
-            self.received = received;
-            if (self.transfer.finished()) {
-                try self.transfer.result;
-                self.hasher = self.transfer.hasher;
-                self.received = self.transfer.received.load(.acquire);
-            } else if (self.waited_ms > timeout_ms) {
-                return error.Timeout;
-            } else return;
+            const is_finished = self.transfer.finished();
+            self.received = self.transfer.received.load(.acquire);
+            if (!is_finished) return if (self.transfer.isSilent(elapsed_ms)) error.Timeout else {};
+            try self.transfer.result;
+            self.hasher = self.transfer.hasher;
         } else {
             // A job shown for a picture has no file, and stays where it is.
             const from = self.from orelse return;

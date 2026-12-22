@@ -11,6 +11,11 @@ const package = @import("package.zig");
 
 /// The longest web address or path the Store keeps.
 pub const max_place = 512;
+/// How long a download from the web may go without a byte before it stops.
+pub const timeout_ms = 20_000;
+/// The most that one look at a download counts, because the app may have been paused since the
+/// last one, and the server is not to blame for that.
+const max_step_ms = 1000;
 
 /// The value of `store-url` in a settings file of `key value` lines.
 pub fn storeUrlIn(text: []const u8) ?[]const u8 {
@@ -81,6 +86,9 @@ pub const Transfer = struct {
     hasher: package.Sha256 = .init(.{}),
     result: anyerror!void = {},
     future: ?std.Io.Future(void) = null,
+    /// What had come at the last look, and the time since it last grew.
+    seen: u64 = 0,
+    waited_ms: u32 = 0,
 
     pub const Sink = union(enum) {
         memory: []u8,
@@ -154,6 +162,15 @@ pub const Transfer = struct {
         future.await(self.io);
         self.future = null;
         return true;
+    }
+
+    /// Whether nothing has come for longer than the Store waits. The app asks on each tick,
+    /// with the time since the last one.
+    pub fn isSilent(self: *Transfer, elapsed_ms: u32) bool {
+        const received = self.received.load(.acquire);
+        self.waited_ms = if (received != self.seen) 0 else self.waited_ms + @min(elapsed_ms, max_step_ms);
+        self.seen = received;
+        return self.waited_ms > timeout_ms;
     }
 
     /// Stops the download and waits for it. A read that waits for the network ends at once.
@@ -269,6 +286,17 @@ test "a download from a server that doesn't answer stops at once" {
     transfer.cancel();
     try std.testing.expect(before.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 5_000);
     try std.testing.expect(!transfer.isRunning());
+}
+
+test "a server that stays silent is noticed, and a pause of the app isn't silence" {
+    var transfer: Transfer = .{};
+    // Ten minutes in the background are one step.
+    try std.testing.expect(!transfer.isSilent(600_000));
+    for (0..19) |_| try std.testing.expect(!transfer.isSilent(1000));
+    transfer.received.store(1, .release);
+    try std.testing.expect(!transfer.isSilent(1000));
+    for (0..20) |_| try std.testing.expect(!transfer.isSilent(1000));
+    try std.testing.expect(transfer.isSilent(1000));
 }
 
 test "a web address that can't be reached ends the transfer with an error" {

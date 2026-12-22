@@ -129,8 +129,6 @@ pub const Store = struct {
     load_problem: ?anyerror = null,
     index: [max_index]u8 = undefined,
     index_transfer: sources.Transfer = .{},
-    index_received: u64 = 0,
-    index_waited_ms: u32 = 0,
     catalogue: Catalogue = .{},
     installed: Installed = .{},
     lists: Lists = .{},
@@ -431,10 +429,7 @@ pub const Store = struct {
             transfer.result catch |err| return self.failLoading(err);
             return self.useIndex(transfer.bytes());
         }
-        const received = transfer.received.load(.acquire);
-        self.index_waited_ms = if (received != self.index_received) 0 else self.index_waited_ms +| elapsed_ms;
-        self.index_received = received;
-        if (self.index_waited_ms > jobs.timeout_ms) {
+        if (transfer.isSilent(elapsed_ms)) {
             transfer.cancel();
             self.failLoading(error.Timeout);
         }
