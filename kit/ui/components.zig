@@ -322,7 +322,8 @@ const ScrollData = struct { first: usize, visible: usize, total: usize };
 fn thumbOf(data: ScrollData, height: i32) struct { top: i32, length: i32 } {
     const total: i32 = @intCast(data.total);
     const visible: i32 = @intCast(data.visible);
-    const length = @max(1, @divTrunc(height * visible, total));
+    // Of a very long list it stays large enough to see.
+    const length = @min(height, @max(6, @divTrunc(height * visible, total)));
     const first: i32 = @intCast(@min(data.first, data.total - data.visible));
     return .{ .top = @divTrunc((height - length) * first, total - visible), .length = length };
 }
@@ -342,7 +343,7 @@ test "the thumb of a long list shows at the top, in the middle and at the bottom
     // 4 rows of 1000 on a track of 104 pixels.
     const top = thumbOf(.{ .first = 0, .visible = 4, .total = 1000 }, 104);
     try std.testing.expectEqual(0, top.top);
-    try std.testing.expectEqual(1, top.length);
+    try std.testing.expectEqual(6, top.length);
     const middle = thumbOf(.{ .first = 498, .visible = 4, .total = 1000 }, 104);
     try std.testing.expect(middle.top > 40 and middle.top < 63);
     const bottom = thumbOf(.{ .first = 996, .visible = 4, .total = 1000 }, 104);

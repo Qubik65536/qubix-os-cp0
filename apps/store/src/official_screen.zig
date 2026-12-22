@@ -527,7 +527,8 @@ pub const Official = struct {
                 if (entry.code.len > 0) ui.pair("Code", entry.code, .{}) else null,
             }),
             lines,
-            self.statusPart(ui),
+            // The prompt covers what is here, and says itself what goes on.
+            if (self.password.isOpen()) null else self.statusPart(ui),
         });
         ui.add(body);
         if (self.password.isOpen()) self.password.show(ui, body);
