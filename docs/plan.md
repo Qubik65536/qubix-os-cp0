@@ -14,26 +14,27 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Finish the apps that have missing parts**, [step 1 below](#next). Built and tried on the device on Dec 22, 2026:
-[Settings](design.md#settings), whose switches still need a try with the owner's yes,
+**Try the installed package on the device.** The [Debian package](install.md) puts Qubix OS beside the stock launcher,
+and [either can start with the device](design.md#switching-the-default-launcher). It passed 30 checks in a container on
+Dec 22, 2026. The [steps for the device](hardware-tests.md#15-the-installed-package) take ten minutes, and installing it there
+needs the owner's yes.
+
+Built on Dec 22, 2026 and tried on the device: [All apps](design.md#all-apps) and Remove,
+[Music](design.md#local-music-and-bluetooth-receiver), [Settings](design.md#settings),
 [screenshots](design.md#screenshots) with Fn+J, the [screen timeout](design.md#the-screen-timeout) in every app, Ctrl+P
 to see a typed password, copying and moving in [Files](design.md#files), voice in
 [Messages](design.md#lora-text-and-voice) over the simulated radio, and [Satellites](design.md#satellites).
-[Aircraft](design.md#aircraft) and [Radio](design.md#radio) are built and wait for a USB receiver.
+[External keyboards](design.md#external-keyboards) work there with one that Linux simulates.
 
-[All apps](design.md#all-apps), Remove and [Music](design.md#local-music-and-bluetooth-receiver) are built and
-tried on the device (Dec 22, 2026), with the password too. Still to try there, by the owner: music from another
-device over Bluetooth.
-The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
-colours of the theme.
-The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
-cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
-[guides](user-guide.md) are built (Dec 21, 2026).
+**Still to try, by the owner** with the [hardware tests](hardware-tests.md):
 
-Before it, on Dec 21, 2026, every app was compared with its design, code, tests and pictures,
-and every bug found got a fix with a test. On the device, all that need no cap were opened and
-tried. Still to try there: Listener, NFC and Infrared, which speak to their hardware as soon
-as they open, and Keyboard, GPS and Messages with their hardware.
+| What | Why it waits |
+| --- | --- |
+| The switches of Settings for Wi-Fi, Bluetooth, airplane mode, ADB and 5 V | They can cut the connection to the device |
+| Keyboard over USB and Bluetooth LE, a real USB or Bluetooth keyboard, music from another device | They need a second device |
+| [Radio](design.md#radio) and [Aircraft](design.md#aircraft) | They need a USB receiver |
+| Listener, NFC, Infrared, GPS and Messages | They need the caps |
+| The [warning of a low battery](design.md#low-battery) | It needs a battery that runs down |
 
 ### Where things stand (Dec 21, 2026)
 
@@ -338,15 +339,11 @@ What to try in each:
 
 In this order:
 
-1. **Finish the apps that have missing parts**. USB webcams are not needed. [External
-   keyboards](design.md#external-keyboards) are built (Dec 22, 2026); their
-   [hardware tests](hardware-tests.md#13-external-keyboards) are still to do.
+1. **Try the [Debian package](install.md) on the device**, as [above](#now).
 2. **Try [Radio](design.md#radio) and [Aircraft](design.md#aircraft) with a USB receiver.** Both are built, and so are
    [Satellites](design.md#satellites) (Dec 22, 2026); the
    [hardware tests](hardware-tests.md#11-satellites) of all three are still to do.
-3. **Try the [Debian package](install.md) on the device**, with the [steps](hardware-tests.md#15-the-installed-package).
-   It is built, with [switching the default launcher](design.md#switching-the-default-launcher) and the way back
-   (Dec 22, 2026), and passed its tests in a container.
+3. **Let a [music card](design.md#nfc) of NFC start its album in Music.** The system has to hand an album to an app that may play already.
 4. **What the first release still needs**: the other [hardware tests](hardware-tests.md), and the owner's yes to a version
    tag. Your own [themes](design.md#themes) come after it.
 
