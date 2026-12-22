@@ -312,6 +312,25 @@ pub const Layout = struct {
         return place;
     }
 
+    /// As `step`, but past the last page comes the first one again, and before the first the last.
+    pub fn stepAround(self: *const Layout, place: Place, direction: Direction) Place {
+        const to = self.step(place, direction);
+        if (self.count == 1 or !std.meta.eql(to, place)) return to;
+        return switch (direction) {
+            .left => self.enter(place, self.count - 1, columns - 1),
+            .right => self.enter(place, 0, 0),
+            .up, .down => place,
+        };
+    }
+
+    /// The same place on the next page, or on the one before. `around` goes on past the ends.
+    pub fn turn(self: *const Layout, place: Place, is_forward: bool, around: bool) Place {
+        const last = self.count - 1;
+        if (!around and place.page == if (is_forward) last else 0) return place;
+        const target = (place.page + if (is_forward) 1 else last) % self.count;
+        return .{ .page = target, .slot = @min(place.slot, self.pages[target].count - 1) };
+    }
+
     fn enter(self: *const Layout, from: Place, index: usize, column: usize) Place {
         const last = self.pages[index].count - 1;
         const row = from.slot / columns * columns;

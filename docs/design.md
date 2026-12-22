@@ -89,7 +89,11 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
   percent sign: orange while the battery charges, muted when it is full and takes no current.
   A full battery that stays on the charger drops to about 97% before it charges again. That is
   normal, and spares it.
-- At the right edge you get to the next page, at the left edge to the one before.
+- At the right edge you get to the next page, at the left edge to the one before. After the last page
+  comes the first one again, and before the first the last. A held key stops there, so you don't run
+  past the end; press again to go on.
+- `L` and `M`, which have Page Up and Page Down printed on them, turn a whole page. The selected tile
+  keeps its place. In [All apps](#all-apps) they move by ten apps.
 - The dots show the page. From seven pages on they don't fit beside the hints, and the bar shows
   a number instead, such as `7/18`.
 - Tab opens the [menu of a tile](#the-menu-of-a-tile), which moves and hides it.

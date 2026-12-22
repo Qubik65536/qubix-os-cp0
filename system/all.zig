@@ -44,6 +44,7 @@ const hints = [_]kit.widgets.Hint{
 /// The keys that only the help lists.
 const others = [_]kit.widgets.Hint{
     .{ .key = "fxzc", .action = "move" },
+    .{ .key = "l/m", .action = "ten apps up or down" },
     .{ .key = "esc", .action = "home" },
     .{ .key = "d", .action = "quick controls" },
 };
@@ -182,6 +183,12 @@ pub const All = struct {
         self.marquee.restart();
         if (home.directionOf(event)) |direction| {
             self.move(direction, self.count(layout));
+            return .none;
+        }
+        if (home.isPageForward(event)) |is_forward| {
+            const last = self.count(layout) - 1;
+            self.selected = if (is_forward) @min(self.selected + rows * columns, last) else self.selected -| rows * columns;
+            self.follow();
             return .none;
         }
         if (event.phase() != .press or event.ctrl or event.alt) return .none;

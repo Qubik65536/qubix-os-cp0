@@ -54,7 +54,8 @@ scrolls, so you can read all of it.
 
 | Key | What it does |
 | --- | --- |
-| **F X Z C** | move; past the edge, turn the page |
+| **F X Z C** | move; past the edge, turn the page. The pages go round |
+| **L M** | the page before, the next page |
 | **Enter** | open the tile |
 | **1** to **6** | open a tile of this page, counted from the top left |
 | **7 8 9 0** | open a favourite from any page: Messages, SSH, Terminal and Files at first |
@@ -84,6 +85,7 @@ official catalogue have the mark **official**. The ones in this picture are inve
 | Key | What it does |
 | --- | --- |
 | **F X Z C** | move |
+| **L M** | ten apps up or down |
 | **Enter** | open the app; closing it goes back to Home |
 | **Tab**, tapped | the menu of the app |
 | **Space** | search |

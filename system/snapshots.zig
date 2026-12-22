@@ -307,9 +307,9 @@ const with_official = with_installed ++ [_]apps.App{
 /// Official apps from before Qubix, one with the name of a built-in one.
 const with_before = built ++ [_]apps.App{
     .{ .id = "official:lens", .icon = .camera, .name = "Camera" },
-    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup" },
-    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio" },
-    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart" },
+    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup", .picture = &drawings.pictures[0] },
+    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio", .picture = &drawings.pictures[1] },
+    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
 };
 /// All apps, with Dice Cup selected.
 const all_apps = "key down a\nkey down x\nkey down x\nkey down x\n";

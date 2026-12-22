@@ -45,6 +45,15 @@ pub fn directionOf(event: kit.KeyEvent) ?Direction {
     };
 }
 
+/// Whether a key turns to the next page or to the one before. Page Up and Page Down are printed on L
+/// and M, which work without Fn too, as F, X, Z and C do.
+pub fn isPageForward(event: kit.KeyEvent) ?bool {
+    if (event.ctrl or event.alt) return null;
+    if (event.is(.pgdn) or (event.key == .character and event.key.character == 'm')) return true;
+    if (event.is(.pgup) or (event.key == .character and event.key.character == 'l')) return false;
+    return null;
+}
+
 const tile_width = 102;
 
 fn tileRect(index: usize) kit.Rect {
@@ -73,6 +82,7 @@ const hints = [_]kit.widgets.Hint{
 /// The keys of Home that only the help lists.
 const others = [_]kit.widgets.Hint{
     .{ .key = "fxzc", .action = "move" },
+    .{ .key = "l/m", .action = "turn the page" },
     .{ .key = "1-6", .action = "open a tile" },
     .{ .key = "7-0", .action = "open a favourite" },
     .{ .key = "d", .action = "quick controls" },
@@ -397,7 +407,10 @@ pub const Home = struct {
         switch (self.mode) {
             .tiles => {
                 if (!event.down) return .none;
-                if (directionOf(event)) |direction| self.place = self.layout.step(self.place, direction);
+                // A held key stops at the last page, so that nobody runs past it. A new press goes on.
+                if (directionOf(event)) |direction| {
+                    self.place = if (is_press) self.layout.stepAround(self.place, direction) else self.layout.step(self.place, direction);
+                } else if (isPageForward(event)) |is_forward| self.place = self.layout.turn(self.place, is_forward, is_press);
                 if (!is_press) return .none;
                 if (event.key == .character and is_plain) if (self.numbered(event.key.character, favourites)) |found| return .{ .open = found };
                 if (event.is(.enter)) return .{ .open = self.app().* };
@@ -607,9 +620,9 @@ test "the title is the user and the device, and long names keep the most room" {
     try std.testing.expect(userOf(passwd, 7) == null);
 }
 
-test "the arrows move between tiles and stop at the edges" {
+test "the arrows move between tiles and stop at the top and bottom" {
     var home: Home = .{};
-    pressKeys(&home, "zf"); // already at the top left
+    pressKeys(&home, "ff"); // already at the top
     try expectSelected(&home, 0, "settings");
     pressKeys(&home, "cx");
     try expectSelected(&home, 0, "ssh");
@@ -626,8 +639,34 @@ test "the edge leads to the next page and back, in the same row" {
     pressKeys(&home, "zzz");
     try expectSelected(&home, 0, "tailscale");
     try std.testing.expect(home.select("key-lab"));
-    pressKeys(&home, "cc"); // the last tile of the last page
-    try expectSelected(&home, 4, "key-lab");
+    // A held key stops at the last tile of the last page. A new press goes on to the first page.
+    const held: kit.KeyEvent = .{ .key = .{ .character = 'c' }, .down = true, .repeat = true };
+    var favourites = default_favourites;
+    for (0..9) |_| _ = home.handleKey(held, &favourites);
+    const last = home.place;
+    try std.testing.expectEqual(home.layout.count - 1, last.page);
+    pressKeys(&home, "c");
+    try std.testing.expectEqual(0, home.place.page);
+    pressKeys(&home, "z");
+    try std.testing.expectEqual(last.page, home.place.page);
+}
+
+test "L and M turn whole pages, go round, and stop at the ends while held" {
+    var home: Home = .{};
+    const count = home.layout.count;
+    pressKeys(&home, "c");
+    for (1..count + 1) |turned| {
+        pressKeys(&home, "m");
+        try std.testing.expectEqual(turned % count, home.place.page);
+        try std.testing.expect(home.place.slot < home.layout.page(home.place.page).len);
+    }
+    var favourites = default_favourites;
+    _ = home.handleKey(.{ .key = .{ .named = .pgup }, .down = true }, &favourites);
+    try std.testing.expectEqual(count - 1, home.place.page);
+    _ = home.handleKey(.{ .key = .{ .named = .pgdn }, .down = true }, &favourites);
+    try std.testing.expectEqual(0, home.place.page);
+    for (0..count + 3) |_| _ = home.handleKey(.{ .key = .{ .character = 'm' }, .down = true, .repeat = true }, &favourites);
+    try std.testing.expectEqual(count - 1, home.place.page);
 }
 
 test "enter opens the selected app, once for a press" {
