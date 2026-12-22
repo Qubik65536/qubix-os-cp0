@@ -1,0 +1,4 @@
+; The app's screens: every .ml file here. They are a library, so that the tests can use them.
+(library
+ (name screens)
+ (libraries qubix model))

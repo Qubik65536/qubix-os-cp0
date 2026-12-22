@@ -1,4 +1,4 @@
-(* Tests of Counter: each gives it keys and checks the model it gives back. *)
+(* Tests of the Counter screen: each gives it keys and checks the model it gives back. *)
 
 open Qubix
 open Screens
@@ -14,23 +14,21 @@ let press model keys = List.fold_left (fun (model, _) key -> Counter.update mode
 
 let test_count () =
   let more, _ = press (Counter.init ()) [ typed 'c' ] in
-  check "C adds one" (more.value = 8);
+  check "C adds one" (more.count = 8);
   let less, _ = press more [ typed 'z' ] in
-  check "Z takes one away" (less.value = 7)
+  check "Z takes one away" (less.count = 7)
 
-let test_limits () =
-  let lowest, _ = press { (Counter.init ()) with value = 0 } [ key Key.left ] in
-  check "0 is the least" (lowest.value = 0);
-  let one, _ = press lowest [ key Key.right ] in
-  check "Right adds one" (one.value = 1);
-  let highest, _ = press { (Counter.init ()) with value = 65535 } [ key Key.right ] in
-  check "65535 is the most" (highest.value = 65535)
+let test_arrows () =
+  let more, _ = press (Counter.init ()) [ key Key.right ] in
+  check "Right adds one" (more.count = 8);
+  let less, _ = press more [ key Key.left ] in
+  check "Left takes one away" (less.count = 7)
 
 let test_reset () =
   let kept, _ = press (Counter.init ()) [ key Key.enter; key Key.enter ] in
-  check "Keep keeps the count" (kept.question = None && kept.value = 7);
+  check "Keep keeps the count" (kept.question = None && kept.count = 7);
   let reset, _ = press kept [ key Key.enter; typed 'c'; key Key.enter ] in
-  check "Reset sets it to 0" (reset.value = 0)
+  check "Reset sets it to 0" (reset.count = 0)
 
 let test_leave () =
   let closed, action = press (Counter.init ()) [ key Key.enter; key Key.esc ] in
@@ -39,7 +37,7 @@ let test_leave () =
 
 let () =
   test_count ();
-  test_limits ();
+  test_arrows ();
   test_reset ();
   test_leave ();
   print_endline "counter: all tests passed"

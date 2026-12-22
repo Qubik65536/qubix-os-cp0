@@ -1,7 +1,8 @@
-//! Opens the counter as the root screen. To open a menu instead, register another root here.
+//! Opens the Counter screen first. To open a menu instead, register another root here.
 
-mod counter;
+mod model;
+mod screens;
 
-use counter::Counter;
+use screens::counter::Counter;
 
 qubix::app!(Counter);

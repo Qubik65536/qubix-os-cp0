@@ -1,9 +1,9 @@
 (* The commands: new, install, uninstall, apps, run, test and compare. device.ml has push and the other device commands. *)
 
 type language = {
-  (* Fills in the app's name and the path to the kit, given the template's path to the kit, a
-     file's path in the template and its text. *)
-  customise : name:string -> template_kit:string -> kit:string -> string -> string -> (string, string) result;
+  (* Fills in the app's name and the path to the kit, given the app's folder from the repository,
+     the template's path to the kit, a file's path in the template and its text. *)
+  customise : name:string -> place:string -> template_kit:string -> kit:string -> string -> string -> (string, string) result;
   build : string list;
   (* Where the build puts the program, given the app's folder. *)
   program : string -> string;
@@ -15,16 +15,56 @@ let conf_with_name name text =
   |> List.map (fun line -> if String.starts_with ~prefix:"name =" line then "name = " ^ name else line)
   |> String.concat "\n"
 
+(* Replaces each text by its partner, all in one pass, so that no replacement is replaced again.
+   Where two of them start at one place, the first of the list counts. *)
+let replace_all pairs text =
+  let result = Buffer.create (String.length text) in
+  let starts at part = at + String.length part <= String.length text && String.sub text at (String.length part) = part in
+  let rec go at =
+    if at < String.length text then
+      match List.find_opt (fun (part, _) -> starts at part) pairs with
+      | Some (part, replacement) ->
+          Buffer.add_string result replacement;
+          go (at + String.length part)
+      | None ->
+          Buffer.add_char result text.[at];
+          go (at + 1)
+  in
+  go 0;
+  Buffer.contents result
+
+(* README.md and AGENTS.md of a starter are written for an app called my-app in apps/, but with
+   links from the starter's own folder, so that they work there too. An app elsewhere gets its own
+   place in the commands and its own way to the repository in the links. *)
+let guide ~name ~place ~template_kit ~kit text =
+  let template_root = Filename.dirname template_kit and root = Filename.dirname kit in
+  let plain = String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.' | '/' -> true | _ -> false) in
+  let shell path = if plain path then path else Filename.quote path in
+  (* A space would end a Markdown link. *)
+  let link path = String.concat "%20" (String.split_on_char ' ' path) in
+  replace_all
+    [
+      ("](" ^ template_root, "](" ^ link root);
+      ("cd " ^ template_root ^ "/emulator", "cd " ^ shell (root ^ "/emulator"));
+      ("cd " ^ template_root, "cd " ^ shell root);
+      (template_root, root);
+      ("apps/my-app", shell place);
+      ("my-app", name);
+      ("my_app", App.identifier name);
+    ]
+    text
+
 (* zig build builds every template: Zig directly, C++ with Zig's compiler, and Rust and OCaml
    through cargo and dune. Each has a build.zig.zon that names the package and the kit. *)
 let zig_built =
   {
     customise =
-      (fun ~name ~template_kit ~kit path text ->
+      (fun ~name ~place ~template_kit ~kit path text ->
         match path with
         | "build.zig.zon" -> Zig.manifest ~name:(App.identifier name) ~kit text
         | "Cargo.toml" | "qubix/dune" | "test/dune" -> Zig.kit_paths ~template_kit ~kit ~path text
         | "app.conf" -> Ok (conf_with_name name text)
+        | "README.md" | "AGENTS.md" -> Ok (guide ~name ~place ~template_kit ~kit text)
         | _ -> Ok text);
     build = [ "zig"; "build" ];
     program =
@@ -64,7 +104,8 @@ let template ~root ~catalogue key =
   else (Filename.concat (Filename.concat templates "starter") key, "../../../kit")
 
 (* The file a new starter app is edited in first: its screen. *)
-let screen_file = function "cpp" -> "src/counter.cpp" | "rust" -> "src/counter.rs" | "ocaml" -> "src/counter.ml" | _ -> "src/counter.zig"
+let screen_file language =
+  "src/screens/counter." ^ match language with "cpp" -> "cpp" | "rust" -> "rs" | "ocaml" -> "ml" | _ -> "zig"
 
 let create ~root ~cwd ~language:key ~catalogue argument =
   let* language = language_named key in
@@ -76,10 +117,13 @@ let create ~root ~cwd ~language:key ~catalogue argument =
   else begin
     Files.make_folder folder;
     let kit = Files.relative ~from:folder (Filename.concat root "kit") in
+    let place = Files.relative ~from:root folder in
+    (* The commands take a path only when it has a slash. *)
+    let place = if String.contains place '/' then place else "./" ^ place in
     let failure = ref None in
     let source, template_kit = template ~root ~catalogue key in
     let change path text =
-      match language.customise ~name ~template_kit ~kit path text with
+      match language.customise ~name ~place ~template_kit ~kit path text with
       | Ok text -> text
       | Error message ->
           failure := Some message;

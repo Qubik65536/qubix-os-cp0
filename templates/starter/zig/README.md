@@ -1,0 +1,99 @@
+# my-app
+
+Counts up and down. *This is the example that a new app starts with. Say here what yours does.*
+
+| Key | What it does |
+| --- | --- |
+| Z and C, or Left and Right | one less and one more; hold to repeat |
+| Enter | asks whether to reset the count. Enter again keeps it, C then Enter sets it to 0 |
+| Esc | closes the question, or ends the app |
+| Fn+H | shows the keys of the screen |
+
+> [!NOTE]
+> **This folder needs the Qubix repository.** The app is built with its kit, the library for the
+> screen, the theme and the keys, at `../../../kit`. `build.zig.zon` holds that path. The kit
+> can't be downloaded on its own yet, so a copy of this folder alone doesn't build. After moving
+> the folder or the repository, correct the path.
+
+## Try it
+
+```sh
+cd ../../..    # the Qubix repository
+./qubix run apps/my-app     # build the app and open it from Home in the emulator
+./qubix test apps/my-app    # run its tests
+```
+
+`./qubix` needs OCaml 5 with dune, Zig and Rust.
+[What it needs](../../../docs/qubix.md#what-it-needs) says where to get them.
+
+## Desktop build
+
+You need [Zig](https://ziglang.org/download/) 0.17. This is tested on macOS, Linux and Windows. In
+this folder:
+
+```sh
+zig build         # the program: zig-out/bin/my_app
+zig build test    # the tests, then a run without a screen
+```
+
+On Windows the program is `zig-out\bin\my_app.exe`.
+
+The program draws on the screen of the device, so on a computer the emulator opens it. The
+emulator needs Rust, but not OCaml, and its first build takes a few minutes:
+
+```sh
+cd ../../../emulator
+cargo run -- ../apps/my-app/zig-out/bin/my_app
+```
+
+[Building](../../../docs/building.md) has the details for each system.
+
+## CardputerZero build
+
+This needs nothing more than the desktop build.
+
+```sh
+zig build device    # a program for the CardputerZero: zig-out/device/my_app
+```
+
+To put the app on Home on the device, connect it with USB-C, with ADB switched on. Qubix OS must
+be there first, which one `./qubix push` does. Then, in the Qubix repository:
+
+```sh
+./qubix install --device apps/my-app
+```
+
+[Install an app](../../../docs/qubix.md#install-an-app) shows what it prints and how to take the
+app off again.
+
+## Where things are
+
+```text
+src/main.zig              opens the first screen
+src/screens/counter.zig   the Counter screen: what is shown, what the keys do, and its tests
+src/model/count.zig       the count and its rules, without drawing, and its tests
+app.conf                  the app's name, language and icon, and more about it if you like
+icon.txt                  the icon on Home
+build.zig, build.zig.zon  the build, and where the kit is
+AGENTS.md                 short rules for AI agents that work on this app
+```
+
+## Next steps
+
+- **Make it yours.** Replace the count in `src/model/` and the screen in `src/screens/`, with
+  their tests. Keep drawing out of the model, so that its rules can be tested without a screen.
+- **Add a second screen.** Put it in `src/screens/` and name it in the `test` block of
+  `src/main.zig`, so that its tests run. To open both screens from a menu, make a `kit.MenuApp`
+  the root in `src/main.zig`.
+- **Change the icon.** `icon.txt` has 24 lines of 24 characters, where `#` is a pixel.
+- **Save settings.** `kit.paths.config` gives the path of a file such as `my-app.conf` in the
+  folder where Qubix apps keep their settings.
+
+[Make apps](../../../docs/make-apps.md) explains these steps, and
+[How it works](../../../docs/how-it-works.md#apps-from-a-template) what the kit does.
+
+## Licence
+
+None is chosen yet: that is up to you, the author. Until then others may not reuse the code. Add a
+`LICENSE` file and name the licence here. The kit in the program is under
+[Apache-2.0](../../../LICENSE).

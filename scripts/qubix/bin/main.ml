@@ -3,7 +3,7 @@
 let usage =
   {|usage: ./qubix <command>
 
-  new <language> <app>   create a small Counter app with a test, in zig, cpp, rust or ocaml
+  new <language> <app>   create a small Counter app with tests, in zig, cpp, rust or ocaml
                          (--catalogue for the catalogue of all 72 demos instead)
   install <app>          build it and put it on Home in the emulator, after the built-in pages
                          (--device to send it to a device that has Qubix OS from push)

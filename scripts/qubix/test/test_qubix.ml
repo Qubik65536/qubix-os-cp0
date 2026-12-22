@@ -15,6 +15,10 @@ let conf () =
   (match App.parse_conf "# comment\nname = tree\nlanguage = zig\n" with
   | Ok conf -> check "conf" (conf.name = "tree" && conf.language = "zig" && conf.icon = "icon.txt")
   | Error _ -> failwith "conf");
+  (* A line that nothing reads yet, such as the summary, changes nothing, whatever is in it. *)
+  (match App.parse_conf "# name = other\nsummary = name = nice, # 1\nauthor = Ada\nlicence = Apache-2.0\nname = tree\nlanguage = zig\n" with
+  | Ok conf -> check "conf with more lines" (conf = { App.name = "tree"; language = "zig"; icon = "icon.txt" })
+  | Error _ -> failwith "conf with more lines");
   (* Installing replaces the folder of that name, so no name may lead out of the apps folder. *)
   List.iter
     (fun name -> check ("conf name " ^ name) (Result.is_error (App.parse_conf ("name = " ^ name ^ "\nlanguage = zig\n"))))
@@ -74,6 +78,75 @@ let repository () =
   in
   up (Sys.getcwd ())
 
+(* Where the links of a line go, such as ../kit/ui/keys.zig. *)
+let link_targets line =
+  let rec go from found =
+    match Str_find.index_from line from "](" with
+    | None -> List.rev found
+    | Some start -> (
+        match String.index_from_opt line (start + 2) ')' with
+        | None -> List.rev found
+        | Some stop -> go (stop + 1) (String.sub line (start + 2) (stop - start - 2) :: found))
+  in
+  go 0 []
+
+(* The files of a starter besides its screen, which no catalogue has. *)
+let starter_files = function
+  | "cpp" -> [ "src/main.cpp"; "src/screens/counter.hpp"; "src/model/count.hpp"; "test/count.cpp"; "test/counter.cpp" ]
+  | "rust" -> [ "src/lib.rs"; "src/screens/mod.rs"; "src/model/mod.rs"; "src/model/count.rs" ]
+  | "ocaml" -> [ "src/app.ml"; "src/screens/dune"; "src/model/dune"; "src/model/count.ml"; "test/test_count.ml"; "test/test_counter.ml" ]
+  | _ -> [ "src/main.zig"; "src/model/count.zig" ]
+
+(* Guides that are being written. The guides of an app link to them already. *)
+let coming = [ "docs/building.md"; "docs/make-apps.md" ]
+
+(* What ./qubix new writes into the guides of an app: its name, where it is, and links that lead
+   to the repository from there. The links are looked up in [repository], as [root] may be a
+   stand-in for it. *)
+let guides_of_new_app ~repository ~root folder =
+  let name = Filename.basename folder in
+  let place = Files.relative ~from:root folder and up = Files.relative ~from:folder root in
+  let read path = Files.read (Filename.concat folder path) in
+  let readme = read "README.md" and agents = read "AGENTS.md" in
+  let has file text part = check (Printf.sprintf "%s: %s has %S" place file part) (Str_find.contains text part) in
+  check (place ^ ": README.md starts with the name") (String.starts_with ~prefix:("# " ^ name ^ "\n") readme);
+  List.iter (has "README.md" readme)
+    [
+      "cd " ^ up ^ " ";
+      "cd " ^ up ^ "/emulator\n";
+      "./qubix run " ^ place;
+      "./qubix test " ^ place;
+      "zig-out/bin/" ^ App.identifier name;
+      "cargo run -- ../" ^ place ^ "/zig-out/bin/" ^ App.identifier name;
+      "`" ^ up ^ "/kit`";
+    ];
+  List.iter (has "AGENTS.md" agents) [ name ^ " is an app"; "./qubix test " ^ place; "`" ^ up ^ "`" ];
+  check (place ^ ": AGENTS.md is short") (List.length (String.split_on_char '\n' agents) <= 40);
+  let leads_somewhere target =
+    let path = List.hd (String.split_on_char '#' target) and prefix = up ^ "/" in
+    if String.starts_with ~prefix path then
+      let path = String.sub path (String.length prefix) (String.length path - String.length prefix) in
+      List.mem path coming || Sys.file_exists (Filename.concat repository path)
+    else String.starts_with ~prefix:"https://" path || Sys.file_exists (Filename.concat folder path)
+  in
+  List.iter
+    (fun text ->
+      check (place ^ ": the name is filled in") (not (List.exists (Str_find.contains text) [ "my-app"; "my_app" ]));
+      List.iter
+        (fun target -> check (Printf.sprintf "%s: the link %s leads somewhere" place target) (leads_somewhere target))
+        (List.concat_map link_targets (String.split_on_char '\n' text)))
+    [ readme; agents ]
+
+(* The commands and links stay whole when a folder has a space in its name. *)
+let guide_with_spaces () =
+  let filled =
+    Commands.guide ~name:"pixel-pet" ~place:"../my apps/pixel-pet" ~template_kit:"../../../kit" ~kit:"../../my repo/kit"
+      "cd ../../..\ncd ../../../emulator\n./qubix run apps/my-app\n[a](../../../docs/a.md) `../../../kit` my-app my_app"
+  in
+  check "guide with spaces"
+    (filled
+    = "cd '../../my repo'\ncd '../../my repo/emulator'\n./qubix run '../my apps/pixel-pet'\n[a](../../my%20repo/docs/a.md) `../../my repo/kit` pixel-pet pixel_pet")
+
 (* ./qubix new in both modes, in each language, into a temporary folder: the starter has its
    screen and no demo, the catalogue has its demos, and every file that names the kit names it
    from the new folder. *)
@@ -94,6 +167,14 @@ let new_apps () =
               let label = Filename.basename folder in
               check (label ^ " screen") (catalogue <> has folder (Commands.screen_file language));
               check (label ^ " demos") (catalogue = has folder demos);
+              if not catalogue then begin
+                List.iter (fun path -> check (label ^ " " ^ path) (has folder path)) (starter_files language);
+                guides_of_new_app ~repository:root ~root folder;
+                let conf = Files.read (Filename.concat folder "app.conf") in
+                List.iter (fun key -> check (label ^ " conf " ^ key) (Str_find.contains conf ("\n# " ^ key ^ " = "))) [ "summary"; "author"; "licence" ];
+                (* Home reads no more of it. *)
+                check (label ^ " conf size") (String.length conf < 2048)
+              end;
               let kit = Files.relative ~from:folder (Filename.concat root "kit") in
               check (label ^ " manifest") (names folder "build.zig.zon" (Printf.sprintf ".kit = .{ .path = %S }," kit));
               check (label ^ " name") (names folder "app.conf" ("name = " ^ label));
@@ -103,6 +184,24 @@ let new_apps () =
         [ false; true ])
     [ ("zig", "src/demos.zig"); ("cpp", "src/demos.cpp"); ("rust", "src/demos.rs"); ("ocaml", "src/demos.ml") ];
   Files.remove base
+
+(* A bare name makes the app in apps/. A stand-in for the repository keeps the real one clean. *)
+let new_apps_in_apps () =
+  let repository = repository () in
+  let root = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-root-%d" (Unix.getpid ())) in
+  Files.make_folder (Filename.concat root "kit");
+  Files.copy_tree ~source:(Filename.concat repository "templates/starter") ~destination:(Filename.concat root "templates/starter")
+    ~change:(fun _ text -> text);
+  List.iter
+    (fun language ->
+      match Commands.create ~root ~cwd:"/" ~language ~catalogue:false ("pixel-" ^ language) with
+      | Error message -> failwith message
+      | Ok folder ->
+          check ("apps/ " ^ language) (folder = Filename.concat root ("apps/pixel-" ^ language));
+          List.iter (fun path -> check (folder ^ " " ^ path) (Sys.file_exists (Filename.concat folder path))) (Commands.screen_file language :: starter_files language);
+          guides_of_new_app ~repository ~root folder)
+    [ "zig"; "cpp"; "rust"; "ocaml" ];
+  Files.remove root
 
 (* A line such as <!-- from ../kit/examples/tools/app.zig --> just before a code sample in
    docs/how-it-works.md names the file it comes from, relative to docs. *)
@@ -181,18 +280,6 @@ let code_spans line =
         match String.index_from_opt line (start + 1) '`' with
         | None -> List.rev found
         | Some stop -> go (stop + 1) (String.sub line (start + 1) (stop - start - 1) :: found))
-  in
-  go 0 []
-
-(* Where the links of a line go, such as ../kit/ui/keys.zig. *)
-let link_targets line =
-  let rec go from found =
-    match Str_find.index_from line from "](" with
-    | None -> List.rev found
-    | Some start -> (
-        match String.index_from_opt line (start + 2) ')' with
-        | None -> List.rev found
-        | Some stop -> go (stop + 1) (String.sub line (start + 2) (stop - start - 2) :: found))
   in
   go 0 []
 
@@ -449,7 +536,9 @@ let () =
   kit_paths ();
   package ();
   folders ();
+  guide_with_spaces ();
   new_apps ();
+  new_apps_in_apps ();
   samples ();
   reference ();
   guide ();

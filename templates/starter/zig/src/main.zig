@@ -1,10 +1,12 @@
-//! Opens the counter as the root screen. To open a menu instead, change the root here.
+//! Opens the Counter screen first. To open a menu instead, change the root here.
 const std = @import("std");
 const kit = @import("kit");
-const Counter = @import("counter.zig").Counter;
+const Counter = @import("screens/counter.zig").Counter;
 
+// zig build test runs the tests of the files named here.
 test {
-    _ = @import("counter.zig");
+    _ = @import("model/count.zig");
+    _ = @import("screens/counter.zig");
 }
 
 pub fn main(init: std.process.Init) !void {

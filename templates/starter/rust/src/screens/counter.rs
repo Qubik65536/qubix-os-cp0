@@ -1,5 +1,6 @@
-//! Counter: a number that Z and C change, and a question before Enter resets it.
+//! The Counter screen: a count that Z and C change, and a question before Enter resets it.
 
+use crate::model::count::Count;
 use qubix::{
     Action, Binding, Bindings, Builder, Choice, Confirmation, Font, Key, Outcome, Page, Role, Screen, Space, Trigger,
 };
@@ -19,16 +20,11 @@ const KEYS: Bindings<Command, 4> = Bindings::new([
     Binding::press(Command::Back, Trigger::ESC, "back"),
 ]);
 
+#[derive(Default)]
 pub struct Counter {
-    pub value: u16,
+    pub count: Count,
     /// The reset question while it is open. It takes every key until it is answered.
     pub question: Option<Confirmation>,
-}
-
-impl Default for Counter {
-    fn default() -> Self {
-        Counter { value: 7, question: None }
-    }
 }
 
 impl Page for Counter {
@@ -36,7 +32,7 @@ impl Page for Counter {
         if let Some(question) = &mut self.question {
             match question.handle_key(key) {
                 Outcome::Pending => return Action::Stay,
-                Outcome::Confirmed => self.value = 0,
+                Outcome::Confirmed => self.count.reset(),
                 Outcome::Cancelled => {}
             }
             // The Esc that closes the question can't also leave the counter.
@@ -44,8 +40,8 @@ impl Page for Counter {
             return Action::Stay;
         }
         match KEYS.match_key(key) {
-            Some(Command::Less) => self.value = self.value.saturating_sub(1),
-            Some(Command::More) => self.value = self.value.saturating_add(1),
+            Some(Command::Less) => self.count.less(),
+            Some(Command::More) => self.count.more(),
             // Keep starts selected, so a second Enter keeps the count.
             Some(Command::Reset) => {
                 self.question = Some(Confirmation::new("Reset the count to 0?", "Keep", "Reset", Choice::Cancel))
@@ -60,7 +56,7 @@ impl Page for Counter {
         let body = b
             .column()
             .children([
-                b.text(b.format(format_args!("{}", self.value))).font(Font::Clock),
+                b.text(b.format(format_args!("{}", self.count.value))).font(Font::Clock),
                 b.text("count").color(Role::MUTED),
             ])
             .gap(Space::Medium)
@@ -81,21 +77,18 @@ mod tests {
     fn c_adds_one_and_z_takes_one_away() {
         let mut counter = Counter::default();
         counter.handle_key(&Key::typed('c'));
-        assert_eq!(counter.value, 8);
+        assert_eq!(counter.count.value, 8);
         counter.handle_key(&Key::typed('z'));
-        assert_eq!(counter.value, 7);
+        assert_eq!(counter.count.value, 7);
     }
 
     #[test]
-    fn the_count_stays_between_0_and_65535() {
-        let mut counter = Counter { value: 0, question: None };
+    fn right_and_left_do_the_same() {
+        let mut counter = Counter::default();
+        counter.handle_key(&Key::named(key::RIGHT));
+        assert_eq!(counter.count.value, 8);
         counter.handle_key(&Key::named(key::LEFT));
-        assert_eq!(counter.value, 0);
-        counter.handle_key(&Key::named(key::RIGHT));
-        assert_eq!(counter.value, 1);
-        counter.value = 65535;
-        counter.handle_key(&Key::named(key::RIGHT));
-        assert_eq!(counter.value, 65535);
+        assert_eq!(counter.count.value, 7);
     }
 
     #[test]
@@ -104,11 +97,11 @@ mod tests {
         counter.handle_key(&Key::named(key::ENTER));
         counter.handle_key(&Key::named(key::ENTER));
         assert!(counter.question.is_none());
-        assert_eq!(counter.value, 7);
+        assert_eq!(counter.count.value, 7);
         counter.handle_key(&Key::named(key::ENTER));
         counter.handle_key(&Key::typed('c'));
         counter.handle_key(&Key::named(key::ENTER));
-        assert_eq!(counter.value, 0);
+        assert_eq!(counter.count.value, 0);
     }
 
     #[test]

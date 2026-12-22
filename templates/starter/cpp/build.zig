@@ -12,10 +12,10 @@ const std = @import("std");
 const manifest = @import("build.zig.zon");
 
 /// The app's C++ files. Add a new one here.
-const sources = [_][]const u8{ "main.cpp", "counter.cpp" };
+const sources = [_][]const u8{ "main.cpp", "screens/counter.cpp" };
 /// The unit tests use the same files without main.cpp, and the kit's stand-ins instead of the kit.
-const tested = [_][]const u8{"counter.cpp"};
-const test_sources = [_][]const u8{"counter.cpp"};
+const tested = [_][]const u8{"screens/counter.cpp"};
+const test_sources = [_][]const u8{ "main.cpp", "count.cpp", "counter.cpp" };
 /// The binding's stand-ins and its own tests, from the kit.
 const binding_test_sources = [_][]const u8{ "stand_ins.cpp", "app_tests.cpp" };
 // Zig never fuses a multiply and an add into one rounding step, so shapes drawn from floats
@@ -31,6 +31,7 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
         .imports = &.{.{ .name = "kit", .module = kit.module("kit") }},
     });
     root.addCSourceFiles(.{ .root = b.path("src"), .files = &sources, .flags = &flags });
+    root.addIncludePath(b.path("src"));
     root.addIncludePath(kit.path("include"));
     root.addIncludePath(kit.path("bindings/cpp"));
     root.link_libcpp = true;
@@ -44,6 +45,7 @@ fn addUnitTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     root.addCSourceFiles(.{ .root = b.path("src"), .files = &tested, .flags = &flags });
     root.addCSourceFiles(.{ .root = b.path("test"), .files = &test_sources, .flags = &flags });
     root.addCSourceFiles(.{ .root = kit.path("bindings/cpp"), .files = &binding_test_sources, .flags = &flags });
+    root.addIncludePath(b.path("src"));
     root.addIncludePath(kit.path("include"));
     root.addIncludePath(kit.path("bindings/cpp"));
     root.link_libcpp = true;

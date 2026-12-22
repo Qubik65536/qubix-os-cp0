@@ -1,4 +1,4 @@
-(* Opens the counter as the root screen. To open a menu instead, mount another root here. *)
+(* Opens the Counter screen first. To open a menu instead, mount another root here. *)
 
 open Screens
 

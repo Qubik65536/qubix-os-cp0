@@ -6,5 +6,5 @@
     .dependencies = .{
         .kit = .{ .path = "../../../kit" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "Cargo.toml", "Cargo.lock", "rustfmt.toml", "src" },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "README.md", "AGENTS.md", "Cargo.toml", "Cargo.lock", "rustfmt.toml", "src" },
 }

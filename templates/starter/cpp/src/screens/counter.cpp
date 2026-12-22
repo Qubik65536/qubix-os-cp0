@@ -1,7 +1,5 @@
-// What Counter does with a key, and what it shows.
-#include "counter.hpp"
-
-#include <algorithm>
+// What the Counter screen does with a key, and what it shows.
+#include "screens/counter.hpp"
 
 namespace {
 
@@ -21,7 +19,7 @@ qubix::Action Counter::handle_key(const qubix::Key &key) {
     if (question) {
         Outcome outcome = question->handle_key(key);
         if (outcome == Outcome::pending) return qubix::Action::stay;
-        if (outcome == Outcome::confirmed) value = 0;
+        if (outcome == Outcome::confirmed) count.reset();
         // The Esc that closes the question can't also leave the counter.
         question.reset();
         return qubix::Action::stay;
@@ -30,10 +28,10 @@ qubix::Action Counter::handle_key(const qubix::Key &key) {
     if (!command) return qubix::Action::stay;
     switch (*command) {
     case Command::less:
-        value = static_cast<uint16_t>(std::clamp(value - 1, 0, UINT16_MAX));
+        count.less();
         break;
     case Command::more:
-        value = static_cast<uint16_t>(std::clamp(value + 1, 0, UINT16_MAX));
+        count.more();
         break;
     case Command::reset:
         // Keep starts selected, so a second Enter keeps the count.
@@ -52,7 +50,7 @@ qubix::Screen Counter::view(qubix::Builder &b) const {
     return {
         .title = "counter",
         .body = b.column()
-                    .children(b.text(b.format("{}", value)).font(qubix::Font::clock), b.text("count").color(qubix::Role::muted))
+                    .children(b.text(b.format("{}", count.value)).font(qubix::Font::clock), b.text("count").color(qubix::Role::muted))
                     .gap(qubix::Space::medium)
                     .center()
                     .grow(),
