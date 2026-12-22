@@ -1123,11 +1123,12 @@ pub const StandIn = if (!builtin.is_test) void else struct {
         var control: Control = .{};
         const result = try self.stream.?.readWithControl(io, &free, &control.bytes);
         var notes: std.Io.net.cmsg.Iterator = .{ .control = control.bytes[0..result.control_len] };
-        while (notes.next()) |note| {
+        // Windows passes no files between programs, and has no such notes.
+        if (builtin.os.tag != .windows) while (notes.next()) |note| {
             if (note.header.type != std.posix.SCM.RIGHTS) continue;
             self.files[self.file_count] = std.mem.bytesToValue(std.posix.fd_t, note.data[0..@sizeOf(std.posix.fd_t)]);
             self.file_count += 1;
-        }
+        };
         self.received_length += result.data_len;
         return result.data_len > 0;
     }
@@ -1502,6 +1503,7 @@ test "a table of objects answers which there are and what their properties are" 
 }
 
 test "an open file goes to the caller, where the bus passes files" {
+    if (!supported) return error.SkipZigTest;
     const io = std.testing.io;
     for ([_]bool{ true, false }) |is_passed| {
         try stand_in.init();

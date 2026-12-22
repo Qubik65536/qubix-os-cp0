@@ -1660,7 +1660,7 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
     /// The next report that came to a computer, or null.
     pub fn report(self: *Self, channel: Channel, buffer: *[16]u8) !?[]const u8 {
         const stream = self.sockets.get(channel).?;
-        if (pollNow(stream, std.posix.POLL.IN) & std.posix.POLL.IN == 0) return null;
+        if (!dbus.supported or pollNow(stream, std.posix.POLL.IN) & std.posix.POLL.IN == 0) return null;
         var room = [_][]u8{buffer};
         // An end that is closed is an error on macOS, and nothing on Linux.
         const result = stream.readWithControl(test_io, &room, &.{}) catch return null;
