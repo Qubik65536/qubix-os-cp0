@@ -8,7 +8,7 @@
 //! Lists and tabs take their keys from bindings, which give their hints too, so an app can
 //! remap a key or change its hint. They leave keys with Ctrl, Alt, Shift, Sym or Fn to the
 //! app's shortcuts. Moving repeats while a key is held; Enter and Esc act only on a fresh
-//! press, so a held Enter opens one row.
+//! press, so a held Enter opens one row. Tabs that are pages turn with L and M too, as on Home.
 
 const std = @import("std");
 const events = @import("../event.zig");
@@ -45,6 +45,23 @@ pub fn nav(event: KeyEvent) ?Nav {
             else => null,
         },
     };
+}
+
+/// L and M turn pages. Page Up and Page Down are printed on them, and Fn gives those.
+const page_letters: TabsState.Keys = TabsState.Keys.init(.{
+    .previous = .repeatable('l', ""),
+    .next = .repeatable('m', ""),
+}).group(.previous, .next, "page");
+const page_named: TabsState.Keys = page_letters.remap(.previous, .pgup).remap(.next, .pgdn);
+
+/// Whether a key turns to the next page or to the one before: L and M, or Page Up and Page Down.
+/// Modifiers are not looked at, as in nav.
+pub fn pageForward(event: KeyEvent) ?bool {
+    for ([_]*const TabsState.Keys{ &page_letters, &page_named }) |keys| {
+        if (keys.get(.previous).key.matches(event.key)) return false;
+        if (keys.get(.next).key.matches(event.key)) return true;
+    }
+    return null;
 }
 
 /// The selection of a list of rows, one under the other, and the rows in view. The app passes
@@ -175,7 +192,8 @@ pub const ListState = struct {
     }
 };
 
-/// The chosen one of a few options side by side, such as tabs or the states of a demo.
+/// The chosen one of a few options side by side, such as tabs, the pages of a screen or the states
+/// of a demo.
 pub const TabsState = struct {
     selected: usize = 0,
     /// Past the last comes the first again.
@@ -184,10 +202,17 @@ pub const TabsState = struct {
     vertical: bool = false,
     /// Shown muted. Keys don't change it, but say why.
     disabled: bool = false,
+    /// The options are pages, which turn as on Home: L and M turn them too, with Fn or without.
+    /// A held key stops at the first and the last page, so nobody runs past the end, and a new
+    /// press goes round.
+    pages: bool = false,
+    /// A text field takes the letters, so only the arrows, Page Up and Page Down move.
+    typing: bool = false,
     /// The keys that choose, Z/C or with vertical F/X, and their hint.
     keys: Keys = default_keys,
 
-    pub const Keys = bindings.Bindings(enum { previous, next });
+    const Turn = enum { previous, next };
+    pub const Keys = bindings.Bindings(Turn);
 
     pub const default_keys: Keys = Keys.init(.{
         .previous = .repeatable(.left, ""),
@@ -200,39 +225,47 @@ pub const TabsState = struct {
         disabled,
     };
 
-    fn move(self: *TabsState, forward: bool, count: usize) ?Event {
+    fn move(self: *TabsState, forward: bool, around: bool, count: usize) ?Event {
         if (count == 0) return null;
         if (self.disabled) return .disabled;
         if (forward) {
-            if (self.selected + 1 < count) self.selected += 1 else if (self.wrap) self.selected = 0 else return null;
+            if (self.selected + 1 < count) self.selected += 1 else if (around) self.selected = 0 else return null;
         } else {
-            if (self.selected > 0) self.selected -= 1 else if (self.wrap) self.selected = count - 1 else return null;
+            if (self.selected > 0) self.selected -= 1 else if (around) self.selected = count - 1 else return null;
         }
         return .{ .select = self.selected };
     }
 
     /// The next tab, as Ctrl+Tab gives in Editor.
     pub fn next(self: *TabsState, count: usize) ?Event {
-        return self.move(true, count);
+        return self.move(true, self.wrap, count);
     }
 
-    /// The keys in use: options one above the other move with F/X.
+    /// The keys in use: options one above the other move with F/X, and where a text field has the
+    /// letters, the arrows alone.
     fn active(self: *const TabsState) Keys {
-        return if (self.vertical) self.keys.remap(.previous, .up).remap(.next, .down) else self.keys;
+        const keys = if (self.vertical) self.keys.remap(.previous, .up).remap(.next, .down) else self.keys;
+        return if (self.typing) keys.arrowsOnly() else keys;
+    }
+
+    /// What L, M, Page Up or Page Down does, where the options are pages.
+    fn turned(self: *const TabsState, event: KeyEvent) ?Turn {
+        if (!self.pages) return null;
+        return page_named.match(event) orelse if (self.typing) null else page_letters.match(event);
     }
 
     pub fn handleKey(self: *TabsState, event: KeyEvent, count: usize) ?Event {
         self.selected = @min(self.selected, count -| 1);
-        return switch (self.active().match(event) orelse return null) {
-            .previous => self.move(false, count),
-            .next => self.move(true, count),
-        };
+        const to = self.active().match(event) orelse self.turned(event) orelse return null;
+        return self.move(to == .next, self.wrap and !(self.pages and event.repeat), count);
     }
 
-    /// The hint of the keys that choose, and none while they can't.
+    /// The hints of the keys that choose, and none while they can't.
     pub fn hints(self: *const TabsState, count: usize) Hints {
         if (self.disabled or count < 2) return .{};
-        return self.active().hints();
+        const own = self.active().hints();
+        if (!self.pages) return own;
+        return own.concat(if (self.typing) page_named.hints() else page_letters.hints());
     }
 };
 
@@ -368,6 +401,61 @@ test "tabs wrap, follow their axis, and refuse while disabled" {
     try std.testing.expectEqual(null, stopping.handleKey(press(.{ .named = .left }), 3));
     for (0..10) |_| _ = stopping.handleKey(press(.{ .named = .right }), 3);
     try std.testing.expectEqual(2, stopping.selected);
+}
+
+test "pages turn with L and M or Page Up and Page Down, go round, and stop at the ends while held" {
+    var pages: TabsState = .{ .pages = true };
+    const l = press(.{ .character = 'l' });
+    const m = press(.{ .character = 'm' });
+    try std.testing.expectEqual(TabsState.Event{ .select = 2 }, pages.handleKey(l, 3).?);
+    try std.testing.expectEqual(TabsState.Event{ .select = 0 }, pages.handleKey(m, 3).?);
+    try std.testing.expectEqual(TabsState.Event{ .select = 2 }, pages.handleKey(press(.{ .named = .pgup }), 3).?);
+    try std.testing.expectEqual(TabsState.Event{ .select = 0 }, pages.handleKey(press(.{ .named = .pgdn }), 3).?);
+    // Every key that turns stops at the last page while it is held, Z and C too. A new press goes on.
+    for ([_]events.Key{ .{ .character = 'm' }, .{ .named = .pgdn }, .{ .character = 'c' }, .{ .named = .right } }) |key| {
+        var held = press(key);
+        held.repeat = true;
+        try std.testing.expectEqual(TabsState.Event{ .select = 1 }, pages.handleKey(press(key), 3).?);
+        for (0..5) |_| _ = pages.handleKey(held, 3);
+        try std.testing.expectEqual(2, pages.selected);
+        try std.testing.expectEqual(null, pages.handleKey(held, 3));
+        try std.testing.expectEqual(TabsState.Event{ .select = 0 }, pages.handleKey(press(key), 3).?);
+    }
+    var held_back = l;
+    held_back.repeat = true;
+    try std.testing.expectEqual(null, pages.handleKey(held_back, 3));
+    // A release and a shortcut turn nothing, and pages that don't go round stop.
+    try std.testing.expectEqual(null, pages.handleKey(.{ .key = m.key, .down = false }, 3));
+    try std.testing.expectEqual(null, pages.handleKey(.{ .key = m.key, .down = true, .ctrl = true }, 3));
+    var stopping: TabsState = .{ .pages = true, .wrap = false };
+    try std.testing.expectEqual(null, stopping.handleKey(l, 3));
+    pages.disabled = true;
+    try std.testing.expectEqual(TabsState.Event.disabled, pages.handleKey(m, 3).?);
+}
+
+test "tabs that aren't pages leave L and M alone, and go round while a key is held" {
+    var tabs: TabsState = .{};
+    for ([_]events.Key{ .{ .character = 'l' }, .{ .character = 'm' }, .{ .named = .pgup }, .{ .named = .pgdn } }) |key| {
+        try std.testing.expectEqual(null, tabs.handleKey(press(key), 3));
+    }
+    var held = press(.{ .character = 'c' });
+    held.repeat = true;
+    for (0..3) |_| _ = tabs.handleKey(held, 3);
+    try std.testing.expectEqual(0, tabs.selected);
+}
+
+test "pages leave the letters to a text field, and the hints say so" {
+    var pages: TabsState = .{ .pages = true };
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("z/c", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("l/m", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
+    pages.typing = true;
+    for ("lmzc") |letter| try std.testing.expectEqual(null, pages.handleKey(press(.{ .character = letter }), 3));
+    try std.testing.expectEqual(TabsState.Event{ .select = 1 }, pages.handleKey(press(.{ .named = .pgdn }), 3).?);
+    try std.testing.expectEqual(TabsState.Event{ .select = 2 }, pages.handleKey(press(.{ .named = .right }), 3).?);
+    try std.testing.expectEqualStrings("fn+z/c", bindings.badge(pages.hints(3).slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("fn+l/m", bindings.badge(pages.hints(3).slice()[1].keys, &buffer));
+    try std.testing.expectEqual(0, pages.hints(1).len);
 }
 
 test "a page moves by the rows in view and stops at the ends; reset goes back to the top" {

@@ -1032,7 +1032,9 @@ pub enum ListEvent {
     Cancel,
 }
 
-/// The chosen one of a few options side by side, such as tabs or the states of a demo.
+/// The chosen one of a few options side by side, such as tabs, the pages of a screen or the states
+/// of a demo. It starts as qubix_tabs_state, which the kit reads through a pointer. `pages` and
+/// `typing` come after it, and go to the kit with each key.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TabsState {
@@ -1043,6 +1045,11 @@ pub struct TabsState {
     pub vertical: bool,
     /// Shown muted. Keys don't change it, but say why.
     pub disabled: bool,
+    /// The options are pages, which turn as on Home: L and M turn them too, with Fn or without. A
+    /// held key stops at the first and the last page, and a new press goes round.
+    pub pages: bool,
+    /// A text field has the letters, so only the arrows, Page Up and Page Down move.
+    pub typing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1190,7 +1197,7 @@ extern "C" {
     fn qubix_list_first(state: *const ListState, count: usize) -> u32;
     fn qubix_list_clamp(state: *mut ListState, count: usize);
     fn qubix_list_move_by(state: *mut ListState, steps: i32, count: usize) -> u32;
-    fn qubix_tabs_key(state: *mut TabsState, key: Key, count: usize) -> u32;
+    fn qubix_tabs_key_with(state: *mut TabsState, key: Key, count: usize, pages: bool, typing: bool) -> u32;
     fn qubix_tabs_next(state: *mut TabsState, count: usize) -> u32;
     fn qubix_ui_list_window_with(
         state: *const ListState,
@@ -1333,7 +1340,7 @@ impl Default for ListState {
 
 impl TabsState {
     pub const fn new() -> TabsState {
-        TabsState { selected: 0, wrap: true, vertical: false, disabled: false }
+        TabsState { selected: 0, wrap: true, vertical: false, disabled: false, pages: false, typing: false }
     }
 
     fn event(code: u32, selected: u32) -> Option<TabsEvent> {
@@ -1345,7 +1352,8 @@ impl TabsState {
     }
 
     pub fn handle_key(&mut self, key: &Key, count: usize) -> Option<TabsEvent> {
-        let code = unsafe { qubix_tabs_key(self, *key, count) };
+        let (pages, typing) = (self.pages, self.typing);
+        let code = unsafe { qubix_tabs_key_with(self, *key, count, pages, typing) };
         TabsState::event(code, self.selected)
     }
 
@@ -3323,7 +3331,7 @@ pub mod stand_ins {
         state.selected = target;
         1
     }
-    fn tabs_move(state: &mut TabsState, forward: bool, count: u32) -> u32 {
+    fn tabs_move(state: &mut TabsState, forward: bool, around: bool, count: u32) -> u32 {
         if count == 0 {
             return 0;
         }
@@ -3332,30 +3340,37 @@ pub mod stand_ins {
         }
         state.selected = match (forward, state.selected) {
             (true, selected) if selected + 1 < count => selected + 1,
-            (true, _) if state.wrap => 0,
+            (true, _) if around => 0,
             (false, selected) if selected > 0 => selected - 1,
-            (false, _) if state.wrap => count - 1,
+            (false, _) if around => count - 1,
             _ => return 0,
         };
         1
     }
     #[no_mangle]
-    extern "C" fn qubix_tabs_key(state: *mut TabsState, key: Key, count: usize) -> u32 {
+    extern "C" fn qubix_tabs_key_with(state: *mut TabsState, key: Key, count: usize, pages: bool, typing: bool) -> u32 {
         let state = unsafe { &mut *state };
         if !key.down {
             return 0;
         }
         state.selected = state.selected.min((count as u32).saturating_sub(1));
+        let around = state.wrap && !(pages && key.repeat);
         let (back, forward) = if state.vertical { (1, 2) } else { (3, 4) };
-        match nav_code(&key, false) {
-            code if code == back => tabs_move(state, false, count as u32),
-            code if code == forward => tabs_move(state, true, count as u32),
+        let is = |letter: u8, name: u32| {
+            key.named == name || (!typing && key.named == key::CHARACTER && key.character == letter)
+        };
+        match nav_code(&key, typing) {
+            code if code == back => tabs_move(state, false, around, count as u32),
+            code if code == forward => tabs_move(state, true, around, count as u32),
+            _ if pages && is(b'l', key::PGUP) => tabs_move(state, false, around, count as u32),
+            _ if pages && is(b'm', key::PGDN) => tabs_move(state, true, around, count as u32),
             _ => 0,
         }
     }
     #[no_mangle]
     extern "C" fn qubix_tabs_next(state: *mut TabsState, count: usize) -> u32 {
-        tabs_move(unsafe { &mut *state }, true, count as u32)
+        let state = unsafe { &mut *state };
+        tabs_move(state, true, state.wrap, count as u32)
     }
 
     #[no_mangle]
@@ -3691,8 +3706,9 @@ mod tests {
         assert_eq!(std::mem::offset_of!(ListState, top), 8);
         assert_eq!(std::mem::offset_of!(ListState, scroll), 12);
         assert_eq!(std::mem::offset_of!(ListState, typing), 17);
-        assert_eq!(std::mem::size_of::<TabsState>(), 8);
+        // The kit reads and writes the 8 bytes up to disabled. What the binding adds comes after.
         assert_eq!(std::mem::offset_of!(TabsState, disabled), 6);
+        assert!(std::mem::offset_of!(TabsState, pages) > 6 && std::mem::offset_of!(TabsState, typing) > 6);
         assert_eq!(std::mem::size_of::<RawListEntry>(), 40);
         assert_eq!(std::mem::size_of::<RawListEntryWith>(), 56);
         assert_eq!(std::mem::size_of::<RawListOptions>(), 4);
@@ -3847,6 +3863,22 @@ mod tests {
         assert_eq!(tabs.next(3), Some(TabsEvent::Disabled));
         assert_eq!(nav(&Key::typed('c')), Some(Nav::Right));
         assert_eq!(nav(&Key::typed('q')), None);
+    }
+
+    #[test]
+    fn pages_turn_as_on_home_and_leave_the_letters_to_a_field() {
+        let mut pages = TabsState { pages: true, ..TabsState::new() };
+        assert_eq!(pages.handle_key(&Key::typed('l'), 3), Some(TabsEvent::Select(2)));
+        assert_eq!(pages.handle_key(&Key { repeat: true, ..Key::typed('m') }, 3), None);
+        assert_eq!(pages.handle_key(&Key::typed('m'), 3), Some(TabsEvent::Select(0)));
+        assert_eq!(pages.handle_key(&Key { repeat: true, ..Key::typed('m') }, 3), Some(TabsEvent::Select(1)));
+        pages.typing = true;
+        assert_eq!(pages.handle_key(&Key::typed('m'), 3), None);
+        assert_eq!(pages.handle_key(&Key::typed('c'), 3), None);
+        assert_eq!(pages.handle_key(&Key::named(key::PGDN), 3), Some(TabsEvent::Select(2)));
+        assert_eq!(pages.handle_key(&Key::named(key::PGUP), 3), Some(TabsEvent::Select(1)));
+        assert_eq!(TabsState::new().handle_key(&Key::typed('m'), 3), None);
+        assert_eq!(TabsState::new().handle_key(&Key::named(key::PGDN), 3), None);
     }
 
     #[test]

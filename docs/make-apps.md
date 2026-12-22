@@ -245,6 +245,67 @@ fn findView(self: *const Invite, b: kit.Builder) kit.Screen {
 `.focus` says which field has the letters. Every field of the kit can also type Chinese, with
 Ctrl+Space, and your app does nothing for it.
 
+### Pages
+
+Home turns its pages with L and M and goes round: after the last page comes the first. Your app can do
+the same. Keep the page in a `kit.TabsState`, the state of tabs, and set `pages`. It is off unless you
+turn it on. The demo Page dots, in the catalogue, does it in each language.
+
+<!-- from ../templates/zig/src/demos/page_dots.zig -->
+```zig
+pages: kit.TabsState = .{ .pages = true },
+count: usize = 3,
+
+pub fn handleKey(self: *PageDots, event: kit.KeyEvent) Reply {
+    if (self.pages.handleKey(event, self.count) != null) return .stay;
+```
+
+A demo answers `.stay`. A screen of an app answers `.none`. The same in C++, Rust and OCaml:
+
+<!-- from ../templates/cpp/src/demos/page_dots.cpp -->
+```cpp
+qubix::TabsState pages{.pages = true};
+uint32_t count = 3;
+
+Reply handle_key(const qubix::Key &key) {
+    if (pages.handle_key(key, count)) return Reply::stay;
+```
+
+<!-- from ../templates/rust/src/demos/page_dots.rs -->
+```rust
+    PageDots { pages: TabsState { pages: true, ..TabsState::new() }, count: 3 }
+
+fn handle_key(&mut self, key: &Key) -> Reply {
+    if self.pages.handle_key(key, self.count).is_some() {
+        return Reply::Stay;
+    }
+```
+
+<!-- from ../templates/ocaml/src/demos/page_dots.ml -->
+```ocaml
+let shown = Qubix.Tabs_state.make ~pages:true ()
+
+let handle_key (key : Qubix.key) : Demo.reply =
+  match Qubix.Tabs_state.handle_key shown key !count with
+  | Some _ -> Stay
+```
+
+`selected` is the page to show. These keys turn it:
+
+| Key | What it does |
+| --- | --- |
+| L and M, Fn+L and Fn+M (Page Up and Page Down) | the page before, the next page |
+| Z and C, or their arrows | the same, as in any tabs |
+| one of them, held | turns on, and stops at the first or the last page. Press again to go round |
+
+- **`wrap` off** makes the pages stop at both ends.
+- **Beside a text field** L and M must type. Give each key to the field first, as in the search above, and set
+  `typing` while the field has the focus. Then only the arrows, Page Up and Page Down turn.
+- **Show the page and the keys.** Give the number of pages and the current one to the screen, and it
+  shows the dots: `.pages = .{ .count = 3, .current = self.pages.selected }` in Zig. For the hints
+  `z/c switch` and `l/m page`, Zig has `pages.hints(count)`. In the other languages write `l/m page`
+  yourself.
+
 ### Forms
 
 A `kit.Form` holds several fields. It moves between them, and tells you which one changed. From the

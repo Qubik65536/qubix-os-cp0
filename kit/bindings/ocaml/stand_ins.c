@@ -255,11 +255,20 @@ static value tabs_move(value state, int by, long count) {
     return Val_int(1);
 }
 
+/* Pages also turn with m and l or their names on the Fn layer, and stop at the ends while a key is
+ * held. Where a field types, only the names turn. */
 value qubix_ml_tabs_key(value state, value key, value count) {
+    int named = Int_val(Field(key, 0)), character = Int_val(Field(key, 1)), by = 0;
+    int pages = Bool_val(Field(state, 4)), typing = Bool_val(Field(state, 5));
+    long to = Long_val(Field(state, 0));
     if (!Bool_val(Field(key, 2)) || Long_val(count) == 0) return Val_int(0);
-    if (forward(key)) return tabs_move(state, 1, Long_val(count));
-    if (back(key)) return tabs_move(state, -1, Long_val(count));
-    return Val_int(0);
+    if (!typing && (forward(key) || (pages && character == 'm'))) by = 1;
+    if (!typing && (back(key) || (pages && character == 'l'))) by = -1;
+    if (pages && named == 15) by = 1;
+    if (pages && named == 14) by = -1;
+    to += by;
+    if (by == 0 || (pages && Bool_val(Field(key, 7)) && (to < 0 || to >= Long_val(count)))) return Val_int(0);
+    return tabs_move(state, by, Long_val(count));
 }
 
 value qubix_ml_tabs_next(value state, value count) { return tabs_move(state, 1, Long_val(count)); }

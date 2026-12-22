@@ -55,6 +55,20 @@ void bindings_act_and_name_their_keys() {
     check(badges(moved.hints()) == std::vector<std::string>{"z/c count", "spc reset", "esc back"}, test, "remapped");
 }
 
+void pages_turn_as_on_home() {
+    const char *test = "pages turn with M, go round, stop while a key is held and leave the letters to a field";
+    qubix::TabsState pages{.pages = true};
+    for (int time = 0; time < 5; time++) pages.handle_key(held(typed('m')), 3);
+    check(pages.selected == 2, test, "a held m");
+    auto turned = pages.handle_key(typed('m'), 3);
+    check(turned && turned->kind == qubix::TabsEvent::select && turned->index == 0, test, "a new press");
+    pages.typing = true;
+    check(!pages.handle_key(typed('m'), 3) && !pages.handle_key(typed('c'), 3), test, "a field has the letters");
+    check(pages.handle_key(named(QUBIX_KEY_PGDN), 3) && pages.selected == 1, test, "page down");
+    qubix::TabsState tabs;
+    check(!tabs.handle_key(typed('m'), 3) && !tabs.handle_key(named(QUBIX_KEY_PGDN), 3), test, "tabs that aren't pages");
+}
+
 struct Counter {
     int count = 0;
     std::optional<qubix::Confirmation> question;
@@ -239,6 +253,7 @@ int stand_ins::run_app_tests() {
     bindings_act_and_name_their_keys();
     a_question_takes_every_key_and_names_its_answer();
     a_page_moves_a_list_and_stops_at_its_ends();
+    pages_turn_as_on_home();
     controls_stay_in_their_limits();
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();

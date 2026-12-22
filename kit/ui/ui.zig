@@ -91,6 +91,7 @@ pub const Space = elements.Space;
 pub const TabStyle = components.TabStyle;
 pub const TabsState = keys.TabsState;
 pub const nav = keys.nav;
+pub const pageForward = keys.pageForward;
 
 pub const compact_height = components.compact_height;
 pub const dense_height = components.dense_height;

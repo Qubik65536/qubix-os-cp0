@@ -67,6 +67,17 @@ let test_bindings () =
   let pages = Bindings.group (Bindings.make [ Binding.press 0 (Trigger.Named Key.pgup) ""; Binding.press 1 (Trigger.Named Key.pgdn) "" ]) 0 1 "page" in
   check "two keys share a badge" (badges (Bindings.hints pages) = [ "fn+l/m page" ])
 
+let test_pages () =
+  let pages = Tabs_state.make ~pages:true () in
+  let turn key = Tabs_state.handle_key pages key 3 in
+  check "l goes round to the last page" (turn (typed 'l') = Some (Select 2));
+  check "a held m stops there" (turn (held (typed 'm')) = None);
+  check "a new press goes on to the first page" (turn (typed 'm') = Some (Select 0));
+  pages.typing <- true;
+  check "a field has the letters" (turn (typed 'm') = None && turn (typed 'c') = None);
+  check "page down turns, page up goes back" (turn (key Key.pgdn) = Some (Select 1) && turn (key Key.pgup) = Some (Select 0));
+  check "tabs that aren't pages leave m" (Tabs_state.handle_key (Tabs_state.make ()) (typed 'm') 3 = None)
+
 let test_counter () =
   let before = Counter.init () in
   let after, action = Counter.update before (typed 'c') in
@@ -205,6 +216,7 @@ let () =
   test_time_and_focus ();
   test_move_by ();
   test_limits ();
+  test_pages ();
   test_counter ();
   test_question ();
   test_controls ();

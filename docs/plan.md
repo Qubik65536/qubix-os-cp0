@@ -341,7 +341,6 @@ In this order:
 1. **Finish the apps that have missing parts**. USB webcams are not needed. [External
    keyboards](design.md#external-keyboards) are built (Dec 22, 2026); their
    [hardware tests](hardware-tests.md#13-external-keyboards) are still to do.
-   For makers: pages that go round as an option in the kit, in all four languages.
 2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
    Aircraft and [Satellites](design.md#satellites) are built (Dec 22, 2026); their
    [hardware tests](hardware-tests.md#11-satellites) are still to do.
@@ -419,7 +418,8 @@ only when needed.
    `key` work over ADB. The stock launcher comes back when Qubix quits.
 8. **All apps and Remove** (Dec 22, 2026). `a` on Home lists every app, official ones with their own picture.
    Pages of Home go round, and `L` and `M` turn them. Remove asks, keeps a copy and can bring the app back. On the
-   device: the list, the menus and Remove up to the password.
+   device: the list, the menus and Remove up to the password. An app can [turn its pages the same
+   way](design.md#pages-that-turn-as-on-home), in all four languages; that is tested headless only.
 9. **Music** (Dec 22, 2026). Local songs with covers in three looks, and a receiver for Bluetooth. On the
    device: MP3, FLAC and WAV, and no gap between songs.
 10. **Guides for makers** (Dec 22, 2026). [Building](building.md) and [Making apps](make-apps.md), and new apps

@@ -96,6 +96,7 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
   past the end; press again to go on.
 - `L` and `M`, which have Page Up and Page Down printed on them, turn a whole page. The selected tile
   keeps its place. In [All apps](#all-apps) they move by ten apps.
+- An app can [turn its pages the same way](#pages-that-turn-as-on-home), if its developer asks for it.
 - The dots show the page. From seven pages on they don't fit beside the hints, and the bar shows
   a number instead, such as `7/18`.
 - Tab opens the [menu of a tile](#the-menu-of-a-tile), which moves and hides it.
@@ -1094,6 +1095,25 @@ app decides when to apply or save the value. A switch or a checkbox turns
 over once for each press of Enter. A disabled control takes its keys,
 changes nothing and offers no hint; the screen says why. Counter and
 Inventory adjust their counts with a stepper.
+
+#### Pages that turn as on Home
+
+**Built on Dec 22, 2026; tested headless in Zig, C++, Rust and OCaml.** An app with pages can turn them
+as [Home](#home) does: with `L` and `M`, with Fn+L and Fn+M (Page Up and Page Down), and round. The
+developer turns it on, with `pages` in the state of tabs. The demo Page dots shows it, and
+[Making apps](make-apps.md#pages) how to use it.
+
+| Decision | Why |
+| --- | --- |
+| An option of `TabsState`, no new component | Pages and tabs are the same: one of a few is chosen. The state already goes round, has `wrap` to stop that, and gives hints |
+| One option, `pages`, for the letters and for the held key | They belong together on Home. Two options would allow half of it, and each app would feel different |
+| Off by default | `L` and `M` may have another job in an app. Nothing changes for apps that don't ask |
+| A held key stops at the first and the last page, `Z` and `C` too. A new press goes round | So does Home. Nobody runs past the end. Tabs without `pages` still go round while a key is held |
+| A second option, `typing`, as lists have it | Beside a text field the letters type. Then only the arrows, Page Up and Page Down turn, and the hints say `fn+l/m` |
+| The hint `l/m page` comes after `z/c switch` | Both work, and Fn+H lists both, also when the bar has no room for one |
+| The C interface got a function, `qubix_tabs_key_with`, and stays at revision 4 | New fields would change the layout of `qubix_tabs_state`. Then every app in C++, Rust and OCaml would need another revision for an option that it may not use |
+| Home and All apps take the keys from the same function, `kit.pageForward` | `L` and `M` have one definition. How Home moves its selected tile stays its own |
+| The app switcher stays as it is | It has no pages. `Z` and `C` go round there, also while held |
 
 #### Focus in forms
 

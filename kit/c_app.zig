@@ -1063,6 +1063,17 @@ export fn qubix_tabs_key(state: *TabsState, key: Key, count: usize) u32 {
     return tabsReply(state, tabs, outcome);
 }
 
+/// For tabs that are pages, or that stand beside a text field with the letters. Both come as
+/// arguments: a new field would change the layout of the state, and so the revision.
+export fn qubix_tabs_key_with(state: *TabsState, key: Key, count: usize, pages: bool, typing: bool) u32 {
+    const event = eventOf(key) orelse return 0;
+    var tabs = tabsStateOf(state);
+    tabs.pages = pages;
+    tabs.typing = typing;
+    const outcome = tabs.handleKey(event, count);
+    return tabsReply(state, tabs, outcome);
+}
+
 export fn qubix_tabs_next(state: *TabsState, count: usize) u32 {
     var tabs = tabsStateOf(state);
     const outcome = tabs.next(count);
@@ -1531,6 +1542,16 @@ test "keys through the C interface move lists and tabs, and elements outside the
     tabs.disabled = true;
     try std.testing.expectEqual(2, qubix_tabs_next(&tabs, 3));
     try std.testing.expectEqual(4, qubix_nav(press('c')));
+    // Pages turn with M, stop at the last one while it is held, and leave the letters to a field.
+    var pages = qubix_tabs_init();
+    var held = press('m');
+    held.repeat = true;
+    try std.testing.expectEqual(0, qubix_tabs_key(&pages, press('m'), 3));
+    try std.testing.expectEqual(0, qubix_tabs_key_with(&pages, press('m'), 3, true, true));
+    for (0..4) |_| _ = qubix_tabs_key_with(&pages, held, 3, true, false);
+    try std.testing.expectEqual(2, pages.selected);
+    try std.testing.expectEqual(1, qubix_tabs_key_with(&pages, press('m'), 3, true, false));
+    try std.testing.expectEqual(0, pages.selected);
     // No frame is open, so nothing is made.
     try std.testing.expectEqual(-1, qubix_ui_text("a", 1));
     try std.testing.expectEqual(7, qubix_element_gap(7, 4));

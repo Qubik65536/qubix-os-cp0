@@ -470,7 +470,8 @@ Components only draw. The keys of a list or of tabs go to a `kit.ListState` or
 happened, such as `.confirm` for Enter on a row. `list.moveBy(rows, count)` moves a page and
 stops at the ends, `list.reset()` goes back to the first row when a search's query changes,
 and `list.clamp(count)` keeps the selection on a list that got shorter and in view. Store's
-lists and Calculator's tools use them.
+lists and Calculator's tools use them. Tabs with `.pages = true` are pages that
+[turn as on Home](design.md#pages-that-turn-as-on-home), with L and M too.
 
 An app that draws every pixel itself, such as a game, has `render` instead of `view`:
 
@@ -1344,7 +1345,7 @@ remap moves the hint too.
 | State | Defaults | Answers | Keys and hints | Limits |
 | --- | --- | --- | --- | --- |
 | [`ListState`](../kit/ui/keys.zig) | `selected: usize = 0`, `rows: usize = 0` (every row shows), `scroll: Scroll = .last_row`, `wrap: bool = false`, `typing: bool = false` | `select: usize`, `confirm: usize` or `cancel`, or null when nothing changed; `moveBy` moves by a page and stops at the ends | `.group(.up, .down, "select")`, `.open = .press(.enter, "open")`, `.back = .press(.esc, "back")`: f/x select, ent open, esc back. F/X repeat; with `typing` only the arrows move. No hint to move or open in an empty list | Its own none. Through the [C interface](../kit/include/qubix.h) a list takes `QUBIX_MAX_LIST_ITEMS = 512` rows at once: build a long one with `qubix_ui_list_window` |
-| [`TabsState`](../kit/ui/keys.zig) | `selected: usize = 0`, `wrap: bool = true`, `vertical: bool = false`, `disabled: bool = false` | `select: usize`, or `disabled` for a key that would have moved it | `.group(.previous, .next, "switch")`: z/c switch, or F/X when `vertical`. No hint while disabled or with fewer than two | `QUBIX_MAX_LABELS = 32` labels through the [C interface](../kit/include/qubix.h) |
+| [`TabsState`](../kit/ui/keys.zig) | `selected: usize = 0`, `wrap: bool = true`, `vertical: bool = false`, `disabled: bool = false`, `pages: bool = false`, `typing: bool = false` | `select: usize`, or `disabled` for a key that would have moved it | `.group(.previous, .next, "switch")`: z/c switch, or F/X when `vertical`. With `pages` also `.group(.previous, .next, "page")`: l/m page, with or without Fn, and a held key stops at the ends. With `typing` only the arrows, Page Up and Page Down move. No hint while disabled or with fewer than two | `QUBIX_MAX_LABELS = 32` labels through the [C interface](../kit/include/qubix.h) |
 | [`SliderState`, `StepperState`](../kit/ui/controls.zig) | `min: i32 = 0`, `max: i32 = 100`, `step: i32 = 1`, `disabled: bool = false`; `init` starts a value outside the limits at the nearest one | `.changed`, `.used` at a limit or while disabled, `.ignored` | `.less = .repeatable(.left, "-")`, `.more = .repeatable(.right, "+")`: z -, c +, both repeat. No hint while disabled | A value of `i32`; a step saturates |
 | [`SwitchState`, `CheckboxState`](../kit/ui/controls.zig) | `value: bool = false`, `disabled: bool = false` | `.changed`, `.used` while disabled, `.ignored` | `.toggle = .press(.enter, "toggle")`: ent toggle, once for each press. No hint while disabled | None |
 | [`ChoiceState`](../kit/ui/controls.zig) | `value: usize = 0`, `wrap: bool = true`, `disabled: bool = false`; the labels must last as long as the state | `.changed`, `.used`, `.ignored` | `.group(.previous, .next, "choose")`: z/c choose. No hint while disabled or with fewer than two | None |
@@ -1674,7 +1675,8 @@ changes. A list may be longer than the kit holds: `qubix_ui_list_window` takes o
 rows in view and the number of all of them, and `qubix_ui_list_window_with` also takes each
 row's value colour and bitmap, as Zig's `ListItem` has them. Its options make the rows
 compact or dense. `qubix_list_key`, `qubix_list_clamp`, `qubix_list_move_by` and `qubix_tabs_key` are the states
-of lists and tabs. `qubix_element_selectable` and `_selectable_tile` give a box the
+of lists and tabs. `qubix_tabs_key_with` also takes whether the tabs are pages and whether a text
+field has the letters. The bindings keep both in their state of tabs, as Zig does. `qubix_element_selectable` and `_selectable_tile` give a box the
 selected look, `qubix_ui_selected_role` the role of a part inside it, and
 `qubix_ui_chart_with` takes a chart's options with a threshold, a gap, a colour for unlit bars and
 guide lines; `QUBIX_CHART_MISSING` is a missing sample. `qubix_ui_help` adds keys to the help

@@ -480,7 +480,7 @@ value qubix_ml_field_hints(value field) {
 value qubix_ml_nav(value key) { return Val_int(qubix_nav(key_of(key))); }
 
 /* List and tabs states are mutable OCaml records with their fields in the order of the C
- * structs. A key changes a copy, which goes back into the record. */
+ * structs. The pages and typing of tabs come after those and go with a key. A key changes a copy, which goes back into the record. */
 static qubix_list_state list_state_of(value state) {
     return (qubix_list_state){(uint32_t)Long_val(Field(state, 0)), (uint32_t)Long_val(Field(state, 1)), (uint32_t)Long_val(Field(state, 2)),
                               (uint32_t)Long_val(Field(state, 3)), Bool_val(Field(state, 4)), Bool_val(Field(state, 5))};
@@ -520,7 +520,7 @@ value qubix_ml_list_move_by(value state, value steps, value count) {
 
 value qubix_ml_tabs_key(value state, value key, value count) {
     qubix_tabs_state tabs = tabs_state_of(state);
-    uint32_t outcome = qubix_tabs_key(&tabs, key_of(key), (size_t)Long_val(count));
+    uint32_t outcome = qubix_tabs_key_with(&tabs, key_of(key), (size_t)Long_val(count), Bool_val(Field(state, 4)), Bool_val(Field(state, 5)));
     Store_field(state, 0, Val_long(tabs.selected));
     return Val_int(outcome);
 }

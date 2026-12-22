@@ -45,13 +45,10 @@ pub fn directionOf(event: kit.KeyEvent) ?Direction {
     };
 }
 
-/// Whether a key turns to the next page or to the one before. Page Up and Page Down are printed on L
-/// and M, which work without Fn too, as F, X, Z and C do.
+/// Whether a key turns to the next page or to the one before, as in any app with pages. With Ctrl or
+/// Alt it turns nothing.
 pub fn isPageForward(event: kit.KeyEvent) ?bool {
-    if (event.ctrl or event.alt) return null;
-    if (event.is(.pgdn) or (event.key == .character and event.key.character == 'm')) return true;
-    if (event.is(.pgup) or (event.key == .character and event.key.character == 'l')) return false;
-    return null;
+    return if (event.ctrl or event.alt) null else kit.pageForward(event);
 }
 
 const tile_width = 102;

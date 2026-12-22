@@ -206,6 +206,8 @@ pub const mono = font.mono;
 pub const nav = ui.nav;
 /// A page of a kit.MenuApp: its name in the menu and its screen type.
 pub const page = ui.navigation.page;
+/// Whether L, M, Page Up or Page Down turns to the next page or to the one before.
+pub const pageForward = ui.pageForward;
 pub const run = app.run;
 pub const small = font.small;
 

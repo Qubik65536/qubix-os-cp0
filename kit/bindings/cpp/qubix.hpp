@@ -535,7 +535,7 @@ struct TabsEvent {
     size_t index;
 };
 
-/// The chosen one of a few options side by side, such as tabs.
+/// The chosen one of a few options side by side, such as tabs or the pages of a screen.
 struct TabsState {
   private:
     std::optional<TabsEvent> answer(const qubix_tabs_state &state, uint32_t happened) {
@@ -552,12 +552,17 @@ struct TabsState {
     bool vertical = false;
     /// Shown muted. Keys don't change it, but say why.
     bool disabled = false;
+    /// The options are pages, which turn as on Home: L and M turn them too, with Fn or without. A
+    /// held key stops at the first and the last page, and a new press goes round.
+    bool pages = false;
+    /// A text field has the letters, so only the arrows, Page Up and Page Down move.
+    bool typing = false;
 
     qubix_tabs_state raw() const { return {static_cast<uint32_t>(selected), wrap, vertical, disabled}; }
 
     std::optional<TabsEvent> handle_key(const Key &key, size_t count) {
         qubix_tabs_state state = raw();
-        return answer(state, qubix_tabs_key(&state, key, count));
+        return answer(state, qubix_tabs_key_with(&state, key, count, pages, typing));
     }
 
     /// As Ctrl+Tab.

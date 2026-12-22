@@ -431,19 +431,25 @@ module List_state = struct
   let move_by state steps count = if move_number state steps count = 1 then Some (Select state.selected) else None
 end
 
-(* The chosen one of a few options side by side, such as tabs or the states of a demo. *)
+(* The chosen one of a few options side by side, such as tabs, the pages of a screen or the states
+   of a demo. *)
 module Tabs_state = struct
-  (* The fields are in the order of qubix_tabs_state, which the stubs read. *)
+  (* The first four are in the order of qubix_tabs_state. The stubs read all by their place. *)
   type t = {
     mutable selected : int;
     mutable wrap : bool;  (* past the last comes the first *)
     mutable vertical : bool;  (* F/X move instead of Z/C *)
     mutable disabled : bool;  (* shown muted; a key that would move says Disabled *)
+    (* The options are pages, which turn as on Home: L and M turn them too, with Fn or without. A
+       held key stops at the first and the last page, and a new press goes round. *)
+    mutable pages : bool;
+    mutable typing : bool;  (* a text field has the letters: only the arrows, Page Up and Page Down move *)
   }
 
   type event = Select of int | Disabled
 
-  let make ?(wrap = true) ?(vertical = false) ?(disabled = false) () = { selected = 0; wrap; vertical; disabled }
+  let make ?(wrap = true) ?(vertical = false) ?(disabled = false) ?(pages = false) ?(typing = false) () =
+    { selected = 0; wrap; vertical; disabled; pages; typing }
 
   external key_number : t -> key -> int -> int = "qubix_ml_tabs_key"
   external next_number : t -> int -> int = "qubix_ml_tabs_next"

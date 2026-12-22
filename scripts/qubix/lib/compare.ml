@@ -28,7 +28,8 @@ let state ~theme ~scale =
       "theme " ^ theme; "scale " ^ string_of_int scale ]
 
 (* The keys every demo gets, each followed by a frame. Esc comes last: it leaves. *)
-let tried = [ "c"; "c"; "z"; "x"; "x"; "f"; "enter"; "space"; "a"; "1"; "backspace"; "ctrl+c"; "ctrl+v"; "tab"; "enter" ]
+let tried =
+  [ "c"; "c"; "z"; "x"; "x"; "f"; "m"; "m"; "l"; "pgdn"; "pgup"; "enter"; "space"; "a"; "1"; "backspace"; "ctrl+c"; "ctrl+v"; "tab"; "enter" ]
 
 (* Opens a demo by searching for its name, tries its keys, time, a held key, the guide and a
    state picked there, and the device state, and leaves. With `full` false it only opens the
@@ -43,6 +44,9 @@ let walk ~name ~full =
     @ [ frame "after 500 ms" ]
     @ [ Send "key down enter"; Send "tick 300"; Send "tick 300"; Send "tick 300"; frame "enter held"; Send "key up enter" ]
     @ [ frame "enter released" ]
+    (* Pages stop at the last one while a key is held, and go round with a new press. *)
+    @ [ Send "key down m"; Send "key repeat m"; Send "key repeat m"; Send "key repeat m"; frame "m held"; Send "key up m" ]
+    @ key "m" @ [ frame "m again" ]
     @ key "help"
     @ [ Frame { label = "guide"; mask = Some (130, 152) } ]
     (* In a control demo's guide C picks the next state, which the demo then shows. *)

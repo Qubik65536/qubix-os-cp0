@@ -533,6 +533,10 @@ typedef struct {
 enum { QUBIX_TABS_NONE = 0, QUBIX_TABS_SELECT = 1, QUBIX_TABS_DISABLED = 2 };
 qubix_tabs_state qubix_tabs_init(void);
 uint32_t qubix_tabs_key(qubix_tabs_state *state, qubix_key key, size_t count);
+/* The same, with two options. pages: they turn as on Home. L and M, or Page Up and Page Down, turn
+ * them too, and a held key stops at the ends, where a new press goes round. typing: a text field
+ * has the letters, so only the arrows, Page Up and Page Down move. */
+uint32_t qubix_tabs_key_with(qubix_tabs_state *state, qubix_key key, size_t count, bool pages, bool typing);
 uint32_t qubix_tabs_next(qubix_tabs_state *state, size_t count); /* as Ctrl+Tab */
 
 /* Components. They only draw: the states above handle the keys. */

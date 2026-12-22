@@ -387,6 +387,14 @@ uint32_t qubix_tabs_key(qubix_tabs_state *state, qubix_key key, size_t count) {
     if (!key.down || !stand_ins::is_character(key, state->vertical ? 'x' : 'c')) return QUBIX_TABS_NONE;
     return qubix_tabs_next(state, count);
 }
+// M and Page Down turn pages forwards too, and a held key stops at the last one.
+uint32_t qubix_tabs_key_with(qubix_tabs_state *state, qubix_key key, size_t count, bool pages, bool typing) {
+    if (typing && key.named == QUBIX_KEY_CHARACTER) return QUBIX_TABS_NONE;
+    if (!pages) return qubix_tabs_key(state, key, count);
+    if (key.repeat && state->selected + 1 >= count) return QUBIX_TABS_NONE;
+    if (key.down && (key.named == QUBIX_KEY_PGDN || stand_ins::is_character(key, 'm'))) return qubix_tabs_next(state, count);
+    return qubix_tabs_key(state, key, count);
+}
 
 // The function says whether the rows are compact or dense. The value says how many rows came
 // of how many, whether the first has an icon or a value (negative), and whether it has a

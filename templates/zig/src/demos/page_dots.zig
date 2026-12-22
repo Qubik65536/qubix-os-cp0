@@ -1,27 +1,27 @@
-//! Page dots: which page of several is showing, at the right of the hint bar.
+//! Page dots: which page of several is showing, at the right of the hint bar. The pages turn with L
+//! and M and go round, as on Home.
 
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const labels = [_][]const u8{ "Page  z/c", "Pages  f/x" };
+const labels = [_][]const u8{ "Page  l/m", "Pages  f/x" };
 const most = 6;
 
 const PageDots = struct {
+    pages: kit.TabsState = .{ .pages = true },
     count: usize = 3,
-    current: usize = 0,
 
     pub fn handleKey(self: *PageDots, event: kit.KeyEvent) Reply {
+        if (self.pages.handleKey(event, self.count) != null) return .stay;
         if (!event.down) return .stay;
         switch (kit.nav(event) orelse return .stay) {
-            .left => self.current -|= 1,
-            .right => self.current = @min(self.current + 1, self.count - 1),
             .up => self.count = @min(self.count + 1, most),
             .down => {
                 self.count = @max(self.count - 1, 1);
-                self.current = @min(self.current, self.count - 1);
+                self.pages.selected = @min(self.pages.selected, self.count - 1);
             },
-            .enter => {},
+            .left, .right, .enter => {},
             .back => return .leave,
         }
         return .stay;
@@ -29,12 +29,12 @@ const PageDots = struct {
 
     pub fn view(self: *const PageDots, ui: *kit.Ui) void {
         ui.hints(&.{
-            .{ .key = "z/c", .action = "page" },
+            .{ .key = "l/m", .action = "page" },
             .{ .key = "f/x", .action = "pages" },
         });
-        ui.pages(self.count, self.current);
+        ui.pages(self.count, self.pages.selected);
         const values = [_][]const u8{
-            ui.print("{d} of {d}", .{ self.current + 1, self.count }),
+            ui.print("{d} of {d}", .{ self.pages.selected + 1, self.count }),
             ui.print("{d}", .{self.count}),
         };
         ui.add(.{
@@ -54,11 +54,11 @@ pub const demo = Demo.of(PageDots, .{
         .name = "Page dots",
         .category = .widgets,
         .kind = .component,
-        .api = &.{ "ui.pages", "PageIndicator" },
+        .api = &.{ "ui.pages", "PageIndicator", "TabsState.pages" },
         .terms = &.{"drawHintBar"},
         .use = "Shows that a screen has more pages, and which one you are on.",
-        .keys = "Z/C changes the page. F/X adds or removes pages, from one to six.",
-        .result = "The highlighted dot follows the page. One page still shows one dot.",
+        .keys = "L/M or Z/C turns the pages, which go round. F/X adds or removes one, up to six.",
+        .result = "The highlighted dot follows the page. A held key stops at the last one.",
     },
     .file = "page_dots",
 });
