@@ -335,8 +335,7 @@ What to try in each:
 In this order:
 
 1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, copy and move
-   in Files, a key for a screenshot, external keyboards, and the screen timeout while an app is in front:
-   today it darkens only the lock screen. USB webcams are not needed.
+   in Files, and external keyboards. USB webcams are not needed.
    For makers: pages that go round as an option in the kit, in all four languages.
 2. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
 3. **A Debian package to test**, [below](#8-on-the-device).
@@ -348,7 +347,7 @@ The owner set this order on Dec 22, 2026, and left the design of these screens t
 the keys and patterns that Qubix has, and each choice is recorded in the [design](design.md) with its
 reason. Risky changes to the device and version tags still need the owner's yes.
 
-Also decided on Dec 22, 2026, not built yet: `Fn+J` takes a screenshot, external USB and Bluetooth
+Also decided on Dec 22, 2026, not built yet: external USB and Bluetooth
 keyboards work in Qubix, and `./qubix` checks an app before it goes on Qubix's own shelf in the Store.
 Nothing is published to the official Store.
 

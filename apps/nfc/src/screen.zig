@@ -1140,7 +1140,7 @@ pub const Nfc = struct {
     /// Asks for the password, with some of it typed, for the pictures.
     pub fn showPassword(self: *Nfc) void {
         self.askPassword(.{ .user = "sample" });
-        self.password.showTyped(8);
+        self.password.showTyped(false);
     }
 
     /// Asks to open the link on the reader, with Open focused, for the pictures.

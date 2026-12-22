@@ -358,7 +358,7 @@ pub const Removing = struct {
                 self.stage = .working;
                 self.job.phase = .locked;
                 self.password.open(self.place.io, .{ .user = "sample" }, "Removing {s} needs your password", .{app.name});
-                self.password.showTyped(8);
+                self.password.showTyped(false);
             },
             .failed => {
                 self.stage = .failed;

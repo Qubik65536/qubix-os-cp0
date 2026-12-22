@@ -7,6 +7,9 @@
 //! wpctl takes a moment, so it never holds up the screen: `apply` starts it, and `poll` collects
 //! it later. When changes come faster than it finishes, only the last one is still sent.
 //!
+//! The screen timeout is here too: after that time without a key the backlight goes off, whatever is
+//! in front, and the first key only turns it on again.
+//!
 //! In the emulator, and wherever wpctl or the backlight is missing, the levels are only kept and
 //! saved. QUBIX_WPCTL and QUBIX_BACKLIGHT name a stand-in for each, for tests.
 
@@ -14,6 +17,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Job = @import("command.zig").Job;
 const events = @import("event.zig");
+const sameKey = @import("held_keys.zig").sameKey;
 const settings = @import("settings.zig");
 const Switches = @import("switches.zig").Switches;
 
@@ -26,6 +30,10 @@ const sink = "@DEFAULT_AUDIO_SINK@";
 const command_ms = 2000;
 /// How often to look whether wpctl has ended.
 const poll_ms = 50;
+/// How often to look whether the screen timeout has passed. Settings may have changed it since.
+const idle_ms = 1000;
+/// How long the backlight is off for a screenshot.
+const blink_ms = 80;
 /// PipeWire may start after Qubix OS: a volume that can't be read is asked for again after this
 /// time, this often.
 const retry_ms = 2000;
@@ -83,6 +91,11 @@ pub fn isLevelKey(event: events.KeyEvent) bool {
     return isVolumeKey(event) or event.is(.darker) or event.is(.brighter);
 }
 
+/// Whether a key is one that the system takes from every app: the screenshot, and the levels.
+pub fn isSystemKey(event: events.KeyEvent) bool {
+    return isLevelKey(event) or event.is(.screenshot);
+}
+
 /// The step nearest to a value of the device, which may lie between two.
 fn nearestStep(percent: u32, min: u8) u8 {
     const step = settings.percent_step;
@@ -134,6 +147,16 @@ pub const DeviceControls = struct {
     output: [128]u8 = undefined,
     /// The repeats of the key that is held.
     repeats: u32 = 0,
+    /// Where the home is, for screenshots. Null in tests that take none.
+    environment: ?*const std.process.Environ.Map = null,
+    /// When a key was last used, in milliseconds. Null until the first look.
+    used_at: ?i64 = null,
+    /// When the screen timeout was last looked at.
+    looked_at: i64 = 0,
+    /// The backlight is off because of the screen timeout.
+    is_dark: bool = false,
+    /// The key that turned the backlight on. Until it comes up nothing gets a key.
+    waking: ?events.Key = null,
 
     /// Finds what this computer has. The levels are those of the settings until `refresh`.
     pub fn init(io: std.Io, environment: *const std.process.Environ.Map, settings_path: ?[]const u8, values: *const Values) DeviceControls {
@@ -147,6 +170,7 @@ pub const DeviceControls = struct {
             .backlight = environment.get("QUBIX_BACKLIGHT") orelse if (is_device) default_backlight else null,
             .switches = if (is_device) .ofDevice(io) else .{ .io = io },
             .settings_path = settings_path,
+            .environment = environment,
             .levels = .of(values),
             .saved = .of(values),
         };
@@ -161,8 +185,16 @@ pub const DeviceControls = struct {
         defer folder.close(self.io);
         const max = try readNumber(self.io, folder, "max_brightness");
         if (max == 0) return error.NoRange;
+        // Dark for a while is no brightness that anyone has chosen.
+        if (self.is_dark) return;
         const percent = @as(u64, try readNumber(self.io, folder, "brightness")) * 100 / max;
         self.levels.brightness = nearestStep(@intCast(@min(percent, 100)), settings.min_brightness);
+    }
+
+    fn setBacklight(self: *DeviceControls, text: []const u8) !void {
+        var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
+        defer folder.close(self.io);
+        try folder.writeFile(self.io, .{ .sub_path = "brightness", .data = text });
     }
 
     fn writeBrightness(self: *DeviceControls) !void {
@@ -171,7 +203,15 @@ pub const DeviceControls = struct {
         const max = try readNumber(self.io, folder, "max_brightness");
         var buffer: [16]u8 = undefined;
         const text = std.fmt.bufPrint(&buffer, "{d}\n", .{(@as(u64, max) * self.levels.brightness + 50) / 100}) catch unreachable;
-        try folder.writeFile(self.io, .{ .sub_path = "brightness", .data = text });
+        try self.setBacklight(text);
+    }
+
+    /// Turns the backlight off for a moment: the sign of a screenshot over a program that can't show a
+    /// notice.
+    pub fn blink(self: *DeviceControls) void {
+        self.setBacklight("0\n") catch return;
+        self.io.sleep(.fromMilliseconds(blink_ms), .awake) catch {};
+        self.writeBrightness() catch {};
     }
 
     /// Turns the backlight on if it is off, as the settings have it. The stock launcher turns it
@@ -181,6 +221,49 @@ pub const DeviceControls = struct {
         var folder = Dir.cwd().openDir(self.io, self.backlight orelse return, .{}) catch return;
         defer folder.close(self.io);
         if ((readNumber(self.io, folder, "brightness") catch return) != 0) return;
+        self.writeBrightness() catch |err| std.log.info("can't turn the backlight on: {t}", .{err});
+    }
+
+    /// Turns the backlight off when no key was used for as long as the screen timeout. `keep_on` is for an
+    /// app that is looked at without keys, such as Camera. Returns whether it went dark now.
+    pub fn followIdle(self: *DeviceControls, now_ms: i64, keep_on: bool) bool {
+        if (self.is_dark or self.backlight == null) return false;
+        const used_at = self.used_at orelse now_ms;
+        if (keep_on or self.used_at == null) self.used_at = now_ms;
+        if (keep_on or now_ms - self.looked_at < idle_ms) return false;
+        self.looked_at = now_ms;
+        const values: Values = if (self.settings_path) |path| settings.load(self.io, path) else .{};
+        const seconds = values.screen_timeout.seconds() orelse return false;
+        if (now_ms - used_at < @as(i64, seconds) * std.time.ms_per_s) return false;
+        self.setBacklight("0\n") catch |err| {
+            std.log.info("can't turn the backlight off: {t}", .{err});
+            self.used_at = now_ms;
+            return false;
+        };
+        self.is_dark = true;
+        return true;
+    }
+
+    /// Notes that a key was used. Returns true when it is one that only turns the screen on, so that
+    /// nothing else may get it.
+    pub fn wakes(self: *DeviceControls, event: events.KeyEvent, now_ms: i64) bool {
+        self.used_at = now_ms;
+        if (self.is_dark) {
+            // What was down before may come up in the dark.
+            if (event.phase() != .press) return true;
+            self.turnOn();
+            self.waking = event.key;
+            return true;
+        }
+        const key = self.waking orelse return false;
+        // Another key says that the release of the first one went missing.
+        if (event.phase() == .press or (event.phase() == .release and sameKey(event.key, key))) self.waking = null;
+        return true;
+    }
+
+    /// Turns the backlight on again after the screen timeout.
+    fn turnOn(self: *DeviceControls) void {
+        self.is_dark = false;
         self.writeBrightness() catch |err| std.log.info("can't turn the backlight on: {t}", .{err});
     }
 
@@ -313,8 +396,9 @@ pub const DeviceControls = struct {
         self.advance();
     }
 
-    /// Waits until the last change has gone out, for a program that ends.
+    /// Waits until the last change has gone out, for a program that ends. It leaves the screen on.
     pub fn finish(self: *DeviceControls) void {
+        if (self.is_dark) self.turnOn();
         self.read_due = false;
         while (self.isBusy()) {
             self.poll();
@@ -635,6 +719,46 @@ test "a key goes on from what Settings changed, and keeps its other settings" {
     controls.finish();
     const saved = settings.load(Sample.io, path);
     try std.testing.expect(saved.volume == 90 and !saved.key_repeat);
+}
+
+test "the backlight goes off after the screen timeout, and the first key only turns it on" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.50\n", "100\n");
+    controls.refresh();
+    try waitFor(&controls);
+    try settings.save(Sample.io, controls.settings_path.?, &.{ .screen_timeout = .@"30s", .brightness = 50 });
+    const letter: events.KeyEvent = .{ .key = .{ .character = 'a' }, .down = true };
+    const up: events.KeyEvent = .{ .key = .{ .character = 'a' }, .down = false };
+    try std.testing.expect(!controls.followIdle(0, false));
+    try std.testing.expect(!controls.wakes(letter, 10_000));
+    try std.testing.expect(!controls.followIdle(39_000, false));
+    // An app that keeps the screen on starts the time over.
+    try std.testing.expect(!controls.followIdle(41_000, true));
+    try std.testing.expect(!controls.followIdle(70_000, false));
+    try std.testing.expect(controls.followIdle(71_000, false));
+    try sample.expect("brightness", "0\n");
+    // Reading the levels meanwhile keeps the brightness that was chosen.
+    controls.refresh();
+    try std.testing.expectEqual(50, controls.levels.brightness);
+    try waitFor(&controls);
+
+    try std.testing.expect(controls.wakes(up, 80_000));
+    try sample.expect("brightness", "0\n");
+    try std.testing.expect(controls.wakes(letter, 81_000));
+    try sample.expect("brightness", "100\n");
+    try std.testing.expect(controls.wakes(up, 81_100));
+    try std.testing.expect(!controls.wakes(letter, 82_000));
+
+    // Never means never, and a change of Settings counts from then on.
+    try settings.save(Sample.io, controls.settings_path.?, &.{ .screen_timeout = .never });
+    try std.testing.expect(!controls.followIdle(900_000, false));
+    try settings.save(Sample.io, controls.settings_path.?, &.{ .screen_timeout = .@"5min" });
+    try std.testing.expect(controls.followIdle(902_000, false));
+    // A program that ends leaves the screen on.
+    controls.finish();
+    try sample.expect("brightness", "100\n");
 }
 
 test "the emulator only stores the levels, unless a stand-in is named" {

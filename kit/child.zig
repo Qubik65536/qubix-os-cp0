@@ -21,6 +21,12 @@
 //! in front (see device_controls.zig): it gets a "level volume 60" line for its notice instead of
 //! the key. One program may keep the volume keys for itself (`Program.takes_volume`): it gets
 //! QUBIX_VOLUME_KEYS=app, by which its kit knows on Linux, where it reads the keyboard itself.
+//! Fn+J is the system's as well: it saves what the screen shows (see screenshot.zig), and the program
+//! gets a "screenshot saved" line.
+//!
+//! After the screen timeout the backlight goes off, whatever is in front, unless the program was
+//! opened with `Program.keeps_screen_on`, as Camera is. It goes on working. The first key turns the
+//! backlight on, and the program doesn't get that key.
 //!
 //! On Linux the program reads the keyboard itself, so this app grabs the keyboard
 //! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
@@ -58,6 +64,7 @@ const KeyEvent = @import("event.zig").KeyEvent;
 const NamedKey = @import("event.zig").NamedKey;
 const Program = @import("app.zig").Program;
 const example = @import("example.zig");
+const screenshot = @import("screenshot.zig");
 const Host = @import("host.zig").Host;
 
 /// How many programs stay open. Opening one more ends the one used longest ago.
@@ -190,6 +197,7 @@ const Slot = struct {
     background: bool = false,
     /// Whether the volume keys go to it.
     takes_volume: bool = false,
+    keeps_screen_on: bool = false,
     /// It isn't a kit app: see frontForeign.
     foreign: bool = false,
     /// Its process, also after it has ended, for what is left of its group.
@@ -301,15 +309,59 @@ fn grabKeyboard(host: *Host, grab: bool) void {
     }
 }
 
+/// The render scale of a frame of some bytes.
+fn scaleOf(length: usize) ?usize {
+    return for (1..canvases.max_scale + 1) |scale| {
+        if (length == preview_size * scale * scale) break scale;
+    } else null;
+}
+
+/// Saves what the screen shows now. Returns whether that worked.
+fn takeScreenshot(io: std.Io, host: *Host, controls: *const DeviceControls) bool {
+    const environment = controls.environment orelse return false;
+    switch (host.*) {
+        .emulator => |*emulator| {
+            const length = emulator.framebuffer.readPositionalAll(io, &frame, 0) catch return false;
+            return screenshot.save(io, environment, frame[0..length], scaleOf(length) orelse return false);
+        },
+        .linux => {
+            if (!readScreen(io, host, frame[0..preview_size])) return false;
+            return screenshot.save(io, environment, frame[0..preview_size], 1);
+        },
+    }
+}
+
+/// Does what a key of the system asks, for the app that owns them. Returns what the program in front
+/// shows of it, if anything.
+pub fn useSystemKey(io: std.Io, host: *Host, controls: *DeviceControls, key: KeyEvent) ?Event {
+    if (key.is(.screenshot)) return if (key.phase() == .press) .{ .screenshot = takeScreenshot(io, host, controls) } else null;
+    return .{ .level = controls.handleKey(key) orelse return null };
+}
+
+/// Whether a program holds something that must not stay anywhere, such as a password that was typed.
+/// Its kit then keeps it out of core dumps (see password.zig), and Linux lets no other program of the
+/// user look into it either.
+fn isPrivate(io: std.Io, pid: ?std.process.Child.Id) bool {
+    if (builtin.os.tag != .linux) return false;
+    var buffer: [48]u8 = undefined;
+    const path = std.fmt.bufPrint(&buffer, "/proc/{d}/environ", .{pid orelse return false}) catch return false;
+    const file = std.Io.Dir.cwd().openFile(io, path, .{}) catch |err| return err == error.AccessDenied or err == error.PermissionDenied;
+    file.close(io);
+    return false;
+}
+
+/// Keeps the last frame of a program for the switcher, unless the frame may show a secret.
+fn keepPreview(io: std.Io, host: *Host, slot: *Slot) void {
+    slot.has_preview = !isPrivate(io, slot.watch.child.id) and readScreen(io, host, &previews[indexOf(slot)]);
+}
+
 /// Copies what the screen shows now, at render scale 1. Returns false when it can't be read.
 fn readScreen(io: std.Io, host: *Host, preview: *[preview_size]u8) bool {
     const row_size = canvases.width * 2;
     switch (host.*) {
         .emulator => |*emulator| {
             const length = emulator.framebuffer.readPositionalAll(io, &frame, 0) catch return false;
-            const scale = for (1..canvases.max_scale + 1) |scale| {
-                if (length == preview_size * scale * scale) break scale;
-            } else return false;
+            const scale = scaleOf(length) orelse return false;
             for (0..canvases.height) |y| for (0..canvases.width) |x| {
                 const from = ((y * scale) * canvases.width * scale + x * scale) * 2;
                 const to = (y * canvases.width + x) * 2;
@@ -379,7 +431,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus, .hold, .level => "",
+        .key, .sync, .focus, .hold, .level, .screenshot => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };
@@ -426,7 +478,7 @@ fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
         signal(slot.watch.child.id, slot.own_group, .stop);
         slot.paused = true;
     }
-    if (!has_copy) slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
+    if (!has_copy) keepPreview(io, host, slot);
     slot.memory_kib = readMemory(io, slot.watch.child.id);
 }
 
@@ -512,6 +564,7 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .own_group = own_group,
         .background = program.background and own_group,
         .takes_volume = program.takes_volume,
+        .keeps_screen_on = program.keeps_screen_on,
         .foreign = program.foreign,
         .started_ms = std.Io.Clock.awake.now(io).toMilliseconds(),
     };
@@ -615,9 +668,18 @@ fn quit(io: std.Io, slot: *Slot) Outcome {
     return outcome;
 }
 
-/// Whether an event is a key for the volume or the brightness that the system takes.
-fn isSystemsLevelKey(slot: *const Slot, event: Event) bool {
-    if (event != .key or !device_controls.isLevelKey(event.key)) return false;
+/// Whether a key only turns the screen on after the screen timeout. While the screen is dark this app
+/// has grabbed the keyboard, so that a program on Linux doesn't see that key either.
+fn wakesScreen(host: *Host, controls: ?*DeviceControls, event: Event, now: i64) bool {
+    const owned = controls orelse return false;
+    if (event != .key or !owned.wakes(event.key, now)) return false;
+    if (!owned.is_dark and owned.waking == null) grabKeyboard(host, false);
+    return true;
+}
+
+/// Whether an event is a key for the volume, the brightness or a screenshot that the system takes.
+fn isSystemsKey(slot: *const Slot, event: Event) bool {
+    if (event != .key or !device_controls.isSystemKey(event.key)) return false;
     return !(slot.takes_volume and device_controls.isVolumeKey(event.key));
 }
 
@@ -629,11 +691,16 @@ fn isSystemsLevelKey(slot: *const Slot, event: Event) bool {
 /// - Tab, held: pauses it behind the lock screen.
 /// - Fn+Tab: pauses it behind the switcher. Opening another program ends it: see `open`.
 /// - The keys for the volume and the brightness act, without a notice: the program can't show one.
+/// - Fn+J saves a screenshot, and the backlight blinks.
+/// - After the screen timeout the backlight goes off, and the first key only turns it on.
 fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
     var held: ?Hold = null;
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
-        if (controls) |owned| owned.poll();
+        if (controls) |owned| {
+            owned.poll();
+            if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
+        }
         if (held) |key| if (now - key.at >= foreign_hold_ms) {
             // One hold acts once, also when the program can't be reached.
             held = null;
@@ -649,9 +716,11 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
         const event = try host.next(io, poll_ms) orelse continue;
         environment.apply(event);
         share(io, host, event);
-        if (event != .key) continue;
-        if (device_controls.isLevelKey(event.key)) {
-            if (controls) |owned| _ = owned.handleKey(event.key);
+        if (event != .key or wakesScreen(host, controls, event, now)) continue;
+        if (device_controls.isSystemKey(event.key)) {
+            const owned = controls orelse continue;
+            const shown = useSystemKey(io, host, owned, event.key) orelse continue;
+            if (shown == .screenshot and shown.screenshot) owned.blink();
         } else if (isSwitchKey(event.key)) {
             if (event.key.phase() != .press or !canSignal(slot)) continue;
             pause(io, host, slot, false);
@@ -681,7 +750,10 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     var quit_by: ?i64 = null;
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
-        if (controls) |owned| owned.poll();
+        if (controls) |owned| {
+            owned.poll();
+            if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
+        }
         if (quit_by) |deadline| if (now >= deadline) {
             signal(pid, false, .kill);
             quit_by = std.math.maxInt(i64);
@@ -690,7 +762,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             pause(io, host, slot, told_at != null);
             return outcomeOf(slot, if (key.key == .esc) .home else .lock);
         } else if (now - key.at >= events.tap_ms and now - (told_at orelse 0) >= poll_ms) {
-            if (told_at == null) slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
+            if (told_at == null) keepPreview(io, host, slot);
             told_at = now;
             passEvent(io, slot.pipe, .{ .hold = .{ .key = if (key.key == .esc) .esc else .tab, .ms = @intCast(now - key.at) } });
         };
@@ -712,21 +784,26 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                     pass(io, slot.pipe, "\n");
                     continue;
                 };
+                if (wakesScreen(host, controls, event, now)) continue;
                 const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null);
-                if (!kept and !isSystemsLevelKey(slot, event)) {
+                if (!kept and !isSystemsKey(slot, event)) {
                     pass(io, slot.pipe, line);
                     pass(io, slot.pipe, "\n");
                 }
                 break :event event;
             },
-            .linux => |*linux| try linux.next(io, poll_ms) orelse continue,
+            .linux => |*linux| event: {
+                const event = try linux.next(io, poll_ms) orelse continue;
+                if (wakesScreen(host, controls, event, now)) continue;
+                break :event event;
+            },
         };
         environment.apply(event);
         share(io, host, event);
         // On Linux a program opened by an app has no other way to hear of a hold or a level.
-        if ((event == .hold or event == .level) and !slot.gets_events) passEvent(io, slot.pipe, event);
-        if (isSystemsLevelKey(slot, event)) {
-            if (controls) |owned| if (owned.handleKey(event.key)) |level| passEvent(io, slot.pipe, .{ .level = level });
+        if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot.pipe, event);
+        if (isSystemsKey(slot, event)) {
+            if (controls) |owned| if (useSystemKey(io, host, owned, event.key)) |shown| passEvent(io, slot.pipe, shown);
             continue;
         }
         if (!keeps_open) {

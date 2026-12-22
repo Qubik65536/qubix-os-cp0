@@ -1,49 +1,29 @@
-//! Photos as PNG files. They are saved as 8-bit RGB, compressed with the standard library's deflate.
-//! The kit's reader also takes the kinds that other programs write, 16 bits too. Opacity is dropped.
+//! Photos as PNG files, written and read by the kit. The kit's reader also takes the kinds that other programs write, 16 bits too. Opacity is dropped.
 
 const std = @import("std");
 const kit = @import("kit");
 const image = @import("image.zig");
 
-const flate = std.compress.flate;
 const png = kit.png;
 
-/// The most bytes a PNG of this size can take: the rows, the blocks of deflate that store data
-/// as it is, and the chunks around them.
-pub fn maxEncodedSize(width: usize, height: usize) usize {
-    const rows = (width * 3 + 1) * height;
-    return rows + rows / 1000 + 1024;
-}
+pub const maxEncodedSize = png.maxEncodedSize;
+
+/// Part of a picture, row by row.
+const Area = struct {
+    picture: image.Image,
+    area: image.Crop,
+
+    pub fn row(self: Area, y: usize, rgb: []u8) void {
+        @memcpy(rgb, self.picture.rgb[((self.area.y + y) * self.picture.width + self.area.x) * 3 ..][0..rgb.len]);
+    }
+};
 
 pub const Encoder = struct {
-    deflate: flate.Compress = undefined,
-    window: [flate.max_window_len]u8 = undefined,
-    line: [image.max_width * 3 + 1]u8 = undefined,
+    encoder: png.Encoder(image.max_width) = .{},
 
     /// Encodes part of a picture into `out`, and returns the bytes of the file.
     pub fn encode(self: *Encoder, picture: image.Image, area: image.Crop, out: []u8) ![]const u8 {
-        if (area.w == 0 or area.h == 0 or area.w > image.max_width) return error.TooLarge;
-        var writer: std.Io.Writer = .fixed(out);
-        try png.writeStart(&writer, .{ .width = @intCast(area.w), .height = @intCast(area.h), .kind = .rgb });
-        // The data's length comes first, so it is filled in once the data is there.
-        const start = writer.end;
-        try writer.writeAll("\x00\x00\x00\x00IDAT");
-        // The fastest level: a photo on the device is saved while you wait.
-        self.deflate = try .init(&writer, &self.window, .zlib, .fastest);
-        const line = self.line[0 .. area.w * 3 + 1];
-        for (0..area.h) |y| {
-            const pixels = picture.rgb[((area.y + y) * picture.width + area.x) * 3 ..][0 .. area.w * 3];
-            // Filter Sub: each byte less the one a pixel to its left, which suits photos.
-            line[0] = 1;
-            for (pixels, 0..) |byte, index| line[1 + index] = if (index < 3) byte else byte -% pixels[index - 3];
-            try self.deflate.writer.writeAll(line);
-        }
-        try self.deflate.finish();
-        const data = writer.buffered()[start + 8 ..];
-        std.mem.writeInt(u32, out[start..][0..4], @intCast(data.len), .big);
-        try writer.writeInt(u32, std.hash.Crc32.hash(writer.buffered()[start + 4 ..]), .big);
-        try png.writeChunk(&writer, "IEND", "");
-        return writer.buffered();
+        return self.encoder.encode(area.w, area.h, Area{ .picture = picture, .area = area }, out);
     }
 };
 

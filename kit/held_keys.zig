@@ -16,7 +16,7 @@ const KeyEvent = events.KeyEvent;
 
 /// Whether two keys are the same key of the keyboard. A letter may go down with Shift and come
 /// up without it.
-fn sameKey(a: Key, b: Key) bool {
+pub fn sameKey(a: Key, b: Key) bool {
     return switch (a) {
         .named => |named| b == .named and b.named == named,
         .character => |character| b == .character and std.ascii.toLower(b.character) == std.ascii.toLower(character),

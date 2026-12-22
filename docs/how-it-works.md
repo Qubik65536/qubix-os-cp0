@@ -123,6 +123,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `tick 100` | 100 ms have passed |
 | `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
 | `hold esc 900`, `hold tab 900`, `hold off` | Esc or Tab has been held for 900 ms, longer than a tap: the kit draws a notice over the app until the key acts at 3 s or comes up |
+| `screenshot saved`, `screenshot failed` | Fn+J has saved what the screen shows, or couldn't: the kit says so over the app for 1.5 s |
 | `level volume 60`, `level muted 60`, `level brightness 60` | an orange key has set the volume or the brightness: the kit shows it over the app for 1.5 s |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
 
@@ -578,6 +579,16 @@ One app gets the volume keys: Keyboard, for the computer it controls. Its entry 
 [apps.zig](../system/apps.zig) has `takes_volume`, and the system then opens it with
 `QUBIX_VOLUME_KEYS=app`.
 
+**The screen timeout** is there too. The system notes when a key was last used, also while an app is in
+front, and looks once a second whether the time in `settings.conf` has passed. Then it writes 0 to the
+backlight. Meanwhile it has the keyboard for itself, so on Linux too the first key reaches no app. It
+gives the keyboard back when that key comes up. A program opened with `keeps_screen_on` starts the
+time over. When Qubix ends it leaves the backlight on; stopped by `./qubix stop`, the script does that.
+
+**Screenshots.** On Fn+J the system reads the display, the same way it gets the pictures for the app
+switcher, and [screenshot.zig](../kit/screenshot.zig) writes the PNG. Then the app gets a
+`screenshot` line for the notice.
+
 | Variable | What it gives |
 | --- | --- |
 | `QUBIX_WPCTL` | a program in place of `wpctl`, which gets the same arguments |
@@ -926,8 +937,10 @@ second refusal is a failure, `sudo refused the step`, and doesn't ask again for 
 **Where the password is.** In one buffer of the app, from the first key until Enter, Esc, or the
 app leaving the front or ending; then the buffer is overwritten. `sudo` gets it through a pipe. It is
 never an argument, which every user can read in the list of processes, nor in the environment, a file,
-the log, the clipboard or a frame. While the buffer holds text, Linux writes no core dump of the
-app, a file with the memory of a program that crashed.
+the log or the clipboard. A frame has it only after Ctrl+P. While the buffer holds text, Linux writes no
+core dump of the app, a file with the memory of a program that crashed. Linux then also hides
+`/proc/<pid>/environ` from the user's other programs. By that the system knows such an app, and keeps no
+picture of it for the app switcher.
 
 **What sudo remembers.** Tried with `sudo` 1.9.16 of Debian trixie. For a program without a
 terminal, `sudo` ties its memory to the parent process that started it: here the app. So a second

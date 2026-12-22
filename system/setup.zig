@@ -310,6 +310,8 @@ pub const Setup = struct {
     /// The network to join: one of the scan, or a hidden one whose name is typed.
     joining: ?usize = null,
     hidden_open: bool = false,
+    /// Ctrl+P shows the passwords instead of stars.
+    shows_secrets: bool = false,
     /// The connection that failed, which Retry tries again.
     pending: Connection = .none,
     manual_clock: bool = false,
@@ -739,6 +741,10 @@ pub const Setup = struct {
         const selected = shown[self.row];
         if (selected.kind == .field) {
             const field = selected.kind.field;
+            if (isSecret(field) and kit.isShowKey(event)) {
+                self.shows_secrets = !self.shows_secrets;
+                return .none;
+            }
             switch (self.fields.getPtr(field).handleKey(event)) {
                 .changed => {
                     self.problem = null;
@@ -827,9 +833,10 @@ pub const Setup = struct {
         if (row.kind == .field) {
             const field = row.kind.field;
             const typed = self.text(field);
-            if (selected and !isSecret(field)) return ui.input(self.fields.getPtrConst(field), "");
+            const is_hidden = isSecret(field) and !self.shows_secrets;
+            if (selected and !is_hidden) return ui.input(self.fields.getPtrConst(field), "");
             const stars = "****************";
-            const value = if (typed.len == 0) "Empty" else if (isSecret(field)) stars[0..@min(typed.len, stars.len)] else typed;
+            const value = if (typed.len == 0) "Empty" else if (is_hidden) stars[0..@min(typed.len, stars.len)] else typed;
             return ui.listRow(.{ .label = row.label, .value = value }, selected).height(if (selected) kit.ui.field_height else kit.ui.compact_height);
         }
         return ui.listRow(.{ .label = row.label, .value = row.value }, selected).height(kit.ui.compact_height);
@@ -867,7 +874,8 @@ pub const Setup = struct {
         var title_buffer: [32]u8 = undefined;
         ui.title(if (editing) ui.keepBytes(self.fields.getPtrConst(selected.kind.field).title(self.title(), &title_buffer)) else self.title());
         if (self.screen != .confirm) ui.hints(switch (selected.kind) {
-            .field => &.{ .{ .key = "tab", .action = "next field" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
+            // Enter goes on as Tab does.
+            .field => |field| if (isSecret(field)) &.{ .{ .key = "tab", .action = "next" }, kit.showHint(self.shows_secrets), .{ .key = "esc", .action = "back" } } else &.{ .{ .key = "tab", .action = "next field" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
             .choice => &.{ .{ .key = "z/c", .action = "change" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
             .action => &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } },
         });
@@ -1085,6 +1093,17 @@ test "a field for a password has no input method" {
         try std.testing.expectEqual(language, typed.language());
         if (isSecret(field)) try std.testing.expectEqualStrings("ni1", typed.text());
     }
+}
+
+test "Ctrl+P shows the passwords of the account, and hides them again" {
+    var setup: Setup = .{ .section = .account, .screen = .section, .row = 1 };
+    for ("abc") |character| _ = setup.handleKey(.{ .key = .{ .character = character }, .down = true });
+    const show_key: kit.KeyEvent = .{ .key = .{ .character = 'p' }, .down = true, .ctrl = true };
+    _ = setup.handleKey(show_key);
+    try std.testing.expect(setup.shows_secrets);
+    _ = setup.handleKey(show_key);
+    try std.testing.expect(!setup.shows_secrets);
+    try std.testing.expectEqualStrings("abc", setup.text(.password));
 }
 
 test "the scan lists its networks; an empty or failed one offers another way" {

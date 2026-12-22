@@ -93,6 +93,54 @@ pub fn writeStored(writer: *std.Io.Writer, rows: []const u8) std.Io.Writer.Error
     try writer.writeInt(u32, crc.final(), .big);
 }
 
+/// The most bytes a picture of this size can take from an Encoder: the rows, the blocks of deflate
+/// that store data as it is, and the chunks around them.
+pub fn maxEncodedSize(width: usize, height: usize) usize {
+    const rows = (width * 3 + 1) * height;
+    return rows + rows / 1000 + 1024;
+}
+
+/// Writes pictures as 8-bit RGB, compressed at the fastest level: the device saves one while you
+/// wait. Too large for the stack.
+pub fn Encoder(comptime max_width: usize) type {
+    return struct {
+        const Self = @This();
+
+        deflate: std.compress.flate.Compress = undefined,
+        window: [std.compress.flate.max_window_len]u8 = undefined,
+        rgb: [max_width * 3]u8 = undefined,
+        line: [max_width * 3 + 1]u8 = undefined,
+
+        /// Encodes a picture into `out`, and returns the bytes of the file. `source.row(y, rgb)` fills in
+        /// each row.
+        pub fn encode(self: *Self, width: usize, height: usize, source: anytype, out: []u8) ![]const u8 {
+            if (width == 0 or height == 0 or width > max_width) return error.TooLarge;
+            var writer: std.Io.Writer = .fixed(out);
+            try writeStart(&writer, .{ .width = @intCast(width), .height = @intCast(height), .kind = .rgb });
+            // The data's length comes first, so it is filled in once the data is there.
+            const start = writer.end;
+            try writer.writeAll("\x00\x00\x00\x00IDAT");
+            self.deflate = try .init(&writer, &self.window, .zlib, .fastest);
+            const pixels = self.rgb[0 .. width * 3];
+            const line = self.line[0 .. width * 3 + 1];
+            for (0..height) |y| {
+                source.row(y, pixels);
+                // Filter Sub: each byte less the one a pixel to its left, which suits photos and areas
+                // of one colour.
+                line[0] = 1;
+                for (pixels, 0..) |byte, index| line[1 + index] = if (index < 3) byte else byte -% pixels[index - 3];
+                try self.deflate.writer.writeAll(line);
+            }
+            try self.deflate.finish();
+            const data = writer.buffered()[start + 8 ..];
+            std.mem.writeInt(u32, out[start..][0..4], @intCast(data.len), .big);
+            try writer.writeInt(u32, std.hash.Crc32.hash(writer.buffered()[start + 4 ..]), .big);
+            try writeChunk(&writer, "IEND", "");
+            return writer.buffered();
+        }
+    };
+}
+
 fn paeth(left: u8, above: u8, corner: u8) u8 {
     const estimate = @as(i16, left) + above - corner;
     const to_left = @abs(estimate - left);

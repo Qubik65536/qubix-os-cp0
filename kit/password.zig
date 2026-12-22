@@ -20,8 +20,10 @@
 //! there it counts for every program.
 //!
 //! The password goes to sudo's standard input and nowhere else: not to an argument, the
-//! environment, a file, the log, the clipboard or the screen, which shows a dot for each
-//! character. Its buffer is overwritten once sudo has it, when the user cancels, and when the app
+//! environment, a file, the log or the clipboard. The screen shows a dot for each character, until
+//! Ctrl+P shows what was typed. The dots come back with Ctrl+P, and whenever the text is
+//! overwritten. The switcher keeps no picture of an app that holds a password (see child.zig). The
+//! buffer is overwritten once sudo has it, when the user cancels, and when the app
 //! calls leave (it goes to the back) or close (it ends). The input method is off: the prompt has
 //! its own keys and not a kit.TextField.
 
@@ -39,6 +41,7 @@ const utf8 = @import("utf8.zig");
 
 const Canvas = canvases.Canvas;
 const Element = ui_module.Element;
+const Hint = @import("widgets.zig").Hint;
 const KeyEvent = events.KeyEvent;
 const Rect = canvases.Rect;
 const Theme = themes.Theme;
@@ -116,11 +119,12 @@ fn Text(comptime size: usize) type {
     };
 }
 
-const Dots = struct { count: usize, active: bool };
+/// What the field shows: the text itself, or a dot for each of its characters.
+const Shown = struct { count: usize, active: bool, text: ?[]const u8 = null };
 
-/// The field: a dot for each character. When there is no room for all, a number says how many
-/// more there are.
-fn drawDots(dots: Dots, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
+/// The field, with its cursor. When there is no room for all, a number says how many more
+/// characters there are before the last ones.
+fn drawField(dots: Shown, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
     canvas.fill(rect, theme.background);
     canvas.strokeCorners(rect, 4, if (dots.active) theme.main else theme.disabled);
     const color = if (dots.active) theme.name else theme.text;
@@ -136,11 +140,26 @@ fn drawDots(dots: Dots, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
         mono.draw(canvas, x, middle - @divTrunc(mono.cap_height, 2), more, theme.text);
         x += 5 * mono.advance;
     }
-    for (0..shown) |_| {
+    if (dots.text) |text| {
+        var start = text.len;
+        for (0..shown) |_| start = utf8.previous(text, start);
+        mono.draw(canvas, x, middle - @divTrunc(mono.cap_height, 2), text[start..], color);
+        x += mono.measure(text[start..]);
+    } else for (0..shown) |_| {
         canvas.fill(.{ .x = x + 2, .y = middle - 2, .w = 4, .h = 4 }, color);
         x += mono.advance;
     }
     if (dots.active) canvas.fill(.{ .x = x + 1, .y = middle - @divTrunc(mono.cap_height, 2) - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
+}
+
+/// Whether a key shows or hides a password that is being typed: Ctrl+P. A plain key would type.
+pub fn isShowKey(event: KeyEvent) bool {
+    return event.phase() == .press and event.ctrl and !event.alt and event.key == .character and std.ascii.toLower(event.key.character) == 'p';
+}
+
+/// The hint of that key.
+pub fn showHint(is_shown: bool) Hint {
+    return .{ .key = "ctrl+p", .action = if (is_shown) "hide" else "show" };
 }
 
 pub const Password = struct {
@@ -180,6 +199,8 @@ pub const Password = struct {
     /// The dots, which stay while sudo checks what is no longer in typed.
     count: usize = 0,
     tries: u8 = 0,
+    /// Ctrl+P shows the text instead of the dots.
+    is_shown: bool = false,
     /// What went wrong, under the field.
     problem: Text(80) = .{},
     /// The same in a few words, for the app once the prompt has closed.
@@ -196,6 +217,7 @@ pub const Password = struct {
     fn wipe(self: *Password) void {
         std.crypto.secureZero(u8, &self.typed);
         self.length = 0;
+        self.is_shown = false;
         keepOutOfDumps(false);
     }
 
@@ -329,9 +351,10 @@ pub const Password = struct {
         return .pending;
     }
 
-    /// As many dots as if that many characters had been typed, for a picture.
-    pub fn showTyped(self: *Password, count: usize) void {
-        for (0..count) |_| _ = self.handleKey(.{ .key = .{ .character = 'x' }, .down = true });
+    /// As with some of a password typed, as dots or shown, for a picture.
+    pub fn showTyped(self: *Password, is_shown: bool) void {
+        self.put("sample-1");
+        self.is_shown = is_shown;
     }
 
     /// As after a wrong password, for a picture.
@@ -349,7 +372,9 @@ pub const Password = struct {
             },
             .go_on => if (self.phase == .typing and self.length > 0) self.check(),
         };
-        if (self.phase != .typing or !own.down or own.ctrl or own.alt) return .pending;
+        if (self.phase != .typing or !own.down) return .pending;
+        if (isShowKey(own)) self.is_shown = !self.is_shown;
+        if (own.ctrl or own.alt) return .pending;
         switch (own.key) {
             .character => |character| if (character >= ' ' and character <= '~') self.put(&.{character}),
             .named => |named| switch (named) {
@@ -387,10 +412,10 @@ pub const Password = struct {
 
     /// The hints while the prompt is open.
     pub fn hints(self: *const Password) bindings.Hints {
-        var shown = keys;
-        if (self.phase != .typing or self.length == 0) shown = shown.relabel(.go_on, "");
-        if (self.phase == .refused) shown = shown.relabel(.close, "close");
-        return shown.hints();
+        const stop: Hint = .{ .key = "esc", .action = if (self.phase == .refused) "close" else "cancel" };
+        if (self.phase != .typing) return .of(&.{stop});
+        const show_text = showHint(self.is_shown);
+        return if (self.length == 0) .of(&.{ show_text, stop }) else .of(&.{ .{ .key = "ent", .action = "go on" }, show_text, stop });
     }
 
     /// What the sheet holds: what is about to happen, the account, the field, and what went
@@ -404,7 +429,7 @@ pub const Password = struct {
         return ui.column().gap(.small).children(.{
             ui.text(ui.keepBytes(self.purpose.get())).wrap(),
             if (self.user.length > 0) ui.pair("Account", ui.keepBytes(self.user.get()), .{}) else null,
-            if (self.phase == .refused) null else ui.paint(Dots{ .count = self.count, .active = self.phase == .typing }, drawDots).height(ui_module.field_height).fillWidth(),
+            if (self.phase == .refused) null else ui.paint(Shown{ .count = self.count, .active = self.phase == .typing, .text = if (self.is_shown) self.typed[0..self.length] else null }, drawField).height(ui_module.field_height).fillWidth(),
             // Its line stays, so that the sheet keeps its height.
             if (self.phase == .refused) ui.text(note).wrap().color(.highlight) else ui.text(note).height(mono.lineHeight()).color(if (self.phase == .checking) .text else .highlight),
         }).height(content_height);
@@ -635,6 +660,9 @@ test "a password as long as PAM takes goes through whole, and a longer one doesn
     const long: [max_bytes]u8 = @splat('x');
     typeText(&prompt, &long);
     try testing.expectEqual(max_bytes, prompt.count);
+    // The end shows where there is no room for all.
+    _ = prompt.handleKey(.{ .key = .{ .character = 'p' }, .down = true, .ctrl = true });
+    draw(&prompt, &test_canvases[1], .default);
     typeText(&prompt, "y");
     try testing.expectEqual(max_bytes, prompt.count);
     try testing.expectEqualStrings("No more fits here.", prompt.problem.get());
@@ -645,7 +673,7 @@ test "a password as long as PAM takes goes through whole, and a longer one doesn
     try testing.expectEqualStrings(&long, fake.read("line", &buffer));
 }
 
-test "the frame shows how many characters were typed and never which" {
+test "the frame shows how many characters were typed, and which only after Ctrl+P" {
     // Pinyin and paste are off here, so those keys type nothing.
     var prompts: [2]Password = .{ .{}, .{} };
     for (&prompts, [_][]const u8{ "nihao 1", "M@x{0};" }) |*prompt, text| {
@@ -661,6 +689,23 @@ test "the frame shows how many characters were typed and never which" {
         for (&prompts, &test_canvases) |*prompt, *canvas| draw(prompt, canvas, name);
         for (test_canvases[0].pixels, test_canvases[1].pixels) |a, b| try testing.expectEqual(a, b);
     }
+    // Ctrl+P shows them, and hides them again.
+    const show_key: KeyEvent = .{ .key = .{ .character = 'p' }, .down = true, .ctrl = true };
+    const release: KeyEvent = .{ .key = .{ .character = 'p' }, .down = false, .ctrl = true };
+    for (0..2) |round| {
+        for (&prompts, &test_canvases) |*prompt, *canvas| {
+            _ = prompt.handleKey(show_key);
+            _ = prompt.handleKey(release);
+            draw(prompt, canvas, .orange);
+        }
+        try testing.expectEqual(round == 1, std.mem.eql(u8, std.mem.asBytes(&test_canvases[0].pixels), std.mem.asBytes(&test_canvases[1].pixels)));
+        try testing.expectEqual(7, prompts[1].count);
+        try testing.expectEqualStrings(if (round == 0) "hide" else "show", prompts[1].hints().slice()[1].action);
+    }
+    // Leaving the app hides them too.
+    _ = prompts[0].handleKey(show_key);
+    prompts[0].leave();
+    try testing.expect(!prompts[0].is_shown);
     typeText(&prompts[1], "x");
     draw(&prompts[1], &test_canvases[1], .orange);
     try testing.expect(!std.mem.eql(u8, std.mem.asBytes(&test_canvases[0].pixels), std.mem.asBytes(&test_canvases[1].pixels)));
@@ -674,9 +719,9 @@ test "the Enter that opened the prompt, and an Enter with nothing typed, do noth
     _ = prompt.handleKey(.{ .key = .{ .named = .enter }, .down = false });
     _ = press(&prompt, .enter);
     try testing.expect(prompt.phase == .typing and prompt.command == null);
-    try testing.expectEqual(1, prompt.hints().slice().len);
-    typeText(&prompt, "a");
     try testing.expectEqual(2, prompt.hints().slice().len);
+    typeText(&prompt, "a");
+    try testing.expectEqual(3, prompt.hints().slice().len);
 }
 
 test "the account is found by its id" {

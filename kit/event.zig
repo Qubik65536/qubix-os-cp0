@@ -11,6 +11,7 @@
 //!     date 2026-12-18       uptime 192          scale 2
 //!     tick 100              sync                focus off
 //!     hold esc 900          hold off              level volume 60
+//!     screenshot saved      screenshot failed
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -28,6 +29,9 @@
 //! "level volume 60" says that an orange key has set the volume to 60%, as "level muted 60" and
 //! "level brightness 60" do for the others: the runtime shows it over the app for a moment. The
 //! keys themselves are the system's, and no app gets them. See device_controls.zig.
+//!
+//! "screenshot saved" says that Fn+J has saved a picture of the screen, and the runtime shows that
+//! too. See screenshot.zig.
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
@@ -153,6 +157,8 @@ pub const Event = union(enum) {
     hold: ?Hold,
     /// The system has changed the volume or the brightness, and the app in front shows it.
     level: Level,
+    /// The system has saved a screenshot, or couldn't, and the app in front shows it.
+    screenshot: bool,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -195,6 +201,10 @@ pub const Event = union(enum) {
             const percent = std.fmt.parseInt(u8, words.next() orelse "", 10) catch return error.UnknownEvent;
             return .{ .level = .{ .kind = level, .percent = @min(percent, 100) } };
         }
+        if (std.mem.eql(u8, kind, "screenshot")) {
+            if (std.mem.eql(u8, value, "saved")) return .{ .screenshot = true };
+            if (std.mem.eql(u8, value, "failed")) return .{ .screenshot = false };
+        }
         return error.UnknownEvent;
     }
 
@@ -216,6 +226,7 @@ pub const Event = union(enum) {
             .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
             .hold => |held| if (held) |hold| std.fmt.bufPrint(buffer, "hold {t} {d}\n", .{ hold.key, hold.ms }) else std.fmt.bufPrint(buffer, "hold off\n", .{}),
             .level => |level| std.fmt.bufPrint(buffer, "level {t} {d}\n", .{ level.kind, level.percent }),
+            .screenshot => |saved| std.fmt.bufPrint(buffer, "screenshot {s}\n", .{if (saved) "saved" else "failed"}),
         } catch "";
     }
 };
@@ -331,7 +342,7 @@ test "the focus comes and goes" {
 
 test "device state is written as it is read" {
     var buffer: [32]u8 = undefined;
-    for ([_][]const u8{ "battery 82", "charging on", "plugged on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off", "level volume 60", "level muted 0", "level brightness 100" }) |line| {
+    for ([_][]const u8{ "battery 82", "charging on", "plugged on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off", "level volume 60", "level muted 0", "level brightness 100", "screenshot saved", "screenshot failed" }) |line| {
         const printed = (try Event.parse(line)).print(&buffer);
         try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
     }

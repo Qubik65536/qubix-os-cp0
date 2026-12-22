@@ -45,7 +45,13 @@ start)
 run)
   app=${2:-}
   unit=$(cat "$dir/stock-unit" 2>/dev/null || true)
-  restore() { if [ -n "$unit" ]; then as_user systemctl --user start "$unit"; fi; }
+  # Stopped after the screen timeout, Qubix leaves the backlight off, and so might the launcher.
+  light_up() {
+    for light in /sys/class/backlight/*; do
+      if [ "$(cat "$light/brightness" 2>/dev/null)" = 0 ]; then echo $(($(cat "$light/max_brightness") / 2)) >"$light/brightness" || true; fi
+    done
+  }
+  restore() { light_up; if [ -n "$unit" ]; then as_user systemctl --user start "$unit"; fi; }
   trap restore EXIT
   trap 'exit 1' INT TERM HUP
   if [ -n "$unit" ]; then as_user systemctl --user stop "$unit"; fi

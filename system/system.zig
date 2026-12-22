@@ -83,6 +83,7 @@ fn programOf(app: *const App, open: kit.OpenProgram) kit.Program {
         .foreign = open.foreign,
         .background = app.background,
         .takes_volume = app.takes_volume,
+        .keeps_screen_on = app.keeps_screen_on,
     };
 }
 
@@ -283,6 +284,12 @@ pub const System = struct {
     /// An orange key has changed a level.
     pub fn levelChanged(self: *System, _: kit.Level) void {
         self.showLevels();
+    }
+
+    /// A key has turned the backlight on again after the screen timeout. The lock screen, which went
+    /// dark by itself too, didn't get that key.
+    pub fn screenWoke(self: *System) void {
+        if (self.lock) |*lock| lock.wake();
     }
 
     /// Shows the volume and the brightness that the device has.

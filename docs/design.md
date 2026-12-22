@@ -313,6 +313,36 @@ The one exception is the volume keys in [Keyboard](#keyboard-and-mouse): while i
 go to it, for the computer it is connected to, and the CardputerZero's own volume stays as it is. Its
 brightness keys still change the CardputerZero. No installed app can ask for this.
 
+### Screenshots
+
+**Decided (Dec 22, 2026) and built.** **Fn+J** saves what the screen shows, whatever is in front, as
+`~/screenshots/screenshot-20261222-141502.png`. A notice says `Saved in screenshots`.
+
+| Decision | Why |
+| --- | --- |
+| Fn+J | It is the screenshot key of the device's Fn layer |
+| The system takes it, not the app | It works in every app and every language, and in official apps |
+| No app gets the key, not even Keyboard | One key that always does the same |
+| `~/screenshots`, beside `~/photos` | Camera names its folder and its files in the same way |
+| Over an official app the backlight blinks | Qubix can't draw a notice over a program that draws by itself |
+
+A second picture within 1.5 seconds shows the notice of the first.
+
+### The screen timeout
+
+**Decided (Dec 22, 2026) and built.** After the screen timeout of [Settings](#settings) without a key the
+backlight goes off, over every screen and every app, official ones too.
+
+| Decision | Why |
+| --- | --- |
+| The first key only turns the screen on | You can't see what it would do. The lock screen has always worked so |
+| The app in front goes on | Music, a recording or a long command must not stop because nobody types |
+| It doesn't lock | Locking stays on held Tab. The timeout saves power |
+| Camera keeps the screen on | Its picture is looked at without keys. An installed app asks for it with `keep-screen-on = yes` in `app.conf` |
+| Only the backlight goes off, not the panel | It uses the most, and it comes back at once |
+
+In the emulator nothing goes dark but the lock screen, as there is no backlight.
+
 ### Shortcuts
 
 | Where | Keys | Action |
@@ -427,10 +457,9 @@ in the search field.
   `QUBIX_LINUX_ROOT`) goes first: it gives the network marked as associated. Without a name
   that is text it shows `wi-fi`.
 - **The screen goes dark** after the screen timeout of [Settings](#settings) without a
-  key. Today dark means that the lock screen shows only the background and the cube
-  stops, so the system asks for no frames. The backlight stays on until the system can
-  switch it off. The first key only wakes the screen; then Tab and Enter unlock.
-  Never keeps it lit. Tested headless with a manual clock.
+  key: it shows only the background and the cube stops, so the system asks for no frames. On the
+  device [the backlight goes off](#the-screen-timeout) too. The first key only wakes the screen; then
+  Tab and Enter unlock. Never keeps it lit. Tested headless with a manual clock.
 - Tab, then Enter, unlocks. Two keys, so that a pocket can't do it by accident.
 
 ## Themes
@@ -1112,21 +1141,26 @@ and Recorder use it too, each with its earlier starting answer.
 
 #### The password prompt
 
-| It asks | After a wrong password |
-| --- | --- |
-| ![Installing Pocket Dice needs your password: account sample, a field with eight dots](pictures/store-password.png) | ![An empty field, and under it: Wrong password. 2 tries left.](pictures/store-password-wrong.png) |
+| It asks | Ctrl+P shows it | After a wrong password |
+| --- | --- | --- |
+| ![Installing Pocket Dice needs your password: account sample, a field with eight dots](pictures/store-password.png) | ![The same field with sample-1 in it, and the hint ctrl+p hide](pictures/store-password-shown.png) | ![An empty field, and under it: Wrong password. 2 tries left.](pictures/store-password-wrong.png) |
 
 **Decided (Dec 21, 2026): a proper prompt, and no permanent sudo rule.** `sudo` runs a program as
 root, the user who may change anything. No app runs as root as a whole. Only single steps do: `apt-get` in
 the Store, the USB port of Keyboard and the overlay of NFC.
 
-**Built.** `kit.Password` is one sheet for all three. The app first tries the step without a
+**Built.** `kit.Password` is one sheet for all of them, [Remove](#remove) and [Settings](#settings) too. The app first tries the step without a
 question, as some systems need none and `sudo` remembers a password for some minutes. Only when
 that is refused does the sheet open.
 
 - It says what is about to happen, such as `Keyboard over USB needs your password`, and the
-  account. The field shows a dot for each character, never the text. When there are more than
-  fit, a number says how many more.
+  account. The field shows a dot for each character. When there are more than fit, a number says
+  how many more.
+- **Ctrl+P shows the text, and hides it again** (decided by the owner on Dec 22, 2026; the key by the
+  agent). On small keys a wrong letter is easy to type and hard to find among dots. It is a Ctrl key
+  because every plain key types, Tab goes to the next field in a form, and Ctrl+S saves elsewhere.
+  Each prompt starts with dots. OS setup has the same key for its passwords.
+- The app switcher keeps no picture of an app whose prompt holds a password.
 - Enter goes on and Esc cancels; then nothing has changed. The sheet has every key while it is
   open, and a key held from before gives nothing. The input method is off in it.
 - The screen stays alive while `sudo` checks, which takes about two seconds for a wrong password.
@@ -1139,8 +1173,8 @@ that is refused does the sheet open.
 - The emulator and other systems never ask.
 
 Tested headless with a script in place of `sudo`, and with the real `sudo` and `apt` of Debian
-trixie in a container: a step of a helper, an install and a removal. On the device the prompt, a
-wrong password and cancelling were tried, but not the right password yet.
+trixie in a container: a step of a helper, an install and a removal. On the device: a wrong password,
+cancelling, and the right one for a look for updates and a removal.
 
 #### Navigation within an app
 
@@ -3163,7 +3197,7 @@ Details on the device, where the sketches are silent:
   (`zone.tab` in `/usr/share/zoneinfo`), each named after its city, with UTC
   first and the current offset read from its zone file. Without a database it
   falls back to the 24 sample places with their standard offset. Passwords show
-  as stars and stay in English. A wrong confirmation clears only the
+  as stars, or as text after Ctrl+P, and stay in English. A wrong confirmation clears only the
   confirmation. A restart in the middle of setup starts it again; nothing typed
   is kept.
 - **Wi-Fi in setup** lists the networks of a scan, strongest first, at most six,

@@ -54,6 +54,8 @@ pub const paths = @import("paths.zig");
 pub const picture = @import("picture.zig");
 /// PNG files: reads them row by row, and writes their parts.
 pub const png = @import("png.zig");
+/// Screenshots, which the system takes with Fn+J.
+pub const screenshot = @import("screenshot.zig");
 pub const settings = @import("settings.zig");
 /// SPI through Linux's spidev, for the radios and readers of the caps.
 pub const spi = @import("spi.zig");
@@ -143,6 +145,9 @@ pub const Navigation = ui.navigation.Navigation;
 pub const Password = password.Password;
 /// A label and its value, for a description list.
 pub const Pair = ui.screens.Pair;
+/// Ctrl+P, which shows a password that is being typed, and its hint.
+pub const isShowKey = password.isShowKey;
+pub const showHint = password.showHint;
 /// What a view returns: the title, the body, the hints and any layers of a frame.
 pub const Screen = ui.screens.Screen;
 /// A value on a track between two limits, with its keys: Z/C move it by a step.
@@ -330,5 +335,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, screenshot, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

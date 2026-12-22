@@ -275,6 +275,17 @@ work, so turn the same switch on again there. After a restart ADB comes back onl
 | Device, Updates: Enter | The number of updates. **Install them only if you want to**: it can take more than an hour | |
 | Power: Restart | The device restarts | |
 
+**The screen and its picture**
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Press Fn+J on Home, in an app of Qubix and in an official app | A notice twice, then a short blink. Files has three pictures in `screenshots` | |
+| Set Screen timeout to 30 s, open Terminal and wait | The backlight goes off. The first letter turns it on and isn't typed, the next one is | |
+| The same in an official app, on Home and on the lock screen | The same | |
+| Play music, and wait | The screen goes off and the music plays on | |
+| Open Camera and wait a minute | The screen stays on | |
+| Let it go dark, then `./qubix stop` | The stock launcher comes with the light on | |
+
 **The 5 V outputs, without a cap and with nothing in the Grove port:** note
 `cat /sys/class/leds/ext_5v_out/brightness` first. Z and C on EXT power change it between 0 and 255, the
 same with `grove_5v_out` and Grove power. At the end put both back as they were.

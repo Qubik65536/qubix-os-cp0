@@ -403,7 +403,7 @@ pub const Keyboard = struct {
                 self.open();
                 const io = state.password orelse return;
                 self.password.open(io, .{ .user = "sample" }, usb_purpose, .{});
-                self.password.showTyped(8);
+                self.password.showTyped(false);
                 return;
             },
             .pairing => {

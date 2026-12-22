@@ -28,8 +28,16 @@ in orange.
 | **Tab**, held for 3 seconds | lock the screen |
 | **Fn+Tab** | switch between open apps |
 | **Fn+H** | help: every key of the screen you are on |
+| **Fn+J** | save a picture of the screen |
 
 Where letters are typed, such as in Search or Editor, hold **Fn** with F, X, Z or C to move.
+
+**Screenshots:** Fn+J saves what the screen shows as a PNG file in `~/screenshots`, named by the date and
+time, and says `Saved in screenshots`. An official app can't show that, so the screen blinks instead.
+
+**The screen turns off** when you press no key for the time in Settings, Display, Screen timeout: 2
+minutes at first. What is open goes on, such as music. The first key only turns the screen on again
+and does nothing else. In Camera the screen stays on.
 
 The bar at the bottom of each screen names the most useful keys. While you hold Esc or Tab, a
 notice counts down. Let go before it ends and nothing happens.
@@ -153,8 +161,8 @@ Hold **Tab** for 3 seconds, anywhere. To unlock, tap **Tab**, then press **Enter
 that a pocket can't do it. You come back to where you were. The lock screen has no password: it
 stops accidental presses, not people.
 
-After the screen timeout in Settings, the lock screen goes dark. The first key wakes it. The
-backlight stays on for now.
+After the screen timeout in Settings the screen turns off. The first key turns it on, and then Tab and
+Enter unlock.
 
 ## Switch between apps
 
@@ -655,20 +663,22 @@ Tried on the device with Music, Piano, Compass, Keyboard Guide and SubG Chat.
 
 ![Keyboard over USB needs your password: account sample, a field with eight dots](pictures/keyboard-password.png)
 
-Three things change the system itself: installing an official app in the Store, Keyboard over
-USB, and setting up the NFC cap. They need the password of your user, the one you log in with.
+Some things change the system itself: installing or removing an official app, some of
+[Settings](#settings) such as the clock and updates, Keyboard over USB, and setting up the NFC cap. They
+need the password of your user, the one you log in with.
 
-Type it and press Enter. You see a dot for each character. Esc cancels, and nothing changes. A wrong
+Type it and press Enter. You see a dot for each character. **Ctrl+P shows what you typed**, and hides it
+again. Esc cancels, and nothing changes. A wrong
 password can be typed again, three times in all. If you leave the app while you type, you start over.
 For 15 minutes after the right password nothing asks again: on the device this counts for all your
 programs, not only for this app. To end it sooner, run `sudo -k` in Terminal.
 
 - Qubix gives the password to `sudo`, the system's own program for this, and doesn't keep it.
-- **Only type it after you chose one of these three yourself.**
+- **Only type it after you chose one of these yourself.**
 - The device's keyboard types only ASCII, the letters, digits and signs of a US keyboard. A password with
   others, such as `ü`, can't be typed here.
 - `This user may not use sudo.` means that your user isn't an administrator of the device.
-- On the device, cancelling and a wrong password have been tried, but not the right one yet.
+- The app switcher shows no picture of an app that you left while its prompt held a password.
 
 ## Where your files are
 

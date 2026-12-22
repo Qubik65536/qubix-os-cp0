@@ -65,6 +65,10 @@
 //! its keyboard lessons practise them. A program opened with `takes_volume`, such as Keyboard,
 //! which has a computer to control, gets the volume keys, and then they change nothing here.
 //!
+//! Fn+J is the system's too: it saves a screenshot, and the runtime says so over the app. After the
+//! screen timeout the system turns the backlight off, and the key that turns it on again goes to
+//! no app. A system with a screen that goes dark by itself has `pub fn screenWoke(self: *App) void`.
+//!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
 //!
@@ -94,7 +98,7 @@ const Ui = @import("ui/ui.zig").Ui;
 const widgets = @import("widgets.zig");
 
 /// How long the notice of a new volume or brightness stays.
-const level_notice_ms = 1500;
+const notice_ms = 1500;
 
 /// What a key event asks for. Screens and apps return the same actions: a parent handles
 /// what concerns it, such as back, and returns the rest to the runtime.
@@ -134,6 +138,8 @@ pub const Program = struct {
     /// The keys for the volume and mute go to it while it is in front, rather than to the system,
     /// as Keyboard sends them to the computer it is connected to.
     takes_volume: bool = false,
+    /// The backlight stays on while it is in front, also without a key, as for the picture of Camera.
+    keeps_screen_on: bool = false,
     /// The example of the tour it is opened for, such as camera-zoom: it gets QUBIX_EXAMPLE,
     /// and its standard output is read for "example done".
     example: ?[]const u8 = null,
@@ -179,7 +185,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus, .hold, .level => {},
+            .tick, .sync, .focus, .hold, .level, .screenshot => {},
         }
     }
 
@@ -266,23 +272,35 @@ fn needsFrameAfterTick(app: anytype) bool {
     return if (@hasDecl(std.meta.Child(@TypeOf(app)), "changed")) app.changed() else true;
 }
 
-/// A notice of a new volume or brightness, which the runtime shows over the app for a moment.
-const LevelNotice = struct {
-    level: events.Level,
+/// A notice of a new volume or brightness, or of a screenshot, which the runtime shows over the app
+/// for a moment.
+const Notice = struct {
+    of: union(enum) { level: events.Level, screenshot: bool },
     /// When it goes away, in milliseconds of the loop's clock.
     until: i64,
 
-    /// Shows a level, and tells the app.
-    fn show(notice: *?LevelNotice, app: anytype, level: events.Level, now: i64) void {
-        notice.* = .{ .level = level, .until = now + level_notice_ms };
-        if (@hasDecl(std.meta.Child(@TypeOf(app)), "levelChanged")) app.levelChanged(level);
+    /// Shows what a key of the system did, and tells the app of a level.
+    fn show(notice: *?Notice, app: anytype, event: events.Event, now: i64) void {
+        notice.* = .{ .until = now + notice_ms, .of = switch (event) {
+            .level => |level| .{ .level = level },
+            .screenshot => |saved| .{ .screenshot = saved },
+            else => return,
+        } };
+        if (@hasDecl(std.meta.Child(@TypeOf(app)), "levelChanged")) if (event == .level) app.levelChanged(event.level);
+    }
+
+    fn draw(self: *const Notice, target: *canvases.Canvas, theme: *const themes.Theme) void {
+        switch (self.of) {
+            .level => |level| widgets.drawLevelNotice(target, theme, level),
+            .screenshot => |saved| widgets.drawMessage(target, theme, if (saved) "Saved in screenshots" else "Can't save a screenshot"),
+        }
     }
 };
 
-/// Whether a key is one for the volume or the brightness that isn't the app's.
+/// Whether a key is one for the volume, the brightness or a screenshot that isn't the app's.
 fn isSystemsKey(environment: *const Environment, key: events.KeyEvent) bool {
     if (environment.takes_volume and device_controls.isVolumeKey(key)) return false;
-    return device_controls.isLevelKey(key);
+    return device_controls.isSystemKey(key);
 }
 
 /// Passes events to the app and presents its frames, until it quits or the host has gone.
@@ -301,7 +319,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var hidden = false;
     // Esc or Tab while it is held, for the notice over the app.
     var hold: ?events.Hold = null;
-    var notice: ?LevelNotice = null;
+    var notice: ?Notice = null;
     // The time that "tick" events have brought, where they are the clock.
     var manual_ms: i64 = 0;
     // When the app got its last tick, while it wants any.
@@ -314,6 +332,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             notice = null;
             needs_frame = true;
         };
+        // The system's own screens go dark too.
+        if (controlsOf(app)) |controls| _ = controls.followIdle(now, false);
         if (pinyin.poll()) needs_frame = true;
         if (pinyin.takeNews()) {
             // The notice gets the keys from here, and the app the releases of those it saw.
@@ -330,7 +350,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             if (hold) |shown|
                 widgets.drawHoldNotice(&canvas, &environment.theme, shown)
             else if (notice) |shown|
-                widgets.drawLevelNotice(&canvas, &environment.theme, shown.level);
+                shown.draw(&canvas, &environment.theme);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
@@ -374,6 +394,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             error.EndOfStream => return,
             else => return err,
         } orelse continue;
+        if (event == .key) if (controlsOf(app)) |controls| if (controls.wakes(event.key, now)) {
+            if (@hasDecl(App, "screenWoke")) app.screenWoke();
+            needs_frame = true;
+            continue;
+        };
         environment.apply(event);
         // Programs that run in the background get the time and the state from here.
         if (keeps_open) child.share(io, host, event);
@@ -395,8 +420,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             needs_frame = true;
             continue;
         }
-        if (event == .level) {
-            LevelNotice.show(&notice, app, event.level, now);
+        if (event == .level or event == .screenshot) {
+            Notice.show(&notice, app, event, now);
             needs_frame = true;
             continue;
         }
@@ -409,7 +434,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // On Linux an app reads the keys for the volume and the brightness too.
         if (event == .key and isSystemsKey(environment, event.key)) {
             const controls = controlsOf(app) orelse continue;
-            if (controls.handleKey(event.key)) |level| LevelNotice.show(&notice, app, level, now);
+            if (child.useSystemKey(io, host, controls, event.key)) |shown| {
+                Notice.show(&notice, app, shown, now);
+                needs_frame = true;
+            }
+            if (event.key.is(.screenshot)) continue;
         }
         // The system measures how long Esc and Tab are down. The time that passed before a key must not
         // count for it, as it would when the next tick brought both.
@@ -823,6 +852,54 @@ test "with an app in front the system changes the levels, and the app gets them 
         var heard: [512]u8 = undefined;
         try std.testing.expectEqualStrings(case.heard, try directory.dir.readFile(io, case.file, &heard));
     }
+}
+
+test "Fn+J saves the screen of the app in front, and the first key in the dark only wakes the screen" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    try directory.dir.writeFile(io, .{ .sub_path = "app.sh", .data =
+        \\cd "$(dirname "$0")"
+        \\while read -r line; do
+        \\  case "$line" in key*|screenshot*) echo "$line" >> heard;; esac
+        \\  [ "$line" = "key up b" ] && exit 0
+        \\done
+        \\
+    });
+    try directory.dir.writeFile(io, .{ .sub_path = "max_brightness", .data = "100\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "brightness", .data = "0\n" });
+    var script_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buffer, "{s}/app.sh", .{folder});
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    try writer.writeStreamingAll(io, "key down a\nkey up a\nkey down screenshot\nkey up screenshot\nkey down b\nkey up b\n");
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    const picture: [child.preview_size]u8 = @splat(0x5A);
+    try framebuffer.writePositionalAll(io, &picture, 0);
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    try map.put("QUBIX_HOME", folder);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input }, .environment = &map } };
+    var environment: Environment = .init();
+    var held: HeldKeys = .{};
+    var owner: Owner = .{ .controls = .{ .io = io, .backlight = folder, .is_dark = true, .environment = &map } };
+    _ = try act(io, &host, &environment, &held, &owner, .{ .open = .{ .path = "/bin/sh", .argument = script } });
+    var text: [256]u8 = undefined;
+    // The A only turned the backlight on.
+    try std.testing.expectEqualStrings("screenshot saved\nkey down b\nkey up b\n", try directory.dir.readFile(io, "heard", &text));
+    try std.testing.expect(!std.mem.eql(u8, "0\n", try directory.dir.readFile(io, "brightness", &text)));
+    var shots = try directory.dir.openDir(io, "screenshots", .{ .iterate = true });
+    defer shots.close(io);
+    var entries = shots.iterate();
+    try std.testing.expect(std.mem.endsWith(u8, (try entries.next(io)).?.name, ".png"));
+    try std.testing.expectEqual(null, try entries.next(io));
 }
 
 /// A Listener with a screen of the Ui, for the tests of the help. O shows a screen with a help of its own.

@@ -157,6 +157,7 @@ const Picture = enum {
     store_official,
     store_official_groups,
     store_password,
+    store_password_shown,
     store_password_wrong,
     python_prompt,
     python_output,
@@ -530,6 +531,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "store-official", .events = device, .picture = .store_official },
     .{ .name = "store-official-groups", .events = device, .picture = .store_official_groups },
     .{ .name = "store-password", .events = device, .picture = .store_password },
+    .{ .name = "store-password-shown", .events = device, .picture = .store_password_shown },
     .{ .name = "store-password-wrong", .events = device ++ "theme orange\n", .picture = .store_password_wrong },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
     .{ .name = "python-output", .events = device, .picture = .python_output },
@@ -810,11 +812,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             store.showing(io, "apps/store/sample/store", "apps/store/sample/apps", if (picture == .store) .{} else .{ .details = "pocket-timer", .progress = 40 });
             store.render(&canvas, context);
         },
-        .store_official, .store_official_groups, .store_password, .store_password_wrong => {
+        .store_official, .store_official_groups, .store_password, .store_password_shown, .store_password_wrong => {
             store.showingOfficial(io, "apps/store/sample/official", switch (picture) {
                 .store_official => .list,
                 .store_official_groups => .groups,
                 .store_password => .password,
+                .store_password_shown => .password_shown,
                 else => .wrong_password,
             }) catch @panic("the Store's sample is missing");
             store.render(&canvas, context);

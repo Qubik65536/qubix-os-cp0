@@ -235,11 +235,11 @@ pub const Official = struct {
         self.password.open(self.io, .{ .sudo = self.options.tools.sudo, .user = user }, "{s} {s} needs your password", .{ act_name, kit.fit(title, title_room, .{}, &name) });
     }
 
-    /// Asks for the password to install the app on screen, for a picture: with some of it typed,
-    /// or after a wrong one.
-    pub fn showPassword(self: *Official, is_wrong: bool) void {
+    /// Asks for the password to install the app on screen, for a picture: with some of it typed, as
+    /// dots or shown, or after a wrong one.
+    pub fn showPassword(self: *Official, state: enum { typed, shown, wrong }) void {
         self.askPassword("sample");
-        if (is_wrong) self.password.showWrong() else self.password.showTyped(8);
+        if (state == .wrong) self.password.showWrong() else self.password.showTyped(state == .shown);
     }
 
     /// A key while the prompt is open. Esc gives up the job, and nothing has changed.

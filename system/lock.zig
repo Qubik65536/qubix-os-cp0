@@ -1,8 +1,9 @@
 //! The lock screen: time, date, the state of the device, and a cube that solves itself.
 //!
 //! After the screen timeout of the settings without a key, the screen goes dark: it shows only
-//! the background, and the cube stops, so the system asks for no more frames. The system can't
-//! switch the backlight off yet, so the panel itself stays lit. The first key only wakes it.
+//! the background, and the cube stops, so the system asks for no more frames. On the device the
+//! backlight goes off too, as it does over every other screen (see device_controls.zig in the kit).
+//! The first key only wakes it.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -88,13 +89,19 @@ pub const Lock = struct {
         return self.network_buffer[0..self.network_len];
     }
 
+    /// Lights the screen up again, without a key.
+    pub fn wake(self: *Lock) void {
+        self.idle_ms = 0;
+        self.dark = false;
+        self.is_ready = false;
+    }
+
     /// Returns true when the key unlocks. It takes two keys, so that a pocket can't do it.
     pub fn handleKey(self: *Lock, event: kit.KeyEvent) bool {
         if (!event.down) return false;
         self.idle_ms = 0;
         if (self.dark) {
-            self.dark = false;
-            self.is_ready = false;
+            self.wake();
             return false;
         }
         if (event.is(.enter) and self.is_ready) return true;
@@ -141,6 +148,16 @@ test "only tab and then enter unlocks" {
     try std.testing.expect(!lock.handleKey(enter)); // a key in between starts over
     try std.testing.expect(!lock.handleKey(tab));
     try std.testing.expect(lock.handleKey(enter));
+}
+
+test "the key that turned the backlight on lights the screen up, and unlocks nothing" {
+    var lock: Lock = .init(.@"30s", "");
+    try std.testing.expect(!lock.handleKey(.{ .key = .{ .named = .tab }, .down = true }));
+    lock.tick(31_000);
+    try std.testing.expect(lock.dark);
+    lock.wake();
+    try std.testing.expect(!lock.dark);
+    try std.testing.expect(!lock.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
 }
 
 test "the uptime is short" {

@@ -34,10 +34,19 @@ pub fn nameIn(conf: []const u8) ?[]const u8 {
     return valueIn(conf, "name");
 }
 
+/// Whether an app.conf says yes to something.
+fn saysYes(conf: []const u8, name: []const u8) bool {
+    return std.mem.eql(u8, valueIn(conf, name) orelse return false, "yes");
+}
+
 /// Whether an app.conf has `background = yes`: the app keeps running out of the front.
 pub fn runsInBackground(conf: []const u8) bool {
-    const value = valueIn(conf, "background") orelse return false;
-    return std.mem.eql(u8, value, "yes");
+    return saysYes(conf, "background");
+}
+
+/// Whether an app.conf has `keep-screen-on = yes`: no screen timeout while the app is in front.
+fn keepsScreenOn(conf: []const u8) bool {
+    return saysYes(conf, "keep-screen-on");
 }
 
 fn byName(_: void, a: App, b: App) bool {
@@ -77,7 +86,7 @@ pub const Installed = struct {
         const program = try std.fs.path.join(gpa, &.{ path, program_name });
         _ = try folder.statFile(io, program_name, .{});
         const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
-        return .{ .name = name, .bitmap = icon, .program = program, .background = runsInBackground(conf) };
+        return .{ .name = name, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
     }
 
     /// Adds an installed app, unless the system comes with an app of that name. That one runs
@@ -89,6 +98,7 @@ pub const Installed = struct {
             if (own.program != null) return std.log.info("left out the app in {s}: {s} comes with the system", .{ app.program.?, app.name });
             own.program = app.program;
             own.background = app.background;
+            own.keeps_screen_on = app.keeps_screen_on;
             return;
         }
         list[self.count] = app;
@@ -287,6 +297,12 @@ test "an app asks to run in the background in its app.conf" {
     }
     // GPS, Messages, Terminal, Music, the recorder, the tracker and Camera.
     try std.testing.expectEqual(7, running);
+}
+
+test "an app asks to keep the screen on in its app.conf" {
+    try std.testing.expect(keepsScreenOn("name = scope\nkeep-screen-on = yes\n"));
+    try std.testing.expect(!keepsScreenOn("name = scope\nkeep-screen-on = no\n"));
+    try std.testing.expect(!keepsScreenOn("name = scope\n"));
 }
 
 test "installed apps come by name after those of the system, up to the most Home shows" {

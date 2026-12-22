@@ -294,7 +294,7 @@ pub const Store = struct {
 
     /// The same with the official catalogue, from a registry in `folder`, which also stands in
     /// for / to find dpkg's list.
-    pub fn showingOfficial(self: *Store, io: std.Io, comptime folder: []const u8, state: enum { list, groups, password, wrong_password }) !void {
+    pub fn showingOfficial(self: *Store, io: std.Io, comptime folder: []const u8, state: enum { list, groups, password, password_shown, wrong_password }) !void {
         self.init(io, .none, null);
         self.origin = .official;
         self.official = .{ .io = io };
@@ -302,9 +302,13 @@ pub const Store = struct {
         switch (state) {
             .list => {},
             .groups => _ = self.handleKey(.{ .key = .{ .character = 'g' }, .down = true }),
-            .password, .wrong_password => {
+            .password, .password_shown, .wrong_password => {
                 _ = self.handleKey(.{ .key = .{ .named = .enter }, .down = true });
-                self.official.?.showPassword(state == .wrong_password);
+                self.official.?.showPassword(switch (state) {
+                    .password_shown => .shown,
+                    .wrong_password => .wrong,
+                    else => .typed,
+                });
             },
         }
     }

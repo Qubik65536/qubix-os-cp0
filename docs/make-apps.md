@@ -167,9 +167,9 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 **The keys that Qubix keeps:** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks,
-Fn+Tab opens the running apps, and the orange keys set the sound and the light. Tapped, Esc and Tab
-reach your app. *Decided, not built yet: Fn+J takes a screenshot, and keyboards connected over USB
-or Bluetooth work too.*
+Fn+Tab opens the running apps, Fn+J saves a screenshot, and the orange keys set the sound and the light.
+Tapped, Esc and Tab reach your app. The key that turns the screen on after the screen timeout doesn't.
+*Decided, not built yet: keyboards connected over USB or Bluetooth work too.*
 
 ### The look
 
@@ -300,6 +300,9 @@ background = yes
 
 **`background = yes`** lets the app work on while the user is elsewhere, as a recorder must. It gets
 its ticks but draws nothing and gets no keys. Every other app is paused when it leaves the front.
+
+**`keep-screen-on = yes`** is for an app that is looked at without keys, such as a camera or a clock: the
+screen timeout waits while it is in front. It uses the battery, so leave it out otherwise.
 
 ## The same in C++, Rust and OCaml
 

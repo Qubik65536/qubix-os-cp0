@@ -52,6 +52,9 @@ pub const App = struct {
     background: bool = false,
     /// It gets the volume keys while it is in front: see kit.Program. No installed app does.
     takes_volume: bool = false,
+    /// The screen timeout doesn't count while it is in front. An installed app asks for it with
+    /// `keep-screen-on = yes` in its app.conf.
+    keeps_screen_on: bool = false,
 
     pub fn isOfficial(self: *const App) bool {
         return self.id.len > 0;
@@ -73,6 +76,7 @@ pub const App = struct {
             .foreign = self.foreign,
             .background = self.background,
             .takes_volume = self.takes_volume,
+            .keeps_screen_on = self.keeps_screen_on,
         };
     }
 
@@ -132,7 +136,7 @@ pub const bundled = [_]App{
     // Music and the tracker keep playing, and the recorder keeps recording.
     .{ .kind = .media, .icon = .music, .name = "music", .background = true },
     // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
-    .{ .kind = .media, .icon = .camera, .name = "camera", .background = true },
+    .{ .kind = .media, .icon = .camera, .name = "camera", .background = true, .keeps_screen_on = true },
     .{ .kind = .media, .icon = .recorder, .name = "recorder", .background = true },
     .{ .kind = .media, .icon = .scope, .name = "scope" },
     .{ .kind = .media, .icon = .tracker, .name = "tracker", .background = true },
