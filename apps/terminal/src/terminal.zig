@@ -2001,7 +2001,9 @@ test "the Fish profile: the blocks, a failed status, long folders, suggestions a
     // A failure adds its status on red, and a success takes it away.
     typeLine(terminal, "false\n");
     row = try waitForPrompt(terminal, "~  1");
-    try std.testing.expectEqualSlices(grids.Ink, if (with_user) &.{ 4, 8, 1 } else &.{ 8, 1 }, blockInks(terminal, row, &inks));
+    // The status takes room too, so user@host may step aside only now.
+    const still_with_user = std.mem.find(u8, terminal.grid.rowText(row, &text), "@") != null;
+    try std.testing.expectEqualSlices(grids.Ink, if (still_with_user) &.{ 4, 8, 1 } else &.{ 8, 1 }, blockInks(terminal, row, &inks));
     typeLine(terminal, "true\n");
     _ = try waitForPrompt(terminal, " ~");
     // Too wide for 40 columns: user@host goes, and the folder keeps its end.
@@ -2102,7 +2104,9 @@ test "bash shows the prompt of two lines, after a ~/.bashrc that sets a long one
     // A failure adds its status on red, and a success takes it away.
     typeLine(terminal, "false\n");
     row = try waitForPrompt(terminal, "~  1");
-    try std.testing.expectEqualSlices(grids.Ink, if (with_user) &.{ 4, 8, 1 } else &.{ 8, 1 }, blockInks(terminal, row, &inks));
+    // The status takes room too, so user@host may step aside only now.
+    const still_with_user = std.mem.find(u8, terminal.grid.rowText(row, &text), "@") != null;
+    try std.testing.expectEqualSlices(grids.Ink, if (still_with_user) &.{ 4, 8, 1 } else &.{ 8, 1 }, blockInks(terminal, row, &inks));
     typeLine(terminal, "true\n");
     _ = try waitForPrompt(terminal, " ~");
     // Too wide for 40 columns: user@host goes, and the folder keeps its end.
@@ -2145,9 +2149,12 @@ fn expectStarshipBlocks(terminal: *Terminal) !void {
     try std.testing.expect(first[0] == ' ' and std.mem.find(u8, first, "@") != null);
     var inks: [8]grids.Ink = undefined;
     try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8 }, blockInks(terminal, row, &inks));
-    typeLine(terminal, "false\n");
-    row = try waitForPrompt(terminal, "~  1");
-    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8, 1 }, blockInks(terminal, row, &inks));
+    // starship never leaves out a block. After a long user@host, the status goes to the next line.
+    if (first.len + 1 + " 1 ".len < terminal.grid.columns) {
+        typeLine(terminal, "false\n");
+        row = try waitForPrompt(terminal, "~  1");
+        try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8, 1 }, blockInks(terminal, row, &inks));
+    }
     typeLine(terminal, "exit\n");
     try waitForQuit(terminal);
 }
