@@ -12,6 +12,7 @@ const profiles = @import("profile.zig");
 const sessions = @import("session.zig");
 const storage = @import("storage.zig");
 const transports = @import("transport.zig");
+const FakeBluez = @import("bluetooth.zig").FakeBluez;
 const Editor = @import("editor.zig").Editor;
 const Outcome = @import("editor.zig").Outcome;
 const Output = @import("output.zig").Output;
@@ -48,6 +49,23 @@ const HeldTap = struct { key: Tap, shift: bool = false, ms: u32 = 0 };
 /// How often time passes while Esc or Tab is down, to tell a tap from a hold.
 const tap_check_ms = 50;
 
+/// A question over the screen, with its text.
+const Dialog = struct {
+    about: union(enum) {
+        /// Whether a new computer may use this device, by the number of the question.
+        allow: u32,
+        /// Whether a saved computer goes, by its place.
+        forget: usize,
+    },
+    box: kit.Confirmation = undefined,
+    text: kit.Text(200) = .{},
+    ms: u32 = 0,
+};
+
+/// A question that comes up by itself takes no answer for so long: the key was meant for
+/// what was there before.
+const unready_ms = 600;
+
 /// A state for a documentation picture: the screen, the mode and keys pressed after.
 pub const Example = struct {
     screen: Screen = .devices,
@@ -60,6 +78,8 @@ pub const Example = struct {
     keys: []const kit.KeyEvent = &.{},
     /// USB asks for the password, with some of it typed.
     password: ?std.Io = null,
+    /// A new computer asks while the device waits for one.
+    asks: bool = false,
 };
 
 /// What the prompt for the password says.
@@ -90,6 +110,9 @@ pub const Keyboard = struct {
     held_tap: ?HeldTap = null,
     /// Asks for the user's password when sudo wants it for USB.
     password: kit.Password = .{},
+    dialog: ?Dialog = null,
+    /// The place of the saved computer whose pairing is being taken back.
+    forgetting: ?usize = null,
 
     pub fn rowCount(self: *const Keyboard) usize {
         return 2 + self.computers.count;
@@ -150,7 +173,11 @@ pub const Keyboard = struct {
         self.notice = null;
         self.out.forget();
         self.out.failed = false;
-        self.out.transport.start(line.kind());
+        self.out.transport.start(switch (line) {
+            .usb => .usb,
+            .pair => .{ .pair = self.computers.saved[0..self.computers.count] },
+            .saved => |index| .{ .saved = self.computers.saved[index].address },
+        });
         self.screen = switch (line) {
             .usb => .usb,
             .pair => .pairing,
@@ -162,7 +189,8 @@ pub const Keyboard = struct {
 
     fn enterSession(self: *Keyboard) void {
         if (self.destination == .pair) {
-            const index = self.computers.add(self.out.transport.peerName(), self.computers.usb_profile);
+            const peer = self.out.transport.peer();
+            const index = self.computers.add(peer.address, peer.name, self.computers.usb_profile);
             self.destination = .{ .saved = index };
             self.saveComputers();
         }
@@ -176,6 +204,7 @@ pub const Keyboard = struct {
         if (self.screen == .session) self.session.interrupt(&self.out);
         self.password.close();
         self.out.transport.end();
+        self.dialog = null;
         self.editor = null;
         self.screen = .devices;
         self.notice = notice;
@@ -202,10 +231,80 @@ pub const Keyboard = struct {
         self.changed();
     }
 
+    fn openDialog(self: *Keyboard, dialog: Dialog, answers: struct { yes: []const u8, no: []const u8, first: kit.Confirmation.Choice }) void {
+        self.dialog = dialog;
+        const open_dialog = &self.dialog.?;
+        // The box shows the text from here, so it is made last.
+        open_dialog.box = .init(.{ .message = open_dialog.text.get(), .confirm_label = answers.yes, .cancel_label = answers.no, .default_choice = answers.first });
+        self.changed();
+    }
+
+    /// Shows the question of a new computer, and takes it away when the computer gives up.
+    fn followQuestion(self: *Keyboard) void {
+        const asking = self.out.transport.asking();
+        if (self.dialog) |*dialog| if (dialog.about == .allow) {
+            if (asking) |found| if (found.number == dialog.about.allow) return;
+            self.dialog = null;
+            self.changed();
+        };
+        const found = asking orelse return;
+        var dialog: Dialog = .{ .about = .{ .allow = found.number } };
+        if (found.code) |code| {
+            dialog.text.print("Let {s} use this as its keyboard? It must show {d:0>3} {d:0>3} too.", .{ found.name, code / 1000 % 1000, code % 1000 });
+        } else if (found.is_paired) {
+            dialog.text.print("Let {s} use this as its keyboard? It has paired before.", .{found.name});
+        } else {
+            dialog.text.print("Let {s} use this as its keyboard? It shows no code. Is it yours?", .{found.name});
+        }
+        self.openDialog(dialog, .{ .yes = "Allow", .no = "No", .first = .cancel });
+    }
+
+    fn askToForget(self: *Keyboard, index: usize) void {
+        var dialog: Dialog = .{ .about = .{ .forget = index } };
+        dialog.text.print("Forget {s}? It has to pair again, for Music too.", .{self.computers.saved[index].name()});
+        self.openDialog(dialog, .{ .yes = "Forget", .no = "Keep", .first = .confirm });
+    }
+
+    /// Takes a computer off the list, once its pairing is gone.
+    fn finishForgetting(self: *Keyboard) void {
+        const index = self.forgetting orelse return;
+        switch (self.out.transport.forgetting()) {
+            .busy => return,
+            .none, .done => {
+                self.computers.remove(index);
+                self.selected = @min(self.selected, self.rowCount() - 1);
+                self.saveComputers();
+                self.notice = "Forgotten";
+            },
+            .failed => self.notice = self.out.transport.reason(),
+        }
+        self.forgetting = null;
+    }
+
+    fn answerDialog(self: *Keyboard, event: kit.KeyEvent) void {
+        const dialog = &self.dialog.?;
+        if (dialog.about == .allow and dialog.ms < unready_ms) return;
+        const outcome = dialog.box.handleKey(event);
+        if (outcome == .pending) return;
+        const about = dialog.about;
+        self.dialog = null;
+        self.changed();
+        switch (about) {
+            .allow => self.out.transport.answer(outcome == .confirmed),
+            .forget => |index| if (outcome == .confirmed) {
+                self.forgetting = index;
+                self.notice = "Forgetting";
+                // One without an address has never paired with this device.
+                if (self.computers.saved[index].address) |address| self.out.transport.forget(address);
+                self.finishForgetting();
+            },
+        }
+    }
+
     fn checkLink(self: *Keyboard) void {
         const state = self.out.transport.state();
         switch (self.screen) {
-            .devices => {},
+            .devices => self.finishForgetting(),
             .usb, .pairing, .connecting => switch (state) {
                 .connected => self.enterSession(),
                 .unavailable => self.backToDevices(self.out.transport.reason()),
@@ -215,6 +314,7 @@ pub const Keyboard = struct {
             },
             .session => if (state != .connected or self.out.failed) self.loseConnection(),
         }
+        self.followQuestion();
     }
 
     fn applyEffect(self: *Keyboard, effect: sessions.Effect) void {
@@ -272,8 +372,13 @@ pub const Keyboard = struct {
         const count = self.rowCount();
         if (press.isLetter('f') or press.is(.up)) self.selected -|= 1;
         if (press.isLetter('x') or press.is(.down)) self.selected = @min(self.selected + 1, count - 1);
-        if (!press.isNew()) return;
+        // The place of the computer that goes must stay the same meanwhile.
+        if (!press.isNew() or self.forgetting != null) return;
         if (press.is(.enter)) return self.open();
+        if (press.isLetter('d')) switch (rowAt(self.selected)) {
+            .usb, .pair => {},
+            .saved => |index| return self.askToForget(index),
+        };
         if (press.isLetter('s')) {
             switch (rowAt(self.selected)) {
                 .usb => self.computers.usb_profile = self.computers.usb_profile.next(),
@@ -323,6 +428,11 @@ pub const Keyboard = struct {
             if (self.password.handleKey(owned) == .cancelled) self.backToDevices(self.password.reason());
             return .none;
         }
+        if (self.dialog != null) {
+            self.answerDialog(owned);
+            self.checkLink();
+            return .none;
+        }
         const press = keys.fromKit(owned);
         // The form's text field has the keys first: while a word is spelled, Esc, Tab and Enter
         // are its own. Nothing typed there can reach the computer.
@@ -343,17 +453,24 @@ pub const Keyboard = struct {
     }
 
     /// The kit says whether the app is in front. On the way out it lets go of everything, since
-    /// the releases go to another program, but it keeps the session.
+    /// the releases go to another program, but it keeps the session. It stops waiting for a
+    /// computer over Bluetooth: nobody would see who asks.
     pub fn focused(self: *Keyboard, on: bool) void {
         if (on) return;
         self.password.leave();
-        if (self.screen == .session) self.session.interrupt(&self.out);
+        self.dialog = null;
+        switch (self.screen) {
+            .session => self.session.interrupt(&self.out),
+            .pairing, .connecting => return self.backToDevices("Stopped when you left"),
+            .devices, .usb => {},
+        }
         self.changed();
     }
 
     /// The app ends, also when the system closed it: the computer keeps no key and no keyboard.
     pub fn close(self: *Keyboard) void {
         if (self.screen != .devices) self.backToDevices(null);
+        self.out.transport.finish();
     }
 
     pub fn tickInterval(self: *const Keyboard) ?u32 {
@@ -372,6 +489,7 @@ pub const Keyboard = struct {
     pub fn tick(self: *Keyboard, elapsed_ms: u32) void {
         self.out.clock_ms += elapsed_ms;
         if (self.held_tap) |*held| held.ms +|= elapsed_ms;
+        if (self.dialog) |*dialog| dialog.ms +|= elapsed_ms;
         if (self.password.tick(elapsed_ms) == .allowed) {
             self.changed();
             self.out.transport.startWithPassword();
@@ -394,7 +512,7 @@ pub const Keyboard = struct {
     /// at once.
     pub fn showing(self: *Keyboard, state: Example) void {
         self.* = .{ .out = .{ .transport = .{ .simulated = .{ .delay_ms = 0 } } } };
-        if (state.saved_computer) |name| _ = self.computers.add(name, .linux);
+        if (state.saved_computer) |name| _ = self.computers.add(.parse("02:00:00:00:00:01"), name, .linux);
         switch (state.screen) {
             .devices => return,
             .usb => {
@@ -407,7 +525,8 @@ pub const Keyboard = struct {
                 return;
             },
             .pairing => {
-                self.out.transport.simulated.delay_ms = 1000;
+                self.out.transport.simulated.delay_ms = if (state.asks) 0 else 1000;
+                self.out.transport.simulated.asks = state.asks;
                 self.selected = 1;
                 self.open();
                 return;
@@ -497,6 +616,16 @@ fn expectHelp(subject: anytype, key: []const u8) !void {
         if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
     };
     try std.testing.expect(found);
+}
+
+/// The first key of each report that came to the computer behind the stand-in for BlueZ.
+fn expectLastKeys(expected: []const u8) !void {
+    var buffer: [16]u8 = undefined;
+    for (expected) |usage| {
+        const report = (try fake_bluez.report(.keyboard, &buffer)) orelse return error.NoReport;
+        try std.testing.expectEqual(usage, report[2]);
+    }
+    try std.testing.expectEqual(null, try fake_bluez.report(.keyboard, &buffer));
 }
 
 fn expectIdle(app: *Keyboard) !void {
@@ -808,13 +937,170 @@ test "closing the app lets go of a held key and ends the connection" {
     try std.testing.expectEqual(transports.State.idle, app.out.transport.state());
 }
 
-test "Bluetooth LE says that it isn't built, in the list" {
-    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = .{ .io = std.testing.io } } } } };
-    const app = &test_app;
-    _ = hit(app, "x");
+test "a new computer gets the keyboard after a yes, and a no saves nothing" {
+    const app = startApp(100);
+    simulatedOf(app).asks = true;
+    app.selected = 1;
     _ = hit(app, "enter");
+    _ = send(app, "tick 100");
+    try std.testing.expectEqualStrings("Let Laptop use this as its keyboard? It must show 482 913 too.", app.dialog.?.box.message);
+    // A key that was meant for the screen before answers nothing, and neither does its release.
+    _ = send(app, "key down enter\ntick 700\nkey repeat enter\nkey up enter");
+    try std.testing.expect(app.dialog != null and app.screen == .pairing);
+    // Enter alone is the safe answer.
+    _ = hit(app, "enter");
+    try std.testing.expect(app.dialog == null and app.screen == .pairing);
+    _ = send(app, "tick 2000");
+    try std.testing.expect(app.dialog == null and app.computers.count == 0);
+    _ = hit(app, "esc");
+
+    _ = hit(app, "enter");
+    _ = send(app, "tick 100\ntick 700");
+    _ = hit(app, "c");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+    try std.testing.expect(app.computers.saved[0].address != null);
+    _ = hit(app, "esc");
+    // It reconnects without a question.
+    app.selected = 2;
+    _ = hit(app, "enter");
+    _ = send(app, "tick 100");
+    try std.testing.expectEqual(Screen.session, app.screen);
+}
+
+test "leaving the front stops the wait for a computer and its question" {
+    const app = startApp(100);
+    simulatedOf(app).asks = true;
+    app.selected = 1;
+    _ = hit(app, "enter");
+    _ = send(app, "tick 100");
+    try std.testing.expect(app.dialog != null);
+    app.focused(false);
+    try std.testing.expect(app.dialog == null and app.screen == .devices);
+    try std.testing.expectEqual(transports.State.idle, app.out.transport.state());
+    _ = send(app, "tick 5000");
+    try std.testing.expectEqual(0, app.computers.count);
+}
+
+test "D forgets a saved computer after a question" {
+    const app = startApp(0);
+    _ = app.computers.add(.parse("02:00:00:00:00:01"), "Laptop", .linux);
+    _ = app.computers.add(null, "Studio PC", .linux);
+    _ = hit(app, "d");
+    try std.testing.expect(app.dialog == null);
+    app.selected = 2;
+    _ = hit(app, "d");
+    _ = hit(app, "esc");
+    try std.testing.expect(app.dialog == null and app.computers.count == 2 and app.screen == .devices);
+    _ = hit(app, "d");
+    _ = hit(app, "enter");
+    try std.testing.expectEqualStrings("Forgotten", app.notice.?);
+    try std.testing.expectEqualStrings("Studio PC", app.computers.saved[0].name());
+    _ = hit(app, "d");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(0, app.computers.count);
+    try std.testing.expectEqual(1, app.selected);
+}
+
+// Too large for the stack, and one for the whole app.
+var fake_bluez: FakeBluez = undefined;
+
+/// The app on a device whose BlueZ is the stand-in.
+fn startOnBluez() !*Keyboard {
+    fake_bluez = .{};
+    try fake_bluez.begin();
+    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = .{ .io = std.testing.io }, .bluetooth = fake_bluez.app } } } };
+    return &test_app;
+}
+
+/// Lets BlueZ and the app work, as if so much time had passed.
+fn passWithBluez(app: *Keyboard, elapsed_ms: u32) !void {
+    app.tick(elapsed_ms);
+    var quiet: usize = 0;
+    while (quiet < 5) : (quiet += 1) {
+        while (try fake_bluez.bus.next()) |message| {
+            try fake_bluez.handle(&message);
+            quiet = 0;
+        }
+        app.tick(0);
+        std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    }
+}
+
+test "a session over Bluetooth LE leaves no key down, whatever ends it" {
+    const app = try startOnBluez();
+    defer fake_bluez.bus.deinit();
+    const bluetooth = &app.out.transport.device.bluetooth;
+    defer bluetooth.bus.close();
+    const laptop = &fake_bluez.computers[0];
+    laptop.is_there = true;
+    laptop.is_paired = true;
+    app.selected = 1;
+    _ = hit(app, "enter");
+    try passWithBluez(app, 0);
+    // One that has paired for something else asks by reading.
+    laptop.is_connected = true;
+    try fake_bluez.request(laptop.path, "hid/map", "ReadValue");
+    try passWithBluez(app, 0);
+    try std.testing.expect(std.mem.indexOf(u8, app.dialog.?.box.message, "Sample Laptop") != null);
+    try passWithBluez(app, unready_ms);
+    _ = hit(app, "c");
+    _ = hit(app, "enter");
+    inline for (.{ .keyboard, .mouse, .media }) |channel| {
+        try fake_bluez.request(laptop.path, "hid/" ++ @tagName(channel), "AcquireNotify");
+        try passWithBluez(app, 0);
+        fake_bluez.listen(channel);
+    }
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqualStrings("Sample Laptop", app.computerName());
+    try std.testing.expect(app.computers.saved[0].address.?.is(computers.Address.parse("02:00:00:00:00:01").?));
+
+    // Out of the front, with a key down: it comes up, and the session stays.
+    _ = send(app, "key down a");
+    app.focused(false);
+    app.focused(true);
+    try expectLastKeys(&.{ 0, 4, 0 });
+    try std.testing.expectEqual(Screen.session, app.screen);
+    // A macro is typed when the app ends: the last thing that arrives is a release.
+    _ = send(app, "key down b");
+    app.close();
+    try expectLastKeys(&.{ 5, 0 });
     try std.testing.expectEqual(Screen.devices, app.screen);
-    try std.testing.expectEqualStrings("Not built yet", app.notice.?);
+    try std.testing.expect(!bluetooth.isBusy());
+}
+
+test "a computer that can't come is said why, and a pairing is taken back in BlueZ" {
+    const app = try startOnBluez();
+    defer fake_bluez.bus.deinit();
+    defer app.out.transport.device.bluetooth.bus.close();
+    fake_bluez.is_powered = false;
+    _ = app.computers.add(.parse("02:00:00:00:00:01"), "Sample Laptop", .linux);
+    for ([_]usize{ 1, 2 }) |line| {
+        app.selected = line;
+        _ = hit(app, "enter");
+        try passWithBluez(app, 0);
+        try std.testing.expectEqual(Screen.devices, app.screen);
+        try std.testing.expectEqualStrings("Bluetooth is off", app.notice.?);
+        try passWithBluez(app, 500);
+        fake_bluez.bus.hangUp();
+    }
+    _ = hit(app, "d");
+    _ = hit(app, "enter");
+    try passWithBluez(app, 0);
+    try std.testing.expectEqualStrings("Bluetooth is off", app.notice.?);
+    try std.testing.expectEqual(1, app.computers.count);
+    try passWithBluez(app, 500);
+    fake_bluez.bus.hangUp();
+    fake_bluez.is_powered = true;
+    fake_bluez.computers[0].is_there = true;
+    _ = hit(app, "d");
+    _ = hit(app, "enter");
+    try std.testing.expectEqualStrings("Forgetting", app.notice.?);
+    try passWithBluez(app, 0);
+    try std.testing.expectEqualStrings("Forgotten", app.notice.?);
+    try std.testing.expectEqual(1, fake_bluez.removed);
+    try std.testing.expectEqual(0, app.computers.count);
 }
 
 test "the kit tells the app that it left the front, and a held key comes up" {
@@ -1296,7 +1582,7 @@ test "USB asks for the password, and a session starts after it" {
         \\
     ;
     var fake: transports.FakeUsb = undefined;
-    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = try fake.init(script) } } } };
+    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = try fake.init(script), .bluetooth = .{ .io = std.testing.io } } } } };
     defer fake.directory.cleanup();
     const app = &test_app;
     defer app.close();
@@ -1349,6 +1635,7 @@ test "every screen renders in both themes" {
         .{},
         .{ .screen = .usb },
         .{ .screen = .pairing },
+        .{ .screen = .pairing, .asks = true },
         .{ .screen = .connecting, .saved_computer = "Laptop" },
         .{ .screen = .session, .saved_computer = "Laptop" },
         .{ .screen = .session, .modes_open = true, .mode = .slides },

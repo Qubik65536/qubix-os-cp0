@@ -1,9 +1,11 @@
 //! Transports: how reports reach the computer. The simulated one records every report for the
-//! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device: the USB
-//! gadget is untested with a computer, and Bluetooth LE is planned and only reports its state.
+//! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device, and neither has
+//! had a session there yet. Bluetooth LE is in bluetooth.zig.
 
 const std = @import("std");
 const kit = @import("kit");
+const BluetoothLe = @import("bluetooth.zig").BluetoothLe;
+const computers = @import("computers.zig");
 const gadget = @import("gadget.zig");
 const hid = @import("hid.zig");
 
@@ -18,6 +20,35 @@ pub const Kind = enum {
         };
     }
 };
+
+/// What the user opens: the cable, a new computer, or a saved one by its address.
+pub const Target = union(enum) {
+    usb,
+    /// With those that are saved already.
+    pair: []const computers.Computer,
+    saved: ?computers.Address,
+
+    pub fn kind(self: Target) Kind {
+        return if (self == .usb) .usb else .bluetooth;
+    }
+};
+
+/// A new computer that wants the keyboard, for the question on the screen.
+pub const Asking = struct {
+    /// Tells one question from the next.
+    number: u32,
+    name: []const u8,
+    /// The code that the computer shows too, when it can.
+    code: ?u32,
+    /// It has paired with this device before, for something else.
+    is_paired: bool = false,
+};
+
+/// The computer of a session. One on the cable has no address, and says no name.
+pub const Peer = struct { name: []const u8, address: ?computers.Address };
+
+/// How far forgetting a saved computer is.
+pub const Forgetting = @FieldType(BluetoothLe, "forgetting");
 
 pub const State = enum {
     idle,
@@ -70,25 +101,38 @@ pub const Simulated = struct {
     waited_ms: u32 = 0,
     /// The name a computer gives when it pairs.
     peer: []const u8 = "Laptop",
+    /// A new computer needs the user's yes, as over Bluetooth LE.
+    asks: bool = false,
+    is_new: bool = false,
+    question: enum { none, open, refused } = .none,
+    is_forgotten: bool = false,
     connection: u32 = 0,
     computer: Computer = .{},
     /// The last reports, oldest first once the ring has wrapped.
     records: [capacity]Record = undefined,
     sent: usize = 0,
 
-    pub fn start(self: *Simulated, kind: Kind) void {
-        self.kind = kind;
+    fn answerNow(self: *Simulated) void {
+        if (!self.asks or !self.is_new) {
+            self.link = .connected;
+        } else if (self.question == .none) self.question = .open;
+    }
+
+    pub fn start(self: *Simulated, to: Target) void {
+        self.kind = to.kind();
+        self.is_new = to == .pair;
+        self.question = .none;
         self.link = .waiting;
         self.waited_ms = 0;
         self.connection += 1;
         self.computer = .{};
-        if (self.delay_ms == 0) self.link = .connected;
+        if (self.delay_ms == 0) self.answerNow();
     }
 
     pub fn advance(self: *Simulated, elapsed_ms: u32) void {
         if (self.link != .waiting) return;
         self.waited_ms +|= elapsed_ms;
-        if (self.waited_ms >= self.delay_ms) self.link = .connected;
+        if (self.waited_ms >= self.delay_ms) self.answerNow();
     }
 
     pub fn send(self: *Simulated, report: hid.Report, at_ms: u64) !void {
@@ -263,42 +307,89 @@ pub const UsbGadget = struct {
     }
 };
 
-/// Bluetooth LE: HID over GATT with the report map in hid.zig. Planned: it only keeps its state
-/// and says that it isn't available yet.
-pub const BluetoothLe = struct {
-    link: State = .idle,
-
-    pub fn start(self: *BluetoothLe) void {
-        self.link = .unavailable;
-    }
-
-    pub fn end(self: *BluetoothLe) void {
-        self.link = .idle;
-    }
-};
-
 /// The transports of the device, one at a time.
 pub const Device = struct {
     kind: Kind = .usb,
     usb: UsbGadget,
-    bluetooth: BluetoothLe = .{},
+    bluetooth: BluetoothLe,
 };
 
 pub const Transport = union(enum) {
     simulated: Simulated,
     device: Device,
 
-    pub fn start(self: *Transport, kind: Kind) void {
+    pub fn start(self: *Transport, to: Target) void {
         switch (self.*) {
-            .simulated => |*simulated| simulated.start(kind),
+            .simulated => |*simulated| simulated.start(to),
             .device => |*device| {
-                device.kind = kind;
-                switch (kind) {
+                device.kind = to.kind();
+                switch (to) {
                     .usb => device.usb.start(false),
-                    .bluetooth => device.bluetooth.start(),
+                    .pair => |saved| device.bluetooth.pair(saved),
+                    .saved => |address| device.bluetooth.reconnect(address),
                 }
             },
         }
+    }
+
+    /// Puts back what a crash of this app has left behind.
+    pub fn recover(self: *Transport) void {
+        if (self.* == .device) self.device.bluetooth.recover();
+    }
+
+    /// The new computer that waits for the user's answer.
+    pub fn asking(self: *const Transport) ?Asking {
+        switch (self.*) {
+            .simulated => |*simulated| return if (simulated.link == .waiting and simulated.question == .open)
+                .{ .number = simulated.connection, .name = simulated.peer, .code = 482913 }
+            else
+                null,
+            .device => |*device| {
+                const question = if (device.bluetooth.question) |*found| found else return null;
+                return .{ .number = device.bluetooth.questions, .name = question.name.get(), .code = question.code, .is_paired = question.is_paired };
+            },
+        }
+    }
+
+    pub fn answer(self: *Transport, is_allowed: bool) void {
+        switch (self.*) {
+            .simulated => |*simulated| {
+                simulated.question = .refused;
+                if (is_allowed) simulated.link = .connected;
+            },
+            .device => |*device| device.bluetooth.answer(is_allowed),
+        }
+    }
+
+    /// The name by which other computers find this device.
+    pub fn ownName(self: *const Transport) []const u8 {
+        return switch (self.*) {
+            .simulated => "Qubix",
+            .device => |*device| if (device.bluetooth.name.length == 0) "this device" else device.bluetooth.name.get(),
+        };
+    }
+
+    /// A code that the user has to type on the computer, as an older one may want.
+    pub fn passkey(self: *const Transport) ?u32 {
+        return if (self.* == .device) self.device.bluetooth.passkey else null;
+    }
+
+    /// Takes the pairing of a saved computer back.
+    pub fn forget(self: *Transport, address: computers.Address) void {
+        switch (self.*) {
+            .simulated => |*simulated| simulated.is_forgotten = true,
+            .device => |*device| {
+                device.kind = .bluetooth;
+                device.bluetooth.forget(address);
+            },
+        }
+    }
+
+    pub fn forgetting(self: *const Transport) Forgetting {
+        return switch (self.*) {
+            .simulated => |*simulated| if (simulated.is_forgotten) .done else .none,
+            .device => |*device| device.bluetooth.forgetting,
+        };
     }
 
     /// Starts USB again after the user gave the password.
@@ -317,7 +408,10 @@ pub const Transport = union(enum) {
     pub fn advance(self: *Transport, elapsed_ms: u32) void {
         switch (self.*) {
             .simulated => |*simulated| simulated.advance(elapsed_ms),
-            .device => |*device| device.usb.advance(elapsed_ms),
+            .device => |*device| {
+                device.usb.advance(elapsed_ms);
+                device.bluetooth.work(elapsed_ms);
+            },
         }
     }
 
@@ -337,7 +431,7 @@ pub const Transport = union(enum) {
             .simulated => "Not available",
             .device => |*device| switch (device.kind) {
                 .usb => device.usb.reason(),
-                .bluetooth => "Not built yet",
+                .bluetooth => device.bluetooth.problem,
             },
         };
     }
@@ -351,8 +445,12 @@ pub const Transport = union(enum) {
 
     /// How often the transport needs time to pass, or never.
     pub fn pollInterval(self: *const Transport) ?u32 {
-        // Until the helper has put everything back.
-        if (self.* == .device and self.device.usb.helper.state == .ending) return 100;
+        if (self.* == .device) {
+            // Until everything is put back, also after the session.
+            const bluetooth = self.device.bluetooth.interval();
+            if (self.device.usb.helper.state == .ending) return @min(100, bluetooth orelse 100);
+            if (bluetooth != null) return bluetooth;
+        }
         return switch (self.state()) {
             .waiting => 100,
             .connected => if (self.* == .device) UsbGadget.check_ms else null,
@@ -365,7 +463,7 @@ pub const Transport = union(enum) {
             .simulated => |*simulated| try simulated.send(report, at_ms),
             .device => |*device| switch (device.kind) {
                 .usb => try device.usb.send(report),
-                .bluetooth => return error.NotConnected,
+                .bluetooth => try device.bluetooth.send(report),
             },
         }
     }
@@ -380,18 +478,23 @@ pub const Transport = union(enum) {
         }
     }
 
-    /// The name that a newly paired computer gives.
-    pub fn peerName(self: *const Transport) []const u8 {
+    /// Waits a moment until Bluetooth is back as it was, before the app ends.
+    pub fn finish(self: *Transport) void {
+        if (self.* == .device) self.device.bluetooth.finish();
+    }
+
+    /// The computer of the session.
+    pub fn peer(self: *const Transport) Peer {
         return switch (self.*) {
-            .simulated => |*simulated| simulated.peer,
-            .device => "Computer",
+            .simulated => |*simulated| .{ .name = simulated.peer, .address = .parse("02:00:00:00:00:01") },
+            .device => |*device| if (device.kind == .bluetooth) device.bluetooth.peer() orelse .{ .name = "", .address = null } else .{ .name = "", .address = null },
         };
     }
 };
 
 test "the simulated computer answers after its delay" {
     var simulated: Simulated = .{ .delay_ms = 300 };
-    simulated.start(.bluetooth);
+    simulated.start(.{ .saved = null });
     try std.testing.expectEqual(State.waiting, simulated.link);
     try std.testing.expectError(error.NotConnected, simulated.send(.{ .keyboard = .{} }, 0));
     simulated.advance(200);
@@ -430,13 +533,16 @@ test "the record ring keeps the newest reports" {
     try std.testing.expectEqual(null, simulated.recent(Simulated.capacity));
 }
 
-test "Bluetooth LE is planned and says so" {
-    var transport: Transport = .{ .device = .{ .usb = .{ .io = std.testing.io } } };
-    transport.start(.bluetooth);
-    try std.testing.expectEqual(State.unavailable, transport.state());
-    try std.testing.expectError(error.NotConnected, transport.send(.{ .keyboard = .{} }, 0));
-    transport.end();
-    try std.testing.expectEqual(State.idle, transport.state());
+test "a new simulated computer waits for the answer, and a saved one doesn't" {
+    var transport: Transport = .{ .simulated = .{ .delay_ms = 0, .asks = true } };
+    transport.start(.{ .pair = &.{} });
+    try std.testing.expectEqualStrings("Laptop", transport.asking().?.name);
+    try std.testing.expectEqual(State.waiting, transport.state());
+    transport.answer(false);
+    transport.advance(1000);
+    try std.testing.expect(transport.asking() == null and transport.state() == .waiting);
+    transport.start(.{ .saved = null });
+    try std.testing.expectEqual(State.connected, transport.state());
 }
 
 /// A helper that stands in for sudo and the root side, and files that stand in for the kernel's.
@@ -553,7 +659,7 @@ test "USB that can't be set up says why, for each way it can fail" {
         .{ "#!/bin/sh\necho 'failed USB port in use'\n", "USB port in use" },
     }) |case| {
         var fake: FakeUsb = undefined;
-        var transport: Transport = .{ .device = .{ .usb = try fake.init(case[0]) } };
+        var transport: Transport = .{ .device = .{ .usb = try fake.init(case[0]), .bluetooth = .{ .io = std.testing.io } } };
         defer fake.directory.cleanup();
         transport.start(.usb);
         try std.testing.expect(transport.isSettingUp());
@@ -567,7 +673,7 @@ test "USB that can't be set up says why, for each way it can fail" {
 test "USB waits for the password when sudo asks, and says so when sudo refuses after it" {
     if (!kit.helper.supported) return error.SkipZigTest;
     var fake: FakeUsb = undefined;
-    var transport: Transport = .{ .device = .{ .usb = try fake.init("#!/bin/sh\nexit 1\n") } };
+    var transport: Transport = .{ .device = .{ .usb = try fake.init("#!/bin/sh\nexit 1\n"), .bluetooth = .{ .io = std.testing.io } } };
     defer fake.directory.cleanup();
     transport.start(.usb);
     try advanceUntil(&transport.device.usb, .needs_password);
