@@ -736,7 +736,10 @@ app, a file with the memory of a program that crashed.
 **What sudo remembers.** Tried with `sudo` 1.9.16 of Debian trixie. For a program without a
 terminal, `sudo` ties its memory to the parent process that started it: here the app. So a second
 step of the same app doesn't ask, and another app does. For a program with a terminal the memory
-counts for the whole session of that terminal, so also for another app in it. A system whose
+counts for the whole session of that terminal, so also for another app in it. **The device is
+different:** its stock system sets `timestamp_type=global`. There the memory counts for the user,
+so for 15 minutes every program of yours can run `sudo` without the password. `sudo -k` in
+Terminal ends that at once. A system whose
 `sudo` remembers nothing (`timestamp_timeout=0`) refuses the step also after the right password,
 and the app says so.
 

@@ -14,8 +14,8 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
-opening an official app from Home. The Store's [open points](design.md#store) are design rounds.
+**Decide two open points** of the [official apps on Home](design.md#official-apps-on-home), which are
+built with a first version of both: how their tiles look, and which keys Qubix keeps.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
 cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
 [guides](user-guide.md) are built (Dec 21, 2026).
@@ -78,9 +78,9 @@ standard output, where the system already reads `sync`. The C interface gets the
 Without it, the guide still comes back as tried.
 
 **Decided (Dec 21, 2026), partly built:** the [Store](design.md#store) offers every app
-of the official CardputerZero catalogue as well as Qubix's own. Browsing them and the way to
-install them with `apt` are built. To build: Home shows an installed official app and hands it the
-screen and keyboard.
+of the official CardputerZero catalogue as well as Qubix's own. Browsing them, the way to
+install them with `apt`, and opening them from Home are built. An install with the right password
+hasn't been tried on the device yet.
 
 **Decided and built (Dec 21, 2026):**
 

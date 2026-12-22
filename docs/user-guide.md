@@ -476,8 +476,8 @@ searches, and Enter opens an app. New apps appear on Home when you leave the Sto
 is a Debian package, so installing, updating or removing one
 [asks for your password](#when-qubix-asks-for-your-password).
 
-**Not yet:** there is no Qubix server, so the Store is empty unless you give it a catalogue. The
-official CardputerZero catalogue is being added.
+The Store opens on the official CardputerZero catalogue. **Not yet:** there is no Qubix server, so
+Qubix's own catalogue is empty unless you give it one.
 
 ### Official apps
 
@@ -498,8 +498,10 @@ without a notice. Apps for a terminal open in Terminal, with Terminal's keys.
 
 When an app fails at once, Home says so, such as `Pocket Radio ended: exit 1`.
 
-**Not yet:** apps that need root, such as some for the caps, end with that message. None of this has
-been tried on the device yet.
+Some apps for the caps run as root. Their packages allow that for themselves, so nothing asks for a
+password. **Not yet:** an app that needs one ends with that message.
+
+Tried on the device with Music, Piano, Compass, Keyboard Guide and SubG Chat.
 
 ### Games and demos
 
@@ -525,14 +527,15 @@ USB, and setting up the NFC cap. They need the password of your user, the one yo
 
 Type it and press Enter. You see a dot for each character. Esc cancels, and nothing changes. A wrong
 password can be typed again, three times in all. If you leave the app while you type, you start over.
-For some minutes after the right password the same app doesn't ask again.
+For 15 minutes after the right password nothing asks again: on the device this counts for all your
+programs, not only for this app. To end it sooner, run `sudo -k` in Terminal.
 
 - Qubix gives the password to `sudo`, the system's own program for this, and doesn't keep it.
 - **Only type it after you chose one of these three yourself.**
 - The device's keyboard types only ASCII, the letters, digits and signs of a US keyboard. A password with
   others, such as `ü`, can't be typed here.
 - `This user may not use sudo.` means that your user isn't an administrator of the device.
-- It hasn't been tried on the device yet.
+- On the device, cancelling and a wrong password have been tried, but not the right one yet.
 
 ## Where your files are
 

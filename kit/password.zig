@@ -16,7 +16,8 @@
 //! open the prompt. The prompt gives the password to "sudo -S -v", which checks it and runs
 //! nothing; then the app runs its step with "sudo -n" again. sudo remembers for some minutes that
 //! this app's parent process, or its terminal, gave the password, so the step itself never sees
-//! it, and a second step soon after doesn't ask.
+//! it, and a second step soon after doesn't ask. The device's sudo remembers it for the user, so
+//! there it counts for every program.
 //!
 //! The password goes to sudo's standard input and nowhere else: not to an argument, the
 //! environment, a file, the log, the clipboard or the screen, which shows a dot for each

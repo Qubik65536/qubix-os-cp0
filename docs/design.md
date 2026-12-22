@@ -100,7 +100,7 @@ what each does and [which network tools are on the first page](#network-ssh-and-
 
 ### Pages
 
-**Built on Dec 21, 2026; tested headless, not yet on the device.** The apps that come with
+**Built on Dec 21, 2026; tested headless and on the device.** The apps that come with
 the system have a page for each kind, in this order:
 
 | Page | Apps |
@@ -123,7 +123,7 @@ all of it.
 
 ### The menu of a tile
 
-**Built on Dec 21, 2026; tested headless, not yet on the device.** Tap Tab on a tile. Holding
+**Built on Dec 21, 2026; tested headless and on the device.** Tap Tab on a tile. Holding
 Tab still [locks](#esc-and-tab).
 
 | Tab | Move | Favourite key |
@@ -147,7 +147,7 @@ that the file doesn't name is added at the end, so a broken file never loses an 
 
 ### Long names
 
-**Built on Dec 21, 2026; tested headless, not yet on the device.** A name too long for its
+**Built on Dec 21, 2026; tested headless and on the device.** A name too long for its
 tile is cut and ends in `~`. Select the tile, and after a second the name scrolls to its end,
 waits a second and starts over. The title of a tile's menu does the same. The system asks for
 frames only while a name scrolls on the lit screen.
@@ -479,8 +479,8 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 The apps in these pictures are invented.
 
-**Built (Dec 21, 2026); tested headless with stand-ins, not yet on the device.** Home shows every
-official app that is installed. It finds them by their **desktop entries**: small text files, one
+**Built (Dec 21, 2026); tested headless with stand-ins, and on the device** with Music, Piano,
+Compass, Keyboard Guide and SubG Chat. Home shows every official app that is installed. It finds them by their **desktop entries**: small text files, one
 for each app, with its name and its command.
 
 - They come after the installed apps, in order of name. Move, Hide and the favourite keys work as
@@ -494,8 +494,10 @@ for each app, with its name and its command.
   there stays open beside it.
 - When an app ends with an error within about 2 seconds, or can't start, Home says so, such as
   `Pocket Radio ended: exit 1`. The message goes after 6 seconds or with the next key.
-- An app that needs root starts with `sudo`, which wants a password here. So it ends at once, with
-  that message. *Asking for the password is not built.*
+- An app that runs as root starts with `sudo`. The official packages for the caps bring a `sudo` rule
+  for their own program, so nothing asks. One without a rule ends at once, with that message.
+  *Asking for the password is not built.* Qubix can't pause or end an app that runs as root: Tab
+  and Fn+Tab do nothing, and the app itself decides what a held Esc does.
 
 An official app isn't made for Qubix. It can't show a notice or put its work away when Qubix asks.
 So these keys differ for now. *Still to decide: which keys Qubix keeps.*
@@ -1007,7 +1009,8 @@ that is refused does the sheet open.
 - The emulator and other systems never ask.
 
 Tested headless with a script in place of `sudo`, and with the real `sudo` and `apt` of Debian
-trixie in a container: a step of a helper, an install and a removal. Not tried on the device yet.
+trixie in a container: a step of a helper, an install and a removal. On the device the prompt, a
+wrong password and cancelling were tried, but not the right password yet.
 
 #### Navigation within an app
 
@@ -2748,8 +2751,8 @@ stays the user's. The [password prompt](#the-password-prompt) opens over the det
 wants a password, after the download and its checks. Esc drops the download, and nothing has
 changed.
 
-**Built (Dec 21, 2026), not tried on the device yet.** The catalogue with its categories, search
-and details, and installing, updating and removing with `apt`. Tested headless with a stand-in
+**Built (Dec 21, 2026).** The catalogue with its categories, search and details, which were tried on
+the device, and installing, updating and removing with `apt`, which were not. Tested headless with a stand-in
 for `apt` and a local web server, and with the real `apt` in a Debian container. The apps open from
 [Home](#official-apps-on-home).
 
@@ -2777,7 +2780,7 @@ for `apt` and a local web server, and with the real `apt` in a Debian container.
   system: the details say so, and it goes on while the Store is out of the front or closed.
 - On a computer the Store only shows the official catalogue.
 - [Home shows](#official-apps-on-home) every installed app that has a desktop entry in the stock
-  launcher's applications folder. *Built, not tried on the device yet.* A new app is there when you
+  launcher's applications folder. A new app is there when you
   leave the Store.
 - Still to decide: how their tiles look (their icons are colour pictures), and which keys Qubix
   keeps while one has the screen. Today's keys are a first version.
