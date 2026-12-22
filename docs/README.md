@@ -14,6 +14,6 @@
 
 There are three folders, one for each kind of reader:
 
-- [use](use/README.md) is for people with the device. You need no computer and no code.
+- [use](use/README.md) is for people with the device. You need no code.
 - [make](make/README.md) is for people who write apps.
 - [develop](develop/README.md) is for people who change Qubix OS.

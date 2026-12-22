@@ -17,6 +17,7 @@ in the pictures are invented.
 | **Enter** | the list of songs |
 | **S** | the sources: songs here, or Bluetooth |
 | **V** | another look: cassette, record or minimal |
+| **Fn+Q** · **Fn+W** · **Fn+E** | pause or go on · the song before · the next one. They also work on Home and in other apps, while Music plays on |
 | **Esc** | leave Music and stop the sound. **Hold** it to go Home while the music plays on |
 
 In the list of songs, **F X** move, **Enter** plays, **Space** pauses and **Esc** goes back.
@@ -50,7 +51,8 @@ has none inside.
    phone. Esc refuses.
 5. Play something on the phone. You hear it here. A song that plays here pauses.
 
-Space, Z and C now act on the phone. Next time, connect from the phone. It needs no new code.
+Space, Z, C and the orange keys now act on the phone. A cover comes a few seconds after the song, if the phone gives covers. An iPhone does.
+Next time, connect from the phone. It needs no new code.
 
 ### Disconnect a phone
 
@@ -74,10 +76,12 @@ Space, Z and C now act on the phone. Next time, connect from the phone. It needs
 ## Good to know
 
 - **Kinds of files:** MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs.
-- **Covers** keep their own colours. A song without one shows a note, and so does music from a phone.
+- **Covers** keep their own colours. A song without one shows a note.
+- **Long names** move, so that you can read all of them.
+- **In the Keyboard app** the orange keys act on the connected computer instead.
 - **Headphones:** when you pull them out, a song pauses and a phone is muted, so that the speaker stays quiet. Space goes
   on. This hasn't been tried with real headphones.
-- **Tried:** music from an iPhone over Bluetooth works. So does music from a Mac while [Keyboard](keyboard.md) types on it.
+- **Tried:** music from an iPhone over Bluetooth works, with covers and the orange keys. So does music from a Mac while [Keyboard](keyboard.md) types on it.
 - **Files:** `~/.config/qubix/music.conf` keeps the look. You can delete the list of songs in
   `~/.local/state/qubix/music`. Music makes it again.
 

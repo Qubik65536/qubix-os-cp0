@@ -121,7 +121,7 @@ part.
 
 ## Text and a list
 
-A `kit.TextField` keeps the typed text, and a `kit.ListState` which row is selected. **Give each key
+A `kit.TextField` keeps the typed text (`initPassword` makes one that shows stars until Ctrl+P), and a `kit.ListState` which row is selected. **Give each key
 to the field first.** What it doesn't use goes to the list. This is the search of
 [Invite](../../kit/examples/invite/invite.zig), an example that finds a guest while you type:
 

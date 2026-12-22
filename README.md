@@ -11,22 +11,18 @@ Rust or OCaml.
 
 ## What works today
 
-- **Home, All apps, Search, Quick Controls, the lock screen, the app switcher and help on Fn+H**,
-  in two themes, with English and Pinyin typing.
-- **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
-  GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Music, Recorder,
-  Scope, Tracker, Camera, Satellites, Aircraft, Radio, Python, OCaml, Rust, Go, Store, and three games.
-- **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
-  tested on all three, but has only been used on macOS.
-- **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and
-  installs Qubix OS on the device.
+- **On the device:** Qubix OS installs beside the home screen that it came with, and either can start with it.
+- **Home and what is around it:** search, all apps, quick controls, a lock screen, an app switcher and help on every screen. Two
+  themes, and typing in English and Chinese.
+- **A first version of about 30 apps:** Settings, Files, Terminal, Music, Camera, Keyboard for your computer, GPS, Messages, Store, Python and more.
+  [All of them](docs/use/apps/README.md)
+- **An emulator** with all 46 keys, for macOS, Linux and Windows. It is built and tested on all three, but has only been used on macOS.
+- **`./qubix`**, one command to make apps and to put them and Qubix OS on the device.
 
 > [!IMPORTANT]
-> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
-> were tried there. GPS, Messages, the listener, NFC and Infrared have only run with
-> simulated hardware. Keyboard has typed on one iPhone over Bluetooth. Aircraft and Radio still need a test with a USB
-> receiver. The volume and the brightness change the device. Settings also switches Wi-Fi
-> and Bluetooth, which is still to try there. There is no published release.
+> **Qubix OS is young, and there is no published release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
+> The apps for caps, tags and remotes have only run with simulated hardware. The page of each app says what was tried and what
+> doesn't work yet.
 
 | | |
 | --- | --- |
@@ -38,8 +34,8 @@ Rust or OCaml.
 ## Try it on your computer
 
 You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
-[rustup](https://rustup.rs). [Building](docs/make/set-up.md) has the commands to install them, and the
-libraries that Linux needs. The first build takes a few minutes.
+[rustup](https://rustup.rs). [Set up your computer](docs/make/set-up.md) has the commands to install them, and
+the libraries that Linux needs. The first build takes a few minutes.
 
 ```sh
 zig build
@@ -57,53 +53,43 @@ cargo run
 | open the side panel, with the skin, theme and simulated battery | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
-[Using Qubix OS](docs/use/README.md) explains the rest.
+[First steps](docs/use/first-steps.md) explains the rest.
 
 **In a browser, without building anything:** download [First-time setup](docs/walkthrough.html) or
 the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub and open it.
 
-## Use it on a device
+## Put it on a device
 
-You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the stock Settings, set the side switch to
-**Slave** and connect the right USB-C port. Then, on the computer:
+You also need OCaml 5 with dune for `./qubix`, and `adb`: see [Set up your computer](docs/make/set-up.md). Switch ADB on in the
+Settings of the device, set the side switch to **Slave** and connect the right USB-C port. Then, on the computer:
 
 ```sh
-./qubix package --install    # installs Qubix OS on the device. The same command updates it
+./qubix package --install    # builds Qubix OS and installs it. The same command updates it
 ```
 
-Qubix OS is then a tile in the stock launcher. Either one can start with the device, and removing Qubix OS brings everything
-back. It has been tried on one device: see [Installing Qubix OS](docs/use/install.md).
-
-**To change Qubix OS itself,** try your change with a [test copy](docs/make/commands.md#send-a-test-copy) first: `./qubix push`
-sends it beside the Qubix OS that you use, and `./qubix stop` ends it.
+Qubix OS is then a tile in the stock launcher, the home screen that the device came with. Removing it brings everything back.
+[Installing Qubix OS](docs/use/install.md) goes through it step by step.
 
 ## Make an app
 
 ```sh
-./qubix new rust my-app            # or zig, cpp, ocaml; the app goes into apps/my-app
-./qubix run my-app                 # builds it and opens it from Home in the emulator
-./qubix install --device my-app    # puts it on Home on the device, after a push
+./qubix new rust my-app            # or zig, cpp, ocaml. The app goes into apps/my-app
+./qubix run my-app                 # builds it and opens it in the emulator
+./qubix install --device my-app    # puts it on Home on your device
 ```
 
-The app starts as a small counter with a test. Add `--catalogue` to `new` for 72 demos to copy
-from instead. OCaml apps run in the emulator only so far. [Making apps](docs/make/README.md) goes from
-here to a finished app. Apps made with the official template run in Qubix OS too.
+The app starts as a small counter with a test. [Your first app](docs/make/first-app.md) goes on from there. Apps in OCaml run only in the
+emulator so far. Apps made with the official template run in Qubix OS too.
 
 ## Documentation
 
-| I want to | Read | What is in it |
-| --- | --- | --- |
-| **use it** | [Using Qubix OS](docs/use/README.md) | the keys, the screens, and each app: what it does and what doesn't work yet |
-| **install it** | [Installing Qubix OS](docs/use/install.md) | the Debian package, which launcher starts, updating, removing |
-| **make an app** | [Building](docs/make/set-up.md) | what to install, builds for a computer and for the CardputerZero, troubleshooting |
-| | [Making apps](docs/make/README.md) | from the first app to one that others can use |
-| | [The ./qubix command](docs/make/commands.md) | every command with its output, and where files go |
-| **build or change Qubix OS** | [Building](docs/make/set-up.md) | the same guide: the system, the emulator and their tests |
-| | [How it works](docs/develop/README.md) | the kit, the emulator, the app interface and tests |
-| | [Design](docs/develop/README.md) | what each screen should do, and why |
-| | [Plan](docs/develop/plan.md) | the current step, what is next and what is done |
-| **test hardware** | [Hardware tests](docs/develop/hardware-tests.md) | what to try with a cap, a tag or a remote, and what should happen |
-| | [Device](docs/develop/hardware.md) | chips, caps, and what is checked or still to check |
+| I want to | Read |
+| --- | --- |
+| **use Qubix OS** | [Use Qubix OS](docs/use/README.md): installing, the keys, each app, and what to do when something goes wrong |
+| **make an app** | [Make apps](docs/make/README.md): from the first app to one that others can install |
+| **change Qubix OS** | [Develop Qubix OS](docs/develop/README.md): how it works, why it is so, and the [plan](docs/develop/plan.md) |
+| **test it with real hardware** | [Hardware tests](docs/develop/hardware-tests.md) |
+| **know what a word means** | [Words we use](docs/words.md) |
 
 ## Build and test
 
@@ -113,7 +99,7 @@ zig build && cd emulator && cargo test      # the emulator, including the real s
 cd scripts/qubix && dune test               # the ./qubix command
 ```
 
-Start each line in the folder of the repository. [Building](docs/make/set-up.md) explains more.
+Start each line in the folder of the repository. [Build and test](docs/develop/build.md) explains more.
 
 The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
 `zig build snapshots` accepts the new images. Look at them first. `cargo run --example

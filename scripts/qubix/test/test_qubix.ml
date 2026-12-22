@@ -447,11 +447,11 @@ let documents () =
   let has_moved page = Str_find.contains (Files.read (at page)) "This page has moved: " in
   List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
   (* These share a page. *)
-  let page = function "python" -> "code" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
+  let page folder = function "ssh" | "tailscale" when folder = "develop" -> "network" | "python" -> "code" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
   Array.iter
     (fun app ->
       if app <> "settings" && Sys.file_exists (at ("apps/" ^ app ^ "/app.conf")) then
-        List.iter (fun folder -> check (Printf.sprintf "docs/%s/apps has a page for %s" folder app) (Sys.file_exists (at (Printf.sprintf "docs/%s/apps/%s.md" folder (page app))))) [ "use" ])
+        List.iter (fun folder -> check (Printf.sprintf "docs/%s/apps has a page for %s" folder app) (Sys.file_exists (at (Printf.sprintf "docs/%s/apps/%s.md" folder (page folder app))))) [ "use"; "develop" ])
     (Sys.readdir (at "apps"))
 
 (* docs/make/commands.md has every command that ./qubix lists, and the messages it explains are ones the
@@ -781,7 +781,7 @@ let () =
   new_apps ();
   new_apps_in_apps ();
   sample_rules ();
-  List.iter samples [ "make/how-an-app-works.md"; "make/screens.md"; "make/device.md"; "make/languages.md" ];
+  List.iter samples [ "make/first-app.md"; "make/how-an-app-works.md"; "make/screens.md"; "make/device.md"; "make/languages.md" ];
   slugs ();
   documents ();
   reference ();

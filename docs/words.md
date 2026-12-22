@@ -18,6 +18,10 @@ What the words in Qubix OS and in these pages mean. Each thing has one name, on 
 | **Grove port** | a small socket for sensors and other units |
 | **EXT power**, **Grove power** | the 5 volts for a cap, and for the Grove port |
 | **ADB** | the Android Debug Bridge: a program on your computer that copies files to the device and runs commands there, over USB |
+| **command line**, **shell** | a screen where you type commands. The Terminal app has one |
+| **root**, **`sudo`** | root is the user who may change everything. `sudo` lets you do one thing as root, after your password |
+| **`apt`** | the program that installs and removes software on Debian, the Linux of the device |
+| **home folder**, `~` | the folder with your own files, such as `/home/ada` |
 | **SSH** | a way to use the command line of one computer from another, over a network |
 
 ## The screens of Qubix OS
@@ -35,6 +39,10 @@ What the words in Qubix OS and in these pages mean. Each thing has one name, on 
 | **official app** | an app from the catalogue of M5Stack. It wasn't made for Qubix OS, but it works there |
 | **Store** | the app that installs other apps |
 | **theme** | the colours of Qubix OS |
+| **clipboard** | the text that you copied last. All apps share it |
+| **Pinyin** | the spelling of Chinese in Latin letters |
+| **Rime** | a program that finds whole Chinese sentences for Pinyin. You can install it once |
+| **macro** | a text or a shortcut that Keyboard types for you |
 
 ## Radio and sound
 
@@ -44,6 +52,14 @@ What the words in Qubix OS and in these pages mean. Each thing has one name, on 
 | **squelch** | silence while a radio signal is weaker than a level that you set |
 | **ADS-B** | the radio message in which an aircraft says where it is |
 | **tag** | a sticker or card with a small NFC chip that keeps a text or a link |
+| **pairing** | making two Bluetooth devices known to each other, once. Often both show the same code |
+| **airplane mode** | Wi-Fi and Bluetooth off with one switch |
+| **airtime** | how long a radio sends. The law allows only a part of each hour on some frequencies |
+| **USB receiver** | a USB stick that receives radio, for Radio and Aircraft. It is also called an RTL-SDR |
+| **waterfall** | a picture of a radio band over time: bright is strong, and the newest line is at the edge |
+| **pass** | the minutes in which a satellite is above your horizon |
+| **GPX** | a kind of file for a track, which most map programs open |
+| **codec** | the way in which sound is packed for sending |
 | **Bluetooth LE** | the kind of Bluetooth for keyboards and sensors. Music uses the other kind, Bluetooth Classic. A phone may pair once for each |
 
 ## Making apps
@@ -60,7 +76,16 @@ What the words in Qubix OS and in these pages mean. Each thing has one name, on 
 | **tick** | the call that an app gets every so many milliseconds, when it asks for them |
 | **starter** | the small app that `./qubix new` makes for you |
 | **catalogue** | an app with 72 small demos of what the kit can do. The catalogue of the Store is something else: its list of apps |
-| **share code** | eight letters by which people find an app in the Store |
+| **state** | what an app remembers while it runs, such as the row that is selected |
+| **element** | a piece of a screen: a text, a row, or a box with other elements in it |
+| **layout** | how elements share the room on the screen |
+| **form** | fields to fill in, with one that has the keys |
+| **binding** | a key together with what it does and its hint. Also: the part of the kit for another language |
+| **model** | the data of an app and its rules, apart from what is drawn |
+| **snapshot** | a saved picture of a screen, which a test compares with the screen of today |
+| **headless** | without a window or a display, as tests run |
+| **desktop entry** | the small file with the name, the icon and the command of an official app |
+| **share code** | up to eight letters or digits by which people find an app in the Store |
 
 ## The inside of Qubix OS
 
@@ -71,6 +96,13 @@ What the words in Qubix OS and in these pages mean. Each thing has one name, on 
 | **launcher** | the program that has the screen when no app does: Qubix OS or the stock launcher |
 | **framebuffer** | the memory that Linux shows on the display |
 | **frame** | one picture of the screen |
+| **overlay** | a file that tells Linux which hardware is connected to its pins |
+| **USB gadget** | the device when it acts as a USB device, such as a keyboard, for a computer |
+| **SPI** | the wires over which the device talks to a chip on a cap |
+| **D-Bus** | the socket on which services of Linux, such as Bluetooth, take calls |
+| **pseudoterminal** | what lets a program believe that it runs in a terminal |
+| **interface revision** | the number of the interface between the kit and an app. Both must have the same |
+| **helper** | a small program that does one thing for an app, such as holding the power of a cap |
 | **stand-in** | a small program that plays the part of another in a test, such as `sudo` |
 
 ## Rules for names

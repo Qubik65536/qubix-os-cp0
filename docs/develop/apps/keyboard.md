@@ -191,7 +191,8 @@ connection, BlueZ can drop it after four seconds; the computer then comes again,
 ## Tested
 
 - **On the device, on Dec 22, 2026:** Keyboard over Bluetooth LE, and Keyboard and Music at the same time, both with a Mac. An iPhone paired once and was typed on, but
-  it doesn't show the keyboard in its list of devices.
+  it doesn't show the keyboard in its list of devices. It may count the device as known since it paired for Music: the
+  [hardware tests](../hardware-tests.md#an-iphone-that-doesnt-list-the-keyboard) check this.
 - **USB on the device:** in a first try, started by hand as root, a computer took the keyboard and the mouse, but only after the cable was plugged in again, and the way back failed. Both
   were changed since then and are still to try.
 - **Headless**, without a screen, with a simulated computer that records every report: each mode over USB and over Bluetooth LE.

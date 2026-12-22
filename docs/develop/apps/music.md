@@ -1,128 +1,114 @@
 # Music
 
-## Design
-
-**Built on Dec 22, 2026.** Playing songs, all three looks and one song following another without a gap were
-tried on the device, and so was becoming visible; receiving from another device wasn't yet. **Music** plays
-the songs on the device, and it plays what another device sends over Bluetooth: a laptop, a phone, a tablet or another computer. The app calls these
-two its **sources**.
-
-**The player** opens first. It shows the cover, the title, the artist, the time and the volume. It has three
-looks, and `V` changes from one to the next and names it. Music keeps the look for the next time.
-All songs and covers in these pictures are invented.
+Plays the songs on the device, and what another device sends over Bluetooth. [Source](../../../apps/music) · [how to use it](../../use/apps/music.md)
 
 | Cassette | Record | Minimal |
 | --- | --- | --- |
 | ![Night Bus on the label of a cassette, with its cover beside it](../../pictures/music-cassette.png) | ![The cover as a sleeve with a record half out of it](../../pictures/music-record.png) | ![The cover on the left, and the title in large letters beside it](../../pictures/music-minimal.png) |
 | **In orange** | **No cover** | **From another device** |
-| ![The cassette in the orange theme, with the same colours in the cover](../../pictures/music-cassette-orange.png) | ![A note on a tile in the place of the cover](../../pictures/music-no-cover.png) | ![Glass Garden from Sample Laptop on the record](../../pictures/music-remote-record.png) |
+| ![The cassette in the orange theme, with the same colours in the cover](../../pictures/music-cassette-orange.png) | ![A note on a tile in the place of the cover](../../pictures/music-no-cover.png) | ![Glass Garden from Sample Laptop on the record, with its cover](../../pictures/music-remote-record.png) |
 
-| Look | What it shows |
+All songs and covers in these pictures are invented.
+
+## What it does now
+
+- Two **sources**: the songs in `~/Music`, and Bluetooth. Pause and skip act on the one that plays.
+- Three **looks**. On the **cassette** the reels turn and the tape winds from one to the other as the song plays. On the **record** the arm
+  moves inwards. **Minimal** has a large cover, large letters and a line for the time.
+- A list of up to 5000 songs with small covers, sorted by artist, album and track. It takes MP3, FLAC, Ogg, Opus, M4A and WAV.
+- One song follows another without a gap.
+- **From another device:** the title, the artist, the time, the cover if the device gives covers, and the keys to pause and skip.
+- The music goes on behind other apps, and the orange keys for the music work there too.
+
+## Decisions
+
+| Choice | Why |
 | --- | --- |
-| Cassette | The title is on the label of a tape. Its reels turn, and the tape winds from one to the other as the song plays. The cover is beside it. |
-| Record | The cover is a sleeve with a record half out of it. The record turns and the arm moves inwards. |
-| Minimal | The cover fills the left side. Beside it are the title in large letters, the artist and a thin line for the time. The volume shows only while you change it. |
-
-| Key | In the player |
-| --- | --- |
-| Space | pause and go on |
-| Z and C | the song before and the next one |
-| F and X | volume |
-| Enter | the songs |
-| S | the sources |
-| V | the look |
-
-Z in the first three seconds goes to the song before, and later to the start of this one. The songs
-play in the order of the list, one after the other without a gap, and stop at its end.
-
-Nothing moves while the music is paused, and nothing is drawn while the app isn't in front.
-The music goes on when you go Home, and the [app switcher](../system/app-switcher.md) shows that it plays.
-
-**The songs** are a list with a small cover, title, artist and length for each. They come from the Music
-folder of the user and the folders in it, sorted by artist, album and track. The folder is
-`~/Music`, or the one that the desktop has set. The files are MP3, FLAC, Ogg, Opus, M4A and WAV.
-Music reads up to 5000 songs in up to 2000 folders, 10 deep. It says when there are more. It skips
-links that lead out of the folder. A file that can't be played is named and skipped, and after ten of
-those in a row Music stops.
-
-![The list of songs with small covers in their own colours, and Night Bus selected](../../pictures/music-songs.png)
-
-Playing needs `ffmpeg`, which the stock device has. Without it Music says what to install.
-
-**Covers** always keep their own colours and their whole picture (decided on Dec 22, 2026). Music only makes
-them smaller, and never recolours, dots or cuts them. One that isn't square gets empty space beside it. The
-cover comes from the music file, or from a picture in the same folder. Over Bluetooth many devices send
-only the title and the artist. A song without a cover shows a plain placeholder in the colours of the theme,
-which doesn't pretend to be a cover.
-
-**The sources** are Songs here and Bluetooth.
-
-| Visible to others | A new device asks |
-| --- | --- |
-| ![Bluetooth, visible for 2:58, and the name to choose on the other device](../../pictures/music-visible.png) | ![Let Sample Laptop play music here? It must show the code 482 913 too](../../pictures/music-question.png) |
-
-- Enter on Bluetooth makes the device visible to others for 3 minutes, and only then. It says how
-  to connect: open Bluetooth on the other device and choose this one's name.
-- Bluetooth is as before once a device has connected, when you press Enter again, when you go Home,
-  when you quit, and at the next start if Music crashed.
-- A new device can play only after you allow it. Both screens show the same code. No answer for 55
-  seconds means no. The bond with a device that you refuse is removed, and it can't ask again
-  until you make this one visible again.
-- An allowed device may send music and take the keys for pause and skip, and nothing else. Music
-  doesn't mark it as trusted, as that would open every service to it.
-- A song that plays here pauses when the other device starts. The keys for pause and skip then
-  act on the other device.
-- Unplugging the headphones pauses the song, and mutes a stream from another device, so the
-  speaker never starts by surprise. Space goes on.
-- Music never turns a radio on or off. When Bluetooth is off, blocked or not there, it says so.
-
-Tested with invented songs and a stand-in for Bluetooth, and in a container of Debian 13 with ffmpeg,
-PipeWire, a real D-Bus and a stand-in for BlueZ, Linux's Bluetooth service. **To try on the device:**
-the sound, a real laptop and phone, the unplugged headphones, and how much of the processor it takes
-([hardware tests](../hardware-tests.md#8-music)).
-
-The [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
-does the receiving. *Planned:* [NFC music cards](nfc.md#design) start their album here. Until then the card says so: Music
-may play in the background already, so the system has to hand it the album.
+| Three looks, and V changes them | They suit different moods, and one key is enough (chosen by the owner) |
+| **A cover keeps its own colours and its whole picture.** Music only makes it smaller | It is somebody's art, so the theme doesn't touch it (decided by the owner) |
+| A song without a cover shows a plain note | It mustn't look like a cover |
+| Long names move to the left, wait and start again, like the names under the tiles of Home. In the list only the selected row moves | You can read the whole name, and only one thing in a list moves |
+| The record shows the name of the other device in place of the word Bluetooth | The name says which one plays |
+| In Minimal a title of three lines starts higher up | Nothing touches the line for the time |
+| **The orange keys** for pause and skip reach Music on each of its screens, and behind other apps | They have no other use here, and you shouldn't have to go back for them |
+| Keyboard keeps the orange keys while it is in front | There they are for the computer that it controls |
+| Z in the first three seconds goes to the song before, and later to the start of this one | Other players do the same |
+| Others see the device for 3 minutes, and only after Enter | Nobody finds it by chance |
+| A new device needs your yes, and both screens show the same code. No answer for 55 seconds is a no | Only your devices play here |
+| Music doesn't mark a device as trusted | That would open every service to it. It may only send sound and take the keys for the music |
+| A song pauses when another device starts | Two at once is noise |
+| Pulling out the headphones pauses, or mutes the other device | The speaker never starts by surprise |
+| Music never turns a radio on or off. It says when Bluetooth is off | You may have a reason |
 
 ## How it works
 
-[Music](../../../apps/music) starts one `ffmpeg` for each song. It writes samples to a pipe, and
-[playback.zig](../../../apps/music/src/playback.zig) moves them on to `pacat` on each tick. It reads about a second
-ahead. The next song gets its `ffmpeg` 15 seconds before the end of this one, as a start can take seconds on
-the device, so there is no gap. A pause ends the player at once and keeps the last samples, so going on starts
-from what was really heard. ffmpeg may open only files and only the formats of music.
+### Songs
 
-**The list.** [tags.zig](../../../apps/music/src/tags.zig) reads title, artist, album, track, length and the
-place of the cover itself, as `ffprobe` would take too long for each song; that only gets the files whose
-length it can't tell. Tags come from anyone, so every length is checked. The list is kept in
-`~/.local/state/qubix/music/songs`, and later starts read only files with a new size or date. In a container
-on a Mac 5000 songs took about a second the first time.
+- **Playing.** Each song has its own `ffmpeg`, which writes samples to a pipe. [playback.zig](../../../apps/music/src/playback.zig) moves them on to
+  `pacat` with each tick, about a second ahead. The next song gets its `ffmpeg` 15 seconds before the end of this one, because a start can take
+  seconds on the device. A pause ends the player and keeps the last samples, so going on starts from what you really heard. `ffmpeg` may
+  open only files, and only the kinds above.
+- **The list.** [tags.zig](../../../apps/music/src/tags.zig) reads title, artist, album, track, length and the place of the cover itself. `ffprobe` would take
+  too long, and only gets the files whose length can't be told. Anyone can write tags, so every length is checked. The list is kept in
+  `~/.local/state/qubix/music/songs`, and later only new and changed files are read.
+- **Limits:** 5000 songs, 2000 folders, 10 deep. Links that lead out of the folder are skipped. After ten files in a row that can't be played Music stops.
+- **Covers.** The app reads a PNG of up to 1200 pixels a side itself. `ffmpeg` reads everything else, one at a time, within 20 seconds.
+  [cover.zig](../../../apps/music/src/cover.zig) makes them smaller. 48 small covers stay in memory.
 
-**Covers.** A PNG up to 1200 pixels a side is read in the app, and everything else by `ffmpeg`, one at a
-time, within 20 seconds. [cover.zig](../../../apps/music/src/cover.zig) scales by averaging and never changes a colour.
-48 small covers stay in memory.
+### Music from another device
 
-**Bluetooth.** WirePlumber already plays what another device sends. Music only asks BlueZ, Linux's Bluetooth
-service, over **D-Bus**, the socket on which such services take calls. `kit.dbus.Bus` connects, signs in as the
-user, sends calls and gives answers and signals on a later tick; it never waits. It also takes calls: BlueZ asks the
-object `/qubix/music/agent` whether a new device may pair.
+WirePlumber, a part of the sound service PipeWire, already plays what another device sends (the Bluetooth
+[A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)). Music asks BlueZ, Linux's Bluetooth service, for
+the rest over **D-Bus**, the socket on which such services take calls. `kit.dbus.Bus` never waits: answers come with a later tick.
 
 | Step | What Music does |
 | --- | --- |
-| Enter on Bluetooth | writes the values of Discoverable, Pairable and their time limits to `~/.local/state/qubix/music/bluetooth`, then sets both for 180 seconds. BlueZ ends them itself if Music doesn't |
-| A device asks | shows its name and code; the answer goes back to BlueZ |
-| A service is asked for | allows the audio and remote control services only |
-| Connected, stopped, left or quit | puts the four values back and deletes the file. A file that is there at the start means a crash, and is put back first |
+| Enter on Bluetooth | writes BlueZ's values of Discoverable, Pairable and their time limits to `~/.local/state/qubix/music/bluetooth`, then sets both for 180 seconds. BlueZ ends them if Music can't |
+| A device asks to pair | BlueZ asks the object `/qubix/music/agent`, and Music shows the name and the code |
+| A device wants a service | allows sound and remote control, and nothing else |
+| Connected, stopped, left or quit | puts the values back and deletes the file. A file that is there at the start means a crash, and is put back first |
 
-The title, the time and the keys use BlueZ's `MediaPlayer1`. Its volume isn't touched.
-[stream_mute.zig](../../../apps/music/src/stream_mute.zig) mutes only the stream whose name has `bluez_input`, with
-`wpctl set-mute`.
+The title, the time and the keys use `MediaPlayer1` of BlueZ. The volume of the other device isn't touched.
+[stream_mute.zig](../../../apps/music/src/stream_mute.zig) mutes only its stream, with `wpctl`.
 
-**Headphones.** [headphones.zig](../../../apps/music/src/headphones.zig) asks the input devices for the switch
-`SW_HEADPHONE_INSERT` on each tick. That the jack of the device has it is an assumption, to be checked there. Without
-one, nothing pauses.
+**The cover** comes from the phone itself. BlueZ would need another program for it, so
+[phone_cover.zig](../../../apps/music/src/phone_cover.zig) asks over sockets of its own, which any user may open:
 
-In the emulator there is no Bluetooth: Enter in the sources lets an invented laptop ask after three seconds. With an
-empty Music folder the emulator has eight invented songs with tunes and covers made by the app. Songs of your
-own play there if `ffmpeg` is installed.
+1. The phone's list of services (SDP) says at which port it gives covers. Many devices give none, and then the note stays.
+2. A connection to that port speaks OBEX, a small protocol for files. Only while it is open does BlueZ tell the name of each cover, so it stays open.
+3. For each new name Music gets the small picture, a JPEG of 200 by 200 pixels.
+
+The phone sends all of this, so every length is checked, and a picture may have up to 256 KB. It is kept in a file that only the user can read, in
+`$XDG_RUNTIME_DIR/qubix`, and deleted when Music ends.
+
+### The orange keys behind other apps
+
+The system sends them to the apps in the background as `media play`, `media next` and `media previous`.
+[How apps run](../system/running-apps.md#the-keys-for-the-music) has the details.
+
+### Headphones
+
+[headphones.zig](../../../apps/music/src/headphones.zig) asks the input devices for the switch `SW_HEADPHONE_INSERT` with each tick. That the jack of the device has
+one is still to be checked. Without it nothing pauses.
+
+### In the emulator
+
+There is no Bluetooth. Enter in the sources lets an invented laptop ask after three seconds. With an empty Music folder the emulator has eight invented
+songs with tunes and covers. Songs of your own play there if `ffmpeg` is installed.
+
+## Tested
+
+- **Headless:** 61 tests with invented songs, a stand-in for BlueZ and an invented phone that gives covers. Also in a container of Debian 13 with ffmpeg,
+  PipeWire and a real D-Bus. There 5000 songs took about a second the first time, on a Mac.
+- **On the device, on Dec 22, 2026, with an iPhone:** the sound, the title and the cover in all three looks, a cover after each change of the song, long names, and the orange keys for
+  pause and next, also on Home and in Calculator. While names scroll, Music took 9 to 23% of the processor.
+- **On the device:** MP3, FLAC and WAV without a gap, and music from a Mac while Keyboard types on it.
+- **Not yet:** covers from other phones, the orange key for the song before, real headphones, and songs from the Music folder by ear. The
+  [hardware tests](../hardware-tests.md#8-music) have the steps.
+
+## Ideas
+
+- [NFC music cards](nfc.md) start their album here. Until then the card says `Play it in Music`.
+- Jumping within a song, and playlists.
+
+Back to [the design of the apps](README.md).

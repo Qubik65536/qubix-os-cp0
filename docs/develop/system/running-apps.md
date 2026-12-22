@@ -51,6 +51,16 @@ the work:
 - **Esc and Tab** are timed by the system and by the kit of the app, on the same keyboard and with the same limit.
   [Keys of the system](keys.md#esc-and-tab) says what they do.
 
+### The keys for the music
+
+Fn+Q, W and E are ordinary keys for the app in front. An app that plays in the background gets them too, as the event `media` with
+`play`, `previous` or `next`. The kit then calls [`mediaKey`](../../make/how-an-app-works.md#more-functions-if-you-need-them) of that app.
+
+- **Who sends it:** the system, over the standard input of each app in the background. On Linux it reads the keyboard beside the app in front.
+- **Once for each press.** A held key sends one.
+- **Keyboard** in front keeps them, as it does the volume keys: `takes_volume` in [apps.zig](../../../system/apps.zig).
+- **A key that wakes the screen** does nothing else.
+
 ### What a key event carries
 
 - **Fn**, also for keys that the Fn layer doesn't change, such as `fn+tab`.

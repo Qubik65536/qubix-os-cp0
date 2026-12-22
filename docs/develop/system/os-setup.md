@@ -71,6 +71,6 @@ Headless with simulated keys, and in the browser page with every failure. Not on
 
 ## Ideas
 
-- Make the changes in Linux, with the [SD card image](../plan.md#9-sd-card-image) of Qubix OS. Then check the clock, the account and the network after a restart.
+- Make the changes in Linux, with the [SD card image](../plan.md#later) of Qubix OS. Then check the clock, the account and the network after a restart.
 
 Next: [the first start in the browser](first-start-in-the-browser.md). Back to [Develop Qubix OS](../README.md).

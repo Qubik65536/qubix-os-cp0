@@ -44,7 +44,7 @@ The [official first-use guide](https://docs.m5stack.com/en/compute/cardputerzero
 says to charge through USB-C2. The Lite ships without a microSD card.
 Prepare one with the [official flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
 and insert it with power off. Slide the switch right to start. First boot
-can take longer than usual. An image with Qubix OS is [planned](plan.md#9-sd-card-image).
+can take longer than usual. An image with Qubix OS is [planned](plan.md#later).
 
 ### Caps
 
@@ -87,7 +87,7 @@ card emulation for NFC-A and NFC-F. In that mode a reader sees the device
 as a card.
 
 See [which apps need a cap](apps/README.md#all-apps) and the
-[CC1101 cap ideas](plan.md#cc1101-cap-ideas).
+[CC1101 cap ideas](plan.md#ideas).
 
 ## Keyboard
 

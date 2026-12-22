@@ -4011,8 +4011,7 @@ mod tests {
         assert_eq!((CONTENT.y, CONTENT.h, ROW_HEIGHT, DENSE_HEIGHT), (19, 134, 26, 16));
     }
 
-    // The small screen of docs/make/how-an-app-works.md, as it is written there, so that it keeps
-    // compiling.
+    // The small screen of docs/make/languages.md, as it is written there, so that it keeps compiling.
     static ROWS: ListState = ListState::new();
     static NAMES: [&str; 3] = ["files", "gps", "ssh"];
 

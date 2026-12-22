@@ -23,7 +23,7 @@ zone, ADB and updates change the system itself.
 
 1. Open **Wireless**, then **Networks**. The networks in range appear, with the strength of their signal.
 2. Select yours and press **Enter**.
-3. Type its password and press **Enter**. You can read the password on the screen while you type it. A saved or an open
+3. Type its password and press **Enter**. It shows as stars, and **Ctrl+P** shows what you typed. A saved or an open
    network needs none.
 4. The network moves to the top and shows `connected`.
 

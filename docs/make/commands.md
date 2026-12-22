@@ -236,6 +236,13 @@ the test copy crashes, and after a restart of the device.
 - Apps can do more once you use them: Files deletes what you tell it to, and Terminal runs any
   command.
 
+**To take your files along,** such as recordings from the test copy, copy them into your own home folder first. A file that is
+there already stays as it is:
+
+```sh
+adb shell "su - ada -c 'cp -an ~/qubix-dev/home/. ~/'"    # with the name of your user
+```
+
 **To remove the test copy,** stop it and delete its folder. **This also deletes the recordings,
 photos and settings that you made in the test copy.**
 

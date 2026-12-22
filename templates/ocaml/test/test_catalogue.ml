@@ -353,7 +353,7 @@ let test_builders () =
        [ "selectable 0 1"; "selectable_tile 1 0"; "chart 2 from -80 to -40 -1 0 0"; "threshold -60";
          "chart 1 from -80 to -40 -1 0 0"; "chart gap 2 unlit 6"; "guide -40 -40"; "guide -60 " ])
 
-(* The small screen of docs/make/how-an-app-works.md, as it is written there, so that it keeps compiling. *)
+(* The small screen of docs/make/languages.md, as it is written there, so that it keeps compiling. *)
 let rows = Qubix.List_state.make ()
 let names = [| "files"; "gps"; "ssh" |]
 

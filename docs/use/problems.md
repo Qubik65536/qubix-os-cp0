@@ -95,7 +95,7 @@ These are in Settings, Wireless, Bluetooth devices. See [Pair a Bluetooth device
 | `Bluetooth is off` | Go back and turn it on with C |
 | A device isn't in the list | Make it visible, or switch on its pairing mode |
 | A phone or computer doesn't find this device | Press C on Visible to others and stay on the page. It ends after three minutes, or when you leave |
-| An iPhone doesn't list the keyboard | This is known, and the cause is being looked for. [Keyboard](apps/keyboard.md) works with a Mac |
+| An iPhone doesn't list the keyboard | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. [Keyboard](apps/keyboard.md) works with a Mac |
 | `The code didn't fit.` or `Pairing was stopped.` | Pair again, and compare the numbers on both screens |
 | `The other device said no.` | Allow it on the other device, then pair again |
 | `The other device didn't answer.` or `It doesn't answer. Is it on?` | Turn it on and bring it near |

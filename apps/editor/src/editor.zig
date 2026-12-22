@@ -1493,7 +1493,7 @@ pub const Editor = struct {
         kit.ui.draw(self, canvas, context);
     }
 
-    /// The code of the sketches in docs/develop/apps/editor.md.
+    /// The code in the pictures of docs/develop/apps/editor.md.
     pub const example_code =
         \\fn square(x: i32) i32 {
         \\    return x * x;

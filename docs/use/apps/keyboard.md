@@ -102,7 +102,7 @@ does both, disconnecting it in Music ends Keyboard's connection too.
 | `Stopped when you left` | You left Keyboard while it waited. Start again and stay in it |
 | `Connection lost` | Choose the computer in the list again |
 | `USB port in use` or `USB setup failed` | Use Bluetooth |
-| An iPhone doesn't list the keyboard | This is known, and the cause is being looked for |
+| An iPhone doesn't list the keyboard | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps |
 | The mouse does nothing on an iPhone | Turn AssistiveTouch on there |
 
 `/usr/lib/qubix/qubix-keyboard --check` in Terminal says what is missing.

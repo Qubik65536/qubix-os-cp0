@@ -123,6 +123,7 @@ The kit calls each one that your app has:
 | `focused(self, on: bool)` | the app has left the front, or is back. End here what a held key started: its release goes elsewhere |
 | `changed(self) bool` | after each tick. `false` skips the new frame and saves work, as in Music while a song is paused |
 | `levelChanged(self, level: kit.Level)` | an orange key has set the volume or the brightness |
+| `mediaKey(self, key: kit.Media)` | an orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey` |
 | `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up. A menu doesn't pass it on to its screens |
 | `resumed(self, environment: *kit.Environment)` | a program that the app opened has quit or was paused. Files reads its folder again then |
 | `failed(self, failure: kit.Failure)` | a program that the app opened couldn't start, or ended with an error at once |

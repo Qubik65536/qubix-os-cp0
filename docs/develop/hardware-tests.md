@@ -238,6 +238,21 @@ as a second way in.
 **If ADB doesn't come back:** unplug the cable, wait 5 seconds, plug it in again. If that doesn't
 help, restart the device: the gadget is as before after a restart.
 
+### An iPhone that doesn't list the keyboard
+
+**The guess to check:** the iPhone paired with the device for Music. It may then count the device as known and leave the keyboard out of its list. While
+Keyboard waited, no connection from the iPhone came (Dec 22, 2026).
+
+| # | Step | What you should see | Result |
+| --- | --- | --- | --- |
+| 1 | On the iPhone, open Settings, Bluetooth, tap the **i** beside the CardputerZero, and choose **Forget This Device** | It is gone from the list | |
+| 2 | On the device, open Settings, Wireless, Bluetooth devices, press Tab on the iPhone and choose **Forget** | It is gone here too | |
+| 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone | If the guess is right: the name with `Keyboard` at its end | |
+| 4 | Pair it, allow it here, and type in a note | The text comes on the iPhone | |
+| 5 | Open Music, press S, choose Bluetooth, press Enter, and pair the iPhone again | Note whether the iPhone lists the device now, and whether music plays | |
+
+If step 3 shows nothing, the guess is wrong. Note the version of iOS.
+
 ### Over Bluetooth
 
 **Needed:** a laptop and a phone. No cable, no password. The side switch stays on **Host**.
@@ -312,7 +327,7 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 
 **Needed:** a few songs of your own, wired headphones, a laptop and a phone.
 
-**State:** partly done, on Dec 22, 2026. Music from an iPhone over Bluetooth works, and so does music from a Mac while Keyboard types on it. All three looks and one song after another without a gap were tried on the device. Listening to your own songs, on
+**State:** partly done, on Dec 22, 2026. Music from an iPhone over Bluetooth works, with covers and the orange keys, and so does music from a Mac while Keyboard types on it. All three looks and one song after another without a gap were tried on the device. Listening to your own songs, on
 the speaker and with headphones, is still to try. No result was noted for each step.
 
 **Prepare:** copy an album with a cover to the Music folder: `adb push` it to `~/Music`, or to
@@ -354,7 +369,8 @@ installation, and `ls /usr/lib/firmware/updates/brcm` then lists one file.
 | 6 | Press Enter to stop, Enter to start, and choose the name again. Allow it | It connects, and `visible` goes | |
 | 7 | Run `bluetoothctl show` again | Discoverable and Pairable as before | |
 | 8 | Play a song here, then start one there | The song here pauses. The other one sounds, with its title, artist and time | |
-| 9 | Press Space, Space, C and Z | It pauses, goes on and skips over there | |
+| 9 | Press Space, Space, C and Z | It pauses, goes on and skips over there. A new cover comes a few seconds after the song, if the device gives covers | |
+| 9a | Go Home and press Fn+Q, Fn+Q, Fn+E and Fn+W | The same, from Home | ok with an iPhone, without Fn+W |
 | 10 | Pull out the headphones while it plays | `Headphones out. Space goes on.` and silence. Space brings the sound back | |
 | 11 | Press Enter on a song here | It plays, and the other device pauses | |
 | 12 | Turn Bluetooth off on the other device while it plays | Music shows the song from here again, paused | |

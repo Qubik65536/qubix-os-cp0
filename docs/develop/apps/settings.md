@@ -44,7 +44,7 @@ All from Dec 22, 2026.
 | The group of the radios is called **Wireless**, and **Wired** is its opposite | Networks and Bluetooth devices belong there too |
 | **Tab** opens the menu of a network or a device | It is the key for the menu of a tile on Home |
 | Networks and devices look for new ones by themselves | There is no extra key to learn |
-| The password of a network shows while you type it | You type it once on small keys, and it is often on a label beside you |
+| The password of a network shows as stars, and Ctrl+P shows it | Someone may look over your shoulder. It works like [every other password](../system/password.md) |
 | A new network that can't be joined is taken away again | A typing mistake leaves nothing behind |
 | Restart, Turn off, Forget, and turning ADB off ask first, and the answer that changes nothing is selected | You can't undo them from where you are |
 | Turning Wi-Fi off doesn't ask | One key in Quick Controls turns it on again |
