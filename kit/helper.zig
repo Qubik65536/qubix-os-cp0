@@ -28,6 +28,9 @@ pub const flag = "--helper";
 /// The same for the process that does the step, when the helper itself only watches over it.
 const watched_flag = "--helper-step";
 
+/// What a helper answers to a step that it doesn't have.
+pub const no_such_step = "No such step";
+
 /// How often a waiting step looks whether a signal came.
 const signal_check_ms = 250;
 /// The longest line a helper says, with its first word.
@@ -302,7 +305,7 @@ pub fn serve(init: std.process.Init, steps: []const Step) !bool {
     for (words[0..count], arguments[0..count]) |*word, argument| word.* = argument;
     var keeper: Keeper = .{ .io = init.io, .environment = init.environ_map, .input = .stdin(), .output = .stdout() };
     const step = stepOf(words[0..count], steps) catch {
-        keeper.failed("No such step", .{});
+        keeper.failed(no_such_step, .{});
         return true;
     } orelse return false;
     if (step.root and !Helper.isRoot()) {

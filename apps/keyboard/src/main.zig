@@ -3,6 +3,9 @@
 //!
 //! Macros are kept in keyboard-macros.txt and the computers' systems in keyboard.conf, in the
 //! configuration folder of the kit: ~/.config/qubix, or the one in QUBIX_HOME.
+//!
+//! `qubix-keyboard --check` says line by line what it finds of the USB port, and whether sudo
+//! gives root. It changes nothing.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -18,7 +21,24 @@ var macros_path: [1024]u8 = undefined;
 var computers_path: [1024]u8 = undefined;
 var file_buffer: [macros.max_file_size]u8 = undefined;
 
+fn check(io: std.Io) void {
+    const out: kit.caps.Check = .init(io);
+    var files: gadget.KernelFiles = .{ .io = io };
+    gadget.check(gadget.KernelFiles, &files, out);
+    // A step that doesn't exist: the helper starts as root, says so and ends.
+    var helper: kit.helper.Helper = .{};
+    helper.start(io, "none", .{ .root = true });
+    for (0..500) |_| {
+        _ = helper.poll();
+        if (!helper.isRunning()) break;
+        io.sleep(.fromMilliseconds(10), .awake) catch return;
+    }
+    const has_root = std.mem.eql(u8, helper.text(), kit.helper.no_such_step);
+    out.line("root", "{s}", .{if (has_root) "sudo gives it without a question" else helper.text()});
+}
+
 pub fn main(init: std.process.Init) !void {
+    if (try kit.caps.Check.isAsked(init)) return check(init.io);
     if (try kit.helper.serve(init, &.{.{ .name = gadget.step_name, .root = true, .run = gadget.keep, .recover = gadget.recover }})) return;
     const io = init.io;
     // In the emulator there is no USB port or radio of the device: a simulated computer answers.

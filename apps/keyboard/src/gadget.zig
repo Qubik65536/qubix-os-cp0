@@ -566,6 +566,20 @@ pub fn keep(keeper: *kit.helper.Keeper) void {
     }
 }
 
+/// The lines of `--check` about USB. It only looks: ADB's gadget stays as it is.
+pub fn check(comptime Files: type, files: *Files, out: kit.caps.Check) void {
+    var gadget: Gadget(Files) = .{ .files = files };
+    gadget.findController() catch |err| return out.line("controller", "{s}", .{reasonFor(err)});
+    out.line("controller", "{s}, a computer {s}", .{ gadget.controller.slice(), if (gadget.isConfigured()) "has taken it" else "hasn't taken it" });
+    if (gadget.findHolder() catch false) {
+        out.line("gadget", "{s} has the controller", .{gadget.gadget.slice()});
+    } else out.line("gadget", "none has the controller", .{});
+    var index: usize = 0;
+    while (files.entry(gadget.gadgets, index, &gadget.gadget) catch false) : (index += 1) {
+        if (gadget.hasOurs()) out.line("left over", "keyboard functions in {s}, unless a session runs", .{gadget.gadget.slice()});
+    }
+}
+
 /// The kernel's configfs in memory, with the rules that matter here: one gadget per controller,
 /// no links into a bound gadget, no folder removed while it is linked.
 const FakeKernel = struct {
@@ -988,6 +1002,33 @@ test "a computer that misses ADB's return is given it once more, and no more tha
         try std.testing.expectEqual(case.replugs, kernel.replugs);
         try std.testing.expectEqual(case.returns, kernel.is_configured);
     }
+}
+
+test "the check names the gadget and what is left over, and changes nothing" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const said = try directory.dir.createFile(io, "said", .{});
+    defer said.close(io);
+    const out: kit.caps.Check = .{ .io = io, .out = said };
+    var kernel: FakeKernel = .{};
+    kernel.addAdb();
+    check(FakeKernel, &kernel, out);
+    try std.testing.expectEqual(0, kernel.count);
+    var gadget: Gadget(FakeKernel) = .{ .files = &kernel };
+    try gadget.setUp();
+    const count = kernel.count;
+    check(FakeKernel, &kernel, out);
+    try std.testing.expectEqual(count, kernel.count);
+    var buffer: [512]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        \\controller  3f980000.usb, a computer has taken it
+        \\gadget      g1 has the controller
+        \\controller  3f980000.usb, a computer has taken it
+        \\gadget      g1 has the controller
+        \\left over   keyboard functions in g1, unless a session runs
+        \\
+    , try directory.dir.readFile(io, "said", &buffer));
 }
 
 test "a controller that can't take our functions gets ADB back" {
