@@ -7,6 +7,10 @@ const frame = @import("frame.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
 
+/// The kind of radio, which stands in the title of every page. The CC1101 cap uses other signals in some of the same
+/// bands, and the two can't hear each other.
+pub const label = "LoRa";
+
 pub const SendError = error{ Transmitting, RadioFailed };
 
 pub const Radio = union(enum) {

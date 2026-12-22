@@ -1,4 +1,4 @@
-//! The Messages screen: Chat, the conversation and a draft, and Radio, push-to-talk with a brief
+//! The Messages screen: Chat, the conversation and a draft, and Talk, push-to-talk with a brief
 //! banner for each incoming text. Tab switches between them and keeps the draft. Both belong to the
 //! channel in use. Esc leads from there to the list of channels, which is in pages.zig.
 //!
@@ -14,6 +14,7 @@ const frame = @import("frame.zig");
 const links = @import("link.zig");
 const pages = @import("pages.zig");
 const Peer = @import("peer.zig").Peer;
+const radios = @import("radio.zig");
 const saved_file = @import("saved.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
@@ -50,7 +51,7 @@ pub const Message = struct {
 };
 
 pub const max_messages = 64;
-/// How long an incoming text shows in Radio. The design's example.
+/// How long an incoming text shows in Talk. The design's example.
 pub const banner_ms = 5000;
 /// Talk time per turn, also the design's example.
 pub const talk_limit_ms = 6000;
@@ -366,7 +367,7 @@ pub const Messages = struct {
         self.scroll = 0;
     }
 
-    /// The microphone runs while Radio is in front and a turn could start.
+    /// The microphone runs while Talk is in front and a turn could start.
     fn updateMicrophone(self: *Messages) void {
         const sound = self.sound orelse return;
         const is_ready = if (self.link) |*link| self.is_front and self.current == .radio and voiceFits(link, self.channel()) and link.region != null else false;
@@ -402,7 +403,7 @@ pub const Messages = struct {
         self.notice = null;
     }
 
-    /// Ends the turn on release, at the time limit, or when Radio or the app loses focus. The
+    /// Ends the turn on release, at the time limit, or when Talk or the app loses focus. The
     /// microphone's sound is no longer used from here on. What was said before still goes out.
     fn stopTalking(self: *Messages) void {
         if (self.talk_ms == null) return;
@@ -777,14 +778,14 @@ pub const Messages = struct {
     pub fn view(self: *const Messages, ui: *kit.Ui) void {
         switch (self.current) {
             .chat => {
-                ui.title(ui.print("Messages / {s} {s}", .{ self.saved.nameOf(self.channel()), self.draft.language().label() }));
-                ui.hints(&.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Tab", .action = "Radio" }, .{ .key = "Esc", .action = "Channels" } });
+                ui.title(ui.print("{s} / {s} {s}", .{ radios.label, self.saved.nameOf(self.channel()), self.draft.language().label() }));
+                ui.hints(&.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
                 if (self.totalLines() > message_lines) ui.help(&.{.{ .key = "Fn+F/X", .action = "Scroll" }});
                 ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
                 self.chat(ui);
             },
             .radio => {
-                ui.title(ui.print("Radio / {s}", .{self.saved.nameOf(self.channel())}));
+                ui.title(ui.print("{s} Talk / {s}", .{ radios.label, self.saved.nameOf(self.channel()) }));
                 ui.hints(&.{ .{ .key = "Tab", .action = "Chat" }, .{ .key = "Spc", .action = if (self.talk_ms != null) "Release" else "Hold to Talk" } });
                 self.radio(ui);
             },
@@ -960,7 +961,7 @@ test "Tab keeps the draft, and Esc leads out" {
     typeText(app, "Got it");
     try std.testing.expectEqual(kit.Action.none, press(app, .{ .named = .tab }));
     try std.testing.expectEqual(View.radio, app.current);
-    // Letters and Enter don't touch the draft in Radio.
+    // Letters and Enter don't touch the draft in Talk.
     typeText(app, "xyz");
     _ = press(app, .{ .named = .enter });
     _ = press(app, .{ .named = .tab });
@@ -1106,7 +1107,7 @@ test "two copies exchange texts through a lossy, late link, each text once" {
     renderBoth(&test_apps[0]);
 }
 
-test "two texts in Radio: the newer banner expires without stopping talk, and both stay in Chat" {
+test "two texts in Talk: the newer banner expires without stopping talk, and both stay in Chat" {
     setUpPair(.{}, 0xba22);
     const app = &test_apps[0];
     const other = &test_apps[1];
@@ -1166,7 +1167,7 @@ test "the tour's example is done when Tab goes back to Chat after a talk, and on
         try setExample(example);
         setUpPair(.{}, 0x70a2);
         const app = &test_apps[0];
-        // To Radio and back without a talk.
+        // To Talk and back without a talk.
         for (0..2) |_| _ = press(app, .{ .named = .tab });
         try std.testing.expect(!app.example_reached);
         _ = press(app, .{ .named = .tab });
@@ -1270,7 +1271,7 @@ test "the peer says back what it heard" {
     renderBoth(app);
 }
 
-test "the microphone runs only while Radio is in front, and its sound is dropped until Space" {
+test "the microphone runs only while Talk is in front, and its sound is dropped until Space" {
     setUpPair(.{}, 0x311c);
     const app = &test_apps[0];
     const sound = app.sound.?;
@@ -1418,7 +1419,7 @@ test "a text of another channel is counted there, and a channel that is left for
     try std.testing.expectEqual(1, app.received_total);
 }
 
-test "without codec2 Radio says what to install, and texts still go" {
+test "without codec2 Talk says what to install, and texts still go" {
     setUpPair(.{}, 0xc0de);
     const app = &test_apps[0];
     app.sound.?.init(std.testing.io, .{ .path = "/no/such/folder" }, .{ .io = std.testing.io, .rate = codec.rate, .choice = .off });
@@ -1553,12 +1554,12 @@ test "random keys keep every rule while the peer texts and talks" {
         const action = app.handleKey(.{ .key = key, .down = down, .ctrl = random.uintLessThan(u8, 30) == 0 });
         if (random.boolean()) app.tick(random.uintLessThan(u32, 400));
 
-        // Tab keeps the draft. Esc quits from Chat, and goes from Radio to Chat.
+        // Tab keeps the draft. Esc quits from Chat, and goes from Talk to Chat.
         if (down and key == .named and key.named == .tab) try rule(std.mem.eql(u8, saved[0..before], app.draftText()), "Tab keeps the draft", step);
         if (action == .quit) try rule(view == .pages and key == .named and key.named == .esc, "only Esc in the list of channels quits", step);
-        if (down and view == .radio and key == .named and key.named == .esc) try rule(app.current == .chat, "Esc in Radio opens Chat", step);
-        // Radio never changes the draft.
-        if (view == .radio) try rule(std.mem.eql(u8, saved[0..before], app.draftText()), "Radio leaves the draft alone", step);
+        if (down and view == .radio and key == .named and key.named == .esc) try rule(app.current == .chat, "Esc in Talk opens Chat", step);
+        // Talk never changes the draft.
+        if (view == .radio) try rule(std.mem.eql(u8, saved[0..before], app.draftText()), "Talk leaves the draft alone", step);
         try rule(app.draftText().len <= frame.max_text, "the draft fits a text", step);
         // The budget never goes below zero.
         const link = &app.link.?;
@@ -1572,7 +1573,7 @@ test "random keys keep every rule while the peer texts and talks" {
     try std.testing.expect(test_peer.sent > 10);
     try std.testing.expect(app.received_total > 5);
     // Esc leads out from anywhere in a few taps: a word being spelled goes first, then
-    // Radio leads to Chat, and Chat to the channels.
+    // Talk leads to Chat, and Chat to the channels.
     while (app.pages.maker.isRunning()) app.tick(20);
     for (0..6) |_| {
         const action = press(app, .{ .named = .esc });

@@ -292,7 +292,7 @@ async function checkLock(check) {
   check(!d.lock && !d.trial.pos, 'return to chat')
   tab('keydown')
   tab('keyup')
-  check(d.trial.pos === 1, 'short Tab still opens Radio')
+  check(d.trial.pos === 1, 'short Tab still opens Talk')
   act(d, 'Escape')
   const stop = d.stop
   for (const k of ['Hold-Tab', 'Tab', 'Enter']) act(d, k)

@@ -7,6 +7,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const channels = @import("channel.zig");
 const links = @import("link.zig");
+const radios = @import("radio.zig");
 const Saved = @import("saved.zig").Saved;
 const example = @import("saved.zig").example;
 
@@ -219,7 +220,7 @@ pub const Pages = struct {
     pub fn view(self: *const Pages, b: kit.Builder, saved: *const Saved, unread: anytype, notice: ?[]const u8) kit.Screen {
         return switch (self.page) {
             .list => .{
-                .title = "Messages / Channels",
+                .title = radios.label ++ " / Channels",
                 .body = self.list(b, saved, unread),
                 .notification = notice,
                 .modal = if (self.question) |*question| b.dialog(question) else null,
@@ -229,7 +230,7 @@ pub const Pages = struct {
                     &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } }),
             },
             .form => .{
-                .title = "Messages / Add",
+                .title = radios.label ++ " / Add",
                 .body = self.formBody(b),
                 .notification = notice,
                 .hints = if (self.maker.isRunning()) .{} else .of(&.{
@@ -240,7 +241,7 @@ pub const Pages = struct {
                 .focus = if (self.maker.isRunning()) null else self.form.textFocus(),
             },
             .region => .{
-                .title = "Messages / Region",
+                .title = radios.label ++ " / Region",
                 .body = self.regionBody(b),
                 .notification = notice,
                 .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),

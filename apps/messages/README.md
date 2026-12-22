@@ -8,7 +8,7 @@ Messages sends short texts and voice between devices over LoRa radio, in a publi
 | File | What It Does |
 | --- | --- |
 | [main.zig](src/main.zig) | It opens the radio or the simulated one, and runs `--check`. |
-| [screen.zig](src/screen.zig) | It draws Chat and Radio. It decides who may talk and for how long. |
+| [screen.zig](src/screen.zig) | It draws Chat and Talk. It decides who may talk and for how long. |
 | [pages.zig](src/pages.zig) | It has the list of channels, the form for a new one, and Region. |
 | [saved.zig](src/saved.zig) | It keeps the region and the channels in a file. |
 | [link.zig](src/link.zig) | It sends texts again until they are acknowledged, and leaves out doubles. |
@@ -147,7 +147,7 @@ The first lines of [main.zig](src/main.zig) show the values.
 ## When Something Fails
 
 - **No radio:** Chat says what is missing, and `qubix-messages --check` prints each step.
-- **No codec or microphone:** Radio says so. Texts still work.
+- **No codec or microphone:** Talk says so. Texts still work.
 - **No key:** With too little memory the channel isn't added, and a notice says it.
 - **A damaged settings file** loses only its damaged lines.
 - **A chip that doesn't finish** a packet is set to listen again after its time.

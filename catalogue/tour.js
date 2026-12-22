@@ -100,8 +100,8 @@ const stops = [
   ],
   [
     'messages',
-    'Messages and Radio',
-    'Tab opens Radio. Hold Space to talk.',
+    'Messages by LoRa',
+    'Tab opens Talk. Hold Space to talk.',
     'Messages uses the LoRa cap. Try a simulated call. Release Space to listen and see a text arrive while your chat draft stays saved.',
     'Tab Hold-Space',
     'lora-chat radio-ready lora-text',
@@ -265,7 +265,7 @@ const instructions = {
     'Press T for saved networks. Only one is active at a time.',
   ],
   messages: [
-    'In Messages, press Tab to switch from Chat to Radio.',
+    'In Messages, press Tab to switch from Chat to Talk.',
     'Hold Space to talk. Release to listen. No sound is transmitted.',
     'A sample text appears when you release Space. Tab returns to Chat.',
   ],
@@ -1316,7 +1316,7 @@ function practiceHint(d) {
   if (t.controls && t.pos === 3) return '7|Swap in EXT Power'
   if (t.controls && t.focus === 'home' && !t.complete)
     return t.opened ? 'Spc|Type quick' : 'D|See 6 Controls'
-  if (id === 'messages' && !t.pos) return 'Tab|Radio'
+  if (id === 'messages' && !t.pos) return 'Tab|Talk'
   if (id === 'messages' && t.pos) return t.talking ? 'Spc|Release' : 'Hold Spc|Talk|Tab|Chat'
   if (id === 'settings') {
     if (!t.pos) return 'Ent|Open Display'
@@ -1401,7 +1401,7 @@ const takeaways = {
   pins: 'Key 2 follows the page. Key 7 stays with GPS.',
   switch: 'Backspace closed Settings. GPS kept recording.',
   connections: 'T shows your saved networks.',
-  messages: 'Radio shows new texts. Tab returns to Chat.',
+  messages: 'Talk shows new texts. Tab returns to Chat.',
   nfc: 'You can read a tag or share a note.',
   camera: 'Z/C zoom. Press 4 for Gallery.',
   keyboard: 'Switch modes to control a pointer or type.',
@@ -1474,7 +1474,7 @@ const tasksToTry = {
   pins: 'Give GPS key 7 and use it on page one.',
   switch: 'Close Settings, then resume GPS.',
   connections: 'Explore Network, SSH and Tailscale.',
-  messages: 'Talk on Radio while Chat stays open.',
+  messages: 'Talk while your draft stays in Chat.',
   nfc: 'Share the note from this tag.',
   camera: 'Take and review a zoomed photo.',
   keyboard: 'Switch from typing to mouse control.',
@@ -1686,9 +1686,9 @@ function exercisePrompt(t, stop, goal) {
         : 'The text is copied. Use Ctrl+Tab to check notes.md. The on-screen button works if your browser switches tabs.'
   }
   if (stop.id === 'messages') {
-    if (!t.pos) return 'Press Tab to open Radio. Your chat draft stays here.'
+    if (!t.pos) return 'Press Tab to open Talk. Your chat draft stays here.'
     if (t.pos === 1) return 'Hold Space to talk. Release it to listen and see the incoming text.'
-    return 'A text arrived while Radio was open. Press Tab to return to Chat.'
+    return 'A text arrived while Talk was open. Press Tab to return to Chat.'
   }
   if (t.complete) return takeaways[stop.id]
   if (t.list && goal === 'Escape') return 'Press Esc to choose another app in this exercise.'

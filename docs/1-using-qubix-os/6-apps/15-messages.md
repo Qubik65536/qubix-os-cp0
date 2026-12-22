@@ -1,6 +1,6 @@
 # Messages
 
-| Chat | Radio | Channels |
+| Chat | Talk | Channels |
 | --- | --- | --- |
 | ![Chat shows three received texts and a draft reply.](../../pictures/messages.png) | ![You are talking with 4.0 s left, and bars show how loud it was.](../../pictures/messages-radio.png) | ![Channels lists Public, Friends, Family with a new text, Add a Channel and Region.](../../pictures/messages-channels.png) |
 
@@ -17,10 +17,10 @@ Messages is for short texts and voice between devices, without a network or a ph
 | **Enter** | Send the text. In Channels, open the channel. |
 | **Fn+F** · **Fn+X** | Go to older or newer texts. |
 | **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
-| **Tab** | Change between Chat and Radio. |
-| **Space**, Held | Talk, in Radio. |
+| **Tab** | Change between Chat and Talk. |
+| **Space**, Held | Talk, in Talk. |
 | **Backspace** | Leave a channel, in Channels. |
-| **Esc** | Go from Radio to Chat, then to Channels, and from there leave Messages. |
+| **Esc** | Go from Talk to Chat, then to Channels, and from there leave Messages. |
 
 ## How To
 
@@ -42,9 +42,12 @@ Messages is for short texts and voice between devices, without a network or a ph
 2. Press **Esc** for Channels, and open **Add a Channel**.
 3. Type the name, press **Enter**, type the password, and press **Enter** again.
 4. Compare the **code** in the list. When all of you have the same four digits, you are in the same channel.
-5. Press **Enter** to open it. Its name stands in the title, in Chat and in Radio.
+5. Press **Enter** to open it. Its name stands in the title, in Chat and in Talk.
 
 Everyone else can't read your texts or hear you. **Public** is open to anyone.
+
+A device that isn't in your channel shows nothing at all, not even that a text came. The LoRa page of the stock launcher
+uses another frequency and other settings, so it receives nothing from Messages, and Messages nothing from it.
 
 ### Send a Text
 
@@ -54,11 +57,11 @@ Everyone else can't read your texts or hear you. **Public** is open to anyone.
 ### Talk
 
 1. Install the voice program once. Type `sudo apt install codec2` in [Terminal](21-terminal.md).
-2. Press **Tab** for Radio.
+2. Press **Tab** for Talk.
 3. Hold **Space** and speak. The bars show how loud you are.
 4. Release Space to listen. A turn lasts 6 seconds at most.
 
-Only one person can talk at a time. While the other one talks, Radio says `Listening`. You hear it about half a second late,
+Only one person can talk at a time. While the other one talks, Talk says `Listening`. You hear it about half a second late,
 also while you are in Chat or in another app.
 
 ## If It Doesn't Work
@@ -88,7 +91,8 @@ also while you are in Chat or in another app.
 - **All channels receive** while Messages runs. Speech plays only from the one that is open.
 - **Nothing is kept:** Messages has the last 64 texts until you close it. Speech isn't recorded.
 - **Airtime** is how long a device may send. North America and Australia have no limit. Europe allows 360 seconds an hour, about
-  15 minutes of speech, and Radio shows what is left.
+  15 minutes of speech, and Talk shows what is left.
+- **LoRa only:** Every title starts with `LoRa`. A device with the CC1101 cap uses other signals, called Sub-GHz, and can't hear you.
 - **The same region:** Devices only hear each other when they have the same region.
 - **Limits:** A text has up to 120 letters, or 40 Chinese characters. You can be in 8 private channels.
 - **Hardware:** Messages needs a [cap](../../glossary.md#on-the-device), the LoRa cap.
