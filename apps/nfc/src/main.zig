@@ -55,8 +55,8 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     std.log.info("no NFC chip: {t}, identity 0x{X:0>2}", .{ err, identity });
     return switch (err) {
         error.Unsupported => null,
-        error.NoPower => if (std.mem.startsWith(u8, power.problem().?, "Needs root"))
-            "The chip needs an overlay, which root loads. In a terminal: sudo dtoverlay " ++ st25r3916.overlay
+        error.NoPower => if (power.needsPassword())
+            "The chip needs an overlay, which root loads. Open NFC, and it asks for your password."
         else
             std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
         error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2A. Turn the device off, push the CC1101 cap on and start again.", .{identity}) catch null,
