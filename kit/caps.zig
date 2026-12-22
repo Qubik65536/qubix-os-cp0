@@ -1,0 +1,559 @@
+//! What the apps for a cap share: its power, the pins and the overlay it needs, and the lines of
+//! `--check`.
+//!
+//! A cap has no power until a program turns on the 5 V of the expansion header. An app says what
+//! its cap needs as a list of `Item`s. A helper of the app (helper.zig) sets them, waits for the
+//! chip to start, and puts back the values it found when the app has gone, also after a crash.
+//! Two apps can need the same item: the last one to end puts it back. Which value was found is
+//! kept in a file beside a lock, so it also survives a helper that was killed.
+//!
+//!     const need: []const kit.caps.Item = &.{ .power, .{ .pin = .{ .number = "26", .state = "op dh" } } };
+//!     fn keepPower(keeper: *kit.helper.Keeper) void { kit.caps.hold(keeper, need); }
+//!     ... kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})
+//!     power.on(init.io, need);
+//!     defer power.off();
+
+const builtin = @import("builtin");
+const std = @import("std");
+const helpers = @import("helper.zig");
+
+pub const step_name = "power";
+/// The LED class of Linux also has the switches of the board, as lights that are on or off.
+const switches_folder = "/sys/class/leds";
+const overlays_folder = "/boot/firmware/overlays";
+/// For the converters on a cap and the start of its chips.
+const settle_ms = 100;
+/// The longest an app waits for its helper, such as for an overlay to load.
+const longest_wait_ms = 10_000;
+
+pub const Item = union(enum) {
+    /// A switch of the board, such as ext_5v_out, by its name in the LED class.
+    switched: struct { name: []const u8, on: bool = true, optional: bool = false },
+    /// A pin of the header, and its state as the program pinctrl says it, such as "op dh": an
+    /// output that drives high. For pins that the chip's own driver doesn't use.
+    pin: struct { number: []const u8, state: []const u8 },
+    /// A device tree overlay, and the device that is there once it is loaded.
+    overlay: struct { name: []const u8, device: []const u8 },
+
+    /// The 5 V of the expansion header.
+    pub const power: Item = .{ .switched = .{ .name = "ext_5v_out" } };
+    /// Pins 1 and 3 of the header, as GPIO26 and GPIO23, not as a port of the USB hub.
+    pub const header_pins: Item = .{ .switched = .{ .name = "ext_usb_gpio_fun", .on = false, .optional = true } };
+
+    fn name(self: Item) []const u8 {
+        return switch (self) {
+            .switched => |item| item.name,
+            .pin => |item| item.number,
+            .overlay => |item| item.name,
+        };
+    }
+};
+
+/// Keeps the words of a pin's state that pinctrl also takes: "26: ip    -- | lo // GPIO26" is
+/// "ip".
+fn pinState(line: []const u8, buffer: []u8) ![]const u8 {
+    const colon = std.mem.indexOfScalar(u8, line, ':') orelse return error.UnknownAnswer;
+    const bar = std.mem.indexOfScalarPos(u8, line, colon, '|') orelse return error.UnknownAnswer;
+    var length: usize = 0;
+    var words = std.mem.tokenizeScalar(u8, line[colon + 1 .. bar], ' ');
+    while (words.next()) |word| {
+        const known = for ([_][]const u8{ "ip", "op", "dh", "dl", "pu", "pd", "pn", "a0", "a1", "a2", "a3", "a4", "a5" }) |one| {
+            if (std.mem.eql(u8, word, one)) break true;
+        } else false;
+        if (!known) continue;
+        if (length + 1 + word.len > buffer.len) return error.UnknownAnswer;
+        if (length > 0) {
+            buffer[length] = ' ';
+            length += 1;
+        }
+        @memcpy(buffer[length..][0..word.len], word);
+        length += word.len;
+    }
+    return if (length > 0) buffer[0..length] else error.UnknownAnswer;
+}
+
+/// The board's switches, pins and overlays. The tests put a folder and programs of their own.
+const Board = struct {
+    io: std.Io,
+    switches: []const u8 = switches_folder,
+    pinctrl: []const u8 = "/usr/bin/pinctrl",
+    dtoverlay: []const u8 = "/usr/bin/dtoverlay",
+
+    /// Runs a program to its end and gives what it says.
+    fn run(self: Board, argv: []const []const u8, buffer: *[4096]u8) ![]const u8 {
+        var allocator: std.heap.FixedBufferAllocator = .init(buffer);
+        const result = try std.process.run(allocator.allocator(), self.io, .{
+            .argv = argv,
+            .stdout_limit = .limited(1024),
+            .stderr_limit = .limited(1024),
+            .timeout = .{ .duration = .{ .raw = .fromSeconds(5), .clock = .awake } },
+        });
+        if (!result.term.success()) {
+            std.log.info("{s} {s}: {s}", .{ argv[0], argv[argv.len - 1], std.mem.trim(u8, result.stderr, " \n") });
+            return error.ProgramFailed;
+        }
+        return result.stdout;
+    }
+
+    fn exists(self: Board, path: []const u8) bool {
+        std.Io.Dir.cwd().access(self.io, path, .{}) catch return false;
+        return true;
+    }
+
+    fn switchPath(self: Board, name: []const u8, buffer: *[512]u8) ![]const u8 {
+        return std.fmt.bufPrint(buffer, "{s}/{s}/brightness", .{ self.switches, name });
+    }
+
+    fn state(self: Board, item: Item, buffer: *[64]u8) ![]const u8 {
+        var path: [512]u8 = undefined;
+        switch (item) {
+            .switched => |one| {
+                const text = try std.Io.Dir.cwd().readFile(self.io, try self.switchPath(one.name, &path), buffer);
+                return std.mem.trim(u8, text, " \n");
+            },
+            .pin => |one| {
+                var output: [4096]u8 = undefined;
+                return pinState(try self.run(&.{ self.pinctrl, "get", one.number }, &output), buffer);
+            },
+            .overlay => |one| return if (self.exists(one.device)) "loaded" else "none",
+        }
+    }
+
+    fn set(self: Board, item: Item, value: []const u8) !void {
+        var path: [512]u8 = undefined;
+        var output: [4096]u8 = undefined;
+        switch (item) {
+            .switched => |one| {
+                const file = try std.Io.Dir.cwd().openFile(self.io, try self.switchPath(one.name, &path), .{ .mode = .write_only });
+                defer file.close(self.io);
+                try file.writeStreamingAll(self.io, value);
+            },
+            .pin => |one| {
+                var argv: [8][]const u8 = undefined;
+                argv[0..3].* = .{ self.pinctrl, "set", one.number };
+                var count: usize = 3;
+                var words = std.mem.tokenizeScalar(u8, value, ' ');
+                while (words.next()) |word| : (count += 1) {
+                    if (count == argv.len) return error.UnknownAnswer;
+                    argv[count] = word;
+                }
+                _ = try self.run(argv[0..count], &output);
+            },
+            .overlay => |one| {
+                const is_loaded = self.exists(one.device);
+                if (std.mem.eql(u8, value, "none")) {
+                    if (is_loaded) _ = try self.run(&.{ self.dtoverlay, "-r", one.name }, &output);
+                    return;
+                }
+                if (is_loaded) return;
+                _ = try self.run(&.{ self.dtoverlay, "-d", overlays_folder, one.name }, &output);
+                for (0..40) |_| {
+                    if (self.exists(one.device)) return;
+                    self.io.sleep(.fromMilliseconds(50), .awake) catch {};
+                }
+                return error.NoDevice;
+            },
+        }
+    }
+
+    fn wanted(item: Item) []const u8 {
+        return switch (item) {
+            .switched => |one| if (one.on) "1" else "0",
+            .pin => |one| one.state,
+            .overlay => "loaded",
+        };
+    }
+
+    /// Whether this user can't change an item, so that its step has to run as root.
+    fn needsRoot(self: Board, need: []const Item) bool {
+        for (need) |item| switch (item) {
+            .switched => |one| {
+                var path: [512]u8 = undefined;
+                const brightness = self.switchPath(one.name, &path) catch continue;
+                if (self.exists(brightness)) std.Io.Dir.cwd().access(self.io, brightness, .{ .write = true }) catch return true;
+            },
+            .pin => {},
+            .overlay => |one| if (!self.exists(one.device)) return true,
+        };
+        return false;
+    }
+};
+
+const max_items = 6;
+
+/// The items that a step holds, shared with the other apps through locked files.
+const Hold = struct {
+    board: Board,
+    folder: std.Io.Dir,
+    /// Who the files are for, when this runs as root.
+    user: ?std.posix.uid_t = null,
+    items: [max_items]Item = undefined,
+    records: [max_items]std.Io.File = undefined,
+    count: usize = 0,
+
+    /// A file in the folder that every app of the user can lock.
+    fn open(self: *Hold, name: []const u8) !std.Io.File {
+        const io = self.board.io;
+        const file = try self.folder.createFile(io, name, .{ .truncate = false, .read = true });
+        if (builtin.os.tag == .linux) if (self.user) |uid| file.setOwner(io, uid, null) catch {};
+        return file;
+    }
+
+    /// One change at a time over all apps.
+    fn enter(self: *Hold) !std.Io.File {
+        const gate = try self.open("caps.lock");
+        errdefer gate.close(self.board.io);
+        try gate.lock(self.board.io, .exclusive);
+        return gate;
+    }
+
+    /// Sets an item, and remembers the value it had when no other app holds it.
+    fn take(self: *Hold, item: Item) !void {
+        const io = self.board.io;
+        var found_buffer: [64]u8 = undefined;
+        // First, so that something the board doesn't have is known before anything changes.
+        const found = try self.board.state(item, &found_buffer);
+        var name: [80]u8 = undefined;
+        const record = try self.open(try std.fmt.bufPrint(&name, "cap-{s}", .{item.name()}));
+        errdefer record.close(io);
+        if (try record.tryLock(io, .exclusive)) {
+            var old: [64]u8 = undefined;
+            // A helper that was killed left the value it had found, which still is the one.
+            if (try record.readPositionalAll(io, &old, 0) == 0) try record.writePositionalAll(io, found, 0);
+            self.items[self.count] = item;
+            self.records[self.count] = record;
+            self.count += 1;
+            errdefer {
+                self.count -= 1;
+                self.putBack(item, record);
+            }
+            try self.board.set(item, Board.wanted(item));
+            try record.downgradeLock(io);
+            return;
+        }
+        try record.lock(io, .shared);
+        self.items[self.count] = item;
+        self.records[self.count] = record;
+        self.count += 1;
+        try self.board.set(item, Board.wanted(item));
+    }
+
+    fn putBack(self: *Hold, item: Item, record: std.Io.File) void {
+        const io = self.board.io;
+        var buffer: [64]u8 = undefined;
+        const length = record.readPositionalAll(io, &buffer, 0) catch 0;
+        if (length == 0) return;
+        self.board.set(item, buffer[0..length]) catch |err| {
+            std.log.info("cap: {s} stays as it is: {t}", .{ item.name(), err });
+            return;
+        };
+        record.setLength(io, 0) catch {};
+    }
+
+    /// Puts back what no other app needs, the last change first.
+    fn release(self: *Hold) void {
+        const io = self.board.io;
+        const gate = self.enter() catch null;
+        defer if (gate) |file| file.close(io);
+        while (self.count > 0) {
+            self.count -= 1;
+            const record = self.records[self.count];
+            defer record.close(io);
+            record.unlock(io);
+            if (record.tryLock(io, .exclusive) catch false) self.putBack(self.items[self.count], record);
+        }
+    }
+
+    /// Sets every item. After an error nothing is held. `failed` is the item that couldn't be.
+    fn takeAll(self: *Hold, need: []const Item, failed: *Item) !void {
+        errdefer self.release();
+        const gate = try self.enter();
+        defer gate.close(self.board.io);
+        for (need) |item| self.take(item) catch |err| {
+            failed.* = item;
+            if (item == .switched and item.switched.optional and err == error.FileNotFound) continue;
+            return err;
+        };
+    }
+};
+
+/// What an item that can't be set means, short enough for a line of the screen.
+fn explain(item: Item, err: anyerror, buffer: []u8) []const u8 {
+    const words = switch (item) {
+        .switched => if (err == error.AccessDenied or err == error.PermissionDenied) "No permission for {s}" else "This system has no switch {s}",
+        .pin => "GPIO{s} can't be set",
+        .overlay => "The overlay {s} didn't load",
+    };
+    var length: usize = 0;
+    const at = std.mem.indexOf(u8, words, "{s}").?;
+    for ([_][]const u8{ words[0..at], item.name(), words[at + 3 ..] }) |part| {
+        const size = @min(part.len, buffer.len - length);
+        @memcpy(buffer[length..][0..size], part[0..size]);
+        length += size;
+    }
+    return buffer[0..length];
+}
+
+/// The user that the app belongs to, also when this runs through sudo.
+fn userOf(environment: *const std.process.Environ.Map) std.posix.uid_t {
+    if (builtin.os.tag != .linux) return 0;
+    if (environment.get("SUDO_UID")) |text| if (std.fmt.parseInt(std.posix.uid_t, text, 10)) |uid| return uid else |_| {};
+    return std.os.linux.getuid();
+}
+
+/// The step of the helper: holds what the cap needs while the app runs.
+pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
+    if (builtin.os.tag != .linux) return keeper.failed("Not on this system", .{});
+    const io = keeper.io;
+    const uid = userOf(keeper.environment);
+    var path: [64]u8 = undefined;
+    // In memory, gone after a restart as the values are.
+    const folder_path = std.fmt.bufPrint(&path, "/run/user/{d}/qubix", .{uid}) catch unreachable;
+    std.Io.Dir.cwd().createDirPath(io, folder_path) catch {};
+    if (std.os.linux.geteuid() == 0) std.Io.Dir.cwd().setFileOwner(io, folder_path, uid, null, .{}) catch {};
+    const folder = std.Io.Dir.cwd().openDir(io, folder_path, .{}) catch |err| {
+        std.log.info("cap: {s}: {t}", .{ folder_path, err });
+        return keeper.failed("No folder {s}", .{folder_path});
+    };
+    var held: Hold = .{ .board = .{ .io = io }, .folder = folder, .user = if (std.os.linux.geteuid() == 0) uid else null };
+    var failed: Item = .power;
+    held.takeAll(need, &failed) catch |err| {
+        std.log.info("cap: {s}: {t}", .{ failed.name(), err });
+        var buffer: [100]u8 = undefined;
+        return keeper.failed("{s}", .{explain(failed, err, &buffer)});
+    };
+    defer held.release();
+    if (!keeper.wait(settle_ms)) return;
+    keeper.ready("", .{});
+    keeper.hold();
+}
+
+/// The app's side.
+pub const Power = struct {
+    helper: helpers.Helper = .{},
+
+    /// Sets what the cap needs and waits until its chips have started. Where there is no cap
+    /// it does nothing: opening the chip then says so.
+    pub fn on(self: *Power, io: std.Io, need: []const Item) void {
+        if (builtin.os.tag != .linux) return;
+        self.helper.start(io, step_name, .{ .root = (Board{ .io = io }).needsRoot(need) });
+        var waited: u32 = 0;
+        while (self.helper.poll() == .working and waited < longest_wait_ms) : (waited += 10) {
+            io.sleep(.fromMilliseconds(10), .awake) catch return;
+        }
+    }
+
+    /// Why the cap has no power, for the screen, or null.
+    pub fn problem(self: *const Power) ?[]const u8 {
+        return switch (self.helper.state) {
+            .failed => self.helper.text(),
+            .working => "The cap's power takes too long",
+            else => null,
+        };
+    }
+
+    pub fn off(self: *Power) void {
+        self.helper.end();
+    }
+};
+
+/// Why a device file can't be opened, and what to do. `missing` says what to do without it.
+pub fn deviceProblem(io: std.Io, path: []const u8, missing: []const u8, buffer: []u8) []const u8 {
+    const cwd = std.Io.Dir.cwd();
+    const text = if (cwd.access(io, path, .{})) blk: {
+        cwd.access(io, path, .{ .read = true, .write = true }) catch
+            break :blk std.fmt.bufPrint(buffer, "No permission for {s}. See its group with ls -l and add yours with sudo usermod.", .{path});
+        break :blk std.fmt.bufPrint(buffer, "{s} is there but doesn't open.", .{path});
+    } else |_| std.fmt.bufPrint(buffer, "{s} is missing. {s}", .{ path, missing });
+    return text catch "The device file doesn't open.";
+}
+
+/// What to do without the SPI device of the header.
+pub const spi_missing = "Put dtparam=spi=on in /boot/firmware/config.txt and restart.";
+
+/// The lines of `--check`: a name and what was found.
+pub const Check = struct {
+    io: std.Io,
+    out: std.Io.File,
+
+    pub fn isAsked(process: std.process.Init) !bool {
+        const arguments = try process.minimal.args.toSlice(process.arena.allocator());
+        return arguments.len == 2 and std.mem.eql(u8, arguments[1], "--check");
+    }
+
+    pub fn init(io: std.Io) Check {
+        return .{ .io = io, .out = .stdout() };
+    }
+
+    pub fn line(self: Check, name: []const u8, comptime format: []const u8, arguments: anytype) void {
+        var buffer: [300]u8 = undefined;
+        const text = std.fmt.bufPrint(&buffer, "{s: <12}" ++ format ++ "\n", .{name} ++ arguments) catch return;
+        self.out.writeStreamingAll(self.io, text) catch {};
+    }
+
+    /// Whether a device file is there and this user may use it.
+    pub fn node(self: Check, name: []const u8, path: []const u8) void {
+        const cwd = std.Io.Dir.cwd();
+        cwd.access(self.io, path, .{}) catch return self.line(name, "{s} is missing", .{path});
+        cwd.access(self.io, path, .{ .read = true, .write = true }) catch return self.line(name, "{s}: no permission", .{path});
+        self.line(name, "{s} is there, may be used", .{path});
+    }
+
+    pub fn powered(self: Check, power: *const Power) void {
+        self.line("power", "{s}", .{power.problem() orelse if (power.helper.state == .ready) "on" else "not on this system"});
+    }
+};
+
+/// A board of files and scripts. The script pinctrl keeps a pin's state in a file, and
+/// dtoverlay makes and removes the device.
+const FakeBoard = struct {
+    directory: std.testing.TmpDir,
+    paths: [3][1024]u8 = undefined,
+    device: [1024]u8 = undefined,
+
+    fn init(self: *FakeBoard) !Board {
+        const io = std.testing.io;
+        self.directory = std.testing.tmpDir(.{});
+        const dir = self.directory.dir;
+        for ([_][]const u8{ "leds/ext_5v_out", "leds/ext_usb_gpio_fun" }) |name| try dir.createDirPath(io, name);
+        try dir.writeFile(io, .{ .sub_path = "leds/ext_5v_out/brightness", .data = "0\n" });
+        try dir.writeFile(io, .{ .sub_path = "leds/ext_usb_gpio_fun/brightness", .data = "1\n" });
+        try dir.writeFile(io, .{ .sub_path = "pin", .data = "ip -- | lo // GPIO26 = input" });
+        const executable: std.Io.Dir.CreateFileOptions = .{ .permissions = .fromMode(0o755) };
+        try dir.writeFile(io, .{ .sub_path = "pinctrl", .flags = executable, .data =
+            \\#!/bin/sh
+            \\cd "$(dirname "$0")"
+            \\if [ "$1" = get ]; then echo "$2: $(cat pin)"; exit; fi
+            \\shift 2; echo "$* | hi // set" > pin
+            \\
+        });
+        try dir.writeFile(io, .{ .sub_path = "dtoverlay", .flags = executable, .data =
+            \\#!/bin/sh
+            \\cd "$(dirname "$0")"
+            \\[ -e refuse ] && { echo no >&2; exit 1; }
+            \\if [ "$1" = -r ]; then rm device; else touch device; fi
+            \\
+        });
+        var here: [900]u8 = undefined;
+        const path = here[0..try dir.realPathFile(io, ".", &here)];
+        _ = try std.fmt.bufPrintSentinel(&self.device, "{s}/device", .{path}, 0);
+        return .{
+            .io = io,
+            .switches = try std.fmt.bufPrint(&self.paths[0], "{s}/leds", .{path}),
+            .pinctrl = try std.fmt.bufPrint(&self.paths[1], "{s}/pinctrl", .{path}),
+            .dtoverlay = try std.fmt.bufPrint(&self.paths[2], "{s}/dtoverlay", .{path}),
+        };
+    }
+
+    fn need(self: *FakeBoard) [4]Item {
+        return .{
+            .header_pins,
+            .{ .pin = .{ .number = "26", .state = "op dh" } },
+            .power,
+            .{ .overlay = .{ .name = "nfc", .device = std.mem.sliceTo(&self.device, 0) } },
+        };
+    }
+
+    fn expect(self: *FakeBoard, name: []const u8, start: []const u8) !void {
+        var buffer: [64]u8 = undefined;
+        const text = try self.directory.dir.readFile(std.testing.io, name, &buffer);
+        try std.testing.expectStringStartsWith(text, start);
+    }
+
+    /// As the board was before.
+    fn expectUntouched(self: *FakeBoard) !void {
+        try self.expect("leds/ext_5v_out/brightness", "0");
+        try self.expect("leds/ext_usb_gpio_fun/brightness", "1");
+        try self.expect("pin", "ip");
+        try std.testing.expectError(error.FileNotFound, self.directory.dir.access(std.testing.io, "device", .{}));
+    }
+
+    fn expectOn(self: *FakeBoard) !void {
+        try self.expect("leds/ext_5v_out/brightness", "1");
+        try self.expect("leds/ext_usb_gpio_fun/brightness", "0");
+        try self.expect("pin", "op dh");
+        try self.directory.dir.access(std.testing.io, "device", .{});
+    }
+};
+
+test "a pin's state is read without what can't be set" {
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("ip", try pinState("26: ip    -- | lo // GPIO26 = input", &buffer));
+    try std.testing.expectEqualStrings("a5 pn", try pinState("14: a5    pn | hi // GPIO14 = TXD1", &buffer));
+    try std.testing.expectEqualStrings("op dh pd", try pinState("26: op dh pd | hi // GPIO26 = output", &buffer));
+    try std.testing.expectError(error.UnknownAnswer, pinState("no such pin", &buffer));
+}
+
+test "a cap gets what it needs, and the last app to end puts it back" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const need = fake.need();
+    var failed: Item = undefined;
+    var first: Hold = .{ .board = board, .folder = fake.directory.dir };
+    var second: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try first.takeAll(&need, &failed);
+    try fake.expectOn();
+    try second.takeAll(need[0..3], &failed);
+    first.release();
+    try fake.expect("leds/ext_5v_out/brightness", "1");
+    try fake.expect("pin", "op dh");
+    second.release();
+    try fake.expectUntouched();
+    // And again, from the start.
+    try first.takeAll(&need, &failed);
+    try fake.expectOn();
+    first.release();
+    try fake.expectUntouched();
+}
+
+test "the value found is kept when a helper was killed" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const need = fake.need();
+    var failed: Item = undefined;
+    var killed: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try killed.takeAll(&need, &failed);
+    for (killed.records[0..killed.count]) |record| record.close(board.io);
+    var next: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try next.takeAll(&need, &failed);
+    next.release();
+    try fake.expectUntouched();
+}
+
+test "an item that can't be set is named, and the others are put back" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const need = fake.need();
+    var failed: Item = undefined;
+    var held: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try fake.directory.dir.writeFile(board.io, .{ .sub_path = "refuse", .data = "" });
+    try std.testing.expectError(error.ProgramFailed, held.takeAll(&need, &failed));
+    var buffer: [100]u8 = undefined;
+    try std.testing.expectEqualStrings("The overlay nfc didn't load", explain(failed, error.ProgramFailed, &buffer));
+    try fake.expectUntouched();
+    // A system without the 5 V switch, and one without the optional one.
+    try std.testing.expectError(error.FileNotFound, held.takeAll(&.{.{ .switched = .{ .name = "gone" } }}, &failed));
+    try std.testing.expectEqualStrings("This system has no switch gone", explain(failed, error.FileNotFound, &buffer));
+    try held.takeAll(&.{ .{ .switched = .{ .name = "gone", .optional = true } }, .power }, &failed);
+    try fake.expect("leds/ext_5v_out/brightness", "1");
+    held.release();
+    try fake.expect("leds/ext_5v_out/brightness", "0");
+}
+
+test "only what this user can't change needs root" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const need = fake.need();
+    try std.testing.expect(!board.needsRoot(need[0..3]));
+    try std.testing.expect(board.needsRoot(&need));
+    try fake.directory.dir.writeFile(board.io, .{ .sub_path = "device", .data = "" });
+    try std.testing.expect(!board.needsRoot(&need));
+}
