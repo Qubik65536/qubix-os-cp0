@@ -108,6 +108,8 @@ pub const Setting = enum {
     about,
     licences,
     quick_controls,
+    start_with,
+    stock_launcher,
 
     pub fn label(self: Setting) []const u8 {
         return switch (self) {
@@ -138,6 +140,8 @@ pub const Setting = enum {
             .about => "About",
             .licences => "Licences",
             .quick_controls => "Quick Controls",
+            .start_with => "Start with",
+            .stock_launcher => "Stock launcher",
         };
     }
 
@@ -153,6 +157,7 @@ pub const Setting = enum {
             .network_time, .clock, .time_zone => "Date and time",
             .storage, .updates, .about, .licences => "Device",
             .quick_controls => "Quick Controls",
+            .start_with, .stock_launcher => "Launcher",
         };
     }
 

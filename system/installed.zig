@@ -375,6 +375,7 @@ test "official apps come by name after the installed ones, and broken entries ar
     try addEntry(&sample, "log.desktop", "[Desktop Entry]\nName=Log\nExec=/usr/bin/tail -f log\nTerminal=true\n");
     try addEntry(&sample, "new.desktop.temple", "[Desktop Entry]\nName=template\nExec=/opt/new\n");
     try addEntry(&sample, "empty.desktop", "");
+    try addEntry(&sample, "qubix.desktop", "[Desktop Entry]\nName=Qubix\nExec=/usr/bin/qubix launcher open qubix\n");
     try addEntry(&sample, "long.desktop", "[Desktop Entry]\nName=long\nExec=/opt/long\n" ++ @as([64 * 1024]u8, @splat('#')));
     try addEntry(&sample, "notes.txt", "[Desktop Entry]\nName=notes\nExec=/opt/notes\n");
     try sample.directory.dir.createDirPath(std.testing.io, "launcher/applications/folder.desktop");

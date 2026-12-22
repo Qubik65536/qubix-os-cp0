@@ -24,6 +24,8 @@ pub const State = struct {
     adb: ?bool = null,
     /// A second service starts ADB again when the cable comes back.
     has_adb_watcher: bool = false,
+    /// Whether the device starts with Qubix. Null when Qubix isn't installed as a package.
+    starts_qubix: ?bool = null,
 
     /// Reads "NTP=yes" and the like, as timedatectl show prints them.
     fn takeClock(self: *State, text: []const u8) void {
@@ -70,6 +72,16 @@ pub const State = struct {
     }
 };
 
+/// Reads "Next boot  Qubix", as qubix launcher status prints it.
+fn startsQubix(text: []const u8) ?bool {
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const name = std.mem.cutPrefix(u8, line, "Next boot") orelse continue;
+        return std.mem.eql(u8, std.mem.trim(u8, name, " "), "Qubix");
+    }
+    return null;
+}
+
 pub const Wanted = union(enum) {
     network_time: bool,
     ethernet: bool,
@@ -77,6 +89,8 @@ pub const Wanted = union(enum) {
     zone: []const u8,
     /// Such as "2026-12-22 14:05:00".
     time: []const u8,
+    starts_qubix: bool,
+    stock_launcher,
     restart,
     power_off,
 
@@ -87,13 +101,15 @@ pub const Wanted = union(enum) {
             .adb => "Changing ADB",
             .zone => "Changing the time zone",
             .time => "Setting the clock",
+            .starts_qubix => "Changing the launcher",
+            .stock_launcher => "Opening the launcher",
             .restart => "Restarting",
             .power_off => "Turning off",
         };
     }
 };
 
-const Step = enum { nothing, clock, network, adb };
+const Step = enum { nothing, clock, network, adb, launcher };
 
 pub const Services = struct {
     io: std.Io = undefined,
@@ -113,7 +129,7 @@ pub const Services = struct {
     pub fn showSample(self: *Services) void {
         self.is_sample = true;
         self.has_read = true;
-        self.state = .{ .network_time = true, .is_synced = true, .zone = .init("Europe/Lisbon"), .ethernet = .no_cable, .ethernet_name = .init("eth0"), .adb = true };
+        self.state = .{ .network_time = true, .is_synced = true, .zone = .init("Europe/Lisbon"), .ethernet = .no_cable, .ethernet_name = .init("eth0"), .adb = true, .starts_qubix = true };
     }
 
     fn ask(self: *Services, step: Step) void {
@@ -123,6 +139,7 @@ pub const Services = struct {
             .clock => &.{ "env", changes.language, "timedatectl", "show" },
             .network => &.{ "env", changes.language, "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device" },
             .adb => &.{ "env", changes.language, "systemctl", "show", "-p", "Id,LoadState,ActiveState", "adbd.service", "cardputer-adb-hotplug.service" },
+            .launcher => &.{ "qubix", "launcher", "status" },
         };
         self.job = .init(self.io, &self.output);
         _ = self.job.?.start(argv, read_ms);
@@ -152,6 +169,10 @@ pub const Services = struct {
             },
             .adb => {
                 self.state.takeAdb(text);
+                self.ask(.launcher);
+            },
+            .launcher => {
+                self.state.starts_qubix = startsQubix(text);
                 self.step = .nothing;
                 self.has_read = true;
             },
@@ -167,7 +188,8 @@ pub const Services = struct {
             .adb => |on| self.state.adb = on,
             .zone => |zone| self.state.zone.set(zone),
             .time => {},
-            .restart, .power_off => self.problem.set("The emulator doesn't do that."),
+            .starts_qubix => |on| self.state.starts_qubix = on,
+            .stock_launcher, .restart, .power_off => self.problem.set("The emulator doesn't do that."),
         };
         var words: [6][]const u8 = undefined;
         var count: usize = 0;
@@ -178,6 +200,8 @@ pub const Services = struct {
             .adb => |on| &.{ "systemctl", if (on) "enable" else "disable", "--now", if (self.state.has_adb_watcher and !on) "cardputer-adb-hotplug.service" else "adbd.service", if (self.state.has_adb_watcher) (if (on) "cardputer-adb-hotplug.service" else "adbd.service") else "" },
             .zone => |zone| &.{ "timedatectl", "set-timezone", zone },
             .time => |time| &.{ "timedatectl", "set-time", time },
+            .starts_qubix => |on| &.{ "qubix", "launcher", "set", if (on) "qubix" else "stock" },
+            .stock_launcher => &.{ "qubix", "launcher", "open", "stock" },
             .restart => &.{ "systemctl", "reboot" },
             .power_off => &.{ "systemctl", "poweroff" },
         };
@@ -239,4 +263,8 @@ test "the clock, the cable network and ADB are read from what the programs print
     try std.testing.expect(state.adb.? and !state.has_adb_watcher);
     state.takeAdb("Id=adbd.service\nLoadState=not-found\nActiveState=inactive\n");
     try std.testing.expectEqual(null, state.adb);
+
+    try std.testing.expect(startsQubix("Running    Stock\nNext boot  Qubix\n").?);
+    try std.testing.expect(!startsQubix("Running    Qubix\nNext boot  Stock\n").?);
+    try std.testing.expectEqual(null, startsQubix(""));
 }

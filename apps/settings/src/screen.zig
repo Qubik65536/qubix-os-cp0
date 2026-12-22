@@ -45,6 +45,8 @@ pub const Row = enum {
     storage,
     updates,
     licences,
+    start_with,
+    stock_launcher,
 
     const Kind = enum {
         /// Z and C change it, and it is kept in the settings file.
@@ -59,9 +61,9 @@ pub const Row = enum {
 
     fn kind(self: Row) Kind {
         return switch (self) {
-            .ethernet, .adb, .network_time => .linux,
+            .ethernet, .adb, .network_time, .start_with => .linux,
             .networks, .devices, .battery, .clock, .time_zone, .about, .storage, .updates, .licences => .page,
-            .restart, .power_off => .action,
+            .restart, .power_off, .stock_launcher => .action,
             else => .value,
         };
     }
@@ -80,6 +82,8 @@ pub const Row = enum {
             .updates => "Newer versions of Debian's packages",
             .licences => "Qubix OS and the parts by others in it",
             .adb => "For a computer on the USB cable",
+            .start_with => "What opens when the device starts",
+            .stock_launcher => "Opens it now. Apps here close",
             .ethernet => "Needs the side switch on Host",
             .external_keyboards => "Over USB and Bluetooth, in every app",
             else => "",
@@ -111,6 +115,7 @@ pub const Group = enum {
     date_time,
     quick_controls,
     device,
+    launcher,
 
     fn label(self: Group) []const u8 {
         return switch (self) {
@@ -123,6 +128,7 @@ pub const Group = enum {
             .date_time => "Date and time",
             .quick_controls => "Quick Controls",
             .device => "Device",
+            .launcher => "Launcher",
         };
     }
 
@@ -145,6 +151,7 @@ pub const Group = enum {
             .power => &.{ .battery, .ext_power, .grove_power, .restart, .power_off },
             .date_time => &.{ .network_time, .clock, .time_zone },
             .device => &.{ .about, .storage, .updates, .licences },
+            .launcher => &.{ .start_with, .stock_launcher },
             .quick_controls => &.{},
         };
     }
@@ -239,6 +246,7 @@ fn summary(values: *const Values, group: Group, buffer: *[24]u8) []const u8 {
         .date_time => if (the_pages.services.state.network_time) |on| (if (on) "By network" else "By hand") else "",
         .quick_controls => std.fmt.bufPrint(buffer, "{d} on Home", .{settings.panel_rows}),
         .device => "Qubix OS " ++ kit.version,
+        .launcher => if (the_pages.services.state.starts_qubix) |on| (if (on) "Qubix" else "Stock") else "",
     } catch unreachable;
 }
 
@@ -559,6 +567,7 @@ pub const Settings = struct {
         const words, const confirm = switch (row) {
             .restart => .{ "Restart now? Apps close, and what isn't saved is lost.", "Restart" },
             .power_off => .{ "Turn off now? Apps close, and what isn't saved is lost.", "Turn off" },
+            .stock_launcher => .{ "Open the stock launcher? Apps close. Its Qubix tile brings you back.", "Open" },
             else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn off" },
         };
         self.question = .init(.{ .message = words, .confirm_label = confirm, .cancel_label = "Cancel", .default_choice = .cancel });
@@ -571,6 +580,7 @@ pub const Settings = struct {
             .confirmed => the_pages.services.set(switch (self.asked) {
                 .restart => .restart,
                 .power_off => .power_off,
+                .stock_launcher => .stock_launcher,
                 else => .{ .adb = false },
             }),
         }
@@ -588,8 +598,14 @@ pub const Settings = struct {
             },
             .adb => state.adb,
             .network_time => state.network_time,
+            .start_with => state.starts_qubix,
             else => null,
         };
+    }
+
+    /// What the two sides of a switch are called.
+    fn switchLabels(row: Row) *const [2][]const u8 {
+        return if (row == .start_with) &.{ "Stock", "Qubix" } else &.{ "Off", "On" };
     }
 
     fn setLinuxSwitch(self: *Settings, row: Row, on: bool) void {
@@ -598,6 +614,7 @@ pub const Settings = struct {
         switch (row) {
             .ethernet => the_pages.services.set(.{ .ethernet = on }),
             .network_time => the_pages.services.set(.{ .network_time = on }),
+            .start_with => the_pages.services.set(.{ .starts_qubix = on }),
             .adb => if (on) the_pages.services.set(.{ .adb = true }) else self.ask(.adb),
             else => {},
         }
@@ -613,7 +630,10 @@ pub const Settings = struct {
                 .select => {},
                 .confirm => if (!event.repeat) switch (row.kind()) {
                     .page => self.openPage(row),
-                    .action => self.ask(row),
+                    .action => if (row == .stock_launcher and the_pages.services.state.starts_qubix == null)
+                        the_pages.services.problem.set("Only when installed as a package")
+                    else
+                        self.ask(row),
                     .value, .linux => {},
                 },
             }
@@ -701,7 +721,7 @@ pub const Settings = struct {
                 return b.format("{s}", .{valueText(&self.values, row, &buffer)});
             },
             .linux => {
-                if (linuxSwitch(row)) |on| return if (on) "On" else "Off";
+                if (linuxSwitch(row)) |on| return switchLabels(row)[@intFromBool(on)];
                 if (!the_pages.services.has_read) return "...";
                 return if (row == .ethernet and state.ethernet == .no_cable) "No cable" else "None here";
             },
@@ -728,7 +748,7 @@ pub const Settings = struct {
             .value => {},
             .linux => {
                 const on = linuxSwitch(row) orelse return null;
-                return b.tabs(&.{ .selected = @intFromBool(on) }, &.{ "Off", "On" }, .{ .style = .segmented });
+                return b.tabs(&.{ .selected = @intFromBool(on) }, switchLabels(row), .{ .style = .segmented });
             },
             .page, .action => return b.text(row.note()).paddingLeft(.small),
         }
@@ -1224,10 +1244,27 @@ test "what Linux keeps changes with Z and C, and ADB asks before it goes" {
     try std.testing.expectEqualStrings("Asia/Kathmandu", state.zone.get());
 }
 
+test "the launcher that starts first is a choice, and the stock one opens after a question" {
+    const state = &the_pages.services.state;
+    var screen = Settings.showing(.{}, .launcher, 0, null);
+    _ = press(&screen, "z");
+    try std.testing.expect(!state.starts_qubix.?);
+    _ = press(&screen, "c");
+    try std.testing.expect(state.starts_qubix.?);
+    _ = press(&screen, "x\n");
+    try std.testing.expect(screen.question != null);
+    // Without the package there is nothing to choose, and it says so.
+    screen = Settings.showing(.{}, .launcher, 1, null);
+    state.starts_qubix = null;
+    _ = press(&screen, "\n");
+    try std.testing.expect(screen.question == null and screen.problem() != null);
+    the_pages.services.showSample();
+}
+
 test "each screen is built without mistakes, in a small part of the frame's storage" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
-    for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .quick_controls }) |group| {
+    for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .launcher, .quick_controls }) |group| {
         var screen = Settings.showing(.{}, group, 2, if (group == .quick_controls) 1 else null);
         screen.save_error = error.AccessDenied;
         screen.theme = kit.BuiltInTheme.orange.load();
@@ -1243,7 +1280,7 @@ test "every screen renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
-        for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .quick_controls }) |group| {
+        for ([_]?Group{ null, .display, .sound, .wireless, .wired, .keys, .power, .date_time, .device, .launcher, .quick_controls }) |group| {
             var screen = Settings.showing(.{ .mute = true, .airplane = true }, group, 7, null);
             screen.render(&test_canvas, context);
         }

@@ -241,6 +241,8 @@ fn byName(_: void, one: App, other: App) bool {
 }
 
 /// The official apps, in order of name.
+const own_entry = "qubix.desktop";
+
 pub const Entries = struct {
     list: [apps.max_installed]App = undefined,
     count: usize = 0,
@@ -306,6 +308,8 @@ pub const Entries = struct {
         while (files.next(io) catch null) |file| {
             // Also passes over templates, whose names go on after .desktop.
             if (!std.mem.endsWith(u8, file.name, suffix)) continue;
+            // The tile that opens Qubix from the stock launcher.
+            if (std.mem.eql(u8, file.name, own_entry)) continue;
             const found = read(arena, io, folder, file.name, start_folder) catch |err| {
                 std.log.info("left out the app in {s}/{s}: {t}", .{ path, file.name, err });
                 continue;
