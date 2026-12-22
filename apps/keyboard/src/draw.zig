@@ -65,7 +65,7 @@ fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     for (items[0..count], 0..) |*item, index| {
         const line = rowAt(index);
         item.* = .{ .label = keyboard.rowName(line), .value = switch (line) {
-            .usb => "Unplugged",
+            .usb => "Connect",
             .pair => "Pair",
             .saved => "Reconnect",
         } };
