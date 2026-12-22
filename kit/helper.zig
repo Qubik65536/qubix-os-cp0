@@ -25,6 +25,8 @@ const Command = @import("command.zig").Command;
 pub const supported = builtin.os.tag != .windows and builtin.os.tag != .freestanding;
 /// The first argument of a program that runs as a helper.
 pub const flag = "--helper";
+/// The same for the process that does the step, when the helper itself only watches over it.
+const watched_flag = "--helper-step";
 
 /// How often a waiting step looks whether a signal came.
 const signal_check_ms = 250;
@@ -164,9 +166,28 @@ pub const Helper = struct {
 };
 
 var asked_to_stop: std.atomic.Value(bool) = .init(false);
+/// The process that does the step, or 0.
+var watched: std.atomic.Value(i32) = .init(0);
 
-fn onSignal(_: std.posix.SIG) callconv(.c) void {
+fn onSignal(signal: std.posix.SIG) callconv(.c) void {
     asked_to_stop.store(true, .release);
+    const process = watched.load(.acquire);
+    if (process > 0) std.posix.kill(process, signal) catch {};
+}
+
+/// Gives a file or a device to a user, for a step that runs as root. Never through a link, which
+/// could lead anywhere. It asks Linux itself: std's setFileOwner is a panic in Zig 0.17.
+pub fn giveTo(path: []const u8, uid: std.posix.uid_t) !void {
+    if (builtin.os.tag != .linux) return;
+    const linux = std.os.linux;
+    const same_group = std.math.maxInt(linux.gid_t);
+    const name = try std.posix.toPosixPath(path);
+    return switch (linux.errno(linux.fchownat(linux.AT.FDCWD, &name, uid, same_group, linux.AT.SYMLINK_NOFOLLOW))) {
+        .SUCCESS => {},
+        .NOENT => error.FileNotFound,
+        .PERM, .ACCES => error.AccessDenied,
+        else => error.Unexpected,
+    };
 }
 
 /// The step's side.
@@ -240,14 +261,35 @@ pub const Step = struct {
     /// Refuse to run as anyone else.
     root: bool = false,
     run: *const fn (keeper: *Keeper) void,
+    /// Puts things right after `run` crashed or was killed, from what it finds. A step that has
+    /// one runs in a process of its own, and the helper waits for its end.
+    recover: ?*const fn (keeper: *Keeper) void = null,
 };
 
 /// The step that the arguments of a program ask for: null when it was started as an app, and an
 /// error for a step that it doesn't have or for words that no step takes.
 fn stepOf(arguments: []const []const u8, steps: []const Step) error{NoSuchStep}!?Step {
-    if (arguments.len < 2 or !std.mem.eql(u8, arguments[1], flag)) return null;
+    if (arguments.len < 2) return null;
+    if (!std.mem.eql(u8, arguments[1], flag) and !std.mem.eql(u8, arguments[1], watched_flag)) return null;
     if (arguments.len == 3) for (steps) |step| if (std.mem.eql(u8, step.name, arguments[2])) return step;
     return error.NoSuchStep;
+}
+
+/// Runs a step in a process of its own, and its `recover` when that ends badly.
+fn watchOver(keeper: *Keeper, step: Step, program: []const u8) void {
+    var child = std.process.spawn(keeper.io, .{ .argv = &.{ program, watched_flag, step.name } }) catch |err| {
+        std.log.info("helper {s}: {t}", .{ step.name, err });
+        return keeper.failed("Can't start the helper", .{});
+    };
+    watched.store(child.id.?, .release);
+    // A signal that came before there was somebody to pass it to.
+    if (asked_to_stop.load(.acquire)) std.posix.kill(child.id.?, .TERM) catch {};
+    const ended_well = if (child.wait(keeper.io)) |term| term.success() else |_| false;
+    watched.store(0, .release);
+    if (ended_well) return;
+    std.log.info("helper {s}: it crashed or was killed, putting things right", .{step.name});
+    keeper.failed("The helper stopped", .{});
+    step.recover.?(keeper);
 }
 
 /// Runs the step this program was started for and returns true, or returns false when it was
@@ -269,7 +311,14 @@ pub fn serve(init: std.process.Init, steps: []const Step) !bool {
     }
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = onSignal }, .mask = std.posix.sigemptyset(), .flags = 0 };
     for ([_]std.posix.SIG{ .TERM, .INT, .HUP }) |signal| std.posix.sigaction(signal, &action, null);
-    step.run(&keeper);
+    if (step.recover != null and std.mem.eql(u8, words[1], flag)) {
+        var own: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const length = std.process.executablePath(init.io, &own) catch {
+            keeper.failed("Can't find its own program", .{});
+            return true;
+        };
+        watchOver(&keeper, step, own[0..length]);
+    } else step.run(&keeper);
     return true;
 }
 
@@ -308,7 +357,7 @@ test "a helper with root is started through sudo without a question, and undoes 
     const sudo = try writeScript(&directory, "sudo",
         \\#!/bin/sh
         \\cd "$(dirname "$0")"
-        \\echo "$@" > words
+        \\printf '%s\n' "$*" > words
         \\echo "ready 3 4"
         \\read line
         \\echo undone > after
@@ -374,6 +423,59 @@ test "a step waits until the app's end of the pipe closes" {
     keeper.hold();
     var buffer: [32]u8 = undefined;
     try std.testing.expectEqualStrings("ready 7\n", try directory.dir.readFile(io, "said", &buffer));
+}
+
+var recoveries: usize = 0;
+
+fn countRecovery(_: *Keeper) void {
+    recoveries += 1;
+}
+
+test "a step that crashes is put right, one that ends isn't touched" {
+    if (!supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const output = try directory.dir.createFile(io, "said", .{ .read = true });
+    defer output.close(io);
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var keeper: Keeper = .{ .io = io, .environment = &environment, .input = undefined, .output = output };
+    const step: Step = .{ .name = "usb", .run = doNothing, .recover = countRecovery };
+    recoveries = 0;
+    for ([_][]const u8{ "exit 0", "kill -9 $$", "kill -ABRT $$" }, [_]usize{ 0, 1, 2 }) |end, wanted| {
+        var script: [100]u8 = undefined;
+        var path: [1024]u8 = undefined;
+        const program = try writeScript(&directory, "app", try std.fmt.bufPrint(&script, "#!/bin/sh\n[ \"$*\" = '--helper-step usb' ] || exit 0\n{s}\n", .{end}), &path);
+        watchOver(&keeper, step, program);
+        try std.testing.expectEqual(wanted, recoveries);
+    }
+    var buffer: [100]u8 = undefined;
+    try std.testing.expectEqualStrings("failed The helper stopped\nfailed The helper stopped\n", try directory.dir.readFile(io, "said", &buffer));
+}
+
+test "a file is given to a user, a link's target isn't" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const io = std.testing.io;
+    const linux = std.os.linux;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "node", .data = "" });
+    try directory.dir.symLink(io, "node", "link", .{});
+    var here: [900]u8 = undefined;
+    var path: [1024]u8 = undefined;
+    const folder = here[0..try directory.dir.realPathFile(io, ".", &here)];
+    const before = linux.getuid();
+    // Only root can give a file away.
+    const user = if (linux.geteuid() == 0) 1234 else before;
+    for ([_][]const u8{ "link", "node" }, [_]linux.uid_t{ before, user }) |name, owner| {
+        try giveTo(try std.fmt.bufPrint(&path, "{s}/{s}", .{ folder, name }), user);
+        var status: linux.Statx = undefined;
+        const node = try std.posix.toPosixPath(try std.fmt.bufPrint(&path, "{s}/node", .{folder}));
+        try std.testing.expectEqual(.SUCCESS, linux.errno(linux.statx(linux.AT.FDCWD, &node, 0, .{ .UID = true }, &status)));
+        try std.testing.expectEqual(owner, status.uid);
+    }
+    try std.testing.expectError(error.FileNotFound, giveTo("/no/such/file", user));
 }
 
 test "a lock that another copy holds is waited for, then refused" {

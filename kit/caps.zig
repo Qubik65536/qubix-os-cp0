@@ -191,10 +191,12 @@ const Hold = struct {
     records: [max_items]std.Io.File = undefined,
     count: usize = 0,
 
-    /// A file in the folder that every app of the user can lock.
+    /// A file in the folder that every app of the user can lock. The user can put anything in
+    /// that folder, so a step that runs as root must not follow a link there.
     fn open(self: *Hold, name: []const u8) !std.Io.File {
         const io = self.board.io;
-        const file = try self.folder.createFile(io, name, .{ .truncate = false, .read = true });
+        const handle = try std.posix.openat(self.folder.handle, name, .{ .ACCMODE = .RDWR, .CREAT = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o644);
+        const file: std.Io.File = .{ .handle = handle, .flags = .{ .nonblocking = false } };
         if (builtin.os.tag == .linux) if (self.user) |uid| file.setOwner(io, uid, null) catch {};
         return file;
     }
@@ -310,8 +312,8 @@ pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
     // In memory, gone after a restart as the values are.
     const folder_path = std.fmt.bufPrint(&path, "/run/user/{d}/qubix", .{uid}) catch unreachable;
     std.Io.Dir.cwd().createDirPath(io, folder_path) catch {};
-    if (std.os.linux.geteuid() == 0) std.Io.Dir.cwd().setFileOwner(io, folder_path, uid, null, .{}) catch {};
-    const folder = std.Io.Dir.cwd().openDir(io, folder_path, .{}) catch |err| {
+    if (std.os.linux.geteuid() == 0) helpers.giveTo(folder_path, uid) catch {};
+    const folder = std.Io.Dir.cwd().openDir(io, folder_path, .{ .follow_symlinks = false }) catch |err| {
         std.log.info("cap: {s}: {t}", .{ folder_path, err });
         return keeper.failed("No folder {s}", .{folder_path});
     };
@@ -522,6 +524,18 @@ test "the value found is kept when a helper was killed" {
     try next.takeAll(&need, &failed);
     next.release();
     try fake.expectUntouched();
+}
+
+test "a link in the user's folder isn't followed" {
+    if (!helpers.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    try fake.directory.dir.symLink(io, "elsewhere", "caps.lock", .{});
+    var held: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try std.testing.expectError(error.SymLinkLoop, held.open("caps.lock"));
+    try std.testing.expectError(error.FileNotFound, fake.directory.dir.access(io, "elsewhere", .{}));
 }
 
 test "an item that can't be set is named, and the others are put back" {
