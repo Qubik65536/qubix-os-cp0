@@ -38,6 +38,10 @@ const notice_ms = 50;
 /// How long the message about an app that failed stays, unless a key comes first.
 const message_ms = 6000;
 
+/// The browser catalogue has no packages, and what removes them doesn't build there. Its field is always
+/// null.
+const Remover = if (builtin.os.tag == .freestanding) noreturn else *Removing;
+
 /// Whether a letter was pressed that opens a screen. A held one opens it once.
 fn isLetter(event: kit.KeyEvent, letter: u8) bool {
     return event.phase() == .press and !event.ctrl and !event.alt and event.key == .character and event.key.character == letter;
@@ -149,7 +153,7 @@ pub const System = struct {
     /// The volume and the brightness of the device. Null in tests and in the browser.
     controls: ?*kit.DeviceControls = null,
     /// Removes apps and brings them back, over Home and All apps. Without it no menu offers that.
-    removing: ?*Removing = null,
+    removing: ?Remover = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, all, search: Search, app: App } = .home,
     /// All apps, which stays as it was behind Search and what covers the screen.
