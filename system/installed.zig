@@ -16,7 +16,7 @@ const App = apps.App;
 pub const program_name = if (builtin.os.tag == .windows) "app.exe" else "app";
 
 /// The value of `key = ...` in an app.conf, or null when it has none.
-fn valueIn(conf: []const u8, key: []const u8) ?[]const u8 {
+pub fn valueIn(conf: []const u8, key: []const u8) ?[]const u8 {
     var lines = std.mem.tokenizeAny(u8, conf, "\r\n");
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t");

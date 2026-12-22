@@ -20,8 +20,13 @@ const max_file = 32 * 1024;
 
 const Error = error{ NoCommand, UnclosedQuote, TooManyArguments, InvalidCommand, InvalidName, NotAnApp } || std.mem.Allocator.Error;
 
+/// The folder of the desktop entries, or null where there is none.
+pub fn folderPath(environment: *const std.process.Environ.Map) ?[]const u8 {
+    return environment.get("QUBIX_DESKTOP_ENTRIES") orelse default_folder;
+}
+
 /// The value of a key in the group [Desktop Entry], as it is written there.
-fn valueOf(text: []const u8, key: []const u8) ?[]const u8 {
+pub fn valueOf(text: []const u8, key: []const u8) ?[]const u8 {
     var in_group = false;
     var lines = std.mem.tokenizeAny(u8, text, "\r\n");
     while (lines.next()) |whole| {
@@ -275,7 +280,7 @@ pub const Entries = struct {
     /// Without the folder there are no apps. The strings live as long as the arena, and the pictures
     /// until the entries have been read twice more.
     pub fn refresh(self: *Entries, arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
-        const path = environment.get("QUBIX_DESKTOP_ENTRIES") orelse default_folder orelse return;
+        const path = folderPath(environment) orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch {
             self.count = 0;
             self.changed = null;
