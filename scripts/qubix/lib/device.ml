@@ -19,6 +19,7 @@ pid=$(display_owner) || pid=""
 if [ -n "$pid" ]; then uid=$(stat -c %u "/proc/$pid"); else uid=${QUBIX_DEVICE_UID:-1000}; fi
 user=$(id -nu "$uid") || { echo "no user with ID $uid" >&2; exit 1; }
 home=$(getent passwd "$user" | cut -d: -f6)
+shell=$(getent passwd "$user" | cut -d: -f7)
 dir="$home/qubix-dev"
 apps="$dir/home/.local/share/qubix/apps"
 as_user() {
@@ -56,7 +57,7 @@ run)
   setup="$dir/home/.config/qubix/setup.conf"
   if [ -n "$app" ]; then setup="$dir/setup-done.conf"; printf 'greeted yes\ntour-offered yes\n' >"$setup"; fi
   # ADB's shell has a temporary folder that isn't there on this device, and rustc would use it.
-  as_user env -u TMPDIR HOME="$home" QUBIX_HOME="$dir/home" QUBIX_APPS="$apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
+  as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
 stop)

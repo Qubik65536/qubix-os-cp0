@@ -157,8 +157,6 @@ Uninstalled my-app from the device. A running Home drops it when you open any ap
 - **Built-in apps** come with `push`, not with `install --device`. After a change to Calculator,
   use `./qubix push calculator`.
 
-This was tested with a stand-in for `adb`. It hasn't been tried on a real device yet.
-
 ## Run an app's tests
 
 ```console
