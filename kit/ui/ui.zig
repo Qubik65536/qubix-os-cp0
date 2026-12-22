@@ -86,6 +86,7 @@ pub const ListState = keys.ListState;
 pub const Prompt = prompts.Prompt;
 pub const Nav = keys.Nav;
 pub const Role = elements.Role;
+pub const ScrollData = components.ScrollData;
 pub const Space = elements.Space;
 pub const TabStyle = components.TabStyle;
 pub const TabsState = keys.TabsState;
@@ -96,6 +97,7 @@ pub const dense_height = components.dense_height;
 pub const field_height = components.field_height;
 pub const row_height = components.row_height;
 pub const screen_gap = components.screen_gap;
+pub const drawScrollBar = components.drawScrollBar;
 /// Cells of a title: half the bar. The title bar cuts a longer one, keeping its start or its
 /// end and a suffix whole, as the screen's title_fit says.
 pub const title_room = widgets.title_room;

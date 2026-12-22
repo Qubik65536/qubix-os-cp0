@@ -50,9 +50,23 @@ pub const DeviceStatus = struct {
 /// A key and its action, for the hint bar.
 pub const Hint = struct { key: []const u8, action: []const u8 };
 
+/// The gaps of a hint bar: before an action, after it, and from one page dot to the next.
+pub const BarSpacing = struct {
+    action: i32 = 5,
+    hint: i32 = 10,
+    dot: usize = dot_advance,
+
+    /// For a bar with much in it, as on Home.
+    pub const tight: BarSpacing = .{ .action = 4, .hint = 6, .dot = 6 };
+};
+
 /// The room a hint takes in the hint bar: its badge, a gap, its action and a wider gap.
+fn hintWidthWith(hint: Hint, spacing: BarSpacing) i32 {
+    return mono.measure(hint.key) + 8 + spacing.action + mono.measure(hint.action) + spacing.hint;
+}
+
 pub fn hintWidth(hint: Hint) i32 {
-    return mono.measure(hint.key) + 8 + 5 + mono.measure(hint.action) + 10;
+    return hintWidthWith(hint, .{});
 }
 
 /// Past this many pages the page dots would be hard to count.
@@ -64,6 +78,8 @@ const dot_advance = 8;
 pub const PageIndicator = struct {
     count: usize,
     current: usize,
+    /// From one dot to the next.
+    step: usize = dot_advance,
 
     fn text(self: PageIndicator, buffer: *[16]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}/{d}", .{ self.current + 1, self.count }) catch "";
@@ -71,24 +87,28 @@ pub const PageIndicator = struct {
 
     /// Whether the dots fit, with this much room at the right end of the hint bar.
     fn hasDots(self: PageIndicator, room: i32) bool {
-        return self.count <= max_dots and @as(i32, @intCast(self.count * dot_advance)) + 4 <= room;
+        return self.count <= max_dots and @as(i32, @intCast(self.count * self.step)) + 4 <= room;
     }
 
     /// The width it takes, its margin included, with this much room. The number is as wide as
     /// that of the last page, so the hints beside it don't depend on the page.
     pub fn width(self: PageIndicator, room: i32) i32 {
-        if (self.hasDots(room)) return @intCast(self.count * dot_advance + 4);
+        if (self.hasDots(room)) return @intCast(self.count * self.step + 4);
         var buffer: [16]u8 = undefined;
         const last: PageIndicator = .{ .count = self.count, .current = self.count -| 1 };
         return mono.measure(last.text(&buffer)) + 8;
     }
 };
 
+fn roomForPagesWith(hints: []const Hint, spacing: BarSpacing) i32 {
+    var used: i32 = 4;
+    for (hints) |hint| used += hintWidthWith(hint, spacing);
+    return canvases.width - used;
+}
+
 /// The room right of the hints for the page indicator.
 pub fn roomForPages(hints: []const Hint) i32 {
-    var used: i32 = 4;
-    for (hints) |hint| used += hintWidth(hint);
-    return canvases.width - used;
+    return roomForPagesWith(hints, .{});
 }
 
 fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32, strength: u3) void {
@@ -234,6 +254,11 @@ pub fn drawLevelNotice(canvas: *Canvas, theme: *const Theme, level: events.Level
 
 /// The keys of this screen and their actions, and the page indicator.
 pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pages: ?PageIndicator) void {
+    drawHintBarWith(canvas, theme, hints, pages, .{});
+}
+
+/// The hint bar with gaps of its own.
+pub fn drawHintBarWith(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pages: ?PageIndicator, spacing: BarSpacing) void {
     const height = canvases.height - hint_bar_top;
     canvas.fill(.{ .x = 0, .y = hint_bar_top, .w = canvases.width, .h = height }, theme.background);
     canvas.fill(.{ .x = 0, .y = hint_bar_top, .w = canvases.width, .h = 1 }, theme.main);
@@ -246,20 +271,20 @@ pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pa
         const badge_width = mono.measure(hint.key) + 8;
         canvas.fill(.{ .x = x, .y = badge_top, .w = badge_width, .h = badge_height }, theme.main);
         mono.draw(canvas, x + 4, text_top, hint.key, theme.text_on_main);
-        x += badge_width + 5;
-        mono.draw(canvas, x, text_top, hint.action, theme.text);
-        x += mono.measure(hint.action) + 10;
+        mono.draw(canvas, x + badge_width + spacing.action, text_top, hint.action, theme.text);
+        x += hintWidthWith(hint, spacing);
     }
 
-    const indicator = pages orelse return;
-    if (!indicator.hasDots(roomForPages(hints))) {
+    var indicator = pages orelse return;
+    indicator.step = spacing.dot;
+    if (!indicator.hasDots(roomForPagesWith(hints, spacing))) {
         var buffer: [16]u8 = undefined;
         return mono.drawRightAligned(canvas, canvases.width - 4, text_top, indicator.text(&buffer), theme.highlight);
     }
     for (0..indicator.count) |page| {
-        const from_right: i32 = @intCast((indicator.count - page) * dot_advance);
+        const from_right: i32 = @intCast((indicator.count - 1 - page) * indicator.step);
         const color = if (page == indicator.current) theme.highlight else theme.main;
-        canvas.fill(.{ .x = canvases.width - 2 - from_right, .y = hint_bar_top + 8, .w = 4, .h = 4 }, color);
+        canvas.fill(.{ .x = canvases.width - 10 - from_right, .y = hint_bar_top + 8, .w = 4, .h = 4 }, color);
     }
 }
 
@@ -465,4 +490,25 @@ test "many pages show as a number, and so do dots that would reach the hints" {
     drawHintBar(&expected, &test_theme, &hints, null);
     try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width - many.width(room), .h = canvases.height }));
     try std.testing.expect(!samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+}
+
+test "Home's four hints leave room for six dots, or for the longest page number" {
+    const test_theme = themes.BuiltIn.default.load();
+    const hints = [_]Hint{ .{ .key = "ent", .action = "open" }, .{ .key = "tab", .action = "menu" }, .{ .key = "spc", .action = "find" }, .{ .key = "a", .action = "all" } };
+    const last: PageIndicator = .{ .count = 32, .current = 31 };
+    for ([_]PageIndicator{ .{ .count = 1, .current = 0 }, .{ .count = 6, .current = 5 }, .{ .count = 7, .current = 6 }, .{ .count = 14, .current = 11 }, last }) |pages| {
+        drawn.clear(test_theme.background);
+        drawHintBarWith(&drawn, &test_theme, &hints, pages, .tight);
+        expected.clear(test_theme.background);
+        drawHintBarWith(&expected, &test_theme, &hints, null, .tight);
+        // The hints are whole, with a clear space after them, and the pages show.
+        const hints_right = canvases.width - roomForPagesWith(&hints, .tight);
+        try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = hints_right, .h = canvases.height }));
+        try std.testing.expect(!samePart(.{ .x = hints_right, .y = 0, .w = canvases.width - hints_right, .h = canvases.height }));
+        // The last pixels of the bar stay empty too: nothing is cut there.
+        try std.testing.expect(samePart(.{ .x = canvases.width - 3, .y = 0, .w = 3, .h = canvases.height }));
+    }
+    const room = roomForPagesWith(&hints, .tight);
+    try std.testing.expect((PageIndicator{ .count = 6, .current = 0, .step = BarSpacing.tight.dot }).hasDots(room));
+    try std.testing.expect(!(PageIndicator{ .count = 7, .current = 0, .step = BarSpacing.tight.dot }).hasDots(room));
 }

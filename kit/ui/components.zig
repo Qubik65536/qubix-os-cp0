@@ -315,7 +315,8 @@ pub fn input(ui: *Ui, field: *const TextField, prompt: []const u8) *Element {
     return ui.new(.{ .input = .{ .field = field, .prompt = prompt } }).fillWidth();
 }
 
-const ScrollData = struct { first: usize, visible: usize, total: usize };
+/// Which rows of how many are in view, for a scroll bar.
+pub const ScrollData = struct { first: usize, visible: usize, total: usize };
 
 /// The thumb of a scroll bar: as long as the part in view, but at least a pixel, at the top for
 /// the first rows and at the bottom for the last.
@@ -328,7 +329,8 @@ fn thumbOf(data: ScrollData, height: i32) struct { top: i32, length: i32 } {
     return .{ .top = @divTrunc((height - length) * first, total - visible), .length = length };
 }
 
-fn drawScrollBar(data: ScrollData, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
+/// The scroll bar on a canvas, for a screen that draws itself. Nothing when every row is in view.
+pub fn drawScrollBar(data: ScrollData, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
     if (data.total <= data.visible) return;
     const thumb = thumbOf(data, rect.h);
     canvas.fill(.{ .x = rect.x, .y = rect.y + thumb.top, .w = rect.w, .h = thumb.length }, theme.main);

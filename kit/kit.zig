@@ -114,6 +114,7 @@ pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
 /// A line too long for its room, which scrolls to its end and starts over. See marquee.zig.
 pub const Marquee = marquee.Marquee;
+pub const drawMarqueeLine = marquee.drawLine;
 pub const ListOptions = ui.screens.ListOptions;
 /// An app that is a menu of pages, each with its own state. See ui/navigation.zig.
 pub const MenuApp = ui.navigation.MenuApp;
