@@ -14,6 +14,7 @@ const Headphones = @import("headphones.zig").Headphones;
 const library_module = @import("library.zig");
 const look = @import("look.zig");
 const minimal = @import("minimal.zig");
+const phone_cover = @import("phone_cover.zig");
 const playback_module = @import("playback.zig");
 const receiver_module = @import("receiver.zig");
 const record = @import("record.zig");
@@ -33,6 +34,8 @@ const moving_ms = 100;
 const hidden_ms = 200;
 /// How often to look at the headphones and at Bluetooth while nothing plays.
 const idle_ms = 500;
+/// The shortest time between two moves of lines that scroll.
+const scroll_ms = 25;
 /// Back restarts a song that has played for longer than this.
 const restart_ms = 3000;
 /// How far a reel or a record turns in a millisecond.
@@ -173,6 +176,8 @@ pub const Options = struct {
     receiver: Receiver,
     headphones: Headphones,
     mute: StreamMute,
+    /// Where the cover of a phone's song goes, without its number, or null to have none.
+    phone_covers_path: ?[]const u8 = null,
     /// Where the look is kept, or null to keep it nowhere.
     config_path: ?[]const u8 = null,
     settings_path: ?[]const u8 = null,
@@ -187,6 +192,14 @@ pub const Music = struct {
     covers: Covers,
     playback: Playback,
     receiver: Receiver,
+    /// Gets the covers of the phone that plays here, one at a time.
+    phone: phone_cover.PhoneCover = .{},
+    phone_covers_path: ?[]const u8,
+    /// The file with the last cover of the phone, and its name there.
+    phone_file: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    phone_file_length: usize = 0,
+    phone_cover_name: Text = .{},
+    phone_covers: u32 = 0,
     headphones: Headphones,
     mute: StreamMute,
     config_path: ?[]const u8,
@@ -217,6 +230,8 @@ pub const Music = struct {
     question_ms: u32 = 0,
     notice: Notice = .{},
     turn: f32 = 0,
+    /// The lines that are too long.
+    scroll: look.Scroll = .{},
     /// The other device played at the last tick.
     was_streaming: bool = false,
     is_front: bool = true,
@@ -232,6 +247,7 @@ pub const Music = struct {
             .covers = options.covers,
             .playback = options.playback,
             .receiver = options.receiver,
+            .phone_covers_path = options.phone_covers_path,
             .headphones = options.headphones,
             .mute = options.mute,
             .config_path = options.config_path,
@@ -395,6 +411,16 @@ pub const Music = struct {
         if (self.look == .minimal) self.say(notice_ms, "volume {d}", .{self.values.volume});
     }
 
+    /// The orange keys for the music, also while another app is in front.
+    pub fn mediaKey(self: *Music, key: kit.Media) void {
+        self.is_dirty = true;
+        switch (key) {
+            .play => self.toggle(),
+            .next => self.skip(true),
+            .previous => self.skip(false),
+        }
+    }
+
     fn openSongs(self: *Music) void {
         self.notice.left_ms = 0;
         self.has_selected = false;
@@ -472,6 +498,10 @@ pub const Music = struct {
     }
 
     pub fn handleKey(self: *Music, event: kit.KeyEvent) kit.Action {
+        if (kit.Media.of(event)) |key| {
+            self.mediaKey(key);
+            return .none;
+        }
         if (self.receiver.question != null) {
             self.handleQuestionKey(event);
             return .none;
@@ -596,6 +626,63 @@ pub const Music = struct {
         self.mute.work();
     }
 
+    fn dropPhoneCover(self: *Music) void {
+        if (self.phone_file_length == 0) return;
+        std.Io.Dir.cwd().deleteFile(self.io, self.phone_file[0..self.phone_file_length]) catch {};
+        self.phone_file_length = 0;
+    }
+
+    /// Puts the picture that has come into a file of its own, for ffmpeg.
+    fn keepPhoneCover(self: *Music) !void {
+        self.dropPhoneCover();
+        self.phone_covers +%= 1;
+        const path = try std.fmt.bufPrint(&self.phone_file, "{s}-{d}.jpg", .{ self.phone_covers_path orelse return, self.phone_covers });
+        var file = try std.Io.Dir.cwd().createFileAtomic(self.io, path, .{
+            .permissions = if (builtin.os.tag == .windows) .default_file else .fromMode(0o600),
+            .make_path = true,
+            .replace = true,
+        });
+        defer file.deinit(self.io);
+        try file.file.writeStreamingAll(self.io, self.phone.picture());
+        try file.replace(self.io);
+        self.phone_file_length = path.len;
+        self.phone_cover_name.set(self.phone.name());
+        self.is_dirty = true;
+    }
+
+    fn workPhoneCover(self: *Music, elapsed_ms: u32) void {
+        const device = if (self.isRemote() and !self.receiver.is_sample) self.receiver.current() else null;
+        const address = if (device) |each| phone_cover.addressOf(each.path.slice()) else null;
+        if (address == null) self.dropPhoneCover();
+        switch (self.phone.work(address, if (device) |each| each.cover.slice() else "", elapsed_ms)) {
+            .cover => self.keepPhoneCover() catch |err| std.log.info("can't keep a cover: {t}", .{err}),
+            .nothing, .no_cover => {},
+        }
+    }
+
+    /// The song of the other device as one with a cover beside it, or null while there is none.
+    fn remoteEntry(self: *Music) ?Entry {
+        const device = self.receiver.current() orelse return null;
+        const name = device.cover.slice();
+        if (name.len == 0) return null;
+        var entry: Entry = .{ .path = "", .title = "", .artist = "", .album = "", .beside = "", .seconds = 0, .cover = .none, .cover_offset = 0, .cover_length = 0 };
+        if (self.receiver.is_sample) {
+            entry.cover = .drawn;
+            entry.cover_offset = std.fmt.parseInt(u64, name, 10) catch return null;
+        } else {
+            // That of the song before stays until the next one is here, but isn't shown.
+            if (self.phone_file_length == 0 or !std.mem.eql(u8, name, self.phone_cover_name.slice())) return null;
+            entry.beside = self.phone_file[0..self.phone_file_length];
+        }
+        return entry;
+    }
+
+    /// The song on the screen, for its cover.
+    fn playingEntry(self: *Music) ?Entry {
+        if (self.isRemote()) return self.remoteEntry();
+        return if (self.has_song) self.song.entry else null;
+    }
+
     fn workHeadphones(self: *Music, elapsed_ms: u32) void {
         if (!self.headphones.work(elapsed_ms)) return;
         if (self.playback.is_playing) {
@@ -642,6 +729,11 @@ pub const Music = struct {
             interval = @min(interval, wanted);
         };
         if (self.covers.isBusy() or self.mute.isBusy()) interval = @min(interval, 50);
+        if (self.phone.interval()) |wanted| interval = @min(interval, wanted);
+        // Lines of different lengths move at moments of their own.
+        if (self.is_front) if (self.scroll.tickInterval()) |wanted| {
+            interval = @min(interval, @max(wanted, scroll_ms));
+        };
         if (self.notice.left_ms > 0) interval = @min(interval, moving_ms);
         return interval;
     }
@@ -650,6 +742,7 @@ pub const Music = struct {
         self.workPlayback(elapsed_ms);
         self.workHeadphones(elapsed_ms);
         self.workReceiver(elapsed_ms);
+        self.workPhoneCover(elapsed_ms);
         self.workLibrary();
         if (self.controls) |*controls| {
             controls.poll();
@@ -665,9 +758,10 @@ pub const Music = struct {
         }
         // Covers are for the eye only.
         if (self.is_front) {
+            if (self.scroll.tick(elapsed_ms)) self.is_dirty = true;
             var rows: [visible_rows]Entry = undefined;
-            const playing: ?*const Entry = if (self.has_song) &self.song.entry else null;
-            if (self.covers.work(playing, if (self.screen == .songs) self.visibleSongs(&rows) else &.{})) self.is_dirty = true;
+            const playing = self.playingEntry();
+            if (self.covers.work(if (playing) |*entry| entry else null, if (self.screen == .songs) self.visibleSongs(&rows) else &.{})) self.is_dirty = true;
         }
     }
 
@@ -691,6 +785,8 @@ pub const Music = struct {
     pub fn close(self: *Music) void {
         self.playback.stop();
         self.receiver.close();
+        self.phone.close();
+        self.dropPhoneCover();
         self.mute.close();
         self.covers.close();
         self.library.close();
@@ -703,6 +799,7 @@ pub const Music = struct {
         if (self.isRemote()) {
             const device = self.receiver.current().?;
             const title = device.title.slice();
+            const remote = self.remoteEntry();
             return .{
                 .title = if (title.len > 0) title else "Music",
                 .artist = device.artist.slice(),
@@ -713,6 +810,8 @@ pub const Music = struct {
                 .volume = self.values.volume,
                 .is_muted = self.values.mute or self.mute.is_muted,
                 .device = if (device.name.isEmpty()) "another device" else device.name.slice(),
+                .art = if (remote) |*each| self.covers.ofPlayer(each, size) else .{},
+                .scroll = &self.scroll,
             };
         }
         const entry = &self.song.entry;
@@ -728,6 +827,7 @@ pub const Music = struct {
             .is_muted = self.values.mute,
             .next = if (next < self.library.count()) self.library.entry(next).title else "",
             .art = self.covers.ofPlayer(entry, size),
+            .scroll = &self.scroll,
         };
     }
 
@@ -751,8 +851,14 @@ pub const Music = struct {
         const ink = if (selected) theme.text_on_main else theme.text;
         look.fill(canvas, 4, y, 308, 25, if (selected) theme.main else theme.tile);
         self.covers.ofList(&entry).draw(canvas, .{ .x = 5, .y = y, .w = covers_module.small, .h = covers_module.small }, theme);
-        look.text(canvas, 38, y + 4, 27, entry.title, if (selected) theme.text_on_main else theme.name);
-        look.text(canvas, 38, y + 15, 27, if (entry.artist.len > 0) entry.artist else "Unknown artist", ink);
+        const cells = 27;
+        const artist = if (entry.artist.len > 0) entry.artist else "Unknown artist";
+        if (selected) {
+            look.text(canvas, &self.scroll, 38, y + 4, cells, entry.title, ink);
+            look.text(canvas, &self.scroll, 38, y + 15, cells, artist, ink);
+        } else for ([_][]const u8{ entry.title, artist }, [_]kit.Color{ theme.name, ink }, [_]i32{ 4, 15 }) |text, color, down| {
+            kit.drawMarqueeLine(canvas, 38, y + down, cells * kit.mono.advance, text, 0, color);
+        }
         var buffer: [16]u8 = undefined;
         if (entry.seconds > 0) kit.mono.drawRightAligned(canvas, 306, y + 9, look.time(&buffer, entry.seconds), ink);
         if (self.source == .here and self.song.number == number) look.mark(canvas, 258, y + 9, self.playback.is_playing, if (selected) theme.text_on_main else theme.highlight);
@@ -854,10 +960,21 @@ pub const Music = struct {
         switch (self.screen) {
             .player => if (self.isRemote() or self.has_song) {
                 const now = self.nowPlaying();
+                self.scroll.begin(&.{ @tagName(self.look), now.title, now.artist, now.device orelse "", now.next });
                 self.look.draw(&now, canvas, theme);
-            } else self.drawEmpty(canvas, theme),
-            .songs => self.drawSongs(canvas, theme),
-            .sources => self.drawSources(canvas, theme),
+            } else {
+                self.scroll.begin(&.{});
+                self.drawEmpty(canvas, theme);
+            },
+            .songs => {
+                const is_there = self.songs.selected < self.library.count();
+                self.scroll.begin(&.{ "songs", if (is_there) self.library.entry(self.songs.selected).path else "" });
+                self.drawSongs(canvas, theme);
+            },
+            .sources => {
+                self.scroll.begin(&.{});
+                self.drawSources(canvas, theme);
+            },
         }
         if (self.receiver.question != null) return self.drawQuestion(canvas, theme);
         if (self.notice.left_ms > 0) drawNotice(canvas, theme, self.notice.text());
@@ -923,6 +1040,10 @@ pub const Example = enum {
     remote_cassette,
     remote_record,
     remote_minimal,
+    /// Long names, a second and a half after the song has started.
+    long_cassette,
+    long_record,
+    long_minimal,
     songs,
     sources,
     visible,
@@ -957,8 +1078,8 @@ pub fn showExample(music: *Music, io: std.Io, example: Example) void {
     music.play(if (example == .no_cover) samples.songs.len - 1 else 2);
     music.playback.placeAt(72_000);
     music.look = switch (example) {
-        .record, .remote_record => .record,
-        .minimal, .remote_minimal, .paused => .minimal,
+        .record, .remote_record, .long_record => .record,
+        .minimal, .remote_minimal, .long_minimal, .paused => .minimal,
         else => .cassette,
     };
     switch (example) {
@@ -966,6 +1087,15 @@ pub fn showExample(music: *Music, io: std.Io, example: Example) void {
         .remote_cassette, .remote_record, .remote_minimal => {
             sample_device.connect(&music.receiver);
             music.receiver.devices[0].position_ms = 14_000;
+            music.workReceiver(0);
+        },
+        .long_cassette, .long_record, .long_minimal => {
+            sample_device.connect(&music.receiver);
+            const device = &music.receiver.devices[0];
+            device.name.set("Sample Phone with a Long Name");
+            device.title.set("A Garden Made of Glass and Afternoon Light (Live)");
+            device.artist.set("Nora Vale and the Greenhouse Orchestra");
+            device.position_ms = 71_000;
             music.workReceiver(0);
         },
         .songs => music.openSongs(),
@@ -980,7 +1110,8 @@ pub fn showExample(music: *Music, io: std.Io, example: Example) void {
     }
     music.turn = @mod(3.3 * 2.2, std.math.tau);
     var rows: [visible_rows]Entry = undefined;
-    while (music.covers.work(&music.song.entry, if (music.screen == .songs) music.visibleSongs(&rows) else &.{})) {}
+    const playing = music.playingEntry();
+    while (music.covers.work(if (playing) |*entry| entry else null, if (music.screen == .songs) music.visibleSongs(&rows) else &.{})) {}
 }
 
 // Large, so not on the stack.
@@ -1145,6 +1276,82 @@ test "another device takes over, gets the keys, and gives back" {
     passTime(100);
     try expectSong("Paper Lanterns", false);
     test_music.close();
+}
+
+test "the orange keys control what plays, also from the background" {
+    startSamples();
+    try std.testing.expect(press(.{ .named = .play }) == .none);
+    try expectSong("Paper Lanterns", true);
+    _ = press(.{ .named = .next });
+    try expectSong("Low Tide", true);
+    // On every screen.
+    _ = press(.{ .named = .enter });
+    _ = press(.{ .named = .previous });
+    try expectSong("Paper Lanterns", true);
+    test_music.focused(false);
+    test_music.mediaKey(.play);
+    try expectSong("Paper Lanterns", false);
+    sample_device.connect(&test_music.receiver);
+    passTime(100);
+    test_music.mediaKey(.next);
+    try expectSong("Field Notes", true);
+    test_music.mediaKey(.play);
+    passTime(100);
+    try expectSong("Field Notes", false);
+    test_music.close();
+}
+
+test "a long title scrolls also while it is paused, and not in the background" {
+    showExample(&test_music, std.testing.io, .long_minimal);
+    test_music.toggle();
+    test_music.workReceiver(0);
+    const theme = kit.BuiltInTheme.default.load();
+    test_music.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expect(test_music.scroll.count > 0);
+    _ = test_music.changed();
+    test_music.tick(100);
+    // It rests at its start.
+    try std.testing.expect(!test_music.changed());
+    test_music.tick(1000);
+    try std.testing.expect(test_music.changed());
+    try std.testing.expect(test_music.tickInterval().? < moving_ms);
+    test_music.focused(false);
+    try std.testing.expectEqual(idle_ms, test_music.tickInterval());
+    test_music.close();
+}
+
+test "the cover of a phone is kept in one file, and gone at the end" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{ .iterate = true });
+    defer directory.cleanup();
+    var buffer: [128]u8 = undefined;
+    startSamples();
+    sample_device.connect(&test_music.receiver);
+    passTime(100);
+    test_music.phone_covers_path = try std.fmt.bufPrint(&buffer, ".zig-cache/tmp/{s}/covers/phone-cover", .{directory.sub_path});
+    test_music.receiver.is_sample = false;
+    const device = test_music.receiver.current().?;
+    for ([_][]const u8{ "1000006", "1000007" }) |name| {
+        device.cover.set(name);
+        // The one of the song before isn't shown.
+        try std.testing.expectEqual(null, test_music.remoteEntry());
+        @memcpy(test_music.phone.name_buffer[0..name.len], name);
+        test_music.phone.name_length = name.len;
+        @memcpy(test_music.phone.picture_buffer[0..4], "jpeg");
+        test_music.phone.picture_length = 4;
+        try test_music.keepPhoneCover();
+        var bytes: [8]u8 = undefined;
+        try std.testing.expectEqualStrings("jpeg", try std.Io.Dir.cwd().readFile(io, test_music.remoteEntry().?.beside, &bytes));
+    }
+    var folder = try directory.dir.openDir(io, "covers", .{ .iterate = true });
+    defer folder.close(io);
+    var entries = folder.iterate();
+    try std.testing.expectEqualStrings("phone-cover-2.jpg", (try entries.next(io)).?.name);
+    try std.testing.expectEqual(null, try entries.next(io));
+    test_music.receiver.is_sample = true;
+    test_music.close();
+    entries = folder.iterate();
+    try std.testing.expectEqual(null, try entries.next(io));
 }
 
 test "a new device is asked about, and no key from before answers" {

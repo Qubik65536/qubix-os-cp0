@@ -19,8 +19,9 @@ const Music = @import("screen.zig").Music;
 var music: Music = undefined;
 var library_storage: library.Storage = undefined;
 var covers_storage: covers.Storage = undefined;
-/// The settings file, the look, the list of songs, the Bluetooth settings and the folder.
-var paths: [5][std.Io.Dir.max_path_bytes]u8 = undefined;
+/// The settings file, the look, the list of songs, the Bluetooth settings, the folder, and the covers of
+/// a phone.
+var paths: [6][std.Io.Dir.max_path_bytes]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -40,6 +41,7 @@ pub fn main(init: std.process.Init) !void {
             .is_sample = is_emulated and environment.get("DBUS_SYSTEM_BUS_ADDRESS") == null,
             .state_path = kit.paths.state(environment, "music/bluetooth", &paths[3]),
         },
+        .phone_covers_path = kit.paths.runtime(environment, "phone-cover", &paths[5]),
         .headphones = .init(io, environment),
         .mute = .{ .io = io, .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null },
         .config_path = kit.paths.config(environment, "music.conf", &paths[1]),
@@ -60,6 +62,7 @@ test {
     _ = @import("library.zig");
     _ = @import("look.zig");
     _ = @import("minimal.zig");
+    _ = @import("phone_cover.zig");
     _ = @import("playback.zig");
     _ = @import("receiver.zig");
     _ = @import("record.zig");

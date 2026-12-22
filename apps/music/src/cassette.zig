@@ -51,8 +51,8 @@ pub fn draw(now: *const look.Now, canvas: *kit.Canvas, theme: *const kit.Theme) 
     // The label.
     fill(canvas, body.x + 12, body.y + 8, body.w - 24, 70, theme.main);
     fill(canvas, body.x + 12, body.y + 8, body.w - 24, 28, theme.name);
-    look.text(canvas, body.x + 18, body.y + 13, 20, now.title, theme.background);
-    look.text(canvas, body.x + 18, body.y + 25, 20, now.artist, theme.main);
+    look.text(canvas, now.scroll, body.x + 18, body.y + 13, 20, now.title, theme.background);
+    look.text(canvas, now.scroll, body.x + 18, body.y + 25, 20, now.artist, theme.main);
     fill(canvas, body.x + 12, body.y + 36, body.w - 24, 3, theme.highlight);
     canvas.fill(window, theme.background);
     canvas.stroke(window, 1, theme.wallpaper);
@@ -88,6 +88,6 @@ pub fn draw(now: *const look.Now, canvas: *kit.Canvas, theme: *const kit.Theme) 
         std.fmt.bufPrint(&text_buffer, "next {s}", .{now.next}) catch now.next
     else
         "";
-    look.text(canvas, 8, 141, 30, below, if (now.device != null) theme.highlight else theme.text);
+    look.text(canvas, now.scroll, 8, 141, 30, below, if (now.device != null) theme.highlight else theme.text);
     kit.mono.drawRightAligned(canvas, right, 141, volume, theme.text);
 }

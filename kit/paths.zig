@@ -55,6 +55,18 @@ pub fn data(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8
     return inBase(environment, "XDG_DATA_HOME", ".local/share", name, buffer);
 }
 
+/// A file that is only for now, such as the clipboard: in $XDG_RUNTIME_DIR/qubix, which only the user
+/// can read and which is gone after a restart. Without that folder, and with QUBIX_HOME, it is with the
+/// state. A relative XDG_RUNTIME_DIR counts as unset, as its specification says.
+pub fn runtime(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8 {
+    const moved: []const u8 = environment.get("QUBIX_HOME") orelse "";
+    if (moved.len == 0) {
+        const folder: []const u8 = environment.get("XDG_RUNTIME_DIR") orelse "";
+        if (std.fs.path.isAbsolute(folder)) return std.fmt.bufPrint(buffer, "{s}/qubix/{s}", .{ folder, name }) catch null;
+    }
+    return state(environment, name, buffer);
+}
+
 /// The folder that a line of user-dirs.dirs gives, such as XDG_MUSIC_DIR="$HOME/Music".
 fn userFolder(text: []const u8, name: []const u8, home_folder: []const u8, buffer: []u8) ?[]const u8 {
     var lines = std.mem.tokenizeAny(u8, text, "\r\n");

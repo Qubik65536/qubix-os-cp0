@@ -1,5 +1,6 @@
 //! An invented laptop that plays music over Bluetooth, for the emulator, tests and pictures. It asks
-//! to pair a moment after others can see this device, and then plays two songs over and over.
+//! to pair a moment after others can see this device, and then plays two songs of one album over and
+//! over, with its cover from sample_art.zig.
 
 const kit = @import("kit");
 const receiver = @import("receiver.zig");
@@ -22,6 +23,7 @@ const songs = [_]Song{
 fn playSong(device: *Device, song: Song) void {
     device.title.set(song.title);
     device.artist.set(song.artist);
+    device.cover.set("4");
     device.length_ms = @as(u64, song.seconds) * 1000;
     device.position_ms = 0;
 }

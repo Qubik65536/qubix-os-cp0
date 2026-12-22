@@ -157,6 +157,9 @@ const Picture = enum {
     music_remote_cassette,
     music_remote_record,
     music_remote_minimal,
+    music_long_cassette,
+    music_long_record,
+    music_long_minimal,
     music_songs,
     music_sources,
     music_visible,
@@ -554,6 +557,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "music-remote-cassette", .events = device, .picture = .music_remote_cassette, .in_documents = false },
     .{ .name = "music-remote-record", .events = device, .picture = .music_remote_record },
     .{ .name = "music-remote-minimal", .events = device, .picture = .music_remote_minimal, .in_documents = false },
+    .{ .name = "music-long-cassette", .events = device, .picture = .music_long_cassette, .in_documents = false },
+    .{ .name = "music-long-record", .events = device, .picture = .music_long_record, .in_documents = false },
+    .{ .name = "music-long-minimal", .events = device, .picture = .music_long_minimal, .in_documents = false },
     .{ .name = "music-songs", .events = device, .picture = .music_songs },
     .{ .name = "music-songs-orange", .events = device ++ "theme orange\n", .picture = .music_songs, .in_documents = false },
     .{ .name = "music-sources", .events = device, .picture = .music_sources, .in_documents = false },
@@ -871,7 +877,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             scope.render(&canvas, context);
         },
-        .music_cassette, .music_record, .music_minimal, .music_paused, .music_remote_cassette, .music_remote_record, .music_remote_minimal, .music_songs, .music_sources, .music_visible, .music_question, .music_empty, .music_no_cover => {
+        .music_cassette, .music_record, .music_minimal, .music_paused, .music_remote_cassette, .music_remote_record, .music_remote_minimal, .music_long_cassette, .music_long_record, .music_long_minimal, .music_songs, .music_sources, .music_visible, .music_question, .music_empty, .music_no_cover => {
             // Both lists have the same names, but for the start.
             const name = @tagName(picture)["music_".len..];
             music_screen.showExample(&music, io, std.meta.stringToEnum(music_screen.Example, name).?);

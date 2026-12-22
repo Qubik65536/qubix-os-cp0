@@ -99,6 +99,9 @@ pub const Device = struct {
     artist: Text = .{},
     length_ms: u64 = 0,
     position_ms: u64 = 0,
+    /// The name of its cover. A phone tells it only to those that can ask for the picture: see
+    /// phone_cover.zig.
+    cover: Text = .{},
 
     /// Whether it plays, as far as is known.
     pub fn isPlaying(self: *const Device) bool {
@@ -110,6 +113,7 @@ pub const Device = struct {
         self.status = .stopped;
         self.title = .{};
         self.artist = .{};
+        self.cover = .{};
         self.length_ms = 0;
         self.position_ms = 0;
     }
@@ -443,10 +447,12 @@ pub const Receiver = struct {
             var track = value.dictionary() orelse return;
             device.title = .{};
             device.artist = .{};
+            device.cover = .{};
             device.length_ms = 0;
             while (dbus.nextEntry(&track) catch null) |entry| {
                 if (std.mem.eql(u8, entry.name, "Title")) device.title.set(entry.value.string() orelse continue);
                 if (std.mem.eql(u8, entry.name, "Artist")) device.artist.set(entry.value.string() orelse continue);
+                if (std.mem.eql(u8, entry.name, "ImgHandle")) device.cover.set(entry.value.string() orelse continue);
                 if (std.mem.eql(u8, entry.name, "Duration")) {
                     const length = entry.value.number() orelse continue;
                     device.length_ms = if (length >= std.math.maxInt(u32)) 0 else length;
@@ -1108,7 +1114,7 @@ test "a device is seen, asks, pairs and plays, and the settings are put back" {
     try fake.added(laptop ++ "/player0", player_interface, &.{
         .{ "Status", .{ .text = "playing" } },
         .{ "Position", .{ .number = 14_000 } },
-        .{ "Track", .{ .track = &.{ .{ "Title", .{ .text = "Glass\xffGarden\n" } }, .{ "Artist", .{ .text = "Nora Vale" } }, .{ "Duration", .{ .number = 226_000 } } } } },
+        .{ "Track", .{ .track = &.{ .{ "Title", .{ .text = "Glass\xffGarden\n" } }, .{ "Artist", .{ .text = "Nora Vale" } }, .{ "Duration", .{ .number = 226_000 } }, .{ "ImgHandle", .{ .text = "1000006" } } } } },
     });
     try fake.changed(laptop ++ "/fd0", transport_interface, &.{.{ "State", .{ .text = "active" } }});
     const device = receiver.current().?;

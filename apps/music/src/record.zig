@@ -15,6 +15,8 @@ const centre: Point = .{ .x = 136, .y = 86 };
 const radius = 58;
 const label_radius = 19;
 const left = 222;
+/// The room beside the record, in letters.
+const cells = 11;
 
 /// Even powers of a value from -1 to 1, which make a narrow band of light around 1.
 fn power(value: f32, comptime exponent: comptime_int) f32 {
@@ -97,12 +99,12 @@ pub fn draw(now: *const look.Now, canvas: *kit.Canvas, theme: *const kit.Theme) 
     drawArm(canvas, now.part(), theme);
 
     var y: i32 = 28;
-    var lines: look.Lines = .init(now.title, 11, 2);
-    while (lines.next()) |line| : (y += 13) look.text(canvas, left, y, 11, line, theme.name);
+    var lines: look.Lines = .init(now.title, cells, 2);
+    while (lines.next()) |line| : (y += 13) look.text(canvas, now.scroll, left, y, cells, line, theme.name);
     y += 4;
-    lines = .init(now.artist, 11, 2);
-    while (lines.next()) |line| : (y += 13) look.text(canvas, left, y, 11, line, theme.text);
-    if (now.device != null) kit.mono.draw(canvas, left, y + 6, "Bluetooth", theme.highlight);
+    lines = .init(now.artist, cells, 2);
+    while (lines.next()) |line| : (y += 13) look.text(canvas, now.scroll, left, y, cells, line, theme.text);
+    if (now.device) |device| look.text(canvas, now.scroll, left, y + 6, cells, device, theme.highlight);
     look.mark(canvas, left, 112, now.is_playing, theme.highlight);
     var buffer: [16]u8 = undefined;
     kit.mono.draw(canvas, 236, 112, look.time(&buffer, now.position_ms / 1000), theme.name);

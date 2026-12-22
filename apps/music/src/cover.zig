@@ -5,6 +5,8 @@
 //! A small PNG is read here. Everything else goes through ffmpeg, which starts slowly, so it runs
 //! beside the app and one cover is loaded at a time: that of the song that plays, then those of the
 //! list. The small covers of the list stay in memory, the last used ones.
+//!
+//! A cover that a phone has sent is a file with a whole path: see phone_cover.zig.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -252,13 +254,20 @@ pub const Covers = struct {
         }
     }
 
+    /// The file with a cover: in the Music folder, or anywhere for a whole path.
+    fn pathOf(self: *const Covers, entry: *const Entry, comptime before: []const u8, buffer: []u8) ?[]const u8 {
+        const name = if (entry.cover != .none) entry.path else entry.beside;
+        if (std.fs.path.isAbsolute(name)) return std.fmt.bufPrint(buffer, before ++ "{s}", .{name}) catch null;
+        return std.fmt.bufPrint(buffer, before ++ "{s}/{s}", .{ self.root, name }) catch null;
+    }
+
     /// The bytes of a PNG in the song or beside it, or null when it isn't one or is too large.
     fn readPng(self: *Covers, entry: *const Entry) ?[]u8 {
         const is_inside = entry.cover != .none;
         if (is_inside and entry.cover != .png) return null;
         if (!is_inside and !std.ascii.endsWithIgnoreCase(entry.beside, ".png")) return null;
         var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        const path = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ self.root, if (is_inside) entry.path else entry.beside }) catch return null;
+        const path = self.pathOf(entry, "", &buffer) orelse return null;
         const bytes = &self.storage.file;
         if (!is_inside) {
             const read = std.Io.Dir.cwd().readFile(self.io, path, bytes) catch return null;
@@ -291,7 +300,7 @@ pub const Covers = struct {
     fn startFfmpeg(self: *Covers, entry: *const Entry, box: usize) void {
         const is_inside = entry.cover != .none;
         var path_buffer: [std.Io.Dir.max_path_bytes + 8]u8 = undefined;
-        const path = std.fmt.bufPrint(&path_buffer, "file:{s}/{s}", .{ self.root, if (is_inside) entry.path else entry.beside }) catch return;
+        const path = self.pathOf(entry, "file:", &path_buffer) orelse return;
         // Scaled down by averaging, never up, and with its own shape.
         var filter_buffer: [128]u8 = undefined;
         const filter = std.fmt.bufPrint(&filter_buffer, "scale=w='min({d},iw)':h='min({d},ih)':force_original_aspect_ratio=decrease:flags=area", .{ box, box }) catch unreachable;

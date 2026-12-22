@@ -6,6 +6,57 @@ const std = @import("std");
 const kit = @import("kit");
 const Art = @import("cover.zig").Art;
 
+/// Lines that are too long for their room. Each scrolls to its end and starts over, all of them by one
+/// clock. A frame says which there are, and the next ticks move them.
+pub const Scroll = struct {
+    marquee: kit.Marquee = .{},
+    /// How many pixels of each line don't fit.
+    hidden: [6]i32 = undefined,
+    count: usize = 0,
+    /// Tells the texts apart that were on the screen last.
+    key: u64 = 0,
+
+    /// Before a frame. Other texts start at their start.
+    pub fn begin(self: *Scroll, texts: []const []const u8) void {
+        var hash: std.hash.Wyhash = .init(0);
+        for (texts) |each| {
+            hash.update(each);
+            hash.update("\x00");
+        }
+        const key = hash.final();
+        if (key != self.key) self.marquee.restart();
+        self.key = key;
+        self.count = 0;
+    }
+
+    /// How far a line has moved to the left, of which this many pixels don't fit.
+    pub fn offset(self: *Scroll, hidden: i32) i32 {
+        if (hidden <= 0) return 0;
+        if (self.count < self.hidden.len) {
+            self.hidden[self.count] = hidden;
+            self.count += 1;
+        }
+        return self.marquee.offset(hidden);
+    }
+
+    /// The time until one of the lines moves, or null when all of them fit.
+    pub fn tickInterval(self: *const Scroll) ?u32 {
+        var interval: ?u32 = null;
+        for (self.hidden[0..self.count]) |hidden| if (self.marquee.tickInterval(hidden)) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
+        return interval;
+    }
+
+    /// Lets the time pass. True when a line has moved.
+    pub fn tick(self: *Scroll, elapsed_ms: u32) bool {
+        const before = self.marquee;
+        self.marquee.tick(elapsed_ms);
+        for (self.hidden[0..self.count]) |hidden| if (before.offset(hidden) != self.marquee.offset(hidden)) return true;
+        return false;
+    }
+};
+
 /// What the player shows. The texts live as long as the frame.
 pub const Now = struct {
     title: []const u8,
@@ -23,6 +74,7 @@ pub const Now = struct {
     /// The title of the song after this one.
     next: []const u8 = "",
     art: Art = .{},
+    scroll: *Scroll,
 
     /// How much of the song has played, from 0 to 1.
     pub fn part(self: *const Now) f32 {
@@ -79,13 +131,13 @@ pub fn volume(buffer: []u8, now: *const Now) []const u8 {
     return if (now.is_muted) "muted" else std.fmt.bufPrint(buffer, "vol {d}", .{now.volume}) catch "";
 }
 
-/// Text cut to a number of cells.
-pub fn text(canvas: *kit.Canvas, x: i32, y: i32, cells: usize, value: []const u8, color: kit.Color) void {
-    var buffer: [512]u8 = undefined;
-    kit.mono.draw(canvas, x, y, kit.fit(value, cells, .{}, &buffer), color);
+/// Text in a room of so many cells. A longer one scrolls.
+pub fn text(canvas: *kit.Canvas, scroll: *Scroll, x: i32, y: i32, cells: usize, value: []const u8, color: kit.Color) void {
+    const room = @as(i32, @intCast(cells)) * kit.mono.advance;
+    kit.drawMarqueeLine(canvas, x, y, room, value, scroll.offset(kit.Marquee.overflow(value, room)), color);
 }
 
-/// Lines of text that is too long for one. The last line has the rest, which may be cut.
+/// Lines of text that is too long for one. The last line has the rest, which may be longer.
 pub const Lines = struct {
     rest: []const u8,
     cells: usize,
@@ -144,10 +196,29 @@ test "titles break at spaces, and long words anywhere" {
 }
 
 test "a part of a song without a length is nothing" {
-    var now: Now = .{ .title = "", .artist = "", .position_ms = 90_000 };
+    var scroll: Scroll = .{};
+    var now: Now = .{ .title = "", .artist = "", .position_ms = 90_000, .scroll = &scroll };
     try std.testing.expectEqual(0, now.part());
     now.seconds = 180;
     try std.testing.expectEqual(0.5, now.part());
     now.seconds = 60;
     try std.testing.expectEqual(1, now.part());
+}
+
+test "long lines scroll by one clock, and other texts start over" {
+    var scroll: Scroll = .{};
+    scroll.begin(&.{"one"});
+    try std.testing.expectEqual(0, scroll.offset(-4));
+    try std.testing.expectEqual(null, scroll.tickInterval());
+    _ = scroll.offset(3);
+    _ = scroll.offset(60);
+    // Both rest at their start.
+    try std.testing.expect(!scroll.tick(1000));
+    try std.testing.expect(scroll.tick(scroll.tickInterval().?));
+    try std.testing.expect(scroll.tick(1000));
+    scroll.begin(&.{"one"});
+    try std.testing.expectEqual(3, scroll.offset(3));
+    try std.testing.expectEqual(31, scroll.offset(60));
+    scroll.begin(&.{"two"});
+    try std.testing.expectEqual(0, scroll.offset(60));
 }

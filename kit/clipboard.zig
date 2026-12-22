@@ -23,14 +23,9 @@ pub const max_bytes = 256 * 1024;
 const has_files = builtin.os.tag != .freestanding;
 const file_name = "clipboard";
 
-/// Where the clipboard is. A relative XDG_RUNTIME_DIR counts as unset, as its specification says.
+/// Where the clipboard is.
 fn pathOf(environment: *const Map, buffer: []u8) ?[]const u8 {
-    const moved: []const u8 = environment.get("QUBIX_HOME") orelse "";
-    if (moved.len == 0) {
-        const folder: []const u8 = environment.get("XDG_RUNTIME_DIR") orelse "";
-        if (std.fs.path.isAbsolute(folder)) return std.fmt.bufPrint(buffer, "{s}/qubix/" ++ file_name, .{folder}) catch null;
-    }
-    return paths.state(environment, file_name, buffer);
+    return paths.runtime(environment, file_name, buffer);
 }
 
 /// Puts a text on the clipboard, in place of the last one. Fails with error.TooLong past
