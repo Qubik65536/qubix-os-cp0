@@ -611,6 +611,7 @@ let debian () =
       ("usr/share/APPLaunch/applications/qubix.desktop", "/usr/bin/qubix");
     ];
   check "the picture of the tile" (String.starts_with ~prefix:"\x89PNG" (text "usr/share/APPLaunch/share/images/qubix.png"));
+  check "the cube of the tile" (Package.cube_at 0. (-0.4) = Some (0xcf, 0xda, 0xe2) && Package.cube_at 0.9 0. = None);
   check "folders come before what is in them" (Package.folders_of [ "usr/lib/a"; "usr/b" ] = [ "usr"; "usr/lib" ]);
   List.iter
     (fun name ->

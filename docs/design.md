@@ -41,8 +41,8 @@ device drivers already installed. A Qubix SD card image is planned.
 
 ![Settings, Launcher, with Start with set to Qubix](pictures/settings-launcher.png)
 
-**Built** (Dec 22, 2026), and [tried on the device](hardware-tests.md#15-the-installed-package). Only the start straight into
-Qubix OS is to try again there, after a fix. The Debian package puts Qubix OS beside the stock launcher as a tile there. [Installing Qubix OS](install.md) explains it for users. `stock` is the launcher that the device came
+**Built** (Dec 22, 2026), and [tried on the device](hardware-tests.md#15-the-installed-package), also the start straight
+into Qubix OS. The Debian package puts Qubix OS beside the stock launcher as a tile there. [Installing Qubix OS](install.md) explains it for users. `stock` is the launcher that the device came
 with.
 
 ```console
@@ -67,6 +67,8 @@ Next boot  Qubix
 | Home and All apps don't show Qubix's own tile | It would open what is open already |
 | The user may join networks, restart and turn off without a password | Whoever holds the device could press its power key too. Everything else still asks |
 | Starting straight into Qubix OS ends the maker's logo and sets the brightness that was chosen in Qubix OS, or all of it | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75% |
+| The tile's picture is the cube of the lock screen, with stickers in the colours of the default theme and nothing behind it | It is the sign of Qubix OS. The other pictures there are coloured and have no background either |
+| The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers | As the device comes, music from a phone breaks off. It is one file, it counts from the next restart on, and removing the package deletes it. A file that the maker puts there stays |
 | "One moment..." stays until the other launcher is there | The change takes some seconds, and nobody should press Enter again |
 
 ## Home
@@ -2229,6 +2231,7 @@ What we chose, and why:
 | The question shows a code when the computer can show one | Two equal codes mean that nobody is in between |
 | A refused computer is forgotten in BlueZ, and can't ask again in this wait | It leaves no trace, and it can't ask until you give in |
 | A computer that has paired before, such as for Music, is asked about too. A no keeps its pairing | It was let in to play sound, not to be typed on |
+| The pairing screen says that Music and Keyboard pair separately | A phone sends music over Bluetooth Classic and takes keys over Bluetooth LE, and it may keep a pairing for each. An iPhone asked twice, and nothing said why |
 | A saved computer that comes while you pair another is turned away without a question | It has a line of its own in the list |
 | Only the chosen computer can read the keys or get them. The service exists only during a wait or a session | Nothing can listen, and nothing is typed on the wrong computer |
 | Nothing of the service can be read or changed without encryption | The standard asks for it, and the keys may be a password |
@@ -3485,11 +3488,20 @@ simulated keys and a manual clock; the lessons also on the device. See
 between corner marks: `$ ` and what the lesson types, in letters twice the size
 of the system font. Typed letters are bright, the next one sits in the block
 cursor, and those still to come are dim, as a shell suggests what comes next. A
-key without a letter shows what it does, such as `Up` for Fn+F. For a
-combination such as Shift+A, the cursor shows the result, `A`, and the keys
-follow under the prompt as small keys joined by `+`. The task with the next
-key and the step sit at the bottom. The greeting puts the prompt left of the
+key without a letter shows what it does, such as `Up` for Fn+F. The keys to
+press follow under the prompt as small keys, those of a combination such as
+Shift+A joined by `+`, while the cursor shows the result, `A`. The task and the
+step sit at the bottom. The greeting puts the prompt left of the
 cube. A line too long for the screen scrolls with the cursor.
+
+| How the small keys light up | Why |
+| --- | --- |
+| A key is filled while it is down, a modifier too, before its letter comes | You see that the device noticed the key, and what is still missing |
+| A tapped Shift, Sym or Fn stays filled until the next key. Two taps fill two keys, as for locking Shift | On the device a tapped modifier waits for the next key |
+| The next key shows when the one before comes up | Otherwise a key would change before you saw it light up |
+| A wrong key fills nothing, and the line under the keys says which one to try | Only the right keys are there to light up |
+| After a lesson the key is Enter | It is the next key to press |
+| The lesson for Pinyin shows its text field there instead | The candidates need the room |
 
 The system can't see inside an app, because the app reads the keys itself. So
 the system marks an example **done** itself only when it sees the result: a page
@@ -3530,7 +3542,7 @@ system checks their examples itself.
 
 | Light the cube | A lesson | A combination |
 | --- | --- | --- |
-| ![The opening greeting with one letter typed, its prompt beside the cube](pictures/walkthrough-greeting.png) | ![The first lesson's prompt after a wrong key](pictures/walkthrough-lesson.png) | ![The Shift lesson: A in the cursor, and the keys shift and a under it](pictures/walkthrough-shift.png) |
+| ![The opening greeting with one letter typed, its prompt beside the cube](pictures/walkthrough-greeting.png) | ![The first lesson's prompt after a wrong key](pictures/walkthrough-lesson.png) | ![The Shift lesson: A in the cursor, and under it the keys shift, which is down, and a](pictures/walkthrough-shift.png) |
 
 | The guide after an example | Done, back on Home | Tried in Camera | A list of apps |
 | --- | --- | --- | --- |

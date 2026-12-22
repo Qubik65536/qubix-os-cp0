@@ -1,7 +1,13 @@
 #!/bin/sh
-# After removing: sessions forget the services, and the stock launcher starts if nothing has the screen.
+# After removing: Wi-Fi has its own settings again from the next restart on, sessions forget the services,
+# and the stock launcher starts if nothing has the screen.
 set -e
 if [ "$1" = remove ]; then
+  ours='/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt'
+  if grep -qs '^# By qubix-os' "$ours"; then
+    rm -f "$ours"
+    rmdir --ignore-fail-on-non-empty -p "${ours%/*}" 2>/dev/null || true
+  fi
   for folder in /run/user/*; do
     uid=${folder##*/}
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi

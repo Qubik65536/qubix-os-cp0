@@ -14,11 +14,11 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Try once more to start the device straight into Qubix OS.** The [Debian package](install.md) puts Qubix OS beside the
+**Try music from a phone again, then make the first release.** The [Debian package](install.md) puts Qubix OS beside the
 stock launcher, and [either can start with the device](design.md#switching-the-default-launcher). On Dec 22, 2026 it was
-[tried on the device](hardware-tests.md#15-the-installed-package). Everything worked but one thing: after a restart the
-display kept the maker's logo. That is fixed and worked when the start was imitated; a real restart is still to do. Then comes
-the first release, which needs the owner's yes.
+[tried on the device](hardware-tests.md#15-the-installed-package), and the owner restarted straight into Qubix OS. An iPhone
+lost the connection when it played music, because Wi-Fi left Bluetooth no time. The package now changes that; to try it, install
+it and restart. The first release needs the owner's yes.
 
 Built on Dec 22, 2026 and tried on the device: [All apps](design.md#all-apps) and Remove,
 [Music](design.md#local-music-and-bluetooth-receiver), [Settings](design.md#settings),
@@ -32,7 +32,10 @@ to see a typed password, copying and moving in [Files](design.md#files), voice i
 | What | Why it waits |
 | --- | --- |
 | The switches of Settings for Wi-Fi, Bluetooth, airplane mode, ADB and 5 V | They can cut the connection to the device |
-| Keyboard over USB and Bluetooth LE, a real USB or Bluetooth keyboard, music from another device | They need a second device |
+| Keyboard over USB, and Bluetooth LE with a computer. An iPhone works | They need a second device |
+| Music from another device | After the new package and a restart |
+| Songs from the Music folder, on the speaker and with headphones | They need the owner's ears and some songs |
+| A real USB or Bluetooth keyboard | It isn't at hand |
 | [Radio](design.md#radio) and [Aircraft](design.md#aircraft) | They need a USB receiver |
 | Listener, NFC, Infrared, GPS and Messages | They need the caps |
 | The [warning of a low battery](design.md#low-battery) | It needs a battery that runs down |

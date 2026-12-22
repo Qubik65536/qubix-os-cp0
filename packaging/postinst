@@ -1,8 +1,29 @@
 #!/bin/sh
-# After installing: running sessions learn of the new services. Neither launcher is started or stopped.
+# After installing: running sessions learn of the new services, and Wi-Fi leaves Bluetooth its time.
+# Neither launcher is started or stopped.
 set -e
 for folder in /run/user/*; do
   uid=${folder##*/}
   [ "$uid" != '*' ] && [ -S "$folder/bus" ] || continue
   runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user daemon-reload || true
 done
+
+# Wi-Fi and Bluetooth share one antenna. The settings that come with Wi-Fi's firmware let it send
+# whenever it likes, which breaks the sound of a phone. Linux reads a file in updates/ instead of
+# the one it is named after, from the next restart on. A file there that isn't ours stays.
+given='/usr/lib/firmware/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt'
+ours="/usr/lib/firmware/updates/brcm/${given##*/}"
+if [ ! -e "$ours" ] || grep -q '^# By qubix-os' "$ours"; then
+  if [ -f "$given" ] && grep -q '^btc_mode=0' "$given"; then
+    mkdir -p "${ours%/*}"
+    {
+      echo '# By qubix-os: the file of the same name in ../../brcm, with turns for Bluetooth.'
+      grep -v '^btc_' "$given"
+      printf 'btc_mode=1\nbtc_params1=0x7530\nbtc_params8=0x4e20\n'
+    } > "$ours.new"
+    if ! cmp -s "$ours.new" "$ours"; then echo 'Restart the device once, so that Wi-Fi and Bluetooth take turns.'; fi
+    mv "$ours.new" "$ours"
+  else
+    rm -f "$ours"
+  fi
+fi

@@ -12,28 +12,40 @@ let version_of manifest =
   | Some [ _; version; _ ] -> Ok version
   | _ -> Error "build.zig.zon has no version"
 
-(* The picture of the tile in the stock launcher: the icon in the colours of the default theme, 96 pixels wide. *)
-let picture rows =
-  let side = 96 and zoom = 3 in
-  let margin = (side - (List.length rows * zoom)) / 2 in
-  let rows = Array.of_list rows in
-  let color red green blue = ((red lsr 3) lsl 11) lor ((green lsr 2) lsl 5) lor (blue lsr 3) in
-  let ink = color 0xff 0x7a 0x2f and paper = color 0x1a 0x20 0x28 in
-  let frame = Bytes.create (side * side * 2) in
-  for y = 0 to side - 1 do
-    for x = 0 to side - 1 do
-      let row = (y - margin) / zoom and column = (x - margin) / zoom in
-      let is_ink = y >= margin && x >= margin && row < Array.length rows && column < String.length rows.(row) && rows.(row).[column] = '#' in
-      Bytes.set_uint16_le frame (((y * side) + x) * 2) (if is_ink then ink else paper)
-    done
-  done;
-  Png.of_rgb565 ~width:side ~height:side (Bytes.to_string frame)
+(* The colour of the cube at a point, in parts of its edge from the corner nearest to us, or nothing beside it. *)
+let cube_at x y =
+  (* Where the edges go on the screen, seen from the angle that the cube of the lock screen has. *)
+  let right = (0.707, -0.388) and left = (-0.707, -0.388) and down = (0., 0.836) in
+  (* The colours of the default theme: name, highlight and main, and tile between the stickers. *)
+  let faces = [ (right, left, (0xcf, 0xda, 0xe2)); (left, down, (0xff, 0x7e, 0x30)); (right, down, (0x56, 0x72, 0x8b)) ] in
+  let face ((ux, uy), (vx, vy), sticker) =
+    let area = (ux *. vy) -. (uy *. vx) in
+    let along = ((x *. vy) -. (y *. vx)) /. area and across = ((ux *. y) -. (uy *. x)) /. area in
+    if along < 0. || along > 1. || across < 0. || across > 1. then None
+    else
+      (* How far the point is into the round corner of its sticker, whose middle is at 0. *)
+      let into part = Float.max 0. (Float.abs (Float.rem (part *. 3.) 1. -. 0.5) -. 0.3) in
+      Some (if Float.hypot (into along) (into across) <= 0.13 then sticker else (0x18, 0x20, 0x29))
+  in
+  List.find_map face faces
+
+(* The picture of the tile in the stock launcher: the Qubix cube, 100 pixels wide, on nothing. *)
+let picture () =
+  let side = 100 and fine = 6 in
+  (* The cube is 77 pixels high: the other icons there keep as much room around them. *)
+  let edge = 48. in
+  let place at step = (((float_of_int at +. ((float_of_int step +. 0.5) /. float_of_int fine)) -. (float_of_int side /. 2.)) /. edge) in
+  Png.of_pixels ~width:side ~height:side (fun x y ->
+      let points = List.init (fine * fine) (fun index -> cube_at (place x (index mod fine)) (place y (index / fine) +. 0.03)) in
+      let hits = List.filter_map Fun.id points in
+      let count = List.length hits in
+      let mean part = if count = 0 then 0 else List.fold_left (fun sum hit -> sum + part hit) 0 hits / count in
+      [ mean (fun (red, _, _) -> red); mean (fun (_, green, _) -> green); mean (fun (_, _, blue) -> blue); count * 255 / (fine * fine) ])
 
 (* The files of the package, each with its place on the device. [programs] are (name, contents). *)
 let files ~read ~licences ~programs =
   let packaged name = read ("packaging/" ^ name) in
   let unit_file name = ("usr/lib/systemd/user/" ^ name, packaged name, 0o644) in
-  let icon = Option.value (Shelf.icon_rows (packaged "icon.txt")) ~default:[] in
   List.map (fun (name, contents) -> ("usr/lib/qubix/" ^ name, contents, 0o755)) programs
   @ [
       ("usr/bin/qubix", packaged "qubix", 0o755);
@@ -43,7 +55,7 @@ let files ~read ~licences ~programs =
       ("usr/lib/systemd/user/APPLaunch.service.d/50-qubix.conf", packaged "stock-launcher.conf", 0o644);
       ("usr/share/polkit-1/rules.d/60-qubix.rules", packaged "60-qubix.rules", 0o644);
       ("usr/share/APPLaunch/applications/qubix.desktop", packaged "qubix.desktop", 0o644);
-      ("usr/share/APPLaunch/share/images/qubix.png", picture icon, 0o644);
+      ("usr/share/APPLaunch/share/images/qubix.png", picture (), 0o644);
       ("usr/share/doc/qubix-os/copyright", String.concat "\n" (List.map (fun path -> Printf.sprintf "=== %s ===\n\n%s" path (read path)) licences), 0o644);
     ]
 

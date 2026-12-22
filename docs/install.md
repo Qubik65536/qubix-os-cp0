@@ -24,10 +24,12 @@ The package takes 3 MB to download and 55 MB of storage.
 | `/usr/bin/qubix` | the command that [chooses the launcher](#choose-which-one-starts) |
 | a **Qubix** tile in the stock launcher | opening Qubix OS |
 | three user services, and a small addition to that of the stock launcher | only one launcher uses the screen at a time |
+| one file in `/usr/lib/firmware/updates/brcm` | Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on |
 | a rule for Wi-Fi, restarting, turning off and the logo at the start | Settings does the first three without a password, and Qubix OS ends the logo when it is ready |
 
-**It doesn't change** the stock launcher's files, your network, passwords or anything in `/boot`. After the
-installation the device looks as before, with one more tile.
+**It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
+installation the device looks as before, with one more tile. The stock launcher's Bluetooth gains from the file too.
+If your image already has a file of that name, it stays as it is.
 
 ## What you need
 
@@ -59,6 +61,8 @@ ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
 
 `apt` also offers programs that some apps use, such as `python3` for Python. Those that are missing are
 installed too, so the device needs the internet for it. Add `--no-install-recommends` to leave them out.
+
+**Restart the device once** after the first installation if you use Bluetooth. Wi-Fi reads its settings only then.
 
 ## Open it
 
@@ -140,6 +144,7 @@ You can go on using `./qubix push` with Qubix OS installed. When the pushed one 
 | Qubix OS crashes | It starts again by itself. After four times within a minute the stock launcher comes back and becomes the one that starts. `qubix launcher status` says when that was |
 | The screen stays empty or frozen | `qubix launcher set stock --now` over ADB or SSH. If that doesn't help, restart the device |
 | You want to know why it crashed | `journalctl --user -u qubix.service -e`, as your user |
+| Music from a phone breaks off, or Wi-Fi got worse after the installation | Restart the device once. To go without the changed Wi-Fi settings, delete the file in `/usr/lib/firmware/updates/brcm` with `sudo` and restart. The next update of Qubix OS brings it back |
 | `qubix: nobody is logged in on this device.` | The command ran as root before your user's session began. Wait until the device has started |
 | `qubix: there is no stock launcher on this device.` | Its package, `applaunch`, isn't installed. Qubix OS is the only launcher then |
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb` |

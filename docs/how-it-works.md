@@ -123,6 +123,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `tick 100` | 100 ms have passed |
 | `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
 | `hold esc 900`, `hold tab 900`, `hold off` | Esc or Tab has been held for 900 ms, longer than a tap: the kit draws a notice over the app until the key acts at 3 s or comes up |
+| `modifiers shift sym`, `modifiers none` | the modifier keys that are down now, for a screen that shows them, such as the keyboard lessons. An app that wants them has `pub fn modifiersChanged(self: *App, modifiers: kit.Modifiers) void` |
 | `screenshot saved`, `screenshot failed` | Fn+J has saved what the screen shows, or couldn't: the kit says so over the app for 1.5 s |
 | `level volume 60`, `level muted 60`, `level brightness 60` | an orange key has set the volume or the brightness: the kit shows it over the app for 1.5 s |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
@@ -2150,12 +2151,13 @@ Two launchers must never draw at once. Two files decide which one may:
 | `60-qubix.rules` | lets the user join networks, restart, turn off, and stop `fb_load.service`, but no other service |
 | `APPLaunch.service.d/50-qubix.conf` | adds a condition to the service of the stock launcher: only without that file. So an update that starts it can't take the screen |
 | `qubix-return.service` | removes the file, stops Qubix OS and starts the stock launcher. systemd runs it when Qubix OS ended four times within a minute, and `qubix launcher open stock` runs it too |
+| `postinst` | writes a copy of the settings of Wi-Fi's firmware to `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](device.md#checked-on-a-device), if the ones given have none and nobody else put a file there. `postrm` deletes it. Its first line says that it is Qubix's |
 | [`qubix`](../packaging/qubix) | the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs |
 
 The switch runs as a service of its own because stopping a launcher ends everything that it started, which may be the
 command itself. For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
 
-**Tested** in a container with Debian 13 and systemd, with stand-ins for the stock launcher and `fb_load`: 33 checks, such as switching
+**Tested** in a container with Debian 13 and systemd, with stand-ins for the stock launcher, `fb_load` and the Wi-Fi settings: 38 checks, such as switching
 both ways, a restart, updates of both packages, one crash, many crashes, and removing it from outside and from inside.
 
 ## Tests

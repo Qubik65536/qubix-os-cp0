@@ -3,8 +3,8 @@
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
 speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
 Store, Music, Settings, copying in Files, Satellites, Aircraft and Radio with a USB receiver, external
-keyboards, and the installed package. These need no cap. **None of them has been
-tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
+keyboards, and the installed package. These need no cap. **No test with a cap has been done
+yet**: so far stand-ins for the chips have answered. Where one was tried, its table says so. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
 Write what you saw into the Result column, such as `ok` or what was different.
@@ -221,8 +221,8 @@ help, restart the device: the gadget is as before after a restart.
 
 ### Over Bluetooth
 
-**Needed:** a laptop and a phone. No cable, no password. The switch stays on **Host**. None of this has been tried on
-the device yet.
+**Needed:** a laptop and a phone. No cable, no password. The switch stays on **Host**. On Dec 22, 2026 an iPhone paired and
+was typed on. The rest is to try.
 
 **Prepare:** `bluetoothctl power on` in Terminal. Run `bluetoothctl show` and note Pairable, PairableTimeout and
 Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
@@ -257,7 +257,7 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 | Type in a note, change the volume | Both work. An iPhone needs AssistiveTouch for the mouse | |
 | Esc, then Enter on the laptop's line, with Bluetooth on the phone on | The laptop connects. The phone gets no key, also when it connects by itself | |
 | D on the phone's line, Enter | `Forgotten`. Remove this device on the phone too. After that it pairs again | |
-| If the phone plays through Music: pair it there first, then here | The question says `It has paired before`. After a No Music still works | |
+| If the phone plays through Music: pair it there first, then here | It pairs once more: music and the keyboard pair separately. If the phone doesn't ask again, the question here says `It has paired before`. After a No Music still works | |
 
 **If it fails:** note the notice in the list, the system of the computer, and
 `journalctl -u bluetooth -n 50`. Take addresses out before you share it.
@@ -283,7 +283,8 @@ steps are open.*
 
 ## 8. Music
 
-**Needed:** a few songs of your own, wired headphones, a laptop and a phone.
+**Needed:** a few songs of your own, wired headphones, a laptop and a phone. The songs by ear, on the speaker and with
+headphones, are still to try.
 
 **Prepare:** copy an album with a cover to the Music folder: `adb push` it to `~/qubix-dev/home/Music`
 if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth on with
@@ -311,7 +312,9 @@ if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth o
 | Plug them in, play a song, pull them out | The song pauses at once: `Headphones out: paused.` The speaker stays silent | |
 | Press Space | It goes on from the speaker | |
 
-**Another device.** Do this with the laptop, then with the phone.
+**Another device.** Do this with the laptop, then with the phone. On Dec 22, 2026 an iPhone paired, but it lost the
+connection as soon as it played, because [Wi-Fi gave Bluetooth no time](device.md#checked-on-a-device). The package now changes that.
+**To try again:** install the new package and restart the device. `ls /usr/lib/firmware/updates/brcm` then lists one file.
 
 | Step | What you should see and hear | Result |
 | --- | --- | --- |
@@ -331,7 +334,8 @@ if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth o
 | Run `bluetoothctl power off` and press S in Music | `Bluetooth is off.` Music doesn't turn it on | |
 
 **If it fails:** `You may not use Bluetooth here.`: note what `id` prints. No sound from another device:
-note `wpctl status -n` while it should play.
+note `wpctl status -n` while it should play. If the connection ends, note what `sudo dmesg | grep -c 'continuation frame'`
+prints: more than a few mean that Wi-Fi still talks over Bluetooth.
 
 ## 9. Settings
 
@@ -435,7 +439,7 @@ receiver into the USB-A port.
 ## 13. External keyboards
 
 **Needed:** a USB keyboard, a Bluetooth keyboard, or both. The switch on the side on **Host** for USB.
-**What can go wrong:** nothing. The keys of the device always work.
+**What can go wrong:** nothing. The keys of the device always work. So far only simulated keyboards have been tried.
 
 | Step | What you should see | Result |
 | --- | --- | --- |
@@ -491,9 +495,9 @@ everywhere: the signal is too strong, so take a shorter antenna and note it.
 | Look for the Qubix tile, without a restart | Its picture, beside Settings | ok |
 | Open the tile | The greeting of Qubix OS within three seconds. Nothing of the stock launcher flickers through | ok, 0.7 s |
 | Open Network and Settings, Wireless, Networks | The networks around you, without a password prompt | ok. Joining one is to try |
-| Play music | Sound | The device played it. Listen to it |
+| Play music | Sound | The device played it. Listen to it with the [Music tests](#8-music) |
 | Settings, Launcher, Stock launcher | A question, then the stock launcher | ok, 4.5 s |
-| Open the tile, then Settings, Launcher: C on Start with. Restart from Settings, Power | The device restarts without a password, into Qubix OS. **Look at the display itself:** a screenshot doesn't show whether the picture gets there | It restarted, but the display kept the maker's logo. Fixed since then, **to try again** |
+| Open the tile, then Settings, Launcher: C on Start with. Restart from Settings, Power | The device restarts without a password, into Qubix OS. **Look at the display itself:** a screenshot doesn't show whether the picture gets there | ok, tried by the owner after a fix. Before it the display kept the maker's logo |
 | Leave it for two minutes, let the screen go dark, press a key | It wakes. The keys work | ok with written key events. Try a real key |
 | `pkill -KILL -x qubix-system` over ADB | Qubix OS is back after a second | ok |
 | The same, until it has ended four times within a minute | The stock launcher comes back. `qubix launcher status` tells the reason | ok |

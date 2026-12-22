@@ -34,6 +34,11 @@ let stored data =
   Buffer.add_string buffer (be32 (adler32 data));
   Buffer.contents buffer
 
+(* A PNG of [rows], each after a zero for "no filter". [kind] is 2 for RGB and 6 for RGBA. *)
+let of_rows ~width ~height ~kind rows =
+  let header = be32 width ^ be32 height ^ Printf.sprintf "\008%c\000\000\000" (Char.chr kind) in
+  "\x89PNG\r\n\x1a\n" ^ chunk "IHDR" header ^ chunk "IDAT" (stored rows) ^ chunk "IEND" ""
+
 (* A frame in RGB565, two bytes per pixel, as a PNG. *)
 let of_rgb565 ~width ~height frame =
   let rows = Buffer.create ((width * 3 + 1) * height) in
@@ -47,5 +52,15 @@ let of_rgb565 ~width ~height frame =
       Buffer.add_char rows (Char.chr ((value land 31) lsl 3))
     done
   done;
-  let header = be32 width ^ be32 height ^ "\008\002\000\000\000" in
-  "\x89PNG\r\n\x1a\n" ^ chunk "IHDR" header ^ chunk "IDAT" (stored (Buffer.contents rows)) ^ chunk "IEND" ""
+  of_rows ~width ~height ~kind:2 (Buffer.contents rows)
+
+(* A picture as a PNG: [pixel x y] is its red, green, blue and alpha, each up to 255. *)
+let of_pixels ~width ~height pixel =
+  let rows = Buffer.create ((width * 4 + 1) * height) in
+  for y = 0 to height - 1 do
+    Buffer.add_char rows '\000';
+    for x = 0 to width - 1 do
+      List.iter (fun value -> Buffer.add_char rows (Char.chr value)) (pixel x y)
+    done
+  done;
+  of_rows ~width ~height ~kind:6 (Buffer.contents rows)
