@@ -671,10 +671,19 @@ test "a disk without room for the package says how much it needs" {
     try test_job.checkSpace(null);
 }
 
+test "Linux says how much of the disk is free" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    const free = freeSpace(directory.dir) orelse return error.NoAnswer;
+    // Blocks counted as bytes would be too few, and a wrong field far too many.
+    try testing.expect(free > 1 << 20 and free < 1 << 50);
+}
+
 test "apt goes on when the Store quits, and its files stay until it ends" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = testing.io;
-    try fake.init("ps -o pgid= -p $$ > group; touch started; sleep 0.5; echo more output; ps -o pgid= -p $PPID > parent; touch ended", "pocket-dice");
+    try fake.init("kill -s 0 -- -$$ && touch leads; touch started; sleep 0.5; echo more output; touch ended", "pocket-dice");
     defer fake.deinit();
     test_job.beginRemove(io, fake.tools(), fake.workPath(), "pocket-dice");
     for (0..1000) |_| {
@@ -686,10 +695,8 @@ test "apt goes on when the Store quits, and its files stay until it ends" {
     for (0..1000) |_| {
         if (fake.directory.dir.statFile(io, "ended", .{})) |_| break else |_| try io.sleep(.fromMilliseconds(5), .awake);
     } else return error.TestTimedOut;
-    // It ran in a group of its own, which a paused Store doesn't pause.
-    var group: [32]u8 = undefined;
-    var parent: [32]u8 = undefined;
-    try testing.expect(!std.mem.eql(u8, fake.read("group", &group), fake.read("parent", &parent)));
+    // It led a process group of its own, which a paused Store doesn't pause.
+    _ = try fake.directory.dir.statFile(io, "leads", .{});
     // The lock goes with the program, a moment after its last command.
     for (0..1000) |_| {
         sweepAt(io, fake.workPath());
