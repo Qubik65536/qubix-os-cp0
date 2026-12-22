@@ -637,7 +637,10 @@ An app that opens programs can have `pub fn failed(self: *App, failure: kit.Fail
 when a program couldn't start, and when a foreign one ended with an error within 2 seconds. Home shows
 its message there.
 
-Built, and tested with shell scripts as stand-ins; not yet tried on the device.
+Built, tested with shell scripts as stand-ins, and tried on the device: the official apps of the
+stock system, and the unchanged sample app of the official C++ template. That one showed on Home with
+its picture, opened, took its keys, paused under the lock, went on, and ended with a held Esc
+(Dec 22, 2026).
 
 ### The programs of the built-in apps
 
