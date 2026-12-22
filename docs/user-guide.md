@@ -171,8 +171,8 @@ Enter unlock.
 Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and C browse, Enter
 goes back into one, and **Backspace** closes it. Esc returns to where you were.
 
-Most apps pause while another is in front. Terminal, GPS, Messages, Music, Recorder, Tracker and
-Camera keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
+Most apps pause while another is in front. Files, Terminal, GPS, Messages, Music, Recorder, Tracker
+and Camera keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
 the longest time.
 
 ## Help
@@ -244,6 +244,8 @@ All apps share one clipboard for text.
   a mark they take the whole line. Ctrl+V pastes.
 - In **Terminal**, Ctrl+V pastes what Editor copied. Programs in Terminal, also on another
   computer over SSH, can copy to the clipboard if they use the escape sequence OSC 52.
+- **Files** has the same keys for files and folders. They have a place of their own, so copying a
+  file leaves the copied text alone. See [Files](#files).
 
 ## The apps
 
@@ -307,10 +309,27 @@ Browses your home folder and opens files in Editor.
 | F X · Z C | choose · turn a page |
 | Enter · Esc | open · go up |
 | N M R D | new file, new folder, rename, delete |
+| Ctrl+C · Ctrl+X | copy · cut the chosen file or folder |
+| Ctrl+V | paste it into the folder you are in |
+| Tab | show the next set of keys in the bar below |
 | . | show hidden files |
 
+**Copy or move.** Choose a file or a folder and press Ctrl+C to copy or Ctrl+X to move it. Go to
+the other folder and press Ctrl+V. You can paste a copy as often as you like.
+
+| The name is taken | A large copy |
+| --- | --- |
+| ![Keep both, as notes 2.md, Replace the one that is here, or Don't paste](pictures/files-paste.png) | ![A bar, 41 M of 118 M, 12 of 30 files and folders](pictures/files-copying.png) |
+
+- If the name is taken, Files asks: **keep both** gives the new one a number, **replace** deletes
+  the one that is there. Esc pastes nothing.
+- A large copy shows how far it is. Esc cancels it and leaves nothing behind. You can use another
+  app meanwhile.
+- If the disk is full or a file may not be read, Files says so. The original is still there.
+- A link is copied as a link, not as what it points to.
 - Deleting asks first. There is no bin: a deleted file is gone.
-- **Not yet:** copying or moving files; use Terminal for that. Files can't leave the home folder.
+- Files can't leave the home folder.
+- **Not yet:** choosing several files at once. Copying and moving haven't been tried on the device.
 
 ### Terminal
 

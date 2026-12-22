@@ -842,6 +842,36 @@ through the C interface (see below). Their own standard libraries run programs a
 commands, sound and WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
+#### Copying in Files
+
+[paste.zig](../apps/files/src/paste.zig) copies or moves one entry in a task beside the screen. The app looks at
+its progress on each tick; the numbers are atomic values, so nothing waits for anything.
+
+| Step | What happens |
+| --- | --- |
+| Look | Before the question: is the name taken, and would a folder go into itself? Real paths are compared, past any link |
+| Rename | A move first tries a rename that refuses to replace. That is all inside one file system, whatever the size |
+| Count | Otherwise the bytes and entries are added up, for the bar. A pipe or a device stops it here |
+| Copy | Into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece it looks whether Esc was pressed |
+| Finish | `syncfs` waits until the disk has it. Then a rename gives it its name, and only now does a replaced entry go |
+| Delete | Only for a move, after the new name is on the disk too. If the original can't go, both stay and the screen says so |
+
+An error or Esc deletes the hidden copy. After a power cut or a kill it stays, and the next paste into that folder
+deletes it. A folder that is replaced is called `.qubix-replaced-` and a number for the moment between two renames.
+If the power goes just then it keeps that name, and no paste deletes it.
+
+Permissions and the time of the last change are copied, the owner isn't. Two names of one file (hard links)
+become two files. Folders more than 100 deep are refused.
+
+The tests make the trouble themselves. One more needs a small second file system and is skipped without it:
+
+```sh
+cd apps/files
+zig test -target aarch64-linux src/paste.zig --test-no-exec -femit-bin=paste-test
+docker run --rm --tmpfs /mnt/qubix-small:size=8m,mode=777 --tmpfs /work:mode=777 \
+    --user 1000 -w /work -v "$PWD:/app:ro" debian:trixie /app/paste-test
+```
+
 #### Music
 
 [Music](../apps/music) starts one `ffmpeg` for each song. It writes samples to a pipe, and

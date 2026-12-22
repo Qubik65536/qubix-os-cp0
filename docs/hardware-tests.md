@@ -2,7 +2,7 @@
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
 speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last three are for the
-password of the Store, for Music and for Settings, and need no cap. **None of them has been
+password of the Store, Music, Settings and copying in Files, and need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -289,6 +289,22 @@ work, so turn the same switch on again there. After a restart ADB comes back onl
 **The 5 V outputs, without a cap and with nothing in the Grove port:** note
 `cat /sys/class/leds/ext_5v_out/brightness` first. Z and C on EXT power change it between 0 and 255, the
 same with `grove_5v_out` and Grove power. At the end put both back as they were.
+
+## 10. Copying in Files
+
+**Needed:** a file of about 500 MB, such as one made with `head -c 500M /dev/urandom > big` in Terminal.
+A USB stick for the last two steps. Use copies of your files, not the only ones.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Choose a small file, Ctrl+C, open another folder, Ctrl+V | It is there at once, selected. The original is still in its place | |
+| Press Ctrl+V again | `This name is taken`. Enter gives a second one with a 2 in its name | |
+| Choose `big`, Ctrl+C, another folder, Ctrl+V | A bar that moves. Note how long it takes, and whether it waits at `Waiting for the disk` | |
+| During such a copy hold Esc, open another app, come back | The bar has gone on | |
+| Start it again and press Esc in the middle | `Cancelled, nothing changed`, within a second. Press `.`: no hidden file is left | |
+| Choose `big`, Ctrl+X, another folder, Ctrl+V | It moves at once: the disk is the same | |
+| Mount the stick on a folder in `~`, and move `big` there | A bar, then `big` is on the stick and gone here | |
+| Copy more than the stick holds | `The disk is full`, and nothing new on the stick | |
 
 ---
 

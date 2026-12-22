@@ -352,8 +352,9 @@ In the emulator nothing goes dark but the lock screen, as there is no backlight.
 | [Editor](#text-editor) | Ctrl+Tab | Next file |
 | [Editor](#text-editor) | Ctrl+M, then move | Select from the mark to the cursor |
 | [Editor](#text-editor) | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste, with the clipboard that all apps share |
-| [Files](#files) | Tab | Show N, M, R and D in the hint bar |
+| [Files](#files) | Tab | Show the other keys in the hint bar: N, M, R and D, then Ctrl+C, X and V |
 | [Files](#files) | N / M / R / D | New file / new folder / rename / delete |
+| [Files](#copy-and-move) | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste a file or a folder |
 | [Terminal](#terminal) | F4 / F5 · F6 | Pan left / right · 40 or 80 columns |
 | [Terminal](#terminal) | Ctrl+F4 / Ctrl+F5 / Ctrl+F6 | Send F4, F5 or F6 to the program |
 | [Terminal](#terminal) | Ctrl+V | Paste from the clipboard that all apps share |
@@ -1308,7 +1309,7 @@ from before. The list follows the
 | [Settings](#settings) | browse categories and choose the six [Quick Controls](#quick-access-to-settings) | |
 | [Terminal](#terminal) | open the local interactive Linux shell | |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
-| [Files](#files) | browse files and open them in Editor | |
+| [Files](#files) | browse, copy and move files, and open them in Editor | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
 | [App switcher](#app-switcher) | browse saved screens and resume an open app | |
 | [Network](#network) | local connection details, addresses and nearby Wi-Fi channels | |
@@ -1717,7 +1718,8 @@ folder, r renames and d deletes after asking. The name field is the kit's text f
 Ctrl+Space types names in [Pinyin](#simplified-chinese-input), such as `A你好B`. Nothing
 outside the home folder can be deleted. Tested headless with `apps/files/sample` and
 temporary folders, in both themes, and through the system as the emulator runs it. Making,
-opening and renaming were tried on the device on Dec 21, 2026.
+opening and renaming were tried on the device on Dec 21, 2026. Copying and moving are built
+too, [as below](#copy-and-move), and haven't been tried there.
 
 | Rename | Delete |
 | --- | --- |
@@ -1741,6 +1743,43 @@ The details of the screens:
   link the question says that only the link goes, and that what it points to stays.
 - The title of a form shows the input language, such as `files / rename EN`. The field keeps
   its language from one form to the next.
+
+#### Copy and move
+
+| The name is taken | A copy that takes a while |
+| --- | --- |
+| ![This name is taken: notes.md in ~/projects/, with Keep both, as notes 2.md selected above Replace and Don't paste](pictures/files-paste.png) | ![Copying photos to ~/projects/: a bar, 41 M of 118 M, 12 of 30 files and folders](pictures/files-copying.png) |
+
+**Built (Dec 22, 2026), not tried on the device.** Ctrl+C or Ctrl+X takes the selected file or
+folder, and Ctrl+V pastes it into the folder in view. After Ctrl+C the entry can be pasted again
+elsewhere; after Ctrl+X it moves once. Nothing changes before Ctrl+V. For example, select
+`notes.md`, press Ctrl+X, open `projects` and press Ctrl+V.
+
+Decided, each with its reason:
+
+- **The keys are those of Editor.** X and C alone already browse. Tab goes through three sets of
+  hints: browse, change, copy. Once an entry is taken, the first set shows `^v paste` or `^v move`,
+  the next step.
+- **One entry at a time**, as Rename and Delete have it. Choosing several is planned.
+- **Files keeps what it took to itself.** The clipboard that all apps share holds text, and a
+  Ctrl+C here doesn't replace a text that Editor copied.
+- **A taken name asks.** Keep both starts selected, since it loses nothing. Replace says when a
+  whole folder would go: it replaces the folder and doesn't mix the two. It isn't offered for the
+  entry itself or for a folder that has the entry inside, as that would delete both.
+- **A name shows only when the copy is whole.** Until then it has a hidden name in the same
+  folder. An entry that is replaced stays until that moment, and the original of a move until the
+  disk has the copy. So a full disk, a missing right, a cancel or a crash loses nothing.
+- **A link is copied as a link**, as Delete treats it. A link that names its target from its own
+  folder may point to nothing in another one.
+- **Nothing leaves the home folder.** Through a link that leads out of it, an entry can be copied
+  in, which changes nothing there, but not cut, and nothing can be pasted there.
+- **A paste has the screen to itself** after 0.3 seconds, with a bar and `esc cancel`. Browsing
+  meanwhile could rename or delete what is being copied. It goes on while another app is in front,
+  so Files now works in the background. Closing Files cancels it.
+- **What isn't a file, a folder or a link**, such as a pipe, stops the paste and is named.
+
+Tested headless: on macOS, and on Debian 13 in a container as a normal user, with a second file
+system of 8 MB for a move across file systems and for a disk that fills up.
 
 ### Text Editor
 
