@@ -524,6 +524,12 @@ looks 20 times a second whether it has ended. When changes come faster than that
 key, only the last one is still sent. Only what changed is written, so a volume of 34% stays 34%
 while you change the brightness.
 
+The stock launcher turns the backlight off to sleep. Newer versions also switch the panel off and
+keep the processor at its lowest speed. Stopped at that moment, it leaves the device like that. So
+Qubix OS wakes the display when it starts: it switches the panel on, gives a backlight at 0 the
+brightness of `settings.conf`, and sets the processor's governor `powersave` back to `ondemand`
+where it may.
+
 At the start, and each time an app leaves the front, the system reads what the device has and
 shows that, not what `settings.conf` says. PipeWire may start after Qubix OS, so a volume that
 can't be read is asked for again every 2 seconds, for half a minute. Where `wpctl` or the
@@ -608,8 +614,8 @@ two such sets, as Home still shows the old list while the next is read. The colo
 theme while drawing (`Tones`). The brightness is spread over the whole range first, without the
 darkest and the brightest 2 percent.
 
-The files come from anyone, so the reader checks every length and checksum. It takes 8 bits a
-channel, and palettes of 1 to 8 bits, up to 512 by 512 pixels and 256 KB. It refuses interlaced and 16-bit
+The files come from anyone, so the reader checks every length and checksum. It takes 8 or 16
+bits a channel, and palettes of 1 to 8 bits, up to 512 by 512 pixels and 256 KB. It refuses interlaced
 pictures, and data that is broken or longer or shorter than the picture. Then the tile has the icon
 for the app's categories, and the log says why. Built, and tested with pictures made in the tests;
 not yet tried on the device.

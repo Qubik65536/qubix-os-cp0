@@ -163,6 +163,16 @@ pub const DeviceControls = struct {
         try folder.writeFile(self.io, .{ .sub_path = "brightness", .data = text });
     }
 
+    /// Turns the backlight on if it is off, as the settings have it. The stock launcher turns it
+    /// off to sleep, and leaves it off when it is stopped then. 0 is no brightness of Qubix OS, so
+    /// nobody has chosen it here.
+    pub fn lightUp(self: *DeviceControls) void {
+        var folder = Dir.cwd().openDir(self.io, self.backlight orelse return, .{}) catch return;
+        defer folder.close(self.io);
+        if ((readNumber(self.io, folder, "brightness") catch return) != 0) return;
+        self.writeBrightness() catch |err| std.log.info("can't turn the backlight on: {t}", .{err});
+    }
+
     fn startJob(self: *DeviceControls, task: @FieldType(DeviceControls, "task"), arguments: []const []const u8) void {
         var argv: [4][]const u8 = undefined;
         argv[0] = self.wpctl.?;
@@ -415,6 +425,21 @@ test "the levels are those of the device, and reading them changes nothing" {
     controls.refresh();
     try std.testing.expectEqual(settings.min_brightness, controls.levels.brightness);
     try waitFor(&controls);
+}
+
+test "a backlight that is off gets the brightness of the settings, and one that is on stays" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.34\n", "0\n");
+    controls.levels.brightness = 70;
+    controls.lightUp();
+    try sample.expect("brightness", "140\n");
+    controls.levels.brightness = 50;
+    controls.lightUp();
+    try sample.expect("brightness", "140\n");
+    controls.backlight = null;
+    controls.lightUp();
 }
 
 test "only what changed goes to the device, and raising the volume turns the sound on last" {

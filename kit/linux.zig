@@ -56,6 +56,24 @@ fn readNumber(io: std.Io, dir: Dir, path: []const u8) ?usize {
     return std.fmt.parseInt(usize, text, 10) catch null;
 }
 
+const governor_path = "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor";
+
+/// Undoes how the stock launcher saves power while the display is off: it switches the panel off
+/// and keeps the processor at its lowest speed. Stopped at that moment, it leaves both like that.
+fn wakeDisplay(io: std.Io, display: std.Io.File) void {
+    if (builtin.os.tag != .linux) return;
+    const linux = std.os.linux;
+    const set_blank = 0x4611; // FBIOBLANK in linux/fb.h; 0 is on
+    const code = linux.errno(linux.ioctl(display.handle, set_blank, 0));
+    if (code != .SUCCESS) std.log.info("can't switch the panel on: {t}", .{code});
+    var buffer: [32]u8 = undefined;
+    const governor = readText(io, Dir.cwd(), governor_path, &buffer) orelse return;
+    if (!std.mem.eql(u8, governor, "powersave")) return;
+    // Only root may write it, unless the stock launcher has opened it to the group gpio.
+    Dir.cwd().writeFile(io, .{ .sub_path = governor_path, .data = "ondemand", .flags = .{ .truncate = false } }) catch |err|
+        std.log.info("the processor stays at its lowest speed: {t}", .{err});
+}
+
 const Framebuffer = struct {
     file: std.Io.File,
     /// Bytes from one row to the next.
@@ -75,6 +93,7 @@ const Framebuffer = struct {
             };
         } else return error.NoFramebuffer;
         errdefer file.close(io);
+        if (given == null) wakeDisplay(io, file);
 
         // /dev/fb_lcd is a link to a name such as fb0. Linux describes it under that name.
         var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;

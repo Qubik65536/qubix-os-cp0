@@ -192,7 +192,7 @@ const Shrink = struct {
 pub const Loader = struct {
     /// Room for a file, and a byte more to see that one is too large.
     file: [max_file + 1]u8 = undefined,
-    reader: png.Reader(.{ .max_width = max_side, .max_height = max_side }) = .{},
+    reader: png.Reader(.{ .max_width = max_side, .max_height = max_side, .max_depth = 16 }) = .{},
     shrink: Shrink = .{},
 
     /// The picture in the bytes of a file, which change.
@@ -302,6 +302,17 @@ test "shrinking keeps transparency, and hidden colours don't show" {
         try std.testing.expect(opacity == 127 or opacity == 128);
     }
     try std.testing.expectError(error.Empty, testPicture(56, 56, pictures.clear));
+}
+
+test "a picture with 16 bits a channel is read as well" {
+    var writer: std.Io.Writer = .fixed(&test_file);
+    try png.writeStart(&writer, .{ .width = 2, .height = 1, .depth = 16, .kind = .grey });
+    try png.writeStored(&writer, &.{ 0, 0, 255, 255, 0 });
+    try png.writeChunk(&writer, "IEND", "");
+    const picture = try loader.parse(writer.buffered());
+    const middle = size / 2 * size;
+    try std.testing.expectEqual(0, picture.brightness[middle]);
+    try std.testing.expectEqual(255, picture.brightness[middle + size - 1]);
 }
 
 test "a picture that isn't square lies in the middle, and a small one grows" {

@@ -80,6 +80,7 @@ pub fn main(init: std.process.Init) !void {
     }
     // The panel shows the volume and the brightness that the device has, whatever was stored.
     controls = .init(init.io, init.environ_map, settings, &system.values);
+    controls.lightUp();
     controls.refresh();
     controls.levels.put(&system.values);
     system.controls = &controls;

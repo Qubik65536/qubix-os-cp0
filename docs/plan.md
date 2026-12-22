@@ -339,7 +339,10 @@ In this order:
    USB webcams are not needed. Settings gets what the settings of the stock launcher have and ours lack:
    join, add and forget a Wi-Fi network, a hidden one too; Ethernet; Bluetooth devices, the name and being visible;
    battery readings; the clock and network time; ADB; the user; storage; updates; licences; restart
-   and power off. After Hide, Home says where the app is now.
+   and power off. After Hide, Home says where the app is now. Joining a network needs NetworkManager's
+   permission, see [the device](device.md#checked-on-a-device). The 5 V of the ports is off after each
+   start and its switches are not kept. BlueZ turns Bluetooth on by itself after a start, so a stored
+   "off" has to be set again once it has.
 4. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
 5. **A Debian package to test**, [below](#8-on-the-device).
 6. **What an installation beside the stock launcher still needs**: switching the default launcher,
@@ -364,6 +367,12 @@ The owner set this order on Dec 22, 2026. New screens still get a [design round]
   The original launcher files stay untouched.
 - Removing the package brings the existing launcher back by itself. So does a Qubix OS that
   keeps crashing when it starts.
+- The package brings a rule that lets the user manage Wi-Fi networks, as the stock launcher's
+  newer packages do.
+- An update of the stock launcher's package turns its service on and starts it. Check that it
+  doesn't draw over Qubix OS, or take back the next boot.
+- An update of Qubix OS from its own Store restarts it. Run `apt` outside its service, so that the
+  restart doesn't stop the update halfway.
 - Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
 
 ### 9. SD card image
