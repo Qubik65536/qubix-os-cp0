@@ -26,7 +26,7 @@ Install only what your goal needs:
 
 | Tool | What it does here | Version |
 | --- | --- | --- |
-| [Zig](https://ziglang.org/download/) | builds the system, the kit and the apps. It also compiles the C++ of apps, so C++ needs no other compiler | 0.17. The automatic builds use 0.17.0 |
+| [Zig](https://ziglang.org/download/) | builds the system, the kit and the apps. It also compiles the C++ of apps, so C++ needs no other compiler | 0.17. The automatic builds use 0.17.0. The system also builds with 0.17.1, tried on macOS |
 | [Rust](https://rustup.rs) | builds the emulator, and apps in Rust | through rustup, which fetches the version the emulator asks for in [rust-toolchain.toml](../emulator/rust-toolchain.toml) by itself |
 | [OCaml](https://ocaml.org/install) with [dune](https://dune.build) | builds the `./qubix` command, and apps in OCaml | OCaml 5. Tried with 5.3 and 5.5 |
 | [adb](https://developer.android.com/tools/releases/platform-tools) | copies files to the device and runs commands there, over USB | any recent one |
