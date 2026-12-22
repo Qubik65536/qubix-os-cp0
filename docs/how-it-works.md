@@ -611,15 +611,26 @@ The pipe also closes when the app crashes or is killed, so the way back doesn't 
 app. The helper has a process group of its own, so it isn't paused with an app that leaves the
 front. When sudo says no, the app shows `Needs root: sudo refused`.
 
+A step can name a function that puts things right, `.recover`. The helper then runs the step in
+a process of its own and waits for it. When that crashes or is killed, the helper runs
+`recover`, which works from what it finds. If the helper itself is killed, the step still ends
+with the app, and the next one to start looks for leftovers first.
+
 **Keyboard's gadget** ([gadget.zig](../apps/keyboard/src/gadget.zig)) shares the only USB device
 controller with ADB. The step makes its two functions in ADB's gadget, then unbinds it, links
 them and binds it again. The way back does the same without them. It works from what is there,
 not from what was done, so it also ends a change that failed half way, and a helper that was
 killed itself is put right by the next one. Tested with a stand-in for the kernel's files that
-fails at every step in turn. In a first try on the device ADB didn't come back afterwards. The
-way back now leaves the gadget unplugged for half a second, waits until the computer has
-configured it again when it had before, and binds it once more if it hasn't; that is still to
-try.
+fails at every step in turn, and with the real helper as root on plain files in a Linux
+container, ended by its pipe, by a signal and by a kill.
+
+A computer may miss a gadget that goes and comes back at once, as in the first try on the
+device. So the gadget stays unbound for half a second. When a computer had it before and hasn't
+taken it back after ten seconds, the step unplugs it once more through the controller's
+`soft_connect`, and after that only writes to the log. The device's own service starts ADB's
+daemon over soon after a computer has taken the gadget, which unbinds it for a moment: the step
+leaves that alone for three seconds before it binds the gadget itself. All of this is still to
+try on the device.
 
 **The clipboard** is one file, `clipboard` in `$XDG_RUNTIME_DIR/qubix`, which only the user can
 read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.paths.state`,

@@ -124,6 +124,9 @@ pub const UsbGadget = struct {
     /// The computer asks for reports every few milliseconds. One that takes none for this long
     /// is asleep or gone, and an app that waited for it would stand still.
     const write_timeout_ms = 500;
+    /// How long a computer must have the gadget before the session starts. The device's own
+    /// service starts ADB over a second or two after that, which unplugs everything once more.
+    const settled_ms = 3000;
 
     io: std.Io,
     helper: kit.helper.Helper = .{},
@@ -139,6 +142,7 @@ pub const UsbGadget = struct {
     controller_len: usize = 0,
     numbers: [2]u32 = undefined,
     since_check_ms: u32 = 0,
+    configured_ms: u32 = 0,
 
     /// Why it is unavailable, for the screen.
     pub fn reason(self: *const UsbGadget) []const u8 {
@@ -185,6 +189,7 @@ pub const UsbGadget = struct {
         self.closeNodes();
         self.controller_len = 0;
         self.since_check_ms = check_ms;
+        self.configured_ms = 0;
         self.link = .waiting;
         self.helper.start(self.io, gadget.step_name, self.helper_options);
         if (self.helper.state == .failed) self.link = .unavailable;
@@ -210,10 +215,12 @@ pub const UsbGadget = struct {
         if (self.controller_len == 0 or (self.link != .waiting and self.link != .connected)) return;
         self.since_check_ms +|= elapsed_ms;
         if (self.since_check_ms < check_ms) return;
+        const since_ms = self.since_check_ms;
         self.since_check_ms = 0;
         var buffer: [32]u8 = undefined;
         const is_configured = if (self.controllerState(&buffer)) |state| std.mem.eql(u8, state, "configured") else false;
-        if (is_configured and self.link == .waiting) {
+        self.configured_ms = if (is_configured) self.configured_ms +| since_ms else 0;
+        if (self.configured_ms >= settled_ms and self.link == .waiting) {
             self.openNodes() catch |err| {
                 std.log.info("usb: the devices {d} and {d}: {t}", .{ self.numbers[0], self.numbers[1], err });
                 return;
@@ -318,7 +325,9 @@ pub const Transport = union(enum) {
 
     /// USB is still being set up, before a cable can be found.
     pub fn isSettingUp(self: *const Transport) bool {
-        return self.* == .device and self.device.kind == .usb and self.device.usb.helper.state == .working;
+        if (self.* != .device or self.device.kind != .usb) return false;
+        const usb = &self.device.usb;
+        return usb.helper.state == .working or (usb.link == .waiting and usb.configured_ms > 0);
     }
 
     /// How often the transport needs time to pass, or never.
@@ -471,6 +480,30 @@ test "a USB session writes to the devices that the helper names, again and again
     var buffer: [32]u8 = undefined;
     const sent = try fake.directory.dir.readFile(std.testing.io, "hidg3", &buffer);
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 4, 0, 0, 0, 0, 0 }, sent);
+}
+
+test "a session starts once the gadget has stayed with the computer" {
+    if (!kit.helper.supported) return error.SkipZigTest;
+    var fake: FakeUsb = undefined;
+    var usb = try fake.init(working_helper);
+    defer fake.directory.cleanup();
+    usb.start();
+    for (0..2000) |_| {
+        usb.advance(0);
+        if (usb.helper.state == .ready) break;
+        usb.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    // ADB starts over two seconds after the computer took the gadget.
+    for ([_][]const u8{ "configured\n", "not attached\n", "configured\n" }, [_]u32{ 2000, 1000, 2750 }) |state, ms| {
+        try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "udc/port/state", .data = state });
+        for (0..ms / UsbGadget.check_ms) |_| {
+            usb.advance(UsbGadget.check_ms);
+            try std.testing.expectEqual(State.waiting, usb.link);
+        }
+    }
+    usb.advance(UsbGadget.check_ms);
+    try std.testing.expectEqual(State.connected, usb.link);
+    usb.end();
 }
 
 test "a computer that goes and a helper that dies end the session" {

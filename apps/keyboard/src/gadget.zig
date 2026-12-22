@@ -12,7 +12,6 @@
 //! change is tried again as a whole, and the way back works from what is there, not from what
 //! was done. A helper that was killed leaves the rest to the next one, which looks first.
 
-const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const hid = @import("hid.zig");
@@ -42,15 +41,20 @@ const functions = [_]Function{
 const join_attempts = 20;
 const return_attempts = 60;
 const attempt_ms = 100;
-/// How often the gadget of another program is looked at after it was given back.
-const settle_checks = 15;
 /// How long the gadget stays unbound between two binds. A computer has to see the unplugging, and
 /// ADB's daemon has to finish with the endpoints it had.
 const unplugged_ms = 500;
-/// How long a computer that had the gadget may take to configure it again, in checks.
-const return_checks = 100;
-/// The gap before the one more try, when it doesn't.
-const second_gap_ms = 2000;
+/// How long the gadget may be unbound before we bind it. The device's own service starts ADB's
+/// daemon over once a computer has configured the gadget, which unbinds it and binds it again.
+const others_bind_ms = 3000;
+/// How long a computer that had the gadget may take to configure it again.
+const return_ms = 10_000;
+/// How long the one more unplugging takes, when it doesn't.
+const replug_ms = 1000;
+/// How long the gadget has to stay configured to count as back: longer than that service takes.
+const settle_ms = 6000;
+/// The longest that all of this is watched, whatever happens.
+const watch_ms = 45_000;
 
 const Path = [256]u8;
 
@@ -147,7 +151,8 @@ pub const KernelFiles = struct {
     }
 
     fn giveTo(self: *KernelFiles, path: []const u8, uid: std.posix.uid_t) !void {
-        if (builtin.os.tag == .linux) try std.Io.Dir.cwd().setFileOwner(self.io, path, uid, null, .{});
+        _ = self;
+        try kit.helper.giveTo(path, uid);
     }
 };
 
@@ -166,6 +171,11 @@ pub fn Gadget(comptime Files: type) type {
         config: Name = .{},
         /// A computer had configured the gadget before we changed it, so it should again after.
         was_configured: bool = false,
+        /// How long it has been unbound, not configured, and configured without a break.
+        unbound_ms: u32 = 0,
+        missing_ms: u32 = 0,
+        steady_ms: u32 = 0,
+        has_replugged: bool = false,
 
         /// Whether our functions joined the gadget of another program.
         pub fn isShared(self: *const Self) bool {
@@ -184,11 +194,15 @@ pub fn Gadget(comptime Files: type) type {
             return self.files.read(try join(&path, &.{ self.gadgets, gadget, "UDC" }), buffer);
         }
 
+        fn controllerFile(self: *Self, buffer: *Path, name: []const u8) ![]const u8 {
+            return join(buffer, &.{ self.controllers, self.controller.slice(), name });
+        }
+
         /// Whether a computer has taken the gadget.
         fn isConfigured(self: *Self) bool {
             var path: Path = undefined;
             var buffer: [64]u8 = undefined;
-            const state = self.files.read(join(&path, &.{ self.controllers, self.controller.slice(), "state" }) catch return false, &buffer) catch return false;
+            const state = self.files.read(self.controllerFile(&path, "state") catch return false, &buffer) catch return false;
             return std.mem.eql(u8, state, "configured");
         }
 
@@ -365,44 +379,72 @@ pub fn Gadget(comptime Files: type) type {
             }
         }
 
-        /// Binds the gadget again when it isn't bound any more. The kernel unbinds it when the
-        /// program behind one of its functions, such as ADB's daemon, starts over, which that
-        /// program may do because of an unbind.
-        pub fn watch(self: *Self) void {
-            if (!self.isBound()) self.bind() catch {};
-        }
-
-        fn stayBound(self: *Self) void {
-            for (0..settle_checks) |_| {
-                self.files.pause(attempt_ms);
-                self.watch();
-            }
-        }
-
-        /// Sees to it that the computer which had the gadget has it again. If it doesn't, the
-        /// gadget is unplugged and bound once more. After that it stays bound and the log says
-        /// so: more tries, or a restart of ADB's daemon, could only make it worse.
-        fn awaitReturn(self: *Self) void {
-            if (!self.was_configured) return self.stayBound();
-            for (0..2) |try_number| {
-                for (0..return_checks) |_| {
-                    if (self.isConfigured()) return self.stayBound();
+        /// Unplugs the bound gadget and plugs it in again, without the cable. The controller does
+        /// it, so the programs behind the functions keep them.
+        fn replug(self: *Self) void {
+            var path: Path = undefined;
+            const switch_path = self.controllerFile(&path, "soft_connect") catch return;
+            std.log.info("usb: no computer has configured {s}, plugging it in once more", .{self.gadget.slice()});
+            self.files.write(switch_path, "disconnect") catch |err| std.log.info("usb: disconnect: {t}", .{err});
+            self.files.pause(replug_ms);
+            // Without this it would stay unplugged.
+            for (0..10) |_| {
+                self.files.write(switch_path, "connect") catch {
                     self.files.pause(attempt_ms);
-                    self.watch();
-                }
-                if (try_number == 1) break;
-                std.log.info("usb: the computer hasn't taken {s} back, binding it once more", .{self.gadget.slice()});
-                self.unbind();
-                self.files.pause(second_gap_ms);
-                for (0..return_attempts) |_| {
-                    self.bind() catch {
-                        self.files.pause(attempt_ms);
-                        continue;
-                    };
-                    break;
+                    continue;
+                };
+                return;
+            }
+            std.log.info("usb: {s} couldn't be connected again", .{self.gadget.slice()});
+        }
+
+        /// Looks after the gadget, given the time since the last look. One that stays unbound is
+        /// bound again: the kernel unbinds it when the program behind one of its functions, such
+        /// as ADB's daemon, starts over. One that a computer had and doesn't take back is
+        /// plugged in once more.
+        pub fn tend(self: *Self, elapsed_ms: u32) void {
+            if (self.isBound()) self.unbound_ms = 0 else {
+                self.unbound_ms +|= elapsed_ms;
+                if (self.unbound_ms >= others_bind_ms) {
+                    self.unbound_ms = 0;
+                    self.bind() catch {};
                 }
             }
-            std.log.info("usb: {s} is bound, but no computer has configured it: plug the cable in again", .{self.gadget.slice()});
+            if (self.isConfigured()) {
+                self.missing_ms = 0;
+                self.steady_ms +|= elapsed_ms;
+                return;
+            }
+            self.steady_ms = 0;
+            self.missing_ms +|= elapsed_ms;
+            if (!self.was_configured or self.has_replugged or self.missing_ms < return_ms) return;
+            self.has_replugged = true;
+            self.missing_ms = 0;
+            self.replug();
+        }
+
+        /// The gadget has just been bound: its times start over.
+        fn startTending(self: *Self) void {
+            self.unbound_ms = 0;
+            self.missing_ms = 0;
+            self.steady_ms = 0;
+            self.has_replugged = false;
+        }
+
+        /// Sees to it that the computer which had the gadget has it again. If it still doesn't
+        /// after one more plugging in, the gadget stays bound and the log says so. ADB's daemon
+        /// is never restarted here: the device's own service does that.
+        fn awaitReturn(self: *Self) void {
+            self.startTending();
+            for (0..watch_ms / attempt_ms) |_| {
+                if (self.steady_ms >= settle_ms) return;
+                // Without a computer there is nobody to wait for, only the daemon.
+                if (!self.was_configured and self.missing_ms >= settle_ms) return;
+                if (self.has_replugged and self.missing_ms >= return_ms) break;
+                self.files.pause(attempt_ms);
+                self.tend(attempt_ms);
+            }
+            std.log.info("usb: {s} is bound, but no computer keeps it: plug the cable in again", .{self.gadget.slice()});
         }
 
         /// Removes a folder. One that is just let go of can be busy for a moment.
@@ -425,23 +467,32 @@ pub fn Gadget(comptime Files: type) type {
                 if (!self.hasOurs() and self.isShared()) continue;
                 if (self.isShared()) self.findConfig() catch continue else try self.config.set(own_config);
                 std.log.info("usb: ends what an earlier session left in {s}", .{self.gadget.slice()});
+                // What a crash left may be unbound by now, so nobody knows any more.
+                self.was_configured = true;
                 self.takeDown();
                 // Without our own gadget the others move up.
                 if (!self.isShared()) index -|= 1;
             }
         }
 
+        /// Puts everything back after a crash.
+        pub fn recover(self: *Self) !void {
+            try self.findController();
+            try self.repair();
+        }
+
         /// Sets the gadget up. After an error `takeDown` puts everything back.
         pub fn setUp(self: *Self) !void {
             self.gadget.length = 0;
             try self.findController();
-            self.was_configured = self.isConfigured();
             if (!self.files.exists(self.gadgets)) self.files.loadDriver();
             if (!self.files.exists(self.gadgets)) return error.NoGadgets;
             try self.repair();
+            self.was_configured = self.isConfigured();
             if (try self.findHolder()) try self.findConfig() else try self.makeOwn();
             try self.makeFunctions();
             try self.plugIn();
+            self.startTending();
         }
 
         /// The number of the device, such as 3 for /dev/hidg3, that takes the reports of a
@@ -477,12 +528,25 @@ pub fn reasonFor(err: anyerror) []const u8 {
     };
 }
 
+const lock_path = "/run/qubix-usb.lock";
+
+/// After a crash of the step: puts ADB's gadget back as it was.
+pub fn recover(keeper: *kit.helper.Keeper) void {
+    var files: KernelFiles = .{ .io = keeper.io };
+    var gadget: Gadget(KernelFiles) = .{ .files = &files };
+    // A step of another session does the same before it starts.
+    const lock = keeper.lock(lock_path, 0) catch return;
+    defer lock.close(keeper.io);
+    gadget.recover() catch |err| std.log.info("usb: {t}, the next session tries again", .{err});
+}
+
 /// The step of the helper: keeps the gadget while the app runs.
 pub fn keep(keeper: *kit.helper.Keeper) void {
+    const look_ms = 500;
     var files: KernelFiles = .{ .io = keeper.io };
     var gadget: Gadget(KernelFiles) = .{ .files = &files };
     // The last session may still be on its way back.
-    const lock = keeper.lock("/run/qubix-usb.lock", 40_000) catch |err| return keeper.failed("{s}", .{reasonFor(err)});
+    const lock = keeper.lock(lock_path, 60_000) catch |err| return keeper.failed("{s}", .{reasonFor(err)});
     defer lock.close(keeper.io);
     gadget.setUp() catch |err| {
         std.log.info("usb: {t} with {s} on {s}", .{ err, gadget.gadget.slice(), gadget.controller.slice() });
@@ -496,8 +560,8 @@ pub fn keep(keeper: *kit.helper.Keeper) void {
     const user = std.fmt.parseInt(std.posix.uid_t, keeper.environment.get("SUDO_UID") orelse "", 10) catch null;
     if (user) |uid| gadget.giveNodes(uid);
     keeper.ready("{s} {d} {d}", .{ gadget.controller.slice(), keyboard, pointer });
-    while (keeper.wait(1000)) {
-        gadget.watch();
+    while (keeper.wait(look_ms)) {
+        gadget.tend(look_ms);
         if (user) |uid| gadget.giveNodes(uid);
     }
 }
@@ -535,6 +599,14 @@ const FakeKernel = struct {
     has_computer: bool = true,
     missed_binds: usize = 0,
     is_configured: bool = false,
+    /// The device's own service: a while after a gadget that we bound is configured, ADB's
+    /// daemon starts over, which unbinds it, and later the service binds it again.
+    has_service: bool = false,
+    service_waits_ms: ?u32 = null,
+    service_binds_ms: ?u32 = null,
+    /// How often we bound a gadget.
+    binds: usize = 0,
+    replugs: usize = 0,
 
     fn find(self: *FakeKernel, path: []const u8) ?*Node {
         for (&self.nodes) |*slot| if (slot.*) |*node| if (std.mem.eql(u8, node.path.slice(), path)) return node;
@@ -635,12 +707,29 @@ const FakeKernel = struct {
             if (node.is_link and std.mem.endsWith(u8, node.path.slice(), function.name)) return error.NoSpaceLeft;
         };
         try gadget.value.set(name);
+        self.plug();
+    }
+
+    /// The computer sees the gadget come.
+    fn plug(self: *FakeKernel) void {
         self.is_configured = self.has_computer and self.missed_binds == 0;
         self.missed_binds -|= 1;
     }
 
+    fn unbound(self: *FakeKernel, gadget: *Node) void {
+        gadget.value.length = 0;
+        self.is_configured = false;
+    }
+
     fn write(self: *FakeKernel, path: []const u8, value: []const u8) !void {
         try self.step();
+        if (std.mem.endsWith(u8, path, "/soft_connect")) {
+            if (std.mem.eql(u8, value, "connect")) {
+                self.replugs += 1;
+                self.plug();
+            } else self.is_configured = false;
+            return;
+        }
         if (!std.mem.endsWith(u8, path, "/UDC")) {
             // A setting: its folder must be there, and an old kernel lacks this one.
             if (std.mem.endsWith(u8, path, "/no_out_endpoint")) return error.FileNotFound;
@@ -649,9 +738,14 @@ const FakeKernel = struct {
         }
         const gadget = self.gadgetOf(path);
         const name = std.mem.trim(u8, value, "\n");
-        if (name.len > 0) return self.bindTo(gadget, name);
+        if (name.len > 0) {
+            try self.bindTo(gadget, name);
+            self.binds += 1;
+            if (self.has_service and self.is_configured) self.service_waits_ms = 1500;
+            return;
+        }
         if (gadget.value.length == 0) return error.NoDevice;
-        gadget.value.length = 0;
+        self.unbound(gadget);
         self.unbinds += 1;
         if (self.rebinds > 0) {
             self.rebinds -= 1;
@@ -682,7 +776,7 @@ const FakeKernel = struct {
         try self.step();
         if (!self.exists(path)) return error.FileNotFound;
         // The kernel unbinds a gadget that loses a link, and warns.
-        self.gadgetOf(path).value.length = 0;
+        self.unbound(self.gadgetOf(path));
         self.drop(path);
     }
 
@@ -706,10 +800,24 @@ const FakeKernel = struct {
         return false;
     }
 
-    fn pause(self: *FakeKernel, _: u32) void {
+    fn pause(self: *FakeKernel, ms: u32) void {
+        if (self.service_waits_ms) |left| {
+            self.service_waits_ms = left -| ms;
+            if (left <= ms) {
+                self.service_waits_ms = null;
+                self.service_binds_ms = 2000;
+                self.unbound(self.find(root ++ "/g1").?);
+            }
+        } else if (self.service_binds_ms) |left| {
+            self.service_binds_ms = left -| ms;
+            if (left <= ms) {
+                self.service_binds_ms = null;
+                self.bindTo(self.find(root ++ "/g1").?, controller_name) catch {};
+            }
+        }
         if (self.restarts == 0) return;
         self.restarts -= 1;
-        self.find(root ++ "/g1").?.value.length = 0;
+        self.unbound(self.find(root ++ "/g1").?);
     }
     fn loadDriver(_: *FakeKernel) void {}
     fn giveTo(_: *FakeKernel, _: []const u8, _: std.posix.uid_t) !void {}
@@ -816,20 +924,58 @@ test "ADB's gadget is bound again when its daemon starts over because of us" {
     kernel.restarts = 1;
     kernel.pause(0);
     try std.testing.expect(!gadget.isBound());
-    gadget.watch();
+    // The device's own service gets time to do it first.
+    gadget.tend(others_bind_ms - 1);
+    try std.testing.expect(!gadget.isBound());
+    gadget.tend(1);
     try std.testing.expect(gadget.isBound() and gadget.hasLinks());
     kernel.restarts = 2;
     gadget.takeDown();
     try kernel.expectOnlyAdb();
 }
 
+test "a restart of ADB's daemon by the device's own service is left to it" {
+    var kernel: FakeKernel = .{ .has_service = true };
+    kernel.addAdb();
+    var gadget: Gadget(FakeKernel) = .{ .files = &kernel };
+    try gadget.setUp();
+    for (0..10) |_| {
+        kernel.pause(500);
+        gadget.tend(500);
+    }
+    try std.testing.expect(kernel.is_configured and gadget.hasLinks());
+    try std.testing.expectEqual(1, kernel.binds);
+    gadget.takeDown();
+    try kernel.expectOnlyAdb();
+    try std.testing.expect(kernel.is_configured);
+    try std.testing.expectEqual(2, kernel.binds);
+    try std.testing.expectEqual(0, kernel.replugs);
+    try std.testing.expectEqual(null, kernel.service_binds_ms);
+}
+
+test "a step that crashed is put right, also when the computer missed the return" {
+    var kernel: FakeKernel = .{};
+    kernel.addAdb();
+    var gadget: Gadget(FakeKernel) = .{ .files = &kernel };
+    try gadget.setUp();
+    kernel.missed_binds = 1;
+    gadget = .{ .files = &kernel };
+    try gadget.recover();
+    try kernel.expectOnlyAdb();
+    try std.testing.expect(kernel.is_configured);
+    // With nothing left behind it changes nothing.
+    const count = kernel.count;
+    try gadget.recover();
+    try std.testing.expectEqual(count, kernel.count);
+}
+
 test "a computer that misses ADB's return is given it once more, and no more than that" {
-    for ([_]struct { missed: usize, has_computer: bool, unbinds: usize, returns: bool }{
-        .{ .missed = 0, .has_computer = true, .unbinds = 2, .returns = true },
-        .{ .missed = 1, .has_computer = true, .unbinds = 3, .returns = true },
-        .{ .missed = 9, .has_computer = true, .unbinds = 3, .returns = false },
+    for ([_]struct { missed: usize, has_computer: bool, replugs: usize, returns: bool }{
+        .{ .missed = 0, .has_computer = true, .replugs = 0, .returns = true },
+        .{ .missed = 1, .has_computer = true, .replugs = 1, .returns = true },
+        .{ .missed = 9, .has_computer = true, .replugs = 1, .returns = false },
         // Without a cable there is nobody to wait for.
-        .{ .missed = 0, .has_computer = false, .unbinds = 2, .returns = false },
+        .{ .missed = 0, .has_computer = false, .replugs = 0, .returns = false },
     }) |case| {
         var kernel: FakeKernel = .{ .has_computer = case.has_computer };
         kernel.addAdb();
@@ -838,7 +984,8 @@ test "a computer that misses ADB's return is given it once more, and no more tha
         kernel.missed_binds = case.missed;
         gadget.takeDown();
         try kernel.expectOnlyAdb();
-        try std.testing.expectEqual(case.unbinds, kernel.unbinds);
+        try std.testing.expectEqual(2, kernel.unbinds);
+        try std.testing.expectEqual(case.replugs, kernel.replugs);
         try std.testing.expectEqual(case.returns, kernel.is_configured);
     }
 }

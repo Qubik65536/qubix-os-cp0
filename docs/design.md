@@ -1713,11 +1713,15 @@ and the macro form work against a simulated computer that records every report. 
 run each mode over USB and over Bluetooth LE, and check that every report reaches the
 computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
 Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget,
-the kernel's side of a USB device, is written but doesn't work on the device yet. In a first try, started by hand as root, ADB
-didn't come back afterwards; the cause is still open. It is set up when a
+the kernel's side of a USB device, is written but no session has worked on the device yet. In a
+first try, started by hand as root, a computer took the keyboard and the mouse, but only after
+the cable was plugged in again, and the way back failed. Both are changed since then and still
+to try. It is set up when a
 USB session starts and taken away when the session ends, or when the app does, also after a
 crash. Only that step runs as root, through `sudo -n`, which never asks. The device asks its
-user for a password, so sudo refuses there; how to give the step root is still to decide. The device has room for
+user for a password, so sudo refuses there; how to give the step root is still to decide. A
+session starts once the computer has kept the gadget for three seconds, as ADB starts over
+shortly after a computer takes it. The device has room for
 one gadget, and ADB has it: the keyboard and the mouse join ADB's gadget and leave it as it was,
 so USB drops for a moment at the start and at the end, and the screen says so. When USB can't
 work, the list says why, such as `Needs root: sudo refused`, `No USB device port` or

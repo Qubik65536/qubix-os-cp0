@@ -19,7 +19,7 @@ var computers_path: [1024]u8 = undefined;
 var file_buffer: [macros.max_file_size]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
-    if (try kit.helper.serve(init, &.{.{ .name = gadget.step_name, .root = true, .run = gadget.keep }})) return;
+    if (try kit.helper.serve(init, &.{.{ .name = gadget.step_name, .root = true, .run = gadget.keep, .recover = gadget.recover }})) return;
     const io = init.io;
     // In the emulator there is no USB port or radio of the device: a simulated computer answers.
     const simulated = init.environ_map.get("QUBIX_FRAMEBUFFER") != null;
