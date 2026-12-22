@@ -35,11 +35,12 @@ export fn wait(ms: u32) void {
     system.tick(ms);
 }
 // Let the tour follow the launcher's real input focus, including both unlock steps.
-const View = enum(u32) { home, search, app, locked, ready };
+const View = enum(u32) { home, search, app, locked, ready, all };
 export fn view() View {
     if (system.lock) |lock| return if (lock.is_ready) .ready else .locked;
     return switch (system.screen) {
         .home => .home,
+        .all => .all,
         .search => .search,
         .app => .app,
     };

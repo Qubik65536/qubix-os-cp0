@@ -432,6 +432,7 @@ function instruction(d) {
   const t = d.trial
   const id = stopOf(d).id
   if (inMenu(t) && id !== 'pins') return 'Escape'
+  if (t.focus === 'all') return 'Escape'
   if (id === 'ir') {
     if (!t.triedSound || t.soundRemote) return 'Tab'
     return t.pos ? undefined : 'n'
@@ -640,7 +641,7 @@ function restoreLauncher(t) {
       send('key up ' + name)
     } else keyToZig(k)
   }
-  return ['home', 'search', 'app', 'locked', 'ready'][z.view()]
+  return ['home', 'search', 'app', 'locked', 'ready', 'all'][z.view()]
 }
 function launcherKey(d, k) {
   const t = d.trial
@@ -1188,7 +1189,7 @@ function escapeTarget(d) {
   if (t.selection != null || t.away === 'switcher') return 'cancel'
   if (t.spell) return 'cancel'
   if (t.search) return stopOf(d).id === 'store' ? 'store' : 'home'
-  if (t.focus === 'app') return 'home'
+  if (t.focus === 'app' || t.focus === 'all') return 'home'
   if (t.controls && t.pos) return t.pos === 3 ? 'cancel' : 'home'
   return 'guide'
 }
@@ -1492,7 +1493,7 @@ function exerciseGoal(d) {
   return tasksToTry[stopOf(d).id]
 }
 // Where the dots of Home's five pages start.
-const dotsLeft = 276
+const dotsLeft = 284
 // Read the rendered bar so changes to the kit's key spacing cannot cover a hint.
 function drawCompletion(strip, edge) {
   const pixels = new Uint32Array(strip.data.buffer)
@@ -1614,6 +1615,7 @@ function exercisePrompt(t, stop, goal) {
   if (stop.id === 'style' && !t.complete)
     return 'Hold Tab here until the screen locks. No need to return Home.'
   if (t.focus === 'app') return 'You opened a tile.'
+  if (t.focus === 'all') return 'All apps lists every app by name. Press Esc to go back to Home.'
   if (inMenu(t))
     return (
       {
