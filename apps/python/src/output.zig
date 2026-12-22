@@ -61,7 +61,7 @@ fn sampleOf(chosen: Language) Sample {
             .failure_status = 1,
         },
         .go => .{
-            .command = "yaegi golang/convert.go",
+            .command = "go build -o .cache/qubix/go/convert golang/convert.go && .cache/qubix/go/convert",
             .output = &.{"69.8"},
             .failure = &.{"golang/convert.go:8:14: undefined: C"},
             .failure_status = 1,
@@ -485,7 +485,7 @@ test "a line answers the program's question, and the screen says how it ended" {
 
 test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
     const output = &test_output;
-    output.openFake(.go, "yaegi golang/ask.go", &test_fake);
+    output.openFake(.go, "go build -o ask golang/ask.go && ./ask", &test_fake);
     output.tick(10);
     _ = output.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .ctrl = true });
     output.tick(10);
@@ -493,7 +493,7 @@ test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
     var buffer: [40]u8 = undefined;
     try std.testing.expectEqualStrings("Exited with status 130", describeExit(output.session.exit, &buffer));
 
-    output.openFake(.go, "yaegi golang/ask.go", &test_fake);
+    output.openFake(.go, "go build -o ask golang/ask.go && ./ask", &test_fake);
     _ = output.handleKey(letterKey('a'));
     try std.testing.expectEqual(Outcome.stay, output.handleKey(namedKey(.esc)));
     try std.testing.expectEqual(0, output.editor.len);

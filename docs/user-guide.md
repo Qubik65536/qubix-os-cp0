@@ -431,7 +431,7 @@ none.
 | Python | `~/python` | `python3` | yes |
 | OCaml | `~/ocaml` | `ocaml` | no |
 | Rust | `~/rust` | `rustc`, or `cargo` for a project | no |
-| Go | `~/golang` | `yaegi` | no |
+| Go | `~/golang` | `go`, and `yaegi` for the prompt | no |
 
 When a program is missing, the app says how to get it.
 

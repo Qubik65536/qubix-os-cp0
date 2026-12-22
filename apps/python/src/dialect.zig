@@ -142,7 +142,7 @@ pub fn rustIsFailure(reading: *Reading, text: []const u8) bool {
     return reading.* == .failure;
 }
 
-/// Whether a line of a Go file run in yaegi is an error: as at the prompt, or one that
+/// Whether a line of a Go file's build or run is an error: as at the prompt, or one that
 /// names its place in a file, such as "golang/hello.go:3:2: undefined: x".
 pub fn goFileIsFailure(reading: *Reading, text: []const u8) bool {
     if (goIsFailure(reading, text)) return true;

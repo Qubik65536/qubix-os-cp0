@@ -17,8 +17,9 @@ pub const Tool = enum {
     ocaml,
     rustc,
     cargo,
-    /// A Go interpreter: one static program, unlike the Go toolchain, which needs more room
-    /// and memory than the device has to build every program it runs.
+    /// Go's own tool, which builds a file.
+    go,
+    /// A Go interpreter, for the prompt. It can't run a file without `go`, and is then slower.
     yaegi,
 
     /// How to get it, as lines of a notice: what to do, the command, and another way.
@@ -28,6 +29,7 @@ pub const Tool = enum {
             .python3 => .{ .message = debian, .command = "sudo apt install python3" },
             .ocaml => .{ .message = debian, .command = "sudo apt install ocaml" },
             .rustc, .cargo => .{ .message = "On Debian, install it with this, or use rustup:", .command = "sudo apt install rustc cargo" },
+            .go => .{ .message = debian, .command = "sudo apt install golang-go" },
             // Distributions package the older version 0 of yaegi, so Qubix builds version 2.
             .yaegi => .{ .message = "Get it from the Qubix release downloads and put it in PATH, such as in ~/.local/bin." },
         };
@@ -116,15 +118,25 @@ pub const Language = enum {
                 .extension = ".go",
                 .recent = "Recent programs",
                 .new = "New program",
-                .file_tool = .yaegi,
+                .file_tool = .go,
                 .prompt = .{ .tool = .yaegi, .mark = ">" },
             },
         };
     }
 };
 
-/// Where Rust keeps the programs it compiles from single files, in the home folder.
+/// Where the programs that Rust and Go compile from single files are kept, in the home folder.
 pub const rust_cache = ".cache/qubix/rust";
+pub const go_cache = ".cache/qubix/go";
+
+/// The folder that must be there before a file of the language is compiled.
+pub fn cacheFolder(language: Language) ?[]const u8 {
+    return switch (language) {
+        .rust => rust_cache,
+        .go => go_cache,
+        .python, .ocaml => null,
+    };
+}
 
 /// Whether rustc takes the file's name for the name of its crate: letters, digits, _ and -, but
 /// not - first. It refuses the others, such as one with a space, unless it is given a name.
@@ -143,11 +155,18 @@ pub fn runTool(language: Language, kind: Kind) Tool {
 }
 
 /// The command line that runs an entry of the language's folder, from the home folder,
-/// where Terminal starts: python3 python/convert.py, ocaml ocaml/hello.ml, rustc into
-/// rust_cache and then the program, cargo run in a project's folder, or yaegi golang/hello.go.
+/// where Terminal starts: python3 python/convert.py, ocaml ocaml/hello.ml, rustc or go
+/// into the cache folder and then the program, or cargo run in a project's folder.
 pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Line) void {
     var buffer: [512]u8 = undefined;
     const relative = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ language.info().folder, name }) catch {
+        line.too_long = true;
+        return;
+    };
+    // The program of a compiled file.
+    var program_buffer: [512]u8 = undefined;
+    const stem = name[0 .. name.len - @min(name.len, language.info().extension.len)];
+    const program = std.fmt.bufPrint(&program_buffer, "{s}/{s}", .{ cacheFolder(language) orelse "", stem }) catch {
         line.too_long = true;
         return;
     };
@@ -161,8 +180,14 @@ pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Li
             line.word(relative);
         },
         .go => {
-            line.word("yaegi");
+            // Not go run, which hides the program's exit status.
+            line.word("go");
+            line.word("build");
+            line.word("-o");
+            line.word(program);
             line.word(relative);
+            line.raw("&&");
+            line.word(program);
         },
         .rust => if (kind == .project) {
             line.word("cd");
@@ -171,12 +196,6 @@ pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Li
             line.word("cargo");
             line.word("run");
         } else {
-            var program_buffer: [512]u8 = undefined;
-            const stem = name[0 .. name.len - @min(name.len, language.info().extension.len)];
-            const program = std.fmt.bufPrint(&program_buffer, "{s}/{s}", .{ rust_cache, stem }) catch {
-                line.too_long = true;
-                return;
-            };
             // The source first, so that the title shows it. The app makes the cache folder.
             line.word("rustc");
             line.word(relative);
@@ -230,7 +249,8 @@ test "each language runs its files with its own command, quoted for the shell" {
     try expectLine(.rust, "a b.rs", .file, "rustc 'rust/a b.rs' --crate-name program -o '.cache/qubix/rust/a b' && '.cache/qubix/rust/a b'");
     try expectLine(.rust, "counter", .project, "cd rust/counter && cargo run");
     try expectLine(.rust, "$(x)", .project, "cd 'rust/$(x)' && cargo run");
-    try expectLine(.go, "hello.go", .file, "yaegi golang/hello.go");
+    try expectLine(.go, "hello.go", .file, "go build -o .cache/qubix/go/hello golang/hello.go && .cache/qubix/go/hello");
+    try expectLine(.go, "a b.go", .file, "go build -o '.cache/qubix/go/a b' 'golang/a b.go' && '.cache/qubix/go/a b'");
 }
 
 test "a tool's notice says how to get it" {

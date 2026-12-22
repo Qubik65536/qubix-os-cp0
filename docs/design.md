@@ -2425,7 +2425,7 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 `python`, `ocaml`, `rust` and `go`, each with its own folder: `~/python`, `~/ocaml`,
 `~/rust` and `~/golang`. Go's is not `~/go`, because Go's own tools keep their modules and
 programs there. Enter runs a file on the output screen below with `python3`, `ocaml`,
-`rustc` and then the program (`cargo run` for a Rust project), or `yaegi`. T runs it in
+`rustc` or `go build` and then the program (`cargo run` for a Rust project). T runs it in
 Terminal instead, E opens it in Editor, and New opens Editor on a free name. For Python, OCaml and Go, **Interactive prompt** opens a Qubix
 REPL screen, as in the sketch below, over the real interpreter: `python3`, `ocaml`
 (entries end in `;;`) or `yaegi -i`. Up recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an
@@ -2464,7 +2464,10 @@ selected, once Editor saves it.
 | --- | --- |
 | ![convert.py printed 69.8 and exited with status 0](pictures/python-output.png) | ![A NameError traceback, marked as an error, and exit status 1](pictures/python-output-failed.png) |
 
-**Built: Go.** Go runs in [yaegi](https://github.com/traefik/yaegi), a Go interpreter
+**Built: Go.** Files are built with Go's own `go build`, from Debian's `golang-go`. On the
+device the first run of a small program takes about 6 seconds and the next ones less than one;
+through the interpreter it took 19 or more, and that needs `go` too. The prompt runs
+in [yaegi](https://github.com/traefik/yaegi), a Go interpreter
 written in Go: one static program of about 65 MB, which uses about 70 MB of memory at the
 prompt. The `yaegi` package of Linux distributions is the older version 0, so Qubix builds
 version 2 for the device and attaches it to its releases; the sheet for a missing `yaegi`

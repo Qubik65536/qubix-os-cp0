@@ -323,14 +323,14 @@ pub const Runner = struct {
             self.missingTool(tool);
             return false;
         }
-        if (self.language == .rust and entry.kind == .file) {
+        if (entry.kind == .file) if (language.cacheFolder(self.language)) |folder| {
             // rustc needs the folder for its program to exist.
             var buffer: [max_path]u8 = undefined;
-            std.Io.Dir.cwd().createDirPath(self.io, joinPath(&buffer, &.{ self.homePath(), language.rust_cache })) catch {
-                self.notice = .{ .title = "The cache folder can't be made.", .message = "Rust builds its programs in " ++ language.rust_cache ++ " in the home folder." };
+            std.Io.Dir.cwd().createDirPath(self.io, joinPath(&buffer, &.{ self.homePath(), folder })) catch {
+                self.notice = .{ .title = "The cache folder can't be made.", .message = "Programs are built in .cache/qubix in the home folder." };
                 return false;
             };
-        }
+        };
         self.command = .{};
         language.runLine(self.language, entry.slice(), entry.kind, &self.command);
         if (self.command.text() == null) {
@@ -533,7 +533,7 @@ pub const Runner = struct {
     /// convert.py for Python, and two entries for the others.
     pub fn showExample(self: *Runner, chosen: Language, example: Example) void {
         self.* = .{ .io = self.io, .language = chosen };
-        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo, .yaegi });
+        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo, .go, .yaegi });
         const names: []const []const u8 = switch (example) {
             .empty => &.{},
             else => switch (chosen) {
@@ -659,6 +659,8 @@ pub const Runner = struct {
     /// The app has left the front, or come back: a word half spelled is dropped.
     pub fn focused(self: *Runner, on: bool) void {
         if (!on) self.held.forget();
+        // Another app may have saved a file here, or Terminal installed a tool, in the meantime.
+        if (on and !self.prompt_open and !self.output_open and self.folder_len > 0) self.read();
         if (self.prompt_open) self.repl.focused(on);
         if (self.output_open) self.output.focused(on);
     }
@@ -1051,6 +1053,25 @@ test "the prompt needs its interpreter, and Rust's list has no prompt" {
     for (lines[0..runner.layout(&lines)]) |line| try std.testing.expect(line.kind != .prompt);
 }
 
+test "a file that another app saved is listed when the app comes back to the front" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var scratch: Scratch = undefined;
+    try scratch.init(.go, &.{.go});
+    defer scratch.directory.cleanup();
+    const runner = &test_runner;
+    runner.init(std.testing.io, .go, scratch.places());
+    const before = runner.list.count;
+    const kept = runner.selectedName().?;
+    var name_buffer: [scripts.max_name]u8 = undefined;
+    @memcpy(name_buffer[0..kept.len], kept);
+    runner.focused(false);
+    try scratch.directory.dir.writeFile(std.testing.io, .{ .sub_path = "home/golang/new.go", .data = "package main\n" });
+    try std.testing.expectEqual(before, runner.list.count);
+    runner.focused(true);
+    try std.testing.expectEqual(before + 1, runner.list.count);
+    try std.testing.expectEqualStrings(name_buffer[0..kept.len], runner.selectedName().?);
+}
+
 test "New opens Editor on a free name without making the file, and selects it once saved" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -1163,7 +1184,7 @@ test "thousands of random keys keep every rule, in each language" {
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     for (std.enums.values(Language), 0..) |chosen, seed| {
         var scratch: Scratch = undefined;
-        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo, .yaegi });
+        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo, .go, .yaegi });
         defer scratch.directory.cleanup();
         const runner = &test_runner;
         runner.init(std.testing.io, chosen, scratch.places());
