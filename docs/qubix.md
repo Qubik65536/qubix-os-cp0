@@ -90,7 +90,7 @@ QUBIX_HOME=/tmp/qubix-home cargo run
 ```console
 $ ./qubix new zig my-app
 Created /home/ada/qubix-os/apps/my-app, a Counter app.
-Its screen is src/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
+Its screen is src/screens/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
 ```
 
 Run it:
@@ -108,10 +108,17 @@ folder holds:
 
 | File | What it is |
 | --- | --- |
-| `app.conf` | the app's `name`, `language` and `icon`; `background = yes` keeps it running behind other apps |
+| `README.md` | the app's own guide: its keys, how to build it, where things are and what to do next |
+| `AGENTS.md` | short rules for AI agents that work on the app |
+| `app.conf` | the app's `name`, `language` and `icon`; `background = yes` keeps it running behind other apps. `summary`, `author` and `licence` may be added; nothing shows them yet |
 | `icon.txt` | the icon: 24 lines of 24 characters, where `#` is a pixel |
-| `src/` | the code |
+| `src/main.zig` | opens the first screen: `main.cpp` in C++, `lib.rs` in Rust, `app.ml` in OCaml |
+| `src/screens/` | the screens: what is shown, and what the keys do |
+| `src/model/` | the app's data and rules, without drawing |
+| `test/` | the tests in C++ and OCaml. In Zig and Rust they are in the files of `src/` |
 | `build.zig`, `build.zig.zon` | the build, and where the kit is |
+
+Rust and OCaml apps also have the files of cargo and dune.
 
 See [apps from a template](how-it-works.md#apps-from-a-template) for what to edit first in each
 language. An app made outside `apps/` still takes the kit from this repository, so don't move

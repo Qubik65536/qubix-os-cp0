@@ -635,22 +635,22 @@ christmas-tree` builds and opens it alone.
 
 ### App templates
 
-**Built.** `./qubix new <language> <app>` creates a small working app with a test, in Zig,
+**Built.** `./qubix new <language> <app>` creates a small working app with tests, in Zig,
 C++, Rust or OCaml: Counter. Run it with `./qubix run <app>` and test it with
 `./qubix test <app>`, without touching a demo index. The entry point only registers the root
-with the kit ([Starting an app](#starting-an-app)). The screen module has the state, the keys,
-`view` and, where the language allows, its tests; C++ and OCaml keep the tests in `test/`. A
-developer tests Counter directly, or opens it from another app's menu without changing it.
-Tested headless in each language. The four drew the same frames after the same keys,
-compared by hand.
+with the kit ([Starting an app](#starting-an-app)). The screen has the keys and `view`, and the
+model has the count and its limits. Both have tests: in the same file in Zig and Rust, in `test/`
+in C++ and OCaml. A developer tests Counter directly, or opens it from another app's menu without
+changing it. Tested headless in each language. The four draw the same frames after the same keys,
+which `./qubix compare` checks.
 
 Counter opens with a count of 7. Z/C or Left/Right change the count by one within 0 to 65535.
 Enter asks whether to reset it, with Keep selected first, and Reset sets it to 0. Esc closes the
 question, then leaves the screen, which ends the app at the root. The tests change the count,
 and check the limits, the question and Esc.
 
-**Decided (Dec 22, 2026), not built yet: a light structure.** A new app shows where a second screen
-and its data go, and brings a guide of its own:
+**Built (decided on Dec 22, 2026): a light structure.** A new app shows where a second screen and
+its data go, and brings a guide of its own:
 
 ```text
 my-app/
@@ -666,12 +666,14 @@ my-app/
 ```
 
 The kit has the theme, the bars, the keys and the emulator, so an app needs no folders for them.
-**Why not one file?** It gets hard to read as the app grows. An app outside this repository can't
-fetch the kit yet, so tests on GitHub for new apps come with the first release.
+**Why not one file?** It gets hard to read as the app grows. `./qubix new` writes the app's name and
+the way to this repository into both guides. No screen shows the summary, the author or the licence
+yet. An app outside this repository can't fetch the kit yet, so tests on GitHub for new apps come
+with the first release.
 
-The first edit changes what Counter shows in its `view`, or what a key does in its handler
-together with its test, and nothing else. The next step opens Counter from a menu: the entry
-point registers a menu with a page for each screen, as Tools in the
+The first edit changes what Counter shows in its `view`, what a key does in its handler, or a rule
+in the model, together with its test, and nothing else. The next step opens Counter from a menu:
+the entry point registers a menu with a page for each screen, as Tools in the
 [examples](../kit/examples/tools) does with two counters that keep their own counts.
 
 `./qubix new <language> <app> --catalogue` creates the interactive catalogue of the
