@@ -1,0 +1,8 @@
+#!/bin/sh
+# After installing: running sessions learn of the new services. Neither launcher is started or stopped.
+set -e
+for folder in /run/user/*; do
+  uid=${folder##*/}
+  [ "$uid" != '*' ] && [ -S "$folder/bus" ] || continue
+  runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user daemon-reload || true
+done

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Before removing: the stock launcher gets the screen and the next start back.
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+  /usr/bin/qubix launcher set stock >/dev/null || true
+  # Typed in Qubix's own Terminal, this would end with Qubix, halfway through.
+  if grep -q '/qubix\.service' /proc/self/cgroup; then
+    echo "Qubix stays on the screen until you restart the device. Then the stock launcher is back."
+    exit 0
+  fi
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    if [ "$uid" = '*' ] || [ ! -S "$folder/bus" ]; then continue; fi
+    rm -f "$folder/qubix-launcher"
+    runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user stop qubix.service || true
+  done
+fi

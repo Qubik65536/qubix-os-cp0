@@ -1,0 +1,9 @@
+# Decides at the start of a session which launcher gets the screen.
+[Unit]
+Description=Choice of the launcher
+Before=qubix.service APPLaunch.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/qubix launcher begin

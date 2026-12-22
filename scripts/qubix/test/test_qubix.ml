@@ -529,15 +529,15 @@ let emulator_apps () =
 
 (* What ./qubix check finds in an app, and the package it makes. *)
 let shelf () =
-  check "sha256 of nothing" (Shelf.sha256 "" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-  check "sha256" (Shelf.sha256 "abc" = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-  check "sha256 over two blocks" (Shelf.sha256 (String.make 1000 'a') = "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+  check "sha256 of nothing" (Archive.sha256 "" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  check "sha256" (Archive.sha256 "abc" = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  check "sha256 over two blocks" (Archive.sha256 (String.make 1000 'a') = "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
   let root = repository () in
   (* A package and an index of the Store's own sample, made by another program. *)
   let sample = Filename.concat root "apps/store/sample/store" in
   let packed = Files.read (Filename.concat sample "packages/field-notes-1.0.0.tar") in
   let index = Files.read (Filename.concat sample "index") in
-  check "the sample's checksum" (Str_find.contains index (Shelf.sha256 packed));
+  check "the sample's checksum" (Str_find.contains index (Archive.sha256 packed));
   let icon = Files.read (Filename.concat root "kit/assets/icons/files.txt") in
   check "the sample's icon" (Str_find.contains index (Shelf.icon_words (Option.get (Shelf.icon_rows icon))));
   let conf = String.sub packed 512 (int_of_string ("0o" ^ String.sub packed 124 11)) in
@@ -545,7 +545,7 @@ let shelf () =
   let icon_length = int_of_string ("0o" ^ String.sub packed (after + 124) 11) in
   let program_at = after + 512 + (((icon_length + 511) / 512) * 512) in
   let program = String.sub packed (program_at + 512) (int_of_string ("0o" ^ String.sub packed (program_at + 124) 11)) in
-  let same = Shelf.tar [ ("app.conf", conf, 0o644); ("icon.txt", String.sub packed (after + 512) icon_length, 0o644); ("app", program, 0o755) ] in
+  let same = Archive.tar [ File ("app.conf", conf, 0o644); File ("icon.txt", String.sub packed (after + 512) icon_length, 0o644); File ("app", program, 0o755) ] in
   check "the same archive as the sample's" (same = packed);
 
   check "private" (List.for_all (fun line -> Shelf.private_in line <> None)

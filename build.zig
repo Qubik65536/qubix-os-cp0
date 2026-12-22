@@ -149,7 +149,7 @@ fn pinyinTarget(b: *std.Build, target: std.Build.ResolvedTarget) ?std.Build.Reso
 }
 
 /// The program that knows librime, beside the system, and its tests with a stand-in for librime.
-fn addPinyin(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, test_step: *std.Build.Step) void {
+fn addPinyin(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, strip: bool, test_step: *std.Build.Step) void {
     const wanted = pinyinTarget(b, target) orelse return;
     const kit = b.dependency("kit", .{ .target = wanted, .optimize = optimize, .@"max-scale" = @as(u8, 1) }).module("kit");
     var programs: [2]*std.Build.Step.Compile = undefined;
@@ -159,6 +159,7 @@ fn addPinyin(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang
             .root_source_file = b.path(b.fmt("system/pinyin/{s}.zig", .{file})),
             .target = wanted,
             .optimize = optimize,
+            .strip = strip,
             .link_libc = true,
             .imports = &.{.{ .name = "kit", .module = kit }},
         }),
@@ -189,7 +190,7 @@ fn hasRust(b: *std.Build, rust_target: ?[]const u8) bool {
 
 /// The Christmas tree, a demo in Rust, beside the system. Cargo builds it, so a computer without
 /// Rust, or without its library for the device, leaves it out, and Home doesn't show it.
-fn addChristmasTree(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) void {
+fn addChristmasTree(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, strip: bool) void {
     const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64 and !target.query.isNative();
     // Windows names the library of the Rust code differently.
     if (target.result.os.tag == .windows or (!is_device and !target.query.isNative())) return;
@@ -200,6 +201,7 @@ fn addChristmasTree(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     // Rust's library for the device needs glibc.
     const wanted = if (is_device) b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu }) else target;
     const app = b.dependency("christmas_tree", .{ .target = wanted, .optimize = optimize }).artifact("christmas_tree");
+    if (strip) app.root_module.strip = true;
     b.getInstallStep().dependOn(&b.addInstallArtifact(app, .{ .dest_sub_path = "qubix-christmas-tree" }).step);
 }
 /// The screens that the snapshots render: the name they are imported by, and their file.
@@ -252,6 +254,8 @@ pub fn build(b: *std.Build) void {
     const max_scale = b.option(u8, "max-scale", "Largest render scale, 1 to 4");
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .@"max-scale" = max_scale }).module("kit");
     const imports = [_]std.Build.Module.Import{.{ .name = "kit", .module = kit }};
+    // Without debug information a program is half as large, but a crash names no lines of the source.
+    const strip = b.option(bool, "strip", "Leave the debug information out") orelse false;
 
     const system = b.addExecutable(.{
         .name = "qubix-system",
@@ -259,12 +263,13 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("system/main.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = strip,
             .imports = &imports,
         }),
     });
     addDemoIcons(b, system.root_module);
     b.installArtifact(system);
-    addChristmasTree(b, target, optimize);
+    addChristmasTree(b, target, optimize, strip);
 
     // One program renders the snapshots: it either saves them or compares them. It renders the
     // built-in apps' screens too, each imported by name.
@@ -312,6 +317,7 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path(b.fmt("{s}/src/main.zig", .{appFolder(b, name)})),
                 .target = target,
                 .optimize = optimize,
+                .strip = strip,
                 .imports = &imports,
                 // Terminal opens a pseudoterminal through libc on macOS. On Linux it needs none.
                 .link_libc = if (std.mem.eql(u8, name, "terminal") and target.result.os.tag == .macos) true else null,
@@ -332,6 +338,7 @@ pub fn build(b: *std.Build) void {
                 .root_source_file = b.path("apps/python/src/main.zig"),
                 .target = target,
                 .optimize = optimize,
+                .strip = strip,
                 .imports = &imports,
                 // The REPL opens a pseudoterminal through libc on macOS.
                 .link_libc = if (target.result.os.tag == .macos) true else null,
@@ -353,7 +360,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(kit_tests).step);
     test_step.dependOn(&b.addRunArtifact(system_tests).step);
 
-    addPinyin(b, target, optimize, test_step);
+    addPinyin(b, target, optimize, strip, test_step);
 
     // GPS keeps recording behind Editor, through the real system. Windows has no background.
     if (target.result.os.tag != .windows) {

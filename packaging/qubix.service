@@ -1,0 +1,20 @@
+# Qubix OS on the screen of the device.
+[Unit]
+Description=Qubix OS
+Wants=qubix-launcher.service pipewire-pulse.service
+After=qubix-launcher.service pipewire-pulse.service
+ConditionPathExists=%t/qubix-launcher
+# A Qubix that keeps failing gives the screen back.
+StartLimitIntervalSec=60
+StartLimitBurst=4
+OnFailure=qubix-return.service
+
+[Service]
+ExecStartPre=-/usr/bin/systemctl --user stop APPLaunch.service
+ExecStart=/usr/lib/qubix/qubix-system
+WorkingDirectory=~
+Restart=always
+# Otherwise OnFailure would come after the first crash already.
+RestartMode=direct
+RestartSec=1
+TimeoutStopSec=10

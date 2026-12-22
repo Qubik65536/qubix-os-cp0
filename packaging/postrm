@@ -1,0 +1,13 @@
+#!/bin/sh
+# After removing: sessions forget the services, and the stock launcher starts if nothing has the screen.
+set -e
+if [ "$1" = remove ]; then
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
+    session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }
+    session daemon-reload || true
+    if session is-active --quiet qubix.service; then continue; fi
+    if session is-enabled --quiet APPLaunch.service 2>/dev/null; then session start APPLaunch.service || true; fi
+  done
+fi

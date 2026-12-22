@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Qubix
+Exec=/usr/bin/qubix launcher open qubix
+Terminal=false
+Icon=share/images/qubix.png
+Type=Application

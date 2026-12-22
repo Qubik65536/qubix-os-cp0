@@ -1,0 +1,132 @@
+#!/bin/sh
+# qubix: which launcher has the screen, and which one starts with the device.
+#
+# Two files decide. The default is in the user's settings and counts from the next start on. The file in
+# XDG_RUNTIME_DIR is there while Qubix has the screen. systemd starts a launcher only if that file allows
+# it, so an update that starts the stock launcher again can't draw over Qubix.
+set -eu
+
+stock=APPLaunch.service
+
+usage() {
+  cat <<'EOF'
+usage: qubix launcher <command>
+
+  status                     which launcher runs, and which one starts with the device
+  set qubix|stock [--now]    choose the one that starts with the device; --now opens it at once
+  open qubix|stock           open one now and leave the choice as it is
+EOF
+}
+
+# Over ADB or with sudo this runs as root. The launchers belong to the user of the device.
+if [ "$(id -u)" = 0 ]; then
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    if [ "$uid" != '*' ] && [ "$uid" -ge 1000 ]; then
+      name=$(id -nu "$uid")
+      home=$(getent passwd "$name" | cut -d: -f6)
+      exec runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$0" "$@"
+    fi
+  done
+  echo "qubix: nobody is logged in on this device." >&2
+  exit 1
+fi
+
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+now="$XDG_RUNTIME_DIR/qubix-launcher"
+default="$HOME/.config/qubix/launcher"
+reason="$HOME/.config/qubix/launcher-reason"
+
+manager() { systemctl --user "$@"; }
+has_stock() { manager cat "$stock" >/dev/null 2>&1; }
+name_of() { if [ "$1" = qubix ]; then echo Qubix; else echo Stock; fi; }
+
+starts_with() { if [ "$(cat "$default" 2>/dev/null)" = qubix ]; then echo qubix; else echo stock; fi; }
+
+running() {
+  if manager is-active --quiet qubix.service; then echo Qubix
+  elif manager is-active --quiet "$stock"; then echo Stock
+  else echo None; fi
+}
+
+need_stock() {
+  if ! has_stock; then
+    echo "qubix: there is no stock launcher on this device." >&2
+    exit 1
+  fi
+}
+
+set_default() {
+  mkdir -p "$HOME/.config/qubix"
+  rm -f "$reason"
+  if [ "$1" = qubix ]; then echo qubix >"$default"; else rm -f "$default"; fi
+}
+
+# The choice of this session has to be made before the default changes, or an update of the stock launcher
+# would make it now, in the middle of the session.
+begin_session() { manager start qubix-launcher.service; }
+
+# The launchers end whatever they started, which may be this script. So systemd does the work.
+open_launcher() {
+  if [ "$1" = qubix ]; then
+    : >"$now"
+    manager reset-failed qubix.service 2>/dev/null || true
+    manager start --no-block qubix.service
+  else
+    need_stock
+    manager start --no-block qubix-return.service
+  fi
+}
+
+# Whoever stopped Qubix may have done so in the dark.
+light_up() {
+  for light in /sys/class/backlight/*; do
+    if [ "$(cat "$light/brightness" 2>/dev/null)" = 0 ]; then echo $(($(cat "$light/max_brightness") / 2)) >"$light/brightness" || true; fi
+  done
+}
+
+# Gives the screen back. systemd calls this too, when Qubix failed too often to start it again.
+give_back() {
+  if manager is-failed --quiet qubix.service && has_stock; then
+    set_default stock
+    echo "Qubix ended several times in a row on $(date '+%Y-%m-%d %H:%M'), so the stock launcher is back." >"$reason"
+  fi
+  rm -f "$now"
+  manager stop qubix.service
+  light_up
+  # Without another launcher the screen would stay empty.
+  if has_stock; then manager start "$stock"; fi
+}
+
+if [ "${1:-}" != launcher ]; then usage; if [ $# = 0 ] || [ "$1" = help ]; then exit 0; else exit 2; fi; fi
+
+case "${2:-} ${3:-} ${4:-}" in
+"status  ")
+  echo "Running    $(running)"
+  echo "Next boot  $(name_of "$(starts_with)")"
+  cat "$reason" 2>/dev/null || true
+  ;;
+"set qubix " | "set stock " | "set qubix --now" | "set stock --now")
+  if [ "$3" = stock ]; then need_stock; fi
+  begin_session
+  set_default "$3"
+  echo "Default is $(name_of "$3")."
+  if [ "${4:-}" = --now ]; then
+    open_launcher "$3"
+  else
+    echo "Applies on next boot."
+  fi
+  ;;
+"open qubix " | "open stock ")
+  begin_session
+  open_launcher "$3"
+  ;;
+# For the services: at the start of a session, and at the end of Qubix.
+"begin  ") if [ "$(starts_with)" = qubix ]; then : >"$now"; else rm -f "$now"; fi ;;
+"return  ") give_back ;;
+*)
+  usage >&2
+  exit 2
+  ;;
+esac

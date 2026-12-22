@@ -1,0 +1,7 @@
+# Stops Qubix OS and brings the stock launcher back.
+[Unit]
+Description=Return to the stock launcher
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/qubix launcher return
