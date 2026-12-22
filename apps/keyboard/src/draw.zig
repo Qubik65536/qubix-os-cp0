@@ -86,11 +86,13 @@ fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
 }
 
 /// Lines of instructions, a warning and a status line, for the screens that wait.
-fn waiting(ui: *Ui, lines: []const []const u8, warnings: []const []const u8, status: []const u8) void {
+fn waiting(ui: *Ui, lines: []const []const u8, warnings: []const []const u8, status: []const u8) *Element {
     const column = ui.column().gap(.large).paddingX(.small).paddingTop(.small);
     for (lines) |line| _ = column.child(ui.text(line).color(.name));
     for (warnings) |line| _ = column.child(ui.text(line).color(.highlight));
-    ui.add(.{ column, footer(ui, ui.row().paddingX(.small).child(ui.text(status))) });
+    const all = ui.column().grow().gap(.px(kit.ui.screen_gap)).children(.{ column, footer(ui, ui.row().paddingX(.small).child(ui.text(status))) });
+    ui.add(all);
+    return all;
 }
 
 fn typeMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
@@ -410,17 +412,21 @@ pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
         .devices => devices(keyboard, ui),
         .usb => blk: {
             title = "keyboard / usb";
-            waiting(ui, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, &.{ "The hub and Ethernet turn off.", "USB, with ADB, drops for a moment." }, if (keyboard.out.transport.isSettingUp()) "Setting up USB" else "Waiting for a data cable");
+            const body = waiting(ui, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, &.{ "The hub and Ethernet turn off.", "USB, with ADB, drops for a moment." }, if (keyboard.password.isOpen()) "" else if (keyboard.out.transport.isSettingUp()) "Setting up USB" else "Waiting for a data cable");
+            if (keyboard.password.isOpen()) {
+                keyboard.password.show(ui, body);
+                break :blk &.{};
+            }
             break :blk &.{.{ .key = "esc", .action = "back" }};
         },
         .pairing => blk: {
             title = "keyboard / pair";
-            waiting(ui, &.{ "Add a Bluetooth device on", "the computer: Qubix.", "The switch stays on Host." }, &.{}, "Waiting for a computer");
+            _ = waiting(ui, &.{ "Add a Bluetooth device on", "the computer: Qubix.", "The switch stays on Host." }, &.{}, "Waiting for a computer");
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .connecting => blk: {
             title = "keyboard / connect";
-            waiting(ui, &.{ keyboard.computerName(), "Bluetooth LE" }, &.{}, "Connecting");
+            _ = waiting(ui, &.{ keyboard.computerName(), "Bluetooth LE" }, &.{}, "Connecting");
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .session => blk: {

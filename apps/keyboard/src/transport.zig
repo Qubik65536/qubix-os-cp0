@@ -23,6 +23,8 @@ pub const State = enum {
     idle,
     /// Waiting for a cable, a pairing or a saved computer.
     waiting,
+    /// sudo asks for the user's password before USB can be set up.
+    needs_password,
     connected,
     /// The connection dropped. The computer lets go of every key by itself.
     lost,
@@ -185,13 +187,16 @@ pub const UsbGadget = struct {
         self.controller_len = name.len;
     }
 
-    pub fn start(self: *UsbGadget) void {
+    /// `given` says that the user has just given the password.
+    pub fn start(self: *UsbGadget, given: bool) void {
         self.closeNodes();
         self.controller_len = 0;
         self.since_check_ms = check_ms;
         self.configured_ms = 0;
         self.link = .waiting;
-        self.helper.start(self.io, gadget.step_name, self.helper_options);
+        var options = self.helper_options;
+        options.given = given;
+        self.helper.start(self.io, gadget.step_name, options);
         if (self.helper.state == .failed) self.link = .unavailable;
     }
 
@@ -202,6 +207,7 @@ pub const UsbGadget = struct {
             .ready => if (self.controller_len == 0) self.readAnswer(self.helper.text()) catch {
                 self.link = .unavailable;
             },
+            .refused => self.link = .needs_password,
             .failed => {
                 self.closeNodes();
                 self.link = if (self.link == .connected) .lost else .unavailable;
@@ -288,11 +294,24 @@ pub const Transport = union(enum) {
             .device => |*device| {
                 device.kind = kind;
                 switch (kind) {
-                    .usb => device.usb.start(),
+                    .usb => device.usb.start(false),
                     .bluetooth => device.bluetooth.start(),
                 }
             },
         }
+    }
+
+    /// Starts USB again after the user gave the password.
+    pub fn startWithPassword(self: *Transport) void {
+        if (self.* == .device) self.device.usb.start(true);
+    }
+
+    /// The program that checks the password.
+    pub fn sudo(self: *const Transport) []const u8 {
+        return switch (self.*) {
+            .simulated => "sudo",
+            .device => |*device| device.usb.helper_options.sudo,
+        };
     }
 
     pub fn advance(self: *Transport, elapsed_ms: u32) void {
@@ -337,7 +356,7 @@ pub const Transport = union(enum) {
         return switch (self.state()) {
             .waiting => 100,
             .connected => if (self.* == .device) UsbGadget.check_ms else null,
-            .idle, .lost, .unavailable => null,
+            .idle, .needs_password, .lost, .unavailable => null,
         };
     }
 
@@ -421,13 +440,13 @@ test "Bluetooth LE is planned and says so" {
 }
 
 /// A helper that stands in for sudo and the root side, and files that stand in for the kernel's.
-const FakeUsb = struct {
+pub const FakeUsb = struct {
     directory: std.testing.TmpDir,
     sudo: [1024]u8 = undefined,
     controllers: [1024]u8 = undefined,
     nodes: [1024]u8 = undefined,
 
-    fn init(self: *FakeUsb, script: []const u8) !UsbGadget {
+    pub fn init(self: *FakeUsb, script: []const u8) !UsbGadget {
         const io = std.testing.io;
         self.directory = std.testing.tmpDir(.{});
         const dir = self.directory.dir;
@@ -464,7 +483,7 @@ test "a USB session writes to the devices that the helper names, again and again
     var usb = try fake.init(working_helper);
     defer fake.directory.cleanup();
     for (0..2) |_| {
-        usb.start();
+        usb.start(false);
         try std.testing.expectEqual(State.waiting, usb.link);
         try advanceUntil(&usb, .connected);
         try usb.send(.{ .keyboard = .{ .keys = .{ 4, 0, 0, 0, 0, 0 } } });
@@ -487,7 +506,7 @@ test "a session starts once the gadget has stayed with the computer" {
     var fake: FakeUsb = undefined;
     var usb = try fake.init(working_helper);
     defer fake.directory.cleanup();
-    usb.start();
+    usb.start(false);
     for (0..2000) |_| {
         usb.advance(0);
         if (usb.helper.state == .ready) break;
@@ -510,7 +529,7 @@ test "a computer that goes and a helper that dies end the session" {
     if (!kit.helper.supported) return error.SkipZigTest;
     var fake: FakeUsb = undefined;
     var usb = try fake.init(working_helper);
-    usb.start();
+    usb.start(false);
     try advanceUntil(&usb, .connected);
     try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "udc/port/state", .data = "not attached\n" });
     try advanceUntil(&usb, .lost);
@@ -521,7 +540,7 @@ test "a computer that goes and a helper that dies end the session" {
     // It dies when it is told to, however long this takes to connect.
     usb = try fake.init("#!/bin/sh\necho 'ready port 3 4'\nuntil [ -e \"$(dirname \"$0\")/die\" ]; do sleep 0.02; done\n");
     defer fake.directory.cleanup();
-    usb.start();
+    usb.start(false);
     try advanceUntil(&usb, .connected);
     try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "die", .data = "" });
     try advanceUntil(&usb, .lost);
@@ -531,7 +550,6 @@ test "a computer that goes and a helper that dies end the session" {
 test "USB that can't be set up says why, for each way it can fail" {
     if (!kit.helper.supported) return error.SkipZigTest;
     for ([_][2][]const u8{
-        .{ "#!/bin/sh\nexit 1\n", "Needs root: sudo refused" },
         .{ "#!/bin/sh\necho 'failed USB port in use'\n", "USB port in use" },
     }) |case| {
         var fake: FakeUsb = undefined;
@@ -544,6 +562,21 @@ test "USB that can't be set up says why, for each way it can fail" {
         try std.testing.expect(!transport.isSettingUp());
         transport.end();
     }
+}
+
+test "USB waits for the password when sudo asks, and says so when sudo refuses after it" {
+    if (!kit.helper.supported) return error.SkipZigTest;
+    var fake: FakeUsb = undefined;
+    var transport: Transport = .{ .device = .{ .usb = try fake.init("#!/bin/sh\nexit 1\n") } };
+    defer fake.directory.cleanup();
+    transport.start(.usb);
+    try advanceUntil(&transport.device.usb, .needs_password);
+    try std.testing.expect(!transport.isSettingUp());
+    try std.testing.expectEqual(null, transport.pollInterval());
+    transport.startWithPassword();
+    try advanceUntil(&transport.device.usb, .unavailable);
+    try std.testing.expectEqualStrings("sudo refused the step", transport.reason());
+    transport.end();
 }
 
 test "a computer that takes no reports doesn't stop the app" {

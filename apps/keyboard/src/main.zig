@@ -34,7 +34,7 @@ fn check(io: std.Io) void {
         io.sleep(.fromMilliseconds(10), .awake) catch return;
     }
     const has_root = std.mem.eql(u8, helper.text(), kit.helper.no_such_step);
-    out.line("root", "{s}", .{if (has_root) "sudo gives it without a question" else helper.text()});
+    out.line("root", "{s}", .{if (has_root) "sudo gives it without a question" else if (helper.state == .refused) "sudo asks for a password, and so will the app" else helper.text()});
 }
 
 pub fn main(init: std.process.Init) !void {

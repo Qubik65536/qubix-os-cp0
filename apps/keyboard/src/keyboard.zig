@@ -58,7 +58,12 @@ pub const Example = struct {
     slides_view: View = .controls,
     slides_elapsed_ms: u64 = 0,
     keys: []const kit.KeyEvent = &.{},
+    /// USB asks for the password, with some of it typed.
+    password: ?std.Io = null,
 };
+
+/// What the prompt for the password says.
+const usb_purpose = "Keyboard over USB needs your password";
 
 // Too large for the stack.
 var macros_text: [macros.max_file_size]u8 = undefined;
@@ -83,6 +88,8 @@ pub const Keyboard = struct {
     /// Which screen each key that is down belongs to: this one, or one that has gone.
     held_keys: kit.HeldKeys = .{},
     held_tap: ?HeldTap = null,
+    /// Asks for the user's password when sudo wants it for USB.
+    password: kit.Password = .{},
 
     pub fn rowCount(self: *const Keyboard) usize {
         return 2 + self.computers.count;
@@ -167,6 +174,7 @@ pub const Keyboard = struct {
     /// Ends the session or the wait: lets go of everything, then ends the connection.
     fn backToDevices(self: *Keyboard, notice: ?[]const u8) void {
         if (self.screen == .session) self.session.interrupt(&self.out);
+        self.password.close();
         self.out.transport.end();
         self.editor = null;
         self.screen = .devices;
@@ -187,6 +195,13 @@ pub const Keyboard = struct {
         self.changed();
     }
 
+    /// The prompt over the USB screen. A key that is down stays with what was there before.
+    fn askPassword(self: *Keyboard) void {
+        if (self.password.isOpen() or self.out.transport != .device) return;
+        self.password.open(self.out.transport.device.usb.io, .{ .sudo = self.out.transport.sudo() }, usb_purpose, .{});
+        self.changed();
+    }
+
     fn checkLink(self: *Keyboard) void {
         const state = self.out.transport.state();
         switch (self.screen) {
@@ -195,6 +210,7 @@ pub const Keyboard = struct {
                 .connected => self.enterSession(),
                 .unavailable => self.backToDevices(self.out.transport.reason()),
                 .lost => self.backToDevices("Connection lost"),
+                .needs_password => self.askPassword(),
                 .idle, .waiting => {},
             },
             .session => if (state != .connected or self.out.failed) self.loseConnection(),
@@ -302,6 +318,11 @@ pub const Keyboard = struct {
         // A key held through a change of screen never reaches the computer, but a fresh press
         // always does, even when the release of the last one never came.
         const owned = self.held_keys.filter(event) orelse return .none;
+        // The prompt has every key, and none reaches the computer.
+        if (self.password.isOpen()) {
+            if (self.password.handleKey(owned) == .cancelled) self.backToDevices(self.password.reason());
+            return .none;
+        }
         const press = keys.fromKit(owned);
         // The form's text field has the keys first: while a word is spelled, Esc, Tab and Enter
         // are its own. Nothing typed there can reach the computer.
@@ -325,6 +346,7 @@ pub const Keyboard = struct {
     /// the releases go to another program, but it keeps the session.
     pub fn focused(self: *Keyboard, on: bool) void {
         if (on) return;
+        self.password.leave();
         if (self.screen == .session) self.session.interrupt(&self.out);
         self.changed();
     }
@@ -338,6 +360,7 @@ pub const Keyboard = struct {
         var interval: ?u32 = self.out.transport.pollInterval();
         const others = [_]?u32{
             if (self.held_tap != null) tap_check_ms else null,
+            self.password.tickInterval(),
             if (self.screen == .session) self.session.tickInterval() else null,
         };
         for (others) |other| if (other) |ms| {
@@ -349,6 +372,10 @@ pub const Keyboard = struct {
     pub fn tick(self: *Keyboard, elapsed_ms: u32) void {
         self.out.clock_ms += elapsed_ms;
         if (self.held_tap) |*held| held.ms +|= elapsed_ms;
+        if (self.password.tick(elapsed_ms) == .allowed) {
+            self.changed();
+            self.out.transport.startWithPassword();
+        }
         self.out.transport.advance(elapsed_ms);
         if (self.screen == .session) self.session.tick(&self.out, elapsed_ms);
         self.checkLink();
@@ -374,6 +401,9 @@ pub const Keyboard = struct {
                 self.out.transport.simulated.delay_ms = 1000;
                 self.selected = 0;
                 self.open();
+                const io = state.password orelse return;
+                self.password.open(io, .{ .user = "sample" }, usb_purpose, .{});
+                self.password.showTyped(8);
                 return;
             },
             .pairing => {
@@ -1249,6 +1279,69 @@ test "random keys keep every rule" {
     // The keys reached every part of the app.
     for (visits) |count| try std.testing.expect(count > 200);
     try std.testing.expect(editing > 100 and typing > 10);
+}
+
+test "USB asks for the password, and a session starts after it" {
+    if (!kit.helper.supported) return error.SkipZigTest;
+    // As sudo does: without a password it refuses, until the right one was given.
+    const script =
+        \\#!/bin/sh
+        \\cd "$(dirname "$0")"
+        \\if [ "$1" = -S ]; then
+        \\  read line; [ "$line" = sample ] && touch ticket && exit 0
+        \\  echo 'Sorry, try again.' >&2; exit 1
+        \\fi
+        \\[ -e ticket ] || exit 1
+        \\echo 'ready port 3 4'; read line
+        \\
+    ;
+    var fake: transports.FakeUsb = undefined;
+    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = try fake.init(script) } } } };
+    defer fake.directory.cleanup();
+    const app = &test_app;
+    defer app.close();
+    const until = struct {
+        /// Lets time pass until the prompt is open or closed and sudo has answered.
+        fn until(asked: bool) !void {
+            for (0..2000) |_| {
+                test_app.tick(20);
+                if (test_app.password.isOpen() == asked and test_app.password.tickInterval() == null) return;
+                try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+            }
+            return error.TestTimedOut;
+        }
+    }.until;
+    _ = send(app, "key down enter");
+    try until(true);
+    try std.testing.expectEqual(Screen.usb, app.screen);
+    // The Enter from the list gives nothing, and no key of the prompt does anything else.
+    _ = send(app, "key repeat enter\nkey up enter\nkey down x\nkey up x\nkey down tab\nkey up tab");
+    try std.testing.expectEqual(1, app.password.count);
+    test_app.render(&test_canvas, .{ .theme = &kit.BuiltInTheme.default.load(), .status = .{} });
+    app.focused(false);
+    try std.testing.expectEqual(0, app.password.count);
+    try std.testing.expect(std.mem.allEqual(u8, &app.password.typed, 0));
+    _ = send(app, "key down esc\nkey up esc");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqualStrings("Password needed", app.notice.?);
+
+    _ = send(app, "key down enter\nkey up enter");
+    try until(true);
+    _ = send(app, "key down x\nkey up x\nkey down enter\nkey up enter");
+    try until(true);
+    for ("sample") |letter| for ([_]bool{ true, false }) |down| {
+        _ = app.handleKey(.{ .key = .{ .character = letter }, .down = down });
+    };
+    _ = send(app, "key down enter\nkey up enter");
+    try until(false);
+    for (0..2000) |_| {
+        app.tick(250);
+        if (app.screen == .session) break;
+        try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+    } else return error.TestTimedOut;
+    // Leaving takes USB away again.
+    _ = send(app, "key down esc\nkey up esc");
+    try std.testing.expectEqual(Screen.devices, app.screen);
 }
 
 test "every screen renders in both themes" {
