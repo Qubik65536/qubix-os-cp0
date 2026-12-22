@@ -1330,6 +1330,8 @@ test "a long title scrolls also while it is paused, and not in the background" {
     showExample(&test_music, std.testing.io, .long_minimal);
     test_music.toggle();
     test_music.workReceiver(0);
+    // Without ffmpeg on this computer it says so, and moves until the notice has gone.
+    test_music.notice.left_ms = 0;
     const theme = kit.BuiltInTheme.default.load();
     test_music.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     try std.testing.expect(test_music.scroll.count > 0);
