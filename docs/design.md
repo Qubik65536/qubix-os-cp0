@@ -41,8 +41,8 @@ device drivers already installed. A Qubix SD card image is planned.
 
 ![Settings, Launcher, with Start with set to Qubix](pictures/settings-launcher.png)
 
-**Built** (Dec 22, 2026), and tested in a container, **not on a device yet**. The Debian package puts Qubix OS beside the stock launcher as a
-tile there. [Installing Qubix OS](install.md) explains it for users. `stock` is the launcher that the device came
+**Built** (Dec 22, 2026), and [tried on the device](hardware-tests.md#15-the-installed-package). Only the start straight into
+Qubix OS is to try again there, after a fix. The Debian package puts Qubix OS beside the stock launcher as a tile there. [Installing Qubix OS](install.md) explains it for users. `stock` is the launcher that the device came
 with.
 
 ```console
@@ -66,6 +66,8 @@ Next boot  Qubix
 | An update of either launcher leaves the running one alone | Neither may close apps with unsaved work |
 | Home and All apps don't show Qubix's own tile | It would open what is open already |
 | The user may join networks, restart and turn off without a password | Whoever holds the device could press its power key too. Everything else still asks |
+| Starting straight into Qubix OS ends the maker's logo and sets the brightness that was chosen in Qubix OS, or all of it | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75% |
+| "One moment..." stays until the other launcher is there | The change takes some seconds, and nobody should press Enter again |
 
 ## Home
 

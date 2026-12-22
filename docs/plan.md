@@ -14,10 +14,11 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Try the installed package on the device.** The [Debian package](install.md) puts Qubix OS beside the stock launcher,
-and [either can start with the device](design.md#switching-the-default-launcher). It passed 30 checks in a container on
-Dec 22, 2026. The [steps for the device](hardware-tests.md#15-the-installed-package) take ten minutes, and installing it there
-needs the owner's yes.
+**Try once more to start the device straight into Qubix OS.** The [Debian package](install.md) puts Qubix OS beside the
+stock launcher, and [either can start with the device](design.md#switching-the-default-launcher). On Dec 22, 2026 it was
+[tried on the device](hardware-tests.md#15-the-installed-package). Everything worked but one thing: after a restart the
+display kept the maker's logo. That is fixed and worked when the start was imitated; a real restart is still to do. Then comes
+the first release, which needs the owner's yes.
 
 Built on Dec 22, 2026 and tried on the device: [All apps](design.md#all-apps) and Remove,
 [Music](design.md#local-music-and-bluetooth-receiver), [Settings](design.md#settings),
@@ -107,7 +108,7 @@ worked on the device on Dec 22, 2026.
 
 **Not connected yet.** Settings and Quick Controls change the volume, mute and the backlight at once,
 tried on the device on Dec 21, 2026. Settings also switches the radios and the 5 V outputs, which wasn't tried there. OS setup simulates its apply. There
-is no published release. The [Debian package](install.md) and switching the default launcher are tested in a container only.
+is no published release. The [Debian package](install.md) and switching the default launcher have been tried on the device.
 Bluetooth LE in Keyboard is built and [to try on the device](hardware-tests.md#over-bluetooth). Messages sends
 over a simulated radio only.
 
@@ -358,7 +359,7 @@ the Store (built on Dec 22, 2026). Nothing is published to the official Store.
 
 ### 8. On the device
 
-*Built, and tested in a container.* On the device, [install the Debian package](install.md) beside the stock launcher.
+*Built, and tried on the device.* There, [install the Debian package](install.md) beside the stock launcher.
 
 - After installing, Qubix OS is a tile in the existing launcher. Nothing else changes.
 - Test [switching the default launcher](design.md#switching-the-default-launcher)

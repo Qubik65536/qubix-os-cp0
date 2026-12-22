@@ -5,9 +5,9 @@ the home screen that the device came with. Either one can start with the device,
 everything back.
 
 > [!IMPORTANT]
-> **This is a test package.** It passed its tests in a container with Debian 13, the system of the device. It
-> [hasn't been tried on a CardputerZero yet](hardware-tests.md#15-the-installed-package). To look at Qubix OS without
-> installing it, use [the emulator](../README.md#try-it-on-your-computer) or
+> **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026. Starting the device
+> straight into Qubix OS [is still to try again](hardware-tests.md#15-the-installed-package) after a fix. To look at
+> Qubix OS without installing it, use [the emulator](../README.md#try-it-on-your-computer) or
 > [`./qubix push`](qubix.md#open-qubix-os-on-the-device).
 
 **On this page:** [what changes](#what-changes-on-the-device) · [what you need](#what-you-need) ·
@@ -16,7 +16,7 @@ everything back.
 
 ## What changes on the device
 
-The package takes 3 MB to download and 50 MB of storage.
+The package takes 3 MB to download and 55 MB of storage.
 
 | It adds | For |
 | --- | --- |
@@ -24,7 +24,7 @@ The package takes 3 MB to download and 50 MB of storage.
 | `/usr/bin/qubix` | the command that [chooses the launcher](#choose-which-one-starts) |
 | a **Qubix** tile in the stock launcher | opening Qubix OS |
 | three user services, and a small addition to that of the stock launcher | only one launcher uses the screen at a time |
-| a rule for Wi-Fi, restarting and turning off | Settings does these without a password |
+| a rule for Wi-Fi, restarting, turning off and the logo at the start | Settings does the first three without a password, and Qubix OS ends the logo when it is ready |
 
 **It doesn't change** the stock launcher's files, your network, passwords or anything in `/boot`. After the
 installation the device looks as before, with one more tile.

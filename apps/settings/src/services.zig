@@ -122,6 +122,8 @@ pub const Services = struct {
     output: [4096]u8 = undefined,
     change: changes.Change = .{},
     is_changing: bool = false,
+    /// This change ends the app. It goes on changing until then, so nothing else can be started.
+    is_leaving: bool = false,
     /// Why the last change failed.
     problem: kit.Text(120) = .{},
 
@@ -210,6 +212,10 @@ pub const Services = struct {
             count += 1;
         };
         self.is_changing = true;
+        self.is_leaving = switch (wanted) {
+            .stock_launcher, .restart, .power_off => true,
+            else => false,
+        };
         self.change.start(self.io, words[0..count], .{ .purpose = wanted.purpose(), .limit_ms = 40_000 });
     }
 
@@ -223,7 +229,7 @@ pub const Services = struct {
     pub fn tick(self: *Services, elapsed_ms: u32) bool {
         const result = self.change.tick(elapsed_ms);
         if (self.is_changing and result != .pending) {
-            self.is_changing = false;
+            self.is_changing = self.is_leaving and result == .done;
             if (result == .failed) self.problem.set(self.change.reason());
             self.read();
         }

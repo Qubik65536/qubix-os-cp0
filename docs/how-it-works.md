@@ -2145,8 +2145,9 @@ Two launchers must never draw at once. Two files decide which one may:
 
 | Part | What it does |
 | --- | --- |
-| `qubix-launcher.service` | runs once before either launcher, and makes the second file if the first one says `qubix` |
-| `qubix.service` | Qubix OS. systemd starts it only if the second file exists. It ends the stock launcher first |
+| `qubix-launcher.service` | runs once before either launcher. If the first file says `qubix`, it makes the second one and sets the brightness of `settings.conf` |
+| `qubix.service` | Qubix OS. systemd starts it only if the second file exists. It ends the stock launcher first, and `fb_load.service`, the [picture at the start](device.md#checked-on-a-device) |
+| `60-qubix.rules` | lets the user join networks, restart, turn off, and stop `fb_load.service`, but no other service |
 | `APPLaunch.service.d/50-qubix.conf` | adds a condition to the service of the stock launcher: only without that file. So an update that starts it can't take the screen |
 | `qubix-return.service` | removes the file, stops Qubix OS and starts the stock launcher. systemd runs it when Qubix OS ended four times within a minute, and `qubix launcher open stock` runs it too |
 | [`qubix`](../packaging/qubix) | the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs |
@@ -2154,7 +2155,7 @@ Two launchers must never draw at once. Two files decide which one may:
 The switch runs as a service of its own because stopping a launcher ends everything that it started, which may be the
 command itself. For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
 
-**Tested** in a container with Debian 13 and systemd, with a stand-in for the stock launcher: 30 checks, such as switching
+**Tested** in a container with Debian 13 and systemd, with stand-ins for the stock launcher and `fb_load`: 33 checks, such as switching
 both ways, a restart, updates of both packages, one crash, many crashes, and removing it from outside and from inside.
 
 ## Tests

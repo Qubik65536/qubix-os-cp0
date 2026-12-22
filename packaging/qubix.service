@@ -11,6 +11,9 @@ OnFailure=qubix-return.service
 
 [Service]
 ExecStartPre=-/usr/bin/systemctl --user stop APPLaunch.service
+# The picture at the start of the device keeps the display for itself until the stock launcher runs. Whatever
+# Qubix OS drew would stay invisible.
+ExecStartPre=-/usr/bin/systemctl --no-ask-password stop fb_load.service
 ExecStart=/usr/lib/qubix/qubix-system
 WorkingDirectory=~
 Restart=always

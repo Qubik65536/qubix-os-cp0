@@ -1,5 +1,6 @@
 // Qubix OS runs as a service of the user, which polkit doesn't count as sitting at the device. These are the
-// things that whoever holds the device may do anyway: join Wi-Fi networks, restart and turn it off.
+// things that whoever holds the device may do anyway: join Wi-Fi networks, restart and turn it off. And Qubix OS
+// ends the picture that the device shows while it starts, see qubix.service.
 polkit.addRule(function(action, subject) {
     var allowed = [
         "org.freedesktop.NetworkManager.network-control",
@@ -11,5 +12,6 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.login1.reboot",
         "org.freedesktop.login1.reboot-multiple-sessions"
     ];
-    if (allowed.indexOf(action.id) >= 0 && subject.isInGroup("netdev") && subject.isInGroup("sudo")) return polkit.Result.YES;
+    var ends_splash = action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("unit") == "fb_load.service" && action.lookup("verb") == "stop";
+    if ((ends_splash || allowed.indexOf(action.id) >= 0) && subject.isInGroup("netdev") && subject.isInGroup("sudo")) return polkit.Result.YES;
 });

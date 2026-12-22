@@ -76,7 +76,7 @@ Everything goes into one folder, and the stock launcher stays as it is. See
 [Open Qubix OS on the device](docs/qubix.md#open-qubix-os-on-the-device).
 
 **To keep it,** `./qubix package` makes a Debian package. It installs Qubix OS beside the stock launcher, and either one can
-start with the device. It has been tested in a container, not on a device yet:
+start with the device. It has been tried on one device:
 [Installing Qubix OS](docs/install.md).
 
 ## Make an app

@@ -487,19 +487,21 @@ everywhere: the signal is too strong, so take a shorter antenna and note it.
 
 | Step | What you should see | Result |
 | --- | --- | --- |
-| [Install it](install.md#install) while the stock launcher runs | The stock launcher goes on. `qubix launcher status` says Stock twice | |
-| Look for the Qubix tile, without a restart and then after one | Its picture. Note whether it needed the restart | |
-| Open the tile | The greeting of Qubix OS within three seconds. Nothing of the stock launcher flickers through | |
-| Open Network and Settings, Wireless, Networks | The networks around you, without a password prompt | |
-| Play music | Sound | |
-| Settings, Launcher, Stock launcher | A question, then the stock launcher | |
-| Open the tile, then Settings, Launcher: C on Start with. Restart from Settings, Power | The device restarts without a password, into Qubix OS | |
-| Leave it for a minute, let the screen go dark, press a key | It wakes. The keys work | |
-| `pkill -KILL -x qubix-system` over ADB | Qubix OS is back after a second | |
-| The same, five times quickly | The stock launcher comes back. `qubix launcher status` tells the reason | |
-| `./qubix push`, then `./qubix stop` | The launcher from before comes back | |
-| Home and All apps in Qubix OS | The official apps, and no tile for Qubix itself | |
-| Set Qubix again, then `apt-get remove qubix-os` over ADB | The stock launcher at once, and after a restart. Its Qubix tile is gone | |
+| [Install it](install.md#install) while the stock launcher runs | The stock launcher goes on. `qubix launcher status` says Stock twice | ok |
+| Look for the Qubix tile, without a restart | Its picture, beside Settings | ok |
+| Open the tile | The greeting of Qubix OS within three seconds. Nothing of the stock launcher flickers through | ok, 0.7 s |
+| Open Network and Settings, Wireless, Networks | The networks around you, without a password prompt | ok. Joining one is to try |
+| Play music | Sound | The device played it. Listen to it |
+| Settings, Launcher, Stock launcher | A question, then the stock launcher | ok, 4.5 s |
+| Open the tile, then Settings, Launcher: C on Start with. Restart from Settings, Power | The device restarts without a password, into Qubix OS. **Look at the display itself:** a screenshot doesn't show whether the picture gets there | It restarted, but the display kept the maker's logo. Fixed since then, **to try again** |
+| Leave it for two minutes, let the screen go dark, press a key | It wakes. The keys work | ok with written key events. Try a real key |
+| `pkill -KILL -x qubix-system` over ADB | Qubix OS is back after a second | ok |
+| The same, until it has ended four times within a minute | The stock launcher comes back. `qubix launcher status` tells the reason | ok |
+| `./qubix push`, then `./qubix stop` | The launcher from before comes back | ok |
+| Home and All apps in Qubix OS | The official apps, and no tile for Qubix itself | ok |
+| Set Qubix again, then `apt-get remove qubix-os` over ADB | The stock launcher at once, and after a restart. Its Qubix tile is gone | ok, without the restart |
+
+The results are from Dec 22, 2026, over ADB with written key events.
 
 ---
 
