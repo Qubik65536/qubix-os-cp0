@@ -1,7 +1,8 @@
 # Hardware tests
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
-speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. **None of them has been
+speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last one is for the
+password of the Store and needs no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -110,7 +111,8 @@ distance.
 that reads NFC tags.
 
 **Prepare:** turn the device off, plug in the cap, turn it on. The chip needs an overlay, which
-root loads. The app does it when `sudo` asks for no password; the stock system asks. So load it by hand, until the next restart:
+root loads. Open NFC once: it asks for your password and loads the overlay, until the app ends.
+`--check` only looks and never asks, so for `--check` load it by hand, until the next restart:
 
 ```
 sudo dtoverlay spi0-spidev2-gpio22-overlay
@@ -120,7 +122,9 @@ To undo it without a restart: `sudo dtoverlay -r spi0-spidev2-gpio22-overlay`. D
 
 | Step | What you should see | Result |
 | --- | --- | --- |
-| Run `./qubix-nfc --check` | `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), `supply` near 5000 mV | |
+| Open NFC before you load the overlay by hand | `The NFC cap needs your password`. After the right one `Setting up the cap`, then `Hold a tag near the cap` | |
+| Quit, open it again and press Esc in the prompt | The screen says why there is no reader | |
+| Load the overlay by hand and run `./qubix-nfc --check` | `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), `supply` near 5000 mV | |
 | Open NFC | `Hold a tag near the cap` | |
 | Hold the blank tag flat on the cap | Its type and ID within a second. Take it away: the screen waits again | |
 | Press `N`, type `Doors open at 6`, Enter; choose the tag, confirm, hold the tag still | `Written and verified` | |
@@ -159,8 +163,8 @@ than 0: note the number.
 **Needed:** a computer and a USB data cable. This test cuts ADB for some seconds at its start and its end.
 
 **Wait with this test until the plan says that the way back works.** In a first try ADB didn't
-come back until the cable was plugged in again. The step also needs root without a password, which
-the stock system doesn't give: the list then says `Needs root: sudo refused`, and nothing changes.
+come back until the cable was plugged in again. The step needs root, so the app asks for your
+password. Esc there changes nothing, and is safe to try now.
 
 **Prepare:** set the side switch to **Slave** and connect the right USB-C port. Have SSH over Wi-Fi
 open as another way in. Run `./qubix-keyboard --check` first: it only looks.
@@ -168,7 +172,9 @@ open as another way in. Run `./qubix-keyboard --check` first: it only looks.
 | Step | What you should see | Result |
 | --- | --- | --- |
 | `./qubix-keyboard --check` | The controller, `g1 has the controller`, no `left over` line, and what sudo says | |
-| Open Keyboard, USB cable, Enter | `Setting up USB`, and after about 5 to 10 seconds a session. A computer may first ask to allow the accessory | |
+| Open Keyboard, USB cable, Enter, then Esc | `Keyboard over USB needs your password`. After Esc the list says `Password needed` | |
+| Again, with a wrong password | About two seconds of `Checking`, then `Wrong password. 2 tries left.` | |
+| Type the right password and press Enter | `Setting up USB`, and after about 5 to 10 seconds a session. A computer may first ask to allow the accessory | |
 | Type in an editor on the computer, also with Shift | The same text, no key that stays down | |
 | Fn+Space, Mouse: move and click | The pointer moves and clicks | |
 | Esc to end | The computer loses the keyboard. ADB is back within a minute: `adb devices` on the computer lists the device | |
@@ -177,3 +183,19 @@ open as another way in. Run `./qubix-keyboard --check` first: it only looks.
 
 **If ADB doesn't come back:** unplug the cable, wait 5 seconds, plug it in again. If that doesn't
 help, restart the device: the gadget is as before after a restart.
+
+## 7. Installing in the Store
+
+**Needed:** a network, and the password of your user. The Store installs and removes a real package.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Open Store, the official catalogue, choose a small app, Enter, Enter | The download, then `Installing … needs your password` with your user's name | |
+| Type three characters, go Home and come back | The field is empty: `Type it again.` | |
+| Press Esc | `Cancelled. Nothing changed.` | |
+| Start again and type a wrong password | About two seconds of `Checking`, then `Wrong password. 2 tries left.` | |
+| Type the right one | apt's progress, then `Installed` with the version | |
+| Remove the app at once | It asks `Remove`, but not for the password | |
+| Run `./qubix log` on the computer | The password is nowhere in it | |
+
+**If it fails:** note the line under the message, which has `sudo`'s own words.

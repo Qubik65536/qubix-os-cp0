@@ -936,6 +936,37 @@ and key behaviour unless changed in a separate design decision. OS setup
 uses it with Apply selected first. Files, Infrared, Tailscale, NFC, Store
 and Recorder use it too, each with its earlier starting answer.
 
+#### The password prompt
+
+| It asks | After a wrong password |
+| --- | --- |
+| ![Installing Pocket Dice needs your password: account sample, a field with eight dots](pictures/store-password.png) | ![An empty field, and under it: Wrong password. 2 tries left.](pictures/store-password-wrong.png) |
+
+**Decided (Dec 21, 2026): a proper prompt, and no permanent sudo rule.** `sudo` runs a program as
+root, the user who may change anything. No app runs as root as a whole. Only single steps do: `apt-get` in
+the Store, the USB port of Keyboard and the overlay of NFC.
+
+**Built.** `kit.Password` is one sheet for all three. The app first tries the step without a
+question, as some systems need none and `sudo` remembers a password for some minutes. Only when
+that is refused does the sheet open.
+
+- It says what is about to happen, such as `Keyboard over USB needs your password`, and the
+  account. The field shows a dot for each character, never the text. When there are more than
+  fit, a number says how many more.
+- Enter goes on and Esc cancels; then nothing has changed. The sheet has every key while it is
+  open, and a key held from before gives nothing. The input method is off in it.
+- The screen stays alive while `sudo` checks, which takes about two seconds for a wrong password.
+- `Wrong password. 2 tries left.` lets the user type again. The third wrong one is the last: `Too
+  many wrong passwords.` `This user may not use sudo.` and `This system has no sudo.` say that no
+  password would help.
+- When the app leaves the front, what was typed is gone and the sheet says `Type it again.`
+- [What happens to the password](how-it-works.md#asking-for-the-password): it goes to `sudo` only, and is
+  never kept.
+- The emulator and other systems never ask.
+
+Tested headless with a script in place of `sudo`, and with the real `sudo` and `apt` of Debian
+trixie in a container: a step of a helper, an install and a removal. Not tried on the device yet.
+
 #### Navigation within an app
 
 **Built.** Screens and apps return the same `kit.Action`.
@@ -1752,13 +1783,13 @@ first try, started by hand as root, a computer took the keyboard and the mouse, 
 the cable was plugged in again, and the way back failed. Both are changed since then and still
 to try. It is set up when a
 USB session starts and taken away when the session ends, or when the app does, also after a
-crash. Only that step runs as root, through `sudo -n`, which never asks. The device asks its
-user for a password, so sudo refuses there; how to give the step root is still to decide. A
+crash. Only that step runs as root, through `sudo`, and when `sudo` wants a password the
+[password prompt](#the-password-prompt) asks for it over the USB screen. A
 session starts once the computer has kept the gadget for three seconds, as ADB starts over
 shortly after a computer takes it. The device has room for
 one gadget, and ADB has it: the keyboard and the mouse join ADB's gadget and leave it as it was,
 so USB drops for a moment at the start and at the end, and the screen says so. When USB can't
-work, the list says why, such as `Needs root: sudo refused`, `No USB device port` or
+work, the list says why, such as `Password needed`, `No USB device port` or
 `USB port in use`. Bluetooth LE only says `Not built yet`. Macros are saved in
 `~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
 such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
@@ -2369,7 +2400,8 @@ tag reads as what it holds, a test checks it. The driver of the cap's chip finds
 writes tags of type 2, such as NTAG213; it is tested with a stand-in for the chip and a tag,
 not with a cap. Sharing by tap needs card emulation, which isn't built for the cap: Enter says
 `Tap isn't built for this cap yet`. The chip gets [power](how-it-works.md#power-for-a-cap) and
-an overlay for its SPI device, which root loads.
+an overlay for its SPI device, which root loads: when `sudo` wants a password for it, the
+[password prompt](#the-password-prompt) opens with the app.
 The screens are built from the kit's elements: the share methods are a list and writing
 shows a progress bar. N on Read writes a plain-text note in the kit's text field, with Pinyin
 through Ctrl+Space. N's hint shows on Read, except beside a link, whose Enter, S, Tab and Esc
@@ -2637,12 +2669,14 @@ the Qubix catalogue follow this design; the others draw in their own style.
 
 **Decided (Dec 21, 2026): Browse opens on all apps, the newest first, and G chooses a category.**
 
-**Decided (Dec 21, 2026): only the `apt` step runs as root, with `sudo -n`.** The Store itself
-stays the user's. When `sudo` refuses, the details say so.
+**Decided (Dec 21, 2026): only the `apt` step runs as root, with `sudo`.** The Store itself
+stays the user's. The [password prompt](#the-password-prompt) opens over the details when `sudo`
+wants a password, after the download and its checks. Esc drops the download, and nothing has
+changed.
 
 **Built (Dec 21, 2026), not tried on the device yet.** The catalogue with its categories, search
 and details, and installing, updating and removing with `apt`. Tested headless with a stand-in
-for `apt` and a local web server. Opening the apps from Home is not built yet.
+for `apt` and a local web server, and with the real `apt` in a Debian container. Opening the apps from Home is not built yet.
 
 - The title says which catalogue is shown, `store / official` or `store / qubix`, and a
   tap of Tab switches between them. Browse, Installed and Updates show the apps of that

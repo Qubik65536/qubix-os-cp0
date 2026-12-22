@@ -262,8 +262,8 @@ the computer, and Esc alone ends the session.
 - **Needs** a USB data cable in the right USB-C port, and the USB switch on *Slave*. That turns
   off Ethernet and the other USB ports until you switch it back to *Host*.
 - **File:** `~/.config/qubix/keyboard-macros.txt`.
-- **Not yet:** Bluetooth says `Not built yet`. USB hasn't been tried with a real computer, and
-  the app says `Needs root` when Qubix isn't allowed to set up the port.
+- **Your password:** setting up the port [asks for it](#when-qubix-asks-for-your-password).
+- **Not yet:** Bluetooth says `Not built yet`. USB hasn't been tried with a real computer.
 
 ### GPS
 
@@ -315,6 +315,7 @@ to a blank tag or by a tap, and N writes a note of your own. A link opens only a
 it. A tag can also stand for an album in `~/Music`, listed in `cards.txt` there.
 
 - **Needs** the CC1101 cap, which has the NFC chip.
+- **Your password:** setting up the cap [asks for it](#when-qubix-asks-for-your-password).
 - **Not yet:** real tags. The app works with simulated tags; with the cap it only checks that the
   chip answers.
 
@@ -440,7 +441,9 @@ When a program is missing, the app says how to get it.
 ![Field Notes, Wave Log, Pocket Timer with an update, and Trail Map](pictures/store.png)
 
 Installs, updates and removes apps. Z and C change between Browse, Installed and Updates, Space
-searches, and Enter opens an app. New apps appear on Home when you leave the Store.
+searches, and Enter opens an app. New apps appear on Home when you leave the Store. An official app
+is a Debian package, so installing, updating or removing one
+[asks for your password](#when-qubix-asks-for-your-password).
 
 **Not yet:** there is no Qubix server, so the Store is empty unless you give it a catalogue. The
 official CardputerZero catalogue is being added.
@@ -459,6 +462,24 @@ official CardputerZero catalogue is being added.
 - **Christmas Tree.** A turning tree of lights in the snow. Enter changes the colours, Z C spin it
   and Space pauses it. If Home doesn't have it, `./qubix install christmas-tree` adds it, with
   `--device` for the device.
+
+## When Qubix asks for your password
+
+![Keyboard over USB needs your password: account sample, a field with eight dots](pictures/keyboard-password.png)
+
+Three things change the system itself: installing an official app in the Store, Keyboard over
+USB, and setting up the NFC cap. They need the password of your user, the one you log in with.
+
+Type it and press Enter. You see a dot for each character. Esc cancels, and nothing changes. A wrong
+password can be typed again, three times in all. If you leave the app while you type, you start over.
+For some minutes after the right password the same app doesn't ask again.
+
+- Qubix gives the password to `sudo`, the system's own program for this, and doesn't keep it.
+- **Only type it after you chose one of these three yourself.**
+- The device's keyboard types only ASCII, the letters, digits and signs of a US keyboard. A password with
+  others, such as `ü`, can't be typed here.
+- `This user may not use sudo.` means that your user isn't an administrator of the device.
+- It hasn't been tried on the device yet.
 
 ## Where your files are
 

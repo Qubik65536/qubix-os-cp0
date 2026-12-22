@@ -620,6 +620,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
+| `kit.Password` ([password.zig](../kit/password.zig)) | The sheet that asks for the user's password when `sudo` wants it for such a step, [and what happens to it](#asking-for-the-password). |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
@@ -643,12 +644,61 @@ a password. Keyboard uses one for the USB gadget:
 
 The pipe also closes when the app crashes or is killed, so the way back doesn't depend on the
 app. The helper has a process group of its own, so it isn't paused with an app that leaves the
-front. When sudo says no, the app shows `Needs root: sudo refused`.
+front. When `sudo` wants a password the state is `refused`, nothing has changed, and the app
+[asks](#asking-for-the-password).
 
 A step can name a function that puts things right, `.recover`. The helper then runs the step in
 a process of its own and waits for it. When that crashes or is killed, the helper runs
 `recover`, which works from what it finds. If the helper itself is killed, the step still ends
 with the app, and the next one to start looks for leftovers first.
+
+#### Asking for the password
+
+An app tries its step with `sudo -n` first. When that is refused, `kit.Password` asks, and
+runs `sudo -S -p '' -v`: `-S` reads the password from the standard input, and `-v` only checks it and
+runs nothing. Then the app runs its step with `sudo -n` again, which now works, because `sudo`
+remembers the password for 15 minutes. So neither the helper nor `apt` ever gets the password, and
+the helper's standard input stays what it was: the sign that the app lives.
+
+```zig
+password: kit.Password = .{},
+
+// The step was refused.
+self.password.open(io, .{}, "Installing {s} needs your password", .{title});
+
+// In handleKey, before everything else: the prompt has every key.
+if (self.password.isOpen()) {
+    if (self.password.handleKey(event) == .cancelled) self.say(self.password.reason());
+    return .none;
+}
+// In tick: sudo took the password. Run the step again, with .given = true.
+if (self.password.tick(ms) == .allowed) self.start(true);
+// In view, over the body and with its own hints.
+if (self.password.isOpen()) self.password.show(ui, body);
+```
+
+The app also calls `leave` when it leaves the front and `close` when it ends. With `given`, a
+second refusal is a failure, `sudo refused the step`, and doesn't ask again for ever.
+
+**Where the password is.** In one buffer of the app, from the first key until Enter, Esc, or the
+app leaving the front or ending; then the buffer is overwritten. `sudo` gets it through a pipe. It is
+never an argument, which every user can read in the list of processes, nor in the environment, a file,
+the log, the clipboard or a frame. While the buffer holds text, Linux writes no core dump of the
+app, a file with the memory of a program that crashed.
+
+**What sudo remembers.** Tried with `sudo` 1.9.16 of Debian trixie. For a program without a
+terminal, `sudo` ties its memory to the parent process that started it: here the app. So a second
+step of the same app doesn't ask, and another app does. For a program with a terminal the memory
+counts for the whole session of that terminal, so also for another app in it. A system whose
+`sudo` remembers nothing (`timestamp_timeout=0`) refuses the step also after the right password,
+and the app says so.
+
+> [!IMPORTANT]
+> **The program that `sudo` starts lies in your own folder for now.** With `./qubix push` the apps are in
+> `~/qubix-dev/bin`, where every program that runs as you can replace them. Such a program could
+> put its own in place of Keyboard, and the password would give root to that one. A
+> program that runs as you could also imitate the prompt. The later Debian package puts the apps where
+> only root can write, which closes the first way.
 
 #### Power for a cap
 
