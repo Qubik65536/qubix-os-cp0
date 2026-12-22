@@ -274,7 +274,7 @@ test "names that start with the query come first, apps before settings" {
     var buffer: [max_results]Result = undefined;
     const found = names(&search, &buffer);
     // Apps in the order Home starts with, then settings, then names with an s further in.
-    const at_start = [_][]const u8{ "settings", "ssh", "scope", "store", "Screen timeout", "Set by network", "Storage" };
+    const at_start = [_][]const u8{ "settings", "ssh", "scope", "store", "satellites", "Screen timeout", "Set by network", "Storage" };
     for (at_start, found[0..at_start.len]) |expected, name| try std.testing.expectEqualStrings(expected, name);
     try std.testing.expectEqualStrings("files", found[at_start.len]); // has an s at its end
 }
@@ -284,7 +284,7 @@ test "enter opens the selected match" {
     typeText(&search, "s");
     _ = press(&search, .down);
     try std.testing.expectEqualStrings("ssh", press(&search, .enter).?.app.name);
-    for (0..3) |_| _ = press(&search, .down);
+    for (0..4) |_| _ = press(&search, .down);
     try std.testing.expectEqual(Setting.screen_timeout, press(&search, .enter).?.setting);
 }
 

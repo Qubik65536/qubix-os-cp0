@@ -264,11 +264,11 @@ fn sampleLayout() Layout {
 test "every app is there by name, also those off Home, and the built-in one of two comes first" {
     const layout = sampleLayout();
     var all: All = .{};
-    const names = [_][]const u8{ "a very long log", "Atlas", "bank-shot", "calculator", "camera", "Camera", "editor" };
+    const names = [_][]const u8{ "a very long log", "aircraft", "Atlas", "bank-shot", "calculator", "camera", "Camera", "editor" };
     for (names, 0..) |name, position| {
         try std.testing.expectEqual(position, all.selected);
         try std.testing.expectEqualStrings(name, all.app(&layout).name);
-        try std.testing.expectEqual(position == 0 or position == 5, all.app(&layout).isOfficial());
+        try std.testing.expectEqual(position == 0 or position == 6, all.app(&layout).isOfficial());
         pressKeys(&all, &layout, "c");
     }
     var buffer: [apps.max_apps]u8 = undefined;
@@ -286,12 +286,12 @@ test "a and esc go back, enter opens, and a held key only moves" {
         try std.testing.expect(all.handleKey(.{ .key = key, .down = true, .repeat = true }, &layout) == .none);
     }
     try std.testing.expect(all.handleKey(.{ .key = .{ .character = 'a' }, .down = true, .ctrl = true }, &layout) == .none);
-    pressKeys(&all, &layout, "xxc");
+    pressKeys(&all, &layout, "xxx");
     try std.testing.expectEqualStrings("official:lens", press(&all, &layout, .{ .named = .enter }).open.key());
     const held: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true, .repeat = true };
     try std.testing.expect(all.handleKey(held, &layout) == .none);
     _ = all.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true }, &layout);
-    try std.testing.expectEqual(7, all.selected);
+    try std.testing.expectEqual(8, all.selected);
 }
 
 /// Apps with numbers for names.

@@ -690,6 +690,27 @@ pub fn initSample(self: *Satellites) void {
     self.searchAll();
 }
 
+/// The pictures of the documents.
+pub const Example = enum { list, sky, radio, data, place };
+
+/// Puts the app into the state of a picture.
+pub fn showExample(self: *Satellites, example: Example) void {
+    initSample(self);
+    switch (example) {
+        .list => {},
+        .sky, .radio => {
+            self.tab = if (example == .sky) .eye else .radio;
+            self.filter();
+            const pass = self.passes[self.shown[0]];
+            // After the top, on the way down.
+            self.now = @round(pass.top.at + (pass.set.at - pass.top.at) * 0.35);
+            self.openPass(pass);
+        },
+        .data => self.page = .elements,
+        .place => self.page = .{ .place = .init(&self.places) },
+    }
+}
+
 fn press(app: *Satellites, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     const action = app.handleKey(.{ .key = key, .down = true });
     _ = app.handleKey(.{ .key = key, .down = false });

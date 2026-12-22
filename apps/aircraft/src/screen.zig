@@ -494,6 +494,28 @@ pub fn initSample(self: *Radar, seconds: u32) void {
     for (0..seconds) |_| self.tick(1000);
 }
 
+/// The pictures of the documents.
+pub const Example = enum { radar, list, details, missing };
+
+/// Puts the app into the state of a picture. The receiver is the one that isn't there.
+pub fn showExample(self: *Radar, example: Example, receiver: *kit.rtl_sdr.Receiver) void {
+    initSample(self, 75);
+    switch (example) {
+        .radar => self.selected = samples.first_address + 1,
+        .list => self.tab = .list,
+        .details => {
+            self.selected = samples.first_address + 1;
+            self.page = .details;
+        },
+        .missing => {
+            receiver.problem = .missing;
+            self.traffic.count = 0;
+            self.source = .{ .receiver = receiver };
+        },
+    }
+    self.sort();
+}
+
 fn press(app: *Radar, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     const action = app.handleKey(.{ .key = key, .down = true });
     _ = app.handleKey(.{ .key = key, .down = false });

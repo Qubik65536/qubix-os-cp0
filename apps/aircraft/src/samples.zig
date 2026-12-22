@@ -37,7 +37,7 @@ const flights = [_]Flight{
     .{ .call_sign = "SAMPLE09", .category = 3, .bearing = 268, .km = 38, .track = 270, .speed_kt = 14, .altitude_ft = 0, .is_on_ground = true },
 };
 
-const first_address = 0xD00001;
+pub const first_address = 0xD00001;
 /// How often each aircraft sends its position and velocity, and its call sign.
 const position_ms = 500;
 const call_sign_ms = 5000;

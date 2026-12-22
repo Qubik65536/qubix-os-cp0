@@ -34,6 +34,8 @@ const Camera = @import("camera").Camera;
 const Recorder = @import("recorder").Recorder;
 const scope_screen = @import("scope");
 const music_screen = @import("music");
+const satellites_screen = @import("satellites");
+const aircraft_screen = @import("aircraft");
 const Store = @import("store").Store;
 const Layout = @import("layout.zig").Layout;
 const Removing = @import("removing.zig").Removing;
@@ -156,6 +158,15 @@ const Picture = enum {
     music_question,
     music_empty,
     music_no_cover,
+    satellites_list,
+    satellites_sky,
+    satellites_radio,
+    satellites_data,
+    satellites_place,
+    aircraft_radar,
+    aircraft_list,
+    aircraft_details,
+    aircraft_missing,
     store,
     store_details,
     store_official,
@@ -197,8 +208,8 @@ const take_tour = "key down enter\nkey down 0\n";
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
-/// From page one to the demos, then over the two of them to the installed apps.
-const demo_page = repeated(second_page, 6);
+/// From page one to the last demo, then on to the second installed app.
+const demo_page = repeated(second_page, 6) ++ "key down right\n";
 const installed_page = demo_page ++ "key down right\nkey down right\n";
 /// The menu of the selected tile, with an entry further down chosen.
 const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
@@ -338,7 +349,7 @@ const with_before = built ++ [_]apps.App{
     .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
 };
 /// All apps, with Dice Cup selected.
-const all_apps = "key down a\nkey down x\nkey down x\nkey down x\n";
+const all_apps = "key down a\nkey down c\nkey down x\nkey down x\nkey down x\n";
 /// As many installed apps as Home shows, with numbers for names.
 const many_apps = many: {
     @setEvalBranchQuota(20_000);
@@ -380,7 +391,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-official-move", .events = device ++ installed_page ++ "key down x\n" ++ tab ++ "key down enter\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official-orange", .events = device ++ "theme orange\nkey down space\nkey down d\nkey down i\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official", .events = device ++ "key down space\nkey down t\nkey down i\nkey down d\n", .apps = .official, .in_documents = false },
-    .{ .name = "home-many", .events = device ++ repeated(second_page, 7), .apps = .many },
+    .{ .name = "home-many", .events = device ++ repeated(second_page, 7) ++ "key down right\n", .apps = .many },
     .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
     .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down right\n" ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
     .{ .name = "home-move", .events = device ++ "key down c\n" ++ tab ++ "key down enter\nkey down c\nkey down c\n" },
@@ -391,10 +402,10 @@ const snapshots = [_]Snapshot{
     .{ .name = "all-apps", .events = device ++ all_apps, .apps = .before },
     .{ .name = "all-apps-orange", .events = device ++ "theme orange\n" ++ all_apps, .apps = .before, .in_documents = false },
     // Further down, with a long name before its mark on its way to its end.
-    .{ .name = "all-apps-scrolled", .events = device ++ "key down a\nkey down c\n" ++ repeated("key down x\n", 9) ++ "wait 1500\n", .apps = .before, .in_documents = false },
+    .{ .name = "all-apps-scrolled", .events = device ++ "key down a\nkey down c\n" ++ repeated("key down x\n", 10) ++ "wait 1500\n", .apps = .before, .in_documents = false },
     .{ .name = "all-apps-menu", .events = device ++ all_apps ++ tab, .apps = .before, .removing = .offered },
     .{ .name = "all-apps-menu-orange", .events = device ++ "theme orange\nkey down a\n" ++ tab, .apps = .before, .in_documents = false },
-    .{ .name = "all-apps-removed", .events = device ++ "key down a\n" ++ repeated("key down x\n", 16), .apps = .before, .removing = .listed },
+    .{ .name = "all-apps-removed", .events = device ++ "key down a\n" ++ repeated("key down x\n", 17), .apps = .before, .removing = .listed },
     .{ .name = "remove-question", .events = device ++ all_apps, .apps = .before, .removing = .question },
     .{ .name = "remove-copying", .events = device ++ all_apps, .apps = .before, .removing = .copying },
     .{ .name = "remove-password", .events = device ++ all_apps, .apps = .before, .removing = .password, .in_documents = false },
@@ -534,6 +545,18 @@ const snapshots = [_]Snapshot{
     .{ .name = "music-question-orange", .events = device ++ "theme orange\n", .picture = .music_question, .in_documents = false },
     .{ .name = "music-empty", .events = device, .picture = .music_empty, .in_documents = false },
     .{ .name = "music-no-cover", .events = device, .picture = .music_no_cover },
+    .{ .name = "satellites", .events = device, .picture = .satellites_list },
+    .{ .name = "satellites-orange", .events = device ++ "theme orange\n", .picture = .satellites_list, .in_documents = false },
+    .{ .name = "satellites-sky", .events = device, .picture = .satellites_sky },
+    .{ .name = "satellites-sky-orange", .events = device ++ "theme orange\n", .picture = .satellites_sky },
+    .{ .name = "satellites-radio", .events = device, .picture = .satellites_radio },
+    .{ .name = "satellites-data", .events = device, .picture = .satellites_data, .in_documents = false },
+    .{ .name = "satellites-place", .events = device, .picture = .satellites_place, .in_documents = false },
+    .{ .name = "aircraft", .events = device, .picture = .aircraft_radar },
+    .{ .name = "aircraft-orange", .events = device ++ "theme orange\n", .picture = .aircraft_radar },
+    .{ .name = "aircraft-list", .events = device, .picture = .aircraft_list },
+    .{ .name = "aircraft-details", .events = device, .picture = .aircraft_details },
+    .{ .name = "aircraft-missing", .events = device, .picture = .aircraft_missing, .in_documents = false },
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "store-official", .events = device, .picture = .store_official },
@@ -603,6 +626,8 @@ var camera: Camera = undefined;
 var recorder: Recorder = undefined;
 var scope: scope_screen.Scope = undefined;
 var music: music_screen.Music = undefined;
+var satellites: satellites_screen.Satellites = undefined;
+var aircraft: aircraft_screen.Radar = undefined;
 var store: Store = undefined;
 var removing: Removing = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
@@ -814,6 +839,18 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             const name = @tagName(picture)["music_".len..];
             music_screen.showExample(&music, io, std.meta.stringToEnum(music_screen.Example, name).?);
             music.render(&canvas, context);
+        },
+        .satellites_list, .satellites_sky, .satellites_radio, .satellites_data, .satellites_place => {
+            const name = @tagName(picture)["satellites_".len..];
+            satellites_screen.showExample(&satellites, std.meta.stringToEnum(satellites_screen.Example, name).?);
+            satellites.render(&canvas, context);
+        },
+        .aircraft_radar, .aircraft_list, .aircraft_details, .aircraft_missing => {
+            const name = @tagName(picture)["aircraft_".len..];
+            // It isn't started: a picture needs no program.
+            var receiver: kit.rtl_sdr.Receiver = .init(io, &.{});
+            aircraft_screen.showExample(&aircraft, std.meta.stringToEnum(aircraft_screen.Example, name).?, &receiver);
+            aircraft.render(&canvas, context);
         },
         .python_prompt, .go_prompt => {
             runner.io = io;

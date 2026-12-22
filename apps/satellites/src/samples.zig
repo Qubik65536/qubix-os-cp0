@@ -8,8 +8,8 @@ const sgp4 = @import("sgp4.zig");
 
 const tau = std.math.tau;
 
-/// When the clock starts without a real one, as in the tests: Dec 19, 2026, 16:05 UTC.
-pub const start_s: f64 = 1797696300;
+/// When the clock starts without a real one, as in the tests: Dec 18, 2026, 14:07 UTC.
+pub const start_s: f64 = 1797602820;
 
 const Orbit = struct {
     name: []const u8,
