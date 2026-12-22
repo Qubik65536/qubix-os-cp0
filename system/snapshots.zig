@@ -82,6 +82,7 @@ const Picture = enum {
     rust,
     keyboard,
     keyboard_usb,
+    keyboard_password,
     keyboard_type,
     keyboard_slides,
     keyboard_modes,
@@ -91,6 +92,7 @@ const Picture = enum {
     keyboard_form,
     keyboard_shortcut,
     nfc,
+    nfc_password,
     nfc_share,
     nfc_music,
     nfc_write,
@@ -131,6 +133,8 @@ const Picture = enum {
     store_details,
     store_official,
     store_official_groups,
+    store_password,
+    store_password_wrong,
     python_prompt,
     python_output,
     python_output_failed,
@@ -291,6 +295,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "rust", .events = device, .picture = .rust },
     .{ .name = "keyboard", .events = device, .picture = .keyboard },
     .{ .name = "keyboard-usb", .events = device, .picture = .keyboard_usb },
+    .{ .name = "keyboard-password", .events = device, .picture = .keyboard_password },
+    .{ .name = "keyboard-password-orange", .events = device ++ "theme orange\n", .picture = .keyboard_password, .in_documents = false },
     .{ .name = "keyboard-type", .events = device, .picture = .keyboard_type },
     .{ .name = "keyboard-slides", .events = device, .picture = .keyboard_slides },
     .{ .name = "keyboard-modes", .events = device, .picture = .keyboard_modes },
@@ -300,6 +306,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "keyboard-form", .events = device, .picture = .keyboard_form },
     .{ .name = "keyboard-shortcut", .events = device, .picture = .keyboard_shortcut },
     .{ .name = "nfc", .events = device, .picture = .nfc },
+    .{ .name = "nfc-password", .events = device, .picture = .nfc_password, .in_documents = false },
     .{ .name = "nfc-share", .events = device, .picture = .nfc_share },
     .{ .name = "nfc-music", .events = device, .picture = .nfc_music, .in_documents = false },
     .{ .name = "nfc-write", .events = device, .picture = .nfc_write, .in_documents = false },
@@ -340,6 +347,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "store-official", .events = device, .picture = .store_official },
     .{ .name = "store-official-groups", .events = device, .picture = .store_official_groups },
+    .{ .name = "store-password", .events = device, .picture = .store_password },
+    .{ .name = "store-password-wrong", .events = device ++ "theme orange\n", .picture = .store_password_wrong },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
     .{ .name = "python-output", .events = device, .picture = .python_output },
     .{ .name = "python-output-failed", .events = device, .picture = .python_output_failed },
@@ -470,6 +479,15 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             keyboard.showing(.{ .screen = .usb });
             keyboard.render(&canvas, context);
         },
+        .keyboard_password => {
+            keyboard.showing(.{ .screen = .usb, .password = io });
+            keyboard.render(&canvas, context);
+        },
+        .nfc_password => {
+            nfc = .{ .io = io };
+            nfc.showPassword();
+            nfc.render(&canvas, context);
+        },
         .keyboard_type => {
             keyboard.showing(.{ .screen = .session, .saved_computer = "Laptop" });
             keyboard.render(&canvas, context);
@@ -591,8 +609,13 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             store.showing(io, "apps/store/sample/store", "apps/store/sample/apps", if (picture == .store) .{} else .{ .details = "pocket-timer", .progress = 40 });
             store.render(&canvas, context);
         },
-        .store_official, .store_official_groups => {
-            store.showingOfficial(io, "apps/store/sample/official", picture == .store_official_groups) catch @panic("the Store's sample is missing");
+        .store_official, .store_official_groups, .store_password, .store_password_wrong => {
+            store.showingOfficial(io, "apps/store/sample/official", switch (picture) {
+                .store_official => .list,
+                .store_official_groups => .groups,
+                .store_password => .password,
+                else => .wrong_password,
+            }) catch @panic("the Store's sample is missing");
             store.render(&canvas, context);
         },
     }
