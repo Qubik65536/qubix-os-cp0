@@ -78,7 +78,7 @@ let control ~version ~size =
       Printf.sprintf "Installed-Size: %d" size;
       (* Only the Pinyin program needs the C library. The rest is static. *)
       "Depends: libc6 (>= 2.36), systemd, passwd, util-linux";
-      "Recommends: alsa-utils, bluez, network-manager, openssh-client, pipewire-pulse, polkitd, python3, rpicam-apps";
+      "Recommends: alsa-utils, bluez, curl, network-manager, openssh-client, pipewire-pulse, polkitd, python3, rpicam-apps";
       "Suggests: codec2, librime1t64, rtl-sdr";
       "Section: misc";
       "Priority: optional";
