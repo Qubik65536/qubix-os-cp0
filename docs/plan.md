@@ -336,7 +336,10 @@ In this order:
    with three looks: cassette, record and minimal (decided on Dec 22, 2026).
 3. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
    radio and power switches and more settings, copy and move in Files, and a key for a screenshot.
-   USB webcams are not needed.
+   USB webcams are not needed. Settings gets what the settings of the stock launcher have and ours lack:
+   join, add and forget a Wi-Fi network, a hidden one too; Ethernet; Bluetooth devices, the name and being visible;
+   battery readings; the clock and network time; ADB; the user; storage; updates; licences; restart
+   and power off. After Hide, Home says where the app is now.
 4. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
 5. **A Debian package to test**, [below](#8-on-the-device).
 6. **What an installation beside the stock launcher still needs**: switching the default launcher,
