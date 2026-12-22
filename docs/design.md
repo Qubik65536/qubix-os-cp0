@@ -618,6 +618,26 @@ Enter asks whether to reset it, with Keep selected first, and Reset sets it to 0
 question, then leaves the screen, which ends the app at the root. The tests change the count,
 and check the limits, the question and Esc.
 
+**Decided (Dec 22, 2026), not built yet: a light structure.** A new app shows where a second screen
+and its data go, and brings a guide of its own:
+
+```text
+my-app/
+  README.md       what it is, its keys, how to build it for a computer and the CardputerZero
+  AGENTS.md       short rules for AI agents
+  app.conf        name, language, icon; summary, author and licence may be added
+  icon.txt
+  build.zig, build.zig.zon
+  src/main        opens the first screen
+  src/screens/    what is shown, and what the keys do
+  src/model/      the app's data and rules, without drawing
+  test/           where the language keeps its tests apart
+```
+
+The kit has the theme, the bars, the keys and the emulator, so an app needs no folders for them.
+**Why not one file?** It gets hard to read as the app grows. An app outside this repository can't
+fetch the kit yet, so tests on GitHub for new apps come with the first release.
+
 The first edit changes what Counter shows in its `view`, or what a key does in its handler
 together with its test, and nothing else. The next step opens Counter from a menu: the entry
 point registers a menu with a page for each screen, as Tools in the

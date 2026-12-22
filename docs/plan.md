@@ -343,6 +343,8 @@ In this order:
    permission, see [the device](device.md#checked-on-a-device). The 5 V of the ports is off after each
    start and its switches are not kept. BlueZ turns Bluetooth on by itself after a start, so a stored
    "off" has to be set again once it has.
+   Alongside: a light structure for new apps and the [guides for makers](design.md#app-templates)
+   (decided on Dec 22, 2026): Building, for computers and for the device, and Making apps.
 4. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
 5. **A Debian package to test**, [below](#8-on-the-device).
 6. **What an installation beside the stock launcher still needs**: switching the default launcher,
