@@ -445,6 +445,9 @@ released and the connection stays; Esc in Keyboard ends it.
 | S | changes the system: Linux, Windows or Mac. It only names the system key |
 | D | forgets the computer. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
 
+**A phone that already plays music here** pairs once more for Keyboard. They are two kinds of Bluetooth, and phones may keep a
+pairing for each.
+
 If it doesn't work, the top line says why, such as `Bluetooth is off`. After `Pair it again` forget the computer on both
 sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on.
 
@@ -764,7 +767,8 @@ adb push "My Album" /home/ada/Music/    # with your own user's name
 4. Play something there. A song that plays here pauses. Space, Z and C now act on the other device.
 
 Next time, connect from the other device; it needs no new code. Many devices send no cover over Bluetooth,
-so Music shows the note. To disconnect, press Enter on Bluetooth in the sources. To forget a device for good, run
+so Music shows the note. If the music breaks off, [install the package](install.md) and restart the device once: it lets Wi-Fi and
+Bluetooth take turns. To disconnect, press Enter on Bluetooth in the sources. To forget a device for good, run
 `bluetoothctl remove` with its address in Terminal.
 
 **When you pull out the headphones,** a song pauses and another device is muted, so the speaker
@@ -772,8 +776,8 @@ stays quiet. Space goes on.
 
 - **Files:** `~/.config/qubix/music.conf` keeps the look. The list of songs in
   `~/.local/state/qubix/music` can be deleted; Music makes it again.
-- **Not yet:** you can't jump within a song, and there are no playlists. Receiving music from another
-  device hasn't been tried with a real one.
+- **Not yet:** you can't jump within a song, and there are no playlists. An iPhone paired but lost the
+  connection when it played. The fix for that hasn't been tried yet.
 
 ### Recorder
 

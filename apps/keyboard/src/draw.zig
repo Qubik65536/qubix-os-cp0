@@ -82,13 +82,14 @@ fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         footer(ui, spread(ui, ui.text(info), ui.text(if (line == .pair) "" else keyboard.profileOf(line).label()))),
     });
     if (line == .pair) return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "pair" } };
-    if (line == .saved) return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" }, .{ .key = "d", .action = "forget" } };
+    if (line == .saved) return &.{ .{ .key = "f/x", .action = "pick" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" }, .{ .key = "d", .action = "forget" } };
     return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" } };
 }
 
 /// Lines of instructions, a warning and a status line, for the screens that wait.
 fn waiting(ui: *Ui, lines: []const []const u8, warnings: []const []const u8, status: []const u8) *Element {
-    const column = ui.column().gap(.large).paddingX(.small).paddingTop(.small);
+    // Five lines leave room for the status only when they stand closer.
+    const column = ui.column().gap(if (lines.len + warnings.len > 4) .medium else .large).paddingX(.small).paddingTop(.small);
     for (lines) |line| _ = column.child(ui.text(line).color(.name));
     for (warnings) |line| _ = column.child(ui.text(line).color(.highlight));
     const all = ui.column().grow().gap(.px(kit.ui.screen_gap)).children(.{ column, footer(ui, ui.row().paddingX(.small).child(ui.text(status))) });
@@ -426,7 +427,7 @@ pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
                 ui.print("Type {d:0>3} {d:0>3} on the computer", .{ code / 1000 % 1000, code % 1000 })
             else
                 "Waiting for a computer";
-            _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ keyboard.out.transport.ownName(), "The switch stays on Host." }, status);
+            _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ keyboard.out.transport.ownName(), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .connecting => blk: {
