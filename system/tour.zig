@@ -252,7 +252,7 @@ pub const Happened = union(enum) {
 };
 
 /// How an app came to the front.
-pub const By = enum { tile, position_key, favourite_key, search, switcher, unlock, tour };
+pub const By = enum { tile, position_key, favourite_key, all_apps, search, switcher, unlock, tour };
 
 /// What the system shows while an example runs, as far as the examples need to know.
 pub const Facts = struct {

@@ -11,6 +11,9 @@ pub const Kind = enum { system, hardware, tools, code, games, demos };
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
 
+/// How an icon shows: `selected` lies on the colour of a filled selection.
+pub const IconLook = enum { normal, selected, disabled };
+
 /// A picture in the place of an icon, for the Ui to draw.
 const IconPicture = struct {
     picture: *const kit.picture.Picture,
@@ -85,6 +88,24 @@ pub const App = struct {
         if (self.picture) |picture| return b.paint(IconPicture{ .picture = picture, .surface = surface }, IconPicture.paint).size(icon_size, icon_size);
         const bitmap = self.bitmap orelse return b.icon(self.icon);
         return if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box();
+    }
+
+    /// Its icon alone at a place, for a screen that draws its own rows.
+    pub fn drawIcon(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, x: i32, y: i32, look: IconLook) void {
+        if (self.picture) |picture| {
+            const over = @divTrunc(kit.picture.size - icon_size, 2);
+            return picture.draw(canvas, x - over, y - over, switch (look) {
+                .normal => .on(theme, .tile),
+                .selected => .on(theme, .selected),
+                .disabled => .over(theme.tile, theme.disabled, theme.disabled),
+            });
+        }
+        const bitmap = self.bitmap orelse self.icon.bitmap();
+        bitmap.draw(canvas, x, y, switch (look) {
+            .normal => theme.icon,
+            .selected => theme.text_on_main,
+            .disabled => theme.disabled,
+        });
     }
 };
 

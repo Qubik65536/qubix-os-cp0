@@ -138,6 +138,7 @@ const shortcuts = [
   ['Recorder R / Space', 'Record / save'],
   ['Remote Tab / N', 'Remote / page'],
   ['Fn + B', 'Insert'],
+  ['On Home, A', 'All apps'],
   ['On Home, D', 'Quick Controls'],
   ['On Home, 1-6', 'Visible tiles'],
   ['On Home, 7-0', 'Favourites'],

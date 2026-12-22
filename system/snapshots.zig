@@ -54,8 +54,9 @@ const Snapshot = struct {
     events: []const u8,
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
     /// The apps on Home: those that come with the system, also with three installed ones, with
-    /// official ones after those, or with as many as Home shows.
-    apps: enum { bundled, installed, official, many } = .bundled,
+    /// official ones after those, or with as many as Home shows. Or with official ones that were
+    /// there before Qubix and are only in All apps.
+    apps: enum { bundled, installed, official, many, before } = .bundled,
     /// The app that has just ended with an error, by its key.
     failed: ?[]const u8 = null,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
@@ -303,6 +304,15 @@ const with_official = with_installed ++ [_]apps.App{
     .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
     .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table", .picture = &drawings.pictures[3] },
 };
+/// Official apps from before Qubix, one with the name of a built-in one.
+const with_before = built ++ [_]apps.App{
+    .{ .id = "official:lens", .icon = .camera, .name = "Camera" },
+    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup" },
+    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio" },
+    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart" },
+};
+/// All apps, with Dice Cup selected.
+const all_apps = "key down a\nkey down x\nkey down x\nkey down x\n";
 /// As many installed apps as Home shows, with numbers for names.
 const many_apps = many: {
     @setEvalBranchQuota(20_000);
@@ -352,6 +362,14 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-favourite", .events = device ++ second_page ++ "key down c\n" ++ tab ++ "key down x\nkey down enter\n" },
     .{ .name = "home-reset", .events = device ++ "key down c\n" ++ tab ++ "key down x\nkey down x\nkey down x\nkey down enter\n", .in_documents = false },
     .{ .name = "search-hidden", .events = device ++ "key down c\n" ++ menu_hide ++ "key down space\nkey down f\nkey down i\nkey down l\nkey down e\n" },
+    .{ .name = "all-apps", .events = device ++ all_apps, .apps = .before },
+    .{ .name = "all-apps-orange", .events = device ++ "theme orange\n" ++ all_apps, .apps = .before, .in_documents = false },
+    // Further down, with a long name before its mark on its way to its end.
+    .{ .name = "all-apps-scrolled", .events = device ++ "key down a\nkey down c\n" ++ repeated("key down x\n", 9) ++ "wait 1500\n", .apps = .before, .in_documents = false },
+    .{ .name = "all-apps-menu", .events = device ++ all_apps ++ tab, .apps = .before },
+    .{ .name = "all-apps-menu-orange", .events = device ++ "theme orange\nkey down a\n" ++ tab, .apps = .before, .in_documents = false },
+    .{ .name = "all-apps-favourite", .events = device ++ all_apps ++ tab ++ "key down x\nkey down enter\n", .apps = .before, .in_documents = false },
+    .{ .name = "all-apps-help", .events = device ++ all_apps, .apps = .before, .help = 0, .in_documents = false },
     .{ .name = "calculator", .events = device ++ calculator_lines ++ drafted("plot(square(x))"), .subject = .calculator },
     .{ .name = "calculator-orange", .events = device ++ "theme orange\n" ++ calculator_lines, .subject = .calculator, .in_documents = false },
     .{ .name = "calculator-tools", .events = device ++ calculator_lines ++ "key down tab\n", .subject = .calculator },
@@ -821,6 +839,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .installed => system.home = .init(&with_installed),
         // They came after Qubix, so they are on Home.
         .official => system.home = .{ .layout = Layout.arrange(&with_official, "before\n").layout },
+        .before => system.home = .init(&with_before),
         .many => system.home = .init(&many_apps),
     }
     system.walkthrough = switch (snapshot.walkthrough) {

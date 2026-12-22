@@ -1,6 +1,6 @@
 //! The home screen: pages of six tiles, and the menu that Tab opens on one. There the user moves
 //! a tile, gives it a favourite key, hides it, or puts Home back as it came. See layout.zig for
-//! the order.
+//! the order. All apps (all.zig) opens the same menu for an app of its list.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -26,7 +26,7 @@ const badge_width = 16;
 const badge_height = 15;
 
 /// The device has no separate arrow keys: they are printed on F, X, Z and C.
-fn directionOf(event: kit.KeyEvent) ?Direction {
+pub fn directionOf(event: kit.KeyEvent) ?Direction {
     return switch (event.key) {
         .named => |named| switch (named) {
             .up => .up,
@@ -67,6 +67,7 @@ const hints = [_]kit.widgets.Hint{
     .{ .key = "ent", .action = "open" },
     .{ .key = "tab", .action = "menu" },
     .{ .key = "spc", .action = "find" },
+    .{ .key = "a", .action = "all" },
 };
 
 /// The keys of Home that only the help lists.
@@ -129,8 +130,11 @@ fn favouriteKey(favourites: []const Favourite, name: []const u8) ?u8 {
     return favourite_keys[favouriteSlot(favourites, name) orelse return null];
 }
 
-/// An entry of the menu of a tile.
+/// An entry of the menu of a tile, or of an app of All apps, in the order they show. Removing an app
+/// isn't built. Its entry goes between hide and reset, and is offered in both menus.
 const Entry = enum {
+    add,
+    hide_from,
     move,
     favourite,
     hide,
@@ -138,6 +142,8 @@ const Entry = enum {
 
     fn label(self: Entry) []const u8 {
         return switch (self) {
+            .add => "Add to Home",
+            .hide_from => "Hide from Home",
             .move => "Move",
             .favourite => "Favourite key",
             .hide => "Hide",
@@ -181,6 +187,9 @@ pub const Home = struct {
     layout: Layout = layouts.initial,
     /// The selected tile.
     place: Place = .{},
+    /// The app of All apps that the menu is open for, by its index in the list. Null for the
+    /// selected tile.
+    listed: ?usize = null,
     /// What the keys do, and what shows.
     mode: Mode = .tiles,
     menu: kit.TabsState = .{ .vertical = true },
@@ -189,9 +198,9 @@ pub const Home = struct {
 
     const Mode = union(enum) {
         tiles,
-        /// The menu of the selected tile.
+        /// The menu of the selected tile, or of an app of All apps.
         menu,
-        /// The next of 7, 8, 9 and 0 opens the selected app from then on.
+        /// The next of 7, 8, 9 and 0 opens the app from then on.
         favourite,
         /// The selected tile moves. Esc puts back what was before.
         moving: struct { layout: Layout, place: Place },
@@ -215,9 +224,19 @@ pub const Home = struct {
         return .{ .layout = Layout.arrange(list, "").layout };
     }
 
-    /// The selected app.
+    /// The app that the menu is open for, or else the selected one.
     pub fn app(self: *const Home) *const App {
-        return self.layout.at(self.place);
+        return if (self.listed) |index| &self.layout.apps[index] else self.layout.at(self.place);
+    }
+
+    /// Where the tile of that app is. Null when it is off Home.
+    fn tile(self: *const Home) ?Place {
+        return if (self.listed) |index| self.layout.placeOf(index) else self.place;
+    }
+
+    fn closeMenu(self: *Home) void {
+        self.mode = .tiles;
+        self.listed = null;
     }
 
     /// Puts back a tile that is being moved, and closes the menu.
@@ -229,7 +248,7 @@ pub const Home = struct {
             },
             .tiles, .menu, .favourite, .reset => {},
         }
-        self.mode = .tiles;
+        self.closeMenu();
         self.marquee.restart();
     }
 
@@ -291,16 +310,28 @@ pub const Home = struct {
         self.marquee.restart();
     }
 
-    /// The entries that make sense for the selected tile.
+    /// Opens the menu of an app of All apps, by its index in the list.
+    pub fn openMenuOf(self: *Home, index: usize) void {
+        if (self.mode != .tiles) return;
+        self.openMenu();
+        self.listed = index;
+        var buffer: [max_entries]Entry = undefined;
+        if (self.entries(&buffer).len == 0) self.closeMenu();
+    }
+
+    /// The entries that make sense for the app.
     fn entries(self: *const Home, buffer: *[max_entries]Entry) []const Entry {
         var count: usize = 0;
         for (std.enums.values(Entry)) |entry| {
+            const is_listed = self.listed != null;
             const is_offered = switch (entry) {
-                .move => self.layout.canMove(),
+                .add => self.tile() == null,
+                .hide_from => is_listed and if (self.tile()) |place| self.layout.canHide(place) else false,
+                .move => !is_listed and self.layout.canMove(),
                 // The settings keep a favourite as one word.
                 .favourite => Favourite.of(self.app().key()) != null,
-                .hide => self.layout.canHide(self.place),
-                .reset => true,
+                .hide => !is_listed and self.layout.canHide(self.place),
+                .reset => !is_listed,
             };
             if (!is_offered) continue;
             buffer[count] = entry;
@@ -313,10 +344,17 @@ pub const Home = struct {
         switch (entry) {
             .move => self.mode = .{ .moving = .{ .layout = self.layout, .place = self.place } },
             .favourite => self.mode = .favourite,
-            .hide => {
-                self.layout.hide(self.place);
-                self.place = self.layout.nearest(self.place);
-                self.mode = .tiles;
+            .add => {
+                self.unhide(self.app().key());
+                self.closeMenu();
+                return .ordered;
+            },
+            .hide, .hide_from => {
+                const selected = self.layout.at(self.place).key();
+                self.layout.hide(self.tile() orelse return .none);
+                // The selected tile stays so, unless it is the one that went.
+                if (!self.select(selected)) self.place = self.layout.nearest(self.place);
+                self.closeMenu();
                 return .ordered;
             },
             .reset => self.mode = .{ .reset = .init(.{
@@ -333,12 +371,12 @@ pub const Home = struct {
     fn reset(self: *Home) Outcome {
         const key = self.app().key();
         self.layout.reset();
-        self.mode = .tiles;
+        self.closeMenu();
         if (!self.select(key)) self.place = self.layout.nearest(self.place);
         return .ordered;
     }
 
-    /// Gives the selected app this favourite key, or takes it away when the app has it. An app
+    /// Gives the app this favourite key, or takes it away when the app has it. An app
     /// has one key, and a key one app.
     fn setFavourite(self: *Home, slot: usize, favourites: *Favourites) Outcome {
         const key = self.app().key();
@@ -346,7 +384,7 @@ pub const Home = struct {
         const before = favouriteSlot(favourites, key);
         if (before) |other| favourites[other] = .{};
         if (before != slot) favourites[slot] = wanted;
-        self.mode = .tiles;
+        self.closeMenu();
         return .favourites;
     }
 
@@ -367,7 +405,7 @@ pub const Home = struct {
             .menu => {
                 var buffer: [max_entries]Entry = undefined;
                 const shown = self.entries(&buffer);
-                if (is_press and event.is(.esc)) self.mode = .tiles else if (is_press and event.is(.enter)) return self.choose(shown[self.menu.selected]);
+                if (is_press and event.is(.esc)) self.closeMenu() else if (is_press and event.is(.enter)) return self.choose(shown[self.menu.selected]);
                 _ = self.menu.handleKey(event, shown.len);
             },
             .favourite => if (is_press and event.is(.esc)) {
@@ -397,7 +435,7 @@ pub const Home = struct {
     fn title(self: *const Home, buffer: *[max_title]u8) []const u8 {
         const before = switch (self.mode) {
             .tiles => return self.prompt,
-            .menu, .reset => "home / ",
+            .menu, .reset => if (self.listed == null) "home / " else "all apps / ",
             .favourite => "key for ",
             .moving => "move ",
         };
@@ -439,7 +477,7 @@ pub const Home = struct {
         kit.widgets.drawTitleBar(canvas, context.theme, self.title(&buffer), context.status);
         const keys: []const kit.widgets.Hint = if (self.mode == .moving) &moving_hints else &hints;
         kit.help.offer(context, keys, if (self.mode == .moving) &everywhere else &(others ++ everywhere));
-        kit.widgets.drawHintBar(canvas, context.theme, keys, .{ .count = self.layout.count, .current = self.place.page });
+        kit.widgets.drawHintBarWith(canvas, context.theme, keys, .{ .count = self.layout.count, .current = self.place.page }, .tight);
     }
 
     pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context, favourites: []const Favourite) void {
@@ -452,7 +490,7 @@ pub const Home = struct {
 
 const max_title = 16 + apps.max_name;
 
-/// The menu of the selected tile and what it leads to, for the kit to draw.
+/// The menu of an app and what it leads to, for the kit to draw.
 const MenuFrame = struct {
     home: *const Home,
     favourites: []const Favourite,
@@ -799,4 +837,55 @@ test "Reset Home takes the official apps from before off Home again, and keeps a
     try std.testing.expect(press(&home, .enter) == .ordered);
     try std.testing.expect(home.layout.isSame(&Layout.arrange(&list, "").layout));
     try expectSelected(&home, 5, "pet");
+}
+
+/// Opens the menu of an app of All apps and chooses an entry.
+fn chooseListed(home: *Home, key: []const u8, entry: Entry, favourites: *Favourites) !Home.Outcome {
+    home.openMenuOf(home.layout.find(key).?);
+    var buffer: [max_entries]Entry = undefined;
+    const index = std.mem.indexOfScalar(Entry, home.entries(&buffer), entry) orelse return error.NotOffered;
+    for (0..index) |_| _ = pressWith(home, .{ .character = 'x' }, favourites);
+    return pressWith(home, .{ .named = .enter }, favourites);
+}
+
+test "the menu for All apps adds and hides an app, and the selected tile stays selected" {
+    const list = apps.bundled ++ [_]App{.{ .id = "official:dice", .name = "Dice Cup" }};
+    var home: Home = .init(&list);
+    var favourites = default_favourites;
+    try std.testing.expect(home.select("gps"));
+    home.openMenuOf(home.layout.find("official:dice").?);
+    var buffer: [max_entries]Entry = undefined;
+    try std.testing.expectEqualSlices(Entry, &.{ .add, .favourite }, home.entries(&buffer));
+    var title: [max_title]u8 = undefined;
+    try std.testing.expectEqualStrings("all apps / Dice Cup", home.title(&title));
+    _ = press(&home, .esc);
+    try expectSelected(&home, 1, "gps");
+    try std.testing.expect(try chooseListed(&home, "official:dice", .add, &favourites) == .ordered);
+    try std.testing.expect(home.layout.placeOf(home.layout.find("official:dice").?) != null);
+    try expectSelected(&home, 1, "gps");
+    // The tile before it goes, and it moves up.
+    try std.testing.expect(try chooseListed(&home, "keyboard", .hide_from, &favourites) == .ordered);
+    try expectSelected(&home, 1, "gps");
+    try std.testing.expectEqual(0, home.place.slot);
+    // The selected one goes: the nearest takes its place.
+    _ = try chooseListed(&home, "gps", .hide_from, &favourites);
+    try expectSelected(&home, 1, "messages");
+    // A favourite key goes to the app of the list, not to the selected tile.
+    _ = try chooseListed(&home, "official:dice", .favourite, &favourites);
+    try std.testing.expect(pressWith(&home, .{ .character = '7' }, &favourites) == .favourites);
+    try std.testing.expectEqualStrings("official:dice", favourites[0].name().?);
+    try std.testing.expect(home.mode == .tiles and home.listed == null);
+    // Settings stays on Home.
+    home.openMenuOf(home.layout.find("settings").?);
+    try std.testing.expectEqualSlices(Entry, &.{.favourite}, home.entries(&buffer));
+}
+
+test "the last tile can't be hidden from All apps either, and a menu without entries stays closed" {
+    const list = [_]App{ .{ .name = "hello world" }, .{ .name = "pet" } };
+    var home: Home = .init(&list);
+    var favourites = default_favourites;
+    _ = try chooseListed(&home, "pet", .hide_from, &favourites);
+    try expectSelected(&home, 0, "hello world");
+    home.openMenuOf(0);
+    try std.testing.expect(home.mode == .tiles and home.listed == null);
 }
