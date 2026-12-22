@@ -383,8 +383,6 @@ fn Task(comptime Owner: type, comptime work: fn (*Owner) void) type {
     };
 }
 
-/// Finds out whether an official app can be removed, while its menu is open. It runs dpkg-query three
-/// times and changes nothing.
 /// Whether the Store's list, a file of JSON, offers a package. No list, or one that can't be read, offers
 /// nothing: then an app is copied rather than lost.
 fn isOffered(io: std.Io, list: []const u8, package: []const u8) bool {
@@ -400,6 +398,8 @@ fn isOffered(io: std.Io, list: []const u8, package: []const u8) bool {
     return false;
 }
 
+/// Finds out whether an official app can be removed, while its menu is open. It runs dpkg-query three
+/// times and changes nothing.
 pub const Look = struct {
     io: std.Io = undefined,
     tools: Tools = .{},

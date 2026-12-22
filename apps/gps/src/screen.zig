@@ -349,7 +349,7 @@ pub const Gps = struct {
         ui.title(self.page.title());
         if (self.source == .none) {
             ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one. QUBIX_GPS names its serial port, or a file of NMEA sentences." }));
+            return ui.add(ui.emptyState("No GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
         }
         if (self.hearsNothing()) {
             ui.hint("esc", "back");

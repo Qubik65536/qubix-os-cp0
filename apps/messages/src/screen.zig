@@ -495,7 +495,7 @@ pub const Messages = struct {
     fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const column = ui.column().grow().gap(.small).paddingX(.small);
         if (self.total == 0) {
-            if (self.link == null) return ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap, or set QUBIX_LORA_SIM=peer to try it." }).grow();
+            if (self.link == null) return ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }).grow();
             return column.child(ui.text("No texts yet."));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;

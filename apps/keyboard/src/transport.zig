@@ -1,6 +1,6 @@
 //! Transports: how reports reach the computer. The simulated one records every report for the
-//! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device, and neither has
-//! had a session there yet. Bluetooth LE is in bluetooth.zig.
+//! emulator and the tests. The USB gadget and Bluetooth LE ones are for the device. Bluetooth LE, in
+//! bluetooth.zig, has been used there with a Mac. USB hasn't had a session there yet.
 
 const std = @import("std");
 const kit = @import("kit");

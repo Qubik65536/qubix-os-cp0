@@ -1,5 +1,5 @@
-//! NFC: read tags, share what they hold, and play albums from music cards, with the NFC chip of
-//! the CC1101 cap.
+//! NFC: read tags, share what they hold, and write music cards, with the NFC chip of the CC1101
+//! cap.
 //!
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
 //! QUBIX_MUSIC names the music library: by default the user's Music folder, as kit.paths.music

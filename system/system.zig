@@ -306,9 +306,8 @@ pub const System = struct {
         kit.settings.save(saved.io, saved.path, &self.values) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
     }
 
-    /// A key in Quick Controls. The volume, mute and the brightness act on the device at once. The
-    /// radios and the power of the caps are only stored: switching them could cut the link to the
-    /// device or power its hardware.
+    /// A key in Quick Controls. A change acts on the device at once, where it is one: see
+    /// kit/device_controls.zig.
     fn handleQuickKey(self: *System, quick: *Quick, event: kit.KeyEvent) void {
         const before = self.values;
         if (!quick.handleKey(event, &self.values)) return;

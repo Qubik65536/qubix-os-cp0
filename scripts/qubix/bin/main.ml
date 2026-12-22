@@ -22,7 +22,7 @@ let usage =
                          ends, the launcher from before comes back
   package                build Qubix OS as a Debian package, which stays on the device
                          (--install to install it there too, over USB)
-  stop                   quit Qubix OS on the device
+  stop                   end the test copy on the device; the launcher from before comes back
   log                    show the log of Qubix OS on the device
   key <key>…             press keys in Qubix on the device, such as h i enter, ctrl+c or
                          esc:3200 to hold Esc for 3.2 s (--any to press them whatever runs)

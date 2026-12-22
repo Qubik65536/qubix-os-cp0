@@ -384,7 +384,7 @@ pub const Listener = struct {
         if (self.channels().len == 0) {
             ui.title("sub-ghz");
             ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_RADIO names a recording to play instead, such as src/sample.rec." }));
+            return ui.add(ui.emptyState("No radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one." }));
         }
         ui.title(switch (self.current) {
             .levels => "sub-ghz / levels",
