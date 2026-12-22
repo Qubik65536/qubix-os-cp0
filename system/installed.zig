@@ -330,7 +330,10 @@ test "official apps come by name after the installed ones, and broken entries ar
     const suffix = if (builtin.os.tag == .windows) ".exe" else "";
     try sample.write("qubix-terminal" ++ suffix, .{}, "");
     try sample.install("zebra", "");
-    try sample.install("official:zebra", "");
+    // The name is reserved. Its folder has another one, as Windows allows no colon there.
+    try sample.directory.dir.createDirPath(std.testing.io, "reserved");
+    try sample.write("reserved/app.conf", .{}, "name = official:zebra\n");
+    try sample.write("reserved/{s}", .{program_name}, "");
     try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=tide table\nExec=/opt/tide/tide --now\nCategories=Education\n");
     // The name of a built-in app, which has another id.
     try addEntry(&sample, "org.example.files.desktop", "[Desktop Entry]\nName=files\nExec=/opt/files\n");
