@@ -345,6 +345,7 @@ samples to work with. Paths count from `emulator/` when you use `cargo run` ther
 | Recorder, Scope | `QUBIX_AUDIO_IN=tone:440` |
 | Music | `QUBIX_MUSIC=` and a folder of songs. An empty folder gives invented songs |
 | Satellites, Aircraft | nothing: they show invented satellites and aircraft until there is real data |
+| Radio | nothing: it plays an invented band, with tones instead of music |
 | Network | `QUBIX_LINUX_ROOT=../apps/network/sample` |
 | Tailscale | `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample` |
 | Store | `QUBIX_STORE=../apps/store/sample/store` |

@@ -15,7 +15,7 @@ Rust or OCaml.
   in two themes, with English and Pinyin typing.
 - **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
   GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Music, Recorder,
-  Scope, Tracker, Camera, Satellites, Aircraft, Python, OCaml, Rust, Go, Store, and three games.
+  Scope, Tracker, Camera, Satellites, Aircraft, Radio, Python, OCaml, Rust, Go, Store, and three games.
 - **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
   tested on all three, but has only been used on macOS.
 - **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and
@@ -24,8 +24,8 @@ Rust or OCaml.
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
 > were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
-> simulated hardware. Satellites and Aircraft haven't been tried on the device, and Aircraft not yet
-> with a USB receiver. The volume and the brightness change the device; the radios can't be switched
+> simulated hardware. Satellites, Aircraft and Radio haven't been tried on the device, and the last two
+> not yet with a USB receiver. The volume and the brightness change the device; the radios can't be switched
 > from Settings yet. There is no installer and no published release.
 
 | | |
@@ -154,7 +154,7 @@ Data and publications that Qubix OS uses:
 | Vallado, Crawford, Hujsak and Kelso, *Revisiting Spacetrack Report #3* (AIAA 2006-6753) | the equations of SGP4, and its published test cases in `apps/satellites/src/vectors.txt` |
 | [AMSAT](https://www.amsat.org) and [ARISS](https://www.ariss.org) | the frequencies in `apps/satellites/src/radios.txt` |
 | Junzi Sun, [*The 1090 Megahertz Riddle*](https://mode-s.org/1090mhz/) | how aircraft messages are built, and the example messages in the tests |
-| [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), by Osmocom. It isn't part of Qubix: Debian packages it, and Aircraft starts its `rtl_adsb` | receiving with a USB receiver (GPL-2) |
+| [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), by Osmocom. It isn't part of Qubix: Debian packages it, Aircraft starts its `rtl_adsb`, and Radio its `rtl_tcp` | receiving with a USB receiver (GPL-2) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.

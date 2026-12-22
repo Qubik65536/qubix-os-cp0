@@ -19,7 +19,7 @@ device.
 [screenshots](design.md#screenshots) with Fn+J, the [screen timeout](design.md#the-screen-timeout) in every app, Ctrl+P
 to see a typed password, copying and moving in [Files](design.md#files), voice in
 [Messages](design.md#lora-text-and-voice) over the simulated radio, and [Satellites](design.md#satellites).
-[Aircraft](design.md#aircraft) is built and waits for a USB receiver.
+[Aircraft](design.md#aircraft) and [Radio](design.md#radio) are built and wait for a USB receiver.
 
 [All apps](design.md#all-apps), Remove and [Music](design.md#local-music-and-bluetooth-receiver) are built and
 tried on the device (Dec 22, 2026), with the password too. Still to try there, by the owner: music from another
@@ -341,9 +341,9 @@ In this order:
 1. **Finish the apps that have missing parts**. USB webcams are not needed. [External
    keyboards](design.md#external-keyboards) are built (Dec 22, 2026); their
    [hardware tests](hardware-tests.md#13-external-keyboards) are still to do.
-2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
-   Aircraft and [Satellites](design.md#satellites) are built (Dec 22, 2026); their
-   [hardware tests](hardware-tests.md#11-satellites) are still to do.
+2. **Try [Radio](design.md#radio) and [Aircraft](design.md#aircraft) with a USB receiver.** Both are built, and so are
+   [Satellites](design.md#satellites) (Dec 22, 2026); the
+   [hardware tests](hardware-tests.md#11-satellites) of all three are still to do.
 3. **A Debian package to test**, [below](#8-on-the-device).
 4. **What an installation beside the stock launcher still needs**: switching the default launcher,
    the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that
@@ -670,7 +670,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     resume with Esc and verify the recap stays closed until you request it.
     Check that skipping the welcome still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
-24. Software-defined radio (SDR)
+24. [Radio](design.md#radio), a software-defined radio (SDR)
 25. [Aircraft](design.md#aircraft) (ADS-B)
 26. [Satellites](design.md#satellites)
 27. Additional file manager features

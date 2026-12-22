@@ -2,7 +2,8 @@
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
 speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
-Store, Music, Settings, copying in Files, Satellites, Aircraft with a USB receiver, and external keyboards. These need no cap. **None of them has been
+Store, Music, Settings, copying in Files, Satellites, Aircraft and Radio with a USB receiver, and external
+keyboards. These need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -449,6 +450,35 @@ receiver into the USB-A port.
 | Leave it until it sleeps, then press a key | After a moment it types again | |
 | Let the screen go dark and press a key | The screen comes on, and the key isn't typed | |
 | Settings, Keys: Z on External keyboards | The keyboard does nothing more. C brings it back | |
+
+## 14. Radio
+
+**Needed:** the USB receiver of the test before, with an antenna for FM broadcast. A wire of 75 cm is enough. It only
+receives.
+
+**Prepare:** as for [Aircraft](#12-aircraft). Know the frequency of one local FM station.
+
+| Step | What you should see or hear | Result |
+| --- | --- | --- |
+| Run `./qubix-radio --check` as your own user | `receiver works`, and close to 1.44 million samples a second. Much less means that the USB port or the processor is too slow | |
+| Open Radio, type your station such as `98.5`, press Enter | Its sound, with a hump in the middle of the spectrum | |
+| Listen for five minutes | No gaps, clicks or growing delay. The sound is neither dull nor sharp | |
+| Look at the middle of the hump | It is at the mark. If all stations stand to one side, note by how many kHz | |
+| Press N some times, then B | It stops at stations that you can hear, and not beside them | |
+| Hold C for some seconds and let go | The numbers run, and the sound is back within half a second | |
+| Press Enter, N, type a name, Enter. Quit and open the app again | It plays the same station. The name is in the list | |
+| Type `121.5` or an airport's frequency near you, press F and X | AM and silence, or a voice. With squelch `off`, noise | |
+| Use NFM with a handheld radio, if you may use one | The voice is clear. Silence when it stops sending | |
+| Hold Esc, open Editor and type for a while | The sound goes on without gaps | |
+| Open Aircraft | `radio lets go of the receiver.`, and Aircraft works within three seconds | |
+| Hold Esc | Radio goes on by itself | |
+| Pull out the receiver, wait, and plug it in again | It says that the receiver is gone or missing, and goes on by itself | |
+| Press Space, then run `pgrep rtl_tcp` in Terminal. Again after quitting Radio | Nothing | |
+| Run `top` over SSH, with Radio in front and behind | Note CPU and RES of `rtl_tcp` and `qubix-radio` | |
+| Play with headphones, and over Bluetooth | The sound follows, as in Music | |
+
+**If it fails:** `starting` that doesn't end: run `rtl_test` in Terminal and note what it prints. A station that is
+everywhere: the signal is too strong, so take a shorter antenna and note it.
 
 ---
 

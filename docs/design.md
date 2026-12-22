@@ -20,7 +20,7 @@ Sketches illustrate planned features. Last change: Dec 21, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [Music](#local-music-and-bluetooth-receiver) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
-[Satellites](#satellites) · [Aircraft](#aircraft) ·
+[Satellites](#satellites) · [Aircraft](#aircraft) · [Radio](#radio) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
 [Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera) ·
 [Trace](#trace) · [Bank Shot](#bank-shot) · [Key Lab](#key-lab) ·
@@ -116,7 +116,7 @@ the system have a page for each kind, in this order:
 | System | settings, files, terminal, network, ssh, tailscale |
 | Radio and hardware | keyboard, gps, messages, listener, nfc, infrared |
 | Media | music, camera, recorder, scope, tracker |
-| Tools | store, calculator, satellites, aircraft |
+| Tools | store, calculator, satellites, aircraft, radio |
 | Code | editor, python, ocaml, rust, go |
 | Games | trace, bank-shot, key-lab |
 | Demos | catalogue, christmas-tree |
@@ -127,7 +127,7 @@ Music joins it on a page with room.
 Satellites and Aircraft came to Tools on Dec 22, 2026. Aircraft would fit Radio and hardware, but that page
 is full, and no tile should move for a new one. Tools had room for both, and they belong together: they share the
 place, the round map and the keys. Aircraft counts as an app that runs in the background only so that it can let go
-of the receiver.
+of the receiver. Radio joined them the same day, for the same reasons: it uses the receiver of Aircraft.
 
 The page of demos shows only the demos that were built with the system.
 [Installed apps](#installed-apps) come after these pages, the newest last, and so do
@@ -383,6 +383,7 @@ stock launcher comes back lit. In the emulator nothing goes dark but the lock sc
 | [Music](#local-music-and-bluetooth-receiver) | Space, Z/C, Enter, S, V | Pause, skip, open the songs, the sources, change the look |
 | [Satellites](#satellites) | Z/C, Enter, P, U | Change the list, open the sky, the place, the data |
 | [Aircraft](#aircraft) | Z/C, Enter, R, P | Radar or list, one aircraft, the range, the place |
+| [Radio](#radio) | Z/C, F/X, B/N, Space, digits, Enter | Tune, squelch, seek, stop or play, type a frequency, open the stations |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
 | [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 3 s | Lock / go Home |
 | Everywhere | Fn+H | Help for the current screen |
@@ -584,7 +585,7 @@ An app that works in the background has a line `background = yes` in its `app.co
 It keeps running when it leaves the front, but draws nothing and gets no keys until it
 comes back. Every other app is paused. Of the built-in apps, GPS keeps recording,
 Messages keeps receiving, Files finishes a copy, Terminal keeps its jobs running, the recorder keeps recording,
-and Music and the tracker keep playing. Camera finishes saving a photo and frees the camera for other
+and Music, Radio and the tracker keep playing. Camera finishes saving a photo and frees the camera for other
 programs. A Zig app can have `focused` to know when it leaves the
 front and comes back ([how it works](how-it-works.md#how-an-app-works)).
 
@@ -1352,6 +1353,7 @@ from before. The list follows the
 | [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
 | [Satellites](#satellites) | the next passes, a live sky, what can be seen by eye, frequencies | a network, only to fetch orbits |
 | [Aircraft](#aircraft) | aircraft nearby on a radar and in a list | USB receiver with an RTL2832U, `rtl-sdr` |
+| [Radio](#radio) | FM broadcast, narrow FM and AM, with a spectrum | the same receiver and package |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | [Sub-GHz listener](#sub-ghz-listener) | compare channels, follow a signal and save readings | [CC1101 cap](device.md#caps) |
 | [NFC](#nfc) | read tags, share content and play local albums with music cards | [CC1101 cap](device.md#caps) |
@@ -2863,9 +2865,56 @@ is unplugged and comes back.
 
 When something is wrong the screen says what and what to do: the package isn't installed, no receiver, no permission,
 another program uses it, or it was unplugged. The app tries again every 5 seconds, so plugging it in is enough. The
-part that does this, `kit.rtl_sdr`, is made for other apps with the same receiver too.
+part that does this, `kit.rtl_sdr`, is shared with [Radio](#radio). When Radio had the receiver, Aircraft says
+`radio lets go of the receiver.` and starts about a second later.
 
 *Not planned:* sending anything, other people's data, and a history of flights.
+
+### Radio
+
+| FM broadcast | Narrow FM, the narrow view | Stations |
+| --- | --- | --- |
+| ![98.500 MHz over a spectrum and a waterfall with three stations](pictures/radio.png) | ![145.500 MHz with the line of the squelch, and a second weaker station](pictures/radio-narrow.png) | ![Three saved stations, then the bands](pictures/radio-stations.png) |
+
+| Orange |
+| --- |
+| ![The same FM station in the orange theme](pictures/radio-orange.png) |
+
+**Built on Dec 22, 2026; tested headless and in a container, not yet with a real receiver or on the device.** The
+`radio` tile opens it. It is a **software-defined radio** (SDR): the USB receiver sends raw samples of a piece of
+the band, and Qubix makes the sound and the picture from them. It never sends. The stations in the pictures are
+invented, and pass the whole chain. [How it works](how-it-works.md#radio) has the chain and what was measured.
+
+The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger. The
+**squelch** silences the sound while the station is weaker than a limit.
+
+| Choice | Why |
+| --- | --- |
+| `rtl_tcp` from Debian's package `rtl-sdr` runs the receiver | It is in the package that Aircraft needs. `rtl_fm` gives only sound, so no spectrum. `rtl_sdr` gives raw samples, but has to start again for every new frequency. `rtl_tcp` tunes while it runs, over a connection inside the device |
+| Qubix demodulates, from the same samples as the picture | One stream feeds both. It takes an estimated 25 to 40 % of one of the four cores |
+| The receiver is tuned 240 kHz below the station | Such receivers show a false signal at their own middle. This keeps it out of the sound |
+| Sound in mono | The device has one speaker. Stereo needs a stronger signal and more work |
+| The station is always in the middle, and the waterfall moves with it | The eye stays in one place, and earlier signals stay at their frequency |
+| Colours of the waterfall are mixed from the theme | It fits both themes, and every later one |
+| W switches between 720 and 160 kHz | The wide view shows neighbours of FM broadcast, the narrow one those of narrow FM |
+| Z/C tune by a step, and hold to go on. S changes the step | Left and right are how a dial moves. Each mode keeps its own step: 100 kHz for FM, 12.5 for narrow FM, 25 for AM |
+| F/X change the squelch by 3 dB, up is stricter | It is the gate that Scope has on these keys. The dashed line in the spectrum shows it. 0 is off, as FM starts. The other modes start at 9 dB above the noise |
+| The volume is the system's | Fn+S and Fn+D work everywhere. A second volume would be one more thing to look for |
+| B and N seek down and up | N is next, and B is beside it. It stays in the band and goes around it. Any key ends it, and Esc only that |
+| A digit starts to type a frequency | Nothing else needs digits here. In MHz, or in kHz when it is over 1766. A frequency in a known band brings the band's mode |
+| Enter opens the stations | Enter opens what there is, as the songs in Music. N saves, R renames, D asks and deletes |
+| Four bands come after the saved stations: FM broadcast, airband, 2 m amateur, 433 MHz | They are the same nearly everywhere. Real stations differ in each town, so none are listed |
+| Stations are in `~/.config/qubix/radio.conf` | One line each, to read and to edit. With a mistake in it the file is left alone, the screen names the line, and changes last until the app quits |
+| It plays on behind other apps, and Space stops it | A radio is for listening while you do something else. Space also frees the receiver and the processor |
+| **When two apps want the receiver, the one that came to the front last has it** | What you look at should work. Radio falls silent when Aircraft opens, and goes on by itself when Aircraft leaves the front. Both say so |
+| High notes are lowered with 50 µs, or 75 µs in the Americas and South Korea | Stations raise them so by region, called **emphasis**. The time zone says where you are, so there is nothing to set |
+| The receiver sets its gain itself | It is right for most antennas. A strong transmitter nearby may need a setting later |
+
+Without the package, a receiver or the permission it shows the same messages as Aircraft, and tries again every 5
+seconds.
+
+*Not there yet:* a gain set by hand, stereo, station names sent by the station (RDS), single sideband, recording and
+scanning a list. *Not planned:* sending.
 
 ### Sub-GHz listener
 

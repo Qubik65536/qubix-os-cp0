@@ -172,7 +172,7 @@ Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and
 goes back into one, and **Backspace** closes it. Esc returns to where you were.
 
 Most apps pause while another is in front. Files, Terminal, GPS, Messages, Music, Recorder, Tracker,
-Camera and Aircraft keep running, but Aircraft stops listening. Up to eight apps stay open; opening one more closes the one you haven't used for
+Radio, Camera and Aircraft keep running, but Aircraft stops listening. Up to eight apps stay open; opening one more closes the one you haven't used for
 the longest time.
 
 ## Help
@@ -274,7 +274,7 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 
 [Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
 [Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Satellites](#satellites) ·
-[Aircraft](#aircraft) · [Messages](#messages) ·
+[Aircraft](#aircraft) · [Radio](#radio) · [Messages](#messages) ·
 [Listener](#listener) · [NFC](#nfc) · [Infrared](#infrared) · [Calculator](#calculator) ·
 [Editor](#editor) · [Music](#music) · [Recorder](#recorder) · [Scope](#scope) ·
 [Tracker](#tracker) · [Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
@@ -543,6 +543,49 @@ An aircraft goes away a minute after its last message.
   `~/qubix-dev/bin` listens for ten seconds and says what it finds.
 - While another app is in front, Aircraft stops the receiver, so that other programs can use it.
 - **It hasn't been tried with a real receiver.**
+
+### Radio
+
+| FM broadcast | Narrow FM | Stations |
+| --- | --- | --- |
+| ![98.500 MHz over a spectrum and a waterfall](pictures/radio.png) | ![145.500 MHz with the line of the squelch](pictures/radio-narrow.png) | ![Three saved stations, then the bands](pictures/radio-stations.png) |
+
+Plays radio stations, and shows what is on the air beside them. It uses the same USB receiver as
+[Aircraft](#aircraft), and only receives. The stations in the pictures are invented.
+
+| Keys | |
+| --- | --- |
+| Z C | tune down or up; hold to go on |
+| B N | seek the station before or after |
+| 0 to 9 | type a frequency, such as `98.5`, then Enter |
+| Space | stop or play |
+| Enter | your stations and the bands |
+| F X | squelch: silence below this strength; 0 is off |
+| M · S | FM, NFM or AM · the size of a step |
+| W | see more or less of the band |
+
+**What you need:** a USB receiver with an **RTL2832U** chip and an antenna.
+
+1. In Terminal: `sudo apt install rtl-sdr`. It takes under 1 MB.
+2. Set the switch on the side of the device to **Host**, and plug the receiver into the USB-A port.
+3. Open Radio. It starts at 98.5 MHz. Press **N** to find a station.
+
+**FM** is for broadcast. **NFM**, narrow FM, is for handheld radios, and **AM** for aircraft. A frequency that you
+type in one of the four bands sets this for you.
+
+- **Save a station:** tune to it, press Enter, then N, and type a name. In the list, R renames and D deletes.
+- **It plays on** while you use other apps. Hold Esc to leave it open. Esc on its first screen quits it.
+- **Radio and Aircraft** can't use the receiver at the same time. The app that you opened last has it. Radio goes on
+  by itself when you leave Aircraft.
+- **File:** `~/.config/qubix/radio.conf` has your stations, one in each line, such as `station 98.500 fm Example`.
+  Close Radio before you edit it. The number after `correction` is for a receiver whose stations all stand beside
+  their frequency, in millionths (ppm).
+- **What you may listen to** differs by country, and so does what you may tell others about it. Look up the rules
+  where you are.
+- When something is missing the screen says what to do. `./qubix-radio --check` in `~/qubix-dev/bin` listens for five
+  seconds and says what it finds.
+- **Not yet:** stereo, station names sent by the station, single sideband, a gain set by hand, and recording. **It
+  hasn't been tried with a real receiver.**
 
 ### Messages
 

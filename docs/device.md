@@ -234,7 +234,8 @@ source or notes. Check it before relying on it.
 - Check a USB receiver with an RTL2832U on the USB-A port, with the switch on Host: whether the port
   gives it enough power (such receivers take about 300 mA), whether the user is in the group
   `plugdev` that Debian's udev rule for `rtl-sdr` gives it to, whether the kernel's driver
-  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs.
+  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs. For [Radio](design.md#radio): whether 1.44 million
+  samples a second arrive without loss, and what `rtl_tcp` and `qubix-radio` need.
 - Check how long [Satellites](design.md#satellites) searches 24 hours, estimated at 3 to 4 seconds.
 - Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
   reader to verify both a written tag and a temporary emulated card.

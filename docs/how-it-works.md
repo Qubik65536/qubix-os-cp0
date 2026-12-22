@@ -808,7 +808,7 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
 | `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
-| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
+| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
 | `QUBIX_MUSIC` | Music, NFC | another Music folder |
 | `QUBIX_HEADPHONES` | Music | a file that says `1` while headphones are plugged in, and `0` when not |
@@ -818,6 +818,8 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 | `QUBIX_CURL` | Satellites | the program to fetch with, instead of `curl` |
 | `QUBIX_ADSB` | Aircraft | a file of messages in the format of `rtl_adsb`, or `sample` for invented aircraft |
 | `QUBIX_RTL_ADSB` | Aircraft | the program that runs the receiver, instead of `rtl_adsb` |
+| `QUBIX_SDR` | Radio | `sample` for an invented band, which the emulator shows by itself |
+| `QUBIX_RTL_TCP` | Radio | the program that runs the receiver, instead of `rtl_tcp` |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
 | `QUBIX_STORE_OFFICIAL` | Store | another official catalogue: a file such as `apps/store/sample/official/registry.json`, or a web address |
@@ -842,7 +844,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.place` ([place.zig](../kit/place.zig)) | Where the user is: the last fix that GPS kept, or a place typed by hand, with the screen that sets it. See [below](#the-users-place). |
 | `kit.geo` ([geo.zig](../kit/geo.zig)) | The maths of places on the Earth: distance, bearing, the direction and height at which something is seen, and reading a place from text. |
 | `kit.dial` ([dial.zig](../kit/dial.zig)) | A round map with rings and compass letters, with smooth lines, for a sky or a radar. |
-| `kit.rtl_sdr` ([rtl_sdr.zig](../kit/rtl_sdr.zig)) | Runs a program that uses a USB receiver with an RTL2832U, starts it again after a fault, and says in plain words what is missing. |
+| `kit.rtl_sdr` ([rtl_sdr.zig](../kit/rtl_sdr.zig)) | Runs a program that uses a USB receiver with an RTL2832U, starts it again after a fault, and says in plain words what is missing. With `share`, apps [hand the receiver over](#radio). |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
@@ -1044,6 +1046,37 @@ Tested with a stand-in for BlueZ, and once by hand with the real one: Debian's k
 in a virtual machine, with simulated radios and a scripted laptop and phone. It covered pairing with a code
 and without, a refusal, reconnecting, two computers at once, forgetting, a crash of the app, and a BlueZ that was killed in a session. That test
 isn't part of the repository. In the emulator an invented laptop asks after a second.
+
+#### Radio
+
+`rtl_tcp` sends 1.44 million samples a second over a connection inside the device. Each is a pair of bytes, I and Q,
+which together say how strong the signal is and at which angle. [Radio](../apps/radio) takes them 5 ms at a time:
+
+| Step | Rate | What happens |
+| --- | --- | --- |
+| Receive ([tuner.zig](../apps/radio/src/tuner.zig)) | 1.44 MHz | starts `rtl_tcp`, tunes it 240 kHz below the station, and drops 200 ms after each change, which are still of the frequency before |
+| Channel ([dsp.zig](../apps/radio/src/dsp.zig)) | 240 kHz | a filter moves the station to the middle and keeps every sixth sample. NFM and AM get a second, narrower one, to 48 kHz |
+| Demodulate (dsp.zig) | 240 or 48 kHz | FM: how fast the angle turns. AM: how long the pair is |
+| Sound (dsp.zig) | 48 kHz | a low-pass filter; for FM broadcast also the lowering of high notes |
+| Squelch ([chain.zig](../apps/radio/src/chain.zig)) | 10 a second | compares the channel with the noise beside it |
+| Play ([speaker.zig](../apps/radio/src/speaker.zig)) | 48 kHz | 200 ms wait for the player. A sample in 240 more or less keeps it so, as the clocks of receiver and speaker differ |
+| Spectrum ([spectrum.zig](../apps/radio/src/spectrum.zig)) | 10 rows a second | the mean of 20 Fourier transforms of 1024 samples, in decibels above the noise |
+| Seek ([seek.zig](../apps/radio/src/seek.zig)) | | looks for peaks in the spectrum, about a megahertz at a time |
+
+[samples.zig](../apps/radio/src/samples.zig) makes the invented band: stations with tones, weaker ones beside them,
+and noise. The tests send it through this chain and measure the tone in the sound: 40 dB above everything else for
+FM, 30 dB for NFM and AM, and 25 dB for a weak FM station beside a strong one.
+
+**Handing over the receiver.** An app that wants it writes its name to `~/.local/state/qubix/usb-receiver`. The one that
+has it looks there four times a second, ends its program and shows `taken`. The new one waits 1.2 seconds before it
+starts. When it lets go it deletes the file, and the other goes on. `rtl_tcp` takes the first signal to end
+only as the end of its connection, so it is asked every 100 ms, and killed after 700. The app starts it through
+`setpriv`, with which Linux ends it even when the app is killed.
+
+**Measured** with a stand-in for `rtl_tcp` in a container with Debian 13 for arm64 on a Mac: 2.5 MB of memory, 3.6 % of
+a core in front, 2 % behind another app and nothing when stopped. That is 190 million instructions for a second of signal
+in front, and 105 million behind. **Estimated** from that for the device: 25 to 40 % of one core in front, and 15 to 25 % behind,
+without what `rtl_tcp` and the USB port need.
 
 #### A step that needs root
 
