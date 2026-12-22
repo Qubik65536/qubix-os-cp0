@@ -518,10 +518,12 @@ test "a computer that goes and a helper that dies end the session" {
     usb.end();
     fake.directory.cleanup();
 
-    usb = try fake.init("#!/bin/sh\necho 'ready port 3 4'\nsleep 0.1\n");
+    // It dies when it is told to, however long this takes to connect.
+    usb = try fake.init("#!/bin/sh\necho 'ready port 3 4'\nuntil [ -e \"$(dirname \"$0\")/die\" ]; do sleep 0.02; done\n");
     defer fake.directory.cleanup();
     usb.start();
     try advanceUntil(&usb, .connected);
+    try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "die", .data = "" });
     try advanceUntil(&usb, .lost);
     usb.end();
 }
