@@ -121,6 +121,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `tick 100` | 100 ms have passed |
 | `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
 | `hold esc 900`, `hold tab 900`, `hold off` | Esc or Tab has been held for 900 ms, longer than a tap: the kit draws a notice over the app until the key acts at 3 s or comes up |
+| `level volume 60`, `level muted 60`, `level brightness 60` | an orange key has set the volume or the brightness: the kit shows it over the app for 1.5 s |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
 
 With `QUBIX_CLOCK=manual` time passes only with `tick` events. Tests use this and `sync`
@@ -493,7 +494,8 @@ installed app, and how Files opens a file in Editor with `.argument`, the file's
 an open program, as the app switcher does with Backspace. [child.zig](../kit/child.zig) does it. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
-only watches for Esc, Tab and Fn+Tab. Holding Esc for 3 s goes Home and pauses the app
+only watches for Esc, Tab, Fn+Tab and the
+[orange keys for sound and light](#volume-and-brightness). Holding Esc for 3 s goes Home and pauses the app
 (see apps in the background below); a kit app that is ended quits at the end of its input. An app that
 wants to know when it leaves the front and comes back has `pub fn focused(self: *App, on: bool)
 void`. An app that wants to act before the first event has
@@ -510,7 +512,39 @@ or the one in `QUBIX_HOME` when that is set.
 the same values. A save writes a new file and renames it over the old one, so a failed
 save never leaves half a file. On the device every app starts with the saved theme; in the
 emulator its panel chooses the theme, and a theme changed in Settings applies when Settings
-quits. Nothing else reaches the hardware yet.
+quits. The volume, mute and the brightness reach the hardware, as the next section says. The
+radios and the power of the caps are only stored.
+
+### Volume and brightness
+
+[device_controls.zig](../kit/device_controls.zig) reads and changes them, for the system and for
+Settings. The brightness is a number in the backlight's folder in `/sys`. The volume goes through
+PipeWire's `wpctl`, which takes a moment, so the screen never waits for it: the kit starts it and
+looks 20 times a second whether it has ended. When changes come faster than that, as with a held
+key, only the last one is still sent. Only what changed is written, so a volume of 34% stays 34%
+while you change the brightness.
+
+At the start, and each time an app leaves the front, the system reads what the device has and
+shows that, not what `settings.conf` says. PipeWire may start after Qubix OS, so a volume that
+can't be read is asked for again every 2 seconds, for half a minute. Where `wpctl` or the
+backlight is missing, the values are only stored. So they are in the emulator, which must not
+change your computer.
+
+The system handles the orange keys, also while an app is in front. The app gets a `level` line
+instead, and its kit draws the notice, so apps in every language show it. On Linux an app reads
+the keyboard itself, so its kit drops these keys. An app that shows a level, as Settings does,
+has `pub fn levelChanged(self: *App, level: kit.Level) void`.
+
+One app gets the volume keys: Keyboard, for the computer it controls. Its entry in
+[apps.zig](../system/apps.zig) has `takes_volume`, and the system then opens it with
+`QUBIX_VOLUME_KEYS=app`.
+
+| Variable | What it gives |
+| --- | --- |
+| `QUBIX_WPCTL` | a program in place of `wpctl`, which gets the same arguments |
+| `QUBIX_BACKLIGHT` | a folder in place of the backlight, with `brightness` and `max_brightness` |
+
+Both also work in the emulator, and the tests use such stand-ins.
 
 ### The order of Home
 
@@ -707,7 +741,7 @@ On Linux every app reads the keyboard itself. The system takes the keyboard (EVI
 while no app is in front, so the keys of Home or the switcher don't wait in an app's queue,
 and puts the saved screen back on resuming. While another app is in front, an app in the
 background still reads its keys, and its runtime drops them. Its standard input is a pipe
-that carries only `focus off` and `focus on`. The system sets `QUBIX_CONTROL` to its own
+that carries only the focus, holds and levels. The system sets `QUBIX_CONTROL` to its own
 process ID, and an app reads that pipe only when the system is its parent, so a program that
 a shell in Terminal runs leaves its input alone. When an app comes back to the front it
 drops the keys that arrived while it was away. The system times Esc and Tab on the same

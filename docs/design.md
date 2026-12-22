@@ -210,6 +210,26 @@ Release Tab, tap it once and press Enter to return to the same place.
 You can lock without selecting anything or returning Home.
 A modified key must not trigger the plain tap or hold action.
 
+### Orange keys for sound and light
+
+| Orange key | Fn with | What it does |
+| --- | --- | --- |
+| Mute | A | Turns the sound off, and on again |
+| Quieter, louder | S, D | The volume, in steps of 10% |
+| Darker, brighter | U, I | The brightness, in steps of 10%, never below 10% |
+
+![Home with a notice over its bottom: Volume 60%, with a bar](pictures/volume.png)
+
+**Decided (Dec 21, 2026) and built; tested headless, not yet on a device.** These keys work
+everywhere: on Home, on the lock screen, over every app and in Terminal. A change applies at once,
+and a notice over the bottom of the screen shows the new level for 1.5 seconds. Louder also
+turns a muted sound on. Held, a key repeats about 10 times a second, unless Key repeat is off in
+[Settings](#settings); mute doesn't repeat. The keys are the system's, and no app gets them.
+
+The one exception is the volume keys in [Keyboard](#keyboard-and-mouse): while it is in front, Fn+A, S and D
+go to it, for the computer it is connected to, and the CardputerZero's own volume stays as it is. Its
+brightness keys still change the CardputerZero. No installed app can ask for this.
+
 ### Shortcuts
 
 | Where | Keys | Action |
@@ -237,6 +257,8 @@ A modified key must not trigger the plain tap or hold action.
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
 | [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 3 s | Lock / go Home |
 | Everywhere | Fn+H | Help for the current screen |
+| [Everywhere](#orange-keys-for-sound-and-light) | Fn+A / Fn+S / Fn+D | Mute / quieter / louder |
+| [Everywhere](#orange-keys-for-sound-and-light) | Fn+U / Fn+I | Darker / brighter |
 
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
 It never types, so it works in text fields too. In a browser, F1 stands in.
@@ -1078,9 +1100,19 @@ repeat. Pressing two row numbers in Quick Controls swaps them. The groups are co
 the right. In a group each setting is a list row with its value; under them, a setting with
 up to five choices shows them as a segmented control, and brightness and volume as a slider
 with the value beside it. Quick Controls shows all eight in dense rows, with a line under the
-six that Home shows, in the same order as [Home's panel](#quick-access-to-settings). The values
-are only stored so far: the screen, sound, radios and power switches follow them once the
-device step connects them. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
+six that Home shows, in the same order as [Home's panel](#quick-access-to-settings). Airplane mode
+leaves the stored Wi-Fi and Bluetooth values alone.
+
+**Brightness, volume and mute act on the device at once**, while the slider moves. Settings and
+Quick Controls show what the device has, not what was stored: at the start Qubix reads the
+levels and changes none, so nothing gets louder by itself. A level between two steps, such as
+34%, shows as the nearest one and stays until you change it. Tested headless with stand-ins for
+the sound and the backlight.
+
+**Wi-Fi, Bluetooth, airplane mode, EXT power and Grove power are only stored.** Switching a
+radio could cut the connection you use the device with, and the power switches could power a
+cap, so they wait for [checks on the device](device.md#to-check).
+
 Theme offers the two themes that come with Qubix; [your own themes](#themes) from a folder
 are still planned. Tested headless, through the system as the emulator runs it, and opened on
 the device on Dec 21, 2026.
@@ -1104,8 +1136,10 @@ The categories and values in the sketches are examples.
 | ![Six controls with brightness selected at 70%](pictures/quick.png) |
 
 **Built.** D on Home opens the six Quick Controls in the saved order. Z/C change a value in
-place and save it. As in Settings, the values are only stored until the device step
-connects them. Tested headless.
+place and save it. As in [Settings](#settings), brightness, volume and mute act on the device at
+once, and the radios and the power of the caps are only stored. The
+[orange keys](#orange-keys-for-sound-and-light) change the same three without the panel. Tested
+headless.
 
 [Home](#home) will offer two shortcuts to [Settings](#settings).
 
