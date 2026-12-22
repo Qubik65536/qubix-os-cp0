@@ -332,7 +332,8 @@ In this order:
 
 1. **[All apps](design.md#all-apps) and Remove**, with the official apps of the stock system. This is
    the step under [Now](#now).
-2. **The music app**: [local songs and the Bluetooth receiver](design.md#local-music-and-bluetooth-receiver).
+2. **The music app**: [local songs and the Bluetooth receiver](design.md#local-music-and-bluetooth-receiver),
+   with three looks: cassette, record and minimal (decided on Dec 22, 2026).
 3. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
    radio and power switches and more settings, copy and move in Files, and a key for a screenshot.
    USB webcams are not needed.

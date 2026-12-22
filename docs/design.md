@@ -107,7 +107,8 @@ the system have a page for each kind, in this order:
 | --- | --- |
 | System | settings, files, terminal, network, ssh, tailscale |
 | Radio and hardware | keyboard, gps, messages, listener, nfc, infrared |
-| Tools | store, calculator, camera, recorder, scope, tracker |
+| Media | music (*not built yet*), camera, recorder, scope, tracker |
+| Tools | store, calculator |
 | Code | editor, python, ocaml, rust, go |
 | Games | trace, bank-shot, key-lab |
 | Demos | catalogue, christmas-tree |
@@ -3283,11 +3284,51 @@ input methods and account setup still need [device tests](device.md#to-check).
 
 ### Local music and Bluetooth receiver
 
-Play a single local song from storage without a second device. In receiver mode a
-phone, Mac or PC sends music to the CardputerZero, which plays it through wired
-headphones. Test the [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
-and [headphone jack](device.md#official). Pause local playback when accepting a stream.
-Mute on unplug to avoid unexpectedly playing through the speaker.
+**Decided on Dec 22, 2026; not built yet.** **Music** plays the songs on the device, and it plays what
+another device sends over Bluetooth: a laptop, a phone, a tablet or another computer. The app calls these
+two its **sources**.
+
+**The player** opens first. It shows the cover, the title, the artist, the time and the volume. It has three
+looks, and `V` changes from one to the next and names it. Music keeps the look for the next time.
+
+| Look | What it shows |
+| --- | --- |
+| Cassette | The title is on the label of a tape. Its reels turn, and the tape winds from one to the other as the song plays. The cover is beside it. |
+| Record | The cover is a sleeve with a record half out of it. The record turns and the arm moves inwards. |
+| Minimal | The cover fills the left side. Beside it are the title in large letters, the artist and a thin line for the time. The volume shows only while you change it. |
+
+| Key | In the player |
+| --- | --- |
+| Space | pause and go on |
+| Z and C | the song before and the next one |
+| F and X | volume |
+| Enter | the songs |
+| S | the sources |
+| V | the look |
+
+Nothing moves while the music is paused, and nothing is drawn while the app isn't in front.
+The music goes on when you go Home, and the [app switcher](#app-switcher) shows that it plays.
+
+**The songs** are a list with a small cover, title, artist and length for each. They come from the Music
+folder of the user and the folders in it, sorted by artist, album and track.
+
+**Covers** are drawn in the colours of the theme with a pattern of dots, like old pixel art. The cover
+comes from the music file, or from a picture in the same folder. Over Bluetooth many devices send only the
+title and the artist. A song without a cover gets a simple picture that Music draws from its name, so
+it is always the same.
+
+**The sources** are Songs here and Bluetooth.
+
+- Enter on Bluetooth makes the device visible to others for 3 minutes, and only then. It says how
+  to connect: open Bluetooth on the other device and choose this one's name.
+- A new device can play only after you allow it. Both screens show the same code.
+- A song that plays here pauses when the other device starts. The keys for pause and skip then
+  act on the other device.
+- Unplugging the headphones pauses the song, and mutes a stream from another device, so the
+  speaker never starts by surprise.
+
+The [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
+does the receiving. Test it and the [headphone jack](device.md#official) on the device.
 [NFC music cards](#nfc) can open an album for playback.
 
 ### CC1101 cap ideas
