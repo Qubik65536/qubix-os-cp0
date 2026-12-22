@@ -338,8 +338,9 @@ What to try in each:
 
 In this order:
 
-1. **Finish the apps that have missing parts**: external keyboards, over USB and Bluetooth. USB
-   webcams are not needed.
+1. **Finish the apps that have missing parts**. USB webcams are not needed. [External
+   keyboards](design.md#external-keyboards) are built (Dec 22, 2026); their
+   [hardware tests](hardware-tests.md#13-external-keyboards) are still to do.
    For makers: pages that go round as an option in the kit, in all four languages.
 2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
    Aircraft and [Satellites](design.md#satellites) are built (Dec 22, 2026); their
@@ -353,8 +354,7 @@ The owner set this order on Dec 22, 2026, and left the design of these screens t
 the keys and patterns that Qubix has, and each choice is recorded in the [design](design.md) with its
 reason. Risky changes to the device and version tags still need the owner's yes.
 
-Also decided on Dec 22, 2026, not built yet: external USB and Bluetooth
-keyboards work in Qubix, and `./qubix` checks an app before it goes on Qubix's own shelf in the Store.
+Also decided on Dec 22, 2026, not built yet: `./qubix` checks an app before it goes on Qubix's own shelf in the Store.
 Nothing is published to the official Store.
 
 ## Later

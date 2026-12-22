@@ -2,7 +2,7 @@
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
 speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
-Store, Music, Settings, copying in Files, Satellites, and Aircraft with a USB receiver. These need no cap. **None of them has been
+Store, Music, Settings, copying in Files, Satellites, Aircraft with a USB receiver, and external keyboards. These need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -430,6 +430,25 @@ receiver into the USB-A port.
 
 **If it fails:** 0 lines: the antenna or its place. Many lines but few with a right checksum: that is normal for noise.
 `The receiver is in use.`: maybe the driver for television holds it. Note what `lsmod | grep dvb` prints.
+
+## 13. External keyboards
+
+**Needed:** a USB keyboard, a Bluetooth keyboard, or both. The switch on the side on **Host** for USB.
+**What can go wrong:** nothing. The keys of the device always work.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Open Terminal and plug in the USB keyboard | It types at once. `./qubix log` has `external keyboards: 1` | |
+| Type every symbol, with and without Shift | The characters that a US keyboard has there | |
+| Press Caps Lock and type | Capital letters, and the light is on | |
+| Hold a letter, and pull the cable meanwhile | The letter repeats and stops | |
+| Press the logo key with Tab, H and J | The app switcher, help, and a picture in `screenshots` | |
+| Press the volume keys | The volume changes. If not, note what `cat /proc/bus/input/devices` prints for the keyboard | |
+| Open an official app and use it, then hold Esc for 3 seconds | It gets the keys. Then you are Home | |
+| Settings, Wireless, Bluetooth devices: pair the Bluetooth keyboard | A code to type on it, then `connected`, and it types | |
+| Leave it until it sleeps, then press a key | After a moment it types again | |
+| Let the screen go dark and press a key | The screen comes on, and the key isn't typed | |
+| Settings, Keys: Z on External keyboards | The keyboard does nothing more. C brings it back | |
 
 ---
 

@@ -236,6 +236,26 @@ that on a computer with Debian 13, not on the device:
 Copy the folder `rime` to `~/.local/share/qubix/rime` on the device, and install
 `librime-plugin-lua` there too.
 
+### A keyboard over USB or Bluetooth
+
+Plug it into a USB port, with the USB switch on *Host*, or pair it in Settings, Wireless, Bluetooth
+devices. It types in every app at once, also in official ones, beside the keys of the device.
+
+![Settings, Keys: key repeat and external keyboards, both on](pictures/settings-keys.png)
+
+| On the keyboard | On the device |
+| --- | --- |
+| Arrows, Home, End, Page Up and Down, Delete, F1 to F12 | the same |
+| the **logo key** (Windows, Command) | **Fn**: logo+Tab switches apps, logo+H is help |
+| **PrtSc** | Fn+J: a picture of the screen |
+| volume and media keys | the orange keys |
+| Esc and Tab, held for 3 seconds | go Home and lock the screen, as on the device |
+
+- **Caps Lock** works, and its light too. The number pad always types digits.
+- **Turn it off** in Settings, Keys, External keyboards. While it is on, Qubix takes the keyboard for itself, so a
+  desktop on an HDMI screen gets nothing from it.
+- **Not yet:** layouts other than US. No real USB or Bluetooth keyboard has been tried, only a simulated one on the device.
+
 ## Copy and paste
 
 All apps share one clipboard for text.
@@ -288,6 +308,7 @@ You can also press Space on Home and type a setting's name, such as `time zone`.
 | Power a cap or the Grove port | Power | C on EXT power or Grove power |
 | Update the system | Device, Updates | Enter looks, Enter again installs |
 | Restart or turn off | Power | Enter, then choose Restart or Turn off |
+| Leave a keyboard to another program | Keys | Z on External keyboards |
 
 - **Your password:** joining and forgetting networks, the clock, ADB and updates change the system, so
   they may ask for the password of your account.

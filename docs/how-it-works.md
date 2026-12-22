@@ -1279,6 +1279,17 @@ the front and when a program it opened, such as Settings, leaves the front. The 
 `key repeat` when the key of the computer repeats, and the clicked keys of the skin never
 repeat.
 
+**External keyboards.** Each app reads the event file of the built-in keyboard by itself, and official apps
+know no other. So the system reads the keyboards over USB and Bluetooth in a task beside the screen
+([external_keyboards.zig](../system/external_keyboards.zig)), turns each key into the code that the built-in
+keyboard sends for it, and writes that into the built-in keyboard's event file. Linux passes it on to whoever reads
+that file. The built-in keyboard has a code for each symbol, so Shift+1 becomes the code of `!`, with Shift lifted
+while it goes down. Repeats are left out, since the kit makes them.
+The task sleeps in `poll` until a key comes, a device is added (inotify on `/dev/input`) or the
+settings file changes. It takes devices on the USB or Bluetooth bus that have every letter, Enter and Space, and the
+media keys that belong to one. It takes each for itself (`EVIOCGRAB`). When a keyboard goes away, its keys that are
+down are let go. In the emulator the task doesn't run.
+
 Each press has one owner. The runtime passes an app a key's repeats and its release only
 after it passed the press ([held_keys.zig](../kit/held_keys.zig)), so the Enter that opened an
 app, or a key held while a program it opened was in front, reaches the app again only as a
