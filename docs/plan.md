@@ -25,7 +25,7 @@ to see a typed password, copying and moving in [Files](design.md#files), voice i
 tried on the device (Dec 22, 2026), with the password too. Still to try there, by the owner: music from another
 device over Bluetooth.
 The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
-colours of the theme. Still to decide there: which keys Qubix keeps.
+colours of the theme.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
 cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
 [guides](user-guide.md) are built (Dec 21, 2026).

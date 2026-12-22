@@ -647,15 +647,19 @@ small text files, one for each app, with its name and its command.
   and Fn+Tab do nothing, and the app itself decides what a held Esc does.
 
 An official app isn't made for Qubix. It can't show a notice or put its work away when Qubix asks.
-So these keys differ for now. *Still to decide: which keys Qubix keeps.*
+**Decided (Dec 22, 2026): Qubix keeps the keys that it keeps everywhere, and no other.**
 
-| Key | Over an official app |
-| --- | --- |
-| Esc, tapped | goes to the app |
-| Esc, held for 3 seconds | ends the app and goes Home |
-| Tab, held for 3 seconds | locks; the app is paused and goes on after unlocking |
-| Fn+Tab | opens the switcher, with the app paused; opening any other app ends it |
-| Orange keys for sound and light | act as everywhere |
+| Key | Over an official app | Why |
+| --- | --- | --- |
+| Esc, held for 3 seconds | ends the app and goes Home | There is always a way out, and it is the same in every app |
+| Tab, held for 3 seconds | locks; the app is paused and goes on after unlocking | A lock that some apps switch off is no lock |
+| Fn+Tab | opens the switcher, with the app paused; opening any other app ends it | See below |
+| Fn+J | saves a picture; the screen blinks | It needs nothing from the app |
+| Orange keys for sound and light | act as everywhere | |
+| All others, also Esc tapped and Fn+H | go to the app | Its own guide says what they do |
+
+An official music app therefore goes silent when you go Home. It can't let go of the screen and the keys while it plays.
+[Music](#local-music-and-bluetooth-receiver) of Qubix plays on.
 
 No notice shows for any of them. **Why does opening another app end it?** A paused official app
 would keep the keys you type elsewhere, and act on all of them when it goes on.
@@ -3338,7 +3342,7 @@ for `apt` and a local web server, and with the real `apt` in a Debian container.
 - [Home shows](#official-apps-on-home) every installed app that has a desktop entry in the stock
   launcher's applications folder. A new app is there when you
   leave the Store.
-- Still to decide: which keys Qubix keeps while one has the screen. Today's keys are a first version.
+- Qubix keeps [its own keys](#official-apps-on-home) while one has the screen.
 
 In both catalogues the Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on
