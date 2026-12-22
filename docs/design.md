@@ -158,7 +158,7 @@ that the file doesn't name is added at the end, so a broken file never loses an 
 
 ### All apps
 
-**Built on Dec 22, 2026, with Remove; tested headless, not yet tried on the device.** Home has
+**Built on Dec 22, 2026, with Remove; tested headless and on the device.** Home has
 the apps you want there. **All apps** has every app: built-in, installed and official.
 
 | All apps | Tab on an app |
@@ -190,8 +190,8 @@ without them, so there everything you install goes on Home.
 ### Remove
 
 **Built on Dec 22, 2026; tested headless with stand-ins for dpkg, apt and sudo, and its copies in a
-Debian container. Not yet tried on the device.** It is in both menus, on Home and in All apps. It asks
-first, with Keep selected.
+Debian container. On the device it was tried up to the password and cancelled.** It is in both menus,
+on Home and in All apps. It asks first, with Keep selected.
 
 | The question | The work | The end of All apps |
 | --- | --- | --- |
@@ -3364,8 +3364,9 @@ input methods and account setup still need [device tests](device.md#to-check).
 
 ### Local music and Bluetooth receiver
 
-**Built on Dec 22, 2026; not yet tried on the device.** **Music** plays the songs on the device, and it plays what
-another device sends over Bluetooth: a laptop, a phone, a tablet or another computer. The app calls these
+**Built on Dec 22, 2026.** Playing songs, all three looks and one song following another without a gap were
+tried on the device, and so was becoming visible; receiving from another device wasn't yet. **Music** plays
+the songs on the device, and it plays what another device sends over Bluetooth: a laptop, a phone, a tablet or another computer. The app calls these
 two its **sources**.
 
 **The player** opens first. It shows the cover, the title, the artist, the time and the volume. It has three

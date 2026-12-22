@@ -670,7 +670,8 @@ its picture, opened, took its keys, paused under the lock, went on, and ended wi
 ### Removing an app
 
 **Built. Tested with stand-ins for `sudo`, apt and dpkg, and the jobs also for real in a container with
-Debian 13 on arm64. It wasn't tried on the device.** What the user sees is in the
+Debian 13 on arm64. On the device it was tried up to the password, which comes after about 18 seconds:
+`apt` is slow there.** What the user sees is in the
 [design](design.md#remove). [removing.zig](../system/removing.zig) has the screens over Home and All
 apps, [removal.zig](../system/removal.zig) the jobs, and [repack.zig](../system/repack.zig) makes the
 copy of an official app.

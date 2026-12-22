@@ -395,7 +395,8 @@ pub const Removing = struct {
         return switch (self.job.phase) {
             .copying => b.format("Making a copy {d}%", .{percent}),
             .running => if (self.job.kind == .remove_own) "Removing" else b.format("{s} {d}%. It can't stop now.", .{ if (self.job.kind == .remove) "Removing" else "Installing", percent }),
-            else => "Checking the package",
+            // apt alone takes 18 seconds on the device.
+            else => "Checking the package, up to 30 s",
         };
     }
 

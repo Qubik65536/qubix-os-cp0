@@ -120,7 +120,8 @@ the space, and then the app can't come back from here.
 When Remove is missing in a menu, the app can't be removed on its own: it is part of Qubix, of the
 stock launcher, or of the system.
 
-Not yet tried on the device.
+Before the password, Qubix asks `apt` what would go. That takes up to half a minute. On the device this
+was tried up to the password; a whole removal wasn't yet.
 
 ## Search
 
@@ -505,7 +506,8 @@ stays quiet. Space goes on.
 
 - **Files:** `~/.config/qubix/music.conf` keeps the look. The list of songs in
   `~/.local/state/qubix/music` can be deleted; Music makes it again.
-- **Not yet:** you can't jump within a song, and there are no playlists. Music hasn't been tried on the device.
+- **Not yet:** you can't jump within a song, and there are no playlists. Receiving music from another
+  device hasn't been tried with a real one.
 
 ### Recorder
 

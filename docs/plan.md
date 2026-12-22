@@ -14,12 +14,14 @@ device.
 > The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
-**Build [All apps](design.md#all-apps)** (decided on Dec 22, 2026): `a` on Home lists every app, the
-official apps of the stock system start only there, and Remove uninstalls an app and keeps a copy.
-Both are built and still have to be tried on the device: which apps offer Remove, that the copies are
-good and how long they take. The owner removes an official app there.
+**Finish [Settings](design.md#settings)**: everything that the settings of the stock launcher have and ours
+lack, the first part of [step 1 below](#next).
+
+[All apps](design.md#all-apps), Remove and [Music](design.md#local-music-and-bluetooth-receiver) are built and
+tried on the device (Dec 22, 2026). Still to try there, by the owner: removing an official app with the
+password and bringing it back, and music from another device over Bluetooth.
 The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
-colours of the theme (built). Still to decide there: which keys Qubix keeps.
+colours of the theme. Still to decide there: which keys Qubix keeps.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
 cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
 [guides](user-guide.md) are built (Dec 21, 2026).
@@ -332,11 +334,7 @@ What to try in each:
 
 In this order:
 
-1. **[All apps](design.md#all-apps) and Remove**, with the official apps of the stock system. This is
-   the step under [Now](#now).
-2. **The music app**: [local songs and the Bluetooth receiver](design.md#local-music-and-bluetooth-receiver),
-   with three looks: cassette, record and minimal (decided on Dec 22, 2026).
-3. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
+1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
    radio and power switches and more settings, copy and move in Files, and a key for a screenshot.
    USB webcams are not needed. Settings gets what the settings of the stock launcher have and ours lack:
    join, add and forget a Wi-Fi network, a hidden one too; Ethernet; Bluetooth devices, the name and being visible;
@@ -345,11 +343,10 @@ In this order:
    permission, see [the device](device.md#checked-on-a-device). The 5 V of the ports is off after each
    start and its switches are not kept. BlueZ turns Bluetooth on by itself after a start, so a stored
    "off" has to be set again once it has.
-   Alongside: a light structure for new apps and the [guides for makers](design.md#app-templates)
-   (decided on Dec 22, 2026): Building, for computers and for the device, and Making apps.
-4. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
-5. **A Debian package to test**, [below](#8-on-the-device).
-6. **What an installation beside the stock launcher still needs**: switching the default launcher,
+   For makers: pages that go round as an option in the kit, in all four languages.
+2. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
+3. **A Debian package to test**, [below](#8-on-the-device).
+4. **What an installation beside the stock launcher still needs**: switching the default launcher,
    the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that
    [themes](design.md#themes) come from, and then the first release.
 
@@ -421,6 +418,13 @@ only when needed.
    languages; the disabled colour and the modifiers also on the device.
 7. **Debugging on the device** (Dec 21, 2026). `./qubix push`, `stop`, `log`, `screenshot` and
    `key` work over ADB. The stock launcher comes back when Qubix quits.
+8. **All apps and Remove** (Dec 22, 2026). `a` on Home lists every app, official ones with their own picture.
+   Pages of Home go round, and `L` and `M` turn them. Remove asks, keeps a copy and can bring the app back. On the
+   device: the list, the menus and Remove up to the password.
+9. **Music** (Dec 22, 2026). Local songs with covers in three looks, and a receiver for Bluetooth. On the
+   device: MP3, FLAC and WAV, and no gap between songs.
+10. **Guides for makers** (Dec 22, 2026). [Building](building.md) and [Making apps](make-apps.md), and new apps
+   with a light structure and guides of their own.
 
 ## Design review
 
