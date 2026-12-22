@@ -35,7 +35,11 @@ start)
     unit=$(sed -n 's|.*/\([^/]*\.service\)$|\1|p' "/proc/$pid/cgroup")
     if [ -n "$unit" ]; then echo "$unit" > "$dir/stock-unit"; fi
   fi
-  setsid nohup sh "$dir/device.sh" run "${2:-}" >/dev/null 2>&1 </dev/null &
+  # In a unit of its own: the device restarts its ADB service when the cable is plugged in again,
+  # and that ends everything that was started over ADB.
+  if [ "$(id -u)" = 0 ]; then manager=--system; else manager=--user; fi
+  systemd-run "$manager" --quiet --collect --setenv=QUBIX_DEVICE_UID="$uid" sh "$dir/device.sh" run "${2:-}" 2>/dev/null ||
+    setsid nohup sh "$dir/device.sh" run "${2:-}" >/dev/null 2>&1 </dev/null &
   ;;
 run)
   app=${2:-}
