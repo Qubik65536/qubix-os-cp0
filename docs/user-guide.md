@@ -12,7 +12,8 @@ does today. To put Qubix OS on a device or try it in the emulator, start with
 **On this page:** [keys that work everywhere](#keys-that-work-everywhere) · [first start](#the-first-start) ·
 [Home](#home) · [all apps](#all-apps) · [Search](#search) · [Quick Controls](#quick-controls) · [lock](#lock-the-screen) ·
 [switch between apps](#switch-between-apps) · [help](#help) · [typing](#typing) ·
-[copy and paste](#copy-and-paste) · [the apps](#the-apps) · [where your files are](#where-your-files-are)
+[copy and paste](#copy-and-paste) · [the apps](#the-apps) · [your password](#when-qubix-asks-for-your-password) ·
+[where your files are](#where-your-files-are)
 
 ## Keys that work everywhere
 
@@ -50,8 +51,8 @@ notice counts down. Let go before it ends and nothing happens.
 ## The first start
 
 A greeting asks you to type `hi`, and five short lessons teach the keys. Press **0** to skip the
-lessons. Home then offers a tour with small tasks in the apps: Enter starts it, Esc says later.
-To see them again, press Space on Home and type `tour` or `guide`.
+lessons. Home then offers a tour, with seven more lessons and small tasks in the apps: Enter starts it,
+Esc says later. To see them again, press Space on Home and type `tour` or `guide`.
 
 ## Home
 
@@ -140,7 +141,8 @@ was tried up to the password; a whole removal wasn't yet.
 
 Press **Space** on Home and type part of a name. Search finds apps and also settings, such as
 `volume` or `timeout`. **Fn+F** and **Fn+X** move through the results, **Fn+L** and **Fn+M** by
-three. Enter opens the result and Esc goes back Home.
+three. Enter opens the result and Esc goes back Home. An app with the mark `Hidden` isn't on Home: **Tab** puts
+it there.
 
 ## Quick Controls
 
@@ -174,9 +176,9 @@ Enter unlock.
 Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and C browse, Enter
 goes back into one, and **Backspace** closes it. Esc returns to where you were.
 
-Most apps pause while another is in front. Files, Terminal, GPS, Messages, Music, Recorder, Tracker,
-Radio, Camera and Aircraft keep running, but Aircraft stops listening. Up to eight apps stay open; opening one more closes the one you haven't used for
-the longest time.
+Most apps pause while another is in front. Files, Terminal, Keyboard, GPS, Messages, Music, Recorder,
+Tracker, Radio, Camera and Aircraft keep running, but Aircraft stops listening. Up to eight apps stay
+open; opening one more closes the one you haven't used for the longest time.
 
 ## Help
 
@@ -281,7 +283,7 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 [Listener](#listener) · [NFC](#nfc) · [Infrared](#infrared) · [Calculator](#calculator) ·
 [Editor](#editor) · [Music](#music) · [Recorder](#recorder) · [Scope](#scope) ·
 [Tracker](#tracker) · [Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
-[games and demos](#games-and-demos)
+[official apps](#official-apps) · [games and demos](#games-and-demos)
 
 ### Settings
 
@@ -310,11 +312,11 @@ You can also press Space on Home and type a setting's name, such as `time zone`.
 | Use the device from a computer | Wired, ADB | C, then `adb devices` on the computer |
 | Power a cap or the Grove port | Power | C on EXT power or Grove power |
 | Update the system | Device, Updates | Enter looks, Enter again installs |
-| Restart or turn off | Power | Enter, then choose Restart or Turn off |
+| Restart or turn off | Power | Enter on Restart or Turn off, then choose it again in the question. Cancel is selected at first |
 | Leave a keyboard to another program | Keys | Z on External keyboards |
 
-- **Your password:** joining and forgetting networks, the clock, ADB and updates change the system, so
-  they may ask for the password of your account.
+- **Your password:** joining and forgetting networks, Ethernet, the clock, the time zone, ADB, updates, restarting
+  and turning off change the system, so they may [ask for the password](#when-qubix-asks-for-your-password) of your account.
 - **Connected through Wi-Fi or ADB?** Turning that off ends your connection. You then need the device's
   own keys to turn it on.
 - **Networks with a user name**, as in offices, show `login`. Join them with `nmcli` in Terminal.
@@ -332,7 +334,7 @@ Browses your home folder and opens files in Editor.
 | Keys | |
 | --- | --- |
 | F X · Z C | choose · turn a page |
-| Enter · Esc | open · go up |
+| Enter · Esc | open · go up; in the home folder Esc leaves Files |
 | N M R D | new file, new folder, rename, delete |
 | Ctrl+C · Ctrl+X | copy · cut the chosen file or folder |
 | Ctrl+V | paste it into the folder you are in |
@@ -353,7 +355,7 @@ the other folder and press Ctrl+V. You can paste a copy as often as you like.
 - If the disk is full or a file may not be read, Files says so. The original is still there.
 - A link is copied as a link, not as what it points to.
 - Deleting asks first. There is no bin: a deleted file is gone.
-- Files can't leave the home folder.
+- Files can't leave the home folder. It shows up to 2048 entries of a folder, and says so when there are more.
 - **Not yet:** choosing several files at once. Copying to a USB stick hasn't been tried on the device.
 
 ### Terminal
@@ -368,6 +370,7 @@ Your Linux shell. It keeps running while another app is in front.
 | F4 F5 | look left and right at 80 columns |
 | Fn+L Fn+M | scroll back and forward; Esc returns to the newest line |
 | Ctrl+V | paste |
+| Esc, tapped | goes to the program in Terminal; hold it to go Home |
 
 F4 to F6 are Fn with 4 to 6. Type `exit` to close Terminal. If you use the Fish shell, a line
 `profile fish` in `~/.config/qubix/terminal.conf` starts it with a Qubix look.
@@ -389,7 +392,7 @@ band.
 
 ![Workshop and Media pinned above the alphabetical list, Media selected](pictures/ssh.png)
 
-Lists the computers in `~/.ssh/config`. Enter opens a session in Terminal, and P pins a computer
+Lists the computers in `~/.ssh/config`, up to 128. Enter opens a session in Terminal, and P pins a computer
 to the top.
 
 - **Files:** `~/.ssh/config`, which you write in Editor, and `~/.config/qubix/ssh-pins`.
@@ -401,7 +404,8 @@ to the top.
 ![Four devices, three online, with their paths and times](pictures/tailscale.png)
 
 Lists the devices of your Tailscale network. Enter opens a device, where P measures the
-connection. S opens SSH, and T switches to another saved network.
+connection. S opens SSH; both need a device that is online. T lists your saved networks: Enter on one
+switches to it, after a question.
 
 - **Needs** the `tailscale` program, which the stock image doesn't have. Without it the app
   says so.
@@ -415,7 +419,7 @@ connection. S opens SSH, and T switches to another saved network.
 
 Makes the CardputerZero the keyboard, mouse, media remote or slide remote of another computer.
 **Fn+Space** then 1 to 5 chooses Type, Mouse, Media, Slides or Macros. In Type, Fn+Esc sends Esc to
-the computer, and Esc alone ends the session.
+the computer, and Esc alone ends the session. While a macro is being typed, Esc stops the macro.
 
 **Over Bluetooth**, with a computer, a phone or a tablet. Bluetooth must be on; Keyboard doesn't turn it on.
 
@@ -446,7 +450,8 @@ sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on
 
 - **Needs** a USB data cable in the right USB-C port, and the USB switch on *Slave*. That turns
   off Ethernet and the other USB ports until you switch it back to *Host*.
-- **File:** `~/.config/qubix/keyboard-macros.txt`.
+- **Files:** `~/.config/qubix/keyboard-macros.txt` has your macros, and `keyboard.conf` beside it the saved
+  computers and their systems.
 - **Your password:** setting up the port [asks for it](#when-qubix-asks-for-your-password).
 - **Not yet:** neither USB nor Bluetooth has worked with a real computer. USB failed in a first try, and Bluetooth
   is tested only with simulated radios.
@@ -456,14 +461,18 @@ sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on
 ![GPS recording a walk: the trail on the left, motion readings on the right](pictures/gps.png)
 
 Shows your position, speed and satellites, and records a track. Enter starts and stops the
-recording, and Z and C turn the pages. It goes on recording while you use other apps.
+recording, and Z and C turn the pages: motion, position and trip. It goes on recording while you use other
+apps. Esc stops and saves a recording first; press it again to leave.
 
 - **Files:** each track is a GPX file in `~/tracks`, which map programs read. GPS also keeps your
   last position in `~/.local/state/qubix/last-fix`, for [Satellites](#satellites) and
   [Aircraft](#aircraft). Only your user can read it.
-- **Needs** the LoRa cap, which has the receiver.
-- **Not yet:** GPS doesn't find the cap by itself. Until it does it shows `No GPS.` on the
-  device, unless Qubix is started with `QUBIX_GPS` naming the receiver's serial port.
+- **Needs** the LoRa cap, which has the receiver, or a GPS unit in the Grove port. They share one serial port, so
+  use only one of them. GPS turns their power on by itself.
+- `Waiting for a fix` means that the receiver works but doesn't know its position yet. Go to a window or outside.
+  `The GPS says nothing.` means that nothing arrives from a receiver, and `No GPS.` that the port can't be used.
+- `./qubix-gps --check` in `~/qubix-dev/bin` says what it finds, without your position.
+- **It hasn't been tried with a real receiver.** The [hardware test](hardware-tests.md#2-gps) says how to try it.
 
 > [!WARNING]
 > Turn the device off before you plug in or remove a cap. Never power the LoRa cap without its
@@ -571,12 +580,15 @@ Plays radio stations, and shows what is on the air beside them. It uses the same
 
 1. In Terminal: `sudo apt install rtl-sdr`. It takes under 1 MB.
 2. Set the switch on the side of the device to **Host**, and plug the receiver into the USB-A port.
-3. Open Radio. It starts at 98.5 MHz. Press **N** to find a station.
+3. Open Radio. It starts at 98.5 MHz the first time, and later at the station you had last. Press **N** to find a
+   station.
 
 **FM** is for broadcast. **NFM**, narrow FM, is for handheld radios, and **AM** for aircraft. A frequency that you
 type in one of the four bands sets this for you.
 
 - **Save a station:** tune to it, press Enter, then N, and type a name. In the list, R renames and D deletes.
+  There is room for 64.
+- **Frequencies** go from 24 to 1766 MHz.
 - **It plays on** while you use other apps. Hold Esc to leave it open. Esc on its first screen quits it.
 - **Radio and Aircraft** can't use the receiver at the same time. The app that you opened last has it. Radio goes on
   by itself when you leave Aircraft.
@@ -600,7 +612,8 @@ Short texts and voice between two devices over LoRa radio, without a network or 
 
 | Key | What it does |
 | --- | --- |
-| Enter | send the text you typed |
+| Enter | send the text you typed, up to 120 bytes: 120 English letters or 40 Chinese characters |
+| Fn+F · Fn+X | older · newer texts |
 | Tab | change between Chat and Radio |
 | Space, held | in Radio: talk. Release it to listen |
 | Esc | leave Radio, then the app |
@@ -627,7 +640,8 @@ seconds didn't arrive.
 ![Six channels with 433.92 MHz selected](pictures/listener.png)
 
 Shows how strong the signals are on six channels below 1 GHz. It only receives. Z and C change
-between Levels, Scope and Bursts, F and X choose the channel, and Enter saves a reading.
+between Levels, Scope and Bursts, and Enter saves a reading. F and X choose the channel, and in Bursts one of the
+short signals it has heard.
 
 - **Files:** readings in `~/sub-ghz`.
 - **Needs** the CC1101 cap. **It hasn't been tried with the cap.**
@@ -640,19 +654,23 @@ between Levels, Scope and Bursts, F and X choose the channel, and Enter saves a 
 
 Reads notes, web links, contacts, map pins and calendar events from tags. S shares what it read,
 to a blank tag or by a tap, and N writes a note of your own. A link opens only after you confirm
-it. A tag can also stand for an album in `~/Music`, listed in `cards.txt` there.
+it. Tab shows the details of the tag. A tag can also stand for an album in `~/Music`, listed in `cards.txt`
+there.
 
 - **Needs** the CC1101 cap, which has the NFC chip.
 - **Your password:** setting up the cap [asks for it](#when-qubix-asks-for-your-password).
-- **Not yet:** real tags. The app works with simulated tags; with the cap it only checks that the
-  chip answers.
+- **Tags:** the cap reads and writes NTAG213, 215 and 216. **It hasn't been tried with the cap or a real tag**, only
+  with simulated ones.
+- **Not yet:** sharing by a tap with the cap, which says `Tap isn't built for this cap yet`, and the sound of an
+  album: Enter marks it as playing, but nothing is heard. Use [Music](#music) for that.
 
 ### Infrared
 
 ![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png)
 
 A remote control that learns from your own remotes. Choose a button, press **L**, and press the
-button on the old remote. Enter saves what it learned, and Enter on the button sends it.
+button on the old remote. Enter saves what it learned, and Enter on the button sends it; hold it to go on
+sending. There is room for six remotes with four pages each.
 
 | Keys | |
 | --- | --- |
@@ -676,10 +694,10 @@ Type a line and press Enter. Tab lists all tools with an example of each.
 | `square(x) = x^2`, then `square(12)` | your own function, then `144` |
 | `5 km to mi` | a conversion |
 | `hex(144)` | `0x90` |
-| `plot(square(x))` | a graph: Z C follow the curve, F X zoom |
+| `plot(square(x))` | a graph: Z C follow the curve, F X zoom, Fn with F X Z C moves the picture |
 | `deg`, `rad`, `real`, `cplx` | the modes for angles and complex numbers |
 
-**Fn+F** recalls an earlier line. The history is gone when you close Calculator.
+**Fn+F** recalls an earlier line. The history has the last 32 lines, and is gone when you close Calculator.
 
 ### Editor
 
@@ -698,7 +716,7 @@ move. **Enter** starts typing, and Esc goes back to View.
 
 - The tile opens `~/notes.md`. Open other files from Files.
 - Unsaved work is kept in `~/.local/state/qubix/editor`, and Editor offers it again after a crash.
-- **Limits:** text files up to 256 KiB.
+- **Limits:** text files up to 256 KiB, and six open files.
 
 ### Music
 
@@ -762,12 +780,14 @@ stays quiet. Space goes on.
 | ![A new recording at 0:07 with its waveform](pictures/recorder.png) | ![The packing list with Bring the spare battery selected at 0:03](pictures/timed-notes.png) |
 
 Records from the microphone, for up to 30 minutes at a time. R or Space starts, and again saves.
-B lists the recordings, Enter plays, and Z and C jump 5 seconds.
+B lists the newest 200 recordings, and Enter opens one. There Enter plays, and Z and C jump 5 seconds. Esc while
+recording asks before it discards the take.
 
 - **Files:** WAV files in `~/recordings`.
 - **Timed Notes** turns speech into text on the device, if you install `whisper-cli` and put the
-  model `ggml-base.en.bin` in `~/.local/share/whisper`. Neither comes with Qubix, and no real speech has been
-  tried yet.
+  model `ggml-base.en.bin`, or the smaller `ggml-tiny.en.bin`, in `~/.local/share/whisper`. It starts after you
+  record, and **T** starts it for an older recording. F and X choose a line, to play from there. Neither
+  program nor model comes with Qubix, and no real speech has been tried yet.
 
 ### Scope
 
@@ -782,8 +802,9 @@ freezes it, and F and X set how loud a sound must be.
 
 ![The sample pattern playing at step 05](pictures/tracker.png)
 
-Makes a loop with three melody parts and a drum. Space plays and stops, Enter adds or removes a note, `+` and `-`
-change it. It keeps playing behind other apps.
+Makes a loop with three melody parts and a drum. F X Z C choose the part and the step, Enter adds or removes a
+note, `+` and `-` change it, and Space plays and stops. Hold Esc to go Home and let it play behind other
+apps; a tapped Esc stops it and leaves.
 
 - **File:** `~/tracker/p01.txt`, saved after each edit. There is one pattern.
 
@@ -823,13 +844,24 @@ When a program is missing, the app says how to get it.
 
 ![Field Notes, Wave Log, Pocket Timer with an update, and Trail Map](pictures/store.png)
 
-Installs, updates and removes apps. Z and C change between Browse, Installed and Updates, Space
-searches, and Enter opens an app. New apps appear on Home when you leave the Store. An official app
-is a Debian package, so installing, updating or removing one
+Installs, updates and removes apps. New apps appear on Home when you leave the Store.
+
+| Keys | |
+| --- | --- |
+| Z C | change between Browse, Installed and Updates |
+| F X · Enter | choose · open an app, then install or update it |
+| D | on an app's page: remove it, after a question |
+| Space | search both catalogues, by name or by share code |
+| G | in Browse of the official catalogue: show one category |
+| Tab | change between the official catalogue and Qubix's own |
+
+Esc cancels a download. Once an official app is being installed or removed it can't stop, but you may hold Esc
+and go Home meanwhile. An official app is a Debian package, so installing, updating or removing one
 [asks for your password](#when-qubix-asks-for-your-password).
 
-The Store opens on the official CardputerZero catalogue. **Not yet:** there is no Qubix server, so
-Qubix's own catalogue is empty unless you give it one.
+The Store opens on the official CardputerZero catalogue the first time, and later on the one you had last. **Not
+yet:** there is no Qubix server, so Qubix's own catalogue says `No store is set.` unless you
+[give it one](qubix.md#environment-variables).
 
 ### Official apps
 
@@ -867,11 +899,14 @@ Tried on the device with Music, Piano, Compass, Keyboard Guide and SubG Chat.
 - **Trace.** Draw one line through all three contacts with F X Z C, without crossing yourself.
   Space undoes, Enter starts over.
 - **Bank Shot.** Bounce a beam off the mirrors into both receivers. Z C turn, F X drive, Space
-  fires.
-- **Key Lab.** Press a letter or digit to see its ASCII code. Space replays the last eight keys.
+  fires, Enter starts over.
+- **Key Lab.** Press a letter or digit to see its ASCII code. Space replays the last eight keys. Esc clears them,
+  then leaves.
 - **Christmas Tree.** A turning tree of lights in the snow. Enter changes the colours, Z C spin it
   and Space pauses it. If Home doesn't have it, `./qubix install christmas-tree` adds it, with
   `--device` for the device.
+- **Catalogue.** For people who make apps: 72 small demos of the parts that screens are made of, in twelve
+  categories. Enter opens one, Space searches, and Fn+H explains the demo. See [Making apps](make-apps.md#the-look).
 
 ## When Qubix asks for your password
 
