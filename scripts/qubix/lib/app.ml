@@ -8,6 +8,8 @@ let valid_name name =
   && name.[length - 1] <> '-'
   && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) name
 
+let bad_name name = Printf.sprintf "%S is not a valid name: use up to 32 lowercase letters, digits and hyphens, starting with a letter" name
+
 (* Zig and dune names can't contain hyphens. *)
 let identifier name = String.map (function '-' -> '_' | c -> c) name
 
@@ -27,12 +29,16 @@ let parse_conf text =
              | _ -> None)
   in
   match (value "name", value "language") with
+  (* The name is a folder's name too, which installing the app replaces. *)
+  | Some name, Some _ when not (valid_name name) -> Error ("app.conf: " ^ bad_name name)
   | Some name, Some language -> Ok { name; language; icon = Option.value (value "icon") ~default:"icon.txt" }
   | _ -> Error "app.conf needs a name and a language"
 
 let read_conf folder =
   let path = Filename.concat folder "app.conf" in
-  if Sys.file_exists path then parse_conf (Files.read path) else Error (folder ^ " has no app.conf")
+  if Sys.file_exists path then parse_conf (Files.read path)
+  else if Sys.file_exists folder then Error (folder ^ " has no app.conf")
+  else Error ("there is no app in " ^ folder)
 
 (* A bare name means apps/<name> in the repository; anything with a slash is a path. *)
 let folder ~root ~cwd argument =
