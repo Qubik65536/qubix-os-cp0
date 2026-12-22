@@ -218,11 +218,18 @@ mod tests {
         })
     }
 
+    /// Starts with no apps, settings or order of Home of the person who runs the tests.
+    fn without_own_files(command: &mut Command) {
+        let nowhere = std::env::temp_dir().join(format!("qubix-test-home-{}", std::process::id()));
+        command.env("QUBIX_APPS", nowhere.join("apps")).env("QUBIX_HOME", nowhere);
+    }
+
     fn spawn_system() -> AppProcess {
         let path = find_system().expect("build the system first: run `zig build` in the folder above");
         // The lock screen's snapshots name the network that the sample scan is connected to.
         let mut command = Command::new(&path);
         command.env("QUBIX_WIFI_SCAN", "../apps/network/sample/iw-scan.txt");
+        without_own_files(&mut command);
         let mut app = AppProcess::spawn_command(command).expect("the system starts");
         for event in ["clock 14:07", "date 2026-12-18", "uptime 192", "battery 82", "wifi 3"] {
             app.send(event);
@@ -277,6 +284,7 @@ mod tests {
         std::fs::write(&setup, "greeted yes\ntour-offered yes\n").expect("a state file");
         let mut command = Command::new("env");
         command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(format!("QUBIX_SETUP={}", setup.display())).arg(path);
+        without_own_files(&mut command);
         let mut app = AppProcess::spawn_command(command).expect("the system starts");
         for _ in 0..3 {
             app.send_key("right", KeyState::Down);

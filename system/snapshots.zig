@@ -52,8 +52,8 @@ const Snapshot = struct {
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
-    /// The apps on Home: those that come with the system, also with the demos and three
-    /// installed ones, or with as many as fit.
+    /// The apps on Home: those that come with the system, also with three installed ones, or
+    /// with as many as Home shows.
     apps: enum { bundled, installed, many } = .bundled,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
     /// Fresh with Linux failing: no networks, no connection, no restart.
@@ -201,7 +201,8 @@ fn typed(comptime line: []const u8) []const u8 {
     return drafted(line) ++ "key down enter\n";
 }
 
-const with_installed = apps.bundled ++ apps.demos ++ [_]apps.App{
+const built = apps.bundled ++ apps.demos;
+const with_installed = built ++ [_]apps.App{
     .{ .icon = .files, .name = "field-notes" },
     .{ .icon = .apps, .name = "moon-phase-calendar" },
     .{ .icon = .tools, .name = "pixel-pet" },
@@ -678,7 +679,7 @@ fn sampleNetwork(buffer: *[32]u8) []const u8 {
 fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{ .network_name = sampleNetwork };
     switch (snapshot.apps) {
-        .bundled => {},
+        .bundled => system.home = .init(&built),
         .installed => system.home = .init(&with_installed),
         .many => system.home = .init(&many_apps),
     }
