@@ -13,6 +13,10 @@
 //! message of the type call is another program that calls an object of this app: give it a reply
 //! or a failure. Signals come once the app has asked for them with match.
 //!
+//! An app that has objects with properties, as BlueZ wants them for a service over Bluetooth, keeps
+//! them in a table and lets answerFrom answer what others ask about them. With passes_files the
+//! app can also hand an open file to the caller, such as one end of a pair of sockets.
+//!
 //! What other programs send is untrusted: every length is checked, and a message that breaks the
 //! rules ends the connection. One that is larger than the buffer is skipped, and the call it
 //! answers fails with too_large.
@@ -45,6 +49,8 @@ const max_calls = 32;
 const greeting_ms = 5000;
 /// A write of this size fits when the socket says that there is room.
 const piece_size = 1024;
+/// Open files that wait to be sent at once.
+const max_files = 8;
 
 /// The names of failures that this side makes.
 pub const timed_out = "qubix.TimedOut";
@@ -64,6 +70,26 @@ fn isReadable(handle: std.posix.fd_t) bool {
 
 fn isWritable(handle: std.posix.fd_t) bool {
     return supported and isReady(handle, std.posix.POLL.OUT);
+}
+
+/// The room for one open file beside the bytes of a write.
+const control_size = if (supported) std.Io.net.cmsg.space(@sizeOf(std.posix.fd_t)) else 0;
+const Control = struct { bytes: [control_size]u8 align(std.Io.net.cmsg_align) = undefined };
+
+/// Writes the note for the kernel that a file goes along.
+fn attach(control: *Control, handle: std.posix.fd_t) []const u8 {
+    if (!supported) return "";
+    const net = std.Io.net;
+    const header: *align(net.cmsg_align) std.posix.cmsghdr = @ptrCast(&control.bytes);
+    header.* = .{ .len = net.cmsg.len(@sizeOf(std.posix.fd_t)), .level = std.posix.SOL.SOCKET, .type = std.posix.SCM.RIGHTS };
+    @memcpy(net.cmsg.data(header), std.mem.asBytes(&handle));
+    return &control.bytes;
+}
+
+fn closeFile(io: std.Io, handle: std.posix.fd_t) void {
+    if (!supported) return;
+    const file: std.Io.File = .{ .handle = handle, .flags = .{ .nonblocking = false } };
+    file.close(io);
 }
 
 fn alignmentOf(code: u8) Error!usize {
@@ -264,6 +290,37 @@ pub fn nextEntry(entries: *Reader) Error!?Entry {
     return .{ .name = name, .value = try entries.variant() };
 }
 
+/// A value of a property of this app.
+pub const Value = union(enum) {
+    boolean: bool,
+    small: u16,
+    number: u32,
+    text: []const u8,
+    /// The name of an object.
+    path: []const u8,
+    texts: []const []const u8,
+    bytes: []const u8,
+};
+
+pub const Property = struct { name: []const u8, value: Value };
+pub const Interface = struct { name: []const u8, properties: []const Property = &.{} };
+
+/// An object of this app, for Bus.answerFrom.
+pub const Object = struct {
+    path: []const u8,
+    interfaces: []const Interface,
+
+    fn find(self: *const Object, name: []const u8) ?*const Interface {
+        for (self.interfaces) |*interface| if (std.mem.eql(u8, interface.name, name)) return interface;
+        return null;
+    }
+
+    fn isBelow(self: *const Object, path: []const u8) bool {
+        if (std.mem.eql(u8, path, "/")) return self.path.len > 1;
+        return self.path.len > path.len and std.mem.startsWith(u8, self.path, path) and self.path[path.len] == '/';
+    }
+};
+
 /// Writes the values of a body, in order. What doesn't fit sets overflowed, and then the
 /// message isn't sent.
 pub const Writer = struct {
@@ -335,6 +392,49 @@ pub const Writer = struct {
     pub fn variantString(self: *Writer, value: []const u8) void {
         self.signature("s");
         self.string(value);
+    }
+
+    /// An array of bytes.
+    pub fn byteArray(self: *Writer, value: []const u8) void {
+        self.int(u32, @intCast(value.len));
+        self.append(value);
+    }
+
+    pub fn variant(self: *Writer, value: Value) void {
+        switch (value) {
+            .boolean => |on| self.variantBoolean(on),
+            .number => |number| self.variantNumber(number),
+            .text => |text| self.variantString(text),
+            .small => |number| {
+                self.signature("q");
+                self.int(u16, number);
+            },
+            .path => |path| {
+                self.signature("o");
+                self.string(path);
+            },
+            .bytes => |all| {
+                self.signature("ay");
+                self.byteArray(all);
+            },
+            .texts => |texts| {
+                self.signature("as");
+                const started = self.array(4);
+                for (texts) |text| self.string(text);
+                self.endArray(started);
+            },
+        }
+    }
+
+    /// Properties with their values, as they are sent: a{sv}.
+    pub fn dictionary(self: *Writer, properties: []const Property) void {
+        const started = self.array(8);
+        for (properties) |property| {
+            self.alignTo(8);
+            self.string(property.name);
+            self.variant(property.value);
+        }
+        self.endArray(started);
     }
 };
 
@@ -474,7 +574,7 @@ fn writeField(writer: *Writer, code: u8, kind: []const u8, text: []const u8) voi
     if (kind[0] == 'g') writer.signature(text) else writer.string(text);
 }
 
-const Kind = struct { type: Type, serial: u32, reply_to: u32 = 0, problem: []const u8 = "", sender: []const u8 = "" };
+const Kind = struct { type: Type, serial: u32, reply_to: u32 = 0, files: u32 = 0, problem: []const u8 = "", sender: []const u8 = "" };
 
 /// Writes a whole message into the buffer. Null when it doesn't fit.
 fn compose(buffer: []u8, kind: Kind, target: Target, body: []const u8) ?[]const u8 {
@@ -495,6 +595,11 @@ fn compose(buffer: []u8, kind: Kind, target: Target, body: []const u8) ?[]const 
     writeField(&writer, 6, "s", target.destination);
     writeField(&writer, 7, "s", kind.sender);
     writeField(&writer, 8, "g", target.signature);
+    if (kind.files != 0) {
+        writer.alignTo(8);
+        writer.append(&.{9});
+        writer.variantNumber(kind.files);
+    }
     writer.endArray(fields);
     writer.alignTo(8);
     writer.append(body);
@@ -532,6 +637,8 @@ fn userId() u32 {
 }
 
 const bus_name = "org.freedesktop.DBus";
+const objects_interface = "org.freedesktop.DBus.ObjectManager";
+const properties_interface = "org.freedesktop.DBus.Properties";
 const bus_path = "/org/freedesktop/DBus";
 
 /// A connection to the bus. Large, so keep it in a static variable.
@@ -541,12 +648,20 @@ pub const Bus = struct {
     problem: ?Problem = null,
     connection: ?std.Io.net.Stream = null,
     opened_ms: i64 = 0,
+    /// Ask the bus to pass open files too, for replyWithFile. Set it before open.
+    passes_files: bool = false,
+    /// The bus has been asked about files, and has agreed.
+    has_asked_files: bool = false,
+    can_pass_files: bool = false,
 
     waiting: [max_waiting]u8 = undefined,
     waiting_length: usize = 0,
     /// Bytes at the start of the line that may go out. The rest waits until the bus has let the
     /// app in.
     allowed: usize = 0,
+    /// Open files that go out with the byte at their place in the line, in order.
+    files: [max_files]File = undefined,
+    file_count: usize = 0,
 
     received: [max_message]u8 align(8) = undefined,
     received_length: usize = 0,
@@ -561,6 +676,7 @@ pub const Bus = struct {
     call_count: usize = 0,
 
     const Call = struct { serial: u32, deadline_ms: i64 };
+    const File = struct { handle: std.posix.fd_t, at: usize };
 
     fn now(self: *const Bus) i64 {
         return std.Io.Clock.awake.now(self.io.?).toMilliseconds();
@@ -571,6 +687,10 @@ pub const Bus = struct {
         self.connection = null;
         self.state = .closed;
         self.problem = problem;
+        for (self.files[0..self.file_count]) |file| closeFile(self.io.?, file.handle);
+        self.file_count = 0;
+        self.has_asked_files = false;
+        self.can_pass_files = false;
         self.waiting_length = 0;
         self.allowed = 0;
         self.received_length = 0;
@@ -590,12 +710,25 @@ pub const Bus = struct {
         const limit = if (self.state == .authenticating) self.allowed else self.waiting_length;
         var sent: usize = 0;
         while (sent < limit and isWritable(connection.socket.handle)) {
-            const piece = self.waiting[sent..@min(limit, sent + piece_size)];
+            var stop = @min(limit, sent + piece_size);
             var writer = connection.writer(self.io.?, &.{});
+            var control: Control = .{};
+            const has_file = self.file_count > 0 and self.files[0].at == sent;
+            if (has_file) writer.control = attach(&control, self.files[0].handle);
+            // A file goes out with the first byte of its message.
+            for (self.files[0..self.file_count]) |file| if (file.at > sent) {
+                stop = @min(stop, file.at);
+            };
             // A connection that is gone shows when it is read.
-            writer.interface.writeAll(piece) catch break;
-            sent += piece.len;
+            writer.interface.writeAll(self.waiting[sent..stop]) catch break;
+            sent = stop;
+            if (has_file) {
+                closeFile(self.io.?, self.files[0].handle);
+                self.file_count -= 1;
+                std.mem.copyForwards(File, self.files[0..self.file_count], self.files[1..][0..self.file_count]);
+            }
         }
+        for (self.files[0..self.file_count]) |*file| file.at -= sent;
         std.mem.copyForwards(u8, &self.waiting, self.waiting[sent..self.waiting_length]);
         self.waiting_length -= sent;
         self.allowed -|= sent;
@@ -606,6 +739,7 @@ pub const Bus = struct {
         if (bytes.len > self.waiting.len - self.waiting_length) return self.end(.lost);
         std.mem.copyBackwards(u8, self.waiting[bytes.len..], self.waiting[0..self.waiting_length]);
         @memcpy(self.waiting[0..bytes.len], bytes);
+        for (self.files[0..self.file_count]) |*file| file.at += bytes.len;
         self.waiting_length += bytes.len;
         self.allowed = bytes.len;
     }
@@ -664,6 +798,22 @@ pub const Bus = struct {
         _ = self.send(.{ .type = .reply, .serial = self.nextSerial(), .reply_to = to.serial }, .{ .destination = to.name[0..to.length], .signature = signature }, body);
     }
 
+    /// Answers a call with an open file, which the signature names "h" and the body numbers 0.
+    /// The file is the bus's from here on: it closes it once it is sent. False when files can't be
+    /// passed: then the call still needs a failure.
+    pub fn replyWithFile(self: *Bus, to: *const Caller, signature: []const u8, body: *const Writer, handle: std.posix.fd_t) bool {
+        const is_possible = self.can_pass_files and self.file_count < max_files and to.wants_reply;
+        if (is_possible) {
+            // In the line before the message, as sending it may already take it along.
+            self.files[self.file_count] = .{ .handle = handle, .at = self.waiting_length };
+            self.file_count += 1;
+            if (self.send(.{ .type = .reply, .serial = self.nextSerial(), .reply_to = to.serial, .files = 1 }, .{ .destination = to.name[0..to.length], .signature = signature }, body)) return true;
+            self.file_count -= 1;
+        }
+        closeFile(self.io.?, handle);
+        return false;
+    }
+
     /// Answers a call with a failure, such as org.bluez.Error.Rejected.
     pub fn fail(self: *Bus, to: *const Caller, name: []const u8, words: []const u8) void {
         if (!to.wants_reply) return;
@@ -671,6 +821,59 @@ pub const Bus = struct {
         var body: Writer = .{ .buffer = &buffer };
         body.string(words);
         _ = self.send(.{ .type = .failure, .serial = self.nextSerial(), .reply_to = to.serial, .problem = name }, .{ .destination = to.name[0..to.length], .signature = "s" }, &body);
+    }
+
+    /// Answers a call about the app's objects: which there are below the path of the call, and
+    /// what their properties are. False when it asks for something else.
+    pub fn answerFrom(self: *Bus, message: *const Message, all: []const Object) bool {
+        const to = message.caller();
+        var buffer: [max_waiting / 2]u8 = undefined;
+        var written: Writer = .{ .buffer = &buffer };
+        if (message.is(objects_interface, "GetManagedObjects")) {
+            const paths = written.array(8);
+            for (all) |*object| if (object.isBelow(message.path)) {
+                written.alignTo(8);
+                written.string(object.path);
+                const interfaces = written.array(8);
+                for (object.interfaces) |interface| {
+                    written.alignTo(8);
+                    written.string(interface.name);
+                    written.dictionary(interface.properties);
+                }
+                written.endArray(interfaces);
+            };
+            written.endArray(paths);
+            self.reply(&to, "a{oa{sa{sv}}}", &written);
+            return true;
+        }
+        if (!std.mem.eql(u8, message.interface, properties_interface)) return false;
+        const object = for (all) |*each| {
+            if (std.mem.eql(u8, each.path, message.path)) break each;
+        } else return false;
+        if (std.mem.eql(u8, message.member, "Set")) {
+            self.fail(&to, "org.freedesktop.DBus.Error.PropertyReadOnly", "read only");
+            return true;
+        }
+        const is_one = std.mem.eql(u8, message.member, "Get");
+        if (!is_one and !std.mem.eql(u8, message.member, "GetAll")) return false;
+        var asked = message.body(if (is_one) "ss" else "s") catch return false;
+        const interface = object.find(asked.string() catch return false) orelse {
+            self.fail(&to, "org.freedesktop.DBus.Error.UnknownInterface", "no such interface");
+            return true;
+        };
+        if (!is_one) {
+            written.dictionary(interface.properties);
+            self.reply(&to, "a{sv}", &written);
+            return true;
+        }
+        const name = asked.string() catch return false;
+        for (interface.properties) |property| if (std.mem.eql(u8, property.name, name)) {
+            written.variant(property.value);
+            self.reply(&to, "v", &written);
+            return true;
+        };
+        self.fail(&to, "org.freedesktop.DBus.Error.UnknownProperty", "no such property");
+        return true;
     }
 
     /// Asks for the signals that a rule describes, such as "type='signal',sender='org.bluez'".
@@ -693,10 +896,19 @@ pub const Bus = struct {
             if (self.received_length > 512) self.end(.lost);
             return false;
         };
-        const is_accepted = std.mem.startsWith(u8, self.received[0..line_end], "OK ");
+        const line = self.received[0..line_end];
+        const is_accepted = std.mem.startsWith(u8, line, "OK ");
+        // A bus that can't pass files says so with an error, and the app goes on without.
+        if (self.has_asked_files) self.can_pass_files = std.mem.eql(u8, line, "AGREE_UNIX_FD");
         self.drop(line_end + 2);
-        if (!is_accepted) {
+        if (!is_accepted and !self.has_asked_files) {
             self.end(.refused);
+            return true;
+        }
+        if (self.passes_files and !self.has_asked_files) {
+            self.has_asked_files = true;
+            self.putFirst("NEGOTIATE_UNIX_FD\r\n");
+            self.flush();
             return true;
         }
         self.hello = self.nextSerial();
@@ -846,6 +1058,10 @@ pub const StandIn = if (!builtin.is_test) void else struct {
     received_length: usize = 0,
     used: usize = 0,
     serial: u32 = 1000,
+    /// Whether this bus passes open files, and those that came.
+    passes_files: bool = true,
+    files: [max_files]std.posix.fd_t = undefined,
+    file_count: usize = 0,
 
     /// Listens. The environment then has the address of this bus.
     pub fn init(self: *Self) !void {
@@ -867,8 +1083,18 @@ pub const StandIn = if (!builtin.is_test) void else struct {
         self.directory.cleanup();
     }
 
+    /// The first open file that came and wasn't taken yet. It is the caller's.
+    pub fn takeFile(self: *Self) ?std.posix.fd_t {
+        if (self.file_count == 0) return null;
+        const handle = self.files[0];
+        self.file_count -= 1;
+        std.mem.copyForwards(std.posix.fd_t, self.files[0..self.file_count], self.files[1..][0..self.file_count]);
+        return handle;
+    }
+
     pub fn hangUp(self: *Self) void {
         if (self.stream) |stream| stream.close(std.testing.io);
+        while (self.takeFile()) |handle| closeFile(std.testing.io, handle);
         self.stream = null;
         self.is_let_in = false;
         self.received_length = 0;
@@ -894,9 +1120,16 @@ pub const StandIn = if (!builtin.is_test) void else struct {
         }
         if (!isReadable(self.stream.?.socket.handle)) return false;
         var free = [_][]u8{self.received[self.received_length..]};
-        const count = (try self.stream.?.readWithControl(io, &free, &.{})).data_len;
-        self.received_length += count;
-        return count > 0;
+        var control: Control = .{};
+        const result = try self.stream.?.readWithControl(io, &free, &control.bytes);
+        var notes: std.Io.net.cmsg.Iterator = .{ .control = control.bytes[0..result.control_len] };
+        while (notes.next()) |note| {
+            if (note.header.type != std.posix.SCM.RIGHTS) continue;
+            self.files[self.file_count] = std.mem.bytesToValue(std.posix.fd_t, note.data[0..@sizeOf(std.posix.fd_t)]);
+            self.file_count += 1;
+        }
+        self.received_length += result.data_len;
+        return result.data_len > 0;
     }
 
     fn send(self: *Self, kind: Kind, target: Target, body: ?*const Writer) !void {
@@ -943,6 +1176,9 @@ pub const StandIn = if (!builtin.is_test) void else struct {
                 if (std.mem.startsWith(u8, bytes, "\x00AUTH EXTERNAL ") and std.mem.endsWith(u8, bytes, "\r\n")) {
                     self.drop(bytes.len);
                     try self.write("OK 0123456789abcdef0123456789abcdef\r\n");
+                } else if (std.mem.eql(u8, bytes, "NEGOTIATE_UNIX_FD\r\n")) {
+                    self.drop(bytes.len);
+                    try self.write(if (self.passes_files) "AGREE_UNIX_FD\r\n" else "ERROR not here\r\n");
                 }
                 return null;
             }
@@ -1174,6 +1410,136 @@ test "others can call this app, and get an answer or a failure" {
     serial = try stand_in.call(.{ .path = "/", .interface = "org.freedesktop.DBus.Peer", .member = "Ping" }, null);
     message = try told();
     try std.testing.expect(message.type == .reply and message.reply_to == serial);
+}
+
+const sample_objects = [_]Object{
+    .{ .path = "/qubix/sample/service", .interfaces = &.{.{ .name = "org.example.Service", .properties = &.{
+        .{ .name = "UUID", .value = .{ .text = "1812" } },
+        .{ .name = "Primary", .value = .{ .boolean = true } },
+        .{ .name = "Handle", .value = .{ .small = 7 } },
+    } }} },
+    .{ .path = "/qubix/sample/service/value", .interfaces = &.{.{ .name = "org.example.Value", .properties = &.{
+        .{ .name = "Service", .value = .{ .path = "/qubix/sample/service" } },
+        .{ .name = "Flags", .value = .{ .texts = &.{ "read", "notify" } } },
+        .{ .name = "Value", .value = .{ .bytes = &.{ 1, 2, 3 } } },
+    } }} },
+    .{ .path = "/qubix/samples", .interfaces = &.{.{ .name = "org.example.Other" }} },
+};
+
+/// Calls an object of the app about its properties, and lets the table answer.
+fn askAbout(path: []const u8, interface: []const u8, member: []const u8, words: []const []const u8) !Message {
+    var buffer: [256]u8 = undefined;
+    var body: Writer = .{ .buffer = &buffer };
+    for (words) |word| body.string(word);
+    const serial = try stand_in.call(.{ .path = path, .interface = interface, .member = member, .signature = "ss"[0..words.len] }, &body);
+    const question = try heard();
+    if (!test_bus.answerFrom(&question, &sample_objects)) return error.NotAnswered;
+    const message = try told();
+    try std.testing.expectEqual(serial, message.reply_to);
+    return message;
+}
+
+test "a table of objects answers which there are and what their properties are" {
+    try stand_in.init();
+    defer stand_in.deinit();
+    test_bus.open(std.testing.io, &stand_in.environment);
+    defer test_bus.close();
+    _ = askPowered();
+    try stand_in.answer((try told()).serial, "", null);
+    _ = try heard();
+
+    var message = try askAbout("/qubix/sample", objects_interface, "GetManagedObjects", &.{});
+    var body = try message.body("a{oa{sa{sv}}}");
+    var paths = try body.array(8);
+    for (sample_objects[0..2]) |object| {
+        try paths.alignTo(8);
+        try std.testing.expectEqualStrings(object.path, try paths.string());
+        var interfaces = try paths.array(8);
+        try interfaces.alignTo(8);
+        try std.testing.expectEqualStrings(object.interfaces[0].name, try interfaces.string());
+        var entries = try interfaces.array(8);
+        for (object.interfaces[0].properties) |property| {
+            const entry = (try nextEntry(&entries)).?;
+            try std.testing.expectEqualStrings(property.name, entry.name);
+            switch (property.value) {
+                .boolean => |on| try std.testing.expectEqual(on, entry.value.boolean().?),
+                .small => |number| try std.testing.expectEqual(number, entry.value.number().?),
+                .text, .path => |text| try std.testing.expectEqualStrings(text, entry.value.string().?),
+                .bytes => |bytes| {
+                    try std.testing.expectEqualStrings("ay", entry.value.kind);
+                    var value = entry.value.value;
+                    try std.testing.expectEqual(bytes.len, try value.int(u32));
+                    try std.testing.expectEqualSlices(u8, bytes, try value.take(bytes.len));
+                },
+                .texts => |texts| {
+                    var value = entry.value.value;
+                    var each = try value.array(4);
+                    for (texts) |text| try std.testing.expectEqualStrings(text, try each.string());
+                    try std.testing.expect(!each.more());
+                },
+                .number => unreachable,
+            }
+        }
+        try std.testing.expectEqual(null, try nextEntry(&entries));
+    }
+    // "samples" isn't below "sample".
+    try std.testing.expect(!paths.more());
+
+    message = try askAbout("/qubix/sample/service", properties_interface, "GetAll", &.{"org.example.Service"});
+    body = try message.body("a{sv}");
+    var entries = try body.array(8);
+    try std.testing.expectEqualStrings("UUID", (try nextEntry(&entries)).?.name);
+    message = try askAbout("/qubix/sample/service", properties_interface, "Get", &.{ "org.example.Service", "Handle" });
+    body = try message.body("v");
+    try std.testing.expectEqual(7, (try body.variant()).number().?);
+    message = try askAbout("/qubix/sample/service", properties_interface, "Get", &.{ "org.example.Service", "Other" });
+    try std.testing.expect(message.isFailure("org.freedesktop.DBus.Error.UnknownProperty"));
+    message = try askAbout("/qubix/sample/service", properties_interface, "GetAll", &.{"org.example.Other"});
+    try std.testing.expect(message.isFailure("org.freedesktop.DBus.Error.UnknownInterface"));
+    // An object that isn't there, and a method of the app's own, are left to the app.
+    try std.testing.expectError(error.NotAnswered, askAbout("/qubix/none", properties_interface, "GetAll", &.{"x"}));
+    try std.testing.expectError(error.NotAnswered, askAbout("/qubix/sample/service", "org.example.Service", "Read", &.{}));
+}
+
+test "an open file goes to the caller, where the bus passes files" {
+    const io = std.testing.io;
+    for ([_]bool{ true, false }) |is_passed| {
+        try stand_in.init();
+        defer stand_in.deinit();
+        stand_in.passes_files = is_passed;
+        test_bus.passes_files = true;
+        defer test_bus.passes_files = false;
+        test_bus.open(io, &stand_in.environment);
+        defer test_bus.close();
+        _ = askPowered();
+        try stand_in.answer((try told()).serial, "", null);
+        _ = try heard();
+        // Two at once: each comes with its own message.
+        for (0..2) |_| _ = try stand_in.call(.{ .path = "/qubix/sample", .interface = "org.example", .member = "Open" }, null);
+        for ("ab") |letter| {
+            const caller = (try heard()).caller();
+            const ends = try std.Io.Threaded.pipe2(.{});
+            const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+            defer writer.close(io);
+            try writer.writeStreamingAll(io, &.{letter});
+            var buffer: [16]u8 = undefined;
+            var body: Writer = .{ .buffer = &buffer };
+            body.int(u32, 0);
+            body.int(u16, 23);
+            try std.testing.expectEqual(is_passed, test_bus.replyWithFile(&caller, "hq", &body, ends[0]));
+        }
+        if (!is_passed) continue;
+        for ("ab") |letter| {
+            var body = try (try told()).body("hq");
+            try std.testing.expectEqual(0, try body.int(u32));
+            try std.testing.expectEqual(23, try body.int(u16));
+            const file: std.Io.File = .{ .handle = stand_in.takeFile().?, .flags = .{ .nonblocking = false } };
+            defer file.close(io);
+            var read: [4]u8 = undefined;
+            try std.testing.expectEqual(1, try file.readStreaming(io, &.{&read}));
+            try std.testing.expectEqual(letter, read[0]);
+        }
+    }
 }
 
 test "a message larger than the buffer is skipped, and the next one is read" {
