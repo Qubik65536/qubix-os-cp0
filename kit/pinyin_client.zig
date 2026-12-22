@@ -29,6 +29,9 @@ const supported = switch (builtin.os.tag) {
     else => false,
 };
 
+/// Room for a path. A system without files has no longest one.
+const max_path = if (supported) std.Io.Dir.max_path_bytes else 0;
+
 /// How long a frame waits for an answer, so that the words of the last letter don't flash.
 const frame_ms = 25;
 /// How long a key waits for the words it may choose.
@@ -52,9 +55,9 @@ pub const Client = struct {
     socket_buffer: [128]u8 = undefined,
     socket_length: usize = 0,
     /// The file that says that the user knows what to install.
-    told_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    told_buffer: [max_path]u8 = undefined,
     told_length: usize = 0,
-    program_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    program_buffer: [max_path]u8 = undefined,
     program_length: usize = 0,
 
     state: enum { idle, starting, connected, resting, missing } = .idle,
@@ -102,7 +105,7 @@ pub const Client = struct {
             self.program_length = path.len;
             return;
         }
-        var folder_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        var folder_buffer: [max_path]u8 = undefined;
         const folder = folder_buffer[0 .. std.process.executableDirPath(io, &folder_buffer) catch return];
         const path = std.fmt.bufPrint(&self.program_buffer, "{s}/qubix-pinyin", .{folder}) catch return;
         std.Io.Dir.cwd().access(io, path, .{}) catch return;
