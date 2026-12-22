@@ -555,13 +555,16 @@ Both also work in the emulator, and the tests use such stand-ins.
 ### The order of Home
 
 [layout.zig](../system/layout.zig) keeps which app is on which page. It saves the order in
-`home.conf` beside the settings file, with a line for each page and one for the hidden apps:
+`home.conf` beside the settings file, with a line for each page, one for the hidden apps and one for
+the official apps that were there before Qubix:
 
 ```
-# The order of Home: a line for each page, and one for the hidden apps.
+# The order of Home: a line for each page, one for the hidden apps, and one for the
+# official apps that were there before Qubix.
 page settings, files, terminal, network, ssh, tailscale
 page gps, messages, pixel-pet
-hidden scope
+hidden scope, official:camera
+before official:camera
 ```
 
 The file only orders apps. The system first lists the apps there are, then puts them where the
@@ -569,12 +572,28 @@ file says. An app without a place is added at the end; a built-in app goes to th
 kind when that still has room. Unknown names and broken lines are passed over, so a damaged file
 costs the order and never an app. The system writes the file when the order changes or an app
 is new, under a temporary name that it renames, as with the settings. Without the file, Home
-starts with the order in [apps.zig](../system/apps.zig). To go back to it, choose **Reset
-Home** in the menu of a tile, or delete the file while the system isn't running.
+starts with the order in [apps.zig](../system/apps.zig).
+
+The line `before` is there also when it names no app. A file without it comes from an older version,
+or there is no file yet. Then the system takes all official apps that it finds as there before
+Qubix, takes them off Home and writes the line at once. So this happens only once: an official app
+that comes later goes on Home, as any new app does. An app from before that you add to Home is on
+a `page` line and stays there. **Reset Home** hides it again. The line can name only official apps,
+so a broken one never hides another.
+
+To go back to the first order, choose **Reset Home** in the menu of a tile, or delete the file while
+the system isn't running. Without the file, all official apps there are now count as from before.
 
 [home.zig](../system/home.zig) draws the tiles and has the menu that Tab opens. Home gets the
 tap when Tab is let go, as a hold locks. While a tile is carried it works on the same layout
 and keeps the one before, which Esc brings back.
+
+[all.zig](../system/all.zig) draws [All apps](design.md#all-apps) from the same list of apps, so it has
+every app whatever `home.conf` says. It sorts them by name each time it draws and keeps no order of
+its own. The menu there is Home's, opened for an app of the list instead of the selected tile. The
+hint bar of both screens has narrower gaps than the others (`BarSpacing.tight` in
+[widgets.zig](../kit/widgets.zig)), so that Home's four hints and the page dots fit. From seven pages
+on the dots don't fit, and Home shows a number, such as `3/7`.
 
 ### Official apps
 

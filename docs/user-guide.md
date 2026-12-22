@@ -10,7 +10,7 @@ does today. To put Qubix OS on a device or try it in the emulator, start with
 > [hardware tests](hardware-tests.md) list what still has to be tried with a cap, a tag or a remote.
 
 **On this page:** [keys that work everywhere](#keys-that-work-everywhere) · [first start](#the-first-start) ·
-[Home](#home) · [Search](#search) · [Quick Controls](#quick-controls) · [lock](#lock-the-screen) ·
+[Home](#home) · [all apps](#all-apps) · [Search](#search) · [Quick Controls](#quick-controls) · [lock](#lock-the-screen) ·
 [switch between apps](#switch-between-apps) · [help](#help) · [typing](#typing) ·
 [copy and paste](#copy-and-paste) · [the apps](#the-apps) · [where your files are](#where-your-files-are)
 
@@ -47,9 +47,9 @@ To see them again, press Space on Home and type `tour` or `guide`.
 ![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
 
 Home shows your apps as tiles, six to a page. The pages are, in this order: system, radio and
-hardware, tools, code, games, and demos. The apps you installed come after them, then
-[official apps](#official-apps). The dots at the bottom right show
-which page you are on. Moving past the edge of a page turns it. A name too long for its tile
+hardware, tools, code, games, and demos. The apps you installed come after them, then the
+[official apps](#official-apps) you installed since you have Qubix. The dots or the number at the
+bottom right show which page you are on. Moving past the edge of a page turns it. A name too long for its tile
 scrolls, so you can read all of it.
 
 | Key | What it does |
@@ -59,6 +59,7 @@ scrolls, so you can read all of it.
 | **1** to **6** | open a tile of this page, counted from the top left |
 | **7 8 9 0** | open a favourite from any page: Messages, SSH, Terminal and Files at first |
 | **Space** | search |
+| **A** | [all apps](#all-apps) |
 | **D** | Quick Controls |
 | **Tab**, tapped | the menu of the selected tile |
 
@@ -70,7 +71,29 @@ key.
 - **Move** puts the tile somewhere else.
 - **Favourite key** gives the app 7, 8, 9 or 0.
 - **Hide** takes the tile off Home.
-- **Reset Home** brings back the order and the tiles that Qubix came with.
+- **Reset Home** brings back the first order and the tiles you hid. Official apps that were there
+  before Qubix go off Home again.
+
+### All apps
+
+![Ten apps in two columns with Dice Cup selected, and the mark official beside Camera and Dice Cup](pictures/all-apps.png)
+
+Press **A** on Home to see every app in order of name, also those that aren't on Home. Apps from the
+official catalogue have the mark **official**. The ones in this picture are invented.
+
+| Key | What it does |
+| --- | --- |
+| **F X Z C** | move |
+| **Enter** | open the app; closing it goes back to Home |
+| **Tab**, tapped | the menu of the app |
+| **Space** | search |
+| **D** | Quick Controls |
+| **A** or **Esc** | back to Home |
+
+The menu has **Add to Home** or **Hide from Home**, and **Favourite key**. Settings always stays on
+Home. **Not yet:** you can't remove an app here. The Store removes the apps it installed.
+
+Not yet tried on the device.
 
 ## Search
 
@@ -483,10 +506,11 @@ Qubix's own catalogue is empty unless you give it one.
 
 ![Dice Cup, Pocket Radio and Star Chart below three installed apps](pictures/home-official.png)
 
-Apps from the official CardputerZero catalogue show on Home too. The ones in this picture are
-invented. Each shows its own picture in the colours of your theme, or one of Qubix's icons when it
-has none that Qubix can read. The pictures weren't tried on the device yet. Enter opens an app. They
-weren't made for Qubix, so some keys differ:
+Apps from the official CardputerZero catalogue work in Qubix too. Those you install later show on
+Home, as in this picture; the ones in it are invented. Those that were there before Qubix are only in
+[all apps](#all-apps), and **Add to Home** in their menu puts them on Home. Each shows its own picture
+in the colours of your theme, or one of Qubix's icons when it has none that Qubix can read. Enter
+opens one. They weren't made for Qubix, so some keys differ:
 
 | Key | What it does |
 | --- | --- |

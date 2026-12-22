@@ -11,8 +11,8 @@ Rust or OCaml.
 
 ## What works today
 
-- **Home, Search, Quick Controls, the lock screen, the app switcher and help on Fn+H**, in two
-  themes, with English and Pinyin typing.
+- **Home, All apps, Search, Quick Controls, the lock screen, the app switcher and help on Fn+H**,
+  in two themes, with English and Pinyin typing.
 - **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
   GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Recorder, Scope,
   Tracker, Camera, Python, OCaml, Rust, Go, Store, and three games.

@@ -80,7 +80,8 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
  what the keys do                            which page ▪ ▪
 ```
 
-- `F X Z C` move, as printed on the keys. Enter opens, Space searches.
+- `F X Z C` move, as printed on the keys. Enter opens, Space searches, and `a` opens
+  [All apps](#all-apps).
 - The title is the prompt of the device: your user name and its host name, such as
   `ada@cardputer:~$`. Names longer than the 22 characters of a title show without `:~$`, and
   are then cut. The emulator shows `qubix@cp0:~$`.
@@ -89,8 +90,8 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
   A full battery that stays on the charger drops to about 97% before it charges again. That is
   normal, and spares it.
 - At the right edge you get to the next page, at the left edge to the one before.
-- The dots show the page. When they don't fit beside the hints, or there are more than 12
-  pages, the bar shows a number instead, such as `7/18`.
+- The dots show the page. From seven pages on they don't fit beside the hints, and the bar shows
+  a number instead, such as `7/18`.
 - Tab opens the [menu of a tile](#the-menu-of-a-tile), which moves and hides it.
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
@@ -115,7 +116,7 @@ the system have a page for each kind, in this order:
 
 The page of demos shows only the demos that were built with the system.
 [Installed apps](#installed-apps) come after these pages, the newest last, and so do
-[official apps](#official-apps-on-home). This is the order Home starts with, and you can change
+[official apps](#official-apps-on-home) that you install later. This is the order Home starts with, and you can change
 all of it.
 
 | The demos | More pages than dots |
@@ -139,8 +140,9 @@ Tab still [locks](#esc-and-tab).
 - **Hide** takes the tile off Home. [Search](#search) still finds the app, with **Hidden** as
   its second line, and Tab there puts it back on Home. Settings and the last tile can't be
   hidden, so there is always a way back.
-- **Reset Home** brings back the first order and every hidden app. It asks first, with Keep
-  selected. Favourite keys stay as they are.
+- **Reset Home** brings back the first order and every hidden app, but not the official apps that
+  [were there before Qubix](#all-apps). It asks first, with Keep selected. Favourite keys stay as
+  they are.
 
 Home keeps the order in `home.conf` beside the settings file, also through a restart. An app
 that the file doesn't name is added at the end, so a broken file never loses an app
@@ -148,34 +150,36 @@ that the file doesn't name is added at the end, so a broken file never loses an 
 
 ### All apps
 
-**Decided on Dec 22, 2026; not built yet.** Home has the apps you want there. **All apps** has
-every app: built-in, installed and official.
+**Built on Dec 22, 2026, without Remove; tested headless, not yet tried on the device.** Home has
+the apps you want there. **All apps** has every app: built-in, installed and official.
 
-```
-all apps 9/43                    14:07  82%
- bank-shot              calculator
- camera                 Camera       official
- catalogue              christmas-tree
- Compass      official  editor
->FactoryTest  official  files
-ent open  tab menu  spc find  a home
-```
+| All apps | Tab on an app |
+| --- | --- |
+| ![Ten apps in two columns with Dice Cup selected, and the mark official beside Camera and Dice Cup](pictures/all-apps.png) | ![The menu of Dice Cup: Add to Home and Favourite key](pictures/all-apps-menu.png) |
+
+The official apps in these pictures are invented.
 
 - **`a`** on Home opens it, and the bar at the bottom of Home shows the key. `a` or Esc goes back
   to Home, with the same tile selected as before.
 - It has two columns, so ten apps fit on the screen. They are in order of name; capital letters
   make no difference. An official app has the mark **official**, because one can have the name of
-  a built-in app. A long name scrolls while it is selected.
-- `F X Z C` move, Enter opens, and Space opens [Search](#search). Closing the app goes back to Home.
-- Tab opens the menu of an app: **Add to Home** or **Hide from Home**, **Favourite key**, and
-  **Remove** where the app can be removed.
+  a built-in app. A long name is cut and scrolls while it is selected.
+- `F X Z C` move. Left and right go on at the end of a row. A bar at the right shows which part of
+  the list is in view.
+- Enter opens an app, and closing it goes back to Home. Space opens [Search](#search), and Esc there
+  comes back to All apps. `d` opens [Quick Controls](#quick-access-to-settings), as on Home.
+- Tab opens the menu of an app: **Add to Home** or **Hide from Home**, and **Favourite key**. Settings
+  and the last tile stay on Home. *Not built yet:* **Remove**, where the app can be removed.
+- A held `a` opens the screen once and doesn't go back.
 
 **Which apps start on Home?** The built-in ones, and each app that you install later. The official
 apps that were there before Qubix start only in All apps, since several do what a built-in one does.
-Home remembers which those were. Reset Home takes them off Home again. An SD card image of Qubix comes
+Home remembers which those were. An older Qubix had them on Home: they go off it once, at the first
+start of this version. Reset Home takes them off Home again. An SD card image of Qubix comes
 without them, so there everything you install goes on Home.
 
-**Remove** is in both menus, on Home and in All apps. It asks first, with Keep selected.
+**Remove is decided, and not built yet.** It will be in both menus, on Home and in All apps. It asks
+first, with Keep selected.
 
 | App | What Remove does |
 | --- | --- |
@@ -303,6 +307,7 @@ brightness keys still change the CardputerZero. No installed app can ask for thi
 | [Media remote](#media-remote) | Q/W/E and A/S/D | Playback and volume |
 | [Camera](#camera) | Z/C, 6 or Enter, 4 | Zoom, shoot, open Gallery |
 | [Home](#home) | Space / tap Tab | Search / open the selected tile’s menu |
+| [Home](#home) | A | [All apps](#all-apps); A there goes back |
 | [Search](#settings-in-search) | Fn+F / Fn+X · Fn+L / Fn+M | Move up / down one result or three results |
 | [Recorder](#voice-recorder) | R or Space | Start or save a recording |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
@@ -329,7 +334,7 @@ the app adds. A long help scrolls with F/X or the arrows. Esc or Fn+H closes it.
 - While it is open every key is its own, and time and background work go on. A key held when it
   opens or closes does nothing in the app until it is pressed again.
 - Over a question it lists the keys of the question, as the others wait until it closes.
-- Home, Search and Quick Controls add the keys that work everywhere: Fn+Tab, and Esc and Tab
+- Home, All apps, Search and Quick Controls add the keys that work everywhere: Fn+Tab, and Esc and Tab
   held. The lock screen has no help.
 - The lessons, the tour and the catalogue's guide have a help of their own on Fn+H.
 - A screen that draws its bars itself has a help once it names its keys, as Home and the games
@@ -529,12 +534,14 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 The apps in these pictures are invented.
 
 **Built (Dec 21, 2026); tested headless with stand-ins, and on the device** with Music, Piano,
-Compass, Keyboard Guide and SubG Chat. Home shows every official app that is installed. It finds them by their **desktop entries**: small text files, one
-for each app, with its name and its command.
+Compass, Keyboard Guide and SubG Chat. [All apps](#all-apps) shows every official app that is
+installed, and Home those that came after Qubix. The system finds them by their **desktop entries**:
+small text files, one for each app, with its name and its command.
 
-- They come after the installed apps, in order of name. Move, Hide and the favourite keys work as
+- On Home they come after the installed apps, in order of name. Move, Hide and the favourite keys work as
   for any app, and Search finds them, with **Official app** as the second line.
-- An app may have the name of a built-in one. Both show, and Home keeps their places apart.
+- An app may have the name of a built-in one. Both show, and Home keeps their places apart. In All
+  apps the official one has the mark **official**.
 - The tile shows the app's own picture in the colours of the theme, as
   [described below](#the-pictures-of-official-apps).
 - Enter opens the app. It gets the screen and the keyboard until it quits. Then Home draws again,
