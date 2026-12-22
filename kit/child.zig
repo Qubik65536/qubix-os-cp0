@@ -21,6 +21,8 @@
 //! in front (see device_controls.zig): it gets a "level volume 60" line for its notice instead of
 //! the key. One program may keep the volume keys for itself (`Program.takes_volume`): it gets
 //! QUBIX_VOLUME_KEYS=app, by which its kit knows on Linux, where it reads the keyboard itself.
+//! The keys for the music are the front program's, and the programs in the background get "media play"
+//! lines for them, unless the one in front keeps the volume keys.
 //! Fn+J is the system's as well: it saves what the screen shows (see screenshot.zig), and the program
 //! gets a "screenshot saved" line.
 //!
@@ -431,7 +433,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus, .hold, .level, .screenshot, .modifiers => "",
+        .key, .sync, .focus, .hold, .level, .screenshot, .modifiers, .media => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };
@@ -439,7 +441,14 @@ fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
 
 /// Passes the time and the device state on to the programs that run in the background, as
 /// the emulator sends them. On Linux they read both themselves.
-pub fn share(io: std.Io, host: *const Host, event: Event) void {
+///
+/// They get the keys for the music everywhere, unless the program in front keeps them, as Keyboard
+/// does for the connected computer. On Linux they can't tell that from the keys that they read.
+pub fn share(io: std.Io, host: *const Host, event: Event, keeps_media: bool) void {
+    if (event == .key and !keeps_media) if (events.Media.of(event.key)) |key| {
+        for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) passEvent(io, slot.pipe, .{ .media = key });
+        return;
+    };
     if (host.* != .emulator) return;
     var buffer: [32]u8 = undefined;
     const line = sharedLine(event, &buffer);
@@ -715,8 +724,9 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
         };
         const event = try host.next(io, poll_ms) orelse continue;
         environment.apply(event);
-        share(io, host, event);
-        if (event != .key or wakesScreen(host, controls, event, now)) continue;
+        if (event == .key and wakesScreen(host, controls, event, now)) continue;
+        share(io, host, event, false);
+        if (event != .key) continue;
         if (device_controls.isSystemKey(event.key)) {
             const owned = controls orelse continue;
             const shown = useSystemKey(io, host, owned, event.key) orelse continue;
@@ -799,7 +809,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             },
         };
         environment.apply(event);
-        share(io, host, event);
+        share(io, host, event, slot.takes_volume);
         // On Linux a program opened by an app has no other way to hear of a hold or a level.
         if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot.pipe, event);
         if (isSystemsKey(slot, event)) {

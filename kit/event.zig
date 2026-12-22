@@ -12,6 +12,7 @@
 //!     tick 100              sync                focus off
 //!     hold esc 900          hold off              level volume 60
 //!     screenshot saved      screenshot failed      modifiers shift sym    modifiers none
+//!     media play            media next             media previous
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -32,6 +33,9 @@
 //!
 //! "modifiers shift sym" says which of Ctrl, Alt, Shift, Sym and Fn are down now. It is only for a
 //! screen that shows them, such as the keyboard lessons: the keys carry their modifiers themselves.
+//!
+//! "media play" says that an orange key for the music was pressed while this app is in the background.
+//! In front an app gets the key itself.
 //!
 //! "screenshot saved" says that Fn+J has saved a picture of the screen, and the runtime shows that
 //! too. See screenshot.zig.
@@ -145,6 +149,24 @@ pub const Hold = struct { key: enum { esc, tab }, ms: u32 };
 /// comes back with the sound.
 pub const Level = struct { kind: enum { volume, muted, brightness }, percent: u8 };
 
+/// The orange keys for the music, for an app that plays in the background.
+pub const Media = enum {
+    play,
+    next,
+    previous,
+
+    /// What a press of a key asks for, or null for other keys, repeats and releases.
+    pub fn of(event: KeyEvent) ?Media {
+        if (event.key != .named or event.phase() != .press) return null;
+        return switch (event.key.named) {
+            .play => .play,
+            .next => .next,
+            .previous => .previous,
+            else => null,
+        };
+    }
+};
+
 pub const Event = union(enum) {
     key: KeyEvent,
     battery: u8,
@@ -176,6 +198,8 @@ pub const Event = union(enum) {
     screenshot: bool,
     /// A modifier went down or came up.
     modifiers: Modifiers,
+    /// A key for the music was pressed while another app is in front. See child.zig.
+    media: Media,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -219,6 +243,7 @@ pub const Event = union(enum) {
             return .{ .level = .{ .kind = level, .percent = @min(percent, 100) } };
         }
         if (std.mem.eql(u8, kind, "modifiers")) return .{ .modifiers = try parseModifiers(value, &words) };
+        if (std.mem.eql(u8, kind, "media")) return .{ .media = std.meta.stringToEnum(Media, value) orelse return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "screenshot")) {
             if (std.mem.eql(u8, value, "saved")) return .{ .screenshot = true };
             if (std.mem.eql(u8, value, "failed")) return .{ .screenshot = false };
@@ -244,6 +269,7 @@ pub const Event = union(enum) {
             .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
             .hold => |held| if (held) |hold| std.fmt.bufPrint(buffer, "hold {t} {d}\n", .{ hold.key, hold.ms }) else std.fmt.bufPrint(buffer, "hold off\n", .{}),
             .level => |level| std.fmt.bufPrint(buffer, "level {t} {d}\n", .{ level.kind, level.percent }),
+            .media => |key| std.fmt.bufPrint(buffer, "media {t}\n", .{key}),
             .screenshot => |saved| std.fmt.bufPrint(buffer, "screenshot {s}\n", .{if (saved) "saved" else "failed"}),
         } catch "";
     }

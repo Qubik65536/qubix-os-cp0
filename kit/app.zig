@@ -65,6 +65,10 @@
 //! its keyboard lessons practise them. A program opened with `takes_volume`, such as Keyboard,
 //! which has a computer to control, gets the volume keys, and then they change nothing here.
 //!
+//! The orange keys for the music are ordinary keys for the app in front. An app that plays in the
+//! background, such as Music, has `pub fn mediaKey(self: *App, key: kit.Media) void`, and gets them
+//! there too, unless the app in front was opened with `takes_volume`.
+//!
 //! Fn+J is the system's too: it saves a screenshot, and the runtime says so over the app. After the
 //! screen timeout the system turns the backlight off, and the key that turns it on again goes to
 //! no app. A system with a screen that goes dark by itself has `pub fn screenWoke(self: *App) void`.
@@ -189,7 +193,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus, .hold, .level, .screenshot, .modifiers => {},
+            .tick, .sync, .focus, .hold, .level, .screenshot, .modifiers, .media => {},
         }
     }
 
@@ -417,7 +421,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         environment.apply(event);
         if (event == .battery and !hidden and becameLow(charge, &environment.status)) Notice.show(&notice, app, event, now);
         // Programs that run in the background get the time and the state from here.
-        if (keeps_open) child.share(io, host, event);
+        if (keeps_open) child.share(io, host, event, false);
         if (event == .sync) syncs += 1;
         if (event == .tick) manual_ms += event.tick;
         if (event == .focus) {
@@ -442,6 +446,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             continue;
         }
         if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, &held, app, event.tick)) return;
+        if (event == .media) {
+            if (@hasDecl(App, "mediaKey")) app.mediaKey(event.media);
+            needs_frame = true;
+            continue;
+        }
         // On Linux an app out of the front still reads the keys of the one in front.
         if (hidden and event == .key) continue;
         if (event == .modifiers) {
@@ -890,6 +899,58 @@ test "with an app in front the system changes the levels, and the app gets them 
         var heard: [512]u8 = undefined;
         try std.testing.expectEqualStrings(case.heard, try directory.dir.readFile(io, case.file, &heard));
     }
+}
+
+test "the keys for the music reach a program in the background, unless the one in front keeps them" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    // It writes down what it hears about the music, until B comes up or its input ends.
+    for ([_][]const u8{ "player", "front" }) |name| {
+        var text_buffer: [2 * std.fs.max_path_bytes]u8 = undefined;
+        try directory.dir.writeFile(io, .{ .sub_path = name, .data = try std.fmt.bufPrint(&text_buffer,
+            \\: > "{s}/{s}.heard"
+            \\while read -r line; do
+            \\  case "$line" in media*|"key down "*) echo "$line" >> "{s}/{s}.heard";; esac
+            \\  [ "$line" = "key up b" ] && exit 0
+            \\done
+            \\
+        , .{ folder, name, folder, name }) });
+    }
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input }, .environment = &map } };
+    var environment: Environment = .init();
+    var held: HeldKeys = .{};
+    var owner: Owner = .{};
+    var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+    const player = try std.fmt.bufPrint(&buffers[0], "{s}/player", .{folder});
+    const front = try std.fmt.bufPrint(&buffers[1], "{s}/front", .{folder});
+    defer child.endAll(io);
+    // In front it gets the key, as every app does.
+    try writer.writeStreamingAll(io, "key down play\nkey down fn+tab\n");
+    _ = try act(io, &host, &environment, &held, &owner, .{ .open = .{ .path = "/bin/sh", .argument = player, .name = "player", .background = true } });
+    for ([_]bool{ false, true }) |keeps| {
+        try writer.writeStreamingAll(io, if (keeps) "key down play\nkey up b\n" else "key down next\nkey repeat next\nkey up next\nkey up b\n");
+        _ = try act(io, &host, &environment, &held, &owner, .{ .open = .{ .path = "/bin/sh", .argument = front, .name = "front", .takes_volume = keeps } });
+        var heard: [128]u8 = undefined;
+        try std.testing.expectEqualStrings(if (keeps) "key down play\n" else "key down next\n", try directory.dir.readFile(io, "front.heard", &heard));
+    }
+    // From Home.
+    child.share(io, &host, .{ .key = .{ .key = .{ .named = .previous }, .down = true } }, false);
+    child.endAll(io);
+    var heard: [128]u8 = undefined;
+    try std.testing.expectEqualStrings("key down play\nmedia next\nmedia previous\n", try directory.dir.readFile(io, "player.heard", &heard));
 }
 
 test "Fn+J saves the screen of the app in front, and the first key in the dark only wakes the screen" {

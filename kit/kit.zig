@@ -105,6 +105,8 @@ pub const Date = date.Date;
 pub const DeviceControls = device_controls.DeviceControls;
 pub const Level = event.Level;
 pub const Levels = device_controls.Levels;
+/// The orange keys for the music, for an app that plays in the background: see app.zig.
+pub const Media = event.Media;
 /// The state of a checkbox: off, on or mixed.
 pub const Check = ui.screens.Check;
 /// A checkbox's state and keys: Enter turns it over.
