@@ -585,6 +585,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
+| `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
@@ -593,6 +594,29 @@ C++, Rust and OCaml get local time, the paths of files, the clipboard, SPI and t
 through the C interface (see below). Their own standard libraries run programs and write files, so
 commands, sound and WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
+
+#### A step that needs root
+
+An app runs as the user, and so do the files it writes. What only root may change is done by a
+**helper**: the app's own program, started a second time through `sudo -n`, which never asks for
+a password. Keyboard uses one for the USB gadget:
+
+| In the app | In the helper |
+| --- | --- |
+| `helper.start(io, "usb", .{ .root = true })` runs `sudo -n -- <its own path> --helper usb` | `kit.helper.serve`, the first line of `main`, runs the step of that name and refuses any other word |
+| `helper.poll()` reads the answer on each tick, without waiting | `keeper.ready("3f980000.usb 0 1")` or `keeper.failed("USB port in use")` |
+| `helper.end()` closes the pipe between them | `keeper.wait` returns false, and the step puts back what it changed |
+
+The pipe also closes when the app crashes or is killed, so the way back doesn't depend on the
+app. The helper has a process group of its own, so it isn't paused with an app that leaves the
+front. When sudo says no, the app shows `Needs root: sudo refused`.
+
+**Keyboard's gadget** ([gadget.zig](../apps/keyboard/src/gadget.zig)) shares the only USB device
+controller with ADB. The step makes its two functions in ADB's gadget, then unbinds it, links
+them and binds it again. The way back does the same without them. It works from what is there,
+not from what was done, so it also ends a change that failed half way, and a helper that was
+killed itself is put right by the next one. Tested with a stand-in for the kernel's files that
+fails at every step in turn; not yet on the device.
 
 **The clipboard** is one file, `clipboard` in `$XDG_RUNTIME_DIR/qubix`, which only the user can
 read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.paths.state`,
