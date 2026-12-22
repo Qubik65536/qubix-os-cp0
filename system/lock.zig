@@ -45,7 +45,7 @@ fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) vo
     const status = context.status;
     var network_buffer: [value_room]u8 = undefined;
     var battery_buffer: [16]u8 = undefined;
-    const charging = if (status.charging) " charging" else "";
+    const charging = if (status.charging) " charging" else if (status.plugged) " plugged in" else "";
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
         .{ "bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },

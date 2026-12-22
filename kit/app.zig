@@ -126,6 +126,7 @@ pub const Environment = struct {
             .key => {},
             .battery => |percent| self.status.battery = percent,
             .charging => |on| self.status.charging = on,
+            .plugged => |on| self.status.plugged = on,
             .wifi => |bars| self.status.wifi = bars,
             .clock => |time| self.status.clock = time,
             .date => |date| self.status.date = date,
@@ -144,9 +145,9 @@ pub const Environment = struct {
     pub fn stateLines(self: *const Environment, buffer: *[256]u8) []const u8 {
         const status = self.status;
         const state = [_]events.Event{
-            .{ .theme = self.theme_name }, .{ .battery = status.battery }, .{ .charging = status.charging },
-            .{ .wifi = status.wifi },      .{ .cap = status.cap },         .{ .clock = status.clock },
-            .{ .date = status.date },      .{ .uptime = status.uptime },   .{ .scale = self.scale },
+            .{ .theme = self.theme_name }, .{ .battery = status.battery }, .{ .charging = status.charging }, .{ .plugged = status.plugged },
+            .{ .wifi = status.wifi },      .{ .cap = status.cap },         .{ .clock = status.clock },       .{ .date = status.date },
+            .{ .uptime = status.uptime },  .{ .scale = self.scale },
         };
         var length: usize = 0;
         for (state) |event| length += event.print(buffer[length..]).len;

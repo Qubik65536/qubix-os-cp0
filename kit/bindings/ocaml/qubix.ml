@@ -35,6 +35,7 @@ type status = {
   day : int;
   uptime : int;
   cap : int;
+  plugged : bool;
 }
 
 (* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its

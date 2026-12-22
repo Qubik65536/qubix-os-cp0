@@ -111,7 +111,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `key down shift+a` | Shift with a letter: the app gets `A`, with Shift set, so a text field types the capital |
 | `key down sym+!` | a key typed with Sym: the app gets the character of the Sym layer, with Sym set |
 | `key repeat enter` | a held key that the keyboard sends again: a press with `repeat` set |
-| `battery 82`, `charging on` | the battery |
+| `battery 82`, `charging on`, `plugged on` | the battery, whether it takes current, and whether the device is on the charger |
 | `wifi 3` | signal strength, 0 to 4; 0 is off |
 | `clock 14:07`, `date 2026-12-18` | the time and the date, sent every minute |
 | `uptime 192` | minutes since the start of the device |

@@ -64,6 +64,7 @@ pub struct Theme {
 #[derive(Clone, Copy)]
 pub struct Status {
     pub battery: u8,
+    /// Current flows into the battery.
     pub charging: bool,
     pub wifi: u8,
     pub hour: u8,
@@ -73,6 +74,8 @@ pub struct Status {
     pub day: u8,
     pub uptime: u32,
     pub cap: u8,
+    /// On the charger, also when a full battery takes no current.
+    pub plugged: bool,
 }
 
 #[repr(C)]
@@ -2546,6 +2549,7 @@ pub mod stand_ins {
                 day: 19,
                 uptime: 192,
                 cap: 0,
+                plugged: false,
             },
             scale: 1,
             frame_size: (WIDTH * HEIGHT * 2) as usize,

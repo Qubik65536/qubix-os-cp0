@@ -218,6 +218,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours", .events = "", .subject = .colors },
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
+    .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
     .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
     .{ .name = "calculator", .events = device ++ calculator_lines ++ drafted("plot(square(x))"), .subject = .calculator },
     .{ .name = "calculator-orange", .events = device ++ "theme orange\n" ++ calculator_lines, .subject = .calculator, .in_documents = false },

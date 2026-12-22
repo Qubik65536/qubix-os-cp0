@@ -203,7 +203,7 @@ let theme shade =
   }
 
 let status =
-  { Qubix.battery = 82; charging = false; wifi = 3; hour = 14; minute = 7; year = 2026; month = 12; day = 18; uptime = 192; cap = 0 }
+  { Qubix.battery = 82; charging = false; wifi = 3; hour = 14; minute = 7; year = 2026; month = 12; day = 18; uptime = 192; cap = 0; plugged = false }
 
 let test_rendering () =
   List.iter

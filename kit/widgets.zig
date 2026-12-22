@@ -33,7 +33,10 @@ pub const title_room: usize = 22;
 /// The state of the device that screens can show.
 pub const DeviceStatus = struct {
     battery: u8 = 100,
+    /// Current flows into the battery.
     charging: bool = false,
+    /// On the charger, also when a full battery takes no current.
+    plugged: bool = false,
     wifi: u3 = 0,
     clock: [2]u8 = .{ 0, 0 },
     date: Date = .{},
@@ -60,6 +63,25 @@ fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32,
         const color = if (index < strength) theme.text else theme.wallpaper;
         canvas.fill(.{ .x = x + step * 4, .y = bottom - height, .w = 3, .h = height }, color);
     }
+}
+
+/// A lightning bolt in the place of the percent sign, for a device on the charger.
+fn drawBolt(canvas: *Canvas, x: i32, top: i32, color: canvases.Color) void {
+    const bolt = [_][]const u8{
+        "....##.",
+        "...##..",
+        "..###..",
+        ".###...",
+        "#######",
+        "...###.",
+        "..###..",
+        "..##...",
+        ".##....",
+        ".#.....",
+    };
+    for (bolt, 0..) |row, y| for (row, 0..) |dot, column| {
+        if (dot == '#') canvas.fill(.{ .x = x + @as(i32, @intCast(column)), .y = top + @as(i32, @intCast(y)), .w = 1, .h = 1 }, color);
+    };
 }
 
 /// How a long title is cut: a name keeps its start and ends in ~; a path keeps its end, after
@@ -94,10 +116,12 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     var title_buffer: [4 * title_room]u8 = undefined;
     mono.draw(canvas, title_x, top, fittedTitle(title, how, &title_buffer), theme.highlight);
 
-    var battery_buffer: [8]u8 = undefined;
-    const unit = if (status.charging) "+" else "%";
-    const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, unit }) catch unreachable;
-    mono.drawRightAligned(canvas, status_right, top, battery, theme.text);
+    var battery_buffer: [4]u8 = undefined;
+    const on_charger = status.charging or status.plugged;
+    const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
+    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, theme.text);
+    // In the highlight colour while the battery takes current, and muted when it is full.
+    if (on_charger) drawBolt(canvas, status_right - mono.advance + 1, top, if (status.charging) theme.highlight else theme.icon);
 
     var clock_buffer: [5]u8 = undefined;
     const clock = std.fmt.bufPrint(&clock_buffer, "{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }) catch unreachable;

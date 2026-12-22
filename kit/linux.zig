@@ -105,6 +105,7 @@ const Framebuffer = struct {
 const State = struct {
     battery: u8 = 100,
     charging: bool = false,
+    plugged: bool = false,
     wifi: u3 = 0,
     clock: [2]u8 = .{ 0, 0 },
     date: Date = .{},
@@ -133,8 +134,10 @@ fn readBattery(io: std.Io, supplies: Dir, state: *State) !void {
         if (!std.mem.eql(u8, kind, "Battery")) continue;
         state.battery = @intCast(@min(readNumber(io, supply, "capacity") orelse continue, 100));
         const status = readText(io, supply, "status", &buffer) orelse "";
-        // A full battery counts as charging as long as the cable is plugged in.
-        state.charging = std.mem.eql(u8, status, "Charging") or std.mem.eql(u8, status, "Full");
+        state.charging = std.mem.eql(u8, status, "Charging");
+        // On the charger, a full battery takes no current. The chip then says "Not charging", also
+        // at 97% or so, until the level has dropped further.
+        state.plugged = state.charging or std.mem.eql(u8, status, "Not charging") or std.mem.eql(u8, status, "Full");
         return;
     }
 }
@@ -502,7 +505,13 @@ test "the battery is found among the power supplies" {
     var state: State = .{};
     try readBattery(io, supplies.dir, &state);
     try std.testing.expectEqual(63, state.battery);
-    try std.testing.expect(state.charging);
+    try std.testing.expect(state.charging and state.plugged);
+    for ([_]struct { []const u8, bool }{ .{ "Discharging\n", false }, .{ "Not charging\n", true }, .{ "Full\n", true }, .{ "Unknown\n", false } }) |case| {
+        try supplies.dir.writeFile(io, .{ .sub_path = "bq27220-0/status", .data = case[0] });
+        try readBattery(io, supplies.dir, &state);
+        try std.testing.expect(!state.charging);
+        try std.testing.expectEqual(case[1], state.plugged);
+    }
 }
 
 test "the signal becomes bars" {

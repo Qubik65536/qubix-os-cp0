@@ -6,6 +6,7 @@
 //!     key down enter        key up enter        key down ctrl+c     key down fn+tab
 //!     key down shift+a      key repeat enter    key down sym+!
 //!     battery 82            charging on         wifi 3
+//!     plugged on
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
 //!     tick 100              sync                focus off
@@ -120,7 +121,10 @@ pub const Hold = struct { key: enum { esc, tab }, ms: u32 };
 pub const Event = union(enum) {
     key: KeyEvent,
     battery: u8,
+    /// Current flows into the battery.
     charging: bool,
+    /// On the charger, also when a full battery takes no current.
+    plugged: bool,
     /// Signal strength in bars, 0 to 4. 0 means that Wi-Fi is off.
     wifi: u3,
     cap: Cap,
@@ -155,6 +159,7 @@ pub const Event = union(enum) {
             return .{ .battery = @min(percent, 100) };
         }
         if (std.mem.eql(u8, kind, "charging")) return .{ .charging = std.mem.eql(u8, value, "on") };
+        if (std.mem.eql(u8, kind, "plugged")) return .{ .plugged = std.mem.eql(u8, value, "on") };
         if (std.mem.eql(u8, kind, "wifi")) {
             const bars = std.fmt.parseInt(u3, value, 10) catch return error.UnknownEvent;
             return .{ .wifi = @min(bars, 4) };
@@ -185,6 +190,7 @@ pub const Event = union(enum) {
             .key, .tick, .sync => "",
             .battery => |percent| std.fmt.bufPrint(buffer, "battery {d}\n", .{percent}),
             .charging => |on| std.fmt.bufPrint(buffer, "charging {s}\n", .{if (on) "on" else "off"}),
+            .plugged => |on| std.fmt.bufPrint(buffer, "plugged {s}\n", .{if (on) "on" else "off"}),
             .wifi => |bars| std.fmt.bufPrint(buffer, "wifi {d}\n", .{bars}),
             .cap => |cap| std.fmt.bufPrint(buffer, "cap {t}\n", .{cap}),
             .clock => |time| std.fmt.bufPrint(buffer, "clock {d:0>2}:{d:0>2}\n", .{ time[0], time[1] }),
@@ -309,7 +315,7 @@ test "the focus comes and goes" {
 
 test "device state is written as it is read" {
     var buffer: [32]u8 = undefined;
-    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off" }) |line| {
+    for ([_][]const u8{ "battery 82", "charging on", "plugged on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off" }) |line| {
         const printed = (try Event.parse(line)).print(&buffer);
         try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
     }
