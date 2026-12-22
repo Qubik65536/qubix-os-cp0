@@ -100,6 +100,12 @@ fn scaleLength(most: f64) f64 {
 pub const Gps = struct {
     io: std.Io,
     source: Source = .none,
+    /// Why there is no receiver, for the screen, when more is known than that.
+    problem: ?[]const u8 = null,
+    /// The port that is read, for the message when nothing arrives on it.
+    port: []const u8 = "",
+    /// A sentence has arrived from the device.
+    was_heard: bool = false,
     reading: nmea.Reading = .{},
     track: Track = .{},
     recording: bool = false,
@@ -125,7 +131,10 @@ pub const Gps = struct {
     /// One sentence. GGA ends a second, so the point goes into the track then.
     fn take(self: *Gps, line: []const u8) void {
         const kind = nmea.apply(line, &self.reading);
-        if (kind != .invalid) self.silent_ms = 0;
+        if (kind != .invalid) {
+            self.silent_ms = 0;
+            self.was_heard = true;
+        }
         if (kind != .gga or !self.recording) return;
         const reading = self.reading;
         if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
@@ -177,6 +186,11 @@ pub const Gps = struct {
 
     fn isSilent(self: *const Gps) bool {
         return self.source == .device and self.silent_ms >= silent_after_ms;
+    }
+
+    /// Nothing has come from the port since the app opened it, so there may be no receiver.
+    fn hearsNothing(self: *const Gps) bool {
+        return self.port.len > 0 and self.isSilent() and !self.was_heard and !self.recording;
     }
 
     /// One tick of a device: what it sent, or the end of the fix once it has been silent.
@@ -319,7 +333,11 @@ pub const Gps = struct {
         ui.title(self.page.title());
         if (self.source == .none) {
             ui.hint("esc", "back");
-            return ui.add(ui.emptyState("No GPS.", .{ .detail = "Plug in the LoRa cap, which has one. QUBIX_GPS names its serial port, or a file of NMEA sentences." }));
+            return ui.add(ui.emptyState("No GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one. QUBIX_GPS names its serial port, or a file of NMEA sentences." }));
+        }
+        if (self.hearsNothing()) {
+            ui.hint("esc", "back");
+            return ui.add(ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing on {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) }));
         }
         ui.hint("ent", if (self.recording) "stop" else "record");
         ui.hint("z/c", "page");
@@ -444,6 +462,25 @@ test "a device is read until nothing is left, however much waits" {
     while (lines.next()) |line| _ = nmea.apply(line, &last);
     try std.testing.expectEqual(last, gps.reading);
     try std.testing.expectEqual(8, gps.pending_len);
+}
+
+test "a port without a receiver says so, until a sentence comes" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "port", .data = "" });
+    const port = try directory.dir.openFile(io, "port", .{});
+    defer port.close(io);
+    test_gps = .{ .io = io, .source = .{ .device = port }, .port = "/dev/serial0" };
+    const gps = &test_gps;
+    gps.tick(silent_after_ms - 1);
+    try std.testing.expect(!gps.hearsNothing());
+    gps.tick(1);
+    try std.testing.expect(gps.hearsNothing());
+    gps.take(sample[0..std.mem.indexOfScalar(u8, sample, '\n').?]);
+    gps.silent_ms = silent_after_ms;
+    try std.testing.expect(!gps.hearsNothing());
 }
 
 test "a receiver that falls silent loses its fix, and the track gets a gap" {
