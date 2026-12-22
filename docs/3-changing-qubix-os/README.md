@@ -124,7 +124,7 @@ of each app, such as [that of Messages](../../apps/messages/README.md), explains
 
 ## All Decisions
 
-Each page has a table with every choice and its reason, also those that the agent made alone. What the owner asked for is marked there. These links lead to the tables:
+Each page has a table with its choices and their reasons. A few rows say that the owner asked for something, but most don't say who decided. These links lead to the tables:
 
 | Area | Decisions |
 | --- | --- |
