@@ -4,13 +4,13 @@
 const std = @import("std");
 const kit = @import("kit");
 const apt = @import("apt.zig");
-const debian = @import("debian.zig");
 const lists = @import("lists.zig");
 const official = @import("official.zig");
 const reasons = @import("reasons.zig");
 const shelves = @import("shelf.zig");
-const Text = @import("text.zig").Text;
 
+const debian = kit.debian;
+const Text = kit.Text;
 const Hint = kit.widgets.Hint;
 const Tab = lists.Tab;
 

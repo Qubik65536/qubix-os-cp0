@@ -8,10 +8,10 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const debian = @import("debian.zig");
 const catalogues = @import("catalogue.zig");
 const max_place = @import("source.zig").max_place;
 
+const debian = kit.debian;
 const Allocator = std.mem.Allocator;
 
 /// The largest registry the Store reads, and the most apps it keeps.

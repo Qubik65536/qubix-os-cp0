@@ -7,7 +7,7 @@ const kit = @import("kit");
 const catalogues = @import("catalogue.zig");
 const package = @import("package.zig");
 const versions = @import("version.zig");
-const Text = @import("text.zig").Text;
+const Text = kit.Text;
 
 pub const work_name = ".qubix-store";
 pub const max_installed = 64;

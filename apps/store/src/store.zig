@@ -18,7 +18,7 @@ const official_catalogue = @import("official.zig");
 const official_screen = @import("official_screen.zig");
 const reasons = @import("reasons.zig");
 const sources = @import("source.zig");
-const Text = @import("text.zig").Text;
+const Text = kit.Text;
 
 const Catalogue = catalogues.Catalogue;
 const Folders = installed_apps.Folders;

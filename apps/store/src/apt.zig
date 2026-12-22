@@ -16,28 +16,27 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
-const debian = @import("debian.zig");
 const official = @import("official.zig");
 const package = @import("package.zig");
 const reasons = @import("reasons.zig");
 const sources = @import("source.zig");
-const Text = @import("text.zig").Text;
+
+const debian = kit.debian;
+const Text = kit.Text;
 
 /// The largest package the Store downloads.
 const max_size = 256 << 20;
 /// Room to leave on the disk beside the download and the unpacked app.
 const spare_room = 16 << 20;
 const inspect_timeout_ms = 30_000;
-const nothing_changed = "Nothing changed.";
+const nothing_changed = kit.apt.nothing_changed;
 
 /// The programs that a job runs. Tests give their own.
 pub const Tools = struct {
     /// Checks the user's password.
     sudo: []const u8 = "sudo",
-    /// apt-get as root. This is the only place that says how the Store gets root. sudo starts
-    /// a program with few variables, so those for apt are named here: its errors in English,
-    /// for reasonIn, and no questions.
-    apt: []const []const u8 = &.{ "sudo", "-n", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get" },
+    /// apt-get as root. Nothing else of the Store's runs as root.
+    apt: []const []const u8 = &kit.apt.program,
     /// Whether the Store asks for the password when sudo wants one. The emulator doesn't.
     asks: bool = true,
     /// Reads the fields of a package.
@@ -46,109 +45,11 @@ pub const Tools = struct {
     is_device: bool = builtin.os.tag == .linux and builtin.cpu.arch == .aarch64,
 };
 
-const Arguments = struct {
-    list: [16][]const u8 = undefined,
-    count: usize = 0,
-
-    fn init(parts: []const []const []const u8) Arguments {
-        var arguments: Arguments = .{};
-        for (parts) |part| for (part) |argument| {
-            arguments.list[arguments.count] = argument;
-            arguments.count += 1;
-        };
-        return arguments;
-    }
-
-    fn slice(self: *const Arguments) []const []const u8 {
-        return self.list[0..self.count];
-    }
-};
-
-/// apt reports its progress on its standard output, which sudo leaves open.
-const status_option = [_][]const u8{ "-o", "APT::Status-Fd=1" };
-
-/// Installs a package file, or updates to it, and keeps the settings files that the user changed.
-fn installArguments(tools: *const Tools, path: []const u8) Arguments {
-    return .init(&.{ tools.apt, &.{ "install", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{path} });
-}
-
-fn removeArguments(tools: *const Tools, name: []const u8) Arguments {
-    return .init(&.{ tools.apt, &.{ "remove", "-y" }, &status_option, &.{name} });
-}
-
-/// How far apt is: it fetches what the package needs, then installs.
-const Progress = struct { is_fetching: bool, percent: u8 };
-
-/// Reads a progress line of apt's, such as "pmstatus:dice:40.0000:Unpacking dice (arm64)" or
-/// "dlstatus:1:12.5:Retrieving file 1 of 2".
-fn progressIn(line: []const u8) ?Progress {
-    const is_fetching = std.mem.startsWith(u8, line, "dlstatus:");
-    if (!is_fetching and !std.mem.startsWith(u8, line, "pmstatus:")) return null;
-    var fields = std.mem.splitScalar(u8, line["pmstatus:".len..], ':');
-    // The package's name may have an architecture after a colon of its own.
-    _ = fields.next();
-    while (fields.next()) |field| {
-        const whole = field[0 .. std.mem.indexOfScalar(u8, field, '.') orelse field.len];
-        const percent = std.fmt.parseInt(u8, whole, 10) catch continue;
-        return .{ .is_fetching = is_fetching, .percent = @min(percent, 100) };
-    }
-    return null;
-}
-
-fn hasAny(text: []const u8, wanted: []const []const u8) bool {
-    for (wanted) |each| if (std.mem.indexOf(u8, text, each) != null) return true;
-    return false;
-}
-
-/// Whether sudo stopped before apt ran: then it alone has written, in the user's language.
-fn isOnlySudo(log: []const u8) bool {
-    var lines = std.mem.tokenizeAny(u8, log, "\r\n");
-    var count: usize = 0;
-    while (lines.next()) |line| : (count += 1) if (!std.mem.startsWith(u8, line, "sudo:")) return false;
-    return count > 0;
-}
-
-/// Why apt failed, from the end of what it wrote.
-fn reasonIn(log: []const u8) anyerror {
-    if (hasAny(log, &.{"apt-get: command not found"})) return error.NoApt;
-    if (isOnlySudo(log) or hasAny(log, &.{ "are you root?", "is not allowed to execute", "not in the sudoers" })) return error.NoRoot;
-    if (hasAny(log, &.{ "Could not get lock", "frontend lock", "locked by another process" })) return error.AptBusy;
-    if (hasAny(log, &.{ "No space left on device", "enough free space" })) return error.NoSpaceLeft;
-    if (hasAny(log, &.{"Read-only file system"})) return error.ReadOnlyFileSystem;
-    if (hasAny(log, &.{"dpkg was interrupted"})) return error.AptInterrupted;
-    if (hasAny(log, &.{"does not match system"})) return error.WrongArchitecture;
-    if (hasAny(log, &.{ "Failed to fetch", "Unable to fetch", "Temporary failure resolving", "Could not resolve", "Could not connect" })) return error.CantFetch;
-    if (hasAny(log, &.{ "unmet dependencies", "held broken packages", "Unable to correct problems", "dependency problems" })) return error.BrokenDependencies;
-    return error.AptFailed;
-}
-
-/// The last error that apt wrote, without its "E: ".
-fn lastError(log: []const u8) []const u8 {
-    var lines = std.mem.splitBackwardsScalar(u8, log, '\n');
-    while (lines.next()) |line| if (std.mem.cutPrefix(u8, line, "E: ")) |text| return std.mem.trim(u8, text, " \r");
-    return "";
-}
-
-fn firstLine(log: []const u8) []const u8 {
-    return log[0 .. std.mem.indexOfAny(u8, log, "\r\n") orelse log.len];
-}
-
-/// What a failure says on the screen: what is wrong, and what follows from it or to do.
-pub const Reason = struct { message: []const u8, note: []const u8 = nothing_changed };
-
-fn describe(problem: anyerror) Reason {
+/// What a failure says on the screen.
+fn describe(problem: anyerror) kit.apt.Reason {
+    if (kit.apt.describe(problem)) |reason| return reason;
     return switch (problem) {
         error.NotTheDevice => .{ .message = "Installing needs the device.", .note = "Here the Store only shows the apps." },
-        error.NoApt => .{ .message = "This system has no apt or no sudo." },
-        error.NoRoot => .{ .message = "sudo refused to run apt as root." },
-        error.AptBusy => .{ .message = "Another apt is running.", .note = "Try again when it has finished." },
-        error.NoSpaceLeft, error.DiskQuota => .{ .message = "The disk is full.", .note = "Free some space, then try again." },
-        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => .{ .message = "The disk can't be written." },
-        error.AptInterrupted => .{ .message = "An earlier install was interrupted.", .note = "Run: sudo dpkg --configure -a" },
-        error.WrongArchitecture => .{ .message = "The package isn't for this device." },
-        error.CantFetch => .{ .message = "Can't fetch the packages it needs.", .note = "Check the network, then try again." },
-        error.BrokenDependencies => .{ .message = "Packages it needs can't be installed.", .note = "apt can't find them, or they clash." },
-        error.AptFailed => .{ .message = "apt failed.", .note = "" },
         error.TooLarge => .{ .message = "The package is over 256 MB." },
         error.WrongPackage => .{ .message = "The download is another package." },
         error.NoWorkFolder => .{ .message = "There is no home folder." },
@@ -157,47 +58,7 @@ fn describe(problem: anyerror) Reason {
     };
 }
 
-/// The bytes free on the disk of a folder, or null where the system doesn't say.
-fn freeSpace(folder: std.Io.Dir) ?u64 {
-    if (builtin.os.tag != .linux or @sizeOf(usize) != 8) return null;
-    // struct statfs: its second word is the size of a block, its fifth the blocks that are free
-    // for a user.
-    var words: [32]u64 = @splat(0);
-    const result = std.os.linux.syscall2(.fstatfs, @bitCast(@as(isize, folder.handle)), @intFromPtr(&words));
-    return if (std.os.linux.errno(result) == .SUCCESS) words[1] *| words[4] else null;
-}
-
-/// How a program ended, or null while it runs: its exit code, or 255 after a signal.
-fn exitCode(pid: std.process.Child.Id) ?u8 {
-    if (builtin.os.tag == .windows) return 255;
-    const W = std.posix.W;
-    var status: c_int = 0;
-    if (builtin.os.tag == .linux) {
-        const result = std.os.linux.waitpid(pid, &status, W.NOHANG);
-        switch (std.os.linux.errno(result)) {
-            .SUCCESS => if (result == 0) return null,
-            .INTR => return null,
-            else => return 255,
-        }
-    } else {
-        const result = std.c.waitpid(pid, &status, W.NOHANG);
-        if (result == 0 or (result < 0 and std.c.errno(result) == .INTR)) return null;
-        if (result < 0) return 255;
-    }
-    const bits: u32 = @bitCast(status);
-    return if (W.IFEXITED(bits)) W.EXITSTATUS(bits) else 255;
-}
-
 const file_start = "job-";
-
-/// Whether a program still holds the lock on a job's log.
-fn isLocked(io: std.Io, folder: std.Io.Dir, stem: []const u8) bool {
-    var buffer: [80]u8 = undefined;
-    const name = std.fmt.bufPrint(&buffer, "{s}.log", .{stem}) catch return true;
-    const log = folder.openFile(io, name, .{ .lock = .exclusive, .lock_nonblocking = true }) catch |err| return err != error.FileNotFound;
-    log.close(io);
-    return false;
-}
 
 /// Deletes the files of jobs that have ended, such as a download that a flat battery cut short.
 fn sweep(io: std.Io, folder: std.Io.Dir) void {
@@ -214,7 +75,7 @@ fn sweep(io: std.Io, folder: std.Io.Dir) void {
     // The packages first, since a log says whether its package is in use.
     for ([_][]const u8{ ".deb", ".log" }) |ending| for (names[0..count]) |*name| {
         const stem = std.mem.cutSuffix(u8, name.get(), ending) orelse continue;
-        if (!isLocked(io, folder, stem)) folder.deleteFile(io, name.get()) catch {};
+        if (!kit.apt.isLocked(io, folder, stem)) folder.deleteFile(io, name.get()) catch {};
     };
 }
 
@@ -257,16 +118,12 @@ pub const Job = struct {
     transfer: sources.Transfer = .{},
     inspection: ?kit.Job = null,
     inspected: [256]u8 = undefined,
-    pid: std.process.Child.Id = undefined,
+    apt: kit.apt.Run = .{},
     /// The user gave the password, so sudo refuses for another reason now.
     given: bool = false,
     /// apt has run, so the installed packages may have changed, also when it failed.
     has_run: bool = false,
-    progress: Progress = .{ .is_fetching = true, .percent = 0 },
-    /// How much of the log was read, and the start of a line that hasn't ended.
-    read_to: u64 = 0,
-    line: [512]u8 = undefined,
-    line_length: usize = 0,
+    progress: kit.apt.Progress = .{ .is_fetching = true, .percent = 0 },
     message: Text(48) = .{},
     note: Text(160) = .{},
 
@@ -353,7 +210,7 @@ pub const Job = struct {
     fn startDownload(self: *Job, url: []const u8, work_folder: ?[]const u8) !void {
         if (self.size > max_size) return error.TooLarge;
         try self.open(work_folder);
-        try self.checkSpace(freeSpace(self.folder.?));
+        try self.checkSpace(kit.apt.freeSpace(self.folder.?));
         var buffer: [64]u8 = undefined;
         self.deb = try self.folder.?.createFile(self.io, self.fileName("deb", &buffer), .{});
         try self.transfer.start(self.io, url, .{ .file = self.deb.? }, self.size);
@@ -366,17 +223,8 @@ pub const Job = struct {
         self.startDownload(entry.url, work_folder) catch |err| self.fail(err);
     }
 
-    fn run(self: *Job, arguments: Arguments) !void {
-        const log = self.log.?;
-        const child = std.process.spawn(self.io, .{
-            .argv = arguments.slice(),
-            .stdin = .ignore,
-            .stdout = .{ .file = log },
-            .stderr = .{ .file = log },
-            // A group of its own: the system pauses the Store's group when it leaves the front.
-            .pgid = if (builtin.os.tag == .windows) null else 0,
-        }) catch |err| return if (err == error.FileNotFound) error.NoApt else err;
-        self.pid = child.id orelse return error.AptFailed;
+    fn run(self: *Job, arguments: kit.apt.Arguments) !void {
+        self.apt = try .start(self.io, self.log.?, arguments, self.progress);
         self.has_run = true;
         self.phase = .running;
     }
@@ -386,8 +234,6 @@ pub const Job = struct {
         self.log.?.close(self.io);
         self.log = null;
         try self.openLog();
-        self.read_to = 0;
-        self.line_length = 0;
         self.has_run = false;
         self.phase = .locked;
     }
@@ -399,9 +245,9 @@ pub const Job = struct {
     }
 
     fn runApt(self: *Job) !void {
-        if (self.kind == .remove) return self.run(removeArguments(&self.tools, self.name.get()));
+        if (self.kind == .remove) return self.run(kit.apt.removeArguments(self.tools.apt, self.name.get()));
         var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        try self.run(installArguments(&self.tools, try self.debPath(&path)));
+        try self.run(kit.apt.installArguments(self.tools.apt, try self.debPath(&path)));
     }
 
     /// Starts to remove an installed package. Its settings files stay, as with apt remove.
@@ -456,41 +302,23 @@ pub const Job = struct {
         try self.runApt();
     }
 
-    /// Reads what apt has written since the last look, for its progress.
-    fn follow(self: *Job) void {
-        while (true) {
-            const count = self.log.?.readPositional(self.io, &.{self.line[self.line_length..]}, self.read_to) catch return;
-            if (count == 0) return;
-            self.read_to += count;
-            self.line_length += count;
-            var start: usize = 0;
-            while (std.mem.indexOfScalarPos(u8, self.line[0..self.line_length], start, '\n')) |end| : (start = end + 1) {
-                if (progressIn(self.line[start..end])) |progress| self.progress = progress;
-            }
-            std.mem.copyForwards(u8, &self.line, self.line[start..self.line_length]);
-            self.line_length -= start;
-            // A line longer than the buffer is no progress line.
-            if (self.line_length == self.line.len) self.line_length = 0;
-        }
-    }
-
     fn finishRun(self: *Job) !void {
-        const code = exitCode(self.pid) orelse return;
-        self.follow();
+        const code = self.apt.ended() orelse return;
+        self.progress = self.apt.progress;
         if (code == 0) {
             self.clear(false);
             self.phase = .done;
             return;
         }
         var tail: [8 * 1024]u8 = undefined;
-        const length = self.log.?.readPositionalAll(self.io, &tail, self.read_to -| tail.len) catch 0;
-        const problem = reasonIn(tail[0..length]);
-        if (problem == error.NoRoot and isOnlySudo(tail[0..length])) {
+        const said = self.apt.said(&tail);
+        const problem = kit.apt.reasonIn(said);
+        if (problem == error.NoRoot and kit.apt.isOnlySudo(said)) {
             if (self.tools.asks and !self.given) return self.lock();
             // What sudo said, such as that it wants the password every time.
-            self.note.set(firstLine(tail[0..length]));
+            self.note.set(kit.apt.firstLine(said));
         }
-        if (problem == error.AptFailed) self.note.set(lastError(tail[0..length]));
+        if (problem == error.AptFailed) self.note.set(kit.apt.lastError(said));
         return problem;
     }
 
@@ -500,7 +328,8 @@ pub const Job = struct {
             .downloading => self.download(elapsed_ms) catch |err| self.fail(err),
             .checking => self.check() catch |err| self.fail(err),
             .running => {
-                self.follow();
+                self.apt.follow();
+                self.progress = self.apt.progress;
                 self.finishRun() catch |err| self.fail(err);
             },
             else => {},
@@ -606,49 +435,11 @@ var fake: Fake = undefined;
 // Too large for the stack, with its buffers.
 var test_job: Job = .{};
 
-test "the commands are lists of arguments, with root in one place" {
-    const tools: Tools = .{};
-    const install = installArguments(&tools, "/work/job-1.deb");
-    const expected = [_][]const u8{ "sudo", "-n", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "/work/job-1.deb" };
-    try testing.expectEqual(expected.len, install.count);
-    for (expected, install.slice()) |left, right| try testing.expectEqualStrings(left, right);
-    const remove = removeArguments(&tools, "pocket-dice");
-    try testing.expectEqualStrings("remove", remove.slice()[5]);
-    try testing.expectEqualStrings("pocket-dice", remove.slice()[remove.count - 1]);
-}
-
-test "apt's progress lines" {
-    try testing.expectEqual(Progress{ .is_fetching = false, .percent = 40 }, progressIn("pmstatus:dice:40.0000:Unpacking dice (arm64)").?);
-    try testing.expectEqual(Progress{ .is_fetching = false, .percent = 7 }, progressIn("pmstatus:libc6:arm64:7.5:Configuring").?);
-    try testing.expectEqual(Progress{ .is_fetching = true, .percent = 12 }, progressIn("dlstatus:1:12.5:Retrieving file 1 of 2").?);
-    for ([_][]const u8{ "", "pmstatus:", "pmstatus:dice", "Reading package lists...", "pmerror:dice:40.0:failed" }) |line| try testing.expectEqual(null, progressIn(line));
-}
-
-test "apt's errors in plain words" {
-    const cases = [_]struct { []const u8, anyerror }{
-        .{ "sudo: a password is required\n", error.NoRoot },
-        .{ "E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?\n", error.NoRoot },
-        .{ "sudo: apt-get: command not found\n", error.NoApt },
-        // sudo only grumbles here, and apt went on.
-        .{ "sudo: unable to resolve host sample: Name or service not known\nE: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 812 (apt-get)\n", error.AptBusy },
-        .{ "dpkg: error processing archive x.deb (--unpack): cannot copy extracted data: failed to write (No space left on device)\nE: Sub-process /usr/bin/dpkg returned an error code (1)\n", error.NoSpaceLeft },
-        .{ "E: You don't have enough free space in /var/cache/apt/archives/.\n", error.NoSpaceLeft },
-        .{ "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\n", error.AptInterrupted },
-        .{ "Err:1 http://deb.example.org stable InRelease\n  Temporary failure resolving 'deb.example.org'\nE: Unable to fetch some archives, maybe run apt-get update\n", error.CantFetch },
-        .{ "The following packages have unmet dependencies:\n dice : Depends: libdice1 but it is not installable\nE: Unable to correct problems, you have held broken packages.\n", error.BrokenDependencies },
-        .{ "dpkg: error processing archive x.deb (--unpack):\n package architecture (arm64) does not match system (armhf)\n", error.WrongArchitecture },
-        .{ "E: Something new\n", error.AptFailed },
-        .{ "", error.AptFailed },
-    };
-    for (cases) |case| {
-        try testing.expectEqual(case[1], reasonIn(case[0]));
-    }
-    for ([_]anyerror{ error.NotTheDevice, error.NoApt, error.NoRoot, error.AptBusy, error.NoSpaceLeft, error.AccessDenied, error.AptInterrupted, error.WrongArchitecture, error.CantFetch, error.BrokenDependencies, error.TooLarge, error.WrongPackage, error.HttpStatus }) |problem| {
+test "every failure is short enough for a line of the screen" {
+    for ([_]anyerror{ error.NotTheDevice, error.NoApt, error.NoRoot, error.TooLarge, error.WrongPackage, error.HttpStatus }) |problem| {
         const reason = describe(problem);
-        // A line across the screen.
         try testing.expect(reason.message.len <= 38 and reason.note.len <= 38);
     }
-    try testing.expectEqualStrings("Something new", lastError("E: First\nE: Something new\nW: a warning\n"));
 }
 
 test "an install downloads, checks and runs apt on the file, and cleans up" {
@@ -736,15 +527,6 @@ test "a disk without room for the package says how much it needs" {
     try test_job.checkSpace(216 << 20);
     // Where the system doesn't say, the write itself fails on a full disk.
     try test_job.checkSpace(null);
-}
-
-test "Linux says how much of the disk is free" {
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
-    var directory = testing.tmpDir(.{});
-    defer directory.cleanup();
-    const free = freeSpace(directory.dir) orelse return error.NoAnswer;
-    // Blocks counted as bytes would be too few, and a wrong field far too many.
-    try testing.expect(free > 1 << 20 and free < 1 << 50);
 }
 
 test "apt goes on when the Store quits, and its files stay until it ends" {

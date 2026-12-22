@@ -31,12 +31,16 @@ pub const pinyin_protocol = @import("pinyin_protocol.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
+/// Runs apt-get as root: its commands, progress and errors. See apt.zig.
+pub const apt = @import("apt.zig");
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
 /// The power, pins and overlay that a cap needs while its app runs, and the lines of `--check`.
 pub const caps = @import("caps.zig");
 /// The text that apps copy and paste, shared by all of them.
 pub const clipboard = @import("clipboard.zig");
+/// Debian packages: valid names and versions, which version is newer, and what dpkg has installed.
+pub const debian = @import("debian.zig");
 /// The example of the system's tour that the app was opened for, and how it reports it done.
 pub const example = @import("example.zig");
 /// A second run of the app's own program, with root if it needs it, for a change of the system
@@ -140,6 +144,8 @@ pub const SliderState = ui.controls.SliderState;
 pub const StepperState = ui.controls.StepperState;
 /// A setting that is on or off, with its key: Enter turns it over.
 pub const SwitchState = ui.controls.SwitchState;
+/// Short text kept inside a struct. See text.zig.
+pub const Text = @import("text.zig").Text;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
 pub const Role = ui.Role;
@@ -317,5 +323,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

@@ -8,12 +8,12 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const debian = @import("debian.zig");
 const lists = @import("lists.zig");
 const official = @import("official.zig");
 const sources = @import("source.zig");
-const Text = @import("text.zig").Text;
 
+const debian = kit.debian;
+const Text = kit.Text;
 const Allocator = std.mem.Allocator;
 const Catalogue = official.Catalogue;
 const Status = lists.Status;

@@ -4,12 +4,13 @@
 //! Until the app moves in, cancelling leaves everything as it was.
 
 const std = @import("std");
+const kit = @import("kit");
 const catalogues = @import("catalogue.zig");
 const installed_apps = @import("installed.zig");
 const package = @import("package.zig");
 const sources = @import("source.zig");
 const versions = @import("version.zig");
-const Text = @import("text.zig").Text;
+const Text = kit.Text;
 
 const Folders = installed_apps.Folders;
 

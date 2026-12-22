@@ -73,7 +73,6 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("apt.zig");
     _ = @import("catalogue.zig");
-    _ = @import("debian.zig");
     _ = @import("installed.zig");
     _ = @import("job.zig");
     _ = @import("lists.zig");
@@ -83,6 +82,5 @@ test {
     _ = @import("shelf.zig");
     _ = @import("source.zig");
     _ = @import("store.zig");
-    _ = @import("text.zig");
     _ = @import("version.zig");
 }
