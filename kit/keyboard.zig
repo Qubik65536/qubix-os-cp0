@@ -30,6 +30,15 @@ const function_codes = [_]u16{ function_code, 464 };
 /// What the Sym key of the device sends.
 const sym_code = 383;
 
+/// The keys that are down, a bit for each code, as Linux gives them.
+pub const KeysDown = [96]u8;
+
+fn isDown(keys: *const KeysDown, codes: []const u16) bool {
+    return for (codes) |code| {
+        if (keys[code / 8] >> @intCast(code % 8) & 1 != 0) break true;
+    } else false;
+}
+
 /// The first code of each row of letters, see input-event-codes.h of Linux.
 const letter_rows = [_]struct { first: u16, letters: []const u8 }{
     .{ .first = 16, .letters = "qwertyuiop" },
@@ -172,6 +181,16 @@ pub const Decoder = struct {
         return .{ .ctrl = self.ctrl, .alt = self.alt, .shift = self.shift, .sym = self.sym, .function = self.function };
     }
 
+    /// Takes the modifiers as they are now. While the system has the keyboard for itself, such as in the
+    /// app switcher, nobody else hears that Fn came up, and every letter after it would count as Fn's.
+    pub fn follow(self: *Decoder, keys: *const KeysDown) void {
+        self.shift = isDown(keys, &.{ left_shift, right_shift });
+        self.ctrl = isDown(keys, &.{ left_ctrl, right_ctrl });
+        self.alt = isDown(keys, &.{ left_alt, right_alt });
+        self.function = isDown(keys, &function_codes);
+        self.sym = isDown(keys, &.{sym_code});
+    }
+
     /// Returns nothing for modifiers and unknown keys. Linux sends value 0 for a release, 1 for
     /// a press and 2 for a repeat, which comes as a press with `repeat` set. The keyboard of the
     /// device sends no repeats: linux.zig makes them.
@@ -219,6 +238,20 @@ pub const Decoder = struct {
         return null;
     }
 };
+
+test "the modifiers follow what Linux says is down" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(function_code, 1);
+    _ = decoder.decode(sym_code, 1);
+    var down: KeysDown = @splat(0);
+    down[right_shift / 8] |= 1 << right_shift % 8;
+    decoder.follow(&down);
+    try std.testing.expectEqual(Modifiers{ .shift = true }, decoder.modifiers());
+    try std.testing.expect(!decoder.decode(33, 1).?.function);
+    down[function_code / 8] |= 1 << function_code % 8;
+    decoder.follow(&down);
+    try std.testing.expectEqual(Modifiers{ .shift = true, .function = true }, decoder.modifiers());
+}
 
 test "letters, digits and shift" {
     var decoder: Decoder = .{ .layout = .device };

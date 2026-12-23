@@ -44,6 +44,18 @@ const repeat_interval_ms = 33;
 const record_size = 24;
 const key_type = 1;
 
+/// EVIOCGKEY of input.h: which keys are down now.
+const keys_down_request = 0x8000_4518 | @as(u32, @sizeOf(keyboard.KeysDown)) << 16;
+
+/// The keys that are down now, or null where the input is no keyboard of Linux, such as a pipe.
+fn keysDown(file: std.Io.File) ?keyboard.KeysDown {
+    if (builtin.os.tag != .linux) return null;
+    const linux = std.os.linux;
+    var keys: keyboard.KeysDown = @splat(0);
+    if (linux.errno(linux.ioctl(file.handle, keys_down_request, @intFromPtr(&keys))) != .SUCCESS) return null;
+    return keys;
+}
+
 /// Reads a small text file, such as those in /sys.
 fn readText(io: std.Io, dir: Dir, path: []const u8, buffer: []u8) ?[]const u8 {
     const text = dir.readFile(io, path, buffer) catch return null;
@@ -343,6 +355,8 @@ pub const Linux = struct {
     framebuffer: Framebuffer,
     input: Input,
     decoder: keyboard.Decoder,
+    /// The modifiers that the app was told about, or null when it has to hear them again.
+    told_modifiers: ?events.Modifiers = .{},
     zone: Zone,
     /// Where the time zone is looked up again each minute, as Settings may have changed it.
     environment: ?*const std.process.Environ.Map = null,
@@ -425,15 +439,27 @@ pub const Linux = struct {
         return has_line or has_release or self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
     }
 
-    /// Drops the keys that have arrived and not been read: they were meant for another app.
+    /// Drops the keys that have been read and not used. A modifier among them still counts.
+    fn dropRead(self: *Linux) void {
+        while (self.input.unread().len >= record_size) : (self.input.skip(record_size)) {
+            const record = self.input.unread()[0..record_size];
+            if (std.mem.readInt(u16, record[16..18], .little) != key_type) continue;
+            _ = self.decoder.decode(std.mem.readInt(u16, record[18..20], .little), std.mem.readInt(i32, record[20..24], .little));
+        }
+    }
+
+    /// Drops the keys that have arrived and not been read: they were meant for another app. Then takes
+    /// the modifiers from Linux, as some may have changed while the system had the keyboard for itself.
     fn dropKeys(self: *Linux, io: std.Io) void {
-        self.input.skip(self.input.unread().len);
+        self.dropRead();
         // A few reads at most: the keyboard sends little.
         for (0..16) |_| {
             if (firstReady(&.{self.input.file}, 0) catch null == null) break;
             if (!(self.input.fill(io, .none) catch false)) break;
-            self.input.skip(self.input.unread().len);
+            self.dropRead();
         }
+        if (keysDown(self.input.file)) |keys| self.decoder.follow(&keys);
+        self.told_modifiers = null;
     }
 
     /// The next of the system's lines that has arrived whole, as an event.
@@ -472,6 +498,14 @@ pub const Linux = struct {
         return event;
     }
 
+    /// The modifiers, if the app doesn't know them yet.
+    fn modifiersEvent(self: *Linux) ?Event {
+        const modifiers = self.decoder.modifiers();
+        if (self.told_modifiers) |told| if (std.meta.eql(told, modifiers)) return null;
+        self.told_modifiers = modifiers;
+        return .{ .modifiers = modifiers };
+    }
+
     /// The next event, or nothing if there was none until `timeout_ms`, the next repeat of a
     /// held key or the next look at the state of the device.
     pub fn next(self: *Linux, io: std.Io, timeout_ms: ?i64) !?Event {
@@ -482,6 +516,7 @@ pub const Linux = struct {
         if (now_ms >= self.read_at or self.read_at - now_ms > state_interval_ms) self.readState(io, now_ms);
         if (self.reported.nextChange(self.current)) |event| return event;
         if (self.controlEvent(io)) |event| return event;
+        if (self.modifiersEvent()) |event| return event;
 
         if (self.input.unread().len < record_size) {
             const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
@@ -521,11 +556,7 @@ pub const Linux = struct {
         self.input.skip(record_size);
         if (kind != key_type) return null;
         const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
-        const before = self.decoder.modifiers();
-        const event = self.keyEvent(code, value, awake_ms) orelse {
-            const modifiers = self.decoder.modifiers();
-            return if (std.meta.eql(before, modifiers)) null else .{ .modifiers = modifiers };
-        };
+        const event = self.keyEvent(code, value, awake_ms) orelse return self.modifiersEvent();
         // The time Linux gave the key, so that a slow frame can't make a tap look held.
         return .{ .key = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null };
     }
@@ -861,6 +892,37 @@ test "a held Esc is forgotten when the app leaves the front, and the system's li
     const release = heldBack(&linux, 1, 0, 100).?;
     try std.testing.expect(!release.down);
     try std.testing.expect(linux.hold_back.?.takeRelease() == null);
+}
+
+test "Fn let go behind the app switcher isn't held when the app comes back" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const press = keyRecord(1_700_000_000_000, keyboard.function_code, 1);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &press });
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "focus off\nfocus on\n" });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    for (0..32) |_| if (try linux.next(io, 0)) |event| if (event == .modifiers) break;
+    try std.testing.expect(linux.decoder.modifiers().function);
+
+    // Fn comes up and a letter is typed while another app has the front. Then this one is back.
+    const missed = keyRecord(1_700_000_000_100, keyboard.function_code, 0) ++ keyRecord(1_700_000_000_200, 30, 1);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(press ++ missed) });
+    linux.control = .{ .file = control };
+    _ = try linux.control.?.fill(io, .none);
+    try std.testing.expectEqual(Event{ .focus = false }, linux.controlEvent(io).?);
+    try std.testing.expectEqual(Event{ .focus = true }, linux.controlEvent(io).?);
+    // The app hears that no modifier is down, and the next letter is a plain one.
+    try std.testing.expectEqual(Event{ .modifiers = .{} }, linux.modifiersEvent().?);
+    try std.testing.expect(linux.modifiersEvent() == null);
+    const letter = linux.keyEvent(31, 1, 300).?;
+    try std.testing.expect(letter.key.character == 's' and !letter.function);
 }
 
 test "a tap and a hold are told apart by the times Linux gave the keys" {

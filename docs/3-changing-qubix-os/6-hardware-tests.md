@@ -288,7 +288,7 @@ read the keyboard over the connection for music. Keyboard then asked whether to 
 | 1 | On the iPhone, open Settings, Bluetooth, tap the **i** beside the CardputerZero, and choose **Forget This Device**. | It is gone from the list. | |
 | 2 | On the device, open Settings, Wireless, Bluetooth Devices, press Tab on the iPhone and choose **Forget**. | It is gone here too. | |
 | 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone. | It has the name, maybe without `Keyboard` at its end. | It had the name without `Keyboard`. |
-| 4 | Pair it, allow it here, and type in a note. | The text appears on the iPhone. | It connected over Bluetooth LE, and keys were sent. |
+| 4 | Pair it, allow it here, and type in a note. | The text appears on the iPhone. | It connected over Bluetooth LE, and the owner said that it worked. |
 | 5 | Open Music, press S, choose Bluetooth, press Enter, and connect the iPhone. | Note whether the iPhone lists the device for music, and whether music plays. | |
 | 6 | Go back to Keyboard and type again. | Note whether the text still appears. | |
 
@@ -322,12 +322,13 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 | 9 | Press Fn+Space and 5, send a long text, and press Esc in the middle. | It stops, and no key repeats on the laptop. | |
 | 10 | Hold a letter and press Fn+Tab to another app. | The letter stops on the laptop. Nothing that you type there reaches it. | |
 | 11 | Go back to Keyboard and type. | It types at once, because the connection stayed. | |
-| 12 | Press Esc. | The laptop loses the keyboard. `bluetoothctl show` has the values from before. | |
-| 13 | Press Enter on the laptop's line in the list. | It connects within some seconds, by itself or after you choose it on the laptop. There is no question. | |
-| 14 | Turn Bluetooth off on the laptop while a letter is held. | It says `The connection is lost.`, and the letter stops on the laptop. | |
-| 15 | Start a long macro and turn Bluetooth off on the laptop. Turn it on and reconnect. | The macro doesn't go on. | |
-| 16 | Run `bluetoothctl power off`, and then press Enter on the laptop's line. | It says `Bluetooth is off.`, and it stays off. | |
-| 17 | Turn the power on, connect, hold a letter, and end the app from another shell with `pkill -9 qubix-keyboard`. | Note whether the letter stops on the laptop, and after how long. | |
+| 12 | Press Fn+Tab, go to another app and back, and type. Do it a few times. | Each letter arrives, and the line at the bottom names it. It doesn't stay at `Sent Next`. | It stayed there on Dec 22, 2026. After the fix, letters worked at once in Settings and Music. Keyboard itself is still to try. |
+| 13 | Press Esc. | The laptop loses the keyboard. `bluetoothctl show` has the values from before. | |
+| 14 | Press Enter on the laptop's line in the list. | It connects within some seconds, by itself or after you choose it on the laptop. There is no question. | |
+| 15 | Turn Bluetooth off on the laptop while a letter is held. | It says `The connection is lost.`, and the letter stops on the laptop. | |
+| 16 | Start a long macro and turn Bluetooth off on the laptop. Turn it on and reconnect. | The macro doesn't go on. | |
+| 17 | Run `bluetoothctl power off`, and then press Enter on the laptop's line. | It says `Bluetooth is off.`, and it stays off. | |
+| 18 | Turn the power on, connect, hold a letter, and end the app from another shell with `pkill -9 qubix-keyboard`. | Note whether the letter stops on the laptop, and after how long. | |
 
 **A Phone**
 

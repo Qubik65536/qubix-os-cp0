@@ -45,7 +45,8 @@ In the emulator the system sees every key before the app in front. On Linux ever
 the work:
 
 - **No App in Front:** The system takes the keyboard for itself (`EVIOCGRAB`), so the keys of Home or the App Switcher don't wait in an app's
-  queue. When an app comes back to the front, it drops the keys that came while it was away.
+  queue. When an app comes back to the front, it drops the keys that came while it was away, and asks Linux which modifiers are down (`EVIOCGKEY`).
+  Otherwise Fn of Fn+Tab would stay down for it, as the system alone hears it come up.
 - **An app in the background** still reads the keys, and its runtime drops them. Its standard input carries only the focus, holds and levels.
 - **`QUBIX_CONTROL`** has the process ID of the system. An app reads its standard input only when the system is its parent, so a program that a shell
   in Terminal starts leaves its input alone.
