@@ -469,11 +469,21 @@ pub const Keyboard = struct {
         return action;
     }
 
+    /// Settings may have forgotten a computer while another app was in front.
+    fn reloadComputers(self: *Keyboard) void {
+        const file = self.computers_file orelse return;
+        if (self.screen != .devices or self.dialog != null or self.forgetting != null or self.save_problem != null) return;
+        var buffer: [computers.max_file_size]u8 = undefined;
+        self.computers = .parse(storage.load(file.io, file.path, &buffer) orelse return);
+        self.selected = @min(self.selected, self.rowCount() - 1);
+        self.changed();
+    }
+
     /// The kit says whether the app is in front. On the way out it lets go of everything, since
     /// the releases go to another program, but it keeps the session. It stops waiting for a
     /// computer over Bluetooth: nobody would see who asks.
     pub fn focused(self: *Keyboard, on: bool) void {
-        if (on) return;
+        if (on) return self.reloadComputers();
         self.password.leave();
         self.dialog = null;
         switch (self.screen) {
@@ -1005,6 +1015,27 @@ test "leaving the front stops the wait for a computer and its question" {
     try std.testing.expectEqual(transports.State.idle, app.out.transport.state());
     _ = send(app, "tick 5000");
     try std.testing.expectEqual(0, app.computers.count);
+}
+
+test "a computer that Settings has forgotten is gone when Keyboard comes back" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &path_buffer);
+    var file_buffer: [1100]u8 = undefined;
+    const app = &test_app;
+    app.* = .{ .out = .{ .transport = .{ .simulated = .{} } }, .computers_file = .{ .io = io, .path = try std.fmt.bufPrint(&file_buffer, "{s}/keyboard.conf", .{path_buffer[0..length]}) } };
+    _ = app.computers.add(null, "Laptop", .macos);
+    _ = app.computers.add(null, "Phone", .linux);
+    app.saveComputers();
+    app.selected = app.rowCount() - 1;
+    app.focused(false);
+    try directory.dir.writeFile(io, .{ .sub_path = "keyboard.conf", .data = "usb linux\ncomputer macos Laptop\n" });
+    app.focused(true);
+    try std.testing.expectEqual(1, app.computers.count);
+    try std.testing.expectEqualStrings("Laptop", app.computers.saved[0].name());
+    try std.testing.expect(app.selected < app.rowCount());
 }
 
 test "D forgets a saved computer after a question" {

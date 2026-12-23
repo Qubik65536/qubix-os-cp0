@@ -119,6 +119,43 @@ fn isDigits(text: []const u8) bool {
     return true;
 }
 
+/// Whether a line of Keyboard's list, such as "computer linux 02:00:00:00:00:01 Laptop", is about the
+/// device of a path such as /org/bluez/hci0/dev_02_00_00_00_00_01.
+fn isLineOf(line: []const u8, path: []const u8) bool {
+    const start = std.mem.lastIndexOf(u8, path, "dev_") orelse return false;
+    var address: [17]u8 = undefined;
+    if (path.len - start - 4 != address.len) return false;
+    for (&address, path[start + 4 ..]) |*out, letter| out.* = if (letter == '_') ':' else letter;
+    var words = std.mem.tokenizeScalar(u8, line, ' ');
+    if (!std.mem.eql(u8, words.next() orelse return false, "computer")) return false;
+    _ = words.next() orelse return false;
+    return std.ascii.eqlIgnoreCase(words.next() orelse return false, &address);
+}
+
+/// Takes a device off the list of the app Keyboard, which reads it when it opens or comes to the front.
+/// Its line would still offer to connect, though the pairing is gone.
+fn takeOffKeyboard(io: std.Io, file_path: []const u8, device: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    // More than the app ever writes.
+    var old_buffer: [2048]u8 = undefined;
+    const old = cwd.readFile(io, file_path, &old_buffer) catch |err| return if (err == error.FileNotFound) {} else err;
+    if (old.len == old_buffer.len) return error.FileTooBig;
+    var new_buffer: [2048]u8 = undefined;
+    var new: std.Io.Writer = .fixed(&new_buffer);
+    var lines = std.mem.splitScalar(u8, old, '\n');
+    while (lines.next()) |line| {
+        if (isLineOf(line, device)) continue;
+        try new.writeAll(line);
+        if (lines.peek() != null) try new.writeByte('\n');
+    }
+    if (new.buffered().len == old.len) return;
+    var temporary_buffer: [1100]u8 = undefined;
+    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
+    errdefer cwd.deleteFile(io, temporary) catch {};
+    try cwd.writeFile(io, .{ .sub_path = temporary, .data = new.buffered() });
+    try cwd.rename(temporary, cwd, file_path, io);
+}
+
 // Large, and an app has one connection.
 var the_bus: dbus.Bus = .{};
 
@@ -639,7 +676,15 @@ pub const Bluetooth = struct {
             device.is_connected = false;
             return self.arrange();
         }
-        self.callWithPath(self.adapter.get(), adapter_interface, "RemoveDevice", self.target.get());
+        self.removePairing(self.target.get());
+    }
+
+    /// BlueZ takes the pairing away and deletes its files of the device. Keyboard forgets it too.
+    fn removePairing(self: *Bluetooth, path: []const u8) void {
+        self.callWithPath(self.adapter.get(), adapter_interface, "RemoveDevice", path);
+        var buffer: [1024]u8 = undefined;
+        const file_path = kit.paths.config(self.environment orelse return, "keyboard.conf", &buffer) orelse return;
+        takeOffKeyboard(self.io, file_path, path) catch |err| std.log.info("bluetooth: can't change {s}: {t}", .{ file_path, err });
     }
 
     fn askAboutAll(self: *Bluetooth) void {
@@ -650,7 +695,7 @@ pub const Bluetooth = struct {
         self.forgets_all = true;
     }
 
-    /// Takes every pairing away. BlueZ deletes its files of each device, and says when one has gone.
+    /// Takes every pairing away. BlueZ says when each device has gone.
     fn forgetAll(self: *Bluetooth) void {
         const count = self.savedCount();
         for (self.devices[0..self.device_count]) |*device| {
@@ -658,7 +703,7 @@ pub const Bluetooth = struct {
             if (self.is_sample) {
                 device.is_paired = false;
                 device.is_connected = false;
-            } else self.callWithPath(self.adapter.get(), adapter_interface, "RemoveDevice", device.path.get());
+            } else self.removePairing(device.path.get());
         }
         self.say("Forgot {d} device{s}.", .{ count, if (count == 1) "" else "s" });
         if (self.is_sample) self.arrange();
@@ -1227,6 +1272,24 @@ test "Forget All Devices asks first, and takes only the saved ones away" {
     press("\n");
     try expectSaid("No device is saved.");
     try std.testing.expect(page.forgetting == null);
+}
+
+test "a forgotten device leaves the list of Keyboard, and the others stay" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const before = "# Keyboard and mouse: the system of each computer.\nusb linux\ncomputer macos 00:00:5e:00:53:01 Laptop\ncomputer linux 00:00:5E:00:53:02 Phone\ncomputer linux Old PC\n";
+    try directory.dir.writeFile(test_io, .{ .sub_path = "keyboard.conf", .data = before });
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(test_io, "keyboard.conf", &buffer);
+    const file_path = buffer[0..length];
+    var read: [512]u8 = undefined;
+    try takeOffKeyboard(test_io, file_path, adapter_path ++ "/dev_00_00_5E_00_53_09");
+    try std.testing.expectEqualStrings(before, try directory.dir.readFile(test_io, "keyboard.conf", &read));
+    try takeOffKeyboard(test_io, file_path, headphones);
+    try std.testing.expectEqualStrings("# Keyboard and mouse: the system of each computer.\nusb linux\ncomputer linux 00:00:5E:00:53:02 Phone\ncomputer linux Old PC\n", try directory.dir.readFile(test_io, "keyboard.conf", &read));
+    // Without Keyboard's file there is nothing to do.
+    try directory.dir.deleteFile(test_io, "keyboard.conf");
+    try takeOffKeyboard(test_io, file_path, headphones);
 }
 
 test "a failure is told in words, the name can be changed, and off says so" {
