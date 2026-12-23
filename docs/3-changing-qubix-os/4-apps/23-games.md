@@ -23,7 +23,8 @@ explains the code, and how to change the arena.
 ### Key Lab
 
 [Source](../../../apps/key-lab). It lights the key that you type and shows its ASCII code as a number and as eight bits: `X` is
-88, or `01011000`. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
+88, or `01011000`. A letter counts as the capital that is printed on its key, with Shift or without, so that each key has one
+number. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
 [Its README](../../../apps/key-lab/README.md) explains the code.
 
 ### Christmas Tree
@@ -44,7 +45,7 @@ explains the code, and how to change the arena.
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
 | Home shows it only where its program was built. | A build without Rust leaves it out. |
 
-What you choose is kept for the next time, except a pause.
+What you choose is kept for the next time, except a pause. When it can't be saved, the notice about the change says `Not Saved`.
 
 ## Tested
 

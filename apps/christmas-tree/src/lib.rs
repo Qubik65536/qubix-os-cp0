@@ -190,12 +190,11 @@ impl App {
         if on { "On" } else { "Off" }.to_string()
     }
 
-    /// Keeps a changed setting, and says what changed. A file that can't be written only
-    /// means the choice is forgotten next time.
+    /// Keeps a changed setting, and says what changed. With a file that can't be written the
+    /// choice is forgotten next time, so the notice says that too.
     fn changed(&mut self, what: &'static str, value: String) {
-        if let Some(store) = &self.store {
-            let _ = settings::save(store, &self.settings);
-        }
+        let is_lost = self.store.as_ref().is_some_and(|store| settings::save(store, &self.settings).is_err());
+        let value = if is_lost { format!("{value}, Not Saved") } else { value };
         self.show(Notice::Changed(what, value), NOTICE_SECONDS);
     }
 
@@ -385,7 +384,7 @@ qubix::render_app!(App);
 
 #[cfg(test)]
 mod tests {
-    use super::{App, Notice, HINT_SECONDS, NOTICE_SECONDS};
+    use super::{App, Notice, HINT_SECONDS, NOTICE_SECONDS, TEXT_MARGIN, WIDTH};
     use crate::palette::{self, tests::themes};
     use crate::settings::{self, Settings};
     use qubix::{key, Canvas, Key};
@@ -479,6 +478,22 @@ mod tests {
         let _ = std::fs::remove_file(&file);
         assert_eq!(saved.palette, 2);
         assert_eq!(saved, app.settings);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_says_so() {
+        // A file stands where the folder of the settings would be.
+        let blocked = std::env::temp_dir().join(format!("christmas-tree-blocked-{}", std::process::id()));
+        std::fs::write(&blocked, "mine").unwrap();
+        let mut app = App::new(Settings::default(), Some(blocked.join("christmas-tree.conf")));
+        press(&mut app, Key::named(key::ENTER));
+        assert_eq!(app.settings.palette, 1);
+        assert_eq!(app.notice, Notice::Changed("Colour", format!("Lavender 2/{}, Not Saved", palette::COUNT)));
+        assert!(app.notice.width() < WIDTH as i32 - 2 * TEXT_MARGIN);
+        press(&mut app, Key::named(key::SPACE)); // a pause is never saved, and says nothing of it
+        assert_eq!(app.notice, Notice::Changed("Pause", "On".to_string()));
+        assert_eq!(std::fs::read_to_string(&blocked).unwrap(), "mine");
+        let _ = std::fs::remove_file(&blocked);
     }
 
     #[test]

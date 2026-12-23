@@ -62,7 +62,7 @@ lights on
 - **`cloud`** is how loose the tree is, from 0.25 to 2.5.
 - **`snow`** is `off`, `light` (110 flakes) or `heavy` (260 flakes).
 
-A pause is not saved. A line that the app does not understand is skipped, and a number out of range becomes the nearest one allowed. If the file cannot be written, your choice is lost at the end.
+A pause is not saved. A line that the app does not understand is skipped, and a number out of range becomes the nearest one allowed. If the file cannot be written, your choice is lost at the end, and the notice about it says `Not Saved`.
 
 ## Run and Test
 

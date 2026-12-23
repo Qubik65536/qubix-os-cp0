@@ -17,6 +17,7 @@ Key Lab lights the key that you type and shows its ASCII code, as a number and a
 2. The character goes into a ring of eight places. When it is full, the oldest one goes.
 3. The screen shows the character as a capital, its **ASCII** code, which is the number that stands for it in text, and that number in bits,
    the highest first. `X` is 88, or `01011000`.
+   A small letter has another code, 32 higher, but the app is about the key and not about the case, so `x` shows 88 too.
 
 **The Keys:** The layout is four rows of eleven characters in `history.zig`. A `_` is a key without a letter or a digit, and is only an outline.
 The highlight colour marks the shown key, and the main colour the earlier ones.

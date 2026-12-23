@@ -32,6 +32,8 @@ Hit both round receivers with a beam. The mirrors turn the beam, and the walls s
 ## Key Lab
 
 Computers keep each letter as a number, the **ASCII** code. Press a letter or a digit to see its number.
+For a letter it is the number of the capital that is printed on the key, such as 65 for `A`. A small letter has another one, 32
+higher: `a` is 97. Key Lab doesn't show that one.
 
 | Key | What It Does |
 | --- | --- |
@@ -41,7 +43,8 @@ Computers keep each letter as a number, the **ASCII** code. Press a letter or a 
 
 ## Christmas Tree
 
-A tree of lights turns in the snow. It remembers what you choose. If it isn't on [Home](../3-home-screen.md#all-apps) or in All
+A tree of lights turns in the snow. It remembers what you choose. If it says `Not Saved`, your choice
+lasts only until you leave: the disk may be full. If it isn't on [Home](../3-home-screen.md#all-apps) or in All
 Apps, your copy of Qubix OS was made without it.
 
 | Key | What It Does |
