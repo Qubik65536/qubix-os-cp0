@@ -212,6 +212,10 @@ pub const Music = struct {
     phone_covers: u32 = 0,
     headphones: Headphones,
     mute: StreamMute,
+    /// Why the other device is muted: the headphones are out, or a song from here plays.
+    mute_reason: enum { headphones, song } = .headphones,
+    /// The result of the mute that the user was told.
+    mute_told: @FieldType(StreamMute, "result") = .unknown,
     config_path: ?[]const u8,
     settings_path: ?[]const u8,
     controls: ?kit.DeviceControls,
@@ -236,7 +240,9 @@ pub const Music = struct {
     /// The user has moved the selection. Until then it follows the song that plays.
     has_selected: bool = false,
     sources: kit.ListState = .{ .rows = 2 },
-    allow: bool = true,
+    allow: bool = false,
+    /// The question was there at the last tick.
+    is_asking: bool = false,
     question_ms: u32 = 0,
     notice: Notice = .{},
     turn: f32 = 0,
@@ -326,12 +332,19 @@ pub const Music = struct {
         return .{ .file = self.library.pathOf(entry.path, buffer) orelse return null };
     }
 
+    /// Mutes the other device. What came of it is told by workMute.
+    fn muteDevice(self: *Music, reason: @FieldType(Music, "mute_reason")) void {
+        self.mute_reason = reason;
+        self.mute_told = .unknown;
+        self.mute.set(true);
+    }
+
     /// The songs from here play from now on, and another device stops.
     fn takeOver(self: *Music) void {
         self.source = .here;
         const device = self.receiver.current() orelse return;
         // One without keys can only be muted.
-        if (device.isPlaying() and !self.receiver.control(.pause)) self.mute.set(true);
+        if (device.isPlaying() and !self.receiver.control(.pause)) self.muteDevice(.song);
     }
 
     /// Plays a song from its start. One that can't be played is skipped by the next ticks.
@@ -377,7 +390,7 @@ pub const Music = struct {
         if (self.isRemote()) {
             const device = self.receiver.current().?;
             // After the headphones were pulled out the music goes on from the speaker.
-            if (self.mute.is_muted) {
+            if (self.mute.isMuted()) {
                 self.mute.set(false);
                 if (device.isPlaying()) return;
             }
@@ -615,14 +628,15 @@ pub const Music = struct {
     }
 
     fn workReceiver(self: *Music, elapsed_ms: u32) void {
-        const had_question = self.receiver.question != null;
         self.receiver.work(elapsed_ms);
         if (self.receiver.question == null) {
             self.question_ms = 0;
-        } else if (!had_question) {
+        } else if (!self.is_asking) {
             self.question_ms = 0;
-            self.allow = true;
+            // Without a code nobody can tell whose device it is, so a quick Enter lets nobody in.
+            self.allow = self.receiver.question.?.code != null;
         } else self.question_ms +|= elapsed_ms;
+        self.is_asking = self.receiver.question != null;
         const device = self.receiver.current();
         const is_streaming = if (device) |each| each.isPlaying() else false;
         if (is_streaming and !self.was_streaming) {
@@ -635,7 +649,25 @@ pub const Music = struct {
         // Without songs here, what the other device has says more than an empty list.
         if (device != null and self.library.count() == 0 and !self.library.isBusy()) self.source = .bluetooth;
         self.was_streaming = is_streaming;
-        self.mute.work();
+        self.workMute(elapsed_ms);
+    }
+
+    /// Music says that it is quiet only once it is known.
+    fn workMute(self: *Music, elapsed_ms: u32) void {
+        // With the headphones back in, nothing comes from the speaker.
+        if (self.mute.hasFailed() and self.mute_reason == .headphones and self.headphones.is_plugged == true) self.mute.set(false);
+        self.mute.work(elapsed_ms);
+        if (!self.mute.is_wanted or self.mute.result == .unknown or self.mute.result == self.mute_told) return;
+        self.mute_told = self.mute.result;
+        self.is_dirty = true;
+        if (!self.was_streaming) return;
+        switch (self.mute_reason) {
+            .headphones => if (self.mute.isMuted())
+                self.say(problem_ms, "The headphones are out. Press Space to go on.", .{})
+            else
+                self.say(problem_ms, "The headphones are out, but the sound may go on. Press Space, or pause it there.", .{}),
+            .song => if (!self.mute.isMuted()) self.say(problem_ms, "The other device may still be heard. Pause it there.", .{}),
+        }
     }
 
     fn dropPhoneCover(self: *Music) void {
@@ -701,8 +733,7 @@ pub const Music = struct {
             self.playback.pause();
             self.say(problem_ms, "The headphones are out, so the music is paused.", .{});
         } else if (self.was_streaming) {
-            self.mute.set(true);
-            self.say(problem_ms, "The headphones are out. Press Space to go on.", .{});
+            self.muteDevice(.headphones);
         }
     }
 
@@ -796,6 +827,10 @@ pub const Music = struct {
     /// Ends the sound, and puts everything back that was changed.
     pub fn close(self: *Music) void {
         self.playback.stop();
+        // Before its sound is turned on again. One without keys plays on.
+        if (self.receiver.current()) |device| if (device.isPlaying()) {
+            _ = self.receiver.control(.pause);
+        };
         self.receiver.close();
         self.phone.close();
         self.dropPhoneCover();
@@ -822,7 +857,7 @@ pub const Music = struct {
                 .is_playing = device.isPlaying(),
                 .turn = self.turn,
                 .volume = self.values.volume,
-                .is_muted = self.values.mute or self.mute.is_muted,
+                .is_muted = self.values.mute or self.mute.isMuted(),
                 .device = if (device.name.isEmpty()) "Another Device" else device.name.slice(),
                 .art = if (remote) |*each| self.covers.ofPlayer(each, size) else .{},
                 .scroll = &self.scroll,
@@ -997,7 +1032,7 @@ pub const Music = struct {
 
     fn hints(self: *Music, ui: *kit.Ui) void {
         if (self.receiver.question != null) return ui.hints(&.{ .{ .key = "Z/C", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "No" } });
-        const is_playing = if (self.isRemote()) self.was_streaming and !self.mute.is_muted else self.playback.is_playing;
+        const is_playing = if (self.isRemote()) self.was_streaming and !self.mute.isMuted() else self.playback.is_playing;
         const pause = if (is_playing) "Pause" else "Play";
         switch (self.screen) {
             .player => {
@@ -1080,7 +1115,7 @@ pub fn showExample(music: *Music, io: std.Io, example: Example) void {
         .playback = .init(.{ .io = io, .rate = 48000, .choice = .off }),
         .receiver = .{ .io = io, .is_sample = true },
         .headphones = .{ .io = io },
-        .mute = .{ .io = io, .wpctl = null },
+        .mute = .{ .io = io, .wpctl = null, .is_sample = true },
         .may_invent = true,
     });
     music.values.volume = 60;
@@ -1119,7 +1154,7 @@ pub fn showExample(music: *Music, io: std.Io, example: Example) void {
             music.openSources();
             music.sources.selected = 1;
             music.receiver.makeVisible();
-            music.receiver.work(if (example == .visible) 2000 else 3000);
+            music.workReceiver(if (example == .visible) 2000 else 3000);
         },
         else => {},
     }
@@ -1455,10 +1490,68 @@ test "pulling the headphones out pauses a song and mutes another device" {
     passTime(500);
     try directory.dir.writeFile(io, .{ .sub_path = "jack", .data = "0" });
     passTime(100);
-    try std.testing.expect(test_music.mute.is_muted and test_music.nowPlaying().is_muted);
+    try std.testing.expect(test_music.mute.isMuted() and test_music.nowPlaying().is_muted);
+    try std.testing.expectEqualStrings("The headphones are out. Press Space to go on.", test_music.notice.text());
     tap(" ");
-    try std.testing.expect(!test_music.mute.is_muted);
+    try std.testing.expect(!test_music.mute.isMuted());
     try expectSong("Glass Garden", true);
+    test_music.close();
+    // Leaving stops the sound over there too, if that device takes keys.
+    try std.testing.expect(!test_music.receiver.current().?.isPlaying());
+}
+
+test "without a confirmed mute Music says that the sound may go on" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var wpctl: @import("stream_mute.zig").FakeWpctl = undefined;
+    try wpctl.init(" 72. bluez_input.00_00_5E_00_53_01.2\n");
+    defer wpctl.directory.cleanup();
+    try wpctl.write("broken", "");
+    try wpctl.write("jack", "1");
+    var buffer: [128]u8 = undefined;
+    startSamples();
+    test_music.headphones.stand_in = try std.fmt.bufPrint(&buffer, ".zig-cache/tmp/{s}/jack", .{wpctl.directory.sub_path});
+    test_music.mute = .{ .io = io, .wpctl = wpctl.path() };
+    sample_device.connect(&test_music.receiver);
+    passTime(500);
+    try wpctl.write("jack", "0");
+    const settle = struct {
+        fn until(result: @FieldType(StreamMute, "result")) !void {
+            for (0..2000) |_| {
+                passTime(100);
+                if (test_music.mute.is_wanted and test_music.mute.result == result) return;
+                std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+            }
+            return error.TestUnexpectedResult;
+        }
+    };
+    try settle.until(.failed);
+    try std.testing.expectEqualStrings("The headphones are out, but the sound may go on. Press Space, or pause it there.", test_music.notice.text());
+    try std.testing.expect(!test_music.nowPlaying().is_muted);
+    // It keeps trying, and says so once it is quiet.
+    try wpctl.remove("broken");
+    try settle.until(.done);
+    try std.testing.expect(test_music.nowPlaying().is_muted);
+    try std.testing.expectEqualStrings("The headphones are out. Press Space to go on.", test_music.notice.text());
+    test_music.close();
+    try std.testing.expect(!test_music.mute.may_be_muted);
+    try std.testing.expect(std.mem.endsWith(u8, wpctl.directory.dir.readFile(io, "asked", &wpctl.asked_buffer) catch "", "set-mute 72 0\n"));
+}
+
+test "a new device without a code starts on No" {
+    startSamples();
+    var question: receiver_module.Question = .{ .path = .of("/sample"), .name = .{}, .code = 482913, .caller = .{ .serial = 0, .wants_reply = false, .length = 0 } };
+    question.name.set("Unnamed Device");
+    for ([_]?u32{ 482913, null }) |code| {
+        question.code = code;
+        test_music.receiver.question = question;
+        passTime(700);
+        try std.testing.expectEqual(code != null, test_music.allow);
+        _ = press(.{ .named = .enter });
+        try std.testing.expect(test_music.receiver.question == null);
+        try std.testing.expectEqual(@as(usize, if (code == null) 1 else 0), test_music.receiver.refused_count);
+        passTime(100);
+    }
     test_music.close();
 }
 

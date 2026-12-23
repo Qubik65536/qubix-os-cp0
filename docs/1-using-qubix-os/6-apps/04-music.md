@@ -18,7 +18,7 @@ in the pictures are invented.
 | **S** | Choose the source: songs here, or Bluetooth. |
 | **V** | Change the look: cassette, record or minimal. |
 | **Fn+Q** · **Fn+W** · **Fn+E** | Pause or go on, play the song before, or play the next one. They also work on Home and in other apps, while Music plays on. |
-| **Esc** | Leave Music and stop the sound. **Hold** it to go Home while the music plays on. |
+| **Esc** | Leave Music and stop the sound. A connected phone pauses too, if it takes keys. **Hold** it to go Home while the music plays on. |
 
 In the list of songs, **F X** move, **Enter** plays, **Space** pauses and **Esc** goes back.
 
@@ -69,7 +69,9 @@ Next time, connect from the phone. It needs no new code.
 | `There is no sound. Install pulseaudio-utils.` | Type `sudo apt install pulseaudio-utils` in Terminal. |
 | You see `Music can't play` and a name. | The file is damaged or of another kind. Music goes on with the next one. |
 | `Bluetooth is off. Turn it on to receive music.` | Turn it on in Quick Controls. |
-| `It shows no code. Is it yours?` | Press Allow only if you are connecting your own device right now. |
+| `It shows no code. Is it yours?` | **No** is selected, because there is nothing to compare. Choose Allow with **C** only if you are connecting your own device right now. |
+| `The headphones are out, but the sound may go on.` | Music couldn't mute the phone, and tries again every second. Press Space, or pause the music on the phone. |
+| `The other device may still be heard.` | It takes no keys and couldn't be muted. Pause it there. |
 | `X takes no keys: use its own.` | X stands for the name of the phone. It plays, but you control it there. |
 | The music from a phone breaks off. | Restart the device once after you installed Qubix OS. It then lets Wi-Fi and Bluetooth take turns. |
 
@@ -80,8 +82,9 @@ Next time, connect from the phone. It needs no new code.
 - **Any app on the phone** can play here, also videos. Many apps send no title. Then you see the name of the app, or `Another App`.
 - **Long names** move, so that you can read all of them.
 - **In the Keyboard app** the orange keys act on the connected computer instead.
-- **Headphones:** When you pull them out, a song pauses and a phone is muted, so that the speaker stays quiet. Space goes
-  on. This hasn't been tried with real headphones.
+- **Headphones:** When you pull them out, a song pauses and a phone is muted. Music says so once it knows that the phone is quiet, and
+  otherwise that the sound may go on. Space goes on. This hasn't been tried with real headphones, so don't rely on it where it must be quiet.
+- **A phone that takes no keys** plays on after you leave Music. Disconnect it first.
 - **Tried:** Music from an iPhone over Bluetooth works, with covers and the orange keys. So does music from a Mac while [Keyboard](09-keyboard.md) types on it.
 - **Files:** `~/.config/qubix/music.conf` keeps the look. You can delete the list of songs in
   `~/.local/state/qubix/music`. Music makes it again.

@@ -78,7 +78,8 @@ plays it. Music asks BlueZ for the rest over D-Bus, the socket on which services
 
 ### Mute and Headphones
 
-`wpctl set-mute` mutes only the stream of the phone, the first with `bluez_input` in `wpctl status -n`. The headphones are the switch `SW_HEADPHONE_INSERT` of an input device. Whether
+`wpctl set-mute` mutes only the streams of phones, those with `bluez_input` in `wpctl status -n`. The app counts them as muted once each command has ended well. No stream, an error or no answer
+for 2 seconds is a failure, and is tried again after a second. The headphones are the switch `SW_HEADPHONE_INSERT` of an input device. Whether
 the device has one is still to be checked. Without it nothing pauses.
 
 ## Files and Settings
@@ -107,6 +108,7 @@ The variables for tests are in [Samples for Hardware That Isn't There](../../doc
 - Without `ffmpeg` the app says `Install ffmpeg to play music.`
 - A song that gives no sound for 20 seconds, or cannot be decoded, is skipped. After ten in a row the music stops.
 - The sources say why Bluetooth is missing. The app looks again every 5 seconds.
+- If the other device can't be muted, Music says that the sound may go on.
 - A phone gets four tries for its covers, with 10 seconds for each answer. Without one, a note stands in its place.
 
 ## Run and Test
@@ -117,7 +119,7 @@ cd emulator
 QUBIX_OPEN=music cargo run            # QUBIX_MUSIC=/home/ada/songs gives another folder.
 ```
 
-An empty folder gives eight invented songs. **Bluetooth** in the sources lets an invented laptop ask after three seconds.
+An empty folder gives eight invented songs. The radio, the headphone jack and `wpctl` are only used there with `QUBIX_HARDWARE=real`. **Bluetooth** in the sources lets an invented laptop ask after three seconds.
 
 `./qubix test music` runs the tests, as `zig build test` does in this folder. A stand-in for D-Bus plays BlueZ, a shell script plays `wpctl`, and an invented phone gives covers. Then
 the real program runs without a screen or sound, with keys from its standard input.

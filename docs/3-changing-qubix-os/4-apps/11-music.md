@@ -41,7 +41,10 @@ All songs and covers in these pictures are invented.
 | A new device needs your yes, and both screens show the same code. No answer for 55 seconds is a no. | Only your devices play here. |
 | Music doesn't mark a device as trusted. | That would open every service to it. It may only send sound and take the keys for the music. |
 | A song pauses when another device starts. | Two at once is noise. |
-| Pulling out the headphones pauses, or mutes the other device. | The speaker never starts by surprise. |
+| A device that can't show a code starts on **No**. With a code, **Allow** is selected. Both take only a fresh key, after 0.6 seconds. | Without a code there is nothing to compare, so a quick Enter lets nobody in. |
+| Pulling out the headphones pauses, or mutes the other device. | The speaker shouldn't start by surprise. |
+| Music says that it is quiet only after `wpctl` has muted each Bluetooth stream. Otherwise it says that the sound may go on, and tries again every second until it works or the headphones are back. | The notice used to come before the mute, also when no stream was found. |
+| Leaving Music pauses the other device, and then turns its sound on again, with up to three tries. | The sound shouldn't come from the speaker for a moment, and a stream must not stay muted for the next time. |
 | Music never turns a radio on or off. It says when Bluetooth is off. | You may have a reason. |
 
 ## How It Works
@@ -50,7 +53,7 @@ The [README of Music](../../../apps/music/README.md) explains the code: the prog
 
 ## Tested
 
-- **Headless:** 63 tests run with invented songs, a stand-in for BlueZ and an invented phone that gives covers. They also ran in a container of Debian 13
+- **Headless:** The tests run with invented songs, stand-ins for BlueZ and `wpctl`, and an invented phone that gives covers. They also ran in a container of Debian 13
   with ffmpeg, PipeWire and a real D-Bus. There 5000 songs took about a second the first time, on a Mac.
 - **On the device, on Dec 22, 2026, with an iPhone,** these were tested: the sound, the title and the cover in all three looks, a cover after each change of the song, long names, and the orange keys for
   pause and next, also on Home and in Calculator. While names scroll, Music took 9 to 23% of the processor.

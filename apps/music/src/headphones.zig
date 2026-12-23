@@ -10,6 +10,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 
 const Dir = std.Io.Dir;
 
@@ -51,7 +52,7 @@ pub const Headphones = struct {
         return .{
             .io = io,
             .stand_in = environment.get("QUBIX_HEADPHONES"),
-            .is_device = builtin.os.tag == .linux and environment.get("QUBIX_FRAMEBUFFER") == null,
+            .is_device = builtin.os.tag == .linux and kit.hardware.mayUse(environment),
         };
     }
 

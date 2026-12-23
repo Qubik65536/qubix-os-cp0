@@ -417,7 +417,8 @@ installation, and `ls /usr/lib/firmware/updates/brcm` then lists one file.
 | 8 | Play a song here, and then start one there. | The song here pauses. The other one sounds, with its title, artist and time. | |
 | 9 | Press Space, Space, C and Z. | It pauses, goes on and skips over there. A new cover comes a few seconds after the song, if the device gives covers. | |
 | 9A | Go Home and press Fn+Q, Fn+Q, Fn+E and Fn+W. | The same happens from Home. | It worked with an iPhone, without Fn+W. |
-| 10 | Pull out the headphones while it plays. | You see `The headphones are out. Press Space to go on.` and hear nothing. Space brings the sound back. | |
+| 10 | Pull out the headphones while it plays. | You see `The headphones are out. Press Space to go on.` and hear nothing. Space brings the sound back. If you see `the sound may go on`, note what `wpctl status -n` prints. | |
+| 10A | Pull them out again, and leave Music with Esc. Open Music and play on the other device. | It pauses when you leave, and nothing comes from the speaker. Later you hear it again, so it didn't stay muted. | |
 | 11 | Press Enter on a song here. | It plays, and the other device pauses. | |
 | 12 | Turn Bluetooth off on the other device while it plays. | Music shows the song from here again, paused. | |
 | 13 | Connect it again from over there. | There is no question, and it plays. | |
