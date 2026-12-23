@@ -89,7 +89,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_WIFI_SCAN` | Network | It gives a file in the format of `iw dev wlan0 scan`. |
 | `QUBIX_SSH_PINS` | SSH | It gives the file of pinned hosts. |
 | `QUBIX_TAILSCALE_SAMPLE` | Tailscale | It gives a folder of `tailscale` outputs, such as `apps/tailscale/sample`. |
-| `QUBIX_GPS` | GPS | It gives another serial port, or a file of NMEA sentences, played a second at a time. |
+| `QUBIX_GPS` | GPS | It gives another serial port, or a file of NMEA sentences, played a second at a time. Without it GPS reads nothing in the emulator. |
 | `QUBIX_MESSAGES_RADIO` | Messages | It gives the radio, `lora` or `sub-ghz`. |
 | `QUBIX_LORA_SIM` | Messages | It can be `peer` for a peer that writes, talks aloud in a made-up voice and says back what you say, or a folder that two copies share. |
 | `QUBIX_LORA_FAULTS` | Messages | It gives loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`. |

@@ -104,6 +104,8 @@ Grove port works too, but not together with the cap, because both use the same s
 | 3 | Wait outside, up to 15 minutes the first time. | You get a fix, with speed, altitude and course. | |
 | 4 | Press Enter, walk 200 m, and press Enter. | The trail is on the left, and a notification has the name of the saved track. The file is in `~/tracks`. | |
 | 5 | Record again, hold Esc to go Home, open another app for a minute, and come back. | The recording went on. | |
+| 6 | Go on recording, and close GPS from the App Switcher. Open Files. | The track is in `tracks`. | |
+| 7 | Record for 6 minutes, and cut the power without shutting down. Turn the device on and open GPS. | You see `A track cut short was saved.` The track has at least its first 5 minutes. | |
 
 **If it fails:** With 0 bytes, there is no power, or the receiver isn't on this port. With bytes but 0 sentences,
 the speed is wrong. When `console` names `cmdline.txt`, the system itself uses the port. Then turn it off in
@@ -489,6 +491,7 @@ You need a USB stick for the last two steps. Use copies of your files, not the o
 | 6 | Choose `big`, press Ctrl+X, open another folder, and press Ctrl+V. | It moves at once, because the disk is the same. | |
 | 7 | Mount the stick on a folder in `~`, and move `big` there. | You see a bar, and then `big` is on the stick and gone here. | |
 | 8 | Copy more than the stick holds. | It says `The disk is full.`, and nothing new is on the stick. | |
+| 9 | Start copying `big` again, and cut the power in the middle. Turn the device on, open that folder and press `.`. Then copy a small file. | At first there is a hidden `.qubix-paste-` entry. After the small copy it is gone. | |
 
 ## 11. Satellites
 
