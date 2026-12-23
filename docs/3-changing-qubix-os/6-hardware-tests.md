@@ -691,7 +691,7 @@ battery runs down.
 | --- | --- | --- | --- |
 | 1 | Turn the device off, plug in the cap, and turn the device on. Write a line in Editor and save it. | Your file is there. | |
 | 2 | Press Space on Home, type `tour`, and press Enter. Press Tab for All Topics, and choose **Messages by Radio**. | The guide says that a made-up contact answers and that nothing is sent. | |
-| 3 | Press Enter, and follow the task. | Messages works with the contact, asks for no password, and lets you choose no region. The cap stays dark if it has a light. | |
+| 3 | Press Enter, and follow the task. | Messages opens at once, and asks for neither a password nor a region. The cap stays dark if it has a light. | |
 | 4 | Do **NFC Cards**, **Sub-GHz Listener** and **Infrared Remote** in the same way. | Each one shows samples. NFC doesn't notice a tag that you hold against the cap. | |
 | 5 | Do **Keyboard and Mouse**, with a computer beside you that is paired with Keyboard. | A made-up computer answers. The real one gets no key. | |
 | 6 | Leave the tour. Open Editor, and then Messages. | Your file is as before. Messages has your own channels and texts, and none of the made-up contact. | |
