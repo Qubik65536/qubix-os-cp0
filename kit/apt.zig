@@ -3,9 +3,13 @@
 //!
 //! Nothing stops apt halfway, because half an install breaks the system. sudo gets the user's
 //! password from kit.Password alone: apt's standard input is empty.
+//!
+//! In a test, and in an emulator after guard, the real programs never start: a computer may let sudo
+//! run without a password.
 
 const builtin = @import("builtin");
 const std = @import("std");
+const hardware = @import("hardware.zig");
 
 /// Runs a program as root, with its errors in English for reasonIn. sudo starts a program with few
 /// variables, so they are named here.
@@ -29,6 +33,20 @@ pub fn isChanging(io: std.Io, processes: []const u8) bool {
         for ([_][]const u8{ "dpkg", "apt-get", "apt" }) |tool| if (std.mem.eql(u8, name, tool)) return true;
     }
     return false;
+}
+
+/// Whether the real sudo and apt-get may start. No test may ever run them.
+var may_change_system = !builtin.is_test;
+
+/// Keeps the real sudo and apt-get from starting in an emulator. A program that uses Run calls it
+/// once, at its start.
+pub fn guard(environment: *const std.process.Environ.Map) void {
+    if (!hardware.mayUse(environment)) may_change_system = false;
+}
+
+/// Whether these arguments run a program of the system. A stand-in of a test is named by its path.
+fn isReal(arguments: []const []const u8) bool {
+    return arguments.len > 0 and std.mem.indexOfScalar(u8, arguments[0], '/') == null;
 }
 
 pub const Arguments = struct {
@@ -141,6 +159,7 @@ pub const Reason = struct { message: []const u8, note: []const u8 = nothing_chan
 /// What apt's errors say on the screen, or null for an error of something else.
 pub fn describe(problem: anyerror) ?Reason {
     return switch (problem) {
+        error.NotTheDevice => .{ .message = "This needs the device." },
         error.NoApt => .{ .message = "This system has no apt or no sudo." },
         error.NoRoot => .{ .message = "sudo refused to run apt as root." },
         error.AptBusy => .{ .message = "Another apt is running.", .note = "Try again when it has finished." },
@@ -225,6 +244,7 @@ pub const Run = struct {
 
     /// Starts apt, which writes to the log. The log must be open and locked, and stays the caller's.
     pub fn start(io: std.Io, log: std.Io.File, arguments: Arguments, progress: Progress) !Run {
+        if (!may_change_system and isReal(arguments.slice())) return error.NotTheDevice;
         const child = std.process.spawn(io, .{
             .argv = arguments.slice(),
             .stdin = .ignore,
@@ -276,6 +296,29 @@ test "the commands are lists of arguments, with root in one place" {
     const remove = removeArguments(&program, "pocket-dice");
     try testing.expectEqualStrings("remove", remove.slice()[5]);
     try testing.expectEqualStrings("pocket-dice", remove.slice()[remove.count - 1]);
+}
+
+test "no test and no emulator starts the real sudo or apt-get" {
+    const io = testing.io;
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    const log = try directory.dir.createFile(io, "log", .{});
+    defer log.close(io);
+    // As for a program that isn't a test, which an emulator started with the stock variable.
+    const before = may_change_system;
+    defer may_change_system = before;
+    var environment: std.process.Environ.Map = .init(testing.allocator);
+    defer environment.deinit();
+    may_change_system = true;
+    guard(&environment);
+    try testing.expect(may_change_system);
+    try environment.put("CARDPUTER_FB", "frame");
+    guard(&environment);
+    for ([_][]const []const u8{ &program, &.{"apt-get"}, &.{"qubix-no-such-program"} }) |apt|
+        try testing.expectError(error.NotTheDevice, Run.start(io, log, updateArguments(apt), .{ .is_fetching = true, .percent = 0 }));
+    try testing.expect(!isReal(&.{"/tmp/test/apt"}));
+    may_change_system = before;
+    try testing.expectError(error.NotTheDevice, Run.start(io, log, updateArguments(&program), .{ .is_fetching = true, .percent = 0 }));
 }
 
 test "apt's progress lines" {

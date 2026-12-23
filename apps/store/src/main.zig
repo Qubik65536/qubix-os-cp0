@@ -7,7 +7,10 @@
 //!
 //! Beside it is the official catalogue of the device, whose apps are Debian packages.
 //! QUBIX_STORE_OFFICIAL names another registry, by a web address or as a file such as
-//! sample/official/registry.json.
+//! sample/official/registry.json. The Store shows where such a catalogue comes from, and doesn't call
+//! it official.
+//!
+//! In an emulator the Store installs no Debian package, unless QUBIX_HARDWARE is "real".
 
 const std = @import("std");
 const kit = @import("kit");
@@ -39,13 +42,15 @@ fn readSettings(io: std.Io, environment: *const std.process.Environ.Map) ?[]cons
 /// kept, so the real one never mixes with it.
 fn officialOptions(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map, state: ?[]const u8) !stores.OfficialOptions {
     var options: stores.OfficialOptions = .{ .work_folder = state };
+    // An arm64 computer with Linux could run these packages too, but a trial must not change it.
+    if (!kit.hardware.mayUse(environment)) options.tools.is_device = false;
     if (environment.get("QUBIX_LINUX_ROOT")) |root| if (root.len > 0) {
         options.shelf.dpkg_status = try std.fs.path.join(gpa, &.{ root, "var", "lib", "dpkg", "status" });
         // With files that stand in for the system's, the real apt stays out.
         options.tools.is_device = false;
     };
     // In the emulator nothing asks for the computer's own password.
-    options.tools.asks = environment.get("QUBIX_FRAMEBUFFER") == null;
+    options.tools.asks = !kit.hardware.isEmulated(environment);
     const named = environment.get("QUBIX_STORE_OFFICIAL") orelse "";
     if (isWebAddress(named)) {
         named_address = .{named};
@@ -58,6 +63,7 @@ fn officialOptions(gpa: std.mem.Allocator, environment: *const std.process.Envir
 
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
+    kit.apt.guard(environment);
     const source = Source.choose(environment, readSettings(init.io, environment));
     const gpa = init.arena.allocator();
     const apps = appsFolder(gpa, environment);
@@ -68,6 +74,19 @@ pub fn main(init: std.process.Init) !void {
     store.addOfficial(try officialOptions(gpa, environment, state), if (state) |folder| try std.fs.path.join(gpa, &.{ folder, "catalogue" }) else null);
     defer store.close();
     try kit.run(init, &store);
+}
+
+test "the Store installs packages on the device, and never in an emulator" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const on_device = (stores.OfficialOptions{}).tools.is_device;
+    try std.testing.expectEqual(on_device, (try officialOptions(std.testing.allocator, &environment, null)).tools.is_device);
+    for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "CARDPUTER_FB" }) |name| {
+        try environment.put(name, "frame");
+        const options = try officialOptions(std.testing.allocator, &environment, null);
+        try std.testing.expect(!options.tools.is_device and !options.tools.asks);
+        _ = environment.swapRemove(name);
+    }
 }
 
 test {

@@ -41,15 +41,16 @@ pub const Tools = struct {
     asks: bool = true,
     /// Reads the fields of a package.
     inspect: []const u8 = "dpkg-deb",
-    /// The packages are for the device. Another computer only shows the catalogue.
+    /// The packages are for the device. Another computer, and an emulator on any computer, only
+    /// shows the catalogue.
     is_device: bool = builtin.os.tag == .linux and builtin.cpu.arch == .aarch64,
 };
 
 /// What a failure says on the screen.
 fn describe(problem: anyerror) kit.apt.Reason {
+    if (problem == error.NotTheDevice) return .{ .message = "Installing needs the device.", .note = "Here the Store only shows the apps." };
     if (kit.apt.describe(problem)) |reason| return reason;
     return switch (problem) {
-        error.NotTheDevice => .{ .message = "Installing needs the device.", .note = "Here the Store only shows the apps." },
         error.TooLarge => .{ .message = "The package is over 256 MB." },
         error.WrongPackage => .{ .message = "The download is another package." },
         error.NoWorkFolder => .{ .message = "There is no home folder." },
