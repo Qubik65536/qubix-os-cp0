@@ -552,9 +552,10 @@ receiver into the USB-A port.
 | 6 | Look at the radar for some minutes. | You see arrows with trails that move smoothly. None jumps. | |
 | 7 | Press C and compare one with an aircraft you see, or with a web site. | It has the same call sign, and nearly the same altitude and direction. | |
 | 8 | Choose one, and press Enter. | `Look` says where in the sky it is. Look there. | |
-| 9 | Run `top` in Terminal while Aircraft is behind it, and then over SSH while it is in front. | Behind, there is no `rtl_adsb`. In front, note CPU and RES of `rtl_adsb` and `qubix-aircraft`. | |
-| 10 | Pull out the receiver, wait, and plug it in again. | It says that the receiver is gone, and goes on by itself. | |
-| 11 | Note the battery before and after ten minutes. | | |
+| 9 | Take the antenna away for half a minute, and then for longer. | After 15 seconds the arrows are pale and have no line ahead, and the list has `~`. After a minute they are gone. | |
+| 10 | Run `top` in Terminal while Aircraft is behind it, and then over SSH while it is in front. | Behind, there is no `rtl_adsb`. In front, note CPU and RES of `rtl_adsb` and `qubix-aircraft`. | |
+| 11 | Pull out the receiver, wait, and plug it in again. | It says that the receiver is gone, and goes on by itself. | |
+| 12 | Note the battery before and after ten minutes. | | |
 
 **If it fails:** With 0 lines, the cause is the antenna or its place. Many lines but few with a right checksum are normal for noise.
 When you see `The receiver is in use.`, maybe the driver for television holds it. Note what `lsmod | grep dvb` prints.

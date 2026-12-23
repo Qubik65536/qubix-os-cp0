@@ -78,13 +78,15 @@ When the app leaves the front it ends `rtl_adsb`, so that another program can us
 | `~/.local/state/qubix/usb-receiver` | It has the name of the app that wants the receiver. |
 | `QUBIX_ADSB` | It names a file of messages to play over and over, 200 lines a second. With `sample` the invented aircraft fly. |
 | `QUBIX_RTL_ADSB` | It names a program to run in place of `rtl_adsb`. |
+| `QUBIX_HARDWARE` | With `real` the app uses a receiver in the emulator too, and with `none` never. |
 
 ## Limits
 
 | Limit | Reason |
 | --- | --- |
 | The table has room for 128 aircraft. | The memory is fixed. When it is full, the aircraft that was silent longest makes room. |
-| An aircraft leaves 60 seconds after its last message, and is dimmed after 15. | A short gap is normal. |
+| An aircraft leaves 60 seconds after its last message. | A short gap is normal. |
+| Its position is old after 15 seconds and goes after 60, whatever other messages come. | An old position mustn't look like a new one. |
 | A trail has 24 points, at least 4 seconds apart. | It covers the last minute and a half. |
 | A tick reads up to 128 KiB. | A program that never stops writing cannot block the keys. |
 | A recorded file is read up to 1 MiB. The rest is left out without a message. | The buffer is fixed. |
@@ -100,6 +102,6 @@ package, the receiver or the permission is missing, or another program is using 
 | --- | --- |
 | `./qubix test aircraft` | It runs the tests, and then the app without a screen. |
 | `zig build`, then `cd emulator && cargo run -- ../zig-out/bin/qubix-aircraft` | It shows the invented aircraft in the emulator. |
-| `zig-out/bin/qubix-aircraft --check` | It listens for ten seconds, and says what it finds of the receiver and how many messages came. |
+| `zig-out/bin/qubix-aircraft --check` | It does nothing in the emulator. Elsewhere it listens for ten seconds, and says what it finds of the receiver and how many messages came. |
 
 The tests decode published example messages and compare the values. The samples write real messages with a checksum, so they pass the whole decoder. The stand-ins for the receiver are in the tests of the kit.

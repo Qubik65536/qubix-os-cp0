@@ -1,5 +1,5 @@
 //! The aircraft that have been heard: what each last said, where it is and where it was. One that is
-//! silent for a minute is gone.
+//! silent for a minute is gone. So is a place that is a minute old, whatever else it says meanwhile.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -14,8 +14,10 @@ pub const gone_ms = 60_000;
 /// The two halves of a position belong together for this long. Aircraft on the ground move less.
 const pair_ms = 10_000;
 const surface_pair_ms = 25_000;
-/// A place is near enough for the next message of a position for this long.
+/// A place is shown for this long, and is near enough for the next message of a position.
 const place_ms = 60_000;
+/// After this long a place is old: at 900 km/h it is some 4 km behind.
+const old_place_ms = 15_000;
 /// Faster than this no aircraft that sends ADS-B goes, in km a second. It is 3600 km/h.
 const fastest = 1.0;
 pub const trail_points = 24;
@@ -50,6 +52,11 @@ pub const Aircraft = struct {
     pub fn name(self: *const Aircraft, buffer: *[8]u8) []const u8 {
         if (self.call_sign.length > 0) return std.fmt.bufPrint(buffer, "{s}", .{self.call_sign.get()}) catch "";
         return std.fmt.bufPrint(buffer, "{X:0>6}", .{self.address}) catch "";
+    }
+
+    /// Whether the place, if there is one, is too old to say where the aircraft is now.
+    pub fn hasOldPlace(self: *const Aircraft, now: i64) bool {
+        return self.place != null and now - self.place_at > old_place_ms;
     }
 
     fn move(self: *Aircraft, place: geo.Place, now: i64) void {
@@ -158,16 +165,23 @@ pub const Traffic = struct {
         }
     }
 
-    /// Takes out those that are gone. True when there were any.
+    /// Takes out those that are gone, and places that are too old. True when there were any.
     pub fn expire(self: *Traffic, now: i64) bool {
         var kept: usize = 0;
+        var has_lost_place = false;
         for (0..self.count) |index| {
             if (now - self.items[index].heard_at > gone_ms) continue;
             if (kept != index) self.items[kept] = self.items[index];
+            const aircraft = &self.items[kept];
             kept += 1;
+            if (aircraft.place == null or now - aircraft.place_at <= place_ms) continue;
+            // It may be 15 km away from there by now.
+            aircraft.place = null;
+            aircraft.trail_count = 0;
+            has_lost_place = true;
         }
         defer self.count = kept;
-        return kept != self.count;
+        return kept != self.count or has_lost_place;
     }
 };
 
@@ -228,6 +242,29 @@ test "on the ground the place needs that of the user" {
             try std.testing.expectEqual(null, aircraft.place);
         } else try std.testing.expectApproxEqAbs(52.32061, aircraft.place.?.latitude, 1e-4);
     }
+}
+
+test "a place goes after a minute, also when other messages of the aircraft still come" {
+    const traffic = &test_traffic;
+    traffic.* = .{};
+    hear("*8D40621D58C386435CC412692AD6;", null, 0);
+    hear("*8D40621D58C382D690C8AC2863A7;", null, 500);
+    var frame = mode_s.parseLine("*8D4840D6202CC371C32CE0576098;").?;
+    std.mem.writeInt(u24, frame[1..4], 0x40621D, .big);
+    mode_s.seal(&frame);
+    // Its call sign goes on coming, its position doesn't.
+    for (1..7) |step| {
+        const now: i64 = @intCast(step * 10_000 + 500);
+        traffic.take(mode_s.decode(&frame).?, null, now);
+        try std.testing.expect(!traffic.expire(now));
+        try std.testing.expect(traffic.find(0x40621D).?.place != null);
+    }
+    traffic.take(mode_s.decode(&frame).?, null, 61_000);
+    try std.testing.expect(traffic.expire(61_000));
+    const aircraft = traffic.find(0x40621D).?;
+    try std.testing.expectEqual(null, aircraft.place);
+    try std.testing.expectEqual(0, aircraft.trail_count);
+    try std.testing.expectEqual(38000, aircraft.altitude_ft.?);
 }
 
 test "a silent aircraft goes, and a full table makes room" {

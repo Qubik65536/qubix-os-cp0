@@ -8,6 +8,10 @@ Aircraft shows the planes around you, with their height, speed and direction. Mo
 second, which is called [ADS-B](../../glossary.md#radio-and-sound). The app only receives, and uses no network. The flights in
 the pictures are invented.
 
+> [!IMPORTANT]
+> **It is for watching, not for navigation.** Positions can be missing, late or wrong, and not every aircraft sends one. Never fly, or
+> decide anything about safety, by it.
+
 ## Keys
 
 | Key | What It Does |
@@ -30,14 +34,24 @@ You need a USB receiver with a chip called **RTL2832U**, and an antenna for 1090
 
 ### Read the Radar
 
-You are in the middle, and north is at the top. Each arrow points where the aircraft flies, with its trail behind it. A dot is
-one on the ground. A mark on the rim is one that is farther away than the range.
+You are in the middle, and north is at the top.
 
-An aircraft gets paler when nothing arrives from it, and goes away after a minute.
+| The Mark | What It Means |
+| --- | --- |
+| An Arrow | It points where the aircraft flies. The trail behind it is where it was, and the line ahead is where it will be in a minute. |
+| A Pale Arrow Without a Line | Its position is more than 15 seconds old. It isn't there any more. |
+| A Circle | It flies, but didn't say in which direction. |
+| A Dot | It is on the ground. |
+| A Mark on the Rim | It is farther away than the range. |
+
+**Old positions:** An aircraft can go on sending its height or name while its position doesn't arrive. Then the radar says `Was 48 km NE`,
+and the list has a `~` before the distance. After a minute the position goes, and the aircraft is only in the list. One that is silent for a minute goes
+from the list, too.
 
 ### Find It in the Sky
 
-Choose an aircraft and press **Enter**. **Look** says how high above the horizon and in which direction it is.
+Choose an aircraft and press **Enter**. **Look** says how high above the horizon and in which direction it is. When it says `Old Place`, wait
+for the next position.
 
 ## If It Doesn't Work
 
@@ -45,7 +59,7 @@ Choose an aircraft and press **Enter**. **Look** says how high above the horizon
 | --- | --- |
 | You see `It listens on 1090 MHz.` and nothing more. | Nothing has arrived yet. Put the antenna at a window or outside. |
 | `Where are you?` | Set your place. The list works without it. |
-| An aircraft is only in the list. | It doesn't send its position. |
+| An aircraft is only in the list. | It doesn't send its position, or none has arrived for a minute. |
 | `Another app has the receiver.` | Only one app can use it: the one that you opened last. Close Radio. |
 | You see another message about the receiver. | See [Radio](14-radio.md#if-it-doesnt-work). |
 
@@ -54,6 +68,8 @@ Choose an aircraft and press **Enter**. **Look** says how high above the horizon
 ## Good to Know
 
 - **How far it hears** depends on the antenna. At a window it may be 50 km, and on a hill 300 km.
+- **Rules:** Receiving these messages is allowed in many countries, but not in all, and some limit what you may pass on. Look up those of
+  the country where you are.
 - **It stops listening** while another app is in front, so that other programs can use the receiver.
 
 ## Not Yet

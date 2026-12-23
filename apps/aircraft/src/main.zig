@@ -6,7 +6,8 @@
 //! line what it finds of the receiver.
 //!
 //! QUBIX_ADSB names a file of messages to play, in the format of rtl_adsb, or "sample" for invented
-//! aircraft, which the emulator also shows. QUBIX_RTL_ADSB names a program for rtl_adsb.
+//! aircraft, which the emulator also shows. QUBIX_RTL_ADSB names a program for rtl_adsb. The emulator
+//! leaves a real receiver alone, unless QUBIX_HARDWARE is "real".
 
 const std = @import("std");
 const kit = @import("kit");
@@ -19,9 +20,21 @@ var recorded: [1 << 20]u8 = undefined;
 var receiver: kit.rtl_sdr.Receiver = undefined;
 var arguments: [1][]const u8 = .{"rtl_adsb"};
 
+/// The variable that names a program for rtl_adsb.
+const stand_in = "QUBIX_RTL_ADSB";
+
+/// Where the messages come from: a file, "sample", or nothing for the receiver. An app that may not
+/// use the hardware never gets the receiver by itself.
+fn sourceName(environment: *const std.process.Environ.Map) []const u8 {
+    const asked = environment.get("QUBIX_ADSB") orelse "";
+    if (asked.len > 0) return asked;
+    return if (kit.rtl_sdr.mayStart(environment, stand_in)) "" else "sample";
+}
+
 /// Listens for ten seconds. It says how much came, not where anything is.
-fn check(io: std.Io) void {
+fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
+    if (!kit.rtl_sdr.mayStart(environment, stand_in)) return out.line("receiver", "not used here. QUBIX_HARDWARE=real allows it", .{});
     out.line("program", "{s}", .{arguments[0]});
     receiver.start();
     defer receiver.stop();
@@ -60,16 +73,17 @@ fn check(io: std.Io) void {
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const environment = init.environ_map;
-    if (environment.get("QUBIX_RTL_ADSB")) |program| arguments[0] = program;
+    if (environment.get(stand_in)) |program| if (program.len > 0) {
+        arguments[0] = program;
+    };
     receiver = .init(io, &arguments);
     receiver.share(environment, "aircraft");
-    if (try kit.caps.Check.isAsked(init)) return check(io);
+    if (try kit.caps.Check.isAsked(init)) return check(io, environment);
     defer receiver.stop();
-    const is_emulated = environment.get("QUBIX_FRAMEBUFFER") != null;
     radar.system = .{ .io = io, .environment = environment };
     radar.places = .load(io, environment);
-    if (is_emulated) radar.places.sample = kit.place.sample;
-    const source = environment.get("QUBIX_ADSB") orelse if (is_emulated and environment.get("QUBIX_RTL_ADSB") == null) "sample" else "";
+    if (!kit.hardware.mayUse(environment)) radar.places.sample = kit.place.sample;
+    const source = sourceName(environment);
     if (std.mem.eql(u8, source, "sample")) {
         radar.source = .{ .sample = .{} };
     } else if (source.len > 0) {
@@ -81,6 +95,20 @@ pub fn main(init: std.process.Init) !void {
         receiver.start();
     }
     try kit.run(init, &radar);
+}
+
+test "only the device takes the receiver by itself" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqualStrings("", sourceName(&environment));
+    try environment.put("QUBIX_FRAMEBUFFER", "frame");
+    try std.testing.expectEqualStrings("sample", sourceName(&environment));
+    try environment.put("QUBIX_ADSB", "");
+    try std.testing.expectEqualStrings("sample", sourceName(&environment));
+    try environment.put(stand_in, "./rtl_adsb");
+    try std.testing.expectEqualStrings("", sourceName(&environment));
+    try environment.put("QUBIX_ADSB", "recorded.txt");
+    try std.testing.expectEqualStrings("recorded.txt", sourceName(&environment));
 }
 
 test {

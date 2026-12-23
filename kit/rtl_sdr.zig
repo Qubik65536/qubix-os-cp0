@@ -14,6 +14,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const Command = @import("command.zig").Command;
+const hardware = @import("hardware.zig");
 const paths = @import("paths.zig");
 
 const Map = std.process.Environ.Map;
@@ -89,6 +90,12 @@ fn problemIn(errors: []const u8) ?Problem {
     };
     for (signs) |sign| if (std.mem.indexOf(u8, errors, sign[0]) != null) return sign[1];
     return null;
+}
+
+/// Whether an app may start the program: on the device, or when this variable names a stand-in for it.
+pub fn mayStart(environment: *const Map, stand_in: []const u8) bool {
+    const program = environment.get(stand_in) orelse "";
+    return hardware.mayUse(environment) or program.len > 0;
 }
 
 pub const Receiver = struct {
@@ -313,6 +320,17 @@ fn waitForProblem(receiver: *Receiver) !Problem {
         try receiver.io.sleep(.fromMilliseconds(5), .awake);
     }
     return error.TestUnexpectedResult;
+}
+
+test "an emulator starts only a stand-in" {
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expect(mayStart(&environment, "QUBIX_RTL_TCP"));
+    try environment.put("QUBIX_FRAMEBUFFER", "frame");
+    try environment.put("QUBIX_RTL_TCP", "");
+    try std.testing.expect(!mayStart(&environment, "QUBIX_RTL_TCP"));
+    try environment.put("QUBIX_RTL_TCP", "./rtl_tcp");
+    try std.testing.expect(mayStart(&environment, "QUBIX_RTL_TCP"));
 }
 
 test "it says why there is nothing to hear" {

@@ -12,6 +12,7 @@ Aircraft shows the aircraft around you, from the messages that they send. [Sourc
 
 - It shows what aircraft send as **ADS-B** on 1090 MHz: address, call sign, altitude, place and speed.
 - It has room for 128 aircraft with their trails.
+- The emulator shows invented aircraft, and never starts a real receiver by itself.
 - When something is wrong, the screen says what and what to do: the package isn't installed, there is no receiver, no permission, another program has it, or it was
   unplugged. The app tries again every 5 seconds, so plugging the receiver in is enough.
 - When Radio had the receiver, Aircraft says `Radio lets go of the receiver.` and starts about a second later.
@@ -30,6 +31,9 @@ These are all from Dec 22, 2026.
 | R changes the range in five steps from 25 to 400 km, and starts at 100. | Five steps cover a window and a hill. F and X stay for choosing, as in every list. |
 | The selection stays with the aircraft, not with the row. | The list sorts itself by distance while you read it. |
 | An aircraft goes after 60 seconds without a message. Its age shows from the first second. | A gap behind a house is normal. A minute at 900 km/h is 15 km. |
+| A position has an age of its own. After 15 seconds it is drawn pale and without the line ahead, the texts say `Was` or `~`, and after 60 it goes. | Other messages of the aircraft can go on without it, and an old position then looked like a new one. |
+| One in the air without a direction is a circle, and one on the ground a dot. | Both were dots, so one in the air looked as if it had landed. |
+| The guide says that it is for watching and not for navigation. | It hears only some aircraft, and none of what it shows is checked. |
 | Without a place the list works, and the radar asks for one. | Call signs and altitudes need no middle. |
 | Behind another app it stops the receiver, and starts it again in front. | It needs power and much of the processor, and another app may want it. |
 

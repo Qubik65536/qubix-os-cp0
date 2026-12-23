@@ -17,8 +17,6 @@ pub const Tab = enum { radar, list };
 /// on a roof up to 400, where the Earth hides even the highest.
 const ranges = [_]u16{ 25, 50, 100, 200, 400 };
 const list_rows = 5;
-/// An aircraft that is silent for this long is drawn quieter.
-const quiet_ms = 15_000;
 const feet_to_metres = 0.3048;
 const knots_to_kmh = 1.852;
 
@@ -325,10 +323,13 @@ pub const Radar = struct {
             if ((aircraft.address == chosen) != is_chosen) continue;
             const place = aircraft.place orelse continue;
             const share = geo.distanceKm(middle, place) / reach;
-            const color = if (is_chosen) theme.highlight else if (self.now_ms - aircraft.heard_at > quiet_ms) theme.disabled else theme.name;
+            const is_old = aircraft.hasOldPlace(self.now_ms);
+            const color = if (is_old) theme.disabled else if (is_chosen) theme.highlight else theme.name;
             if (share > 1) {
                 // Out of range: a mark on the rim in its direction.
-                kit.dial.disc(canvas, dial.at(geo.bearing(middle, place), 1), if (is_chosen) 3 else 1.5, color);
+                const rim = dial.at(geo.bearing(middle, place), 1);
+                kit.dial.disc(canvas, rim, if (is_chosen) 3 else 1.5, color);
+                if (is_chosen and is_old) kit.dial.ring(canvas, rim, 5, 1, theme.highlight);
                 continue;
             }
             for (aircraft.trail[0..aircraft.trail_count]) |past| {
@@ -336,17 +337,24 @@ pub const Radar = struct {
                 if (back <= 1) kit.dial.disc(canvas, dial.at(geo.bearing(middle, past), back), 0.8, if (is_chosen) theme.highlight else theme.icon);
             }
             const at = dial.at(geo.bearing(middle, place), share);
+            // The selected one stays easy to find when it is as quiet as the others.
+            if (is_chosen and is_old) kit.dial.ring(canvas, at, 9, 1, theme.highlight);
+            if (aircraft.is_on_ground) {
+                kit.dial.disc(canvas, at, 2, color);
+                continue;
+            }
             const track = aircraft.track orelse {
-                kit.dial.disc(canvas, at, 2.5, color);
+                // A circle, as a dot is one on the ground.
+                kit.dial.ring(canvas, at, 3, 1, color);
                 continue;
             };
-            if (!aircraft.is_on_ground) if (aircraft.speed_kt) |speed| {
-                // Where it will be in a minute.
+            // Where it will be in a minute. From an old place that would be a guess.
+            if (!is_old) if (aircraft.speed_kt) |speed| {
                 const ahead = geo.moved(place, track, speed * knots_to_kmh / 60);
                 const beyond = geo.distanceKm(middle, ahead) / reach;
                 if (beyond <= 1) kit.dial.line(canvas, at, dial.at(geo.bearing(middle, ahead), beyond), 1, color);
             };
-            if (aircraft.is_on_ground) kit.dial.disc(canvas, at, 2, color) else kit.dial.arrow(canvas, at, track, if (is_chosen) 6 else 5, color);
+            kit.dial.arrow(canvas, at, track, if (is_chosen) 6 else 5, color);
         };
         kit.dial.disc(canvas, dial.centre, 2, theme.highlight);
     }
@@ -363,7 +371,8 @@ pub const Radar = struct {
 
     fn awayText(self: *const Radar, b: kit.Builder, aircraft: *const Aircraft) []const u8 {
         const km = self.distance(aircraft) orelse return "--";
-        return b.format("{d:.0} km {s}", .{ km, geo.compassPoint(geo.bearing(self.here().?, aircraft.place.?)) });
+        const was = if (aircraft.hasOldPlace(self.now_ms)) "Was " else "";
+        return b.format("{s}{d:.0} km {s}", .{ was, km, geo.compassPoint(geo.bearing(self.here().?, aircraft.place.?)) });
     }
 
     fn radarBody(self: *const Radar, b: kit.Builder) Element {
@@ -399,7 +408,7 @@ pub const Radar = struct {
                 nameOf(b, aircraft),
                 if (aircraft.is_on_ground) "Ground" else if (aircraft.altitude_ft) |feet| b.format("{d:.0}", .{metres(feet)}) else "--",
                 if (aircraft.speed_kt) |speed| b.format("{d:.0}", .{speed * knots_to_kmh}) else "--",
-                if (self.distance(aircraft)) |km| b.format("{d:.0}", .{km}) else "--",
+                if (self.distance(aircraft)) |km| b.format("{s}{d:.0}", .{ if (aircraft.hasOldPlace(self.now_ms)) "~" else "", km }) else "--",
                 b.format("{d} s", .{@divFloor(self.now_ms - aircraft.heard_at, 1000)}),
             };
             row.* = cell;
@@ -458,7 +467,10 @@ pub const Radar = struct {
         const altitude = if (aircraft.altitude_ft) |feet| both(b, altitudeText(b, aircraft), "{d} ft", feet) else altitudeText(b, aircraft);
         const speed = if (aircraft.speed_kt) |knots| b.format("{s} / {d:.0} kt{s}", .{ speedText(b, aircraft), knots, if (aircraft.is_air_speed) " in the Air" else "" }) else "--";
         const climb = if (aircraft.climb_fpm) |feet| both(b, b.format("{d:.1} m/s", .{metresASecond(feet)}), "{d} ft/min", feet) else "--";
-        const look = if (self.here() == null or aircraft.place == null or aircraft.altitude_ft == null) "--" else look: {
+        const is_old = aircraft.hasOldPlace(self.now_ms);
+        const away = self.awayText(b, aircraft);
+        // Nobody finds it in the sky where it was before.
+        const look = if (is_old) "Old Place" else if (self.here() == null or aircraft.place == null or aircraft.altitude_ft == null) "--" else look: {
             var there = aircraft.place.?;
             there.altitude_km = metres(aircraft.altitude_ft.?) / 1000;
             const direction = geo.lookAt(self.here().?, geo.fromCentre(there));
@@ -470,7 +482,7 @@ pub const Radar = struct {
             .{ .label = "Speed", .value = speed },
             .{ .label = if (aircraft.is_air_speed) "Heading" else "Track", .value = trackText(b, aircraft) },
             .{ .label = "Climb", .value = climb },
-            .{ .label = "Away", .value = self.awayText(b, aircraft) },
+            .{ .label = "Away", .value = if (is_old) b.format("{s}, {d} s Ago", .{ away, @divFloor(self.now_ms - aircraft.place_at, 1000) }) else away },
             .{ .label = "Look", .value = look },
             .{ .label = "Place", .value = if (aircraft.place) |place| b.format("{s}", .{geo.write(place, &buffer)}) else "--" },
             .{ .label = "Kind", .value = mode_s.categoryName(aircraft.set, aircraft.category) orelse "Not Said" },
@@ -512,6 +524,10 @@ pub const Example = enum { radar, list, details, missing };
 /// Puts the app into the state of a picture. The receiver is the one that isn't there.
 pub fn showExample(self: *Radar, example: Example, receiver: *kit.rtl_sdr.Receiver) void {
     initSample(self, 75);
+    // One whose position didn't come for a while.
+    for (self.traffic.items[0..self.traffic.count]) |*aircraft| if (aircraft.address == samples.first_address + 5) {
+        aircraft.place_at = self.now_ms - 20_000;
+    };
     switch (example) {
         .radar => self.selected = samples.first_address + 1,
         .list => self.tab = .list,
@@ -537,6 +553,18 @@ fn press(app: *Radar, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
 // Too large for the stack.
 var test_app: Radar = undefined;
 var test_canvas: kit.Canvas = .{};
+
+/// Whether some text of the frame has this in it.
+fn shows(app: *const Radar, wanted: []const u8) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, app);
+    for (0..ui.count) |index| switch (ui.element(@intCast(index)).content) {
+        .text => |text| if (std.mem.indexOf(u8, text, wanted) != null) return true,
+        else => {},
+    };
+    return false;
+}
 
 test "lines come in pieces, and one that is too long is left out" {
     const app = &test_app;
@@ -572,6 +600,21 @@ test "the nearest comes first, and the selected one stays selected while they mo
     try std.testing.expect(app.page == .main);
     try std.testing.expectEqual(0, app.traffic.count);
     try std.testing.expectEqual(.quit, press(app, .{ .named = .esc }));
+}
+
+test "an old place says so, and the radar shows it" {
+    const app = &test_app;
+    initSample(app, 6);
+    _ = press(app, .{ .character = 'x' });
+    const aircraft = &app.traffic.items[app.order[app.list.selected]];
+    for ([_]bool{ false, true }) |is_old| {
+        if (is_old) aircraft.place_at = app.now_ms - 20_000;
+        app.page = .main;
+        try std.testing.expectEqual(is_old, shows(app, "Was "));
+        app.page = .details;
+        try std.testing.expectEqual(is_old, shows(app, "Old Place"));
+        try std.testing.expectEqual(is_old, shows(app, "20 s Ago"));
+    }
 }
 
 test "a file plays over and over" {
