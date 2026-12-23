@@ -138,8 +138,8 @@ distance.
 
 ## 4. NFC
 
-**You need** the CC1101 cap, a blank NTAG213, 215 or 216 tag that you may overwrite, a spare test card of
-another type, such as an empty MIFARE Classic card, and a phone that reads NFC tags.
+**You need** the CC1101 cap, two blank NTAG213, 215 or 216 tags that you may overwrite, a spare test card
+of another type, such as an empty MIFARE Classic card, and a phone that reads NFC tags.
 
 **Prepare:** Turn the device off, plug in the cap, and turn it on. The chip needs an overlay, which
 root loads. Open NFC once: it asks for your password and loads the overlay, until the app ends.
@@ -161,11 +161,12 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 6 | Press `N`, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
-| 9 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
-| 10 | Take the tag away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
-| 11 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
-| 12 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
-| 13 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
+| 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2 of 2`, and Share says `Whole Tag`. | |
+| 10 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
+| 11 | Write a long note on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
+| 12 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
+| 13 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
+| 14 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
 
 Sharing by tap isn't built for the cap, so `Tap isn't built for this cap yet.` is right.
 

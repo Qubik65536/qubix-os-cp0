@@ -43,7 +43,8 @@ tag is gone after three looks without an answer.
 
 ### What Is on It
 
-The content is an **NDEF message**, the standard format for tags, made of records. The first record of a known kind is shown.
+The content is an **NDEF message**, the standard format for tags, made of records. The first record of a known kind is shown first, and Z and C
+go through the others.
 
 | Record | Shown As |
 | --- | --- |
@@ -59,7 +60,7 @@ Only an unlocked tag without a message and with enough room is written. It is **
 taken away too early has an empty message, not half of one. Then the app reads everything back and compares it. If the last page or this check
 gets no answer, the result is unknown until the same tag is read again. Esc in between puts back the pages that were there.
 
-Share passes on the bytes of the message as they were read. A note becomes one text record, with the language `zh` if it has a Chinese character and `en` otherwise.
+Share passes on the record that shows, as a message of its own. The only record of a tag and a whole tag keep their bytes as they were read. A note becomes one text record, with the language `zh` if it has a Chinese character and `en` otherwise.
 
 ### Links and Music Cards
 

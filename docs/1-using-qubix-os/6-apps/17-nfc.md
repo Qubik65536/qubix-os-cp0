@@ -16,6 +16,7 @@ event.
 | **N** | Write a note of your own. |
 | **Tab** | Show the details of the tag. |
 | **F X** | Scroll up or down. |
+| **Z C** | Go to the previous or next record of the tag. |
 | **Esc** | Go back. |
 
 ## How To
@@ -28,7 +29,8 @@ event.
 ### Read a Tag
 
 1. Hold the tag against the cap. What is on it appears.
-2. For a link, press **Enter**. A question shows the whole address. **Cancel** is selected: open it only if you know the
+2. A tag can hold more than one thing, each in a **record** of its own. Then you see `Record 1 of 3`, and **C** shows the next one.
+3. For a link, press **Enter**. A question shows the whole address. **Cancel** is selected: open it only if you know the
    address.
 
 ### Write a Note on a Tag
@@ -44,6 +46,13 @@ asks before it writes, but it can't recognise every use of a tag. Take a tag tha
 4. Press **Enter**, and keep the tag still until you see `Written and verified.` Enter finishes.
 
 To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step 3.
+
+If the tag has several records, NFC copies only the one you were looking at. **C** in Share takes them all, and the top line then says
+`Whole Tag`. Look at each record before you copy the whole tag, because others can read everything on it.
+
+| Each Record | The Whole Tag |
+| --- | --- |
+| ![The second of three records is a link to example.org.](../../pictures/nfc-records.png) | ![Share takes the whole tag with all 3 records, and Z takes only one.](../../pictures/nfc-share-all.png) |
 
 ## If It Doesn't Work
 

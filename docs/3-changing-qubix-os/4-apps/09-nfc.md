@@ -14,8 +14,8 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 
 - **Read** shows the content of a tag: plain text, a web link, a contact ([vCard](https://www.rfc-editor.org/rfc/rfc6350)), a place
   ([geo URI](https://www.rfc-editor.org/rfc/rfc5870)) or a calendar event ([iCalendar](https://www.rfc-editor.org/rfc/rfc5545)). Tab shows the
-  type, the ID and the size of the tag. Reading changes nothing.
-- **Share** passes on what was read, in the same format. **Write a Tag** needs a blank tag with enough room, asks, writes, and reads it back. A tag with
+  type, the ID and the size of the tag. Reading changes nothing. A tag with several **records** says which one shows, and Z and C go through them.
+- **Share** passes on the record that shows, in the same format, or the whole tag with all its records. **Write a Tag** needs a blank tag with enough room, asks, writes, and reads it back. A tag with
   a message and a read-only tag stay as they are, and for a tag with other data a question comes first. A message that is too large for the tag says so, and Enter shares it by tap instead, with a reader that can do that.
 - **Sharing by tap** ends after one read, 30 seconds or Esc.
 - The ID of a tag is shown, but never written or shared.
@@ -29,6 +29,8 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 | --- | --- |
 | A tag is written only after a fresh press of Enter. | A held key must not write. |
 | A tag is blank when its data area holds only the blocks of its maker, an empty message and zeros. | An empty message alone doesn't say that nobody uses the tag. Another app may keep its data behind it. |
+| Of several records, Share takes the one that shows. C takes the whole tag, and the top line then names every kind of record. | You see what you pass on. A hidden record could say something that you wouldn't share. |
+| The whole tag is copied byte for byte. | Some apps read records only together. |
 | A tag with other data asks `Overwrite it?`, with **Cancel** selected. | Refusing would make a tag useless that a phone has erased, because its old bytes are still there. |
 | What an unfinished write of NFC left on a tag is covered without that question. | It is a part of the same message, and Enter tries again. |
 | A note has up to 252 bytes. | It then fits into one short record of a tag. |
@@ -38,6 +40,10 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 | A write whose last page or check gets no answer is `The result is unknown.`. The same tag, held again, is read and settles it. | The last page makes the message count. The tag may have taken it although its answer was lost, so neither written nor empty would be true. |
 | A write stops when you leave. Its pages aren't put back. | The system waits only a moment. The message of the tag is still empty, so nothing half written can be read. |
 | When you come back, the tag that is still there shows as you left it. If another reader is near, NFC says so and tries again by itself. | Leaving for a moment must not lose your place. |
+
+| Each Record | The Whole Tag | Other Data |
+| --- | --- | --- |
+| ![The second of three records is a link to example.org.](../../pictures/nfc-records.png) | ![Share takes the whole tag with all 3 records, and Z takes only one.](../../pictures/nfc-share-all.png) | ![NFC asks before it overwrites a tag with other data, and Cancel is selected.](../../pictures/nfc-other-data.png) |
 
 **Opening a link** (Dec 20, 2026):
 

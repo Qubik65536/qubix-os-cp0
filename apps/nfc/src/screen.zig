@@ -325,6 +325,10 @@ pub const Nfc = struct {
     memory_len: usize = 0,
     card: ?music.Card = null,
     scroll: usize = 0,
+    /// The record of the message that shows.
+    record: usize = 0,
+    /// Share takes the whole message, not only the record that shows.
+    takes_all: bool = false,
     method: Method = .write,
     note: Note = .choose,
     /// The message to share. It never holds the source tag's ID.
@@ -382,6 +386,17 @@ pub const Nfc = struct {
         return type2.message(self.memory[0..self.memory_len], self.layout() orelse return "");
     }
 
+    /// How many records the message of the tag has, or none for one that can't be read.
+    fn recordCount(self: *const Nfc) usize {
+        return (ndef.parse(self.message()) catch return 0).count;
+    }
+
+    /// What the chosen record of the tag shows, or nothing without a message that can be read.
+    fn shownContent(self: *const Nfc, buffer: *content.Buffer) ?content.Content {
+        const parsed = ndef.parse(self.message()) catch return null;
+        return content.fromRecord(parsed.records[@min(self.record, parsed.count - 1)], buffer);
+    }
+
     fn shareMessage(self: *const Nfc) []const u8 {
         return self.share[0..self.share_len];
     }
@@ -401,6 +416,7 @@ pub const Nfc = struct {
             return;
         };
         self.found = .tag;
+        self.record = if (ndef.parse(self.message())) |parsed| content.firstShown(parsed) else |_| 0;
         self.card = music.lookUp(self.io, self.library, read_layout.uid);
         if (self.card != null) self.view_kind = .music;
     }
@@ -558,17 +574,31 @@ pub const Nfc = struct {
         self.note = note;
     }
 
+    /// Takes over what the tag holds: the record that shows, or the whole message. A message of one
+    /// record goes unchanged, and so does a whole one.
+    fn takeFromTag(self: *Nfc) !void {
+        const bytes = self.message();
+        // Only a message that reads as one is shared.
+        const parsed = try ndef.parse(bytes);
+        if (parsed.count == 1 or self.takes_all) {
+            @memcpy(self.share[0..bytes.len], bytes);
+            self.share_len = bytes.len;
+        } else self.share_len = (try ndef.write(parsed.records[@min(self.record, parsed.count - 1)..][0..1], &self.share)).len;
+    }
+
+    /// Whether Share can take one record or all of them.
+    fn hasShareChoice(self: *const Nfc) bool {
+        return self.back_to == .read and self.recordCount() > 1;
+    }
+
     fn startShare(self: *Nfc) void {
         self.is_unfinished = false;
+        self.takes_all = false;
         if (self.view_kind == .music) {
             const card = self.card orelse return;
             self.share_len = (content.textMessage("en", card.album(), &self.share) catch return).len;
         } else {
-            const bytes = self.message();
-            // Only a message that reads as one is shared, unchanged, records and all.
-            _ = ndef.parse(bytes) catch return;
-            @memcpy(self.share[0..bytes.len], bytes);
-            self.share_len = bytes.len;
+            self.takeFromTag() catch return;
         }
         self.back_to = self.view_kind;
         self.view_kind = .share;
@@ -706,8 +736,7 @@ pub const Nfc = struct {
 
     /// The web link the tag holds that the browser may open, or nothing.
     fn link(self: *const Nfc, buffer: *content.Buffer) ?content.Link {
-        const parsed = ndef.parse(self.message()) catch return null;
-        return switch (content.classify(parsed, buffer)) {
+        return switch (self.shownContent(buffer) orelse return null) {
             .link => |found| if (found.canOpen()) found else null,
             else => null,
         };
@@ -772,18 +801,16 @@ pub const Nfc = struct {
             if (read_layout.has_other_data) lines.field("Other Data", "Not Shown");
             return;
         }
-        const parsed = ndef.parse(bytes) catch |err| {
+        _ = ndef.parse(bytes) catch |err| {
             lines.field("Problem", problemText(err));
             return;
         };
-        messageLines(content.classify(parsed, buffer), lines);
+        messageLines(self.shownContent(buffer).?, lines);
     }
 
     /// How many lines of fields Read shows at once.
     fn visibleLines(self: *const Nfc) usize {
-        const parsed = ndef.parse(self.message()) catch return 3;
-        var buffer: content.Buffer = undefined;
-        return if (content.classify(parsed, &buffer) == .text) 2 else 3;
+        return if (self.holdsNote()) 2 else 3;
     }
 
     /// How many lines Read can scroll down.
@@ -799,11 +826,10 @@ pub const Nfc = struct {
         self.scroll = if (down) @min(self.scroll + 1, most) else self.scroll -| 1;
     }
 
-    /// Whether the tag that was read holds a note: plain text.
+    /// Whether what shows of the tag is a note: plain text.
     fn holdsNote(self: *const Nfc) bool {
-        const parsed = ndef.parse(self.message()) catch return false;
         var buffer: content.Buffer = undefined;
-        return content.classify(parsed, &buffer) == .text;
+        return (self.shownContent(&buffer) orelse return false) == .text;
     }
 
     /// Share shows the note of a tag. Only when the system's tour opened
@@ -882,6 +908,8 @@ pub const Nfc = struct {
         if (event.is(.enter) and event.repeat) return .none;
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
+        const back = event.is(.left) or isCharacter(event, 'z');
+        const next = event.is(.right) or isCharacter(event, 'c');
         if (isCharacter(event, 't')) if (self.reader == .simulated) {
             // The simulator's tap: a phone reads the card, or the next sample tag arrives.
             const simulator = self.reader.simulated;
@@ -908,6 +936,11 @@ pub const Nfc = struct {
                     self.view_kind = .info;
                 }
                 if (up or down) self.scrollBy(down);
+                const count = self.recordCount();
+                if (count > 1 and (back or next)) {
+                    self.record = if (next) @min(self.record + 1, count - 1) else self.record -| 1;
+                    self.scroll = 0;
+                }
             },
             .music => {
                 if (event.is(.esc)) {
@@ -928,6 +961,12 @@ pub const Nfc = struct {
                 if (event.is(.esc)) self.view_kind = self.back_to;
                 if (up) self.method = .write;
                 if (down) self.method = .tap;
+                if ((back or next) and self.hasShareChoice()) {
+                    self.takes_all = next;
+                    self.is_unfinished = false;
+                    // The same message was taken when Share opened.
+                    self.takeFromTag() catch {};
+                }
                 if (event.is(.enter)) self.choose();
             },
             .write => self.handleWriteKey(event),
@@ -1002,16 +1041,17 @@ pub const Nfc = struct {
         var buffer: content.Buffer = undefined;
         self.readLines(&lines, &buffer);
         const bytes = self.message();
-        const parsed = ndef.parse(bytes) catch null;
         var classify_buffer: content.Buffer = undefined;
-        const shown: ?content.Content = if (parsed) |found| content.classify(found, &classify_buffer) else null;
+        const shown = self.shownContent(&classify_buffer);
+        const records = self.recordCount();
+        const place = if (records > 1) ui.print("Record {d} of {d}", .{ self.record + 1, records }) else "";
         const visible = self.visibleLines();
         const first = @min(self.scroll, lines.count -| visible);
         const end = @min(lines.count, first + visible);
         if (shown != null and shown.? == .text) {
             // Text as the read sketch shows it: the tag above, the note below.
             var uid: [24]u8 = undefined;
-            const note = ui.column().gap(.small).child(line(ui, "NDEF Text", .text));
+            const note = ui.column().gap(.small).child(if (records > 1) field(ui, place, "NDEF Text", .text) else line(ui, "NDEF Text", .text));
             for (lines.items[first..end]) |each| _ = note.child(line(ui, each.value, .name));
             return ui.add(.{
                 divided(ui, ui.column().gap(.medium).children(.{ field(ui, "Tag Type", "NFC-A", .name), field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name) })),
@@ -1027,7 +1067,7 @@ pub const Nfc = struct {
         }
         const position = if (lines.count > visible) ui.print("{d}/{d}", .{ end, lines.count }) else "";
         ui.add(.{
-            divided(ui, ui.row().paddingX(.small).children(.{ ui.text("NFC-A"), ui.spacer(), ui.text(kind).color(.highlight) })),
+            divided(ui, ui.row().paddingX(.small).children(.{ ui.text(if (records > 1) place else "NFC-A"), ui.spacer(), ui.text(kind).color(.highlight) })),
             fields,
             ui.spacer(),
             ui.row().paddingX(.small).alignment(.end).children(.{ ui.text(if (read_layout.read_only) "Read Only" else "Writable"), ui.spacer(), ui.text(position).font(.small) }),
@@ -1065,9 +1105,21 @@ pub const Nfc = struct {
         });
     }
 
+    /// The kinds of the records that Share takes, such as "NDEF Text, HTTPS Link".
+    fn recordKinds(ui: *kit.Ui, parsed: ndef.Message) []const u8 {
+        var text: [160]u8 = undefined;
+        var writer: std.Io.Writer = .fixed(&text);
+        for (parsed.slice(), 0..) |record, index| {
+            var buffer: content.Buffer = undefined;
+            writer.print("{s}{s}", .{ if (index > 0) ", " else "", content.fromRecord(record, &buffer).label() }) catch break;
+        }
+        return ui.keepBytes(writer.buffered());
+    }
+
     /// The top line of Share, Write and the card: the format and what the message says.
     fn shareHeader(self: *const Nfc, ui: *kit.Ui) ?*kit.ui.Element {
         const parsed = ndef.parse(self.shareMessage()) catch return null;
+        if (parsed.count > 1) return divided(ui, field(ui, "Whole Tag", recordKinds(ui, parsed), .name));
         var buffer: content.Buffer = undefined;
         const shown = content.classify(parsed, &buffer);
         var summary_buffer: [256]u8 = undefined;
@@ -1077,7 +1129,12 @@ pub const Nfc = struct {
     fn shareMethods(self: *const Nfc, ui: *kit.Ui) void {
         const options = [_]kit.ui.ListItem{ .{ .label = "Write a Tag", .value = "Persistent" }, .{ .label = "Share by Tap", .value = "30 s" } };
         const note = switch (self.note) {
-            .choose => "Choose how to share.",
+            .choose => if (!self.hasShareChoice())
+                "Choose how to share."
+            else if (self.takes_all)
+                ui.print("All {d} records. Z takes record {d} only.", .{ self.recordCount(), self.record + 1 })
+            else
+                ui.print("Record {d} of {d}. C takes all of them.", .{ self.record + 1, self.recordCount() }),
             .no_reader => "This needs the CC1101 cap for NFC.",
             .not_built => "Tap isn't built for this cap yet.",
             .written => "Written and verified.",
@@ -1151,12 +1208,18 @@ pub const Nfc = struct {
         const can_share = self.found == .tag and self.message().len > 0;
         var buffer: content.Buffer = undefined;
         const has_link = can_share and self.link(&buffer) != null;
+        const has_records = self.recordCount() > 1;
         return switch (self.view_kind) {
             // The question gives its own.
             .read => if (self.asking_open)
                 &.{}
                 // Five don't fit the bar, so a link leaves N out: a new note is started more often
                 // from a screen that shows no link, where its hint stays.
+                // For several records Tab moves to the help too.
+            else if (has_records and has_link)
+                &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "S", .action = "Share" }, .{ .key = "Z/C", .action = "Next" }, .{ .key = "Esc", .action = "Back" } }
+            else if (has_records)
+                &.{ .{ .key = "S", .action = "Share" }, .{ .key = "Z/C", .action = "Next" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (has_link)
                 &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "S", .action = "Share" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (can_share)
@@ -1196,12 +1259,16 @@ pub const Nfc = struct {
             .read => {
                 if (self.found != .tag) return;
                 if (self.maxScroll() > 0) ui.help(&.{.{ .key = "F/X", .action = "Scroll" }});
-                if (self.message().len > 0 and self.link(&buffer) != null) ui.help(&.{.{ .key = "N", .action = "Note" }});
+                const has_link = self.message().len > 0 and self.link(&buffer) != null;
+                const has_records = self.recordCount() > 1;
+                if (has_link or has_records) ui.help(&.{.{ .key = "N", .action = "Note" }});
+                if (has_link and has_records) ui.help(&.{.{ .key = "Tab", .action = "Info" }});
             },
             .music => ui.help(&.{.{ .key = "Tab", .action = "Info" }}),
             .info => ui.help(&.{.{ .key = "Tab", .action = "Back" }}),
             .compose => ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }}),
-            .share, .write, .tap => {},
+            .share => if (self.hasShareChoice()) ui.help(&.{.{ .key = "Z/C", .action = "One or All Records" }}),
+            .write, .tap => {},
         }
     }
 
@@ -1808,6 +1875,57 @@ test "a tag taken away while writing is left empty, and a failed check says so" 
     // Enter looks at the tag that is still there, and asks again. What it holds isn't known now.
     _ = pressNamed(screen, .enter);
     try std.testing.expectEqual(Step.other_data, screen.step);
+}
+
+test "a tag with several records shows each, and Share says what it copies" {
+    const screen = startSamples();
+    tapSample(screen, "13-three-records.tag");
+    const whole = messageOf(imageOf("13-three-records.tag"));
+    var buffer: content.Buffer = undefined;
+    try std.testing.expectEqualStrings("Open 9 to 6", (try noteOf(whole, &buffer)).text);
+    try expectHintsFit(screen);
+    try expectHelp(screen, "N");
+    // The shown record is what Share takes, alone.
+    _ = pressCharacter(screen, 's');
+    try std.testing.expectEqualStrings("Open 9 to 6", (try noteOf(screen.shareMessage(), &buffer)).text);
+    try std.testing.expectEqual(1, (try ndef.parse(screen.shareMessage())).count);
+    try expectHintsFit(screen);
+    renderBoth(screen);
+    _ = pressNamed(screen, .esc);
+    // C goes on to the link, which Enter opens, and to the second note. There it ends.
+    _ = pressCharacter(screen, 'c');
+    try expectHintsFit(screen);
+    renderBoth(screen);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.asking_open);
+    _ = pressNamed(screen, .esc);
+    for (0..2) |_| _ = pressNamed(screen, .right);
+    try std.testing.expectEqual(2, screen.record);
+    _ = pressCharacter(screen, 's');
+    try std.testing.expectEqualStrings("Draft: closed on Monday", (try noteOf(screen.shareMessage(), &buffer)).text);
+    // C takes the whole tag, byte for byte, and Z the record again.
+    _ = pressCharacter(screen, 'c');
+    try std.testing.expectEqualSlices(u8, whole, screen.shareMessage());
+    try expectHintsFit(screen);
+    renderBoth(screen);
+    _ = pressCharacter(screen, 'z');
+    try std.testing.expectEqual(1, (try ndef.parse(screen.shareMessage())).count);
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, "08-blank-ntag213.tag");
+    renderBoth(screen);
+    _ = pressNamed(screen, .enter);
+    while (screen.step == .writing) screen.tick(40);
+    try std.testing.expectEqual(Step.done, screen.step);
+    try std.testing.expectEqualSlices(u8, whole, messageOf(imageOf("08-blank-ntag213.tag")));
+    // A tag with one record is shared as it is, and offers no choice.
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .esc);
+    tapSample(screen, "02-link.tag");
+    _ = pressCharacter(screen, 's');
+    _ = pressCharacter(screen, 'c');
+    try std.testing.expect(!screen.takes_all);
+    try std.testing.expectEqualSlices(u8, messageOf(imageOf("02-link.tag")), screen.shareMessage());
 }
 
 test "a lost check says that the result is unknown, and reading the tag again settles it" {

@@ -63,7 +63,8 @@ pub fn linkLabel(uri: []const u8) []const u8 {
 /// and iCalendar lines.
 pub const Buffer = [4096]u8;
 
-fn fromRecord(record: ndef.Record, buffer: *Buffer) Content {
+/// What one record shows.
+pub fn fromRecord(record: ndef.Record, buffer: *Buffer) Content {
     if (record.isWellKnown("T")) {
         return .{ .text = ndef.parseText(record.payload) catch |err| return .{ .other = .{ .record = record, .problem = err } } };
     }
@@ -103,10 +104,15 @@ fn isKnown(record: ndef.Record) bool {
         record.isMedia("text/vcard") or record.isMedia("text/x-vcard") or record.isMedia("text/calendar");
 }
 
-/// What a message shows: its first record of a known kind, or else its first record.
+/// The record of a message that shows first: the first of a known kind, or else the first.
+pub fn firstShown(message: ndef.Message) usize {
+    for (message.slice(), 0..) |record, index| if (isKnown(record)) return index;
+    return 0;
+}
+
+/// What a message shows first.
 pub fn classify(message: ndef.Message, buffer: *Buffer) Content {
-    for (message.slice()) |record| if (isKnown(record)) return fromRecord(record, buffer);
-    return .{ .other = .{ .record = message.records[0] } };
+    return fromRecord(message.records[firstShown(message)], buffer);
 }
 
 /// A message of one Text record, such as the title of an album to share.
