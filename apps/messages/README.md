@@ -133,12 +133,12 @@ The rules were read in the official texts on Dec 23, 2026. The app sends nothing
 **After a start of the device** the region has to be confirmed. Until then the radio listens with that of last time, and sends no text, no speech and no
 acknowledgement. A cap can only be changed while the device is off, and a device that was off may be in another country. Quitting the app doesn't ask again.
 
-**These are calculations, not measurements.** They hold only with the antenna that comes with the cap for that frequency. No radio was measured, and nobody has certified anything.
+**These are calculations, not measurements.** They hold only with the antenna that comes with the cap for that frequency. We measured no radio. The LoRa cap has certificates, but [they don't cover what Messages sends](#what-the-certificates-cover).
 
 | Region | Antenna of the LoRa Cap | Antenna of the CC1101 Cap |
 | --- | --- | --- |
-| North America, Europe | Its Own, 3 dBi | 868 MHz, Also for 915 MHz |
-| Australia | Its Own, 3 dBi | 433 MHz |
+| North America, Europe | Its Own, 3.54 dBi | 868 MHz, Also for 915 MHz |
+| Australia | Its Own, 3.54 dBi | 433 MHz |
 
 | Region | Use | Frequency | Settings | Power of the Chip | Limit |
 | --- | --- | --- | --- | --- | --- |
@@ -153,19 +153,19 @@ acknowledgement. A cap can only be changed while the device is off, and a device
 | | Private, LoRa | 921.5 MHz | 500 kHz, SF8 | 22 dBm | None |
 | | Sub-GHz | 433.92 MHz | 2-FSK | 7 dBm | None |
 
-**The power** that leaves the antenna is that of the chip, plus 3 dB for the antenna, plus a margin of 3 dB. The maker gives 3 dBi for the antenna of the LoRa cap.
-For those of the CC1101 cap there is no number, so the same is assumed. The margin is for the tolerance: the SX1262 may be 2 dB off, and the CC1101
+**The power** that leaves the antenna is that of the chip, plus the gain of the antenna, plus a margin of 3 dB. The antenna of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in the
+certificate for the EU, so the larger number counts. For those of the CC1101 cap there is no number, and 3 dBi are assumed. The margin is for the tolerance: the SX1262 may be 2 dB off, and the CC1101
 changes by 1 dB with the temperature. **EIRP** is the power against an antenna that sends in all directions alike.
 
 | Region | Use | EIRP with the Margin | Allowed EIRP | In Any 3 kHz | Allowed There |
 | --- | --- | --- | --- | --- | --- |
-| North America | Public, LoRa | -3 dBm | -1.2 dBm | | |
-| | Private, LoRa | 28 dBm | 36 dBm, and 30 dBm before the Antenna | 2.8 dBm before the Antenna | 8 dBm |
+| North America | Public, LoRa | -2.5 dBm | -1.2 dBm | | |
+| | Private, LoRa | 28.5 dBm | 36 dBm, and 30 dBm before the Antenna | 2.8 dBm before the Antenna | 8 dBm |
 | | Sub-GHz | -4 dBm | -1.2 dBm | | |
-| Europe | LoRa | 28 dBm | 29.1 dBm | | |
+| Europe | LoRa | 28.5 dBm | 29.1 dBm | | |
 | | Private, Sub-GHz | 16 dBm | 16.1 dBm | | |
-| Australia | Public, LoRa | 4 dBm | 4.8 dBm | | |
-| | Private, LoRa | 28 dBm | 30 dBm | 5.8 dBm | 14 dBm |
+| Australia | Public, LoRa | 4.5 dBm | 4.8 dBm | | |
+| | Private, LoRa | 28.5 dBm | 30 dBm | 6.3 dBm | 14 dBm |
 | | Sub-GHz | 13 dBm | 14 dBm | | |
 
 [limits.zig](src/limits.zig) checks this, and that each signal lies inside its band when the crystal is off by as much as its datasheet expects: 30 ppm for the SX1262, and
@@ -181,9 +181,23 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
 | EU | ETSI EN 300 220-2 V3.3.1, Clause 4.2.3 and Table 4 | A channel lies completely inside one band. |
 | Australia | [LIPD Class Licence 2025](https://www.legislation.gov.au/F2025L01047/asmade/2025-09-05/text/original/pdf), items 6, 19 and 20, and clause 43 | 915 to 928 MHz: 1 W for a transmitter with digital modulation, with 25 mW at most in any 3 kHz, and 3 mW for any other. 433.05 to 434.79 MHz: 25 mW. |
 
+#### What the Certificates Cover
+
+M5Stack has [a list of certificates](https://docs.m5stack.com/en/certification). They were read on Dec 23, 2026. A certificate says what a laboratory tested, and holds for that:
+
+| Cap | Where | Certificate | Tested | Messages, Private | Messages, Public |
+| --- | --- | --- | --- | --- | --- |
+| LoRa | USA | [FCC ID 2AN3WM5CAPLORA1262](https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/certification/U214/FCC/FCC-ID.pdf) | A digital signal at 903.0 to 914.9 MHz, with 8 mW (9 dBm) before the antenna | 915.0 MHz and 158 mW (22 dBm) | 912.5 MHz and 0.13 mW (-9 dBm), but narrower than the 500 kHz of a digital signal |
+| LoRa | EU | [B2602033](https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/certification/U214/CE/CE-Certificate.pdf) | 868.0 to 868.6 MHz, with 9.69 dBm ERP and an antenna of 3.54 dBi | 869.525 MHz and 23.4 dBm ERP | The Same as Private |
+| LoRa | Canada, Australia | None Is Listed | | | |
+| CC1101 | Everywhere | None Is Listed | | | |
+
+**So no certificate covers private channels over LoRa in the USA, or anything that Messages sends over LoRa in the EU:** the frequency is another one, and the power is about 20 times as high. The official app also sends with 22 dBm. This doesn't say that the signal breaks a limit: by the
+[calculation](#regions) it keeps to them. It says that nobody has shown it. Whether Messages stays inside of what was tested is an [open question](../../docs/3-changing-qubix-os/7-plan.md#open-questions).
+
 #### What Nobody Has Measured
 
-The tables above come from datasheets and from the settings of the chips. No cap was measured, and none was tested for an approval by us. Someone with a measuring receiver has to find out:
+The calculation comes from datasheets and from the settings of the chips. We measured no cap. Someone with a measuring receiver has to find out:
 
 | Region | Use | What Has to Be Measured |
 | --- | --- | --- |

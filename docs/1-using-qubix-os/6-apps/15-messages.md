@@ -200,7 +200,8 @@ also while you are in Chat or in another app.
   administrator can read the file with the keys. Passwords, texts, drafts and speech aren't saved: Messages has the last 64 texts until you close it.
 - **Airtime** is how long a device may send. In Europe it is 360 seconds an hour with the LoRa cap, about 13 minutes of speech, and 36 seconds with the
   CC1101 cap, enough for about 200 short texts. Talk shows what is left. It counts on when you close Messages and open it again.
-- **The power is calculated, not measured.** It holds for the antenna that comes with the cap.
+- **The power is calculated, not measured.** It holds for the antenna that comes with the cap. A laboratory tested the LoRa cap, but with other frequencies and much less power than private channels use.
+  [The details](../../../apps/messages/README.md#what-the-certificates-cover) say what was tested. For the CC1101 cap its maker lists no certificate.
 - **Reach:** Public has to send with little power in North America and Australia. Over LoRa it sends slowly instead: a short text
   takes two seconds, and a long one five. Slow signals reach further.
 - **The same region:** Devices only hear each other when they have the same region.

@@ -10,8 +10,11 @@ const airtime = @import("airtime.zig");
 /// What the power of the chip may be off by and the antenna may be better than its maker says: the SX1262 is up to
 /// 2 dB off (its datasheet, TXACC), and the CC1101 changes by 1 dB with the temperature (its datasheet, tables 11 and 12).
 const margin_db = 3.0;
-/// The LoRa cap comes with an antenna of 3 dBi, says its maker. For those of the CC1101 cap there is no number, so the same is assumed.
-const antenna_dbi = 3.0;
+/// How much stronger the antenna makes the signal. That of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in its
+/// certificate for the EU, so the larger number counts. For those of the CC1101 cap there is none, and 3 dBi are assumed.
+fn antennaDbi(kind: airtime.Kind) f64 {
+    return if (kind == .lora) 3.54 else 3.0;
+}
 /// A power against a dipole (ERP) is this much less than the same one against an antenna that sends in all directions alike (EIRP).
 const dipole_db = 2.15;
 
@@ -125,6 +128,7 @@ test "every plan that sends keeps to the frequencies, the power, the density and
         try std.testing.expect(isInside(plan, rule));
         try std.testing.expect(width >= rule.least_width_hz);
         try std.testing.expect(region.dutyPercent(kind) <= rule.percent);
+        const antenna_dbi = antennaDbi(kind);
         const conducted = @as(f64, @floatFromInt(plan.power_dbm)) + margin_db;
         // As if the power were spread evenly, which only a measurement can show.
         const in_3khz = conducted - 10 * std.math.log10(width / 3000);

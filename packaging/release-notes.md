@@ -31,6 +31,6 @@ it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1
 ## What Nobody Has Tried Yet
 
 - The apps for the caps and for a USB radio receiver ran only with simulated hardware. How strongly Messages sends was calculated for
-  the antennas that come with the caps, and not measured.
+  the antennas that come with the caps, and not measured. The certificates of the LoRa cap cover other frequencies and less power than its private channels use.
 - Turn Off shuts the system down, but nobody has checked yet whether it also cuts the power.
 - The emulator for Linux started on a simulated PC only. The one for Windows was built and tested automatically, but nobody has opened it.

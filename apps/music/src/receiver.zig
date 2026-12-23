@@ -1261,6 +1261,22 @@ test "leaving puts the settings back, and after a crash the next start does" {
     try std.testing.expect(fake.hasStateFile());
 }
 
+test "an invented device leaves the bus and the settings of a crash alone" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    const state_path = fake.receiver.state_path.?;
+    fake.receiver.writeState(.{ .discoverable = true, .pairable = true, .discoverable_seconds = 180, .pairable_seconds = 9 });
+    fake.receiver = .{ .io = test_io, .is_sample = true, .state_path = state_path };
+    fake.receiver.start(&fake.bus.environment);
+    fake.receiver.makeVisible();
+    for (0..10) |_| fake.receiver.work(1000);
+    fake.receiver.close();
+    try std.testing.expectEqual(null, fake.receiver.bus.connection);
+    try std.testing.expect(try fake.bus.next() == null and fake.bus.stream == null);
+    try std.testing.expect(fake.hasStateFile());
+}
+
 test "Bluetooth that is off, blocked, missing or not allowed" {
     fake = .{ .is_powered = false };
     try fake.begin();

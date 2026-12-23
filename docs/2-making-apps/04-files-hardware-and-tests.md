@@ -67,7 +67,7 @@ details.
 
 **The emulator uses no hardware,** even on a Linux computer that has some. Ask `kit.hardware.mayUse` before your app opens a
 device, changes the system or uses an account of the computer: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. **It is a question, not a lock:** nothing stops an app
-that doesn't ask. The microphone of `kit.audio` and SPI in C++, Rust and OCaml ask by themselves. Sound still plays in the emulator, and `QUBIX_AUDIO_OUT=none` makes it silent.
+that doesn't ask. A general variable of the system, such as the address of a bus, is no permission either. The microphone of `kit.audio` and SPI in C++, Rust and OCaml ask by themselves. Sound still plays in the emulator, and `QUBIX_AUDIO_OUT=none` makes it silent.
 
 ```zig
 if (kit.hardware.mayUse(init.environ_map)) try openChip();

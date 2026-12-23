@@ -46,6 +46,7 @@ All songs and covers in these pictures are invented.
 | Music says that it is quiet only after `wpctl` has muted each Bluetooth stream. Otherwise it says that the sound may go on, and tries again every second until it works or the headphones are back. | The notice used to come before the mute, also when no stream was found. |
 | Leaving Music pauses the other device, and then turns its sound on again, with up to three tries. | The sound shouldn't come from the speaker for a moment, and a stream must not stay muted for the next time. |
 | Music never turns a radio on or off. It says when Bluetooth is off. | You may have a reason. |
+| Without permission to use the hardware the other device is an invented one, whatever else is set. The address of a bus is no permission. | Music changes who may see the computer. The address is a variable of Linux that a desktop may set by itself. |
 
 ## How It Works
 

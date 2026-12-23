@@ -179,8 +179,8 @@ Note the supply, and the lines of the log with `nfc:`.
 **You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
 Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 
-**What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. If that isn't enough for you, stop before
-anything is sent: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
+**What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. The [plan](7-plan.md#open-questions) asks what to do
+about that: **decide it before step 5 over LoRa.** If a calculation isn't enough for you, stop before anything is sent: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
 
 **Prepare** each device in this order, before it has power:
 

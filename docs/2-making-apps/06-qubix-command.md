@@ -368,7 +368,7 @@ Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | Infrared | Set `QUBIX_IR_SIM=../apps/infrared/src/remote.ir`. |
 | Recorder, Scope | Set `QUBIX_AUDIO_IN=tone:440`, or give a WAV file or `silence` instead of the tone. On Linux, `QUBIX_HARDWARE=real` gives them the microphone of the computer. |
 | Camera | Set `QUBIX_CAMERA=scene`, or give the path of a PNG picture instead of `scene`. |
-| Music | Set `QUBIX_MUSIC=` with a folder of songs. An empty folder gives invented songs. |
+| Music | Set `QUBIX_MUSIC=` with a folder of songs. An empty folder gives invented songs. The other device is an invented one. With `QUBIX_HARDWARE=real` on Linux, Music uses the Bluetooth **of your computer**, and others can see it and pair with it. |
 | Satellites, Aircraft | Set nothing. They show invented satellites and aircraft until there is real data. |
 | Radio | Set nothing. It plays an invented band, with tones instead of music. |
 | Network | Set `QUBIX_LINUX_ROOT=../apps/network/sample`. |

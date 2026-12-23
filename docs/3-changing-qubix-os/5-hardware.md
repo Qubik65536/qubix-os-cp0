@@ -74,12 +74,12 @@ the serial port or with I2C, so a Grove GPS and the LoRa cap's GPS can't be used
 
 | Cap | How Its Chips Are Reached |
 | --- | --- |
-| LoRa-1262 | The SX1262 sends with up to +22 dBm. The maker gives 3 dBi for the antenna that comes with it. An antenna switch is on when P0 of an I2C expander, a PI4IOE5V6408, is high. The GPS sends on the serial port at 115200 baud, 8N1. |
+| LoRa-1262 | The SX1262 sends with up to +22 dBm. The maker gives 3 dBi for the antenna that comes with it, and the certificate for the EU 3.54 dBi. [Its certificates](../../apps/messages/README.md#what-the-certificates-cover) cover 903.0 to 914.9 MHz with 8 mW in the USA, and 868.0 to 868.6 MHz with 9.69 dBm ERP in the EU. An antenna switch is on when P0 of an I2C expander, a PI4IOE5V6408, is high. The GPS sends on the serial port at 115200 baud, 8N1. |
 | CC1101 | Pin 1 is POWER_EN. The CC1101 is on SPI select 1, and its GDO0 on pin 14. The antenna's path is chosen with RF_SW0, pin 12, and RF_SW1, the CC1101's GDO2. They are 0 and 1 for 315 MHz, 1 and 0 for 433 MHz, and 1 and 1 for 868 and 915 MHz. The ST25R3916's select is pin 5, and its interrupt pin 3. |
 
 **Turn the device off before you plug in or remove a cap. Screw the antenna on the LoRa cap before
 you plug the cap in, because a cap that gets power without its antenna can break.** The CC1101 cap comes with
-three antennas: use the one for the frequency. The maker gives no number for how strong they are.
+three antennas: use the one for the frequency. The maker gives no number for how strong they are, and lists no certificate for this cap (read on Dec 23, 2026).
 
 The [CC1101 cap specifications](https://docs.m5stack.com/en/cap/Cap_CC1101)
 list NFC-A, NFC-B, NFC-F and NFC-V for reading and writing tags.

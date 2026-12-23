@@ -119,7 +119,9 @@ cd emulator
 QUBIX_OPEN=music cargo run            # QUBIX_MUSIC=/home/ada/songs gives another folder.
 ```
 
-An empty folder gives eight invented songs. The radio, the headphone jack and `wpctl` are only used there with `QUBIX_HARDWARE=real`. **Bluetooth** in the sources lets an invented laptop ask after three seconds.
+An empty folder gives eight invented songs. The Bluetooth of the computer, the headphone jack and `wpctl` are only used there with `QUBIX_HARDWARE=real`. **Music then changes who may see your computer and pair with it.** To try it with a Bluetooth service of your own, also set
+`DBUS_SYSTEM_BUS_ADDRESS` to the socket of its bus, such as `unix:path=/tmp/bus`. Alone this variable changes nothing, because a desktop may set it for every program. The path has up to 103 bytes on macOS and 107 on Linux.
+When it is longer or nothing listens there, Bluetooth is missing, and Music never takes another bus instead. **Bluetooth** in the sources lets an invented laptop ask after three seconds.
 
 `./qubix test music` runs the tests, as `zig build test` does in this folder. A stand-in for D-Bus plays BlueZ, a shell script plays `wpctl`, and an invented phone gives covers. Then
 the real program runs without a screen or sound, with keys from its standard input.

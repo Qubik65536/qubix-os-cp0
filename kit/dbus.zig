@@ -616,6 +616,9 @@ pub const Problem = enum {
     lost,
 };
 
+/// The longest name that a socket can have.
+const max_socket_name = if (supported) @typeInfo(@FieldType(std.posix.sockaddr.un, "path")).array.len - 1 else 0;
+
 /// The address of the bus: the first Unix socket in DBUS_SYSTEM_BUS_ADDRESS, when it is set.
 fn socketPath(environment: *const Map) ?[]const u8 {
     const given = environment.get("DBUS_SYSTEM_BUS_ADDRESS") orelse return default_address;
@@ -626,6 +629,14 @@ fn socketPath(environment: *const Map) ?[]const u8 {
         while (parts.next()) |part| if (std.mem.startsWith(u8, part, "path=")) return part["path=".len..];
     }
     return null;
+}
+
+/// The address of a socket. A name needs a place in the system's field of 108 bytes, or 104 on macOS, with a zero at its end.
+/// Zig 0.17 lets longer ones through, and then stops the program where the field is shorter.
+fn addressOf(path: []const u8) error{ EmptyName, NameTooLong }!std.Io.net.UnixAddress {
+    if (path.len == 0) return error.EmptyName;
+    if (path.len > max_socket_name) return error.NameTooLong;
+    return .init(path);
 }
 
 fn userId() u32 {
@@ -765,7 +776,10 @@ pub const Bus = struct {
         self.end(.no_bus);
         if (!supported) return;
         const path = socketPath(environment) orelse return;
-        const address = std.Io.net.UnixAddress.init(path) catch return;
+        const address = addressOf(path) catch |err| {
+            std.log.info("dbus: {s}: {t}, a socket's name has 1 to {d} bytes", .{ path, err, max_socket_name });
+            return;
+        };
         self.connection = address.connect(io) catch |err| {
             std.log.info("dbus: {s}: {t}", .{ path, err });
             return;
@@ -1072,7 +1086,7 @@ pub const StandIn = if (!builtin.is_test) void else struct {
         var buffer: [128]u8 = undefined;
         const variable = try std.fmt.bufPrint(&buffer, "unix:path=.zig-cache/tmp/{s}/bus,guid=0", .{self.directory.sub_path});
         try self.environment.put("DBUS_SYSTEM_BUS_ADDRESS", variable);
-        const address: std.Io.net.UnixAddress = try .init(socketPath(&self.environment).?);
+        const address = try addressOf(socketPath(&self.environment).?);
         self.server = try address.listen(io, .{});
     }
 
@@ -1301,6 +1315,31 @@ test "the address of the bus" {
     try std.testing.expectEqualStrings("/tmp/bus", socketPath(&environment).?);
     try environment.put("DBUS_SYSTEM_BUS_ADDRESS", "tcp:host=example");
     try std.testing.expectEqual(null, socketPath(&environment));
+}
+
+test "a path that is too long for a socket is no bus, and never another path" {
+    if (!supported) return error.SkipZigTest;
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    defer test_bus.close();
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [160]u8 = undefined;
+    const given = try std.fmt.bufPrint(&buffer, "unix:path=.zig-cache/tmp/{s}/", .{directory.sub_path});
+    const start = "unix:path=".len;
+    const folder_length = given.len;
+    // Nothing is at any of these places. On macOS a name has 104 bytes with its end, and on Linux 108.
+    for ([_]usize{ folder_length - start + 1, 102, 103, 104, 105, 106, 107, 108, 109, 140 }) |length| {
+        @memset(buffer[folder_length..][0 .. start + length - folder_length], 'x');
+        try environment.put("DBUS_SYSTEM_BUS_ADDRESS", buffer[0 .. start + length]);
+        test_bus.open(std.testing.io, &environment);
+        try std.testing.expectEqual(Problem.no_bus, test_bus.problem.?);
+        try std.testing.expectEqual(null, test_bus.connection);
+        // Refused by its length, or looked for and not found.
+        if (length > max_socket_name) try std.testing.expectError(error.NameTooLong, addressOf(buffer[start..][0..length])) else _ = try addressOf(buffer[start..][0..length]);
+    }
+    try std.testing.expectEqual(if (builtin.os.tag == .macos) 103 else 107, max_socket_name);
+    try std.testing.expectError(error.EmptyName, addressOf(""));
 }
 
 // Large, so not on the stack.
