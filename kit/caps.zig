@@ -7,6 +7,10 @@
 //! Two apps can need the same item: the last one to end puts it back. Which value was found is
 //! kept in a file beside a lock, so it also survives a helper that was killed.
 //!
+//! GPIO26 turns on the chips of some caps. When it goes low while the cap still has 5 V, the display
+//! can freeze. So GPIO26 keeps its value for as long as the 5 V stay on, such as for another app or
+//! because they were on before. Whoever turns the 5 V off puts it back.
+//!
 //!     const need: []const kit.caps.Item = &.{ .power, .{ .pin = .{ .number = "26", .state = "op dh" } } };
 //!     fn keepPower(keeper: *kit.helper.Keeper) void { kit.caps.hold(keeper, need); }
 //!     ... kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})
@@ -16,6 +20,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const helpers = @import("helper.zig");
+const spi = @import("spi.zig");
 
 pub const step_name = "power";
 /// The LED class of Linux also has the switches of the board, as lights that are on or off.
@@ -39,6 +44,17 @@ pub const Item = union(enum) {
     pub const power: Item = .{ .switched = .{ .name = "ext_5v_out" } };
     /// Pins 1 and 3 of the header, as GPIO26 and GPIO23, not as a port of the USB hub.
     pub const header_pins: Item = .{ .switched = .{ .name = "ext_usb_gpio_fun", .on = false, .optional = true } };
+    /// Pin 1 of the header, GPIO26, which is POWER_EN of the caps that have one.
+    pub const enable_pin: Item = .{ .pin = .{ .number = "26", .state = "op dh" } };
+
+    /// Whether the chips of a cap need it for as long as the cap has 5 V.
+    fn followsPower(self: Item) bool {
+        return switch (self) {
+            .switched => |item| std.mem.eql(u8, item.name, header_pins.switched.name),
+            .pin => |item| std.mem.eql(u8, item.number, enable_pin.pin.number),
+            .overlay => false,
+        };
+    }
 
     fn name(self: Item) []const u8 {
         return switch (self) {
@@ -252,6 +268,26 @@ const Hold = struct {
         record.setLength(io, 0) catch {};
     }
 
+    /// Whether the cap has its 5 V. A board that can't say so counts as one with power.
+    fn hasPower(self: *const Hold) bool {
+        var buffer: [64]u8 = undefined;
+        const value = self.board.state(.power, &buffer) catch |err| return err != error.FileNotFound;
+        return !std.mem.eql(u8, value, "0");
+    }
+
+    /// Puts back what had to stay while the cap had 5 V, also when another app had changed it.
+    fn putBackFollowers(self: *Hold) void {
+        const io = self.board.io;
+        if (self.hasPower()) return;
+        // The pin first, since the switch takes it off the header.
+        for ([_]Item{ .enable_pin, .header_pins }) |item| {
+            var name: [80]u8 = undefined;
+            const record = self.open(std.fmt.bufPrint(&name, "cap-{s}", .{item.name()}) catch unreachable) catch continue;
+            defer record.close(io);
+            if (record.tryLock(io, .exclusive) catch false) self.putBack(item, record);
+        }
+    }
+
     /// Puts back what no other app needs, the last change first.
     fn release(self: *Hold) void {
         const io = self.board.io;
@@ -262,8 +298,11 @@ const Hold = struct {
             const record = self.records[self.count];
             defer record.close(io);
             record.unlock(io);
-            if (record.tryLock(io, .exclusive) catch false) self.putBack(self.items[self.count], record);
+            const item = self.items[self.count];
+            if (item.followsPower() and self.hasPower()) continue;
+            if (record.tryLock(io, .exclusive) catch false) self.putBack(item, record);
         }
+        self.putBackFollowers();
     }
 
     /// Sets every item. After an error nothing is held. `failed` is the item that couldn't be.
@@ -402,10 +441,15 @@ pub fn deviceProblem(io: std.Io, path: []const u8, missing: []const u8, buffer: 
     const text = if (cwd.access(io, path, .{})) blk: {
         cwd.access(io, path, .{ .read = true, .write = true }) catch
             break :blk std.fmt.bufPrint(buffer, "There is no permission for {s}. See its group with ls -l and add yours with sudo usermod.", .{path});
+        var terminated: [256]u8 = undefined;
+        if (spi.isInUse(std.fmt.bufPrintSentinel(&terminated, "{s}", .{path}, 0) catch "")) return in_use;
         break :blk std.fmt.bufPrint(buffer, "{s} is there but doesn't open.", .{path});
     } else |_| std.fmt.bufPrint(buffer, "{s} is missing. {s}", .{ path, missing });
     return text catch "The device file doesn't open.";
 }
+
+/// Another app has the chip of the cap. Two of them would change each other's settings.
+pub const in_use = "Another app uses the cap. Quit it in the App Switcher, then open this one again.";
 
 /// What to do without the SPI device of the header.
 pub const spi_missing = "Put dtparam=spi=on in /boot/firmware/config.txt and restart.";
@@ -544,6 +588,39 @@ test "a cap gets what it needs, and the last app to end puts it back" {
     try first.takeAll(&need, &failed);
     try fake.expectOn();
     first.release();
+    try fake.expectUntouched();
+}
+
+test "the pin of a cap stays high for as long as the cap has 5 V" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const need = fake.need();
+    var failed: Item = undefined;
+    // Another app needs only the 5 V, such as GPS. It ends last, and puts back the pin too.
+    var radio: Hold = .{ .board = board, .folder = fake.directory.dir };
+    var gps: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try radio.takeAll(&need, &failed);
+    try gps.takeAll(&.{.power}, &failed);
+    radio.release();
+    try fake.expect("leds/ext_5v_out/brightness", "1");
+    try fake.expect("leds/ext_usb_gpio_fun/brightness", "0");
+    try fake.expect("pin", "op dh");
+    gps.release();
+    try fake.expectUntouched();
+    // The 5 V were on before, such as from Quick Controls, and stay on.
+    try fake.directory.dir.writeFile(board.io, .{ .sub_path = "leds/ext_5v_out/brightness", .data = "255\n" });
+    for (0..2) |_| {
+        try radio.takeAll(&need, &failed);
+        radio.release();
+        try fake.expect("leds/ext_5v_out/brightness", "255");
+        try fake.expect("pin", "op dh");
+    }
+    // They were turned off meanwhile. The next app finds that, and leaves everything as it was at first.
+    try fake.directory.dir.writeFile(board.io, .{ .sub_path = "leds/ext_5v_out/brightness", .data = "0\n" });
+    try gps.takeAll(&.{.power}, &failed);
+    gps.release();
     try fake.expectUntouched();
 }
 

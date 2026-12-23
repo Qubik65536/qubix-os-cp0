@@ -99,7 +99,20 @@ if (power.problem()) |why| ...
 - Two apps can need the same 5 V. Each holds a lock, and the last one to end puts the old value back.
 - The old value is in a file beside the lock. So it survives a helper that was killed, and the next app that uses the cap puts it back at its
   end.
+- GPIO26 turns on the chips of some caps. When it goes low while the cap still has 5 V, [the display can
+  freeze](../5-hardware.md). So it and the switch that puts it on the connector stay as they are while the 5 V stay on, such as for another app or because
+  they were on before. Whoever turns the 5 V off puts them back.
 - In the emulator and on other systems it does nothing.
+
+### One App at a Time
+
+Linux lets several programs open the same SPI device. A second one would set up the chip again while the first one uses it, or reset it in the
+middle of a transmission. So `kit.spi` locks the device when it opens it, and an app opens it before it turns on the power or changes a pin. A second app gets
+`error.InUse`, changes nothing and says `Another app uses the cap. Quit it in the App Switcher, then open this one again.` The system frees the lock when a
+program ends, also after a crash.
+
+The two radio caps have the same SPI device, so Messages and Listener wait for each other. NFC has one of its own, and GPS uses the serial port. So GPS and
+LoRa work at the same time on the cap that has both.
 
 ### The Self-Check
 
@@ -128,7 +141,7 @@ one left.
 - **The orange keys** were tested headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
 - **The radios and 5 V outputs** were tested headless with stand-ins. Turning them off is still to try on the device, in
   [test 9](../6-hardware-tests.md#9-settings).
-- **Power for a cap** was tested with simulated files only. No cap has been tried.
+- **Power for a cap** and the lock of its device were tested with simulated files only, also on Linux in a container. No cap has been tried.
 - **The USB port of Keyboard** was tested with a stand-in for the kernel's files that fails at every step in turn, and with the real helper as root on plain
   files in a Linux container, ended by its pipe, by a signal and by a kill. In a first try on the device the computer took the
   gadget only after the cable was plugged in again. Steps 2 to 4 are from after that and still to try.
