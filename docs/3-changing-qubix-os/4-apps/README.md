@@ -41,10 +41,10 @@ The apps are in the order of Home. The name leads to the page about the design, 
 
 - **An app is a process of its own.** It draws frames and reads key events, in the same way on the device and in the emulator.
   [How an App Works](../../2-making-apps/07-how-an-app-works.md) explains it.
-- **Each app is one folder** in `apps/`, with an `app.conf`, an icon and its source. Zig apps use the kit directly, and C++, Rust and OCaml through its C interface.
+- **Each app is one folder** in `apps/`, with an `app.conf`, an icon and its source. Python, OCaml, Rust and Go share `apps/python`, and Catalogue is a template. Zig apps use the kit directly, and C++, Rust and OCaml through its C interface.
 - **Esc and Tab** mean the same everywhere, as [System Keys](../3-system/05-system-keys.md) describes.
 - **Colours** come from the roles of the [theme](../2-design-principles.md#themes), never as fixed values. Only artwork, such as photos and Christmas Tree, has colours of its own.
-- **Every text field** takes [English and Pinyin](../3-system/10-chinese-input.md).
+- **Every text field** takes [English and Pinyin](../3-system/10-chinese-input.md), except those for passwords and other secrets, and the name of the sender in Messages.
 - **Behind another app** an app is paused, unless its `app.conf` says `background = yes`. Then it goes on without drawing and without keys.
   [How Apps Run](../3-system/15-how-apps-run.md) has the details.
 - **An app keeps its own settings** in files in `~/.config/qubix`. Settings keeps lines that it doesn't know in `settings.conf`, so apps can have lines there too, such as `store-url` and
