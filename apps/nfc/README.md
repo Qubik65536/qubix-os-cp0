@@ -93,7 +93,8 @@ The app writes no files. A tag image is a text file `*.tag` with the bytes in he
 - A tag that is not of type 2, or is damaged, gives `This tag can't be read.`
 - If another reader is near, the app says so and leaves its own field off.
 - Sharing by tap works only with tag images. With the cap the screen says `Tap isn't built for this cap yet.`
-- Behind other apps NFC is paused. At the end the field and the power go off, also after a crash.
+- Behind other apps NFC is paused. `focused` in `screen.zig` turns the field and the chip off before that, and starts them again on return. If that fails, it tries again at
+  every look for a tag. At the end the field and the power go off, also after a crash.
 
 ## Run and Test
 

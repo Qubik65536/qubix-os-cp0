@@ -51,10 +51,11 @@ To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step
 | You see a message to push the CC1101 cap on. | Turn the device off, push the cap on firmly, and start again. |
 | `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
 | `Another reader's field is here.` | Take phones and other NFC readers away. |
+| `The NFC chip doesn't answer.` | Quit NFC and open it again. If it stays, turn the device off and push the cap on firmly. |
 | `This tag already holds a message.` | It stays as it is. Take a blank tag. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
 | `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
-| `The tag moved away while writing.` | Hold it against the cap again, and press Enter. |
+| `Writing stopped before the end.` | The tag moved away, or you left NFC. Hold the tag against the cap again, and press Enter. |
 | `Tap isn't built for this cap yet.` | Write a tag instead. |
 
 `/usr/lib/qubix/qubix-nfc --check` in Terminal says what it finds.
@@ -63,6 +64,7 @@ To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step
 
 - **Hardware:** NFC needs a [cap](../../glossary.md#on-the-device), the CC1101 cap, which has the NFC chip.
 - **Tags:** NFC works with NTAG213, NTAG215 and NTAG216.
+- **Behind other apps:** NFC looks for tags only while you see it. Behind another app its radio field is off, and a write stops.
 - **Limits:** A note has up to 252 letters, or 84 Chinese characters. A small tag may hold less, and NFC says so.
 - **Tags for albums:** A tag can stand for an album. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
   number, tag ID, and the folder of the album. For example, `01 04:00:00:00:00:00:06 Night Shift`.

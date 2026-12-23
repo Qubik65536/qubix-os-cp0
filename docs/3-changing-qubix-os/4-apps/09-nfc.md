@@ -31,6 +31,9 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 | A note has up to 252 bytes. | It then fits into one short record of a tag. |
 | The language of a note is `zh` when it has a Chinese character, else `en`. | A text record names its language. |
 | The link between a card and an album stays on the device. | The card can be any tag. |
+| The field of the reader is on only while you see NFC. It goes off before another app has the screen, and at the end. | Linux pauses NFC behind other apps, and the chip would keep its field on: it takes power, and phones notice it. |
+| A write stops when you leave. Its pages aren't put back. | The system waits only a moment. The message of the tag is still empty, so nothing half written can be read. |
+| When you come back, the tag that is still there shows as you left it. If another reader is near, NFC says so and tries again by itself. | Leaving for a moment must not lose your place. |
 
 **Opening a link** (Dec 20, 2026):
 

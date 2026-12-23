@@ -361,6 +361,12 @@ pub const Nfc = struct {
     notice: [64]u8 = undefined,
     notice_len: usize = 0,
     notice_left_ms: u32 = 0,
+    /// Another app has the screen, and the field is off.
+    is_away: bool = false,
+    /// NFC came back, and no tag has arrived or left since.
+    is_returning: bool = false,
+    /// Why the field didn't come back on. Every look at the reader tries again.
+    field_problem: ?[]const u8 = null,
     /// The result of the tour's example was seen, for the tests.
     example_reached: bool = false,
 
@@ -419,21 +425,45 @@ pub const Nfc = struct {
         self.step = .confirm;
     }
 
+    /// Whether the tag on the reader is the one that shows, with the same memory.
+    fn isShownTag(self: *const Nfc) bool {
+        if (self.found != .tag) return false;
+        var memory: [type2.max_bytes]u8 = undefined;
+        const again = self.reader.read(&memory) catch return false;
+        return std.mem.eql(u8, again, self.memory[0..self.memory_len]);
+    }
+
     fn handleChange(self: *Nfc, change: readers.Change) void {
+        // The field was off while NFC was away, so a tag that stayed is found again. It isn't news.
+        const is_known = self.is_returning and change == .arrived and self.isShownTag();
+        self.is_returning = false;
         switch (self.view_kind) {
-            .read, .music, .info => if (change == .arrived) self.readTag(),
+            .read, .music, .info => if (change == .arrived and !is_known) self.readTag(),
             .write => switch (self.step) {
                 .writing => self.step = .removed,
                 .confirm => if (change == .arrived) self.checkTarget() else {
                     self.step = .waiting;
                 },
+                // The result stays until Enter, also when the same tag is found again.
+                .done => {},
                 else => if (change == .arrived) self.checkTarget(),
             },
             .share, .tap, .compose => {},
         }
     }
 
+    fn turnFieldOn(self: *Nfc) void {
+        self.field_problem = null;
+        self.reader.turnOn() catch |err| {
+            std.log.info("the NFC field stays off: {t}", .{err});
+            self.field_problem = if (err == error.OtherField) "Another reader's field is here." else "The NFC chip doesn't answer.";
+        };
+    }
+
     fn poll(self: *Nfc) void {
+        if (self.is_away) return;
+        if (self.field_problem != null) self.turnFieldOn();
+        if (self.field_problem != null) return;
         if (self.reader.update(self.io)) |change| self.handleChange(change);
     }
 
@@ -726,9 +756,24 @@ pub const Nfc = struct {
         self.password.open(self.io, options, "The NFC cap needs your password.", .{});
     }
 
-    /// The app leaves the front or is back.
+    /// The app leaves the front or is back, or ends. Linux pauses NFC behind another app, and its field
+    /// would stay on: it takes power, and phones notice it. So the field goes off here, and a write
+    /// stops. There is no time to put back its pages, and the message of the tag is still empty.
     pub fn focused(self: *Nfc, on: bool) void {
         if (!on) self.password.leave();
+        if (on != self.is_away) return;
+        self.is_away = !on;
+        if (on) {
+            self.is_returning = true;
+            return self.turnFieldOn();
+        }
+        if (self.view_kind == .tap) self.endCard(.card_cancelled);
+        if (self.view_kind == .write) switch (self.step) {
+            .writing => self.step = .removed,
+            .confirm => self.step = .waiting,
+            else => {},
+        };
+        self.reader.turnOff();
     }
 
     /// Opens the cap once sudo has the password.
@@ -740,7 +785,10 @@ pub const Nfc = struct {
         const opened = open(self.io, is_first) orelse return;
         self.is_opening = false;
         switch (opened) {
-            .reader => |reader| self.reader = reader,
+            .reader => |reader| {
+                self.reader = reader;
+                if (self.is_away) reader.turnOff();
+            },
             .problem => |problem| self.problem = problem,
         }
     }
@@ -854,6 +902,7 @@ pub const Nfc = struct {
             return self.password.show(ui, body);
         }
         if (self.is_opening) return ui.add(ui.emptyState("The cap is being set up.", .{}));
+        if (self.field_problem) |problem| return ui.add(ui.emptyState("The reader is off.", .{ .detail = problem }));
         switch (self.reader) {
             .none => ui.add(ui.emptyState("There is no NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
             .device => ui.add(.{
@@ -867,12 +916,17 @@ pub const Nfc = struct {
         }
     }
 
+    /// Under a tag that shows: whether the next one can come.
+    fn readiness(self: *const Nfc) []const u8 {
+        return self.field_problem orelse "Ready to Read Another Tag";
+    }
+
     fn read(self: *const Nfc, ui: *kit.Ui) void {
         switch (self.found) {
             .nothing => return self.waiting(ui),
             .unreadable => return ui.add(.{
                 ui.emptyState("This tag can't be read.", .{ .detail = "It may not hold NDEF, or it moved away too soon." }),
-                footer(ui, "Ready to Read Another Tag", .highlight),
+                footer(ui, self.readiness(), .highlight),
             }),
             .tag => {},
         }
@@ -895,7 +949,7 @@ pub const Nfc = struct {
             return ui.add(.{
                 divided(ui, ui.column().gap(.medium).children(.{ field(ui, "Tag Type", "NFC-A", .name), field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name) })),
                 note,
-                footer(ui, "Ready to Read Another Tag", .highlight),
+                footer(ui, self.readiness(), .highlight),
             });
         }
         const kind = if (bytes.len == 0) "Blank Tag" else if (shown) |found| found.label() else "Broken Message";
@@ -976,7 +1030,7 @@ pub const Nfc = struct {
         const chip = if (target_layout) |found| found.chip.name() else "tag";
         const room = if (target_layout) |found| type2.room(found) else 0;
         const texts: [3][]const u8 = switch (self.step) {
-            .waiting => .{ "Hold a blank tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
+            .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else .{ "Hold a blank tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
             .used => .{ "This tag already holds a message.", "It stays unchanged. Try a blank one.", "Not Written" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
             .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
@@ -985,7 +1039,7 @@ pub const Nfc = struct {
             .writing => .{ "Keep the tag still while it writes.", "", ui.print("{d} of {d} Pages", .{ self.written, self.plan.count }) },
             .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter finishes." },
             .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not Verified" },
-            .removed => .{ "The tag moved away while writing.", "Its message is empty. Try again.", "Not Written" },
+            .removed => .{ "Writing stopped before the end.", "Its message is empty. Try again.", "Not Written" },
         };
         const percent: u8 = if (self.plan.count == 0) 0 else @intCast(self.written * 100 / self.plan.count);
         ui.add(.{
@@ -1982,6 +2036,77 @@ test "the cap opens after the password, and without it the screen says why there
     try std.testing.expectEqual(kit.Action.quit, pressNamed(screen, .esc));
 }
 
+test "the field goes off when NFC leaves the front, and comes back with it" {
+    const chips = @import("st25r3916.zig");
+    var chip: chips.FakeChip = .{};
+    var device = try chips.startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+    test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+    const screen = &test_screen;
+    screen.poll();
+    try std.testing.expectEqual(Found.tag, screen.found);
+    _ = pressNamed(screen, .tab);
+
+    screen.focused(false);
+    try std.testing.expect(!chip.hasField());
+    screen.tick(250);
+    try std.testing.expect(!chip.hasField());
+    // What the same tag shows stays as it was left.
+    screen.focused(true);
+    try std.testing.expect(chip.hasField());
+    screen.poll();
+    try std.testing.expectEqual(View.info, screen.view_kind);
+    screen.focused(true);
+    screen.poll();
+    try std.testing.expectEqual(View.info, screen.view_kind);
+
+    // In the middle of a write the tag keeps its empty message, and Enter starts over.
+    _ = pressNamed(screen, .esc);
+    _ = pressCharacter(screen, 'n');
+    screen.draft.setText("Doors open at 6, and close when the last person has gone home");
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .enter);
+    screen.checkTarget();
+    try std.testing.expectEqual(Step.confirm, screen.step);
+    _ = pressNamed(screen, .enter);
+    screen.tick(40);
+    try std.testing.expectEqual(Step.writing, screen.step);
+    screen.focused(false);
+    try std.testing.expect(!chip.hasField());
+    try std.testing.expectEqual(Step.removed, screen.step);
+    try std.testing.expectEqual(0, type2.message(chip.memory.?, try type2.read(chip.memory.?)).len);
+
+    // Another reader is near on the return: the field stays off until it has gone.
+    chip.has_other_field = true;
+    screen.focused(true);
+    try std.testing.expect(!chip.hasField());
+    screen.tick(250);
+    try std.testing.expect(!chip.hasField());
+    for ([_]View{ .write, .read }) |view| {
+        screen.view_kind = view;
+        screen.step = .waiting;
+        screen.found = .nothing;
+        renderBoth(screen);
+    }
+    chip.has_other_field = false;
+    screen.tick(250);
+    try std.testing.expect(chip.hasField());
+    try std.testing.expectEqual(null, screen.field_problem);
+}
+
+test "a temporary card ends when NFC leaves the front" {
+    const screen = startSamples();
+    tapSample(screen, "01-note.tag");
+    _ = pressCharacter(screen, 's');
+    screen.method = .tap;
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(test_simulator.card() != null);
+    screen.focused(false);
+    try std.testing.expectEqual(null, test_simulator.card());
+    try std.testing.expectEqual(Note.card_cancelled, screen.note);
+}
+
 test "random keys, taps and reads keep every rule" {
     var prng: std.Random.DefaultPrng = .init(0x4fc);
     const random = prng.random();
@@ -1997,13 +2122,19 @@ test "random keys, taps and reads keep every rule" {
         if (step % 300 == 0) test_simulator.images = test_originals.images;
         const writing = screen.view_kind == .write and (screen.step == .confirm or screen.step == .writing);
         const target = test_simulator.present;
-        const choice = random.uintLessThan(usize, keys.len + 6);
+        const choice = random.uintLessThan(usize, keys.len + 7);
         if (choice < keys.len) {
             if (press(screen, keys[choice]) == .quit) screen.* = .{ .io = screen.io, .reader = screen.reader, .library = screen.library };
         } else switch (choice - keys.len) {
             0, 1 => test_simulator.tapNext(),
             2 => test_simulator.remove(),
             3 => test_simulator.phoneRead(random.boolean()),
+            4 => {
+                screen.focused(false);
+                screen.tick(20);
+                try expectRules(screen);
+                screen.focused(true);
+            },
             else => screen.tick(random.uintAtMost(u32, 3000)),
         }
         if (writing and screen.view_kind == .share and screen.note == .write_cancelled and target != null) {

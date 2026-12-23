@@ -76,6 +76,8 @@ pub const Simulator = struct {
     pages_written: usize = 0,
     /// A tag that takes writes but keeps them wrong, as in a weak field: the tests' failed check.
     garble_writes: bool = false,
+    /// The field is off: a tag that is held here isn't seen.
+    is_off: bool = false,
 
     pub fn add(self: *Simulator, file_name: []const u8, memory: []const u8) ?usize {
         if (self.count == max_tags) return null;
@@ -187,6 +189,7 @@ pub const Reader = union(enum) {
             .none => return null,
             .device => |device| return device.update(),
             .simulated => |simulator| {
+                if (simulator.is_off) return null;
                 simulator.watchField(io);
                 if (simulator.generation == simulator.reported) return null;
                 simulator.reported = simulator.generation;
@@ -201,6 +204,27 @@ pub const Reader = union(enum) {
             .device => |device| device.tag != null,
             .none => false,
         };
+    }
+
+    /// Turns the field off, which powers tags and which phones notice.
+    pub fn turnOff(self: Reader) void {
+        switch (self) {
+            .none => {},
+            .device => |device| device.turnOff(),
+            .simulated => |simulator| simulator.is_off = true,
+        }
+    }
+
+    /// Turns the field on again. A tag that is still here arrives anew.
+    pub fn turnOn(self: Reader) !void {
+        switch (self) {
+            .none => {},
+            .device => |device| try device.turnOn(),
+            .simulated => |simulator| {
+                simulator.is_off = false;
+                if (simulator.present != null) simulator.generation +%= 1;
+            },
+        }
     }
 
     /// Reads the whole memory of the tag on the reader.

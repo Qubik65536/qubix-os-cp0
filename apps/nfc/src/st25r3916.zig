@@ -8,6 +8,7 @@
 //!
 //! The settings are from the chip's datasheet and from software that works with this cap.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const type2 = @import("type2.zig");
@@ -420,15 +421,25 @@ fn DeviceOn(comptime Bus: type) type {
             if ((got orelse return error.TagLost)[0] & 0x0F != acknowledge) return error.Refused;
         }
 
-        /// Turns the field and the chip off.
-        fn stop(self: *Self) void {
+        /// Turns the field and the chip off. A tag that was here has to be found again.
+        pub fn turnOff(self: *Self) void {
             self.command(.stop_all) catch {};
             self.writeRegisters(.operation_control, &.{0}) catch {};
+            self.tag = null;
+            self.misses = 0;
+        }
+
+        /// Starts the chip again after turnOff, with its field on.
+        pub fn turnOn(self: *Self) !void {
+            errdefer self.turnOff();
+            try self.start();
+            try self.turnFieldOn();
         }
     };
 }
 
-pub const Device = DeviceOn(SpiBus);
+/// In the tests the reader and the screens drive the stand-in for the chip.
+pub const Device = DeviceOn(if (builtin.is_test) FakeChip.Bus else SpiBus);
 
 /// Opens the chip and checks its identity, which goes to `seen` whatever it is.
 pub fn open(path: [*:0]const u8, seen: *u8) !Device {
@@ -438,13 +449,13 @@ pub fn open(path: [*:0]const u8, seen: *u8) !Device {
 }
 
 pub fn close(device: *Device) void {
-    device.stop();
+    device.turnOff();
     device.bus.spi.close();
 }
 
 /// Stands in for the chip with a tag of type 2 near it: registers, FIFO, commands, and what
 /// the tag answers to each frame.
-const FakeChip = struct {
+pub const FakeChip = struct {
     registers: [64]u8 = @splat(0),
     second: [64]u8 = @splat(0),
     fifo: [32]u8 = undefined,
@@ -511,6 +522,10 @@ const FakeChip = struct {
         self.answer(&.{acknowledge}, false);
     }
 
+    pub fn hasField(self: *FakeChip) bool {
+        return self.register(.operation_control).* & operation.transmitter != 0;
+    }
+
     fn run(self: *FakeChip, which: Command) void {
         switch (which) {
             .set_default => self.registers = @splat(0),
@@ -569,11 +584,9 @@ const FakeChip = struct {
     };
 };
 
-const FakeDevice = DeviceOn(FakeChip.Bus);
-
-fn startFake(chip: *FakeChip) !FakeDevice {
+pub fn startFake(chip: *FakeChip) !Device {
     var seen: u8 = 0;
-    var device = try FakeDevice.probe(.{ .chip = chip }, &seen);
+    var device = try Device.probe(.{ .chip = chip }, &seen);
     try std.testing.expectEqual(0x2A, seen);
     try device.start();
     try device.turnFieldOn();
@@ -640,7 +653,7 @@ test "a tag of another type arrives but can't be read, and another field is resp
     try std.testing.expectEqual(null, device.update());
     var out: [type2.max_bytes]u8 = undefined;
     try std.testing.expectError(error.Unreadable, device.read(&out));
-    device.stop();
+    device.turnOff();
     try std.testing.expectEqual(0, chip.register(.operation_control).*);
     chip = .{ .has_other_field = true };
     try std.testing.expectError(error.OtherField, startFake(&chip));
