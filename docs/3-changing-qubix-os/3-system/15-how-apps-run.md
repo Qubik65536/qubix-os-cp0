@@ -88,7 +88,7 @@ app. A text field that loses focus drops its unfinished word.
 
 ### Where Installed Apps Are
 
-They live in `QUBIX_APPS`, or else in `~/.local/share/qubix/apps`, on the device and on a computer. Each has a folder with `app.conf`, `icon.txt` and the
+They live in `QUBIX_APPS`, or when that is empty or not set in `~/.local/share/qubix/apps`, on the device and on a computer. Each has a folder with `app.conf`, `icon.txt` and the
 program, called `app`. [installed.zig](../../../system/installed.zig) reads up to 96 of them, together with the
 [official apps](19-official-apps.md#how-it-works), when the system starts and after an app quits.
 

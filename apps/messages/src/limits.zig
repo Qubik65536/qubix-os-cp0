@@ -130,7 +130,8 @@ test "every plan that sends keeps to the frequencies, the power, the density and
         try std.testing.expect(region.dutyPercent(kind) <= rule.percent);
         const antenna_dbi = antennaDbi(kind);
         const conducted = @as(f64, @floatFromInt(plan.power_dbm)) + margin_db;
-        // As if the power were spread evenly, which only a measurement can show.
+        // As if the power were spread evenly. It isn't: a laboratory found a peak of only 6 dB less than the whole power, with a
+        // weaker signal of the same width. So this test can't show that a peak keeps to the limit. The README has the numbers.
         const in_3khz = conducted - 10 * std.math.log10(width / 3000);
         if (rule.conducted) |limit| try std.testing.expect(conducted <= limit);
         if (rule.eirp) |limit| try std.testing.expect(conducted + antenna_dbi <= limit);

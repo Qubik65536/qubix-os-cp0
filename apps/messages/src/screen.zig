@@ -74,6 +74,9 @@ const radio_still_fails = "The radio still fails.";
 const listen_only = "Public only listens here.";
 const confirm_region = "Confirm Your Region to Send";
 const region_changed = "Region Changed: Not Sent";
+const only_listens = "Messages only listens now.";
+/// Over LoRa the private channels, and in Europe Public too, send with all the power of the cap.
+const keep_away = "Stay away from the antenna.";
 const record_failed = "Airtime can't be saved.";
 const old_text = "Old Text: Is It a Copy?";
 const outbox_full = "Wait, 8 texts are going out.";
@@ -451,16 +454,34 @@ pub const Messages = struct {
         self.openRegion(true);
     }
 
+    /// Keeps what was chosen, and goes back to where Region was asked for.
+    fn leaveRegion(self: *Messages) void {
+        if (self.pages.is_asked) {
+            self.switchView(self.before_region);
+        } else self.pages.page = .list;
+        self.keep();
+    }
+
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
         if (self.link) |*link| link.setRegion(chosen) catch return self.say(radio_failed, .{});
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.saved.region = chosen;
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
         self.saved.confirmed = if (self.link != null) self.start else null;
-        if (self.pages.is_asked) {
-            self.switchView(self.before_region);
-        } else self.pages.page = .list;
-        self.keep();
+        self.leaveRegion();
+        if (self.link) |*link| if (link.kind == .lora) self.say(keep_away, .{});
+    }
+
+    /// The user wants to read and send nothing, as after a start of the device.
+    fn listenIn(self: *Messages, chosen: airtime.Region) void {
+        self.stopTalking();
+        if (self.link) |*link| link.listenIn(chosen) catch return self.say(radio_failed, .{});
+        self.saved.region = chosen;
+        self.saved.confirmed = null;
+        // The user has just said something else.
+        self.asked_region = null;
+        self.leaveRegion();
+        if (self.link != null) self.say(only_listens, .{});
     }
 
     fn follow(self: *Messages, outcome: pages.Outcome) kit.Action {
@@ -474,6 +495,7 @@ pub const Messages = struct {
             .changed => self.channelsChanged(),
             .ask_region => self.openRegion(false),
             .region => |chosen| self.chooseRegion(chosen),
+            .listen => |chosen| self.listenIn(chosen),
             .say => |text| self.say("{s}", .{text}),
         }
         return .none;
@@ -669,7 +691,7 @@ pub const Messages = struct {
                     .airtime => self.say("{s}", .{if (failed.was_sent) airtime_unanswered else airtime_failed}),
                     .radio => self.say(radio_failed, .{}),
                     .record => self.say(record_failed, .{}),
-                    .changed => if (!failed.was_sent) self.say(region_changed, .{}),
+                    .changed => if (!failed.was_sent) self.say("{s}", .{if (self.unconfirmed() != null) only_listens else region_changed}),
                 }
             },
             .voice => |voice| {
@@ -1210,7 +1232,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, keep_away, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1569,6 +1591,61 @@ test "after a start of the device it only listens until the user confirms the re
     _ = press(other, .{ .named = .enter });
     runPair(3000);
     try std.testing.expectEqual(Status.delivered, other.message(other.total - 1).status);
+}
+
+test "L in Region only listens, for one who never chose a region and for one who has" {
+    setUpPair(.{}, 0x4e65);
+    const app = &test_apps[0];
+    const other = &test_apps[1];
+    app.start = @splat('b');
+    app.link.?.region = null;
+    app.saved.region = null;
+    app.asked_region = .australia;
+    typeText(app, "Hi");
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(pages.Page.region, app.pages.page);
+    app.pages.region = null;
+    app.pages.regions.selected = 0;
+    // The first row is no place, for L as for Enter.
+    _ = press(app, .{ .character = 'l' });
+    try std.testing.expectEqual(View.pages, app.current);
+    _ = press(app, .{ .character = 'x' });
+    _ = press(app, .{ .character = 'x' });
+    renderBoth(app);
+    // A held L does it once, and never reaches the draft.
+    _ = app.handleKey(.{ .key = .{ .character = 'l' }, .down = true });
+    for (0..5) |_| _ = app.handleKey(.{ .key = .{ .character = 'l' }, .down = true, .repeat = true });
+    release(app, .{ .character = 'l' });
+    try std.testing.expectEqual(View.chat, app.current);
+    try std.testing.expectEqualStrings(only_listens, noticeOf(app));
+    try std.testing.expectEqual(.europe, app.unconfirmed().?);
+    try std.testing.expectEqual(null, app.saved.regionSince(app.start));
+    typeText(other, "Hello");
+    _ = press(other, .{ .named = .enter });
+    runPair(8000);
+    try std.testing.expectEqual(1, app.received_total);
+    try std.testing.expectEqual(Status.no_reply, other.message(other.total - 1).status);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+    // Sending asks again, and says to stay away from the antenna.
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(pages.Page.region, app.pages.page);
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(.europe, app.link.?.region.?);
+    try std.testing.expectEqualStrings(keep_away, noticeOf(app));
+    try std.testing.expectEqual(.europe, app.saved.regionSince(app.start).?);
+    // Who has allowed it can take that back, in Channels.
+    _ = press(app, .{ .named = .enter });
+    _ = press(app, .{ .named = .esc });
+    app.pages.rows.selected = app.saved.count + 3;
+    _ = press(app, .{ .named = .enter });
+    _ = press(app, .{ .character = 'l' });
+    try std.testing.expectEqual(pages.Page.list, app.pages.page);
+    try std.testing.expectEqual(null, app.link.?.region);
+    try std.testing.expectEqual(null, app.saved.regionSince(app.start));
+    const used = app.link.?.budget.used(app.now_ms);
+    runPair(8000);
+    try std.testing.expectEqual(used, app.link.?.budget.used(app.now_ms));
+    try std.testing.expectEqual(Status.failed, app.message(app.total - 1).status);
 }
 
 test "a region chosen without a radio, or by the environment, doesn't let a radio answer" {

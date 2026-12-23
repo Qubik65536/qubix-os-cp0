@@ -346,10 +346,12 @@ Commands that you type in Terminal still see the user's own home folder in `$HOM
 
 | Variable | What It Changes |
 | --- | --- |
-| `QUBIX_APPS` | It names the folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. |
+| `QUBIX_APPS` | It names the folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. Empty is the same as not set. |
 | `ANDROID_SERIAL` | It says which device `adb` uses when there are several. |
 | `QUBIX_HOME` | It gives the apps in the emulator another home folder. |
 | `QUBIX_SETUP` | It names the file that remembers the greeting and the tour. The emulator shows them only when it is set. |
+
+**A relative path** in `QUBIX_APPS` or `QUBIX_HOME` counts from the folder where you type `./qubix`. With `cargo run` it counts from `emulator/`, so give the whole path when you use both.
 
 `run` and `push` set `QUBIX_OPEN` themselves, to the app that opens first. `push` also sets
 `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` on the device.
@@ -357,7 +359,7 @@ Commands that you type in Terminal still see the user's own home folder in `$HOM
 ### Sample Hardware
 
 The emulator has no radio, GPS or NFC reader. These variables give the apps samples to work with.
-Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
+Their paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 
 | App | What to Set |
 | --- | --- |

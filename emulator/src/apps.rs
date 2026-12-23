@@ -5,6 +5,7 @@
 //! An app is a folder with an app.conf. An installed one has its program in app, and `./qubix run`
 //! and `zig build` put it in zig-out/bin, named after the app with hyphens as underscores.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -77,9 +78,9 @@ fn apps_folder() -> Option<PathBuf> {
     current.ancestors().map(|directory| directory.join("apps")).find(|apps| apps.is_dir())
 }
 
-/// The folder of the installed apps, as system/installed.zig finds it.
-fn installed_folder() -> Option<PathBuf> {
-    let own = std::env::var_os("QUBIX_APPS").map(PathBuf::from);
+/// The folder of the installed apps, as system/installed.zig finds it: the one that QUBIX_APPS names, unless it is empty.
+fn installed_folder(named: Option<OsString>) -> Option<PathBuf> {
+    let own = named.filter(|folder| !folder.is_empty()).map(PathBuf::from);
     own.or_else(|| Some(std::env::home_dir()?.join(".local/share/qubix/apps")))
 }
 
@@ -101,7 +102,7 @@ pub fn find(system: Option<PathBuf>) -> Vec<Choice> {
     joined([
         system.map(|path| Choice { name: "Qubix OS".into(), path }).into_iter().collect(),
         with_system,
-        installed_folder().map(|apps| installed(&apps)).unwrap_or_default(),
+        installed_folder(std::env::var_os("QUBIX_APPS")).map(|apps| installed(&apps)).unwrap_or_default(),
         apps_folder().map(|apps| built_alone(&apps)).unwrap_or_default(),
     ])
 }
@@ -118,6 +119,14 @@ mod tests {
         // Other lines and comments change nothing, whatever is in them.
         let conf = "# name = other\nsummary = name = nice\nauthor = Ada\nlicence = Apache-2.0\nname = tree\n";
         assert_eq!(name_in(conf).as_deref(), Some("tree"));
+    }
+
+    #[test]
+    fn an_empty_apps_folder_is_the_usual_one() {
+        let usual = installed_folder(None);
+        assert!(usual.as_ref().is_some_and(|folder| folder.ends_with(".local/share/qubix/apps")));
+        assert_eq!(installed_folder(Some("".into())), usual);
+        assert_eq!(installed_folder(Some("/try/apps".into())), Some("/try/apps".into()));
     }
 
     #[test]

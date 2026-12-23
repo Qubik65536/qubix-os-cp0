@@ -28,7 +28,7 @@ var named_address: [1][]const u8 = undefined;
 
 /// The apps folder, as Home finds it.
 fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
-    if (environment.get("QUBIX_APPS")) |folder| return folder;
+    if (environment.get("QUBIX_APPS")) |folder| if (folder.len > 0) return folder;
     const home = environment.get("HOME") orelse environment.get("USERPROFILE") orelse return null;
     return std.fs.path.join(gpa, &.{ home, ".local", "share", "qubix", "apps" }) catch null;
 }
@@ -74,6 +74,18 @@ pub fn main(init: std.process.Init) !void {
     store.addOfficial(try officialOptions(gpa, environment, state), if (state) |folder| try std.fs.path.join(gpa, &.{ folder, "catalogue" }) else null);
     defer store.close();
     try kit.run(init, &store);
+}
+
+test "an empty QUBIX_APPS is the usual folder" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment: std.process.Environ.Map = .init(arena.allocator());
+    try environment.put("HOME", "home");
+    const usual = appsFolder(arena.allocator(), &environment).?;
+    try environment.put("QUBIX_APPS", "");
+    try std.testing.expectEqualStrings(usual, appsFolder(arena.allocator(), &environment).?);
+    try environment.put("QUBIX_APPS", "try/apps");
+    try std.testing.expectEqualStrings("try/apps", appsFolder(arena.allocator(), &environment).?);
 }
 
 test "the Store installs packages on the device, and never in an emulator" {

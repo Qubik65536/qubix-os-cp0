@@ -38,7 +38,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
 - **Region** decides the frequency, the power and the airtime. The app counts 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It counts
   nothing in North America and Australia. The first text or turn asks for the region, and Enter alone chooses none.
-- **After a start of the device** it only listens until the user confirms the region. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
+- **After a start of the device, and after L in Region,** it only listens until the user presses Enter there. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
 - **Over Sub-GHz in Europe** Public only listens.
 
 | Listening | Without the Codec |
@@ -126,6 +126,8 @@ The private channels are our own design, and no other app has them.
 | With a region of the environment a real radio only listens until the user confirms it on the screen. An unknown one sends nothing. A simulation has settings of its own. | A variable can stay in a start file and travel along, and nobody can tell it from one that was just typed. |
 | A region that was chosen while there is no radio is only a preference. | The user confirms where a radio sends, and there was none. |
 | Only a new press of Enter sends a text. A held one does nothing. | The Enter that opened a channel or confirmed the region could send a draft otherwise. |
+| Region says that Enter lets it send **and answer**. **L** only listens instead, also for someone who has never sent. | An answer goes out without a key, so someone who only wants to read has to know it. Before, the only way to read without answering was to restart the device. |
+| After Enter over LoRa a notice says `Stay away from the antenna.` It names no distance. | Nobody has tested the cap near a person at this power. Who skips the guide sees it at the moment when it begins to matter. The guide has the details. |
 | After each start of the device the user confirms the region, before a text, a turn or an acknowledgement goes out. The list opens with the region of last time selected. | A device that was off may be in another country, and an acknowledgement goes out without a key. One more Enter a day is little. The cost: until then a friend sees `No Reply`, though the text arrived. |
 | The airtime is written into the user's own home, not into that of a test copy. | Both use the same radio. With two records, changing between them would double the hour. Another user of the device has a record of their own: a file that all may write would need rights and a cleaner for a case that a personal device hardly has. |
 | The tests with an official app let it send only where its values fit our calculation, and SubG Chat is set without its cap first. | The app LoRa sends with 22 dBm everywhere, and SubG Chat answers by itself with the settings of last time. The concern doesn't go away because the other device sends. |

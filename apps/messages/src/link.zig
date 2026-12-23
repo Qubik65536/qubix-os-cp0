@@ -318,15 +318,16 @@ pub const Link = struct {
         return true;
     }
 
-    /// Changes the radio to another region. Texts that were written for the one before don't go out any more. After an
-    /// error the region is the one before, and the link has stopped.
-    pub fn setRegion(self: *Link, region: airtime.Region) error{RadioFailed}!void {
-        const before = self.region;
-        self.region = region;
+    /// Changes the radio to another region. Texts that were written for the one before, or that may no longer go out, fail.
+    /// After an error everything is as before, and the link has stopped.
+    fn move(self: *Link, region: airtime.Region, may_send: bool) error{RadioFailed}!void {
+        const before = .{ self.region, self.listens_in };
+        self.region = if (may_send) region else null;
+        self.listens_in = region;
         const use = self.useOf(self.current);
         // A radio that has failed needs the whole setup.
         (if (self.is_stopped) self.radio.restart(self.planOf(use)) else self.radio.tune(self.planOf(use))) catch {
-            self.region = before;
+            self.region, self.listens_in = before;
             self.stop();
             return error.RadioFailed;
         };
@@ -335,7 +336,17 @@ pub const Link = struct {
         self.on_air = null;
         self.acks = @splat(null);
         self.budget.change(region, self.kind);
-        for (&self.outgoing) |*slot| if (slot.*) |outgoing| if (outgoing.region != region) self.fail(slot, .changed);
+        for (&self.outgoing) |*slot| if (slot.*) |outgoing| if (outgoing.region != self.region) self.fail(slot, .changed);
+    }
+
+    /// From now on it sends, and it also answers by itself.
+    pub fn setRegion(self: *Link, region: airtime.Region) error{RadioFailed}!void {
+        return self.move(region, true);
+    }
+
+    /// From now on it hears the region and sends nothing, not even an answer.
+    pub fn listenIn(self: *Link, region: airtime.Region) error{RadioFailed}!void {
+        return self.move(region, false);
     }
 
     /// Counts a transmission before it starts, also in the record.
@@ -1041,6 +1052,31 @@ test "without a confirmed region nothing answers, over both radios and in every 
         test_pair.run(4000);
         try expectEvents(&test_pair.links[0], &.{ .{ .sending = next }, .{ .sent = next }, .{ .delivered = next } });
     }
+}
+
+test "a link that only listens drops what waits, and sends and answers nothing until it may again" {
+    for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Region)) |region| for ([_]channels.Id{ open, home }) |id| {
+        test_pair = .{};
+        test_pair.setUpWith(kind, .{}, 23);
+        const link = &test_pair.links[1];
+        for (&test_pair.links) |*each| try each.setRegion(region);
+        test_pair.use(id);
+        // Nobody there can write in it.
+        if (!link.maySend(id)) continue;
+        const waiting = try link.sendText(id, "Late", test_pair.now);
+        try link.listenIn(region);
+        try expectEvents(link, &.{.{ .failed = .{ .sequence = waiting, .failure = .changed, .was_sent = false } }});
+        try std.testing.expectError(error.NoRegion, link.sendText(id, "Hi", test_pair.now));
+        _ = try test_pair.links[0].sendText(id, "Hello", test_pair.now);
+        test_pair.run(20_000);
+        try std.testing.expectEqualStrings("Hello", link.nextEvent().?.received.text());
+        try std.testing.expectEqual(null, link.nextEvent());
+        try std.testing.expectEqual(0, link.budget.used(test_pair.now));
+        try link.setRegion(region);
+        _ = try link.sendText(id, "Hi", test_pair.now);
+        test_pair.run(20_000);
+        try std.testing.expect(link.budget.used(test_pair.now) > 0);
+    };
 }
 
 test "over Sub-GHz in Europe Public only listens, also for a text that asks for an answer" {

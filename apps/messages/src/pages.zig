@@ -29,7 +29,10 @@ pub const Outcome = union(enum) {
     changed,
     /// The user wants to change the region.
     ask_region,
+    /// The user is there, and Messages may send.
     region: airtime.Region,
+    /// The user is there, and Messages may only listen.
+    listen: airtime.Region,
     /// For the user, for some seconds.
     say: []const u8,
 };
@@ -153,7 +156,11 @@ pub const Pages = struct {
 
     fn regionKey(self: *Pages, event: kit.KeyEvent) Outcome {
         const rows = std.enums.values(airtime.Region).len + @intFromBool(self.region == null);
-        if (event.is(.enter) and !event.repeat) return if (self.selectedRegion()) |region| .{ .region = region } else .{ .say = "Choose where you are first." };
+        const listens = event.key == .character and !event.ctrl and !event.alt and std.ascii.toLower(event.key.character) == 'l';
+        if ((event.is(.enter) or listens) and !event.repeat) {
+            const region = self.selectedRegion() orelse return .{ .say = "Choose where you are first." };
+            return if (listens) .{ .listen = region } else .{ .region = region };
+        }
         if (event.is(.esc) and !event.repeat) {
             if (self.is_asked) return .leave;
             self.page = .list;
@@ -273,6 +280,8 @@ pub const Pages = struct {
                 .australia => "It is made for Australia only.",
             } else "Choose where you are now.").color(.name).paddingX(.small),
             b.text(if (self.is_unconfirmed) "Are you there now? Then press Enter." else "Members need the same region.").paddingX(.small),
+            // Also for those who only want to read: a text that comes in gets its answer without a key.
+            b.text("Enter lets it send and answer texts.").paddingX(.small),
         }).gap(.small);
     }
 
@@ -313,7 +322,7 @@ pub const Pages = struct {
                 .title = b.format("{s} / Region", .{app}),
                 .body = self.regionBody(b, kind orelse .lora),
                 .notification = notice,
-                .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
+                .hints = .of(&.{ .{ .key = "Ent", .action = "Choose" }, .{ .key = "L", .action = "Only Listen" }, .{ .key = "Esc", .action = "Back" } }),
             },
         };
     }

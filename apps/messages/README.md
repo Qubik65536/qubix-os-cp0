@@ -131,7 +131,7 @@ What it does **not** do:
 The rules were read in the official texts on Dec 23, 2026. The app sends nothing until the user has chosen a region.
 
 **After a start of the device** the region has to be confirmed. Until then the radio listens with that of last time, and sends no text, no speech and no
-acknowledgement. A cap can only be changed while the device is off, and a device that was off may be in another country. Quitting the app doesn't ask again.
+acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenIn`). A cap can only be changed while the device is off, and a device that was off may be in another country. Quitting the app doesn't ask again.
 
 **These are calculations, not measurements.** They hold only with the antenna that comes with the cap for that frequency. We measured no radio. The LoRa cap has certificates, but [they don't cover what Messages sends](#what-the-certificates-cover).
 
@@ -169,7 +169,7 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
 | | Sub-GHz | 13 dBm | 14 dBm | | |
 
 [limits.zig](src/limits.zig) checks this, and that each signal lies inside its band when the crystal is off by as much as its datasheet expects: 30 ppm for the SX1262, and
-40 ppm for the CC1101. The value for 3 kHz takes the power as spread evenly over the width. These are the rules:
+40 ppm for the CC1101. The value for 3 kHz takes the power as spread evenly over the width, and [a real signal has a peak](#the-power-in-3-khz). These are the rules:
 
 | Region | Rule | What It Allows |
 | --- | --- | --- |
@@ -192,8 +192,34 @@ M5Stack has [a list of certificates](https://docs.m5stack.com/en/certification).
 | LoRa | Canada, Australia | None Is Listed | | | |
 | CC1101 | Everywhere | None Is Listed | | | |
 
-**So no certificate covers private channels over LoRa in the USA, or anything that Messages sends over LoRa in the EU:** the frequency is another one, and the power is about 20 times as high. The official app also sends with 22 dBm. This doesn't say that the signal breaks a limit: by the
-[calculation](#regions) it keeps to them. It says that nobody has shown it. Whether Messages stays inside of what was tested is an [open question](../../docs/3-changing-qubix-os/7-plan.md#open-questions).
+**So no certificate covers private channels over LoRa in the USA, or anything that Messages sends over LoRa in the EU:** the frequency is another one, and the power is about 20 times as high. The official app also sends with 22 dBm. Nobody has shown that such a signal keeps to the limits, and [one measurement](#the-power-in-3-khz) speaks against it. Whether Messages stays inside of what was tested is an [open question](../../docs/3-changing-qubix-os/7-plan.md#open-questions).
+
+#### The Power in 3 kHz
+
+The calculation above spreads the power evenly over 500 kHz. **A real signal has a peak.** A copy of the [laboratory report for the USA](https://cdn.shopify.com/s/files/1/0935/3727/2132/files/2504A01367E-RF-00A_FCC_Part_15.247_LoRa-DTS_Report.pdf?v=1787119799#page=40) (2504A01367E-RF-00A, pages 40 to 43) has these values of the LoRa cap, with 500 kHz and the power level 9:
+
+| What | Measured | What It Means for Us |
+| --- | --- | --- |
+| Width at 6 dB below the Top | 621 to 635 kHz | The rule wants 500 kHz. That fits, if our settings give the same width. |
+| Whole Power | 8.26 to 8.92 dBm | We send with 22 dBm. |
+| Peak in Any 3 kHz | 2.27 to 2.40 dBm | **It is only 6 to 7 dB below the whole power.** Spread evenly it would be 22 dB below. |
+
+If the peak grows with the power, it is about 16 dBm at 22 dBm. The USA and Canada allow 8 dBm. In Australia it would be almost 20 dBm with the antenna, where 14 dBm are allowed. **So a private channel over LoRa may be too strong there.** This is an estimate and no
+measurement: the report doesn't give the spreading factor, and another way of measuring, the average, gives less. The [plan](../../docs/3-changing-qubix-os/7-plan.md#open-questions) asks the owner what to do.
+
+#### Near the Body
+
+The [exposure report for the USA](https://cdn.shopify.com/s/files/1/0935/3727/2132/files/2504A01367E-RF_FCC_RF_Exposure_Report.pdf?v=1787119798#page=5) (2504A01367E-RF, page 5) finds that the cap needs no test at 5 mm from the body, with 9 dBm. It takes the power in milliwatts, divides it by the distance in millimetres and multiplies it with the root of the frequency in GHz. Up to 3.0 no
+test is needed, and the cap has 2.5. **With our 22 dBm the same formula gives 30, so that report says nothing about our signal.**
+
+| Signal | Power of the Chip | What Is Known |
+| --- | --- | --- |
+| LoRa: Private Everywhere, and All of It in Europe | 158 mW | Nobody has tested it near a person. |
+| Public over LoRa, and Sub-GHz, in North America | 0.13 and 0.1 mW | The USA asks for no test up to 1 mW ([47 CFR 1.1307](https://www.law.cornell.edu/cfr/text/47/1.1307) (b)(3)(i)(A)). |
+| The Others | 0.6 to 10 mW | Nobody has tested them near a person. |
+
+The USA calls a device portable when its antenna is used within 20 cm of the user's body, and asks for a check of the exposure there ([47 CFR 2.1093](https://www.law.cornell.edu/cfr/text/47/2.1093)). That is where the 20 cm in our guide come from. **They are a precaution
+and no tested distance.** Hands on the keyboard are nearer. We couldn't read the maker's own manual for the approval.
 
 #### What Nobody Has Measured
 
@@ -201,7 +227,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 
 | Region | Use | What Has to Be Measured |
 | --- | --- | --- |
-| North America | Private, LoRa | Whether the signal is at least 500 kHz wide where it has dropped by 6 dB. The chip is set to 500 kHz, which leaves nothing to spare. Also the most power in any 3 kHz: the value above takes it as spread evenly. |
+| North America | Private, LoRa | Whether the signal is at least 500 kHz wide where it has dropped by 6 dB. The chip is set to 500 kHz, which leaves nothing to spare. Also [the most power in any 3 kHz](#the-power-in-3-khz). |
 | | Public, LoRa, and Sub-GHz | The field at 3 m, with the antenna of the cap. |
 | Europe | LoRa | The power with the antenna, and whether the signal stays inside the 250 kHz of its band. |
 | | Private, Sub-GHz | The power with the antenna. The maker gives no gain for it, and beyond the margin only 0.1 dB is left. |
@@ -217,7 +243,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 - **868.0 MHz in Europe** lies on the border of two bands, and a channel has to lie completely inside one. So Public over Sub-GHz only listens there, and doesn't acknowledge
   either. That breaks writing with the official app. Private channels use 868.3 MHz, the middle of the upper band.
 - Public over LoRa in Australia counts as "any other" transmitter, though LoRa is a digital modulation. That is the stricter reading.
-- A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **It wasn't measured.**
+- A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **With our settings it wasn't measured.**
 - **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia it
   would fit too if it counts as a digital modulation. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
   [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit. SubG Chat [listens and answers](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/models/chat_model.cpp#L294-L329) with its saved values as

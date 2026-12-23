@@ -21,6 +21,7 @@ same cap. A **private channel** with a password is only for those who know it. T
 | **Tab** | Change between Chat and Talk. |
 | **Space**, Held | Talk, in Talk. |
 | **Backspace** | Leave a channel, in Channels. |
+| **L** | Only listen, in Region. |
 | **Esc** | Go from Talk to Chat, then to Channels, and from there leave Messages. |
 
 ## How To
@@ -31,8 +32,11 @@ same cap. A **private channel** with a password is only for those who know it. T
 2. Turn the device off.
 3. Screw the right antenna on the cap, as in the table below, and plug the cap in.
 4. Turn the device on and open Messages. The title says which radio it uses: `LoRa` or `Sub-GHz`.
-5. Press **Esc** for Channels, and open **Region**. Choose where you are now. Nothing is sent before that.
-   After the device was off, Messages asks once more, because you may be somewhere else. **Enter** confirms the region of last time.
+5. Read [Before It Sends](#before-it-sends). Then press **Esc** for Channels, open **Region**, and select where you are now. Nothing has been sent up to here.
+   - **Enter** lets Messages send there.
+   - **L** only listens. You can read, and nothing goes out.
+
+   After the device was off, Messages only listens and asks once more, because you may be somewhere else.
 6. Look at **Your Name**: others see it in front of your texts, also in Public. It is your user name until you change it, up to 10 letters.
    To send without a name, clear it. In Public, `You Write as` over the text field shows it.
 
@@ -57,6 +61,19 @@ same cap. A **private channel** with a password is only for those who know it. T
 | You See That a Text Has Arrived | In Private Channels | Yes |
 
 The two can't hear each other, so everyone needs the same kind of cap.
+
+### Before It Sends
+
+**After Enter in Region, Messages also sends by itself.** When a text comes in a private channel, it answers that the text has arrived. Over Sub-GHz in North America and Australia it does so in Public too. Nobody has to press a key for that.
+
+**Nobody has tested the LoRa cap near a person at the power that Messages uses.** That holds for private channels, and in Europe for Public too. Its makers had it tested with about a twentieth of that power. So as a precaution:
+
+- Put the device on a table, and stay at least 20 cm away from the antenna with your head and body. This distance isn't tested either.
+- Don't touch the antenna, and don't carry the device on your body while it may send.
+
+**In North America and Australia a private channel over LoRa may also be stronger than the law allows.** Nobody has measured it with these settings. [The details](../../../apps/messages/README.md#what-the-certificates-cover) say what is known.
+
+**If that isn't enough for you, choose L.** Then Messages shows texts and sends nothing. Their writers see `No Reply`. **Enter** in Region changes it back, and **L** works again at any time.
 
 ### Write with the Official Apps
 
@@ -159,7 +176,9 @@ also while you are in Chat or in another app.
 | What You See | What to Do |
 | --- | --- |
 | Messages asks for a region. | Choose where you are now. Nothing is sent before that. |
-| `Confirm Your Region to Send` | The device was off since you chose the region. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers see `No Reply`. |
+| `Messages only listens now.` | You pressed **L** in Region. It shows texts and sends nothing. |
+| `Stay away from the antenna.` | You have just let the LoRa cap send. See [Before It Sends](#before-it-sends). |
+| `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers see `No Reply`. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
@@ -201,7 +220,7 @@ also while you are in Chat or in another app.
 - **Airtime** is how long a device may send. In Europe it is 360 seconds an hour with the LoRa cap, about 13 minutes of speech, and 36 seconds with the
   CC1101 cap, enough for about 200 short texts. Talk shows what is left. It counts on when you close Messages and open it again.
 - **The power is calculated, not measured.** It holds for the antenna that comes with the cap. A laboratory tested the LoRa cap, but with other frequencies and much less power than private channels use.
-  [The details](../../../apps/messages/README.md#what-the-certificates-cover) say what was tested. For the CC1101 cap its maker lists no certificate.
+  For the CC1101 cap its maker lists no certificate. [Before It Sends](#before-it-sends) says what that means for you.
 - **Reach:** Public has to send with little power in North America and Australia. Over LoRa it sends slowly instead: a short text
   takes two seconds, and a long one five. Slow signals reach further.
 - **The same region:** Devices only hear each other when they have the same region.

@@ -66,9 +66,9 @@ pub const Replay = struct {
         const part = self.position - @floor(self.position);
         const first: f64 = @floatFromInt(self.info.sample(self.bytes, at));
         const second: f64 = @floatFromInt(self.info.sample(self.bytes, (at + 1) % frames));
-        self.position += @as(f64, @floatFromInt(self.info.rate)) / @as(f64, @floatFromInt(rate));
-        // Played in a loop.
-        if (self.position >= @as(f64, @floatFromInt(frames))) self.position -= @as(f64, @floatFromInt(frames));
+        const step = @as(f64, @floatFromInt(self.info.rate)) / @as(f64, @floatFromInt(rate));
+        // Played in a loop. One step can pass a file of a few frames several times.
+        self.position = @mod(self.position + step, @as(f64, @floatFromInt(frames)));
         return @intFromFloat(@round(first + (second - first) * part));
     }
 };
@@ -516,6 +516,35 @@ test "a file is resampled to the input's rate and loops" {
     var out: [16]i16 = undefined;
     try std.testing.expectEqual(16, input.read(1, &out));
     try std.testing.expectEqualSlices(i16, &.{ 0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 350 }, &out);
+}
+
+test "a file that is shorter than one step loops, and one without samples is silent" {
+    const samples = [_]i16{ 100, 200, 300, 400, 500, 600, 700 };
+    var out: [192]i16 = undefined;
+    // A step is 3 frames, 2 frames, 6 of them, 2.75625 of them, and a quarter of one.
+    for ([_][2]u32{ .{ 48000, 16000 }, .{ 96000, 48000 }, .{ 96000, 16000 }, .{ 44100, 16000 }, .{ 4000, 16000 } }) |rates| {
+        for (0..samples.len + 1) |frames| {
+            var file: [wav.header_size + 2 * samples.len]u8 = undefined;
+            file[0..wav.header_size].* = wav.header(rates[0], @intCast(2 * frames));
+            const size = wav.header_size + wav.encode(samples[0..frames], file[wav.header_size..]).len;
+            var input: Input = .{ .io = std.testing.io, .rate = rates[1], .source = .{ .replay = .{ .bytes = file[0..size], .info = try wav.parse(file[0..size], size) } } };
+            const count = input.read(4, &out);
+            try std.testing.expectEqual(rates[1] / 250, count);
+            for (out[0..count], 0..) |value, index| {
+                if (frames == 0) {
+                    try std.testing.expectEqual(0, value);
+                    continue;
+                }
+                // The same place, counted from the start without any loop.
+                const place = index * rates[0];
+                const at = place / rates[1] % frames;
+                const part = @as(f64, @floatFromInt(place % rates[1])) / @as(f64, @floatFromInt(rates[1]));
+                const first: f64 = @floatFromInt(samples[at]);
+                const second: f64 = @floatFromInt(samples[(at + 1) % frames]);
+                try std.testing.expectApproxEqAbs(first + (second - first) * part, @as(f64, @floatFromInt(value)), 0.51);
+            }
+        }
+    }
 }
 
 test "the emulator starts no program for the microphone, unless it may use the hardware" {

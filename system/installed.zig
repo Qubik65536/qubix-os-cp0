@@ -55,7 +55,8 @@ fn byName(_: void, a: App, b: App) bool {
 }
 
 pub fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
-    if (environment.get("QUBIX_APPS")) |folder| return folder;
+    // An empty one counts as none, as in ./qubix.
+    if (environment.get("QUBIX_APPS")) |folder| if (folder.len > 0) return folder;
     const home = environment.get("HOME") orelse environment.get("USERPROFILE") orelse return null;
     return std.fs.path.join(gpa, &.{ home, ".local", "share", "qubix", "apps" }) catch null;
 }
@@ -192,6 +193,18 @@ pub const Installed = struct {
         return self.lists[self.current][0..self.count];
     }
 };
+
+test "an empty QUBIX_APPS is the usual folder" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment: std.process.Environ.Map = .init(arena.allocator());
+    try environment.put("HOME", "home");
+    const usual = appsFolder(arena.allocator(), &environment).?;
+    try environment.put("QUBIX_APPS", "");
+    try std.testing.expectEqualStrings(usual, appsFolder(arena.allocator(), &environment).?);
+    try environment.put("QUBIX_APPS", "try/apps");
+    try std.testing.expectEqualStrings("try/apps", appsFolder(arena.allocator(), &environment).?);
+}
 
 /// A folder of installed apps for a test, and the environment that names it.
 const Sample = struct {

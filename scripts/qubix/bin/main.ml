@@ -124,6 +124,7 @@ let () =
   (* compare writes to apps that may have quit; that is a result, not a reason to stop. *)
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let root = environment "QUBIX_ROOT" and cwd = environment "QUBIX_CWD" in
+  Qubix.Installed.anchor ~cwd;
   let result =
     match List.tl (Array.to_list Sys.argv) with
     | [] | ("help" | "-h" | "--help") :: _ -> Ok (print_endline usage)

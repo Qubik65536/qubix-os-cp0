@@ -805,6 +805,21 @@ let emulator_apps () =
   let base = Filename.concat (Unix.realpath (Filename.get_temp_dir_name ())) (Printf.sprintf "qubix-apps-%d" (Unix.getpid ())) in
   let apps = Filename.concat base "apps" in
   let at = List.fold_left Filename.concat base in
+  (* Relative to the folder of the user, also after the command has gone to another one. An empty value is none. *)
+  let homes = Sys.getenv_opt "QUBIX_HOME" in
+  Unix.putenv "QUBIX_APPS" "try/apps";
+  Unix.putenv "QUBIX_HOME" "../try";
+  Installed.anchor ~cwd:base;
+  check "a relative apps folder" (Installed.folder () = at [ "try/apps" ]);
+  check "the same one for the emulator" (Sys.getenv "QUBIX_APPS" = Installed.folder () && Sys.getenv "QUBIX_HOME" = at [ "../try" ]);
+  Installed.anchor ~cwd:"/elsewhere";
+  check "a whole path stays" (Installed.folder () = at [ "try/apps" ]);
+  Unix.putenv "QUBIX_APPS" "";
+  Unix.putenv "QUBIX_HOME" "";
+  Installed.anchor ~cwd:base;
+  check "an empty one is the usual folder" (Installed.folder () = List.fold_left Filename.concat (Sys.getenv "HOME") [ ".local"; "share"; "qubix"; "apps" ]);
+  check "and stays empty" (Sys.getenv "QUBIX_APPS" = "" && Sys.getenv "QUBIX_HOME" = "");
+  Unix.putenv "QUBIX_HOME" (Option.value homes ~default:"");
   Unix.putenv "QUBIX_APPS" apps;
   let is label expected result =
     let text = match result with Ok text -> text | Error text -> "error: " ^ text in

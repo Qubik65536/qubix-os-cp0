@@ -177,7 +177,7 @@ Note the supply, and the lines of the log with `nfc:`.
 ## 5. Messages
 
 **You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
-Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
+Qubix OS sends over a real radio.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
 
 **What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. The [plan](7-plan.md#open-questions) asks what to do
 about that: **decide it before step 5 over LoRa.** If a calculation isn't enough for you, stop before anything is sent: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
@@ -185,7 +185,7 @@ about that: **decide it before step 5 over LoRa.** If a calculation isn't enough
 **Prepare** each device in this order, before it has power:
 
 1. Check that you are in the USA, Canada, the EU or Australia. **Anywhere else, do only steps 1 to 3 over LoRa, and 1 and 2 over Sub-GHz.** They send nothing, because
-   Messages only listens until you confirm the region. Don't choose or confirm one there.
+   Messages only listens until you press Enter in Region. Don't press it there.
 2. Turn the device off.
 3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA, Canada and the EU, and the one for 433 MHz in Australia.
 4. Turn the device on. If you loaded the overlay of NFC since the last restart, remove it as above.
@@ -198,8 +198,8 @@ about that: **decide it before step 5 over LoRa.** If a calculation isn't enough
 | 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, and five `signal` lines around -120 to -90 dBm. | |
 | 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` If you chose a region on another day, `Confirm Your Region to Send` stands over the text field. | |
 | 3 | Leave Messages open, and run `./qubix-messages --check` in Terminal. | The line `chip` says that another app uses the cap. Messages goes on as before. | |
-| 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. | |
-| 5 | Press Enter, choose the place where you are, and **hold** Enter for two seconds. Release it, and press Enter once more. | The held Enter only goes back to the text, and sends nothing. Over the text field stands `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
+| 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. Open the list again, select your place and press **L**: it says `Messages only listens now.`, and again nothing was sent. | |
+| 5 | Press Enter, choose the place where you are, and **hold** Enter for two seconds. Release it, and press Enter once more. | The held Enter only goes back to the text, and sends nothing. Over the text field stands `Stay away from the antenna.`, and after 4 seconds `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
 | 6 | Quit Messages, open it again, and send another text in Public. In Europe, look at Airtime in Talk before and after you quit. | It doesn't ask for the region again. In Europe the airtime that is left doesn't go back to 360 s. | |
 | 7 | Restart the device, and open Messages. | It says `Confirm Your Region to Send`. Press Enter twice: the region of last time was selected. In Europe Airtime in Talk still counts what was sent before. | |
 | 8 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |

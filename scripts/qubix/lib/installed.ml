@@ -17,6 +17,16 @@ let program = if Sys.win32 then "app.exe" else "app"
    Home doesn't look. *)
 let work_folder () = Filename.concat (Filename.dirname (folder ())) ".qubix-install"
 
+(* A relative folder counts from where the user is. The emulator runs in another folder, so it gets the whole path:
+   otherwise it would look for the app, or for the user's files, in a place that nobody meant. *)
+let anchor ~cwd =
+  let fix variable =
+    match Sys.getenv_opt variable with
+    | Some folder when folder <> "" && Filename.is_relative folder -> Unix.putenv variable (Filename.concat cwd folder)
+    | _ -> ()
+  in
+  List.iter fix [ "QUBIX_APPS"; "QUBIX_HOME" ]
+
 let error_text = function
   | Sys_error text -> Some text
   | Unix.Unix_error (code, _, path) -> Some (if path = "" then Unix.error_message code else path ^ ": " ^ Unix.error_message code)
