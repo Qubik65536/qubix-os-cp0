@@ -64,17 +64,19 @@ A large copy shows how far it is. You can use another app meanwhile. Esc cancels
 | `The disk is full.` | Delete something. The original is still there. |
 | `You have no permission here.` or `Can't read this file.` | The file or folder belongs to the system. Leave it as it is. |
 | `Copied, but the original stays.` | The copy is good, but the original couldn't be deleted. |
-| `This folder is outside home.` | A link points out of your home folder. Files doesn't go there. |
+| `This folder is outside home.` | You followed a link out of your home folder. You can look and copy there, but Files changes nothing. |
 
 ## Good to Know
 
 - **Limits:** Files shows up to 2048 files and folders of one folder, and says when there are more.
-- **Links** (files that point to another file) are copied as links. Deleting one leaves its target.
+- **Links** point to another file or folder. They are copied as links, and deleting one leaves its target. A link can lead out of
+  your home folder. Files changes nothing there, but a file that you open and save in Editor does change.
+- **After a power cut** in the middle of a copy, the next paste deletes the half copy. Other hidden files stay.
 - **Copied text** isn't touched when you copy a file. See [Copy and Paste](../4-typing.md#copy-and-paste).
 
 ## Not Yet
 
-- You can't choose several files at once, or leave the home folder.
+- You can't choose several files at once, or go above the home folder.
 - Copying to a USB stick hasn't been tried on the device.
 
 **Next:** [Editor](02-editor.md) · **Back:** [The Apps](README.md)

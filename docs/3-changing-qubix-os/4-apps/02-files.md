@@ -13,7 +13,8 @@ Files browses, copies, renames and deletes what is in the home folder. [Source](
 - The folder is read again when Editor closes and when Files comes back to the front.
 - A long path is cut at its start in the title, so the folder's own name shows. A long name in the list ends in `~`.
 - When a key can't do anything, a notification says why, such as `Editor isn't installed.`. In a form the reason stands under the field.
-- Nothing outside the home folder can be changed, also not through a link that leads out of it.
+- You can follow a link that leads out of the home folder, look around and copy from there. Files creates, renames, deletes and
+  pastes nothing there. A file still opens in Editor, which saves it where it really is.
 - A held D doesn't answer the question that it opened.
 - Something that is no file, folder or link, such as a pipe, stops a paste and is named.
 - Names can be typed in Pinyin. The title of a form shows the language, such as `Files / Rename EN`.
@@ -24,6 +25,7 @@ Files browses, copies, renames and deletes what is in the home folder. [Source](
 | --- | --- |
 | **Delete** is selected in the question, so D and then Enter delete the entry. | Two keys are enough, and Esc always keeps the entry. |
 | Deleting a link deletes only the link, and the question says so. | What it points to stays. |
+| Editor may save a file behind a link that leads out of the home folder. | Such a link is there because someone wants to work on those files. Opening one and saving it are two steps of the user, not a change that Files makes. |
 
 ### Copy and Move
 
@@ -42,6 +44,7 @@ This was built on Dec 22, 2026.
 | If the name is taken, it asks, and **Keep Both** is selected. | It loses nothing. |
 | **Replace** puts the new folder in the place of the old one and doesn't mix them. The question says so. It isn't offered for the entry itself, or for a folder that has the entry inside. | That would delete both. |
 | A copy has a hidden name until it is whole. What it replaces stays until then, and the original of a move until the disk has the copy. | A full disk, a missing permission, a cancel or a crash loses nothing. |
+| A paste cleans up only what Files has a record of. A hidden entry that merely has such a name stays. | It could be the only copy of someone's work. |
 | A link is copied as a link. | Deleting treats it like this too. A link that names its target from its own folder may point to nothing in another folder. |
 | Through a link out of the home folder you can copy in, but not cut or paste there. | Copying changes nothing there. |
 | A paste that takes longer than 0.3 seconds has the screen to itself. | Browsing meanwhile could rename or delete what is being copied. |

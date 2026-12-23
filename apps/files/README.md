@@ -17,7 +17,8 @@ Files browses the home folder, and copies, moves, renames and deletes what is in
 1. At the start the home folder is resolved to its **real path**, which has no links in it. The app never goes above it.
 2. `listing.zig` reads a folder: folders first, then files, each by the alphabet without regard to case. Links are followed for their kind and size. Names that start with a dot are left out until **.** shows them.
 3. Enter goes into a folder, or opens a file: the app asks the kit to run `qubix-editor <path>`, which lies beside its own program. The folder is read again when Editor quits and when Files comes back to the front.
-4. Before a change, the real path of the folder must lie inside the home folder. A link that leads out is therefore safe to look at, but nothing behind it can be changed.
+4. Before a change, the real path of the folder must lie inside the home folder. So you can go through a link that leads out and copy from there, but Files creates, renames, deletes and pastes nothing behind it.
+5. Editor has no such limit. A file that you open behind a link is saved where it really is, and so is a file that is a link itself.
 
 **Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes.
 
@@ -30,20 +31,23 @@ Ctrl+C and Ctrl+X only remember the path. Ctrl+V starts a task beside the screen
 | Look | The app checks whether the name is taken, and whether a folder would go into itself. It compares real paths. If the name is taken, the user chooses. |
 | Rename | A move first tries a rename that refuses to replace. Inside one file system that is all, whatever the size. |
 | Count | Otherwise the bytes and entries are added up for the bar. A pipe or a device stops the paste here. |
-| Copy | The entry goes into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece the task looks whether Esc was pressed. |
+| Copy | A record of the copy is written first. Then the entry goes into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece the task looks whether Esc was pressed. |
 | Finish | On Linux, `syncfs` waits until the disk has the data. Then a rename gives the copy its name, and only now a replaced entry goes. |
 | Delete | This is only for a move. `syncfs` runs again, then the original is deleted. |
 
 - **What is copied:** A copy keeps the permissions and the time of the last change, but not the owner. A link is copied as a link. Two names of one file, called hard links, become two files.
 - **Replacing a folder** needs two renames. The old folder is called `.qubix-replaced-` and a number between them.
+- **A record** is a file with the same number in its name, and with the target folder in it. It goes when the copy is whole or deleted. A record that is still there at the next paste means that Files was stopped in the middle, so that copy is deleted, in whatever folder it is. A running copy keeps its record **locked**, so a second Files leaves both alone.
 - **In the background:** `background = yes` in [app.conf](app.conf) lets the paste go on behind other apps. Closing Files cancels it.
 
 ## Files and Settings
 
 Files keeps no settings. The selection of each folder is only in memory.
 
-| Variable | What It Gives |
+| Path or Variable | What It Is |
 | --- | --- |
+| `~/.local/state/qubix/files/<number>.paste` | It is the record of a running copy. |
+| `XDG_STATE_HOME` | It gives another folder than `~/.local/state`. |
 | `QUBIX_HOME` | It gives the home folder, before `HOME`. Without both it is `/`. |
 | `QUBIX_EXAMPLE` | The tour of Qubix OS sets it to `files-rename`, and the app then reports when the example is done. |
 
@@ -65,7 +69,7 @@ Files keeps no settings. The selection of each folder is only in memory.
 - A folder that cannot be read says so in its place. An entry without a readable size says `No Access`.
 - An error or Esc deletes the hidden copy, and nothing else has changed. Esc works until the original is being deleted.
 - If the original of a move cannot be deleted, both stay, and the screen says `Copied, but the original stays.`.
-- After a power cut the hidden copy stays. The next paste into that folder deletes it.
+- After a power cut the hidden copy stays. The next paste deletes it, as there is a record of it. Files deletes no hidden entry without one, whatever its name is. Without room for a record the paste goes on, and then a hidden copy would stay.
 - If the power goes between the two renames of a replaced folder, the old one keeps its `.qubix-replaced-` name. No paste deletes it.
 - Where no second task can start, the paste runs at once and the screen waits.
 

@@ -14,6 +14,8 @@ pub fn main(init: std.process.Init) !void {
     // Editor lies beside Files, as every built-in app lies beside the system.
     const editor_folder = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch null;
     files.init(init.io, start, editor_folder);
+    var records: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    if (kit.paths.state(environment, "files", &records)) |folder| files.keepRecords(folder);
     defer files.close();
     try kit.run(init, &files);
 }

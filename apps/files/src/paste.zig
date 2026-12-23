@@ -6,6 +6,10 @@
 //! that fails or is cancelled leaves nothing under that name, and an entry that is replaced stays
 //! until then. The original of a move goes last.
 //!
+//! A crash can leave a hidden copy behind. Each copy therefore has a record in the state folder of
+//! the app while it runs, and the next paste deletes the copies whose records are still there.
+//! It deletes nothing else, whatever its name is.
+//!
 //! A link is copied as a link. Permissions and the time of the last change come along; the owner
 //! is the user.
 
@@ -19,10 +23,14 @@ const File = std.Io.File;
 /// The longest name Linux allows.
 pub const max_name = 255;
 /// The hidden names in the target folder: a copy that isn't whole yet, and an entry that is
-/// being replaced. What a crash leaves of the first is deleted by the next paste there. The
-/// second may be the only copy of something, so it stays.
+/// being replaced. What a crash leaves of the first is deleted by the next paste, if there is a
+/// record of it. The second may be the only copy of something, so it stays.
 const part_prefix = ".qubix-paste-";
 const aside_prefix = ".qubix-replaced-";
+/// A record is named by the number of its hidden copy, and holds the folder where that is.
+const record_ending = ".paste";
+/// A random number in hexadecimal digits, so long that no other entry has it by chance.
+const Number = [16]u8;
 /// Folders inside each other. Each level keeps two of them open.
 const max_depth = 100;
 /// How much is copied between two looks at the cancel flag.
@@ -37,6 +45,8 @@ pub const Request = struct {
     is_move: bool = false,
     /// The user agreed to replace what has the name in the target folder.
     replaces: bool = false,
+    /// Where the records of running copies are, or "" to keep none.
+    records_folder: []const u8 = "",
 };
 
 pub const Phase = enum(u8) {
@@ -200,10 +210,73 @@ const Trial = struct {
     holds: std.atomic.Value(bool) = .init(false),
 };
 
+/// Says on the disk, before there is a hidden copy, which one it will be. While the copy runs the
+/// file is locked, so that a second Files leaves it alone.
+const Record = struct {
+    folder: Dir,
+    file: File,
+    name: [@typeInfo(Number).array.len + record_ending.len]u8,
+
+    fn begin(io: std.Io, records: []const u8, number: *const Number, target: Dir) !Record {
+        var record: Record = .{ .folder = try Dir.cwd().createDirPathOpen(io, records, .{}), .file = undefined, .name = number.* ++ record_ending.* };
+        errdefer record.folder.close(io);
+        record.file = try record.folder.createFile(io, &record.name, .{ .exclusive = true, .lock = .exclusive, .lock_nonblocking = true });
+        errdefer record.end(io, true);
+        var path: [paths.max_path]u8 = undefined;
+        try record.file.writeStreamingAll(io, path[0..try target.realPath(io, &path)]);
+        try record.file.sync(io);
+        return record;
+    }
+
+    fn end(self: *Record, io: std.Io, is_done: bool) void {
+        if (is_done) self.folder.deleteFile(io, &self.name) catch {};
+        self.file.close(io);
+    }
+
+    fn close(self: *Record, io: std.Io, is_done: bool) void {
+        self.end(io, is_done);
+        self.folder.close(io);
+    }
+};
+
+/// The number in the name of a record, or null when it isn't one.
+fn recordNumber(name: []const u8) ?*const Number {
+    const length = @typeInfo(Number).array.len;
+    if (name.len != length + record_ending.len or !std.mem.endsWith(u8, name, record_ending)) return null;
+    if (std.mem.indexOfNone(u8, name[0..length], "0123456789abcdef") != null) return null;
+    return name[0..length];
+}
+
+/// Deletes the hidden copy that a record names, unless it is still being made. The record goes
+/// too, but it stays while its folder can't be reached, as on a card that isn't there.
+fn clearLeftover(io: std.Io, records: Dir, name: []const u8) !void {
+    const number = recordNumber(name) orelse return;
+    const file = try records.openFile(io, name, .{ .mode = .read_write, .lock = .exclusive, .lock_nonblocking = true });
+    defer file.close(io);
+    var path: [paths.max_path]u8 = undefined;
+    const target = path[0..try file.readPositionalAll(io, &path, 0)];
+    // Empty when the crash came before it was written, and then there is no copy yet.
+    if (std.fs.path.isAbsolute(target)) {
+        var folder = try Dir.cwd().openDir(io, target, .{});
+        defer folder.close(io);
+        try remove(io, folder, part_prefix ++ number, 0);
+    }
+    try records.deleteFile(io, name);
+}
+
+fn clearLeftovers(io: std.Io, records_folder: []const u8) void {
+    if (records_folder.len == 0) return;
+    var records = Dir.cwd().openDir(io, records_folder, .{ .iterate = true }) catch return;
+    defer records.close(io);
+    var entries = records.iterate();
+    while (entries.next(io) catch null) |entry| clearLeftover(io, records, entry.name) catch |err| std.log.info("{s} stays: {t}", .{ entry.name, err });
+}
+
 pub const Paste = struct {
     io: std.Io = undefined,
     source_folder: Path = .{},
     target_folder: Path = .{},
+    records_folder: Path = .{},
     name: Name = .{},
     target_name: Name = .{},
     is_move: bool = false,
@@ -320,10 +393,10 @@ pub const Paste = struct {
         _ = self.entries.fetchAdd(1, .monotonic);
     }
 
-    fn hiddenName(self: *const Paste, prefix: []const u8, buffer: *[40]u8) []const u8 {
-        var random: [4]u8 = undefined;
-        self.io.random(&random);
-        return std.fmt.bufPrint(buffer, "{s}{x:0>8}", .{ prefix, std.mem.readInt(u32, &random, .little) }) catch unreachable;
+    fn randomNumber(self: *const Paste) Number {
+        var random: u64 = undefined;
+        self.io.random(@ptrCast(&random));
+        return std.fmt.hex(random);
     }
 
     /// Gives an entry its final name, and replaces the one that has it if the user agreed.
@@ -339,8 +412,7 @@ pub const Paste = struct {
         // The file system does this in one step.
         if (old.kind != .directory and new.kind != .directory) return from.rename(name, to, wanted, io);
         // A folder can't be replaced by a rename, so the old entry waits beside the new one.
-        var buffer: [40]u8 = undefined;
-        const aside = self.hiddenName(aside_prefix, &buffer);
+        const aside: []const u8 = &(aside_prefix.* ++ self.randomNumber());
         try renameEntry(io, to, wanted, to, aside);
         renameEntry(io, from, name, to, wanted) catch |err| {
             renameEntry(io, to, aside, to, wanted) catch |problem| std.log.info("{s} is now {s}: {t}", .{ wanted, aside, problem });
@@ -349,12 +421,16 @@ pub const Paste = struct {
         remove(io, to, aside, 0) catch |err| std.log.info("can't delete {s}: {t}", .{ aside, err });
     }
 
-    /// Deletes what a paste left in this folder when the power went or the app was killed.
-    fn clearLeftovers(self: *Paste, folder: Dir) void {
-        var entries = folder.iterate();
-        while (entries.next(self.io) catch null) |entry| {
-            if (std.mem.startsWith(u8, entry.name, part_prefix)) remove(self.io, folder, entry.name, 0) catch {};
-        }
+    /// Copies the entry under a hidden name, and gives it its own once it is whole.
+    fn copyWhole(self: *Paste, from: Dir, name: []const u8, to: Dir, part: []const u8) !void {
+        const io = self.io;
+        if (to.statFile(io, part, .{ .follow_symlinks = false })) |_| return error.PathAlreadyExists else |_| {}
+        errdefer remove(io, to, part, 0) catch |err| std.log.info("can't delete {s}: {t}", .{ part, err });
+        try self.copy(from, name, to, part, 0);
+        self.phase.store(.finishing, .release);
+        try flush(to);
+        try self.look();
+        try self.place(to, part, to);
     }
 
     fn work(self: *Paste) !void {
@@ -362,22 +438,26 @@ pub const Paste = struct {
         const name = self.name.slice();
         var from = try Dir.cwd().openDir(io, self.source_folder.slice(), .{});
         defer from.close(io);
-        var to = try Dir.cwd().openDir(io, self.target_folder.slice(), .{ .iterate = true });
+        var to = try Dir.cwd().openDir(io, self.target_folder.slice(), .{});
         defer to.close(io);
         if (self.is_move and !self.trial.is_other_disk) {
             if (self.place(from, name, to)) return else |err| if (err != error.CrossDevice) return err;
         }
         try self.count(from, name, 0);
-        self.clearLeftovers(to);
+        clearLeftovers(io, self.records_folder.slice());
         self.phase.store(.copying, .release);
-        var buffer: [40]u8 = undefined;
-        const part = self.hiddenName(part_prefix, &buffer);
-        errdefer remove(io, to, part, 0) catch |err| std.log.info("can't delete {s}: {t}", .{ part, err });
-        try self.copy(from, name, to, part, 0);
-        self.phase.store(.finishing, .release);
-        try flush(to);
-        try self.look();
-        try self.place(to, part, to);
+        const number = self.randomNumber();
+        const part = part_prefix.* ++ number;
+        // Without a record, as on a full card, a crash leaves the copy for the user to delete.
+        var record: ?Record = if (self.records_folder.length == 0) null else Record.begin(io, self.records_folder.slice(), &number, to) catch |err| blk: {
+            std.log.info("no record of {s}: {t}", .{ &part, err });
+            break :blk null;
+        };
+        defer if (record) |*kept| {
+            const is_gone = if (to.statFile(io, &part, .{ .follow_symlinks = false })) |_| false else |err| err == error.FileNotFound;
+            kept.close(io, is_gone);
+        };
+        try self.copyWhole(from, name, to, &part);
         if (!self.is_move) return;
         self.phase.store(.removing, .release);
         // The new name must be on the disk before the original goes.
@@ -415,6 +495,7 @@ pub const Paste = struct {
         self.io = io;
         try self.source_folder.set(request.source_folder);
         try self.target_folder.set(request.target_folder);
+        try self.records_folder.set(request.records_folder);
         try self.name.set(request.name);
         try self.target_name.set(request.target_name);
         self.is_move = request.is_move;
@@ -464,6 +545,8 @@ const Trying = struct {
     directory: std.testing.TmpDir,
     from: Path = .{},
     to: Path = .{},
+    /// Outside of both.
+    records: Path = .{},
 
     fn init(self: *Trying) !void {
         const io = std.testing.io;
@@ -472,6 +555,8 @@ const Trying = struct {
             try self.directory.dir.createDir(io, name, .default_dir);
             path.length = try self.directory.dir.realPathFile(io, name, &path.bytes);
         }
+        self.records.length = try self.directory.dir.realPathFile(io, ".", &self.records.bytes);
+        self.records.length = paths.join(&self.records.bytes, self.records.length, "records").?;
         test_paste = .{};
     }
 
@@ -488,6 +573,7 @@ const Trying = struct {
             .target_name = name,
             .is_move = options.is_move,
             .replaces = options.replaces,
+            .records_folder = self.records.slice(),
         });
         while (!test_paste.finished()) std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
         return test_paste.result;
@@ -762,16 +848,83 @@ test "a free name keeps the ending" {
     try std.testing.expect(shorter.len <= max_name and std.mem.endsWith(u8, shorter, "\u{4f60} 2.md"));
 }
 
-test "a paste deletes what a crash left of a copy, but not an entry that was put aside" {
+test "a paste keeps every hidden entry that it has no record of" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var trying: Trying = undefined;
     try trying.init();
     defer trying.deinit();
-    try trying.directory.dir.createDirPath(std.testing.io, "to/" ++ part_prefix ++ "1/day");
-    try trying.write("to/" ++ aside_prefix ++ "1", "old");
+    const number = "0123456789abcdef";
+    try trying.directory.dir.createDirPath(std.testing.io, "to/" ++ part_prefix ++ "archive/day");
+    try trying.write("to/" ++ part_prefix ++ "archive/day/film", "mine");
+    try trying.write("to/" ++ part_prefix ++ number, "mine too");
+    try trying.write("to/" ++ aside_prefix ++ number, "old");
+    try trying.write("from/a", "a");
+    try trying.write("from/b", "b");
+    for ([_][]const u8{ "a", "b" }) |name| try trying.paste(name, .{});
+    try trying.expectOnly("to", &.{ "a", "b", part_prefix ++ "archive", part_prefix ++ number, aside_prefix ++ number });
+    try trying.expectFile("to/" ++ part_prefix ++ "archive/day/film", "mine");
+    try trying.expectFile("to/" ++ part_prefix ++ number, "mine too");
+    try trying.expectOnly("records", &.{});
+}
+
+test "a paste deletes what a crash left of a copy, in whatever folder it is" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var trying: Trying = undefined;
+    try trying.init();
+    defer trying.deinit();
+    const dir = trying.directory.dir;
+    const left, const running, const unreachable_, const early = .{ "00000000000000aa", "00000000000000bb", "00000000000000cc", "00000000000000dd" };
+    // The crash: a record and a copy that isn't whole, in another folder than the next paste.
+    try dir.createDirPath(io, "from/" ++ part_prefix ++ left ++ "/day");
+    try dir.createDirPath(io, "records");
+    try trying.write("records/" ++ left ++ record_ending, trying.from.slice());
+    try trying.write("records/" ++ early ++ record_ending, "");
+    // A record of a folder that isn't there now, and files that are no records.
+    try trying.write("records/" ++ unreachable_ ++ record_ending, "/no/such/folder");
+    try trying.write("records/notes" ++ record_ending, trying.from.slice());
+    // A second Files makes a copy at the same time.
+    var other = try Dir.cwd().openDir(io, trying.from.slice(), .{});
+    defer other.close(io);
+    try trying.write("from/" ++ part_prefix ++ running, "half");
+    var record: Record = try .begin(io, trying.records.slice(), running, other);
     try trying.write("from/a", "a");
     try trying.paste("a", .{});
-    try trying.expectOnly("to", &.{ "a", aside_prefix ++ "1" });
+    try trying.expectOnly("to", &.{"a"});
+    try trying.expectOnly("from", &.{ "a", part_prefix ++ running });
+    try trying.expectOnly("records", &.{ running ++ record_ending, unreachable_ ++ record_ending, "notes" ++ record_ending });
+    // It crashes too.
+    record.close(io, false);
+    try trying.paste("a", .{ .replaces = true });
+    try trying.expectOnly("from", &.{"a"});
+    try trying.expectOnly("records", &.{ unreachable_ ++ record_ending, "notes" ++ record_ending });
+}
+
+test "a copy has its record from before it starts until it is whole or gone" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var trying: Trying = undefined;
+    try trying.init();
+    defer trying.deinit();
+    const film = try trying.directory.dir.createFile(io, "from/film", .{});
+    try film.setLength(io, 10 * chunk_size);
+    film.close(io);
+    for ([_]bool{ true, false }) |cancels| {
+        test_paste.trial.holds.store(true, .release);
+        try test_paste.start(io, .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = "film", .target_name = "film", .records_folder = trying.records.slice() });
+        while (test_paste.progress().bytes == 0) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        var records = try Dir.cwd().openDir(io, trying.records.slice(), .{ .iterate = true });
+        defer records.close(io);
+        var entries = records.iterate();
+        const entry = (try entries.next(io)).?;
+        var buffer: [64]u8 = undefined;
+        _ = try trying.directory.dir.statFile(io, try std.fmt.bufPrint(&buffer, "to/" ++ part_prefix ++ "{s}", .{recordNumber(entry.name).?}), .{});
+        if (cancels) test_paste.cancel();
+        test_paste.trial.holds.store(false, .release);
+        while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try trying.expectOnly("records", &.{});
+        try trying.expectOnly("to", if (cancels) &.{} else &.{"film"});
+    }
 }
 
 /// A small file system of its own, such as a container gives with --tmpfs. Without it the test

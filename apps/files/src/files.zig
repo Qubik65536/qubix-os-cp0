@@ -117,6 +117,8 @@ pub const Files = struct {
     /// The keys that are down, so that the one that opened a form doesn't type in it.
     held: kit.HeldKeys = .{},
     key_set: KeySet = .browse,
+    /// Where a paste keeps its records, or "" for none.
+    records: pastes.Path = .{},
     /// It stays after a paste of a copy, so that Ctrl+V can paste it again elsewhere.
     taken: ?Taken = null,
     /// The question about a taken name, if it is open.
@@ -475,6 +477,7 @@ pub const Files = struct {
             .target_name = name,
             .is_move = taken.is_cut,
             .replaces = replaces,
+            .records_folder = self.records.slice(),
         }) catch |err| {
             self.message = describeError(err);
             return;
@@ -622,6 +625,13 @@ pub const Files = struct {
             self.editor_len = paths.join(&self.editor, editor.len, editor_name) orelse 0;
         };
         self.read(null);
+    }
+
+    /// Keeps the records of running copies in a folder, so that the next paste after a crash can
+    /// delete what is left of them.
+    pub fn keepRecords(self: *Files, records: []const u8) void {
+        // Without room for the path there are no records, and nothing is deleted.
+        self.records.set(records) catch {};
     }
 
     /// Puts Files in a state to show, such as for a picture: in `path`, a folder below the
