@@ -24,7 +24,7 @@ it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1
 ## Known Problems
 
 - An iPhone that has paired for Music doesn't list the keyboard. The
-  [guide of Keyboard](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/6-apps/09-keyboard.md) has steps that may help. A Mac works.
+  [guide of Keyboard](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/6-apps/09-keyboard.md) says how to pair Keyboard first, which works. Nobody has tried Music after that yet.
 
 ## What Nobody Has Tried Yet
 

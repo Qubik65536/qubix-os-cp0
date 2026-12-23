@@ -444,7 +444,7 @@ pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
                 ui.print("Type {d:0>3} {d:0>3} on the computer.", .{ code / 1000 % 1000, code % 1000 })
             else
                 "Waiting for a Computer";
-            if (keyboard.out.transport.classicName()) |name| classicHelp(keyboard, name, status, ui) else _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
+            if (keyboard.out.transport.classicName()) |name| classicHelp(keyboard, name, status, ui) else _ = waiting(ui, &.{ "Within 3 minutes, add a Bluetooth", "device on the computer or phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "It may show without \"Keyboard\".", "Music and Keyboard pair separately." }, status);
             break :blk &.{.{ .key = "Esc", .action = "Cancel" }};
         },
         .connecting => blk: {

@@ -18,7 +18,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [4. NFC](#4-nfc) | It is open. | You need the CC1101 cap, a blank NTAG tag, and a phone that reads tags. |
 | [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
-| [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone doesn't show it in its list. | You need a laptop and a phone. |
+| [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone connects if it pairs with Keyboard before Music. | You need a laptop and a phone. |
 | [7. Installing in the Store](#7-installing-in-the-store) | It is partly done. Two steps are open. | You need a network, and your password. |
 | [8. Music](#8-music) | It is partly done. Music from an iPhone over Bluetooth works. Listening to your own songs and pulling out headphones are open. | You need songs, wired headphones, a laptop and a phone. |
 | [9. Settings](#9-settings) | It is partly done. Pictures and the screen timeout were tried. Radios, networks, the clock, ADB and 5 V are open. | You need a second way in, and Bluetooth headphones. |
@@ -281,14 +281,14 @@ help, restart the device. The gadget is as before after a restart.
 which keys need. That pairing also stored the keys for Bluetooth LE, so the iPhone knows this device already and probably leaves the keyboard out of its list. After Bluetooth was turned off and on there, it
 read the keyboard over the connection for music. Keyboard then asked whether to allow it, and nothing could be typed. Now it shows `is connected for Music only` instead.
 
-**What is still to check:** whether forgetting on both sides helps, and whether music works afterwards.
+**What helped:** Both forgot each other, and Keyboard was paired first. **What is still to check:** whether music works afterwards.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | On the iPhone, open Settings, Bluetooth, tap the **i** beside the CardputerZero, and choose **Forget This Device**. | It is gone from the list. | |
 | 2 | On the device, open Settings, Wireless, Bluetooth Devices, press Tab on the iPhone and choose **Forget**. | It is gone here too. | |
-| 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone. | It has the name with `Keyboard` at its end. | |
-| 4 | Pair it, allow it here, and type in a note. | The text appears on the iPhone. | |
+| 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone. | It has the name, maybe without `Keyboard` at its end. | It had the name without `Keyboard`. |
+| 4 | Pair it, allow it here, and type in a note. | The text appears on the iPhone. | It connected over Bluetooth LE, and keys were sent. |
 | 5 | Open Music, press S, choose Bluetooth, press Enter, and connect the iPhone. | Note whether the iPhone lists the device for music, and whether music plays. | |
 | 6 | Go back to Keyboard and type again. | Note whether the text still appears. | |
 
@@ -301,7 +301,7 @@ If step 3 shows nothing, there is another cause. Note the version of iOS.
 **State (Dec 22, 2026, tried by the owner):**
 
 - Keyboard works with a Mac. Keyboard and Music at the same time work too, also with a Mac.
-- An iPhone paired once and was typed on. After it had paired for Music, it no longer listed the keyboard. Do [the steps above](#an-iphone-that-doesnt-list-the-keyboard) first.
+- An iPhone that had paired for Music didn't list the keyboard. After [the steps above](#an-iphone-that-doesnt-list-the-keyboard) it connected over Bluetooth LE. Music after that is open.
 - No result was noted for each step, so the tables are still empty.
 
 **Prepare:** Turn Bluetooth on in Settings, Wireless. In Terminal, run `bluetoothctl show` and note Pairable, PairableTimeout and

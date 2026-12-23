@@ -36,12 +36,12 @@ Once a computer is connected, **Fn+Space** and then a number choose the mode:
 
 | Pair | A Computer Asks |
 | --- | --- |
-| ![The screen says to add a Bluetooth device on the computer or the phone: Qubix Keyboard.](../../pictures/keyboard-pairing.png) | ![The question says Let Laptop use this as its keyboard? It must show 482 913 too.](../../pictures/keyboard-question.png) |
+| ![The screen says to add a Bluetooth device on the computer or phone within 3 minutes: Qubix Keyboard.](../../pictures/keyboard-pairing.png) | ![The question says Let Laptop use this as its keyboard? It must show 482 913 too.](../../pictures/keyboard-question.png) |
 
 1. Turn Bluetooth on in [Quick Controls](../3-home-screen.md#quick-controls). Leave the side switch on **Host**.
-2. In Keyboard choose **Bluetooth LE** and press **Enter**. For three minutes others can see this device. Stay in Keyboard.
+2. In Keyboard choose **Bluetooth LE** and press **Enter**. Others can see this device for three minutes, and only then. Stay in Keyboard.
 3. On the computer, open the Bluetooth settings, add a device, and choose the name that Keyboard shows. It ends with
-   `Keyboard`, such as `Qubix Keyboard`.
+   `Keyboard`, such as `Qubix Keyboard`. A phone or computer that has met this device before may show the name without `Keyboard`.
 4. A question comes here. If both show a code, compare the two. **No** is selected: press **C** for **Allow**, then
    **Enter**.
 5. The mode Type opens. What you type now appears on the computer.
@@ -100,7 +100,7 @@ carry keys.
 3. Open Keyboard, choose **Bluetooth LE** and pair the iPhone.
 4. Then pair it in Music.
 
-We haven't tried these steps with an iPhone yet.
+Steps 1 to 3 worked with an iPhone, which showed the name without `Keyboard`. We haven't tried step 4 yet.
 
 ### Forget a Computer
 
@@ -115,6 +115,7 @@ We haven't tried these steps with an iPhone yet.
 | `Bluetooth is off.` | Turn it on in Quick Controls. |
 | `Pair it again.` | Forget the computer on both sides, then pair. |
 | `It stopped when you left.` | You left Keyboard while it waited. Start again and stay in it. |
+| No phone or computer lists this device. | It only shows while Keyboard waits. Choose **Bluetooth LE** and press **Enter** again. |
 | `The connection is lost.` | Choose the computer in the list again. |
 | `The USB port is in use.` or `USB setup failed.` | Use Bluetooth instead. |
 | An iPhone doesn't list the keyboard, or you see `is connected for Music only.` | [Pair Keyboard first](#pair-an-iphone-that-plays-music-here). |
@@ -130,8 +131,8 @@ We haven't tried these steps with an iPhone yet.
 - **Files:** Your macros are in `~/.config/qubix/keyboard-macros.txt`. To delete one, close Keyboard and remove its line. The
   computers are in `keyboard.conf` beside it.
 - **The name** that computers see is the name of this device with `Keyboard` after it. You can
-  [change it](../5-settings.md#pair-a-bluetooth-device). After pairing, some phones may show it without `Keyboard`.
-- **Tried:** We tried Keyboard over Bluetooth, and Keyboard and Music at the same time, both with a Mac. An iPhone has paired once and
-  was typed on, but doesn't list the keyboard now. USB failed in a first try.
+  [change it](../5-settings.md#pair-a-bluetooth-device). Some phones and computers show it without `Keyboard`.
+- **Tried:** We tried Keyboard over Bluetooth, and Keyboard and Music at the same time, both with a Mac. An iPhone
+  connects too, if it pairs with Keyboard before Music. USB failed in a first try.
 
 **Next:** [Infrared](10-infrared.md) · **Back:** [The Apps](README.md)

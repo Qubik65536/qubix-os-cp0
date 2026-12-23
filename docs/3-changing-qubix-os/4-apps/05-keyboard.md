@@ -10,7 +10,7 @@ Keyboard makes the device the keyboard, mouse and media remote of another comput
 
 | Way | How It Stands |
 | --- | --- |
-| Bluetooth LE | It works with a Mac, also with Music at the same time. An iPhone that has paired for Music doesn't list the keyboard. Pairing Keyboard first may help, which is still to try. |
+| Bluetooth LE | It works with a Mac, also with Music at the same time. An iPhone that has paired for Music doesn't list the keyboard. It does after both have forgotten each other, if Keyboard is paired first. Music after that is still to try. |
 | USB | It is built, but failed in a first try on the device. |
 
 ## What It Does Now
@@ -71,6 +71,7 @@ This was built on Dec 22, 2026. It needs no root and no password.
 | A refused computer is forgotten in BlueZ, and can't ask again in this wait. | It leaves no trace, and it can't ask until you give in. |
 | A computer that has paired before, such as for Music, is asked about too. If you choose No, it keeps its pairing. | It was let in to play sound, not to be typed on. |
 | For pairing, this device's name has `Keyboard` after it. Music keeps the name alone. | A phone may list both. After pairing it may read the name from BlueZ, which has only one for both, and changing that would rename Music too. |
+| The pairing screen says that the name may show without `Keyboard`, and that there are 3 minutes. | A Mac and an iPhone that had met this device before listed it by its name alone. The owner looked for it after the wait, when nothing shows it. |
 | Music goes on beside Keyboard, from the same phone or another. Esc in Keyboard doesn't disconnect a device that sends sound. | Typing on a laptop with music from a phone is an ordinary evening. BlueZ can only end both connections of a phone at once. |
 | The pairing screen says that Music and Keyboard pair separately. | A phone sends music over Bluetooth Classic and takes keys over Bluetooth LE, and it may keep a pairing for each. An iPhone asked twice, and nothing said why. |
 | A phone that looks at the keyboard over Bluetooth Classic gets no question. The screen says that it is `connected for Music only`, and what to do. | An iPhone that had paired for Music did this. Keyboard asked, the owner said yes, and no key could arrive, because keys only go over Bluetooth LE. |
@@ -158,8 +159,9 @@ Esc. A shortcut is the exact keys, on every computer: a saved Ctrl+S sends Ctrl+
 ## Tested
 
 - **On the device, on Dec 22, 2026,** Keyboard ran over Bluetooth LE, and Keyboard and Music ran at the same time, both with a Mac. An iPhone paired once and was typed on, but
-  it didn't list the keyboard after it had paired for Music. It was connected over Bluetooth Classic only, and had keys for Bluetooth LE from that pairing. The
-  [hardware tests](../6-hardware-tests.md#an-iphone-that-doesnt-list-the-keyboard) check this.
+  it didn't list the keyboard after it had paired for Music. It was connected over Bluetooth Classic only, and had keys for Bluetooth LE from that pairing. After both had
+  forgotten each other it paired with Keyboard first, connected over Bluetooth LE, and was sent keys. Music after that is a step in the
+  [hardware tests](../6-hardware-tests.md#an-iphone-that-doesnt-list-the-keyboard).
 - **USB on the device:** In a first try, started by hand as root, a computer took the keyboard and the mouse, but only after the cable was plugged in again, and the way back failed. Both
   were changed since then and are still to try.
 - It was tested **headless**, without a screen, with a simulated computer that records every report. This covers each mode over USB and over Bluetooth LE.

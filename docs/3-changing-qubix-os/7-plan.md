@@ -17,7 +17,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 Two tests of the owner are open:
 
-- **An iPhone and [Keyboard](4-apps/05-keyboard.md):** The owner pairs the iPhone with Keyboard first, and with Music after it. The [Hardware Tests](6-hardware-tests.md) have the steps.
+- **An iPhone and [Keyboard](4-apps/05-keyboard.md):** It connects now that it was paired with Keyboard first. The owner still tries Music after it, the last step in the [Hardware Tests](6-hardware-tests.md).
 - **Real caps:** The owner sends the first packets later, between two devices and with the official apps. This doesn't hold up the review.
 
 **How we decide** (set by the owner on Dec 22, 2026): The agent designs the screens, keeps the keys and patterns that
@@ -30,7 +30,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 
 | What | Why It Waits |
 | --- | --- |
-| Keyboard with an iPhone | One that had paired for Music didn't list it. Pairing Keyboard first may help. |
+| Keyboard with an iPhone | It connects if it pairs with Keyboard before Music. Music after that is still to try. |
 | Keyboard over USB | A first try failed, and it needs a computer on the cable. |
 | The Switches of Settings for Wi-Fi, Bluetooth, Airplane Mode, ADB and 5 V | They can cut the connection to the device. |
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
