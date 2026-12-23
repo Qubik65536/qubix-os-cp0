@@ -110,6 +110,7 @@ test {
     _ = @import("official.zig");
     _ = @import("official_screen.zig");
     _ = @import("package.zig");
+    _ = @import("page.zig");
     _ = @import("shelf.zig");
     _ = @import("source.zig");
     _ = @import("store.zig");

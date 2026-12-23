@@ -28,7 +28,11 @@ const Lists = lists.Lists;
 const Official = official_screen.Official;
 const View = lists.View;
 const shelves = @import("shelf.zig");
-const pageStep = official_screen.pageStep;
+const pages = @import("page.zig");
+const pageStep = pages.pageStep;
+const line_room = pages.line_room;
+/// Has room for the longest summary, and the place of the catalogue before it.
+const Page = pages.Page(1024, 48);
 pub const OfficialOptions = official_screen.Options;
 pub const Source = sources.Source;
 pub const Tab = lists.Tab;
@@ -40,10 +44,6 @@ const tick_ms = 20;
 const tab_count = std.meta.fieldNames(Tab).len;
 /// Characters of a title that fit beside the status of a row.
 const title_room = 22;
-/// Characters of a line of text across the screen.
-const line_room = 38;
-/// Lines of an app's summary that its details show.
-const summary_lines = 2;
 const nothing_changed = "Nothing changed.";
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
@@ -89,6 +89,7 @@ const Details = struct {
     name: Text(catalogues.max_name) = .{},
     /// Where Esc goes back to.
     from: Screen = .list,
+    scroll: pages.Scroll = .{},
     confirming: bool = false,
     /// The question before removing, while confirming. Remove starts selected.
     question: kit.Confirmation = undefined,
@@ -453,6 +454,9 @@ pub const Store = struct {
     }
 
     fn handleDetailsKey(self: *Store, event: kit.KeyEvent) void {
+        var page: Page = .{};
+        self.detailsPage(&page);
+        if (self.details.scroll.handleKey(event, page.count, self.visibleLines())) return;
         if (self.job.isBusy()) {
             if (event.is(.esc)) {
                 self.job.cancel();
@@ -691,12 +695,24 @@ pub const Store = struct {
         return ui.keepBytes(kit.appTitle(self.details.name.get(), &title));
     }
 
-    /// The app's icon, name and version, what it does, its size and share code, and at the
-    /// bottom how the last action went.
+    /// What it says about the app on the details screen: where the catalogue comes from, and the summary.
+    fn detailsPage(self: *const Store, page: *Page) void {
+        var out: std.Io.Writer = .fixed(&page.text);
+        // Whoever runs the catalogue also vouches for its checksums.
+        if (self.namedPlace()) |from| out.print("From {s}", .{from}) catch {};
+        if (self.detailsItem()) |item| if (self.apps().catalogueEntry(item)) |listed| out.print("{s}{s}", .{ if (out.end > 0) "\n" else "", listed.summary }) catch {};
+        page.wrap(out.end);
+    }
+
+    fn visibleLines(self: *const Store) usize {
+        return pages.Scroll.visible(self.job.isBusy() or self.details.message.length > 0);
+    }
+
+    /// The app's icon, name and version, its size and share code, then what it does, which scrolls, and at the
+    /// bottom how the last action went. It looks like that of an official app.
     fn detailsScreen(self: *const Store, ui: *kit.Ui) void {
         const apps_ = self.apps();
-        // The line with the place of the catalogue takes the room of the gaps.
-        const content = ui.column().grow().paddingX(.small).gap(if (self.namedPlace() == null) .medium else .small);
+        const content = ui.column().grow().paddingX(.small).gap(.small);
         ui.add(content);
         const item = self.detailsItem() orelse {
             _ = content.children(.{ ui.spacer(), self.result(ui) });
@@ -705,19 +721,17 @@ pub const Store = struct {
         const icon = if (apps_.icon(item)) |bitmap| ui.bitmap(bitmap) else ui.icon(.apps);
         _ = content.child(ui.row().gap(.medium).alignment(.center).children(.{
             icon.color(.icon),
-            ui.column().children(.{ ui.text(apps_.title(item)).color(.name), ui.text(self.versionLine(ui, item)) }),
+            ui.column().grow().children(.{ ui.text(apps_.title(item)).ellipsis().color(.name), ui.text(self.versionLine(ui, item)).ellipsis() }),
         }));
         if (apps_.catalogueEntry(item)) |listed| _ = content.children(.{
-            // Only the start of a long summary shows.
-            ui.column().height(summary_lines * kit.mono.lineHeight()).clip().child(ui.text(listed.summary).wrap()),
             ui.row().gap(.large).children(.{
                 ui.pair("Size", ui.print("{d} KB", .{(listed.size + 1023) / 1024}), .{}),
                 ui.pair("Code", listed.code, .{}),
             }),
         });
-        // Whoever runs the catalogue also vouches for its checksums.
-        if (self.namedPlace()) |from| _ = content.child(ui.text(ui.print("From {s}", .{from})).ellipsis());
-        _ = content.children(.{ ui.spacer(), self.result(ui) });
+        var page: Page = .{};
+        self.detailsPage(&page);
+        _ = content.children(.{ self.details.scroll.view(ui, page.list(), self.visibleLines()), self.result(ui) });
         if (self.details.confirming) ui.confirmation(&self.details.question);
     }
 
@@ -755,7 +769,11 @@ pub const Store = struct {
         const count = switch (self.screen) {
             .list => self.lists.of(self.tab).len,
             .find => self.result_count,
-            .details => return,
+            .details => {
+                var page: Page = .{};
+                self.detailsPage(&page);
+                return pages.help(ui, page.count, self.visibleLines());
+            },
         };
         // Letters type in search, so there the arrows take Fn.
         if (count > 1) ui.help(&.{.{ .key = if (self.screen == .find) "Fn+F/X" else "F/X", .action = "Select" }});
@@ -1145,6 +1163,31 @@ test "a held Enter opens the details and installs nothing" {
     try std.testing.expectEqualStrings("", store.query.text());
 }
 
+test "the longest summary can be read to its end, also below a named catalogue and above a message" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    store.source = .{ .web = "https://example.org/qubix/index" };
+    _ = press(store, .{ .named = .enter });
+    const name = store.details.name.get();
+    const summary = "Keeps every note with its time and place, finds them again by any word, and shows a week or a month at once, with pictures and lists that you can tick, on END.";
+    try std.testing.expect(summary.len <= catalogues.max_summary);
+    for (store.catalogue.entries[0..store.catalogue.count]) |*entry| if (std.mem.eql(u8, entry.name, name)) {
+        entry.summary = summary;
+    };
+    store.details.message.set("Cancelled.");
+    var page: Page = .{};
+    store.detailsPage(&page);
+    try std.testing.expectEqualStrings("From https://example.org/qubix/index", page.lines[0]);
+    try std.testing.expect(page.count > store.visibleLines());
+    for (0..page.count) |_| {
+        _ = press(store, .{ .character = 'x' });
+        renderBoth(store);
+    }
+    try std.testing.expectEqual(page.count - store.visibleLines(), store.details.scroll.top);
+    try std.testing.expect(std.mem.endsWith(u8, page.lines[page.count - 1], "END."));
+}
+
 test "the documentation states show what they ask for" {
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -1528,7 +1571,7 @@ test "random keys in the official catalogue keep the rules, and Esc leads out" {
         _ = press(store, keys[random.random().uintLessThan(usize, keys.len)]);
         const official = &store.official.?;
         for (std.enums.values(Tab)) |tab| try std.testing.expect(official.shelf.selections[@backingInt(tab)].selected < @max(official.shelf.of(tab).len, 1));
-        try std.testing.expect(official.details.top <= official.details.page.count);
+        try std.testing.expect(official.details.scroll.top <= official.details.page.count);
         try std.testing.expect(!official.job.isBusy());
         // The hint bar has room for four keys.
         try std.testing.expect(store.hints().len <= 4);

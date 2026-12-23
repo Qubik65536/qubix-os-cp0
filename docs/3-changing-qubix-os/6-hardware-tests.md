@@ -37,7 +37,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- **Messages sends** over LoRa with up to 22 dBm, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only an antenna that came
+- **Messages sends** over LoRa with up to 22 dBm in Europe, 14 dBm in Australia and 11 dBm in North America, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only an antenna that came
   with the cap, and the one [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap): [the calculation](../../apps/messages/README.md#regions) holds for no other, and nothing was measured. Choose the region where you are on **every**
   device before you send: the frequencies of another one may be forbidden. An official app sends too, by its own rules: do only the steps that the table names for your region. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
@@ -179,8 +179,8 @@ Note the supply, and the lines of the log with `nfc:`.
 **You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
 Qubix OS sends over a real radio.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
 
-**What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. The [plan](7-plan.md#open-questions) asks what to do
-about that: **decide it before step 5 over LoRa.** If a calculation isn't enough for you, stop before anything is sent: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
+**What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. In North America and Australia
+they send with [as much power as an estimate allows](../../apps/messages/README.md#the-power-in-3-khz). If a calculation isn't enough for you, stop before step 5 over LoRa, where the first packet goes out: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
 
 **Prepare** each device in this order, before it has power:
 
@@ -212,7 +212,7 @@ about that: **decide it before step 5 over LoRa.** If a calculation isn't enough
 | 15 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, the texts arrive, and the sender sees `OK`. | |
 | 16 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `No Reply`. | |
 | 17 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
-| 18 | Walk away until texts show `No Reply`. | Note the distance, in Public and in a private channel, and whether houses stood between. | |
+| 18 | Walk away and send texts in a private channel, until they show `No Reply`. Then do the same in Public, and let the other person look which texts arrive: in Public the sender always sees `Sent`. | Note both distances, and whether houses stood between. In North America and Australia private channels should do for chatting nearby. | |
 
 **With the Official Apps**
 

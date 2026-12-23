@@ -51,7 +51,7 @@ same cap. A **private channel** with a password is only for those who know it. T
 
 ![Region starts with Not Chosen. North America and Australia have no app limit, and Europe has 360 s an hour.](../../pictures/messages-region.png)
 
-`No App Limit` only means that Messages itself doesn't count the time that it sends there. The other rules of the place still hold.
+`No App Limit` means that Messages doesn't stop you there because of the time that it sends. It still writes that time down, and it counts when you choose Europe within the hour. The other rules of the place still hold.
 
 | | LoRa Cap | CC1101 Cap |
 | --- | --- | --- |
@@ -66,14 +66,16 @@ The two can't hear each other, so everyone needs the same kind of cap.
 
 **After Enter in Region, Messages also sends by itself.** When a text comes in a private channel, it answers that the text has arrived. Over Sub-GHz in North America and Australia it does so in Public too. Nobody has to press a key for that.
 
-**Nobody has tested the LoRa cap near a person at the power that Messages uses.** That holds for private channels, and in Europe for Public too. Its makers had it tested with about a twentieth of that power. So as a precaution:
+**Nobody has tested the LoRa cap near a person at the power that Messages uses.** That holds for private channels, and in Europe for Public too. Its makers had it tested with less: Messages uses about one and a half times that power in North America, three times in Australia, and twenty times in Europe. So as a precaution:
 
-- Put the device on a table, and stay at least 20 cm away from the antenna with your head and body. This distance isn't tested either.
+- Put the device on a table, and stay at least 20 cm away from the antenna with your head and body. This distance isn't tested either, and nobody knows a safe one for your hands.
 - Don't touch the antenna, and don't carry the device on your body while it may send.
 
-**In North America and Australia a private channel over LoRa may also be stronger than the law allows.** Nobody has measured it with these settings. [The details](../../../apps/messages/README.md#what-the-certificates-cover) say what is known.
+**In North America and Australia private channels over LoRa send with less power than in Europe,** because the rules there limit how strong each narrow part of a signal may be. In open air they reach about a quarter as far in North America, and 40 % as far in Australia, as the cap could with all its power. That is for chatting nearby. How much is allowed was estimated from a test of the cap, and nobody has measured Messages itself. [The details](../../../apps/messages/README.md#the-power-in-3-khz) say which measurement would allow more.
 
-**If that isn't enough for you, choose L.** Then Messages shows texts and sends nothing. Their writers see `No Reply`. **Enter** in Region changes it back, and **L** works again at any time.
+**What keeps a private channel private is its password, not the lower power.** Others can't read it, but they can notice that something is sent.
+
+**If that isn't enough for you, choose L.** Then Messages shows texts and sends nothing, so their writers don't get an `OK` from you. **Enter** in Region changes it back, and **L** works again at any time.
 
 ### Write with the Official Apps
 
@@ -157,6 +159,7 @@ The official apps show nothing either.
 | `Sent` | The radio has sent it. In Public over LoRa it stays like this, because nobody answers there. |
 | `OK` | Someone has received it. |
 | `No Reply` | It went out up to four times, and nobody answered. Someone may have received it all the same. |
+| `Cut Off` | You changed the region while it went out. Someone may have received it, so ask before you write it again. |
 | `Fail` | It wasn't sent. |
 
 Each channel keeps its own draft. What you wrote for one never moves to another one. Drafts are gone when you close Messages.
@@ -177,8 +180,11 @@ also while you are in Chat or in another app.
 | --- | --- |
 | Messages asks for a region. | Choose where you are now. Nothing is sent before that. |
 | `Messages only listens now.` | You pressed **L** in Region. It shows texts and sends nothing. |
+| `Only Listens: Region Unsaved` | The same, but your settings can't be saved. It also only listens when you open it again. Free some space on the device. |
+| `Not Saved: Press L Next Time` | It only listens now, but your settings can't be changed at all. **When you open Messages again, it may answer by itself.** Press **L** again then, or restart the device. |
 | `Stay away from the antenna.` | You have just let the LoRa cap send. See [Before It Sends](#before-it-sends). |
-| `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers see `No Reply`. |
+| `Not Saved: Avoid the Antenna` | The same, and your choice can't be saved. Messages asks again next time. |
+| `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers don't get an `OK` from you. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
@@ -189,7 +195,7 @@ also while you are in Chat or in another app.
 | `Region Changed: Not Sent` | The text waited while you chose another region. Write it again. |
 | `Airtime can't be saved.` | Messages can't write down how long it has sent, so it sends nothing. Free some space on the device. |
 | `Old` beside a text, or `Old Text: Is It a Copy?` | It was written more than 10 minutes ago. Someone may have recorded it and sent it again, or a clock is wrong. |
-| `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. |
+| `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. If you pressed **L**, Messages only listens all the same. |
 | `This needs a radio cap.` | Connect a cap, as above. |
 | Someone with the official app doesn't get your texts. | Compare the version and the region with [the tables above](#write-with-the-official-apps). Go nearer: Public has to send with little power in North America and Australia. |
 | `Private channels are paused.`, or `Public is paused.` | Here Messages hears [either Public or the private channels](#good-to-know). From now on it hears the kind that you have open. |

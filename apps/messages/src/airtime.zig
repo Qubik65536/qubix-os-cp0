@@ -143,7 +143,7 @@ pub const Modem = union(Kind) {
 pub const Plan = struct {
     frequency_hz: u32 = 915_000_000,
     modem: Modem = .{ .lora = .{} },
-    /// What the chip sends with. The antenna adds to that: see limits.zig.
+    /// What the chip sends with, rounded for the CC1101. The antenna adds to that: see limits.zig.
     power_dbm: i8 = 22,
     /// False where the rules don't allow to send with it, so that the app only listens.
     may_send: bool = true,
@@ -195,17 +195,18 @@ pub const Region = enum {
             },
             .modem = .{ .lora = .{ .spreading_factor = 12, .bandwidth_hz = 125_000, .preamble = 20, .sync_word = 0x34 } },
             // Its signal is narrow, so only Europe allows it to be strong. SF12 is heard far away all the same.
-            // -9 dBm is the least that the chip can send with.
+            // Each is the most that keeps to limits.zig.
             .power_dbm = switch (self) {
-                .north_america => -9,
+                .north_america => -8,
                 .europe => 22,
                 .australia => -2,
             },
         };
-        // All of them leave room for live speech.
+        // All of them leave room for live speech. In North America and Australia the limit is the peak in a narrow part of
+        // the signal. How high ours is was estimated from a measurement of the cap: limits.zig has the sum.
         return switch (self) {
-            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } } },
-            .australia => .{ .frequency_hz = 921_500_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } } },
+            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } }, .power_dbm = 11 },
+            .australia => .{ .frequency_hz = 921_500_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } }, .power_dbm = 14 },
             // A quarter of a megahertz has to hold all of the signal, so 250 kHz would be too
             // much. The maker of the radio advises a longer preamble below SF7.
             .europe => .{ .frequency_hz = 869_525_000, .modem = .{ .lora = .{ .spreading_factor = 6, .bandwidth_hz = 125_000, .preamble = 12 } } },
@@ -215,7 +216,7 @@ pub const Region = enum {
     /// The official app offers four frequencies, and the public channel has one of them.
     fn subGhz(self: Region, use: Use) Plan {
         return switch (self) {
-            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -10 },
+            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -8 },
             // 868.000 MHz is where two bands meet, and a signal has to lie in one of them. So the public channel
             // only listens, and the private ones are in the middle of the upper band.
             .europe => if (use == .public)
@@ -223,7 +224,7 @@ pub const Region = enum {
             else
                 .{ .frequency_hz = 868_300_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
             // 915 MHz is the edge of the band there, and half of the signal would be outside.
-            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 7 },
+            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 8 },
         };
     }
 

@@ -96,16 +96,8 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 - **Which colour is a warning?** It must differ from orange.
 - **How strongly does Messages really send?** The [power for each region](../../apps/messages/README.md#regions) is calculated for the antennas that come with the caps. Someone with a
   measuring receiver has to check [these values](../../apps/messages/README.md#what-nobody-has-measured).
-- **How strongly should private channels send over LoRa?** By [one measurement](../../apps/messages/README.md#the-power-in-3-khz) of a laboratory they may be too strong in North America and Australia. Its [certificates](../../apps/messages/README.md#what-the-certificates-cover) cover other frequencies than Messages uses for private channels in the USA and for all of LoRa in the EU, and a twentieth of the power. The owner decides
-  this before the first real transmission:
-
-  | Choice | What It Means |
-  | --- | --- |
-  | Keep to What Was Tested | In the USA private channels move below 914.9 MHz and send with 9 dBm. In open air a signal then reaches about a quarter as far. In the EU LoRa moves to 868.3 MHz with about 8 dBm, where only 36 s an hour are allowed instead of 360 s, and Public no longer reaches the official app. |
-  | Send Weaker Where the Measurement Asks for It | Private channels send with 10 dBm in North America and 13 dBm in Australia. That leaves our margin of 3 dB, if the peak grows with the power. In open air a signal then reaches about a quarter as far in North America, and a third in Australia. Frequencies and Europe stay. |
-  | Keep It as It Is | The reach stays. The signal may break the limit for 3 kHz in North America and Australia. |
-  | Let It Be Measured | A laboratory tests the settings that we have. It costs money and time. |
-
+- **May private channels send more strongly over LoRa in North America and Australia?** They send with 11 and 14 dBm, which was [estimated from a laboratory's report](../../apps/messages/README.md#the-power-in-3-khz)
+  on the owner's decision to use the most that we can defend. A measurement of the peak in 3 kHz with our settings, SF8 and 500 kHz, could allow about 3 dB more. It could also show that less is needed.
 - **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions). Its
   makers may have measured it. Until we know, the guide says that it only reads there.
 - **May Public in Europe send on 433.92 MHz?** Now it only listens there, because its frequency lies across two bands. The official chat app also has 433.92 MHz, where the rules

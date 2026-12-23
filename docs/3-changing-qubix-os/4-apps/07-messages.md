@@ -24,7 +24,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **The title** also says `Open` or `Private`, in Chat and in Talk. The name of the channel stands in front of the draft, and in Talk in the first row.
 - **Chat** shows the last five lines of the conversation. `24/120 B` counts the bytes of the text that you write. A Chinese character takes three.
 - **A text** is acknowledged, except in Public over LoRa. Without an answer it is sent again, up to four times in all, and it shows only once on the other side. Up to 8 texts wait
-  while the channel is busy. Its mark goes from `Wait` over `Sending` and `Sent` to `OK` or `No Reply`. `Fail` means that it was never sent.
+  while the channel is busy. Its mark goes from `Wait` over `Sending` and `Sent` to `OK` or `No Reply`. `Fail` means that it was never sent, and `Cut Off` that the region changed while it went out.
 - **A radio that fails** stops everything that sends, and the screen offers to set it up again.
 - **Talk** shows who talks, the time left, and the airtime left. A text that arrives there shows for 5 seconds, with a bar for the time. A newer one
   replaces it. All stay in Chat.
@@ -36,8 +36,8 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
   hear it or send in it. Speech plays only in the channel in use, and a text of another one is counted in the list.
 - **Your Name** stands in front of your texts for everyone else. It is optional. In Public the line above the draft shows it: `You Write as Grace`.
 - **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
-- **Region** decides the frequency, the power and the airtime. The app counts 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It counts
-  nothing in North America and Australia. The first text or turn asks for the region, and Enter alone chooses none.
+- **Region** decides the frequency, the power and the airtime. The app allows 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It has no
+  such limit in North America and Australia, but it records the airtime there too, and that counts after a change to Europe. The first text or turn asks for the region, and Enter alone chooses none.
 - **After a start of the device, and after L in Region,** it only listens until the user presses Enter there. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
 - **Over Sub-GHz in Europe** Public only listens.
 
@@ -107,7 +107,7 @@ The private channels are our own design, and no other app has them.
 | Texts in Public over LoRa end with `Sent`, not `OK`. | The official app doesn't answer, so `OK` would be a guess. |
 | Your name is that of the user on the device until you change it. It also goes into private channels. | Others see at once who writes, and there is nothing to set up. The owner chose this. |
 | A cleared name stays cleared. | Without a name nobody in Public learns who you are. |
-| In North America Public sends with -9 dBm over LoRa, and -10 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there, with the antenna of the cap and a margin of 3 dB. [The README](../../../apps/messages/README.md#regions) has the calculation. |
+| In North America Public sends with -8 dBm over LoRa, and -7.9 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there, with the antenna of the cap and a margin of 3 dB. [The README](../../../apps/messages/README.md#regions) has the calculation. |
 
 **What the device knows, and what it may do** (Dec 23, 2026):
 
@@ -116,7 +116,7 @@ The private channels are our own design, and no other app has them.
 | Each channel has its own draft, in memory only. A draft never moves by itself. | A text for friends could otherwise be sent in Public with one Enter. |
 | The title says `Open` or `Private` and never cuts it. The name of the channel moved from the title to the front of the draft. | A name can be anything, also `Public`. The title has 22 characters, which isn't enough for the radio, the kind of channel, the name and the input language. In front of the draft no notice hides the name. |
 | No new private channel can be called Public. An older one shows as `Public (Private)` and keeps its key. | The name would say the opposite of what it is, and nobody should lose a channel. |
-| The marks are `Wait`, `Sending`, `Sent`, `OK`, `No Reply` and `Fail`. | Each says what the device knows. `Sent` only comes when the chip says that it has sent. Without an answer a text may still have arrived, so that isn't a failure. |
+| The marks are `Wait`, `Sending`, `Sent`, `OK`, `No Reply`, `Cut Off` and `Fail`. | Each says what the device knows. `Sent` only comes when the chip says that it has sent. Without an answer a text may still have arrived, so that isn't a failure. The same holds for one that a change of the region cut off: `Fail` would invite the user to send it twice. |
 | After a failed setup, a failed transmission or a failed signal reading, the radio stops. Only the whole setup, from the reset on, starts it again, when the user presses a key. | Nobody knows which frequency and power it has. A signal that can't be read isn't a free channel. |
 | A text that waits belongs to the region where it was written. After a change of the region it fails. | It would go out by another place's rules, or never reach the one it was for. |
 | Over Sub-GHz in Europe, Public only listens, and doesn't acknowledge. Private channels use 868.3 MHz. | The official app uses 868.000 MHz there, where two bands meet. A channel has to lie completely inside one band (EN 300 220-2, clause 4.2.3). This breaks writing with the official app over Sub-GHz in Europe. |
@@ -127,8 +127,11 @@ The private channels are our own design, and no other app has them.
 | A region that was chosen while there is no radio is only a preference. | The user confirms where a radio sends, and there was none. |
 | Only a new press of Enter sends a text. A held one does nothing. | The Enter that opened a channel or confirmed the region could send a draft otherwise. |
 | Region says that Enter lets it send **and answer**. **L** only listens instead, also for someone who has never sent. | An answer goes out without a key, so someone who only wants to read has to know it. Before, the only way to read without answering was to restart the device. |
+| **L** counts at once, whatever fails: texts that wait are given up, and the permission also leaves a settings file that can't be written anew. If even that fails, the notice says to press L next time. | What the user forbids can't depend on the radio or on the disk. A failed change of the region with Enter keeps the texts, because there the user wants to send. |
+| Private channels over LoRa send with 11 dBm in North America and 14 dBm in Australia. In Europe they keep 22 dBm. | The owner decided to send weaker where the rules need it, and as strongly as we can defend everywhere. [The sum](../../../apps/messages/README.md#the-power-in-3-khz) is an estimate from a laboratory's report. In open air they reach about a quarter and 40 % as far. That is enough to chat nearby, and the frequencies and settings stay. |
+| Each region has its own power, the most that fits its rules with a margin of 3 dB. A test fails if one more step would fit too. | A strict region must not weaken the others. |
 | After Enter over LoRa a notice says `Stay away from the antenna.` It names no distance. | Nobody has tested the cap near a person at this power. Who skips the guide sees it at the moment when it begins to matter. The guide has the details. |
-| After each start of the device the user confirms the region, before a text, a turn or an acknowledgement goes out. The list opens with the region of last time selected. | A device that was off may be in another country, and an acknowledgement goes out without a key. One more Enter a day is little. The cost: until then a friend sees `No Reply`, though the text arrived. |
+| After each start of the device the user confirms the region, before a text, a turn or an acknowledgement goes out. The list opens with the region of last time selected. | A device that was off may be in another country, and an acknowledgement goes out without a key. One more Enter a day is little. The cost: until then a friend gets no `OK`, though the text arrived. |
 | The airtime is written into the user's own home, not into that of a test copy. | Both use the same radio. With two records, changing between them would double the hour. Another user of the device has a record of their own: a file that all may write would need rights and a cleaner for a case that a personal device hardly has. |
 | The tests with an official app let it send only where its values fit our calculation, and SubG Chat is set without its cap first. | The app LoRa sends with 22 dBm everywhere, and SubG Chat answers by itself with the settings of last time. The concern doesn't go away because the other device sends. |
 | Only one app can have the cap, and the lock comes before its power and its reset. | [One app at a time](../3-system/09-sound-light-and-radios.md#one-app-at-a-time) has the reasons. |

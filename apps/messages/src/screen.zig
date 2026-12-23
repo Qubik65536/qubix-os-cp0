@@ -6,6 +6,7 @@
 //! Speech goes through voice.zig. This file decides who may talk, for how long, and what the
 //! screen says when there is no voice.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const airtime = @import("airtime.zig");
@@ -34,6 +35,8 @@ pub const Status = enum {
     delivered,
     /// It has gone out, and nobody acknowledged it. Someone may have it all the same.
     no_reply,
+    /// The user changed the region while it went out. Someone may have all of it.
+    cut_off,
     /// It never went out.
     failed,
     /// From the peer.
@@ -75,8 +78,13 @@ const listen_only = "Public only listens here.";
 const confirm_region = "Confirm Your Region to Send";
 const region_changed = "Region Changed: Not Sent";
 const only_listens = "Messages only listens now.";
+/// The settings can't be written, but the permission to send is gone from them.
+const listens_unsaved = "Only Listens: Region Unsaved";
+/// Not even that worked, so the permission of last time counts again when the app opens.
+const listens_once = "Not Saved: Press L Next Time";
 /// Over LoRa the private channels, and in Europe Public too, send with all the power of the cap.
 const keep_away = "Stay away from the antenna.";
+const keep_away_unsaved = "Not Saved: Avoid the Antenna";
 const record_failed = "Airtime can't be saved.";
 const old_text = "Old Text: Is It a Copy?";
 const outbox_full = "Wait, 8 texts are going out.";
@@ -404,11 +412,14 @@ pub const Messages = struct {
         if (self.link) |*link| link.name = self.saved.name;
     }
 
-    fn keep(self: *Messages) void {
+    /// Writes the settings down. Returns false when that fails, which the screen then says.
+    fn keep(self: *Messages) bool {
         self.file.save(&self.saved) catch |err| {
             std.log.info("channels not kept: {t}", .{err});
             self.say("This couldn't be saved.", .{});
+            return false;
         };
+        return true;
     }
 
     /// The channels have changed. Texts of one that the user has left are forgotten.
@@ -420,7 +431,7 @@ pub const Messages = struct {
             old.* = .{ .channel = gone, .mine = false, .sender = 0, .sequence = 0, .status = .received, .bytes = old.bytes, .len = 0 };
         }
         self.joinAll();
-        self.keep();
+        _ = self.keep();
     }
 
     fn openChannel(self: *Messages, id: channels.Id) void {
@@ -433,7 +444,7 @@ pub const Messages = struct {
         self.is_old_voice = false;
         self.peer_talking_until_ms = 0;
         self.switchView(.chat);
-        self.keep();
+        _ = self.keep();
     }
 
     /// Says what is paused once the radio has changed, and until then what it waits for.
@@ -454,12 +465,12 @@ pub const Messages = struct {
         self.openRegion(true);
     }
 
-    /// Keeps what was chosen, and goes back to where Region was asked for.
-    fn leaveRegion(self: *Messages) void {
+    /// Goes back to where Region was asked for, and keeps what was chosen. Returns false when that fails.
+    fn leaveRegion(self: *Messages) bool {
         if (self.pages.is_asked) {
             self.switchView(self.before_region);
         } else self.pages.page = .list;
-        self.keep();
+        return self.keep();
     }
 
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
@@ -468,20 +479,31 @@ pub const Messages = struct {
         self.saved.region = chosen;
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
         self.saved.confirmed = if (self.link != null) self.start else null;
-        self.leaveRegion();
-        if (self.link) |*link| if (link.kind == .lora) self.say(keep_away, .{});
+        const is_kept = self.leaveRegion();
+        if (self.link) |*link| if (link.kind == .lora) self.say("{s}", .{if (is_kept) keep_away else keep_away_unsaved});
     }
 
-    /// The user wants to read and send nothing, as after a start of the device.
+    /// The user wants to read and send nothing, as after a start of the device. That holds even if the radio or the disk fails.
     fn listenIn(self: *Messages, chosen: airtime.Region) void {
         self.stopTalking();
-        if (self.link) |*link| link.listenIn(chosen) catch return self.say(radio_failed, .{});
+        var is_tuned = true;
+        if (self.link) |*link| link.listenIn(chosen) catch {
+            is_tuned = false;
+        };
+        // The simulated peer is where the user is, and goes on sending there.
+        if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.saved.region = chosen;
         self.saved.confirmed = null;
         // The user has just said something else.
         self.asked_region = null;
-        self.leaveRegion();
-        if (self.link != null) self.say(only_listens, .{});
+        const is_kept = self.leaveRegion();
+        // An old permission in the file would count again when the app opens.
+        if (!is_kept) self.file.withdraw() catch |err| {
+            std.log.info("permission not withdrawn: {t}", .{err});
+            return self.say(listens_once, .{});
+        };
+        if (self.link == null) return;
+        self.say("{s}", .{if (!is_tuned) radio_failed else if (is_kept) only_listens else listens_unsaved});
     }
 
     fn follow(self: *Messages, outcome: pages.Outcome) kit.Action {
@@ -685,13 +707,15 @@ pub const Messages = struct {
                 found.status = .delivered;
             },
             .failed => |failed| if (self.mine(failed.sequence)) |found| {
-                if (found.status != .delivered) found.status = if (failed.was_sent) .no_reply else .failed;
+                if (found.status != .delivered) found.status = if (failed.was_sent) .no_reply else if (failed.failure == .cut_off) .cut_off else .failed;
                 switch (failed.failure) {
                     .no_ack => {},
                     .airtime => self.say("{s}", .{if (failed.was_sent) airtime_unanswered else airtime_failed}),
                     .radio => self.say(radio_failed, .{}),
                     .record => self.say(record_failed, .{}),
-                    .changed => if (!failed.was_sent) self.say("{s}", .{if (self.unconfirmed() != null) only_listens else region_changed}),
+                    // What the user has just done has its own notice, and that may be a warning.
+                    .changed => if (!failed.was_sent and self.notice == null) self.say(region_changed, .{}),
+                    .cut_off => {},
                 }
             },
             .voice => |voice| {
@@ -826,13 +850,14 @@ pub const Messages = struct {
             .sent => "Sent",
             .delivered => "OK",
             .no_reply => "No Reply",
+            .cut_off => "Cut Off",
             .failed => "Fail",
             .received => if (shown.is_old) "Old" else "",
         };
         return ui.row().gap(.large).alignment(.center).children(.{
             ui.text(if (start > 0) "" else senderOf(shown)).width(@intCast(columns * cell_width)),
             ui.text(shown.text()[start..end]).grow().color(.name),
-            ui.text(mark).font(.small).color(if (shown.status == .failed or shown.status == .no_reply or shown.is_old) .highlight else .text),
+            ui.text(mark).font(.small).color(if (shown.status == .failed or shown.status == .no_reply or shown.status == .cut_off or shown.is_old) .highlight else .text),
         });
     }
 
@@ -1232,7 +1257,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, keep_away, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1646,6 +1671,99 @@ test "L in Region only listens, for one who never chose a region and for one who
     runPair(8000);
     try std.testing.expectEqual(used, app.link.?.budget.used(app.now_ms));
     try std.testing.expectEqual(Status.failed, app.message(app.total - 1).status);
+}
+
+/// From Chat to the page Region, and L there.
+fn chooseToListen(app: *Messages) void {
+    _ = press(app, .{ .named = .esc });
+    app.pages.rows.selected = app.saved.count + 3;
+    _ = press(app, .{ .named = .enter });
+    _ = press(app, .{ .character = 'l' });
+}
+
+test "L withdraws the permission also when the radio fails, and the text that waited stays unsent" {
+    setUpPair(.{ .busy_percent = 100 }, 0x4e66);
+    const app = &test_apps[0];
+    app.start = @splat('b');
+    app.saved.region = .europe;
+    app.saved.confirmed = app.start;
+    typeText(app, "Late");
+    _ = press(app, .{ .named = .enter });
+    runPair(1500);
+    test_radios[0].broken.tune = true;
+    chooseToListen(app);
+    runPair(20);
+    try std.testing.expectEqualStrings(radio_failed, noticeOf(app));
+    try std.testing.expectEqual(null, app.saved.regionSince(app.start));
+    try std.testing.expectEqual(Status.failed, app.message(0).status);
+    // Enter in Chat sets the radio up again, and nothing else.
+    test_radios[0].broken = .{};
+    for (&test_radios) |*radio| radio.faults.busy_percent = 0;
+    app.openChannel(app.saved.joined[0].id());
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqualStrings(radio_works, noticeOf(app));
+    runPair(8000);
+    try std.testing.expectEqual(0, test_apps[1].received_total);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+    typeText(app, "Hi");
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(pages.Page.region, app.pages.page);
+}
+
+test "a permission that can't be taken out of the settings says so, and that notice stays" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // Without this Linux only has a handle that can't change the permissions.
+    var directory = std.testing.tmpDir(.{ .iterate = true });
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
+    const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "messages.conf" });
+    defer std.testing.allocator.free(path);
+    for ([_]bool{ true, false }) |may_write| {
+        setUpPair(.{ .busy_percent = 100 }, 0x4e67);
+        const app = &test_apps[0];
+        app.start = @splat('b');
+        app.file = .{ .io = io, .path = path };
+        app.chooseRegion(.europe);
+        try std.testing.expectEqualStrings(keep_away, noticeOf(app));
+        try std.testing.expectEqual(.europe, app.file.load().regionSince(app.start).?);
+        try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(if (may_write) 0o600 else 0o400), .{});
+        try directory.dir.setPermissions(io, .fromMode(0o555));
+        defer directory.dir.setPermissions(io, .fromMode(0o755)) catch {};
+        // Nothing stops root.
+        if (app.file.save(&app.saved)) |_| return error.SkipZigTest else |_| {}
+        app.chooseRegion(.europe);
+        try std.testing.expectEqualStrings(keep_away_unsaved, noticeOf(app));
+        app.switchView(.chat);
+        typeText(app, "Late");
+        _ = press(app, .{ .named = .enter });
+        chooseToListen(app);
+        // Also after the text that waited has failed.
+        runPair(100);
+        try std.testing.expectEqualStrings(if (may_write) listens_unsaved else listens_once, noticeOf(app));
+        try std.testing.expectEqual(null, app.link.?.region);
+        const kept = app.file.load();
+        try std.testing.expectEqual(may_write, kept.regionSince(app.start) == null);
+        // The channels are still there.
+        try std.testing.expectEqual(1, kept.count);
+        try directory.dir.setPermissions(io, .fromMode(0o755));
+        try directory.dir.deleteFile(io, "messages.conf");
+    }
+}
+
+test "the simulated peer goes along to the region where the app listens" {
+    setUpPair(.{}, 0x4e68);
+    const app = &test_apps[0];
+    test_peer.init(&test_air, 0x5A44, .{ .region = .europe, .seed = 3 }, .{});
+    app.peer = &test_peer;
+    app.joinAll();
+    chooseToListen(app);
+    app.pages.page = .list;
+    app.listenIn(.australia);
+    for (0..500) |_| app.tick(20);
+    try std.testing.expect(app.received_total > 0);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
 }
 
 test "a region chosen without a radio, or by the environment, doesn't let a radio answer" {

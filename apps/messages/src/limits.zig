@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const airtime = @import("airtime.zig");
+const cc1101 = @import("cc1101.zig");
 
 /// What the power of the chip may be off by and the antenna may be better than its maker says: the SX1262 is up to
 /// 2 dB off (its datasheet, TXACC), and the CC1101 changes by 1 dB with the temperature (its datasheet, tables 11 and 12).
@@ -15,6 +16,12 @@ const margin_db = 3.0;
 fn antennaDbi(kind: airtime.Kind) f64 {
     return if (kind == .lora) 3.54 else 3.0;
 }
+/// The strongest that the SX1262 can send.
+const lora_max_dbm = 22;
+/// How much less than the power that is set the strongest 3 kHz of a LoRa signal 500 kHz wide have. The cap's laboratory report
+/// for the USA (2504A01367E-RF-00A, pages 7 and 40 to 43) set 9 dBm and found up to 2.40 dBm there. It doesn't say with which
+/// spreading factor, and it measured nothing stronger. So this is an estimate until someone measures our own signal.
+const peak_below_db = 9.0 - 2.40;
 /// A power against a dipole (ERP) is this much less than the same one against an antenna that sends in all directions alike (EIRP).
 const dipole_db = 2.15;
 
@@ -107,6 +114,23 @@ fn widthOf(plan: airtime.Plan) struct { signal: f64, drift: f64 } {
     };
 }
 
+/// What the chip gives to the antenna, in dBm.
+fn powerOf(plan: airtime.Plan) f64 {
+    return if (plan.modem == .lora) @floatFromInt(plan.power_dbm) else cc1101.powerOf(plan);
+}
+
+/// Whether a chip that sends with so many dBm keeps to every power of a rule, with the margin.
+fn isWeakEnough(plan: airtime.Plan, rule: Rule, power_dbm: f64) bool {
+    const conducted = power_dbm + margin_db;
+    const eirp = conducted + antennaDbi(plan.modem);
+    if (rule.conducted) |limit| if (conducted > limit) return false;
+    if (rule.eirp) |limit| if (eirp > limit) return false;
+    // Only the wide signal has such a limit, and only that one was measured.
+    if (rule.conducted_in_3khz) |limit| if (conducted - peak_below_db > limit) return false;
+    if (rule.eirp_in_3khz) |limit| if (eirp - peak_below_db > limit) return false;
+    return true;
+}
+
 fn isInside(plan: airtime.Plan, rule: Rule) bool {
     const width = widthOf(plan);
     const hz: f64 = @floatFromInt(plan.frequency_hz);
@@ -128,15 +152,24 @@ test "every plan that sends keeps to the frequencies, the power, the density and
         try std.testing.expect(isInside(plan, rule));
         try std.testing.expect(width >= rule.least_width_hz);
         try std.testing.expect(region.dutyPercent(kind) <= rule.percent);
-        const antenna_dbi = antennaDbi(kind);
-        const conducted = @as(f64, @floatFromInt(plan.power_dbm)) + margin_db;
-        // As if the power were spread evenly. It isn't: a laboratory found a peak of only 6 dB less than the whole power, with a
-        // weaker signal of the same width. So this test can't show that a peak keeps to the limit. The README has the numbers.
-        const in_3khz = conducted - 10 * std.math.log10(width / 3000);
-        if (rule.conducted) |limit| try std.testing.expect(conducted <= limit);
-        if (rule.eirp) |limit| try std.testing.expect(conducted + antenna_dbi <= limit);
-        if (rule.conducted_in_3khz) |limit| try std.testing.expect(in_3khz <= limit);
-        if (rule.eirp_in_3khz) |limit| try std.testing.expect(in_3khz + antenna_dbi <= limit);
+        // The peak was measured at that width.
+        if (rule.conducted_in_3khz != null or rule.eirp_in_3khz != null) try std.testing.expectEqual(500e3, width);
+        try std.testing.expect(isWeakEnough(plan, rule, powerOf(plan)));
+    };
+}
+
+test "no plan is weaker than it has to be" {
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
+        const plan = region.plan(kind, use);
+        if (!plan.may_send) continue;
+        errdefer std.debug.print("{s}, {s}, {t}\n", .{ region.label(), kind.label(), use });
+        // The next step of the SX1262 is 1 dB more. Those of the CC1101 are in DN013, at 915, 868 and 434 MHz.
+        const next: f64 = if (kind == .lora) powerOf(plan) + 1 else switch (region) {
+            .north_america => -7.2,
+            .europe => 10.3,
+            .australia => 8.1,
+        };
+        try std.testing.expect(next > lora_max_dbm or !isWeakEnough(plan, ruleOf(region, kind, use), next));
     };
 }
 

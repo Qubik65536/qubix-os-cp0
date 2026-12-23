@@ -6,6 +6,7 @@ const kit = @import("kit");
 const apt = @import("apt.zig");
 const lists = @import("lists.zig");
 const official = @import("official.zig");
+const pages = @import("page.zig");
 const reasons = @import("reasons.zig");
 const shelves = @import("shelf.zig");
 
@@ -13,28 +14,19 @@ const debian = kit.debian;
 const Text = kit.Text;
 const Hint = kit.widgets.Hint;
 const Tab = lists.Tab;
+const pageStep = pages.pageStep;
+/// Has room for the longest description, with everything before it.
+const Page = pages.Page(18 * 1024, 1024);
 
 const visible_rows = 4;
 const visible_groups = 6;
-/// Characters of a line of text across the screen.
-const line_room = 38;
 /// Characters of an app's name that the prompt for the password shows.
 const title_room = 26;
-/// Lines of an app's text in view, alone and above the progress or a message.
-const lines_alone = 6;
-const lines_above_status = 3;
 const tab_count = std.meta.fieldNames(Tab).len;
 /// How often it looks at background work.
 const tick_ms = 50;
 /// How long the notice stays that the list could not be refreshed.
 const notice_ms = 4000;
-
-/// Page up and page down move a screen of rows.
-pub fn pageStep(event: kit.KeyEvent, rows: usize) ?isize {
-    if (event.is(.pgup)) return -@as(isize, @intCast(rows));
-    if (event.is(.pgdn)) return @intCast(rows);
-    return null;
-}
 
 fn isLetter(event: kit.KeyEvent, letter: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == letter;
@@ -68,67 +60,25 @@ fn sizeText(ui: *kit.Ui, size: u64) []const u8 {
     return if (size < 1 << 20) ui.print("{d} KB", .{(size + 1023) >> 10}) else ui.print("{d} MB", .{(size + (1 << 20) - 1) >> 20});
 }
 
-/// The first line of a text that fits, and the text after it. A line ends at its last space
-/// that fits; a word longer than the line is cut.
-fn nextLine(text: []const u8) struct { []const u8, []const u8 } {
-    var index: usize = 0;
-    var cells: usize = 0;
-    var space: usize = 0;
-    while (index < text.len) {
-        const decoded = kit.utf8.decode(text, index);
-        if (decoded.code == ' ') space = index;
-        cells += kit.cellsOf(decoded.code);
-        if (cells > line_room) {
-            const end = if (space > 0) space else index;
-            return .{ text[0..end], std.mem.trimStart(u8, text[end..], " ") };
-        }
-        index += decoded.length;
+/// Writes the text of an app.
+fn describe(out: *std.Io.Writer, shelf: *const shelves.Shelf, entry: *const official.Entry) !void {
+    // First, as whoever runs that catalogue also vouches for its checksums.
+    if (shelf.namedPlace()) |place| try out.print("From {s}\n", .{place});
+    try out.writeAll(shelf.categoryName(@intCast(entry.main_category)));
+    for (0..shelf.catalogue.?.categories.len) |index| {
+        if (index == entry.main_category or entry.categories & (@as(u64, 1) << @intCast(index)) == 0) continue;
+        try out.print(", {s}", .{shelf.categoryName(@intCast(index))});
     }
-    return .{ text, "" };
+    if (entry.summary.len > 0) try out.print("\n{s}", .{entry.summary});
+    if (entry.needs.len > 0) try out.print("\n\nIt asks for {s}.", .{entry.needs});
+    if (entry.description.len > 0) try out.print("\n\n{s}", .{entry.description});
 }
-
-/// The text of an app, broken into the lines of the screen once, when its details open.
-const Page = struct {
-    text: [18 * 1024]u8 = undefined,
-    lines: [1024][]const u8 = undefined,
-    count: usize = 0,
-
-    fn set(self: *Page, shelf: *const shelves.Shelf, entry: *const official.Entry) void {
-        var out: std.Io.Writer = .fixed(&self.text);
-        write(&out, shelf, entry) catch {};
-        self.count = 0;
-        var paragraphs = std.mem.splitScalar(u8, out.buffered(), '\n');
-        while (paragraphs.next()) |paragraph| {
-            var rest = paragraph;
-            while (true) {
-                if (self.count == self.lines.len) return;
-                self.lines[self.count], rest = nextLine(rest);
-                self.count += 1;
-                if (rest.len == 0) break;
-            }
-        }
-    }
-
-    fn write(out: *std.Io.Writer, shelf: *const shelves.Shelf, entry: *const official.Entry) !void {
-        // First, as whoever runs that catalogue also vouches for its checksums.
-        if (shelf.namedPlace()) |place| try out.print("From {s}\n", .{place});
-        try out.writeAll(shelf.categoryName(@intCast(entry.main_category)));
-        for (0..shelf.catalogue.?.categories.len) |index| {
-            if (index == entry.main_category or entry.categories & (@as(u64, 1) << @intCast(index)) == 0) continue;
-            try out.print(", {s}", .{shelf.categoryName(@intCast(index))});
-        }
-        if (entry.summary.len > 0) try out.print("\n{s}", .{entry.summary});
-        if (entry.needs.len > 0) try out.print("\n\nIt asks for {s}.", .{entry.needs});
-        if (entry.description.len > 0) try out.print("\n\n{s}", .{entry.description});
-    }
-};
 
 /// The app on the details screen, and what happened to it.
 const Details = struct {
     package: Text(debian.max_name) = .{},
     page: Page = .{},
-    /// The first line in view.
-    top: usize = 0,
+    scroll: pages.Scroll = .{},
     confirming: bool = false,
     /// The question before removing, while confirming. Remove starts selected.
     question: kit.Confirmation = undefined,
@@ -185,9 +135,17 @@ pub const Official = struct {
         return (self.shelf.catalogue orelse return null).find(self.details.package.get());
     }
 
+    /// Breaks the text into lines once, as it can be long.
+    fn setPage(self: *Official, index: usize) void {
+        const page = &self.details.page;
+        var out: std.Io.Writer = .fixed(&page.text);
+        describe(&out, &self.shelf, self.entryOf(index)) catch {};
+        page.wrap(out.buffered().len);
+    }
+
     pub fn openDetails(self: *Official, index: usize) void {
         self.details = .{ .package = .init(self.entryOf(index).package) };
-        self.details.page.set(&self.shelf, self.entryOf(index));
+        self.setPage(index);
     }
 
     /// Whether an app is being installed, updated or removed.
@@ -273,7 +231,7 @@ pub const Official = struct {
         const event = self.shelf.step(elapsed_ms);
         if (event == .changed) {
             // Its text may have changed too.
-            if (self.detailsIndex()) |index| self.details.page.set(&self.shelf, self.entryOf(index));
+            if (self.detailsIndex()) |index| self.setPage(index);
         }
         if (event == .failed and self.shelf.catalogue != null) self.notice_left_ms = notice_ms;
         if (self.password.tick(elapsed_ms) == .allowed) self.job.unlock();
@@ -316,25 +274,12 @@ pub const Official = struct {
     }
 
     fn visibleLines(self: *const Official) usize {
-        return if (self.isWorking() or self.details.message.length > 0) lines_above_status else lines_alone;
-    }
-
-    fn scroll(self: *Official, lines: isize) void {
-        const last: isize = @intCast(self.details.page.count -| self.visibleLines());
-        self.details.top = @intCast(std.math.clamp(@as(isize, @intCast(self.details.top)) + lines, 0, last));
+        return pages.Scroll.visible(self.isWorking() or self.details.message.length > 0);
     }
 
     /// A key of the details. Returns true when it leaves them.
     pub fn handleDetailsKey(self: *Official, event: kit.KeyEvent) bool {
-        if (pageStep(event, self.visibleLines() - 1)) |lines| {
-            self.scroll(lines);
-            return false;
-        }
-        const way = kit.nav(event);
-        if (way == .up or way == .down) {
-            self.scroll(if (way == .up) -1 else 1);
-            return false;
-        }
+        if (self.details.scroll.handleKey(event, self.details.page.count, self.visibleLines())) return false;
         // Moving repeats; each action takes a fresh press.
         if (event.repeat) return false;
         if (self.isWorking()) {
@@ -512,13 +457,7 @@ pub const Official = struct {
     pub fn detailsScreen(self: *const Official, ui: *kit.Ui) void {
         const index = self.detailsIndex() orelse return ui.add(ui.emptyState("The catalogue no longer has it.", .{}));
         const entry = self.entryOf(index);
-        const page = &self.details.page;
-        const visible = self.visibleLines();
-        // It may be past the end after the room or the text changed.
-        const first = @min(self.details.top, page.count -| visible);
-        const lines = ui.column().grow().clip();
-        for (page.lines[first..@min(first + visible, page.count)]) |line| _ = lines.child(ui.text(line).height(kit.mono.lineHeight()));
-        if (page.count > visible) _ = lines.child(ui.scrollBar(first, visible, page.count).at(.top_right, .none, .none).height(@as(i32, @intCast(visible)) * kit.mono.lineHeight()));
+        const lines = self.details.scroll.view(ui, self.details.page.list(), self.visibleLines());
         const body = ui.column().grow().paddingX(.small).gap(.small).children(.{
             ui.row().gap(.medium).alignment(.center).children(.{
                 ui.icon(self.icon(index)).color(.icon),
@@ -569,17 +508,6 @@ pub const Official = struct {
     }
 
     pub fn detailsHelp(self: *const Official, ui: *kit.Ui) void {
-        if (self.details.page.count > self.visibleLines()) ui.help(&.{ .{ .key = "F/X", .action = "Read On" }, .{ .key = "Fn+L/M", .action = "Page" } });
+        pages.help(ui, self.details.page.count, self.visibleLines());
     }
 };
-
-test "text breaks at spaces, and between Chinese characters" {
-    const first = nextLine("The quick brown fox jumps over the lazy dog");
-    try std.testing.expectEqualStrings("The quick brown fox jumps over the", first[0]);
-    try std.testing.expectEqualStrings("lazy dog", first[1]);
-    const twenty: [20][3]u8 = @splat("旗".*);
-    const chinese = nextLine(std.mem.asBytes(&twenty));
-    try std.testing.expectEqual(19 * 3, chinese[0].len);
-    try std.testing.expectEqual(3, chinese[1].len);
-    try std.testing.expectEqualStrings("", nextLine("")[0]);
-}

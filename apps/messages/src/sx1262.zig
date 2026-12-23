@@ -683,7 +683,7 @@ test "the public channel has the mark and the slow settings of the official app"
         &.{ 0x86, 0x39, 0x08, 0x00, 0x00 }, // 912.5 MHz
         &.{ 0x8B, 12, 0x04, 0x01, 1 },
         &.{ 0x8C, 0, 20, 0, 255, 1, 0 },
-        &.{ 0x8E, 0xF7, 0x04 }, // -9 dBm
+        &.{ 0x8E, 0xF8, 0x04 }, // -8 dBm
     }) |wanted| {
         found += @intFromBool(std.mem.eql(u8, wanted, step.slice()));
     };

@@ -58,6 +58,8 @@ pub const Failure = enum {
     record,
     /// The user has changed the region, or left the channel.
     changed,
+    /// The same, while the text was on the air for the first time. Someone may have heard all of it.
+    cut_off,
 };
 
 pub const Received = struct {
@@ -306,6 +308,15 @@ pub const Link = struct {
         self.acks = @splat(null);
     }
 
+    /// Gives up the texts that were written for another region, or that may no longer go out. A radio that changes ends
+    /// what it is sending, and nobody knows how much of that was heard.
+    fn dropTexts(self: *Link) void {
+        for (&self.outgoing) |*slot| if (slot.*) |outgoing| {
+            if (outgoing.region == self.region) continue;
+            self.fail(slot, if (self.on_air == outgoing.sequence and !outgoing.was_sent) .cut_off else .changed);
+        };
+    }
+
     /// Sets a stopped radio up from its reset. False when it still doesn't answer.
     pub fn restart(self: *Link) bool {
         const use = self.useOf(self.current);
@@ -318,35 +329,46 @@ pub const Link = struct {
         return true;
     }
 
-    /// Changes the radio to another region. Texts that were written for the one before, or that may no longer go out, fail.
-    /// After an error everything is as before, and the link has stopped.
-    fn move(self: *Link, region: airtime.Region, may_send: bool) error{RadioFailed}!void {
-        const before = .{ self.region, self.listens_in };
-        self.region = if (may_send) region else null;
-        self.listens_in = region;
+    /// Sets the radio to the region that the link has now.
+    fn follow(self: *Link) error{RadioFailed}!void {
         const use = self.useOf(self.current);
         // A radio that has failed needs the whole setup.
-        (if (self.is_stopped) self.radio.restart(self.planOf(use)) else self.radio.tune(self.planOf(use))) catch {
+        (if (self.is_stopped) self.radio.restart(self.planOf(use)) else self.radio.tune(self.planOf(use))) catch return error.RadioFailed;
+        self.is_stopped = false;
+        self.tuned = use;
+        self.acks = @splat(null);
+        self.budget.change(self.listens_in, self.kind);
+    }
+
+    /// From now on it sends, and it also answers by itself. After an error everything is as before, and the link has stopped.
+    pub fn setRegion(self: *Link, region: airtime.Region) error{RadioFailed}!void {
+        // The user has confirmed what holds already. That is no reason to cut off what is on the air.
+        if (!self.is_stopped and self.region == region) return;
+        const before = .{ self.region, self.listens_in };
+        self.region = region;
+        self.listens_in = region;
+        self.follow() catch {
             self.region, self.listens_in = before;
             self.stop();
             return error.RadioFailed;
         };
-        self.is_stopped = false;
-        self.tuned = use;
+        self.dropTexts();
         self.on_air = null;
-        self.acks = @splat(null);
-        self.budget.change(region, self.kind);
-        for (&self.outgoing) |*slot| if (slot.*) |outgoing| if (outgoing.region != self.region) self.fail(slot, .changed);
     }
 
-    /// From now on it sends, and it also answers by itself.
-    pub fn setRegion(self: *Link, region: airtime.Region) error{RadioFailed}!void {
-        return self.move(region, true);
-    }
-
-    /// From now on it hears the region and sends nothing, not even an answer.
+    /// From now on it hears the region and sends nothing, not even an answer. That holds also after an error, when the link
+    /// has stopped: what the user has forbidden doesn't depend on the radio.
     pub fn listenIn(self: *Link, region: airtime.Region) error{RadioFailed}!void {
-        return self.move(region, false);
+        self.region = null;
+        self.listens_in = region;
+        self.acks = @splat(null);
+        self.dropTexts();
+        self.on_air = null;
+        self.follow() catch {
+            self.budget.change(region, self.kind);
+            self.stop();
+            return error.RadioFailed;
+        };
     }
 
     /// Counts a transmission before it starts, also in the record.
@@ -1076,6 +1098,62 @@ test "a link that only listens drops what waits, and sends and answers nothing u
         _ = try link.sendText(id, "Hi", test_pair.now);
         test_pair.run(20_000);
         try std.testing.expect(link.budget.used(test_pair.now) > 0);
+    };
+}
+
+test "what the user forbids holds also when the radio fails, and nothing that waited goes out later" {
+    for (std.enums.values(airtime.Kind)) |kind| {
+        test_pair = .{};
+        test_pair.setUpWith(kind, .{ .busy_percent = 100 }, 24);
+        const link = &test_pair.links[0];
+        const sequence = try link.sendText(home, "Late", test_pair.now);
+        test_pair.run(1500);
+        test_pair.radios[0].broken.tune = true;
+        try std.testing.expectError(error.RadioFailed, link.listenIn(.europe));
+        try std.testing.expect(link.is_stopped and link.region == null);
+        try expectEvents(link, &.{.{ .failed = .{ .sequence = sequence, .failure = .changed, .was_sent = false } }});
+        test_pair.radios[0].broken = .{};
+        for (&test_pair.radios) |*radio| radio.faults.busy_percent = 0;
+        try std.testing.expect(link.restart());
+        test_pair.run(20_000);
+        try std.testing.expectEqual(0, link.budget.used(test_pair.now));
+        try std.testing.expectEqual(null, test_pair.links[1].nextEvent());
+        try std.testing.expectError(error.NoRegion, link.sendText(home, "Hi", test_pair.now));
+        // It listens where the user said.
+        _ = try test_pair.links[1].sendText(home, "Hello", test_pair.now);
+        test_pair.run(5000);
+        try std.testing.expectEqualStrings("Hello", link.nextEvent().?.received.text());
+    }
+}
+
+test "a change of the region cuts off a text once, and the same region again leaves it alone" {
+    const What = enum { listen, move, stay };
+    for ([_]channels.Id{ open, home }) |id| for (std.enums.values(What)) |what| {
+        test_pair = .{};
+        test_pair.setUp(.{}, 25);
+        const link = &test_pair.links[0];
+        try test_pair.setRegion(.north_america);
+        test_pair.use(id);
+        const sequence = try link.sendText(id, "The simulated radio hands it over at once", test_pair.now);
+        while (link.on_air == null) test_pair.run(10);
+        const used = link.budget.used(test_pair.now);
+        switch (what) {
+            .listen => try link.listenIn(.north_america),
+            .move => try link.setRegion(.australia),
+            .stay => try link.setRegion(.north_america),
+        }
+        test_pair.run(20_000);
+        try std.testing.expectEqual(.sending, std.meta.activeTag(link.nextEvent().?));
+        if (what == .stay) {
+            try std.testing.expectEqual(Event{ .sent = sequence }, link.nextEvent().?);
+        } else {
+            try std.testing.expectEqual(Event{ .failed = .{ .sequence = sequence, .failure = .cut_off, .was_sent = false } }, link.nextEvent().?);
+            // Who listens on can still hear that a private text arrived whole.
+            if (what == .listen and id == home) try expectEvents(link, &.{.{ .delivered = sequence }}) else try expectEvents(link, &.{});
+        }
+        // The other side has it once, and no second copy was sent.
+        try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .received));
+        try std.testing.expectEqual(used, link.budget.used(test_pair.now));
     };
 }
 

@@ -162,6 +162,23 @@ pub const File = struct {
         try file.file.writeStreamingAll(self.io, out.buffered());
         try file.replace(self.io);
     }
+
+    /// Takes the permission to send out of a file that can't be written anew, such as on a full disk or in a folder that is
+    /// read-only. One byte turns its line into a comment, which needs neither room nor a new file.
+    pub fn withdraw(self: File) !void {
+        const path = self.path orelse return;
+        var buffer: [max_file_size]u8 = undefined;
+        defer std.crypto.secureZero(u8, &buffer);
+        // Without a file there is no permission.
+        const file = std.Io.Dir.cwd().openFile(self.io, path, .{ .mode = .read_write }) catch |err| return if (err == error.FileNotFound) {} else err;
+        defer file.close(self.io);
+        const text = buffer[0..try file.readPositionalAll(self.io, &buffer, 0)];
+        var start: usize = 0;
+        while (start < text.len) {
+            if (std.mem.startsWith(u8, text[start..], "confirmed ")) try file.writePositionalAll(self.io, "#", start);
+            start = (std.mem.indexOfScalarPos(u8, text, start, '\n') orelse text.len) + 1;
+        }
+    }
 };
 
 /// A channel for tests and pictures, without the slow way to its key.
@@ -224,6 +241,26 @@ test "region, name and channels come back from the file, which only the user can
         try std.testing.expectEqualStrings(one.name.get(), other.name.get());
         try std.testing.expectEqual(one.key, other.key);
     }
+}
+
+test "the permission can be taken out of a file, which keeps the rest" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
+    const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "messages.conf" });
+    defer std.testing.allocator.free(path);
+    const file: File = .{ .io = io, .path = path };
+    try file.withdraw();
+    var saved: Saved = .{ .region = .europe, .confirmed = @splat('a') };
+    _ = saved.add(example("confirmed x", 1));
+    try file.save(&saved);
+    try file.withdraw();
+    const loaded = file.load();
+    try std.testing.expectEqual(null, loaded.confirmed);
+    try std.testing.expectEqual(.europe, loaded.region.?);
+    try std.testing.expectEqualStrings("confirmed x", loaded.joined[0].name.get());
 }
 
 test "a damaged file loses only its damaged lines" {
