@@ -164,7 +164,7 @@ Qubix OS also uses these data and publications:
 | --- | --- |
 | [CelesTrak](https://celestrak.org) | It has the orbits of satellites. Satellites fetches them when you ask for it. None are in this repository, except the test cases below. |
 | Vallado, Crawford, Hujsak and Kelso, *Revisiting Spacetrack Report #3* (AIAA 2006-6753) | It has the equations of SGP4, and the published test cases in `apps/satellites/src/vectors.txt`. |
-| [AMSAT](https://www.amsat.org) and [ARISS](https://www.ariss.org) | They publish the frequencies in `apps/satellites/src/radios.txt`. |
+| [AMSAT](https://www.amsat.org), [ARISS](https://www.ariss.org) and [WMO OSCAR](https://space.oscar.wmo.int) | They publish the frequencies in `apps/satellites/src/radios.txt`. |
 | Junzi Sun, [*The 1090 Megahertz Riddle*](https://mode-s.org/1090mhz/) | It explains how aircraft messages are built, and has the example messages in the tests. |
 | The official chat apps for the caps, LoRa ([Cap-LoRa-1262](https://github.com/CardputerZero/Cap-LoRa-1262)) and SubG Chat ([Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat)) | They have the message format and the radio settings that the public channel of Messages uses. Their licence is MIT, and none of their code is here. |
 | [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), by Osmocom | It receives with a USB receiver, and its licence is GPL-2. It isn't part of Qubix: Debian packages it, Aircraft starts its `rtl_adsb`, and Radio its `rtl_tcp`. |
