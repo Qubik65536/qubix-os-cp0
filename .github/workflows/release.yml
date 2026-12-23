@@ -121,9 +121,30 @@ jobs:
           name: yaegi-linux-arm64
           path: yaegi-linux-arm64.tar.gz
 
+  # The guides name the downloads and link to them, so a rehearsal checks these names too.
+  names:
+    name: names in the guides
+    needs: [build, package, yaegi]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - name: Compare the guides with the downloads
+        run: |
+          version=$(sed -n 's/.*\.version = "\(.*\)".*/\1/p' build.zig.zon)
+          guides="README.md docs/1-using-qubix-os docs/2-making-apps"
+          names=$(grep -rhoE 'qubix-os_[0-9][0-9.]*_arm64\.deb|yaegi-linux-arm64\.tar\.gz' $guides | sort -u)
+          for name in $names qubix-emulator-macos.zip qubix-emulator-linux.zip qubix-emulator-windows.zip; do
+            test -f "$name" || { echo "The guides name $name, which isn't among the downloads."; exit 1; }
+          done
+          links=$(grep -rhoE 'releases/download/v[0-9.]+/' $guides | sort -u)
+          test "$links" = "releases/download/v$version/" || { echo "The guides link to $links and the version is $version."; exit 1; }
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, package, yaegi]
+    needs: [names]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -196,7 +196,7 @@ The [release workflow](../../.github/workflows/release.yml) builds the emulator 
 1. **Rehearse it.** Open **Actions**, choose **release**, and press **Run workflow**. It builds the downloads and keeps them with the run, and publishes nothing. Try them.
 2. **Look at the texts.** The page of the release shows [release-notes.md](../../packaging/release-notes.md), and each emulator download has [its own README](../../packaging/emulator-readme.txt).
 3. **Set the version** in `build.zig.zon`. The Debian package takes it from there, and the workflow stops when the tag says another one.
-4. **Change the version in the pages that name it:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md) and the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md).
+4. **Change the version in the pages that name it:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md) and the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md). The rehearsal and the release stop when a guide names a download that they didn't build.
 5. **Push the tag,** such as `v0.1.0`. The workflow then publishes the release.
 
 **Licences.** [parts.txt](../../packaging/licences/parts.txt) lists what is inside the programs of Qubix OS, such as fonts, words and libraries, and where the licence of each part is. Whoever gets
