@@ -524,12 +524,13 @@ You need a USB stick for the last two steps. Use copies of your files, not the o
 | --- | --- | --- | --- |
 | 1 | Open Satellites. | It shows `U` for data and `P` for a place, whatever is missing. | |
 | 2 | Press P, choose By Hand, type your place, and press Enter. | By Hand has a mark. A place such as `95 0` is refused. | |
-| 3 | Press U, and then Enter. | Three lists come one after another, each with its number of satellites and `0 s old`. | |
+| 3 | Press U, and then Enter. | Three lists come one after another, each with its number of satellites. `Since Fetch` is some seconds, and `Orbit Age` some hours or days. | |
 | 4 | Press Enter again at once. | It says `These are the newest. There are more in ….` with the time until it can fetch again. | |
 | 5 | Press Esc. | You see `Searching`, and then passes. Note how many seconds it takes, and RES of `qubix-satellites` in `top`. | |
 | 6 | Turn the network off, quit and open the app again. | It shows the same passes, without a network. | |
 | 7 | Compare a pass of the space station with a web site for your place. | The times are within some seconds, and the directions are the same. | |
 | 8 | Open a pass by eye shortly before it starts, and go outside. | The countdown ends, the dot moves, and the satellite is where the dot is. | |
+| 9 | Press C for Downlinks, and open a pass before it starts. Wait until it does. | First it shows `At Rise` and `At Set`, and then `Tune`. **Data** is the age of this satellite's orbit. | |
 
 **If it fails:** When all passes are at a wrong time, note what `date` prints. When you see `curl isn't installed.`,
 run `sudo apt install curl`.

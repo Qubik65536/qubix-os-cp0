@@ -10,8 +10,11 @@ pub const Radio = struct {
     use: kit.Text(12),
 };
 
+/// When the built-in list was last compared with its sources.
+pub const checked_on = "Dec 23, 2026";
+
 /// The most frequencies of one satellite that the app shows.
-pub const max_of_one = 6;
+pub const max_of_one = 8;
 
 fn parse(line: []const u8) ?Radio {
     if (line.len == 0 or line[0] == '#') return null;
@@ -73,7 +76,9 @@ test "the list is read whole, and the user's own lines come first" {
     try std.testing.expectEqual(expected, radios.count);
     var buffer: [max_of_one]Radio = undefined;
     const station = radios.of(25544, &buffer);
-    try std.testing.expectEqual(5, station.len);
+    try std.testing.expectEqual(6, station.len);
+    // The screen shows the date of the list itself.
+    try std.testing.expect(std.mem.indexOf(u8, @embedFile("radios.txt"), "Checked on " ++ checked_on) != null);
     try std.testing.expectEqual(145.990, station[0].mhz);
     try std.testing.expectEqualStrings("my net", station[0].use.get());
     try std.testing.expectEqualStrings("again", station[1].use.get());

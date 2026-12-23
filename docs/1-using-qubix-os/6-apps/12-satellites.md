@@ -11,10 +11,10 @@ Satellites says when a satellite flies over you in the next 24 hours, and where 
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Change the list: By Eye, Radio or All. |
+| **Z C** | Change the list: By Eye, Downlinks or All. |
 | **F X** · **Enter** | Choose a pass, or open its sky. |
 | **P** | Set your place. |
-| **U** | See how old the data is, and fetch it. |
+| **U** | See when the data was fetched and how old it is, and fetch it. |
 | **Esc** | Go back. |
 
 | Key in the Sky | What It Does |
@@ -42,6 +42,10 @@ Do this once. [Aircraft](13-aircraft.md) uses the same place. It stays on the de
 
 After that it works without a network. Fetch again when the top right says `Old Data`, from 7 days on.
 
+**Two ages:** `Since Fetch` is the time since you fetched a list. `Orbit Age` is the time since the orbits in it were measured, which is
+some hours or days more. The second one says how good the times are. One satellite can be older than the rest of its list. So the sky of a
+pass shows the age of its own orbit at **Data**, and the list marks a pass with `Old Data`.
+
 ### See a Satellite
 
 1. Choose the list **By Eye**. It has only the passes that you can see without binoculars: your sky is dark, and the
@@ -54,10 +58,19 @@ After that it works without a network. Fetch again when the top right says `Old 
 
 Clouds and street lights are up to you.
 
-### Hear a Satellite
+### Listen for a Satellite
 
-Choose the list **Radio**. It has the satellites whose frequency is known. In the sky, **Tune** is the frequency to set on
-your receiver now. It changes during the pass, because a satellite that comes closer sounds higher: the **Doppler shift**.
+> [!IMPORTANT]
+> **First look up the rules of the country where you are.** They say what you may receive, and what you may pass on.
+
+1. Choose the list **Downlinks**. It has the satellites with a known **downlink**, a frequency that they send on. Choose a pass and press **Enter**.
+2. Before the pass, **At Rise** and **At Set** are the frequencies that are expected then.
+3. During the pass, **Tune** is the frequency to set on your receiver now. It changes, because a satellite that comes closer
+   sounds higher: the **Doppler shift**.
+
+**You may hear nothing.** The app calculates, and doesn't listen. Satellites are switched off, change their frequency or break. The page behind
+**U** shows when the frequencies were checked. **Enter** there fetches orbits, but no frequencies. For the space station, see
+[the current status](https://www.ariss.org/current-status-of-iss-stations.html), and for others [the reports of radio amateurs](https://status.amsat.org/).
 
 ## If It Doesn't Work
 
@@ -67,6 +80,7 @@ your receiver now. It changes during the pass, because a satellite that comes cl
 | `Where are you?` | Set your place, as above. |
 | `The clock isn't set.` or `Clock Is Behind` | Connect to Wi-Fi, or [set the clock](../5-settings.md#set-the-clock). |
 | `There is nothing to see in 24 hours.` | No satellite meets the rules of this list. Look into the list **All**. |
+| You hear nothing during a pass. | The satellite may not send now. See [Listen for a Satellite](#listen-for-a-satellite). |
 | `These are the newest.` | You can fetch every 2 hours. The website asks for that. |
 | `curl isn't installed.` | Type `sudo apt install curl` in [Terminal](21-terminal.md). |
 

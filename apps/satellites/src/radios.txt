@@ -1,20 +1,26 @@
 # Frequencies in MHz on which satellites send, with their catalogue number and what is there. For a
-# transponder it is the middle of its band. From the lists of AMSAT and ARISS, and for the weather
-# satellites from what they are known to send. They change: a line in the user's own radios.txt, in
-# ~/.local/share/qubix/satellites, comes before these.
+# transponder it is the middle of its band. That one is here doesn't mean that it sends now.
+# Checked on Dec 23, 2026, with these public lists:
+# FM: https://www.amsat.org/fm-satellite-frequency-summary/ of Dec 17, 2026
+# SSB and beacons: https://www.amsat.org/linear-satellite-frequency-summary/ of Oct 31, 2026
+# Space station: https://www.ariss.org/contact-the-iss.html
+# Weather: https://space.oscar.wmo.int/satellites/view/meteor_m_n2_4 and meteor_m_n2_3
+# They change: a line in the user's own radios.txt, in ~/.local/share/qubix/satellites, comes before
+# these. After a new check, set the date here and in radios.zig.
 7530 145.950 SSB
 7530 29.502 Beacon
 24278 435.850 SSB
 24278 435.795 Beacon
 25544 145.800 Voice
 25544 437.800 Repeater
+25544 437.825 Packet
 25544 145.825 Packet
 25544 437.550 Pictures
 27607 436.795 FM
 39444 145.960 SSB
 39444 145.935 Telemetry
 40908 437.200 FM
-40931 435.880 FM
+40931 435.880 Packet
 43017 145.960 FM
 43678 145.900 FM
 43803 145.865 SSB

@@ -2,9 +2,9 @@
 
 Satellites says when satellites come over you, and where to look. [Source](../../../apps/satellites) · [How to Use It](../../1-using-qubix-os/6-apps/12-satellites.md)
 
-| By Eye | The Sky | Radio | The Sky in the Orange Theme |
+| By Eye | The Sky | A Downlink | The Sky in the Orange Theme |
 | --- | --- | --- | --- |
-| ![Four passes can be seen by eye. Each has its time, directions and highest elevation.](../../pictures/satellites.png) | ![A pass goes from the north-west to the south, and is now 25 degrees high.](../../pictures/satellites-sky.png) | ![A radio satellite is shown with the frequency to tune to now.](../../pictures/satellites-radio.png) | ![The same pass is shown in the orange theme.](../../pictures/satellites-sky-orange.png) |
+| ![Four passes can be seen by eye. Each has its time, directions and highest elevation.](../../pictures/satellites.png) | ![A pass goes from the north-west to the south, and is now 25 degrees high.](../../pictures/satellites-sky.png) | ![A satellite with a known downlink is up, with the frequency to tune to now.](../../pictures/satellites-radio.png) | ![The same pass is shown in the orange theme.](../../pictures/satellites-sky-orange.png) |
 
 ## What It Does Now
 
@@ -19,10 +19,14 @@ These are all from Dec 22, 2026.
 
 | Choice | Why |
 | --- | --- |
-| It opens on **By Eye**. Z and C go on to Radio and All. | Most people want to know when to look up. A list of all has more than a hundred passes a day. |
+| It opens on **By Eye**. Z and C go on to Downlinks and All. | Most people want to know when to look up. A list of all has more than a hundred passes a day. |
 | **By Eye** has passes in sunlight, with the Sun 6 degrees or more below the horizon, and a top of 30 degrees while you can see it. Only satellites of the list of the brightest count. | One that is low, small or in the shadow of the Earth would send people out for nothing. |
 | The space stations need no 30 degrees. | They are bright enough at any height. |
-| Radio lists only satellites with a known frequency. | Without one there is nothing to tune to. |
+| Downlinks lists only satellites with a known frequency. | Without one there is nothing to tune to. |
+| The list is called **Downlinks**, and nothing says "to hear". The page behind U shows when the frequencies were checked. | That a frequency is known doesn't mean that the satellite sends. The app has no way to find out, and asking a server on each start would need the network. |
+| Before a pass the frequencies stand at `At Rise` and `At Set`. Only while the satellite is up it says `Tune`. | A prediction looked like the frequency of now. |
+| The page behind U shows the time since the fetch apart from the age of the orbits. | A list from a minute ago has orbits that were measured hours or days before, and only those say how good the times are. |
+| The sky of a pass shows the age of its own orbit, and the list marks one that is old. | In a new list one satellite can be weeks older than the others, and the age of the list hid that. |
 | A pass must climb to 10 degrees. | Below that, houses and trees are in the way. |
 | Each row has a small sky with the path in it. | It shows at a glance where the pass goes, high or low. |
 | In the sky north is at the top and **east on the right**, as on a map. | Star maps have east on the left, for holding overhead. The radar of [Aircraft](19-aircraft.md) has the same round map, and one direction for both is easier. |

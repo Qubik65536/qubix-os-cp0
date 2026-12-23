@@ -57,7 +57,10 @@ A pass is the time from rise to set. The search looks at the next 24 hours, and 
 Each tick of 40 ms calculates for at most about 30 ms, so the screen goes on reacting. In a pass the sky is drawn again every 500 ms.
 
 **The Frequency:** A satellite that comes nearer is received higher than it sends. This is the **Doppler shift**: the frequency times the speed towards the place, divided by the
-speed of light. The app shows the frequency to tune to now.
+speed of light. While the satellite is up the app shows the frequency to tune to now, and before that those expected at rise and at set.
+
+**The List of Frequencies:** [radios.txt](src/radios.txt) names its public sources and the day on which it was compared with them. After a new check, change that date there and in
+[radios.zig](src/radios.zig). A test keeps the two the same.
 
 ## Files and Settings
 
@@ -82,12 +85,13 @@ The place comes from the last fix of GPS or is typed, as [The User's Place](../.
 | Satellites | 512 | The three lists have fewer, and the search stays short. |
 | Passes | 2,048 | They have a fixed place in memory. |
 | A File | 256 KiB | That is about 1,500 satellites. |
-| Frequencies | 128, and 6 Shown for a Satellite | The screen has room for six. |
+| Frequencies | 128, and 8 Shown for a Satellite | They have a fixed place in memory. |
 
 ## When Something Fails
 
 - Without elements or a place the screen says to press U or P. A failed download says why, and the old list stays.
-- Elements that are 7 days old are still used, with `Old Data:` in front, as the error grows with time.
+- Elements that are 7 days old are still used, with `Old Data:` in front, as the error grows with time. That is the middle age of the oldest list. A pass shows the age of its own
+  satellite.
 - `Clock Is Behind` means that the time is more than 2 days before the data, and `The clock isn't set.` that it is before 2026.
 - Behind other apps the app is paused. When it comes back, it calculates what it missed.
 

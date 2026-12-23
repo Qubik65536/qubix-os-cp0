@@ -72,6 +72,13 @@ pub const Fetcher = struct {
         return stat.mtime.toSeconds();
     }
 
+    /// How long ago a list was fetched, which isn't how old the orbits in it are. Null for one that
+    /// isn't there, or that the user wrote.
+    pub fn sinceFetch(self: *const Fetcher, group: Group, now: i64) ?i64 {
+        if (group == .own) return null;
+        return @max(now - (self.writtenAt(group.fileName()) orelse return null), 0);
+    }
+
     fn secondsLeft(self: *const Fetcher, name: []const u8, now: i64) i64 {
         const age = now - (self.writtenAt(name) orelse return 0);
         // A file from the future was written before the clock was set right. One written since the
@@ -242,6 +249,10 @@ test "it fetches each group once in two hours, keeps the old file after an error
     try testing.expectEqual(4, std.mem.count(u8, said, "\n"));
     try testing.expect(std.mem.indexOf(u8, said, "https://celestrak.org/NORAD/elements/gp.php?GROUP=weather&FORMAT=csv\n") != null);
     _ = try directory.dir.statFile(io, "data/satellites/visual.csv", .{});
+
+    // Fetched now, whatever the age of the orbits in it.
+    try testing.expect(fetcher.sinceFetch(.visual, now + 60).? <= 60);
+    try testing.expectEqual(null, fetcher.sinceFetch(.own, now));
 
     // Nothing is asked for again within two hours.
     try testing.expect(fetcher.wait(now) > pause_s - 60);

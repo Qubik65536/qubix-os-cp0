@@ -1,5 +1,5 @@
 //! The screens of Satellites. A list has the next passes in three views: those to see with the eye,
-//! those to hear, and all. Enter opens the sky of one pass, which is live while it lasts. P sets the
+//! those with a known frequency, and all. Enter opens the sky of one pass, which is live while it lasts. P sets the
 //! place and U shows how old the elements are and fetches new ones.
 
 const std = @import("std");
@@ -38,7 +38,8 @@ pub const Tab = enum {
     fn title(self: Tab) []const u8 {
         return switch (self) {
             .eye => "Satellites / By Eye",
-            .radio => "Satellites / Radio",
+            // Not that anything is heard: only that a frequency is known.
+            .radio => "Satellites / Downlinks",
             .all => "Satellites / All",
         };
     }
@@ -176,6 +177,21 @@ pub const Satellites = struct {
         const satellite = &self.library.items[pass.satellite];
         if (pass.eye == null or !satellite.isBright()) return false;
         return satellite.isStation() or pass.eye_top >= least_eye_top;
+    }
+
+    /// How old the orbit of the satellite is that a pass was worked out from. In a list that was fetched
+    /// just now, one satellite can be weeks older than the others.
+    fn orbitAge(self: *const Satellites, pass: *const Pass) f64 {
+        return self.now - self.library.items[pass.satellite].orbit.elements.epoch;
+    }
+
+    fn hasOldOrbit(self: *const Satellites, pass: *const Pass) bool {
+        return self.orbitAge(pass) >= old_s;
+    }
+
+    fn ageText(self: *const Satellites, b: kit.Builder, pass: *const Pass) []const u8 {
+        var buffer: [24]u8 = undefined;
+        return b.format("{s}", .{kit.place.writeSpan(@intFromFloat(self.orbitAge(pass)), &buffer)});
     }
 
     /// When the list says it starts and ends: by eye it is the part that can be seen.
@@ -479,7 +495,8 @@ pub const Satellites = struct {
         const is_seen = self.isSeen(pass);
         const glyph: Glyph = .{ .pass = pass.*, .ring = b.selectedRole(is_selected, .main), .line = b.selectedRole(is_selected, if (is_seen) .highlight else .icon) };
         const minutes: i64 = @intFromFloat(@max(1, @round((pass.set.at - pass.rise.at) / 60)));
-        const way = b.format("{s} to {s}, {d} min", .{ kit.geo.compassPoint(pass.rise.azimuth), kit.geo.compassPoint(pass.set.azimuth), minutes });
+        const old = if (self.hasOldOrbit(pass)) ", Old Data" else "";
+        const way = b.format("{s} to {s}, {d} min{s}", .{ kit.geo.compassPoint(pass.rise.azimuth), kit.geo.compassPoint(pass.set.azimuth), minutes, old });
         return b.selectable(b.row(.{
             b.paint(glyph, drawGlyph).size(24, 24),
             b.column(.{
@@ -498,8 +515,7 @@ pub const Satellites = struct {
     fn statusLine(self: *const Satellites, b: kit.Builder) Element {
         const what = switch (self.tab) {
             .eye => "to See",
-            .radio => "to Hear",
-            .all => "Passes",
+            .radio, .all => "Passes",
         };
         const left = if (self.isSearching())
             b.format("Searching {d}%", .{self.search_at * 100 / self.library.count})
@@ -526,7 +542,7 @@ pub const Satellites = struct {
         if (self.isSearching()) return b.emptyState("Searching...", .{});
         return switch (self.tab) {
             .eye => b.emptyState("There is nothing to see in 24 hours.", .{ .detail = "It takes a bright satellite in the sunlight over a dark place, so mostly the hours after dusk and before dawn." }),
-            .radio => b.emptyState("There is nothing to hear in 24 hours.", .{ .detail = "This view has the satellites with a known frequency. Add your own in radios.txt." }),
+            .radio => b.emptyState("There are no passes in 24 hours.", .{ .detail = "This view has the satellites with a known downlink, a frequency that they send on. Add your own in radios.txt." }),
             .all => b.emptyState("There are no passes in 24 hours.", .{}),
         };
     }
@@ -569,8 +585,12 @@ pub const Satellites = struct {
         return b.format("{s} {d} h {d} min", .{ what, @divFloor(left, 3600), @divFloor(@mod(left, 3600), 60) });
     }
 
+    fn labelledLine(b: kit.Builder, label: []const u8, columns: i32, value: []const u8, role: kit.Role) Element {
+        return b.row(.{ b.text(label).width(columns * kit.mono.advance).color(.text), b.text(value).color(role) });
+    }
+
     fn skyLine(b: kit.Builder, label: []const u8, value: []const u8, role: kit.Role) Element {
-        return b.row(.{ b.text(label).width(5 * kit.mono.advance).color(.text), b.text(value).color(role) });
+        return labelledLine(b, label, 5, value, role);
     }
 
     fn eyeText(self: *const Satellites, b: kit.Builder) []const u8 {
@@ -584,19 +604,22 @@ pub const Satellites = struct {
         };
     }
 
-    /// The frequency to tune to: now while the satellite is up, else from rise to set.
-    fn radioLines(self: *const Satellites, b: kit.Builder) [2]?Element {
+    /// A known frequency, and what the speed of the satellite makes of it: while it is up the one to tune
+    /// to now, and else those that are expected at rise and at set. Nothing says that it sends.
+    fn radioLines(self: *const Satellites, b: kit.Builder) [3]?Element {
         var buffer: [radios.max_of_one]radios.Radio = undefined;
         const known = self.radios.of(self.library.items[self.sky.pass.satellite].number, &buffer);
-        if (known.len == 0) return .{ skyLine(b, "Freq", "Not Known", .text), null };
+        if (known.len == 0) return .{ skyLine(b, "Freq", "Not Known", .text), null, null };
         const radio = known[@min(self.sky.radio, known.len - 1)];
         const name = b.text(b.format("{d:.3} {s}", .{ radio.mhz, radio.use.get() })).color(.name);
         const which = if (known.len > 1) b.text(b.format("{d}/{d}", .{ self.sky.radio + 1, known.len })).color(.text) else null;
-        const tune = if (self.sky.live) |live|
-            skyLine(b, "Tune", b.format("{d:.4} MHz", .{radio.mhz + live.doppler(radio.mhz)}), .highlight)
-        else
-            skyLine(b, "Tune", b.format("{d:.3}-{d:.3}", .{ radio.mhz * (1 + self.sky.shifts[0]), radio.mhz * (1 + self.sky.shifts[1]) }), .name);
-        return .{ b.row(.{ name, b.spacer(), which }), tune };
+        const head = b.row(.{ name, b.spacer(), which });
+        if (self.sky.live) |live| return .{ head, skyLine(b, "Tune", b.format("{d:.4} MHz", .{radio.mhz + live.doppler(radio.mhz)}), .highlight), null };
+        var expected: [2]Element = undefined;
+        for (&expected, [_][]const u8{ "At Rise", "At Set" }, self.sky.shifts) |*line, label, shift| {
+            line.* = labelledLine(b, label, 8, b.format("{d:.3} MHz", .{radio.mhz * (1 + shift)}), .name);
+        }
+        return .{ head, expected[0], expected[1] };
     }
 
     fn skyView(self: *const Satellites, b: kit.Builder) kit.Screen {
@@ -616,9 +639,9 @@ pub const Satellites = struct {
             skyLine(b, "Eye", self.eyeText(b), if (self.isSeen(pass)) .highlight else .text),
             if (sky.live) |live| skyLine(b, "Now", b.format("{d:.0} deg {s}", .{ live.look.elevation, kit.geo.compassPoint(live.look.azimuth) }), .highlight) else null,
             if (sky.live) |live| skyLine(b, "Away", b.format("{d:.0} km", .{live.look.distance_km}), .name) else null,
+            skyLine(b, "Data", b.format("{s} Old", .{self.ageText(b, pass)}), if (self.hasOldOrbit(pass)) .highlight else .name),
             b.spacer(),
-            radio[0],
-            radio[1],
+            radio,
         }).grow().fillHeight();
         var buffer: [radios.max_of_one]radios.Radio = undefined;
         const has_choice = self.radios.of(self.library.items[pass.satellite].number, &buffer).len > 1;
@@ -631,21 +654,43 @@ pub const Satellites = struct {
         };
     }
 
+    /// A list with how much is in it, as the first 17 columns of a line.
+    fn listName(b: kit.Builder, title: []const u8, count: []const u8) Element {
+        return b.row(.{ b.text(title).color(.text), b.spacer(), b.text(count).color(.name) }).width(17 * kit.mono.advance);
+    }
+
+    fn dataRow(b: kit.Builder, title: []const u8, count: []const u8, ages: [2][]const u8, role: kit.Role) Element {
+        return b.row(.{
+            listName(b, title, count),
+            b.row(b.text(ages[0]).color(if (role == .highlight) .name else role)).width(11 * kit.mono.advance).justify(.end),
+            b.row(b.text(ages[1]).color(role)).width(10 * kit.mono.advance).justify(.end),
+        });
+    }
+
     fn elementsView(self: *const Satellites, b: kit.Builder) kit.Screen {
-        const rows = b.column(.{}).gap(.small).paddingX(.small);
+        const fetcher: ?*const fetching.Fetcher = if (self.system) |system| system.fetcher else null;
+        // A list that was fetched just now has orbits that were measured hours or days before.
+        const rows = b.column(.{dataRow(b, "", "", .{ "Since Fetch", "Orbit Age" }, .text)}).paddingX(.small);
         for (std.enums.values(library.Group)) |group| {
             const count = self.library.in_group.get(group);
+            if (count == 0) {
+                _ = rows.child(dataRow(b, group.title(), "0", .{ "--", "--" }, .name));
+                continue;
+            }
             const age = self.now - self.library.epoch.get(group);
-            var buffer: [24]u8 = undefined;
-            const has_file = count > 0;
-            _ = rows.child(b.row(.{
-                b.text(group.title()).width(14 * kit.mono.advance).color(.text),
-                b.text(if (has_file) b.format("{d}", .{count}) else "None").width(6 * kit.mono.advance).color(.name),
-                b.spacer(),
-                b.text(if (has_file) b.format("{s} Old", .{kit.place.writeSpan(@intFromFloat(age), &buffer)}) else "").color(if (age >= old_s) .highlight else .name),
-            }));
+            const since = if (self.library.is_sample or fetcher == null) null else fetcher.?.sinceFetch(group, @intFromFloat(self.now));
+            var buffers: [2][24]u8 = undefined;
+            _ = rows.child(dataRow(b, group.title(), b.format("{d}", .{count}), .{
+                if (since) |seconds| kit.place.writeSpan(seconds, &buffers[0]) else "--",
+                kit.place.writeSpan(@intFromFloat(age), &buffers[1]),
+            }, if (age >= old_s) .highlight else .name));
         }
-        const fetcher: ?*const fetching.Fetcher = if (self.system) |system| system.fetcher else null;
+        _ = rows.child(b.row(.{
+            listName(b, "Downlinks", b.format("{d}", .{self.radios.count})),
+            b.spacer(),
+            // Fetching doesn't renew them.
+            b.text(if (self.library.is_sample) "Invented" else "Checked " ++ radios.checked_on).color(.name),
+        }));
         const wait = if (fetcher) |known| known.wait(@intFromFloat(self.now)) else 0;
         const is_running = if (fetcher) |known| known.isRunning() else false;
         var buffer: [24]u8 = undefined;
@@ -663,7 +708,7 @@ pub const Satellites = struct {
         const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         return .{
             .title = "Satellites / Data",
-            .body = b.column(.{ rows, b.text(says).wrap().color(if (problem != null and !is_running) .highlight else .text).paddingX(.small) }).gap(.large).paddingTop(.small),
+            .body = b.column(.{ rows, b.text(says).wrap().color(if (problem != null and !is_running) .highlight else .text).paddingX(.small) }).gap(.large),
             .hints = if (is_running or wait > 0) kit.Hints.of(&.{back}) else kit.Hints.of(&.{ .{ .key = "Ent", .action = "Fetch" }, back }),
         };
     }
@@ -777,6 +822,44 @@ test "the sky of a pass is live from rise to set, with the frequency to tune to"
     try std.testing.expect(app.sky.live == null);
     try std.testing.expectEqual(.none, press(app, .{ .named = .esc }));
     try std.testing.expectEqual(.quit, press(app, .{ .named = .esc }));
+}
+
+/// Whether some text of the frame has this in it.
+fn shows(app: *const Satellites, wanted: []const u8) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, app);
+    for (0..ui.count) |index| switch (ui.element(@intCast(index)).content) {
+        .text => |text| if (std.mem.indexOf(u8, text, wanted) != null) return true,
+        else => {},
+    };
+    return false;
+}
+
+test "a pass shows how old the orbit of its own satellite is" {
+    const app = &test_app;
+    initSample(app);
+    _ = press(app, .{ .character = 'c' });
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expect(shows(app, "14 h Old"));
+    // The rest of its list is newer.
+    app.library.items[app.sky.pass.satellite].orbit.elements.epoch = app.now - 30 * 86400;
+    try std.testing.expect(shows(app, "30 days Old"));
+    _ = press(app, .{ .named = .esc });
+    try std.testing.expect(shows(app, "Old Data"));
+}
+
+test "a frequency before the pass is told apart from the one to tune to now" {
+    const app = &test_app;
+    initSample(app);
+    _ = press(app, .{ .character = 'c' });
+    _ = press(app, .{ .named = .enter });
+    app.now = app.sky.pass.rise.at - 60;
+    app.tick(0);
+    try std.testing.expect(shows(app, "At Rise") and shows(app, "At Set") and !shows(app, "Tune"));
+    app.now = app.sky.pass.top.at;
+    app.tick(0);
+    try std.testing.expect(shows(app, "Tune") and !shows(app, "At Rise"));
 }
 
 test "every screen renders in both themes, with and without data" {
