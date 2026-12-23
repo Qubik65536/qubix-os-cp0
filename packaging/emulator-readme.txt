@@ -9,8 +9,8 @@ Start "qubix-emulator" in this folder. Keep the other files beside it.
 - macOS may block the programs, because they aren't signed. In a terminal, type
   xattr -dr com.apple.quarantine and the path of this folder.
 - If Linux says "Permission denied", type chmod +x qubix-* in this folder.
-- Linux needs Vulkan, which draws the window. If a library is missing on Debian
-  or Ubuntu, type
+- Linux has to be Debian 13, Ubuntu 24.04 or newer, on a 64-bit PC. It needs
+  Vulkan, which draws the window. If a library is missing, type
   sudo apt install libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers
 
 Type on your keyboard, or click the keys of the device. Right-click the device

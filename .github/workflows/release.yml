@@ -54,6 +54,8 @@ jobs:
         run: |
           folder=qubix-emulator-${{ matrix.name }}
           mkdir "$folder"
+          # The build leaves an app out when it can't build it. Only on Windows that is meant to be.
+          [ "${{ matrix.name }}" = windows ] || test -f zig-out/bin/qubix-christmas-tree
           cp zig-out/bin/qubix-* emulator/target/release/qubix-emulator* "$folder"/
           rm -f "$folder"/*.d "$folder"/*.pdb
           cp packaging/emulator-readme.txt "$folder"/README.txt

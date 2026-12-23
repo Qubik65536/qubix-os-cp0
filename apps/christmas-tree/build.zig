@@ -74,8 +74,9 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
 
-    // The system's build asks for the device as its target.
-    const is_native = target.query.isNative();
+    // The system's build asks for the device as its target. A download is for a computer like this one, but
+    // for every processor, and then the query names the processor alone.
+    const is_native = target.query.os_tag == null and target.query.abi == null;
     const app = addApp(b, target, optimize, if (is_native) null else device_rust_target);
     b.installArtifact(app);
 

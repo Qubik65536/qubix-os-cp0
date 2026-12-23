@@ -188,12 +188,17 @@ fn hasRust(b: *std.Build, rust_target: ?[]const u8) bool {
     return true;
 }
 
+/// Whether the programs are for a computer like this one, also when they must run on every processor.
+fn isForHere(query: std.Target.Query) bool {
+    return query.cpu_arch == null and query.os_tag == null and query.abi == null;
+}
+
 /// The Christmas tree, a demo in Rust, beside the system. Cargo builds it, so a computer without
 /// Rust, or without its library for the device, leaves it out, and Home doesn't show it.
 fn addChristmasTree(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, strip: bool) void {
-    const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64 and !target.query.isNative();
+    const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64 and !isForHere(target.query);
     // Windows names the library of the Rust code differently.
-    if (target.result.os.tag == .windows or (!is_device and !target.query.isNative())) return;
+    if (target.result.os.tag == .windows or (!is_device and !isForHere(target.query))) return;
     if (!hasRust(b, if (is_device) "aarch64-unknown-linux-gnu" else null)) {
         std.log.info("left out christmas-tree, which needs Rust{s}", .{if (is_device) " and: rustup target add aarch64-unknown-linux-gnu" else ""});
         return;
