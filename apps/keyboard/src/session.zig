@@ -78,6 +78,9 @@ fn isSameKey(one: keys.Key, other: keys.Key) bool {
     return std.meta.eql(one, other);
 }
 
+/// Room for the names of a few characters that can't be typed, such as six Chinese ones.
+pub const missing_size = 20;
+
 /// Text on its way, one character at a time. It is a copy, so editing can't change it.
 pub const Typing = struct {
     text: [macros.max_text]u8 = undefined,
@@ -85,9 +88,10 @@ pub const Typing = struct {
     at: usize = 0,
     pending_ms: u32 = 0,
 
-    /// Characters typed and in all, not bytes, for the progress the screen shows.
+    /// Characters sent, and those that a US keyboard can send at all, for the progress the screen
+    /// shows. A skipped one must not count as typed.
     pub fn progress(self: *const Typing) [2]usize {
-        return .{ characterCount(self.text[0..self.at]), characterCount(self.text[0..self.len]) };
+        return .{ profiles.typedCount(self.text[0..self.at]), profiles.typedCount(self.text[0..self.len]) };
     }
 };
 
@@ -167,7 +171,7 @@ pub const Session = struct {
     held: [6]Held = undefined,
     held_count: usize = 0,
     /// What was sent last, for the status line of Type and Macros.
-    status_buffer: [48]u8 = undefined,
+    status_buffer: [64]u8 = undefined,
     status_len: usize = 0,
     mouse: Mouse = .{},
     media_last: ?hid.Media = null,
@@ -355,6 +359,20 @@ pub const Session = struct {
         self.modes = null;
     }
 
+    /// Says what the computer got, and names what it didn't get.
+    fn finishTyping(self: *Session, typing: *const Typing) void {
+        const text = typing.text[0..typing.len];
+        const length = profiles.typedCount(text);
+        var buffer: [missing_size]u8 = undefined;
+        const missing = profiles.missingIn(text, &buffer);
+        if (missing.len > 0)
+            self.setStatus("Typed {d} of {d}, without {s}.", .{ length, characterCount(text), missing })
+        else
+            self.setStatus("Typed {d} {s}", .{ length, if (length == 1) "Character" else "Characters" });
+        self.typing = null;
+        self.show_status = true;
+    }
+
     pub fn stopTyping(self: *Session, out: *Output) void {
         const typing = self.typing orelse return;
         self.typing = null;
@@ -413,10 +431,7 @@ pub const Session = struct {
                 typeNext(out, typing);
             }
             if (typing.at >= typing.len) {
-                const length = characterCount(typing.text[0..typing.len]);
-                self.typing = null;
-                self.setStatus("Typed {d} {s}", .{ length, if (length == 1) "Character" else "Characters" });
-                self.show_status = true;
+                self.finishTyping(typing);
             }
         }
     }

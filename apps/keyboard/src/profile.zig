@@ -74,6 +74,35 @@ pub fn stroke(character: u8) ?Stroke {
     return null;
 }
 
+/// How many characters of a text a US keyboard can type. The others are longer than a byte, or
+/// have no key.
+pub fn typedCount(text: []const u8) usize {
+    var count: usize = 0;
+    for (text) |byte| count += @intFromBool(stroke(byte) != null);
+    return count;
+}
+
+/// The characters of a text that a US keyboard lacks, each once and in order, or "" when it can
+/// type all of them. When they don't all fit, a ~ stands for the rest.
+pub fn missingIn(text: []const u8, buffer: []u8) []const u8 {
+    var length: usize = 0;
+    var at: usize = 0;
+    while (at < text.len) {
+        const size = @min(std.unicode.utf8ByteSequenceLength(text[at]) catch 1, text.len - at);
+        const character = text[at..][0..size];
+        at += size;
+        if (size == 1 and (stroke(character[0]) != null or character[0] < ' ')) continue;
+        if (std.mem.indexOf(u8, buffer[0..length], character) != null) continue;
+        if (length + size + 1 > buffer.len) {
+            buffer[length] = '~';
+            return buffer[0 .. length + 1];
+        }
+        @memcpy(buffer[length..][0..size], character);
+        length += size;
+    }
+    return buffer[0..length];
+}
+
 /// Keys without a character that a shortcut can use, in the order that 5 cycles through them.
 pub const Special = enum {
     f1,
@@ -286,6 +315,18 @@ test "every printable character can be typed on a US layout" {
     try std.testing.expectEqual(Stroke{ .usage = hid.usage.enter }, stroke('\n').?);
     try std.testing.expectEqual(null, stroke(0xe4));
     try std.testing.expectEqual(null, stroke(0x07));
+}
+
+test "what a US keyboard lacks is named once, and isn't counted" {
+    var buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("", missingIn("Back at 3\n\t~", &buffer));
+    try std.testing.expectEqual(11, typedCount("Back at 3\n\t"));
+    // é and 你, each twice.
+    const text = "caf\u{e9} \u{4f60} \u{e9}\u{4f60}!";
+    try std.testing.expectEqualStrings("\u{e9}\u{4f60}", missingIn(text, &buffer));
+    try std.testing.expectEqual(6, typedCount(text));
+    // A third one of three bytes doesn't fit.
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}~", missingIn("\u{4f60}\u{597d}\u{5417}", &buffer));
 }
 
 test "no two characters share a keystroke" {

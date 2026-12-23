@@ -26,6 +26,8 @@ var file_buffer: [macros.max_file_size]u8 = undefined;
 fn check(init: std.process.Init) void {
     const io = init.io;
     const out: kit.caps.Check = .init(io);
+    // It asks for root to see whether it can have it.
+    if (!kit.hardware.mayUse(init.environ_map)) return out.line("hardware", "it isn't used here", .{});
     var bluetooth: BluetoothLe = .{ .io = io, .environment = init.environ_map };
     bluetooth.look();
     for (0..500) |_| {
@@ -53,8 +55,8 @@ pub fn main(init: std.process.Init) !void {
     if (try kit.caps.Check.isAsked(init)) return check(init);
     if (try kit.helper.serve(init, &.{.{ .name = gadget.step_name, .root = true, .run = gadget.keep, .recover = gadget.recover }})) return;
     const io = init.io;
-    // In the emulator there is no USB port or radio of the device: a simulated computer answers.
-    const simulated = init.environ_map.get("QUBIX_FRAMEBUFFER") != null;
+    // Without leave to use the USB port and the radio, a simulated computer answers.
+    const simulated = !kit.hardware.mayUse(init.environ_map);
     keyboard = .{ .out = .{ .transport = if (simulated)
         .{ .simulated = .{ .asks = true } }
     else

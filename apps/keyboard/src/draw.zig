@@ -330,7 +330,12 @@ fn macroPreview(keyboard: *const Keyboard, ui: *Ui) *Element {
             var line: [macros.max_text]u8 = undefined;
             const shown = line[0..macro.text().len];
             for (shown, macro.text()) |*out, character| out.* = if (character < ' ') ' ' else character;
-            return ui.text(ui.keepBytes(shown));
+            const preview = ui.text(ui.keepBytes(shown)).ellipsis();
+            // Before Enter sends it, not after.
+            var buffer: [sessions.missing_size]u8 = undefined;
+            const missing = profiles.missingIn(macro.text(), &buffer);
+            if (missing.len == 0) return preview;
+            return ui.row().grow().gap(.large).children(.{ preview.grow(), ui.textf("Skips {s}", .{missing}) });
         },
     }
 }
@@ -374,6 +379,13 @@ fn formLabel(ui: *Ui, label: []const u8, is_active: bool, note: []const u8) *Ele
     return spread(ui, ui.text(label).color(if (is_active) .highlight else .text), ui.text(note));
 }
 
+/// Names what a US keyboard can't type, while the text can still be changed.
+fn textNote(editor: *const Editor, ui: *Ui) []const u8 {
+    var buffer: [sessions.missing_size]u8 = undefined;
+    const missing = profiles.missingIn(editor.text(), &buffer);
+    return if (missing.len > 0) ui.print("A US keyboard can't type {s}.", .{missing}) else "";
+}
+
 fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []const Hint {
     const on_name = editor.field == .name;
     switch (editor.kind) {
@@ -382,7 +394,7 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []con
             formField(ui, &editor.name_field, on_name),
             formLabel(ui, "Text", !on_name, ""),
             formField(ui, &editor.text_field, !on_name),
-            footer(ui, ui.row().paddingX(.small).child(ui.text(editor.problem orelse "").color(.highlight))),
+            footer(ui, ui.row().paddingX(.small).child(ui.text(editor.problem orelse textNote(editor, ui)).color(.highlight))),
         }),
         .shortcut => {
             const modifiers = editor.shortcut.modifiers;

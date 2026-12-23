@@ -113,5 +113,7 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 qubix-keyboard --check   # On the device: what it finds. It changes nothing.
 ```
 
+In the emulator the app uses neither USB nor Bluetooth nor `sudo`, unless `QUBIX_HARDWARE=real` is set. `none` does the same on the device.
+
 In place of the hardware the tests have a computer that records every report, a stand-in for BlueZ, USB settings in memory that fail at each
 step in turn, and a script for `sudo`. One test presses random keys, and checks that the computer never holds a key that is not down here.

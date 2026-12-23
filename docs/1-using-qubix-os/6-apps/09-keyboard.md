@@ -79,6 +79,11 @@ A **macro** is a text or a shortcut that Keyboard types for you.
 
 **Enter** sends the selected macro. While a text is being typed, Esc stops it.
 
+**Never save a password as a macro.** The file isn't encrypted, the text shows on the screen, and Enter types it wherever the cursor is.
+
+Keyboard types as a US keyboard. While you write a text, the bottom line names what such a keyboard can't type, such as `é` or Chinese characters.
+The list says `Skips` and the characters before you send it. Afterwards you see what arrived, such as `Typed 7 of 9, without 你好.`
+
 ### Play Music from the Same Computer
 
 [Music](04-music.md) and Keyboard work at the same time, with one device or with two. Pair each one first: music and keyboards
@@ -127,7 +132,7 @@ Steps 1 to 3 worked with an iPhone, which showed the name without `Keyboard`. We
 
 - **When you open another app** the connection stays, and every key is released.
 - **Only one computer** gets your keys. The list keeps up to eight.
-- **Limits:** Keyboard keeps up to 32 macros. A text has up to 120 letters, or 40 Chinese characters.
+- **Limits:** Keyboard keeps up to 32 macros. A text has up to 120 letters.
 - **Files:** Your macros are in `~/.config/qubix/keyboard-macros.txt`. To delete one, close Keyboard and remove its line. The
   computers are in `keyboard.conf` beside it.
 - **The name** that computers see is the name of this device with `Keyboard` after it. You can

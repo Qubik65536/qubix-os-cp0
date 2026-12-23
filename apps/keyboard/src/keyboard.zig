@@ -1413,11 +1413,14 @@ test "a saved phrase is edited with Ctrl+Space, and no key of the form reaches t
     try std.testing.expectEqualStrings("Welcome\u{4f60}\u{597d}", app.library.get(.text, 0).?.text());
     try std.testing.expectEqual(0, simulatedOf(app).sent);
 
-    // Sent from the list, the letters are typed and the characters a US layout lacks skipped.
+    // Sent from the list, the letters are typed and the characters a US layout lacks skipped. The
+    // screen names them before and after, and counts only what the computer got.
     _ = hit(app, "enter");
+    _ = send(app, "tick 25");
+    try std.testing.expectEqual([2]usize{ 1, 7 }, app.session.typing.?.progress());
     _ = send(app, "tick 1000");
     try std.testing.expectEqual(2 * "Welcome".len, simulatedOf(app).sent);
-    try std.testing.expectEqualStrings("Typed 9 Characters", app.session.status());
+    try std.testing.expectEqualStrings("Typed 7 of 9, without \u{4f60}\u{597d}.", app.session.status());
 }
 
 test "Ctrl+Shift+K is built, saved, reopened the same, and sent as Ctrl on a Mac" {

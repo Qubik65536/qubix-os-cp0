@@ -138,6 +138,9 @@ Only the volume keys repeat while you hold them.
 | Choosing a macro sends nothing. Enter sends it once. | You see what it is before the computer gets it. |
 | Esc, the list of modes, the end of the session, or a lost connection stops a text. It never goes on later. | The rest could land in another place. |
 | A text is typed as on a US keyboard, 40 characters a second. A character without a key there, such as 你, is skipped. | A keyboard can only send keys. |
+| What will be skipped is named while you write the text, and in the list before Enter. Afterwards only the characters that were sent count: `Typed 7 of 9, without 你好.` | The count used to have the skipped ones in it, so the text looked complete. |
+| Such a text can still be saved. | It may come from an older file, and the rest of it is of use. |
+| The guide says never to save a password. | The file is plain text, and a macro lands wherever the cursor is. |
 
 #### Editing Macros
 
@@ -171,6 +174,6 @@ Esc. A shortcut is the exact keys, on every computer: a saved Ctrl+S sends Ctrl+
 - What a computer does with a key that was down when the app crashed is **still to check**. BlueZ takes the service away then.
 - Other computers and phones **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
-In the emulator an invented laptop asks after a second.
+In the emulator an invented laptop asks after a second. The USB port and Bluetooth are only used there with `QUBIX_HARDWARE=real`.
 
 **Next:** [GPS](06-gps.md) · **Back:** [The Design of the Apps](README.md)
