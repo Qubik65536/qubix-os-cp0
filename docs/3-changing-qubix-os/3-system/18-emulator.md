@@ -9,6 +9,7 @@ Source: [emulator](../../../emulator/src).
 
 - It shows the device alone, without a window frame. Click its keys, or use the keys of your computer.
 - Everything else is in the [side panel](#the-side-panel).
+- A clicked Shift, Ctrl, Alt, Fn or Sym counts for the next key of your keyboard too, and for a clicked one.
 - It runs on macOS, Linux and Windows. [The ./qubix Command](../../2-making-apps/06-qubix-command.md#try-qubix-os-in-the-emulator) says how to start it, and
   [Build and Test](../1-build-and-test.md#desktop-builds) how to build it by hand.
 - The [browser catalogue](#browser-catalogue) shows the same screens without any program.
@@ -21,16 +22,29 @@ Right-click the device to open it, or press Cmd and `.` (Ctrl and `.` on Linux a
 
 | Part | What It Shows |
 | --- | --- |
-| `App` | It lists Qubix OS and every built app in `apps/`. Choosing one restarts the emulator with it and keeps the simulated state. |
+| `App` | It lists Qubix OS and the apps that Home shows: those built with it, and the installed ones. Apps in `apps/` that were built alone follow. No name shows twice. Choosing one ends the app in front, starts the other and keeps the simulated state. |
 | `Appearance` | It sets the skin, the theme, the zoom and the resolution. |
-| `Device State` | It sets the simulated battery, Wi-Fi and cap. Every change goes to the app as an event. |
-| `Events` | It shows what was sent to the app, and what the app wrote into its log. |
+| `Device State` | It sets the simulated battery and Wi-Fi, and **Reported Cap**, the name of the cap that apps get. Every change goes to the app as an event. |
+| `Events` | It shows what was sent to the app, and what the app wrote into its log. A typed letter, digit or symbol shows as `Character`. The switch **Typed Characters** names them. The list is cleared when another app starts. |
 | `Frame` | It shows the size of the last frame in pixels. |
 | `Latency` | It shows the time from an event until the emulator has the new frame, with the last 40 as a graph. |
 
 A frame that comes more than half a second after the last event doesn't count, because it belongs to an animation. The latency includes up to 16 ms of
 waiting, because the emulator looks for a new frame about 60 times a second. It is measured on your computer and says nothing about the speed of the
 device.
+
+The panel also saves a picture of the screen, named after the time. A second one in the same second gets a number, such as `-2`.
+
+### How an App Ends
+
+When you choose another app or close the window, the emulator asks the app to end, as Qubix OS does: its input ends, and it can save its work. The
+panel says **Ending**, and the window stays usable. An app that needs longer than 6 seconds is stopped. In Qubix OS the apps that are kept open end the
+same way first.
+
+### On Windows
+
+Qubix OS can't pause a program on Windows. So one app runs at a time there: holding Esc ends it instead of keeping it open, and the App Switcher has
+nothing to go back to. Everything else is the same.
 
 ### What Is Emulated
 
@@ -45,7 +59,7 @@ An app that uses the kit can't tell the difference.
 | Fn and Sym | They are layers of the keyboard. | They are the same layers, from a table made after the printed legends. |
 | Battery | The BQ27220 measures it. | You set a value in the side panel. |
 | Wi-Fi | The radio reports the signal strength. | You set a value here too. |
-| Caps | They are chips on the cap connector. | There is only the name of the cap. Simulated radio, GPS and NFC data comes from [variables](../4-apps/README.md#the-programs-of-the-built-in-apps). |
+| Caps | They are chips on the cap connector. | There is only the name of the cap, and no hardware is used. `QUBIX_HARDWARE=real` lets apps use what your computer has, such as its camera, and the panel says so. Simulated radio, GPS and NFC data comes from [variables](../4-apps/README.md#the-programs-of-the-built-in-apps). |
 | Processor and Memory | There are four Cortex-A53 cores and 512 MB. | They are **not emulated**. The app is compiled for your computer and runs on it directly. |
 | Linux and Its Drivers | It is a full Linux system. | It is **not emulated**. |
 
@@ -61,6 +75,9 @@ It shows you whether an app looks right and behaves right. It **can't** show you
 | --- | --- |
 | It looks like the device alone, with no window frame. | That is the best way to judge how something will feel. |
 | The panel has the font, the brackets and the colours of the system. | It reads the theme files of the kit, so it always matches the display. |
+| Typed characters are hidden at first. | They may be a password, and a picture of the panel would show it. |
+| An app gets time to end. | A draft in the Editor is saved at that moment, as on the device. |
+| The panel lists what Home shows. | An app of the build runs with the same program there and here. |
 | The skins are vector graphics. | They are sharp at any zoom. |
 | The Qubix cube takes the place of the maker's logo. | Stickers, key legends and the Fn and Sym layers match the real device. |
 | It is made for macOS and Linux first, and for Windows too. | |

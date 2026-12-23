@@ -827,11 +827,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         const event: Event = switch (host.*) {
             .emulator => |*emulator| event: {
-                const line = emulator.nextLine(io, poll_ms) catch |err| {
-                    if (slot.pipe) |file| file.close(io);
-                    slot.pipe = null;
-                    return err;
-                } orelse continue;
+                const line = try emulator.nextLine(io, poll_ms) orelse continue;
                 const event = Event.parse(line) catch {
                     pass(io, slot.pipe, line);
                     pass(io, slot.pipe, "\n");
@@ -1064,7 +1060,8 @@ const Bench = if (!builtin.is_test) void else struct {
     environment: Environment,
 
     fn init(self: *Bench) !void {
-        const ends = try std.Io.Threaded.pipe2(.{});
+        // A program that kept the writing end would keep the host alive.
+        const ends = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
         self.* = .{
             .directory = std.testing.tmpDir(.{}),
             .framebuffer = undefined,
@@ -1289,6 +1286,24 @@ test "Alt+F4 lets a program save, and kills a frozen one with all it runs" {
     try bench.send("key down alt+f4\n");
     try std.testing.expectEqual(Leave.quit, (try bench.inFront(slot)).leave);
     try std.testing.expect(!try bench.grows("other"));
+}
+
+test "when the host goes, the program in front still has the time to save" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    const saving = "cd \"$(dirname \"$0\")\" || exit 1\necho up > up\nwhile read -r line; do echo \"$line\" >> heard; done\nsleep 0.3\necho saved > saved\n";
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "saving", .data = saving });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const slot = try bench.begin(.{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&path_buffer, "{s}/saving", .{bench.folder}) }, "up");
+    // The emulator closes its end. The writer is only replaced, for deinit.
+    bench.writer.close(io);
+    bench.writer = try bench.directory.dir.createFile(io, "unused", .{});
+    try std.testing.expectError(error.EndOfStream, bench.inFront(slot));
+    endAll(io);
+    try bench.expectText("saved", "saved\n");
 }
 
 test "a program that takes the volume keys gets Alt+F4 too" {

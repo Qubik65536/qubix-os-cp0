@@ -6,14 +6,19 @@
 //!
 //! Apps made for the stock system find its interface too, except on Windows: the same
 //! framebuffer, and a pipe with the key events of Linux. See stock_input.rs.
+//!
+//! An app ends as on the device: it hears that it leaves the front, its input ends, and it is
+//! stopped only when it takes too long. A thread waits for that, so that the window doesn't.
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 
@@ -26,6 +31,15 @@ pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 170;
 /// The largest render scale that the kit supports.
 pub const MAX_SCALE: usize = 4;
+
+/// How long an app may take to end. Qubix OS gives its own open apps 5 seconds: see quit_all_ms in
+/// kit/child.zig.
+const GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 6 });
+/// How often to look whether it has ended.
+const END_POLL: Duration = Duration::from_millis(10);
+
+/// The apps that were asked to end and haven't yet.
+static ENDING: AtomicUsize = AtomicUsize::new(0);
 
 /// One rendered frame in RGB565, little-endian.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -63,14 +77,38 @@ impl Frame {
     }
 }
 
-pub struct AppProcess {
+/// What an app has until it ends.
+struct Running {
     child: Child,
-    input: Option<ChildStdin>,
     framebuffer: PathBuf,
     #[cfg(unix)]
     stock_input: StockInput,
+}
+
+impl Running {
+    /// Waits until the app has ended, and stops it when the time is up. What it kept paused ends
+    /// too: Linux and macOS end the stopped programs of one that is gone.
+    fn finish(mut self) {
+        let start = Instant::now();
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if start.elapsed() >= GRACE {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                break;
+            }
+            thread::sleep(END_POLL);
+        }
+        let _ = fs::remove_file(&self.framebuffer);
+    }
+}
+
+pub struct AppProcess {
+    /// Always there, until the app is dropped.
+    running: Option<Running>,
+    input: Option<ChildStdin>,
     log: Receiver<String>,
     has_exited: bool,
+    has_ended: Arc<AtomicBool>,
 }
 
 impl AppProcess {
@@ -108,23 +146,29 @@ impl AppProcess {
         let (sender, log) = channel();
         if let Some(stderr) = child.stderr.take() {
             thread::spawn(move || {
+                // Read to the end also when nobody listens: an app that ends may still write.
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    if sender.send(line).is_err() {
-                        break;
-                    }
+                    let _ = sender.send(line);
                 }
             });
         }
         let input = child.stdin.take();
-        Ok(Self {
+        let running = Running {
             child,
-            input,
             framebuffer,
             #[cfg(unix)]
             stock_input,
-            log,
-            has_exited: false,
-        })
+        };
+        Ok(Self { running: Some(running), input, log, has_exited: false, has_ended: Arc::default() })
+    }
+
+    fn running(&self) -> &Running {
+        self.running.as_ref().expect("it runs until it is dropped")
+    }
+
+    /// Becomes true when the app has ended after it was dropped.
+    pub fn end_flag(&self) -> Arc<AtomicBool> {
+        self.has_ended.clone()
     }
 
     /// Sends one event. Events to an app that has exited are dropped.
@@ -140,26 +184,29 @@ impl AppProcess {
     pub fn send_key(&mut self, name: &str, state: KeyState) {
         self.send(&format!("key {} {name}", state.word()));
         #[cfg(unix)]
-        self.stock_input.send_key(name, state);
+        if let Some(running) = &mut self.running {
+            running.stock_input.send_key(name, state);
+        }
     }
 
     /// Reads the framebuffer. Returns nothing while the app is in the middle of resizing it.
     pub fn read_frame(&self) -> Option<Frame> {
         let mut data = Vec::new();
-        File::open(&self.framebuffer).and_then(|mut file| file.read_to_end(&mut data)).ok()?;
+        File::open(&self.running().framebuffer).and_then(|mut file| file.read_to_end(&mut data)).ok()?;
         Frame::from_data(data)
     }
 
     /// The process ID, as long as the app runs.
     pub fn running_pid(&self) -> Option<u32> {
-        (!self.has_exited).then(|| self.child.id())
+        (!self.has_exited).then(|| self.running().child.id())
     }
 
     /// New log lines, including one when the app exits.
     pub fn read_log(&mut self) -> Vec<String> {
         let mut lines: Vec<String> = self.log.try_iter().collect();
         if !self.has_exited
-            && let Ok(Some(status)) = self.child.try_wait()
+            && let Some(running) = &mut self.running
+            && let Ok(Some(status)) = running.child.try_wait()
         {
             self.has_exited = true;
             lines.push(format!("The app has exited ({status})."));
@@ -169,11 +216,27 @@ impl AppProcess {
 }
 
 impl Drop for AppProcess {
+    /// Asks the app to end, and leaves the waiting to a thread.
     fn drop(&mut self) {
+        // Editor writes its draft when it leaves the front.
+        self.send("focus off");
         self.input = None;
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = fs::remove_file(&self.framebuffer);
+        let Some(running) = self.running.take() else { return };
+        let has_ended = self.has_ended.clone();
+        ENDING.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || {
+            running.finish();
+            has_ended.store(true, Ordering::SeqCst);
+            ENDING.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+}
+
+/// Waits until every app that was dropped has ended, before the emulator itself ends.
+pub fn wait_for_ends() {
+    let start = Instant::now();
+    while ENDING.load(Ordering::SeqCst) > 0 && start.elapsed() < GRACE + Duration::from_secs(1) {
+        thread::sleep(END_POLL);
     }
 }
 
@@ -190,7 +253,6 @@ pub fn find_system() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -310,10 +372,104 @@ mod tests {
     #[test]
     fn dropping_the_process_removes_the_framebuffer() {
         let app = spawn_system();
-        let framebuffer = app.framebuffer.clone();
+        let framebuffer = app.running().framebuffer.clone();
         assert!(framebuffer.exists());
         drop(app);
-        assert!(!framebuffer.exists());
+        assert!(eventually(|| !framebuffer.exists()));
+    }
+
+    /// A script in place of an app, in a folder of its own.
+    #[cfg(unix)]
+    fn spawn_script(name: &str, script: &str) -> (AppProcess, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("qubix-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("a folder");
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]).current_dir(&folder);
+        (AppProcess::spawn_command(command).expect("the script starts"), folder)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_app_gets_the_end_of_its_input_and_time_to_save() {
+        let (mut app, folder) = spawn_script("saving", "cat > heard; sleep 0.3; echo done >> heard; echo late >&2");
+        app.send("clock 14:07");
+        let has_ended = app.end_flag();
+        let start = Instant::now();
+        drop(app);
+        assert!(start.elapsed() < Duration::from_millis(200), "the window waited");
+        assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
+        let heard = fs::read_to_string(folder.join("heard")).expect("what it heard");
+        fs::remove_dir_all(folder).expect("the folder goes");
+        assert_eq!(heard, "clock 14:07\nfocus off\ndone\n");
+    }
+
+    /// Waits until the app shows another frame than this one, for a moment.
+    fn next_frame(app: &AppProcess, last: &Option<Frame>) -> Option<Frame> {
+        let mut shown = (last.clone(), Instant::now());
+        eventually(|| {
+            let frame = app.read_frame();
+            if frame != shown.0 {
+                shown = (frame, Instant::now());
+            }
+            shown.0 != *last && shown.1.elapsed() > Duration::from_millis(400)
+        });
+        shown.0
+    }
+
+    /// Editor keeps what isn't saved, in front and while it is paused behind Home.
+    #[cfg(unix)]
+    #[test]
+    fn editor_keeps_its_draft_when_the_emulator_ends() {
+        for is_paused in [false, true] {
+            let home = std::env::temp_dir().join(format!("qubix-draft-{is_paused}-{}", std::process::id()));
+            fs::create_dir_all(&home).expect("a home folder");
+            fs::write(home.join("notes.md"), "").expect("a file");
+            let mut command = Command::new(find_system().expect("build the system first"));
+            command.env("QUBIX_HOME", &home).env("HOME", &home).env("QUBIX_APPS", home.join("apps"));
+            // Nothing outside its own folder decides where the draft goes.
+            command.env_remove("XDG_STATE_HOME").env_remove("XDG_CONFIG_HOME").env("QUBIX_AUDIO_OUT", "none");
+            let mut app = AppProcess::spawn_command(command).expect("the system starts");
+            let press = |app: &mut AppProcess, name: &str| {
+                app.send(&format!("key down {name}"));
+                app.send(&format!("key up {name}"));
+            };
+            let start = next_frame(&app, &None);
+            for name in ["space", "e", "d", "i"] {
+                press(&mut app, name);
+            }
+            let found = next_frame(&app, &start);
+            press(&mut app, "enter");
+            let opened = next_frame(&app, &found);
+            press(&mut app, "enter");
+            let editing = next_frame(&app, &opened);
+            let has_draft =
+                || fs::read_dir(home.join(".local/state/qubix/editor")).is_ok_and(|mut files| files.next().is_some());
+            press(&mut app, "a");
+            if is_paused {
+                app.send("key down esc");
+                thread::sleep(Duration::from_millis(3500));
+                app.send("key up esc");
+                next_frame(&app, &editing);
+            }
+            let has_ended = app.end_flag();
+            drop(app);
+            assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
+            let kept = has_draft();
+            fs::remove_dir_all(&home).expect("the folder goes");
+            assert!(kept, "no draft, paused: {is_paused}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_app_that_goes_on_is_stopped_after_a_while() {
+        let (app, folder) = spawn_script("stubborn", "exec sleep 60");
+        let has_ended = app.end_flag();
+        let start = Instant::now();
+        drop(app);
+        assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
+        assert!(start.elapsed() >= GRACE);
+        fs::remove_dir_all(folder).expect("the folder goes");
     }
 
     #[test]

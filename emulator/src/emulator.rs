@@ -2,9 +2,12 @@
 //! The side panel is in panel.rs.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -61,6 +64,19 @@ pub fn window_size(zoom: f32, panel_open: bool) -> Size<Pixels> {
     size(px((keyboard::SKIN.0 * scale + panel).ceil()), px((keyboard::SKIN.1 * scale).ceil()))
 }
 
+/// A file for a screenshot, with a number when another one has the name already.
+fn create_screenshot(directory: &Path, name: &str) -> io::Result<(String, File)> {
+    fs::create_dir_all(directory)?;
+    let mut number = 1;
+    loop {
+        let name = if number == 1 { format!("{name}.png") } else { format!("{name}-{number}.png") };
+        match File::create_new(directory.join(&name)) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            created => return created.map(|file| (name, file)),
+        }
+    }
+}
+
 pub struct Emulator {
     pub path: PathBuf,
     /// An installed app that Qubix OS opens at its first start, from QUBIX_OPEN. A restart
@@ -69,7 +85,11 @@ pub struct Emulator {
     /// What the panel offers to run: Qubix OS and the built apps.
     pub choices: Vec<Choice>,
     pub app: Option<AppProcess>,
+    /// Whether the app before has ended. The next one starts after it, as they share files.
+    ending: Option<Arc<AtomicBool>>,
     pub entries: Vec<Entry>,
+    /// Name the characters that are typed in the events. Off, they stay out of the memory too.
+    pub shows_characters: bool,
     pub frame: Option<Frame>,
     image: Option<Arc<RenderImage>>,
     /// Monitor pixels for each pixel of the display in `image`.
@@ -128,7 +148,9 @@ impl Emulator {
             open_at_start: std::env::var("QUBIX_OPEN").ok(),
             choices: Vec::new(),
             app: None,
+            ending: None,
             entries: Vec::new(),
+            shows_characters: false,
             frame: None,
             image: None,
             image_pixels: 0,
@@ -156,6 +178,19 @@ impl Emulator {
             focus: cx.focus_handle(),
             _polling: polling,
         };
+        cx.on_app_quit(|emulator, _| {
+            emulator.app = None;
+            app_process::wait_for_ends();
+            async {}
+        })
+        .detach();
+        cx.observe_window_activation(window, |emulator, window, cx| {
+            // What comes up in another window never gets here.
+            if !window.is_window_active() {
+                emulator.release_host_keys(cx);
+            }
+        })
+        .detach();
         emulator.restart(cx);
         emulator
     }
@@ -198,10 +233,25 @@ impl Emulator {
             self.sent_at = Some(Instant::now());
         }
         // Repeats would fill the log.
-        match state {
-            KeyState::Down => self.log(Source::Key, format!("↓ {name}")),
-            KeyState::Up => self.log(Source::Key, format!("↑ {name}")),
-            KeyState::Repeat => {}
+        let arrow = match state {
+            KeyState::Down => "↓",
+            KeyState::Up => "↑",
+            KeyState::Repeat => return,
+        };
+        let name = if self.shows_characters { name } else { keyboard::without_character(name) };
+        self.log(Source::Key, format!("{arrow} {name}"));
+    }
+
+    /// Names the typed characters in the events from now on, or takes them out again.
+    pub fn show_characters(&mut self, on: bool) {
+        self.shows_characters = on;
+        if on {
+            return;
+        }
+        for entry in self.entries.iter_mut().filter(|entry| entry.source == Source::Key) {
+            if let Some((arrow, name)) = entry.text.split_once(' ') {
+                entry.text = format!("{arrow} {}", keyboard::without_character(name)).into();
+            }
         }
     }
 
@@ -228,13 +278,37 @@ impl Emulator {
     /// Runs another app instead, with the same device state.
     pub fn switch_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.path = path;
+        // What was typed in one app isn't for those who look at the next one.
+        self.entries.clear();
         self.restart(cx);
     }
 
-    /// Starts or restarts the app and sends it the state of the device. Looks again for built apps.
+    /// Starts or restarts the app. One that runs is asked to end first, and may take a moment to
+    /// save. Looks again for built apps.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.choices = apps::find(app_process::find_system());
-        self.app = None;
+        let has_exited = self.has_quit();
+        if let Some(app) = self.app.take() {
+            self.pressed_by_mouse.clear();
+            self.pressed_by_host.clear();
+            if !has_exited {
+                self.ending = Some(app.end_flag());
+                self.log(Source::Emulator, "Asked the app to end.");
+            }
+        }
+        if self.ending.is_none() {
+            self.start(cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the app is being asked to end, before the next one starts.
+    pub fn is_ending(&self) -> bool {
+        self.ending.is_some()
+    }
+
+    /// Starts the app and sends it the state of the device.
+    fn start(&mut self, cx: &mut Context<Self>) {
         let mut command = Command::new(&self.path);
         command.env_remove("QUBIX_OPEN");
         if let Some(name) = self.open_at_start.take() {
@@ -265,6 +339,10 @@ impl Emulator {
 
     /// Runs at every poll: follows the monitor, sends the time, and shows new frames.
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ending.as_ref().is_some_and(|has_ended| has_ended.load(Ordering::SeqCst)) {
+            self.ending = None;
+            self.start(cx);
+        }
         // The window may have moved to a monitor with another pixel density.
         let zoom = snap_zoom(self.zoom, window.scale_factor());
         if zoom != self.zoom {
@@ -343,13 +421,14 @@ impl Emulator {
             let [red, green, blue] = frame.rgb(x as usize, y as usize);
             Rgba([red, green, blue, 255])
         });
-        let name = chrono::Local::now().format("qubix-%Y-%m-%d-%H%M%S.png").to_string();
+        let name = chrono::Local::now().format("qubix-%Y-%m-%d-%H%M%S").to_string();
         let directory = std::env::home_dir().unwrap_or_default().join("Pictures");
-        let saved = std::fs::create_dir_all(&directory)
-            .map_err(anyhow::Error::from)
-            .and_then(|()| Ok(screenshot.save(directory.join(&name))?));
+        let saved = create_screenshot(&directory, &name).map_err(anyhow::Error::from).and_then(|(name, mut file)| {
+            screenshot.write_to(&mut file, image::ImageFormat::Png)?;
+            Ok(name)
+        });
         match saved {
-            Ok(()) => self.log(Source::Emulator, format!("Saved Pictures/{name}.")),
+            Ok(name) => self.log(Source::Emulator, format!("Saved Pictures/{name}.")),
             Err(error) => self.log(Source::Emulator, format!("The screenshot isn't saved: {error}.")),
         }
         cx.notify();
@@ -361,7 +440,7 @@ impl Emulator {
         match self.keys[index].action {
             KeyAction::Modify(modifier) => self.modifiers.toggle(modifier),
             action => {
-                if let Some(name) = keyboard::key_name(action, self.modifiers) {
+                if let Some(name) = keyboard::key_name(action, self.modifiers.with(self.host_modifiers)) {
                     self.send_key(&name, KeyState::Down);
                     self.pressed_by_mouse.insert(index, name);
                 }
@@ -379,6 +458,17 @@ impl Emulator {
             self.send_key(&name, KeyState::Up);
             cx.notify();
         }
+    }
+
+    /// Releases every key held on the computer.
+    fn release_host_keys(&mut self, cx: &mut Context<Self>) {
+        let names: Vec<String> = self.pressed_by_host.drain().map(|(_, name)| name).collect();
+        for name in names {
+            self.send_key(&name, KeyState::Up);
+        }
+        self.host_modifiers = StickyModifiers::default();
+        self.send_modifiers();
+        cx.notify();
     }
 
     /// Whether the program has ended, such as an app after Esc on its first screen.
@@ -411,11 +501,18 @@ impl Emulator {
             return;
         }
         let typed = stroke.key_char.as_deref();
-        if let Some(name) =
-            keyboard::from_host_key(&stroke.key, typed, modifiers.control, modifiers.alt, modifiers.shift)
-        {
+        let host = StickyModifiers {
+            shift: modifiers.shift,
+            ctrl: modifiers.control,
+            alt: modifiers.alt,
+            ..StickyModifiers::default()
+        };
+        if let Some(name) = keyboard::from_both(&self.keys, &stroke.key, typed, host, self.modifiers) {
             self.send_key(&name, KeyState::Down);
             self.pressed_by_host.insert(stroke.key.clone(), name);
+            // A clicked modifier is for one key, whichever keyboard that is on.
+            self.modifiers = StickyModifiers::default();
+            self.send_modifiers();
             cx.stop_propagation();
             cx.notify();
         }
@@ -701,6 +798,136 @@ mod tests {
             emulator.press_key(keyboard::find(&emulator.keys, "a").expect("the A key"), cx);
             assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers none");
         });
+    }
+
+    fn click_modifier(emulator: &Entity<Emulator>, modifier: keyboard::Modifier, cx: &mut VisualTestContext) {
+        emulator.update(cx, |emulator, cx| {
+            let index = emulator.keys.iter().position(|key| key.action == KeyAction::Modify(modifier));
+            emulator.press_key(index.expect("the modifier"), cx);
+        });
+    }
+
+    fn host_key(name: &'static str, cx: &mut VisualTestContext) -> Keystroke {
+        let stroke = Keystroke::parse(name).expect("a key");
+        cx.simulate_event(KeyDownEvent { keystroke: stroke.clone(), is_held: false, prefer_character_input: false });
+        stroke
+    }
+
+    #[gpui_kit::test]
+    fn a_clicked_modifier_applies_to_one_host_key(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        click_modifier(&emulator, keyboard::Modifier::Fn, cx);
+        let stroke = host_key("h", cx);
+        emulator.read_with(cx, |emulator, _| {
+            assert_eq!(emulator.pressed_by_host["h"], "help");
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers none");
+        });
+        // It repeats and comes up as what it went down as.
+        cx.simulate_event(KeyDownEvent { keystroke: stroke.clone(), is_held: true, prefer_character_input: false });
+        emulator.read_with(cx, |emulator, _| assert_eq!(emulator.pressed_by_host["h"], "help"));
+        cx.simulate_event(KeyUpEvent { keystroke: stroke });
+        host_key("h", cx);
+        emulator.read_with(cx, |emulator, _| {
+            let keys: Vec<_> = emulator.entries.iter().filter(|entry| entry.source == super::Source::Key).collect();
+            let texts: Vec<&str> = keys.iter().map(|entry| entry.text.as_ref()).collect();
+            assert_eq!(texts, ["↓ help", "↑ help", "↓ Character"]);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_modifier_of_the_host_applies_to_a_clicked_key(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        cx.simulate_modifiers_change(Modifiers::shift());
+        emulator.update(cx, |emulator, cx| {
+            let a = keyboard::find(&emulator.keys, "a").expect("the A key");
+            emulator.press_key(a, cx);
+            assert_eq!(emulator.pressed_by_mouse[&a], "shift+a");
+            // It is still held there.
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers shift");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn keys_come_up_when_another_window_gets_the_keyboard(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.simulate_modifiers_change(Modifiers::shift());
+        host_key("shift-a", cx);
+        cx.deactivate_window();
+        emulator.read_with(cx, |emulator, _| {
+            assert!(emulator.pressed_by_host.is_empty());
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers none");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn typed_characters_stay_out_of_the_events_until_they_are_wanted(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        let keys = |emulator: &Emulator| -> Vec<String> {
+            let of_keys = emulator.entries.iter().filter(|entry| entry.source == super::Source::Key);
+            of_keys.map(|entry| entry.text.to_string()).collect()
+        };
+        emulator.update(cx, |emulator, cx| {
+            for name in ["shift+s", "enter"] {
+                emulator.send_key(name, keyboard::KeyState::Down);
+            }
+            assert_eq!(keys(emulator), ["↓ Character", "↓ enter"]);
+            // What was typed before stays hidden.
+            emulator.show_characters(true);
+            emulator.send_key("x", keyboard::KeyState::Up);
+            assert_eq!(keys(emulator), ["↓ Character", "↓ enter", "↑ x"]);
+            emulator.show_characters(false);
+            assert_eq!(keys(emulator), ["↓ Character", "↓ enter", "↑ Character"]);
+            // Another app starts with an empty list.
+            emulator.switch_to(emulator.path.clone(), cx);
+            assert!(keys(emulator).is_empty());
+        });
+    }
+
+    #[test]
+    fn a_second_screenshot_of_a_second_gets_a_number() {
+        let folder = std::env::temp_dir().join(format!("qubix-shots-{}", std::process::id()));
+        let names = ["a", "a", "a", "b"].map(|name| super::create_screenshot(&folder, name).expect("a file").0);
+        std::fs::remove_dir_all(&folder).expect("the folder goes");
+        assert_eq!(names, ["a.png", "a-2.png", "a-3.png", "b.png"]);
+    }
+
+    /// The next app starts when the one before has saved, and the window goes on meanwhile.
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn an_app_ends_before_the_next_one_starts(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        cx.update(gpui_kit::init);
+        let folder = std::env::temp_dir().join(format!("qubix-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let script = |name: &str, text: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\ncd '{}'\n{text}", folder.display())).expect("a script");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("it may run");
+            path
+        };
+        let first = script("first", "cat > heard\nsleep 0.3\necho saved > order\n");
+        let second = script("second", "echo started >> order\ncat > /dev/null\n");
+        let (emulator, cx) = cx.add_window_view(|window, cx| Emulator::new(first, false, window, cx));
+        let start = std::time::Instant::now();
+        emulator.update(cx, |emulator, cx| {
+            emulator.switch_to(second, cx);
+            assert!(emulator.is_ending() && emulator.app.is_none());
+        });
+        assert!(start.elapsed() < std::time::Duration::from_millis(200), "the window waited");
+        let mut order = String::new();
+        for _ in 0..500 {
+            cx.executor().advance_clock(super::POLL_INTERVAL);
+            cx.run_until_parked();
+            order = std::fs::read_to_string(folder.join("order")).unwrap_or_default();
+            if order.contains("started") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::fs::remove_dir_all(&folder).expect("the folder goes");
+        assert_eq!(order, "saved\nstarted\n");
     }
 
     #[gpui_kit::test]

@@ -16,6 +16,9 @@ pub const FONT: &str = "Monaspace Krypton";
 
 /// The caps as the event protocol names them, and as the panel shows them.
 pub const CAPS: [&str; 3] = ["none", "lora", "cc1101"];
+/// What the caps in the panel do and don't do, unless QUBIX_HARDWARE is real. See kit/hardware.zig.
+const CAP_NOTE: &str = "Apps only read its name. They use no hardware.";
+const REAL_CAP_NOTE: &str = "QUBIX_HARDWARE is real: apps use this computer's hardware.";
 const CAP_LABELS: [&str; 3] = ["None", "LoRa", "CC1101"];
 const CAP_FUNCTIONS: [&str; 3] = ["No Cap", "LoRa + GPS", "Radio + NFC"];
 const BATTERY_SEGMENTS: u8 = 20;
@@ -191,6 +194,7 @@ impl Emulator {
                             .child(name)
                             .child(div().text_color(palette.text).child(match pid {
                                 Some(pid) => format!("PID {pid}"),
+                                None if self.is_ending() => "Ending".into(),
                                 None => "Exited".into(),
                             })),
                     )
@@ -201,9 +205,10 @@ impl Emulator {
             )
     }
 
-    /// Qubix OS and every built app. Choosing one restarts the emulator with it.
+    /// Qubix OS and the apps. Choosing one restarts the emulator with it.
     fn render_apps(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut choices = div().flex().flex_wrap().gap_1();
+        // Three rows, and the others behind them: the state and the events stay in view.
+        let mut choices = div().id("apps").flex().flex_wrap().gap_1().max_h(px(74.0)).overflow_y_scroll();
         for choice in &self.choices {
             let name: SharedString = choice.name.clone().into();
             let path = choice.path.clone();
@@ -232,7 +237,11 @@ impl Emulator {
             );
         }
         div().child(choices).child(
-            div().mt_1().text_size(px(11.0)).text_color(palette.text).child("./qubix run <app> adds an app here."),
+            div()
+                .mt_1()
+                .text_size(px(11.0))
+                .text_color(palette.text)
+                .child("Home's apps, then those built alone. Scroll."),
         )
     }
 
@@ -365,7 +374,7 @@ impl Emulator {
     }
 
     fn render_caps(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut caps = div().mt_1().flex().gap_2();
+        let mut caps = div().flex().gap_2();
         for (index, name) in CAPS.into_iter().enumerate() {
             let select = cx.listener(move |emulator: &mut Self, _: &ClickEvent, _, cx| {
                 emulator.cap = index;
@@ -376,7 +385,23 @@ impl Emulator {
             let label = CAP_LABELS[index];
             caps = caps.child(card(palette, label, self.cap == index).child(label).child(function).on_click(select));
         }
-        caps
+        let is_real = std::env::var("QUBIX_HARDWARE").is_ok_and(|value| value == "real");
+        let note = if is_real { REAL_CAP_NOTE } else { CAP_NOTE };
+        div()
+            .child(row(palette, "Reported Cap"))
+            .child(caps)
+            .child(div().mt_1().text_size(px(11.0)).text_color(palette.text).child(note))
+    }
+
+    /// The switch that names the characters that are typed.
+    fn render_characters(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let is_on = self.shows_characters;
+        row(palette, "Typed Characters").child(chip(palette, if is_on { "Shown" } else { "Hidden" }, is_on).on_click(
+            cx.listener(|emulator, _, _, cx| {
+                emulator.show_characters(!emulator.shows_characters);
+                cx.notify();
+            }),
+        ))
     }
 
     fn render_events(&self, palette: Palette) -> impl IntoElement + use<> {
@@ -469,6 +494,7 @@ impl Emulator {
                     .child(self.render_wifi(palette, cx))
                     .child(self.render_caps(palette, cx))
                     .child(heading(palette, "Events"))
+                    .child(self.render_characters(palette, cx))
                     .child(self.render_events(palette))
                     .child(self.render_latency(palette, cx)),
             )

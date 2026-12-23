@@ -242,6 +242,29 @@ pub fn from_host_key(key: &str, typed: Option<&str>, ctrl: bool, alt: bool, shif
     Some(with_modifiers(name, ctrl, alt, shift, false))
 }
 
+/// The key name for a keystroke on the host computer while modifiers of the device are clicked:
+/// the key then does what the key of the device with its legend does.
+pub fn from_both(
+    keys: &[Key],
+    key: &str,
+    typed: Option<&str>,
+    host: StickyModifiers,
+    clicked: StickyModifiers,
+) -> Option<String> {
+    if clicked == StickyModifiers::default() {
+        return from_host_key(key, typed, host.ctrl, host.alt, host.shift);
+    }
+    let all = clicked.with(host);
+    // Without what the host's own layers make of it.
+    let base = from_host_key(key, None, false, false, false)?;
+    let on_device = keys.iter().find(|key| matches!(key.action, Input(own, ..) if own == base));
+    match on_device {
+        Some(on_device) => key_name(on_device.action, all),
+        // The device has it on a layer of its own, such as an arrow, or not at all.
+        None => Some(with_modifiers(base, all.ctrl, all.alt, all.shift, all.symbol)),
+    }
+}
+
 /// The protocol's line for the modifiers that are down, such as `modifiers shift fn`.
 pub fn modifiers_line(modifiers: StickyModifiers) -> String {
     let named = [
@@ -264,6 +287,13 @@ pub fn without_modifiers(name: &str) -> &str {
         }
     }
     name
+}
+
+/// A key name for a list that others may see: a key that types says only that it does. With Ctrl or
+/// Alt it is a command, and shows.
+pub fn without_character(name: &str) -> &str {
+    let types = matches!(without_modifiers(name), "space") || without_modifiers(name).chars().count() == 1;
+    if types && !name.starts_with("ctrl+") && !name.starts_with("alt+") { "Character" } else { name }
 }
 
 /// The key of the device that produces this name, so that it moves when you type on the host.
@@ -338,6 +368,41 @@ mod tests {
         assert_eq!(from_host_key("a", Some("A"), false, false, true).as_deref(), Some("shift+a"));
         assert_eq!(from_host_key("tab", None, true, false, true).as_deref(), Some("ctrl+shift+tab"));
         assert_eq!(from_host_key("é", Some("é"), false, false, false), None);
+    }
+
+    #[test]
+    fn a_clicked_modifier_counts_for_a_key_of_the_host() {
+        let keys = keys();
+        let none = StickyModifiers::default();
+        let function = StickyModifiers { function: true, ..none };
+        let symbol = StickyModifiers { symbol: true, ..none };
+        let shift = StickyModifiers { shift: true, ..none };
+        let ctrl = StickyModifiers { ctrl: true, ..none };
+        let name = |key, typed, host, clicked| from_both(&keys, key, typed, host, clicked);
+        assert_eq!(name("h", Some("h"), none, function).as_deref(), Some("help"));
+        assert_eq!(name("tab", None, none, function).as_deref(), Some("fn+tab"));
+        assert_eq!(name("1", Some("1"), none, shift).as_deref(), Some("shift+!"));
+        assert_eq!(name("a", Some("a"), none, symbol).as_deref(), Some("sym+;"));
+        assert_eq!(name("a", Some("a"), none, shift).as_deref(), Some("shift+a"));
+        // One clicked and one held.
+        assert_eq!(name("c", Some("C"), shift, ctrl).as_deref(), Some("ctrl+shift+c"));
+        assert_eq!(name("f", Some("F"), shift, function).as_deref(), Some("shift+up"));
+        // A key that the device has on a layer only.
+        assert_eq!(name("up", None, none, shift).as_deref(), Some("shift+up"));
+        assert_eq!(name("[", Some("["), none, ctrl).as_deref(), Some("ctrl+["));
+        // Without a click nothing changes.
+        assert_eq!(name("1", Some("!"), shift, none).as_deref(), Some("shift+!"));
+        assert_eq!(name("é", Some("é"), none, function), None);
+    }
+
+    #[test]
+    fn a_list_names_no_character_that_was_typed() {
+        for name in ["a", "shift+a", "sym+!", "+", "shift++", "space", "shift+space"] {
+            assert_eq!(without_character(name), "Character", "{name}");
+        }
+        for name in ["enter", "shift+tab", "ctrl+c", "alt+x", "f1", "up", "backspace", "fn+space"] {
+            assert_eq!(without_character(name), name);
+        }
     }
 
     #[test]

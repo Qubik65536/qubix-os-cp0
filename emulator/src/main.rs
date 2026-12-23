@@ -4,7 +4,7 @@
 //!     cargo run -- path/to/app  runs another app
 //!     cargo run -- --panel      starts with the side panel open
 //!
-//! The panel also offers every app in apps/ that has been built, for example with ./qubix run.
+//! The panel also offers the apps, see apps.rs.
 
 mod app_process;
 mod apps;
@@ -56,7 +56,17 @@ fn main() {
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         panel::load_fonts(cx);
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        // Closing the window ends the app in it, and the emulator waits for that without a window.
+        cx.on_action(|_: &Quit, cx| {
+            for window in cx.windows() {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+        cx.on_app_quit(|_| {
+            app_process::wait_for_ends();
+            async {}
+        })
+        .detach();
         let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
         cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
