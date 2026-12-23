@@ -40,7 +40,7 @@ jobs:
             libxkbcommon-x11-dev libvulkan1 mesa-vulkan-drivers
 
       - name: Build the system
-        run: zig build -Doptimize=fast
+        run: zig build -Doptimize=fast -Dstrip
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emulator

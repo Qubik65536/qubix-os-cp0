@@ -105,6 +105,8 @@ jobs:
           mkdir download
           cp zig-out/bin/qubix-* emulator/target/debug/qubix-emulator* download/
           rm -f download/*.d download/*.pdb
+          # On Linux the information for debuggers is inside the programs, and most of their size.
+          if [ "${{ matrix.name }}" = linux ]; then strip --strip-debug download/*; fi
       - uses: actions/upload-artifact@v7
         with:
           name: qubix-emulator-${{ matrix.name }}

@@ -18,6 +18,10 @@ libc = "0.2"
 [dev-dependencies]
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }
 
+# The names of all functions would double the size of the download.
+[profile.release]
+strip = true
+
 # Debug builds of the drawing code are too slow to use.
 [profile.dev.package."*"]
 opt-level = 2
