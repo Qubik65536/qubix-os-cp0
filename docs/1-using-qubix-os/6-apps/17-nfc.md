@@ -57,6 +57,7 @@ To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step
 | `This tag has no message, but other data. Overwrite it?` | Something else may use the tag. Choose **Cancel**, unless you know that nobody needs the data. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
 | `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
+| `The result is unknown.` | The tag moved away at the very end. Hold the same tag again: NFC reads it and says whether the message is there. |
 | `Writing stopped before the end.` | The tag moved away, or you left NFC. Hold the tag against the cap again, and press Enter. |
 | `Tap isn't built for this cap yet.` | Write a tag instead. |
 

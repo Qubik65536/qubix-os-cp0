@@ -162,7 +162,7 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
 | 9 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
-| 10 | Take the tag away in the middle of writing. | A message says that the tag is gone, not `Written and verified.` | |
+| 10 | Take the tag away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
 | 11 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
 | 12 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
 | 13 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |

@@ -468,6 +468,8 @@ pub const FakeChip = struct {
     state: enum { idle, ready, half, selected } = .idle,
     writes: usize = 0,
     has_other_field: bool = false,
+    /// How many writes the tag takes until it has moved away.
+    writes_left: ?usize = null,
 
     fn register(self: *FakeChip, which: Register) *u8 {
         return &self.registers[@backingInt(which)];
@@ -488,6 +490,7 @@ pub const FakeChip = struct {
     fn transmit(self: *FakeChip, which: Command) void {
         const both = operation.receiver | operation.transmitter;
         const memory = self.memory orelse return self.silence();
+        if (self.writes_left == 0) return self.silence();
         if (self.register(.operation_control).* & both != both) return self.silence();
         const sent = self.fifo[0..self.fifo_len];
         if (which == .transmit_wupa) {
@@ -519,6 +522,7 @@ pub const FakeChip = struct {
         }
         @memcpy(memory[at..][0..4], sent[2..6]);
         self.writes += 1;
+        if (self.writes_left) |*left| left.* -= 1;
         self.answer(&.{acknowledge}, false);
     }
 

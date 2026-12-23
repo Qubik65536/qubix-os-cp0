@@ -50,10 +50,10 @@ pub const View = enum { read, info, music, share, write, tap, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
 
-pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, other_data, writing, done, failed, removed };
+pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, other_data, writing, done, failed, removed, unknown };
 
 /// The line at the bottom of Share, after a method has ended.
-pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, write_unfinished, card_read, card_timeout, card_cancelled, card_failed };
+pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, write_unfinished, write_unknown, card_read, card_timeout, card_cancelled, card_failed };
 
 const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -458,6 +458,17 @@ pub const Nfc = struct {
         return std.mem.eql(u8, again, self.memory[0..self.memory_len]);
     }
 
+    /// Reads the tag of an unknown result again, and says what is on it. Another tag settles nothing.
+    fn checkResult(self: *Nfc) void {
+        var buffer: [type2.max_bytes]u8 = undefined;
+        const memory = self.reader.read(&buffer) catch return;
+        const found_layout = type2.read(memory) catch return;
+        const wanted = type2.read(self.target[0..self.target_len]) catch return;
+        if (!std.mem.eql(u8, &found_layout.uid, &wanted.uid)) return;
+        self.step = if (std.mem.eql(u8, type2.message(memory, found_layout), self.shareMessage())) .done else if (found_layout.isEmpty()) .removed else .failed;
+        if (self.step == .done) self.is_unfinished = false;
+    }
+
     fn handleChange(self: *Nfc, change: readers.Change) void {
         // The field was off while NFC was away, so a tag that stayed is found again. It isn't news.
         const is_known = self.is_returning and change == .arrived and self.isShownTag();
@@ -471,6 +482,7 @@ pub const Nfc = struct {
                 },
                 // The result stays until Enter, also when the same tag is found again.
                 .done => {},
+                .unknown => if (change == .arrived) self.checkResult(),
                 else => if (change == .arrived) self.checkTarget(),
             },
             .share, .tap, .compose => {},
@@ -496,7 +508,7 @@ pub const Nfc = struct {
     fn verify(self: *Nfc) void {
         var memory: [type2.max_bytes]u8 = undefined;
         const read_back = self.reader.read(&memory) catch {
-            self.step = .removed;
+            self.step = .unknown;
             return;
         };
         const read_layout = type2.read(read_back) catch {
@@ -512,7 +524,8 @@ pub const Nfc = struct {
             if (self.written == self.plan.count) return self.verify();
             const page: usize = self.plan.pages[self.written];
             self.reader.writePage(page, self.plan.image[page * type2.page_size ..][0..type2.page_size].*) catch {
-                self.step = .removed;
+                // The last page makes the message count, and the tag may have taken it without an answer.
+                self.step = if (self.written + 1 == self.plan.count) .unknown else .removed;
                 return;
             };
             self.written += 1;
@@ -532,6 +545,11 @@ pub const Nfc = struct {
         self.written = 0;
         self.is_unfinished = false;
         return true;
+    }
+
+    /// Whether this reader can present a card. The cap's chip can't yet.
+    fn canTap(self: *const Nfc) bool {
+        return self.reader == .simulated;
     }
 
     fn endCard(self: *Nfc, note: Note) void {
@@ -656,7 +674,7 @@ pub const Nfc = struct {
             const was_writing = self.step == .writing;
             const is_back = !was_writing or self.undoWrite();
             self.view_kind = .share;
-            self.note = if (!is_back) .write_unfinished else if (was_writing or self.step == .confirm) .write_cancelled else .choose;
+            self.note = if (self.step == .unknown) .write_unknown else if (!is_back) .write_unfinished else if (was_writing or self.step == .confirm) .write_cancelled else .choose;
             return;
         }
         if (!event.is(.enter)) return;
@@ -670,8 +688,9 @@ pub const Nfc = struct {
             .failed, .removed => if (self.reader.isPresent()) self.checkTarget() else {
                 self.step = .waiting;
             },
+            .unknown => if (self.reader.isPresent()) self.checkResult(),
             // A message too large for the tag can still go by tap, which has no size to fill.
-            .too_small => {
+            .too_small => if (self.canTap()) {
                 self.view_kind = .share;
                 self.method = .tap;
                 self.choose();
@@ -1064,6 +1083,7 @@ pub const Nfc = struct {
             .written => "Written and verified.",
             .write_cancelled => "Cancelled. The tag is unchanged.",
             .write_unfinished => "The tag left too soon. Write it again.",
+            .write_unknown => "The tag may hold it. Read it to see.",
             .card_read => "Read once. The card has ended.",
             .card_timeout => "30 seconds passed. The card ended.",
             .card_cancelled => "Cancelled. The card has ended.",
@@ -1081,7 +1101,7 @@ pub const Nfc = struct {
             .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else .{ "Hold a blank tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
             .used => .{ "This tag already holds a message.", "It stays unchanged. Try a blank one.", "Not Written" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
-            .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
+            .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), if (self.canTap()) "Try a larger tag, or share by tap." else "Try a larger tag.", "Not Written" },
             .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
             .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },
             .other_data => .{ ui.print("This {s} isn't blank.", .{chip}), "It has no message, but other data.", "" },
@@ -1089,6 +1109,7 @@ pub const Nfc = struct {
             .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter finishes." },
             .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not Verified" },
             .removed => .{ "Writing stopped before the end.", "Its message is empty. Try again.", "Not Written" },
+            .unknown => .{ "The result is unknown.", "Hold the same tag again to read it.", "Not Verified" },
         };
         const percent: u8 = if (self.plan.count == 0) 0 else @intCast(self.written * 100 / self.plan.count);
         ui.add(.{
@@ -1153,7 +1174,8 @@ pub const Nfc = struct {
                 .confirm => &.{ .{ .key = "Ent", .action = "Write" }, .{ .key = "Esc", .action = "Cancel" } },
                 .done => &.{.{ .key = "Ent", .action = "Done" }},
                 .failed, .removed => &.{ .{ .key = "Ent", .action = "Retry" }, .{ .key = "Esc", .action = "Back" } },
-                .too_small => &.{ .{ .key = "Ent", .action = "Share by Tap" }, .{ .key = "Esc", .action = "Back" } },
+                .unknown => &.{ .{ .key = "Ent", .action = "Read" }, .{ .key = "Esc", .action = "Back" } },
+                .too_small => if (!self.canTap()) &.{.{ .key = "Esc", .action = "Back" }} else &.{ .{ .key = "Ent", .action = "Share by Tap" }, .{ .key = "Esc", .action = "Back" } },
                 .writing => &.{.{ .key = "Esc", .action = "Cancel" }},
                 // The question gives its own.
                 .other_data => &.{},
@@ -1468,6 +1490,17 @@ test "without a reader that can share, a note says so instead of waiting for a t
     }
 }
 
+test "a message too large for the tag isn't offered by tap when the reader can't do that" {
+    const screen = startSamples();
+    var device: @import("st25r3916.zig").Device = undefined;
+    screen.reader = .{ .device = &device };
+    screen.view_kind = .write;
+    screen.step = .too_small;
+    for (screen.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, "Ent"));
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.too_small, screen.step);
+}
+
 test "a held Enter doesn't confirm a write" {
     const screen = startSamples();
     tapSample(screen, "01-note.tag");
@@ -1775,6 +1808,53 @@ test "a tag taken away while writing is left empty, and a failed check says so" 
     // Enter looks at the tag that is still there, and asks again. What it holds isn't known now.
     _ = pressNamed(screen, .enter);
     try std.testing.expectEqual(Step.other_data, screen.step);
+}
+
+test "a lost check says that the result is unknown, and reading the tag again settles it" {
+    const chips = @import("st25r3916.zig");
+    const Case = struct { is_written: bool, step: Step };
+    // The tag leaves before the last page, or right after it. The chip can't tell which.
+    for ([_]Case{ .{ .is_written = false, .step = .removed }, .{ .is_written = true, .step = .done } }) |case| {
+        var chip: chips.FakeChip = .{};
+        var device = try chips.startFake(&chip);
+        var buffer: [type2.max_bytes]u8 = undefined;
+        chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+        test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+        const screen = &test_screen;
+        screen.poll();
+        _ = pressCharacter(screen, 'n');
+        screen.draft.setText("Hi");
+        _ = pressNamed(screen, .enter);
+        _ = pressNamed(screen, .enter);
+        screen.checkTarget();
+        _ = pressNamed(screen, .enter);
+        try std.testing.expectEqual(Step.writing, screen.step);
+        chip.writes_left = screen.plan.count - @intFromBool(!case.is_written);
+        while (screen.step == .writing) screen.tick(40);
+        try std.testing.expectEqual(Step.unknown, screen.step);
+        renderBoth(screen);
+        // Esc doesn't claim more, on a copy of the screen.
+        test_leaving = screen.*;
+        _ = pressNamed(&test_leaving, .esc);
+        try std.testing.expectEqual(Note.write_unknown, test_leaving.note);
+        renderBoth(&test_leaving);
+        // Another tag settles nothing, and gets nothing written.
+        const memory = chip.memory.?;
+        const uid = chip.uid;
+        var other: [type2.max_bytes]u8 = undefined;
+        chip.uid[6] = 0x77;
+        chip.memory = type2.blank(.ntag213, chip.uid, &other);
+        chip.writes_left = null;
+        for (0..5) |_| screen.tick(250);
+        try std.testing.expectEqual(Step.unknown, screen.step);
+        try std.testing.expect((try type2.read(chip.memory.?)).isBlank());
+        chip.uid = uid;
+        chip.memory = memory;
+        chip.state = .idle;
+        for (0..5) |_| screen.tick(250);
+        try std.testing.expectEqual(case.step, screen.step);
+        renderBoth(screen);
+    }
 }
 
 test "a tag with other data is overwritten only after a question, and Cancel is selected" {

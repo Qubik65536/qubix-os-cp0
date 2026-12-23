@@ -16,7 +16,7 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
   ([geo URI](https://www.rfc-editor.org/rfc/rfc5870)) or a calendar event ([iCalendar](https://www.rfc-editor.org/rfc/rfc5545)). Tab shows the
   type, the ID and the size of the tag. Reading changes nothing.
 - **Share** passes on what was read, in the same format. **Write a Tag** needs a blank tag with enough room, asks, writes, and reads it back. A tag with
-  a message and a read-only tag stay as they are, and for a tag with other data a question comes first. A message that is too large for the tag says so, and Enter shares it by tap instead.
+  a message and a read-only tag stay as they are, and for a tag with other data a question comes first. A message that is too large for the tag says so, and Enter shares it by tap instead, with a reader that can do that.
 - **Sharing by tap** ends after one read, 30 seconds or Esc.
 - The ID of a tag is shown, but never written or shared.
 - **Note** is text of your own, up to 252 bytes. Esc in Share goes back to it.
@@ -35,6 +35,7 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 | The language of a note is `zh` when it has a Chinese character, else `en`. | A text record names its language. |
 | The link between a card and an album stays on the device. | The card can be any tag. |
 | The field of the reader is on only while you see NFC. It goes off before another app has the screen, and at the end. | Linux pauses NFC behind other apps, and the chip would keep its field on: it takes power, and phones notice it. |
+| A write whose last page or check gets no answer is `The result is unknown.`. The same tag, held again, is read and settles it. | The last page makes the message count. The tag may have taken it although its answer was lost, so neither written nor empty would be true. |
 | A write stops when you leave. Its pages aren't put back. | The system waits only a moment. The message of the tag is still empty, so nothing half written can be read. |
 | When you come back, the tag that is still there shows as you left it. If another reader is near, NFC says so and tries again by itself. | Leaving for a moment must not lose your place. |
 
