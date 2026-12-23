@@ -1,13 +1,13 @@
 # Games and Demos
 
-There are three small games, and a demo of what the screen can do. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
+There are three small games and two demos of what the screen can do. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
 
 | Trace | Bank Shot | Key Lab |
 | --- | --- | --- |
 | ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-Trace, Bank Shot and Key Lab are on the page of games on Home. Christmas Tree and the
-[catalogue](../3-system/17-app-templates.md) are on the page of demos after it.
+Trace, Bank Shot and Key Lab are on the page of games on Home. The [Catalogue](../3-system/17-app-templates.md) and Christmas
+Tree are on the page of demos after it.
 
 ### Trace
 
@@ -49,6 +49,6 @@ What you choose is kept for the next time, except a pause. When it can't be save
 
 ## Tested
 
-All four are tested headless, without a screen. Christmas Tree was also opened on the device, on Dec 21, 2026.
+All five are tested headless, without a screen. The Catalogue's tests are in [its template](../3-system/17-app-templates.md). Christmas Tree was also opened on the device, on Dec 21, 2026.
 
 **Next:** [The Hardware](../5-hardware.md) · **Back:** [The Design of the Apps](README.md)

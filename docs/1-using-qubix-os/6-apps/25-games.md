@@ -4,7 +4,12 @@
 | --- | --- | --- |
 | ![A trace goes around two chips to the first contact.](../../pictures/trace.png) | ![The first beam has bounced into a receiver.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-These are two small games, and three demos that show what the device can do. **Esc** leaves each of them.
+These are three small games and two demos, on two pages of Home. **Esc** leaves each of them.
+
+| Page | What Is on It |
+| --- | --- |
+| Games | Trace, Bank Shot and Key Lab |
+| Demos | Catalogue and Christmas Tree |
 
 ## Trace
 
