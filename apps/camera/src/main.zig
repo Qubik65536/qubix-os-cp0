@@ -55,8 +55,8 @@ fn findWebcam() sources.Source {
 
 fn openSource(io: std.Io, environment: *const std.process.Environ.Map) sources.Source {
     const chosen = environment.get("QUBIX_CAMERA") orelse {
-        // The emulator sets QUBIX_FRAMEBUFFER. It has no camera of its own.
-        if (environment.get("QUBIX_FRAMEBUFFER") != null) return sceneSource();
+        // The emulator has no camera of its own, and a lesson leaves the real one alone.
+        if (!kit.hardware.mayUse(environment)) return sceneSource();
         // The built-in camera first. Without one, the app looks for a webcam.
         camera.fallback = findWebcam;
         return openRpicam(io);

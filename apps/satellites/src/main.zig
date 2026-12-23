@@ -22,7 +22,8 @@ var folder_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const environment = init.environ_map;
-    const is_emulated = environment.get("QUBIX_FRAMEBUFFER") != null;
+    // A lesson on the device works in an empty folder too.
+    const takes_samples = kit.hardware.isEmulated(environment) or !kit.hardware.mayUse(environment);
     const is_manual = if (environment.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
     const folder = kit.paths.data(environment, "satellites", &folder_buffer) orelse "";
     fetcher.init(io, folder);
@@ -32,7 +33,7 @@ pub fn main(init: std.process.Init) !void {
     satellites.real_clock = !is_manual;
     satellites.zone = .load(io, environment);
     satellites.places = .load(io, environment);
-    if (is_emulated) satellites.places.sample = kit.place.sample;
+    if (takes_samples) satellites.places.sample = kit.place.sample;
     if (!is_manual) satellites.now = @floatFromInt(std.Io.Clock.real.now(io).toSeconds());
     const source = environment.get("QUBIX_ELEMENTS") orelse "";
     if (std.mem.eql(u8, source, "sample")) {
@@ -45,7 +46,7 @@ pub fn main(init: std.process.Init) !void {
         satellites.radios.addBuiltIn();
         _ = satellites.library.add(text, .own);
         satellites.restart();
-    } else satellites.loadFiles(folder, is_emulated);
+    } else satellites.loadFiles(folder, takes_samples);
     try kit.run(init, &satellites);
 }
 
