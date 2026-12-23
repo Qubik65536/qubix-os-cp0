@@ -397,9 +397,10 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                     if (try tickApp(io, host, environment, &held, app, @intCast(elapsed))) return;
                     ticked_at = now;
                     if (needsFrameAfterTick(app)) needs_frame = true;
-                    continue;
-                }
-                timeout_ms = interval - elapsed;
+                    // The next tick may be due already, as after slow work. A key that waits comes
+                    // first, and the time until then goes into one tick.
+                    timeout_ms = 0;
+                } else timeout_ms = interval - elapsed;
             } else ticked_at = null;
         }
         if (notice) |shown| if (!manual_clock) {
@@ -759,6 +760,73 @@ const Leaver = struct {
 
     pub fn render(_: *const Leaver, _: *canvases.Canvas, _: Context) void {}
 };
+
+/// An app whose next tick is always due, as when its work takes longer than its interval. It gives up
+/// after a number of ticks.
+const Busy = struct {
+    ticks: usize = 0,
+    ticked_ms: u32 = 0,
+    /// The ticks before each key.
+    seen: [2]usize = undefined,
+    keys: usize = 0,
+
+    const most_ticks = 1000;
+    var frames: usize = 0;
+
+    pub fn handleKey(self: *Busy, event: events.KeyEvent) Action {
+        self.seen[self.keys] = self.ticks;
+        self.keys += 1;
+        return if (event.is(.esc)) .quit else .none;
+    }
+
+    pub fn render(_: *const Busy, _: *canvases.Canvas, _: Context) void {
+        frames += 1;
+    }
+
+    pub fn tickInterval(_: *const Busy) ?u32 {
+        return 0;
+    }
+
+    pub fn tick(self: *Busy, elapsed_ms: u32) Action {
+        self.ticks += 1;
+        self.ticked_ms += elapsed_ms;
+        std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        return if (self.ticks == most_ticks) .quit else .none;
+    }
+};
+
+/// Runs a Busy on event lines that come through a pipe, which stays open.
+fn runBusy(busy: *Busy, lines: []const u8) !void {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    try writer.writeStreamingAll(io, lines);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    Busy.frames = 0;
+    try loop(io, &host, &environment, busy, false);
+}
+
+test "an app whose ticks are always due still gets its keys, its frames and all of its time" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // Each key waits for one tick at most.
+    var busy: Busy = .{};
+    try runBusy(&busy, "key down a\nkey down esc\n");
+    try std.testing.expectEqual(2, busy.keys);
+    try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, &busy.seen);
+    // Without a key the ticks go on, each with its frame, and what the work took is in the next one.
+    busy = .{ .ticks = Busy.most_ticks - 20 };
+    try runBusy(&busy, "");
+    try std.testing.expectEqual(20, Busy.frames);
+    try std.testing.expect(busy.ticked_ms >= 19);
+}
 
 test "back that reaches the runtime ends the app" {
     const io = std.testing.io;
