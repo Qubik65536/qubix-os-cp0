@@ -217,21 +217,12 @@ pub const Infrared = struct {
         };
     }
 
-    /// Writes all remotes to a temporary file beside the real one, then renames it, so that a
-    /// failed save leaves the old file whole.
+    /// Writes all remotes. The file is replaced in one step, so that a failed save leaves the old one whole.
     fn save(self: *Infrared) !void {
         const path = self.path orelse return error.NoFile;
         var writer: std.Io.Writer = .fixed(&file_text);
         try self.remotes.write(&writer);
-        const cwd = std.Io.Dir.cwd();
-        try kit.paths.makeParent(self.io, path);
-        var temporary_buffer: [1100]u8 = undefined;
-        const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
-        cwd.writeFile(self.io, .{ .sub_path = temporary, .data = writer.buffered() }) catch |err| {
-            cwd.deleteFile(self.io, temporary) catch {};
-            return err;
-        };
-        try cwd.rename(temporary, cwd, path, self.io);
+        try kit.paths.replaceFile(self.io, path, writer.buffered());
     }
 
     fn transmit(self: *Infrared, frame: []const u32, carrier_hz: u32) bool {

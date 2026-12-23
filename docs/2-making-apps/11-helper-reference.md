@@ -7,7 +7,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 
 | Helper | What It Does |
 | --- | --- |
-| [`kit.paths`](../../kit/paths.zig) | It says where an app keeps its files: `config`, `state` and `data`, as in [Save Settings and Files](04-files-hardware-and-tests.md#save-settings-and-files), `music` for the user's Music folder, and `home`. `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` move the first three. `QUBIX_HOME` wins over all of them. |
+| [`kit.paths`](../../kit/paths.zig) | It says where an app keeps its files: `config`, `state` and `data`, as in [Save Settings and Files](04-files-hardware-and-tests.md#save-settings-and-files), `music` for the user's Music folder, and `home`. `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` move the first three. `QUBIX_HOME` wins over all of them. `replaceFile` saves a file whole or not at all. |
 | [`kit.clipboard`](../../kit/clipboard.zig) | It has the text that apps copy and paste, shared by all. Use `write(io, environment, text)` and `read(io, environment, &buffer)`. The text can have up to 256 KiB, and is gone after a restart. |
 | [`kit.time`](../../kit/time.zig) | It gives local time, for dates and file names. `kit.time.Zone.load(io, environment)` gives the time zone of the device, and `zone.local(seconds)` a `DateTime`. |
 | [`kit.png`](../../kit/png.zig) | It reads a PNG file row by row, up to the size that the app has room for. |

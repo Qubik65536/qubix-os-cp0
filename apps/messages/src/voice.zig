@@ -348,7 +348,7 @@ pub const Sound = struct {
     pub fn initFrom(self: *Sound, io: std.Io, environment: *const std.process.Environ.Map) void {
         self.init(io, .{
             .path = environment.get("PATH") orelse "",
-            .input = environment.get("QUBIX_AUDIO_IN"),
+            .input = kit.audio.inputSpec(environment),
             .device = environment.get("QUBIX_AUDIO_DEVICE"),
         }, .init(io, environment, codec.rate, ""));
         // Speech comes a packet at a time, which a player of files can't play.

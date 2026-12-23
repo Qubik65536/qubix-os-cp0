@@ -58,16 +58,10 @@ pub const State = struct {
         return .parse(text);
     }
 
-    /// Writes a new file beside the old one and renames it over, so a failed save never
-    /// leaves half a file.
+    /// Replaces the file in one step, so a failed save never leaves half a file.
     pub fn save(self: State, io: std.Io, path: []const u8) !void {
-        const cwd = std.Io.Dir.cwd();
-        if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(io, folder);
-        var temporary_buffer: [1024]u8 = undefined;
-        const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
         var buffer: [max_size]u8 = undefined;
-        try cwd.writeFile(io, .{ .sub_path = temporary, .data = self.format(&buffer) });
-        try cwd.rename(temporary, cwd, path, io);
+        try kit.paths.replaceFile(io, path, self.format(&buffer));
     }
 };
 

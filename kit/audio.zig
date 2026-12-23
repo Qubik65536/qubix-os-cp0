@@ -12,6 +12,7 @@
 //!     QUBIX_AUDIO_IN=tone:440:clip      the same sine, too loud: its peaks are cut flat
 //!     QUBIX_AUDIO_IN=tone:220:bursts    on for 1.5 s, off for 1.5 s, like short sentences
 //!     QUBIX_AUDIO_IN=silence
+//!     QUBIX_AUDIO_IN=none               no microphone, as in the emulator without QUBIX_HARDWARE=real
 //!
 //! Out: a player program. pacat on Linux, as on the device, or else aplay, and sox's play read
 //! samples on their standard input as the app makes them; afplay on macOS reads only files, so
@@ -25,6 +26,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const Command = @import("command.zig").Command;
+const hardware = @import("hardware.zig");
 const wav = @import("wav.zig");
 
 const Map = std.process.Environ.Map;
@@ -105,6 +107,15 @@ pub fn parseSpec(text: []const u8) Spec {
     return .{ .tone = tone };
 }
 
+/// The value of an input that has no microphone.
+const no_input = "none";
+
+/// What an app listens to, for openSpec: the sample that QUBIX_AUDIO_IN names, or null for the
+/// microphone. The emulator, a lesson and a test without a sample get no microphone.
+pub fn inputSpec(environment: *const Map) ?[]const u8 {
+    return environment.get("QUBIX_AUDIO_IN") orelse if (hardware.mayUse(environment)) null else no_input;
+}
+
 pub const Input = struct {
     io: std.Io,
     /// Samples a second, whatever the source: a file is resampled to it.
@@ -118,7 +129,7 @@ pub const Input = struct {
     /// Opens what QUBIX_AUDIO_IN asks for, else the microphone. `file_buffer` holds a WAV file
     /// to play, and must live as long as the input.
     pub fn open(io: std.Io, environment: *const Map, rate: u32, file_buffer: []u8) Input {
-        return openSpec(io, environment.get("QUBIX_AUDIO_IN"), environment.get("QUBIX_AUDIO_DEVICE"), rate, file_buffer);
+        return openSpec(io, inputSpec(environment), environment.get("QUBIX_AUDIO_DEVICE"), rate, file_buffer);
     }
 
     /// Stops the device. Generated samples simply end.
@@ -213,7 +224,7 @@ fn openDevice(io: std.Io, rate: u32, device_name: ?[]const u8) !Device {
     return problem;
 }
 
-/// Opens an input from the text of QUBIX_AUDIO_IN, or the microphone without it.
+/// Opens an input from what inputSpec says: a sample, or the microphone for null.
 pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, rate: u32, file_buffer: []u8) Input {
     var input: Input = .{ .io = io, .rate = rate };
     const text = spec_text orelse {
@@ -227,6 +238,10 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
         } };
         return input;
     };
+    if (std.mem.eql(u8, text, no_input)) {
+        input.problem = "The emulator uses no microphone.";
+        return input;
+    }
     switch (parseSpec(text)) {
         .tone => |tone| input.source = .{ .tone = tone },
         .file => |path| {
@@ -501,6 +516,25 @@ test "a file is resampled to the input's rate and loops" {
     var out: [16]i16 = undefined;
     try std.testing.expectEqual(16, input.read(1, &out));
     try std.testing.expectEqualSlices(i16, &.{ 0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 350 }, &out);
+}
+
+test "the emulator starts no program for the microphone, unless it may use the hardware" {
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqual(null, inputSpec(&environment));
+    var buffer: [64]u8 = undefined;
+    for ([_][2][]const u8{ .{ "QUBIX_FRAMEBUFFER", "frame" }, .{ "QUBIX_HARDWARE", "none" }, .{ "QUBIX_HARDWARE", "reel" } }) |variable| {
+        try environment.put(variable[0], variable[1]);
+        const input: Input = .open(std.testing.io, &environment, 16000, &buffer);
+        try std.testing.expectEqual(Source.none, input.source);
+        try std.testing.expectEqualStrings("The emulator uses no microphone.", input.problem.?);
+    }
+    // A sample is no hardware.
+    try environment.put("QUBIX_AUDIO_IN", "tone:440");
+    try std.testing.expectEqualStrings("tone:440", inputSpec(&environment).?);
+    _ = environment.swapRemove("QUBIX_AUDIO_IN");
+    try environment.put("QUBIX_HARDWARE", "real");
+    try std.testing.expectEqual(null, inputSpec(&environment));
 }
 
 test "a missing file is a problem, not a crash" {

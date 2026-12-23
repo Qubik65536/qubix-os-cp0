@@ -1,5 +1,5 @@
-//! Reads and writes this app's files, which lie where kit.paths.config puts them. Files are
-//! written beside the old one and renamed, so a failed save loses nothing.
+//! Reads and writes this app's files, which lie where kit.paths.config puts them. A save
+//! replaces the file in one step, so a failed one loses nothing.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -10,15 +10,7 @@ pub fn load(io: std.Io, file_path: []const u8, buffer: []u8) ?[]const u8 {
 }
 
 pub fn save(io: std.Io, file_path: []const u8, data: []const u8) !void {
-    const cwd = std.Io.Dir.cwd();
-    try kit.paths.makeParent(io, file_path);
-    var temporary_buffer: [1100]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = data }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, file_path, io);
+    try kit.paths.replaceFile(io, file_path, data);
 }
 
 /// A file and the means to write it.

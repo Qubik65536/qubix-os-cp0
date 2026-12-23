@@ -17,8 +17,8 @@
 //! Reading is tolerant: a line it doesn't understand, or a value out of range, leaves that
 //! setting as it was, so an old or hand-edited file never stops the tree.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::palette;
@@ -130,14 +130,30 @@ pub fn load(path: &Path) -> Settings {
     fs::read_to_string(path).map(|text| Settings::parse(&text)).unwrap_or_default()
 }
 
-/// Writes the file through a temporary one, so that a crash never leaves half a file.
+/// Makes an empty file beside another one, under a name that nothing has yet.
+fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
+    for number in 0..100 {
+        let new = path.with_extension(format!("{}-{number}.new", std::process::id()));
+        match File::create_new(&new) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            created => return created.map(|file| (new, file)),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Writes a new file and gives it the real name, so that a crash never leaves half a file, and no
+/// other file is touched.
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let temporary = path.with_extension("conf.new");
-    fs::write(&temporary, settings.format())?;
-    fs::rename(&temporary, path)
+    let (new, mut file) = create_beside(path)?;
+    let saved = file.write_all(settings.format().as_bytes()).and_then(|()| fs::rename(&new, path));
+    if saved.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    saved
 }
 
 #[cfg(test)]
@@ -154,6 +170,26 @@ mod tests {
         assert_eq!(load(&file), chosen);
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(load(&file), Settings::default()); // no file: the defaults
+    }
+
+    #[test]
+    fn a_save_leaves_other_files_alone() {
+        let folder = std::env::temp_dir().join(format!("christmas-tree-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("tree.conf");
+        // A draft of the user's, and what a crash of another program with this number left.
+        let others = [folder.join("tree.conf.new"), folder.join(format!("tree.{}-0.new", std::process::id()))];
+        for other in &others {
+            std::fs::write(other, "mine").unwrap();
+        }
+        let chosen = Settings { palette: 6, ..Settings::default() };
+        save(&file, &chosen).unwrap();
+        let kept = others.iter().all(|other| std::fs::read_to_string(other).is_ok_and(|text| text == "mine"));
+        let saved = load(&file);
+        let count = std::fs::read_dir(&folder).unwrap().count();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(kept);
+        assert_eq!((saved, count), (chosen, 3));
     }
 
     #[test]

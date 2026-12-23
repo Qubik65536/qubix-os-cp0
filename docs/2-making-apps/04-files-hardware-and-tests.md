@@ -20,26 +20,19 @@ In Zig these functions need the environment, which `main` gets as `init.environ_
 **Save each change as it happens.** An app that left the front may never come back, and the battery
 may run down.
 
-**Write a new file first and then give it the real name.** So a failure never leaves half a file.
+**Never write into the old file.** A crash in the middle would leave half of it. `kit.paths.replaceFile` writes a new file beside the old one
+first, under a random name that nothing else has, and then gives it the real name in one step. So a failure leaves the old file, and no other file in the folder is touched.
 SSH saves its list of known computers this way:
 
 <!-- from ../../apps/ssh/src/pins.zig -->
 ```zig
 pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
-    const cwd = std.Io.Dir.cwd();
-    try kit.paths.makeParent(io, file_path);
-    var temporary_buffer: [1024]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
     var text: [max_file_size]u8 = undefined;
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = pins.format(&text) }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, file_path, io);
+    try kit.paths.replaceFile(io, file_path, pins.format(&text));
 }
 ```
 
-An app in Rust that does the same is the Christmas tree, in
+In another language, make the new file so that it fails when the name is taken, and then rename it. The Christmas tree does this in Rust, in
 [settings.rs](../../apps/christmas-tree/src/settings.rs).
 
 **Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed
@@ -73,7 +66,14 @@ details.
 > hardware yet.**
 
 **The emulator uses no hardware,** even on a Linux computer that has some. Ask `kit.hardware.mayUse` before your app opens a
-device or changes the system: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. Let your app read a sample instead, from the file that an
+device or changes the system: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. **It is a question, not a lock:** nothing stops an app
+that doesn't ask. The microphone of `kit.audio` and SPI in C++, Rust and OCaml ask by themselves. Sound still plays in the emulator, and `QUBIX_AUDIO_OUT=none` makes it silent.
+
+```zig
+if (kit.hardware.mayUse(init.environ_map)) try openChip();
+```
+
+Let your app read a sample instead, from the file that an
 environment variable names, as GPS does with `QUBIX_GPS`. Then you can work without the device, and
 your tests can use the same sample. Give the whole path, because the emulator starts in its own
 folder:

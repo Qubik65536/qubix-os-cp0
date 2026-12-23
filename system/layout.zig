@@ -14,6 +14,7 @@
 //! added at the end, so a broken file loses only the order.
 
 const std = @import("std");
+const kit = @import("kit");
 const apps = @import("apps.zig");
 
 const App = apps.App;
@@ -385,21 +386,12 @@ pub fn load(io: std.Io, path: []const u8, list: []const App) Layout.Arranged {
     return Layout.arrange(list, std.Io.Dir.cwd().readFile(io, path, &buffer) catch "");
 }
 
-/// Writes a new file beside the old one and renames it over, so a failed save never leaves half
-/// a file.
+/// Replaces the file in one step, so a failed save never leaves half a file.
 pub fn save(io: std.Io, path: []const u8, layout: *const Layout) !void {
-    const cwd = std.Io.Dir.cwd();
-    if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(io, folder);
-    var temporary_buffer: [1024]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
     var buffer: [max_text]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buffer);
     try layout.write(&writer);
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = writer.buffered() }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, path, io);
+    try kit.paths.replaceFile(io, path, writer.buffered());
 }
 
 /// Settings always has a tile: it leads to everything else.

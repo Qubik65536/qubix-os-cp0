@@ -68,19 +68,10 @@ pub fn load(io: std.Io, file_path: []const u8) Pins {
     return .parse(text);
 }
 
-/// Writes a temporary file beside the real one, then renames it over it, so that a failed
-/// save leaves the old file whole.
+/// Replaces the file in one step, so that a failed save leaves the old one whole.
 pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
-    const cwd = std.Io.Dir.cwd();
-    try kit.paths.makeParent(io, file_path);
-    var temporary_buffer: [1024]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
     var text: [max_file_size]u8 = undefined;
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = pins.format(&text) }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, file_path, io);
+    try kit.paths.replaceFile(io, file_path, pins.format(&text));
 }
 
 test "pins keep their order; a toggle removes a pin or adds it last" {

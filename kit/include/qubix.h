@@ -301,7 +301,8 @@ void qubix_help_open(void);
 
 /* SPI through Linux's spidev, for the radios and readers of the caps, such as /dev/spidev0.1.
  * Up to QUBIX_MAX_SPI are open at once; each has a number, or -1 when it can't be opened: not
- * Linux, no such device, or a mode other than 0 to 3. A transfer sends length bytes of out
+ * Linux, the emulator without QUBIX_HARDWARE=real, no such device, another app has it, or a mode
+ * other than 0 to 3. A transfer sends length bytes of out
  * and receives as many into in, which may be the same bytes, with chip select held. */
 int32_t qubix_spi_open(const char *path, size_t length, uint8_t mode, uint32_t speed_hz);
 bool qubix_spi_transfer(int32_t spi, const uint8_t *out, uint8_t *in, size_t length);

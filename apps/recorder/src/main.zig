@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
     var folder: [std.Io.Dir.max_path_bytes]u8 = undefined;
     recorder.init(io, try std.fmt.bufPrint(&folder, "{s}/recordings", .{home}), .init(.init(io, environment, recordings.rate, "")));
     recorder.zone = .load(io, environment);
-    recorder.input_spec = environment.get("QUBIX_AUDIO_IN");
+    recorder.input_spec = kit.audio.inputSpec(environment);
     recorder.device_name = environment.get("QUBIX_AUDIO_DEVICE");
     recorder.file_buffer = &audio_file;
     var settings_path: [512]u8 = undefined;

@@ -121,6 +121,17 @@ pub fn makeParent(io: std.Io, path: []const u8) !void {
     try std.Io.Dir.cwd().createDirPath(io, parent);
 }
 
+/// Gives a file new contents, whole or not at all, and makes its folder. The text goes into a new
+/// file beside the old one first, whose random name no other file has, and a rename replaces the old
+/// one in a single step. So a failed save leaves the old file, two programs that save at once don't mix
+/// their texts, and nothing else in the folder is touched.
+pub fn replaceFile(io: std.Io, path: []const u8, text: []const u8) !void {
+    var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, text);
+    try file.replace(io);
+}
+
 test "settings go to the configuration folder, and QUBIX_HOME wins" {
     var environment: Map = .init(std.testing.allocator);
     defer environment.deinit();
@@ -206,4 +217,31 @@ test "the folder of a file is made" {
     const path = try std.fmt.bufPrint(&buffer, "{s}/.config/qubix/keyboard.conf", .{root});
     try makeParent(io, path);
     try directory.dir.writeFile(io, .{ .sub_path = ".config/qubix/keyboard.conf", .data = "x" });
+}
+
+test "a save replaces its own file, and leaves its neighbours alone" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{ .iterate = true });
+    defer directory.cleanup();
+    var folder: [std.fs.max_path_bytes]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &folder);
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buffer, "{s}/app/list.conf", .{folder[0..length]});
+    try replaceFile(io, path, "one");
+    // The user's own draft, with a name that a save could want.
+    try directory.dir.writeFile(io, .{ .sub_path = "app/list.conf.new", .data = "a draft" });
+    try replaceFile(io, path, "two");
+    var text: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("two", try directory.dir.readFile(io, "app/list.conf", &text));
+    try std.testing.expectEqualStrings("a draft", try directory.dir.readFile(io, "app/list.conf.new", &text));
+    // A folder can't be replaced, and the failed save leaves nothing behind.
+    try directory.dir.createDirPath(io, "app/taken/inside");
+    const taken = try std.fmt.bufPrint(&buffer, "{s}/app/taken", .{folder[0..length]});
+    if (replaceFile(io, taken, "three")) return error.TestUnexpectedResult else |_| {}
+    var app = try directory.dir.openDir(io, "app", .{ .iterate = true });
+    defer app.close(io);
+    var entries = app.iterate();
+    var count: usize = 0;
+    while (try entries.next(io)) |_| count += 1;
+    try std.testing.expectEqual(3, count);
 }

@@ -68,18 +68,10 @@ fn movement(event: kit.KeyEvent) ?[2]i32 {
     };
 }
 
-/// Writes the file beside the real one, then renames it, so a failed save leaves the old one.
+/// Replaces the file in one step, so a failed save leaves the old one.
 fn saveFile(io: std.Io, path: []const u8, pattern: *const Pattern) !void {
-    const cwd = std.Io.Dir.cwd();
-    if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(io, folder);
-    var temporary_buffer: [1100]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
     var text: [patterns.max_file_size]u8 = undefined;
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = pattern.format(&text) }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, path, io);
+    try kit.paths.replaceFile(io, path, pattern.format(&text));
 }
 
 /// The states that the documentation shows.

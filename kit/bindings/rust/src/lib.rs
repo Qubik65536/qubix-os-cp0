@@ -626,7 +626,8 @@ pub fn open_help() {
 pub struct Spi(i32);
 
 impl Spi {
-    /// None when it can't be opened: not Linux, no such device, another app has it, or a mode other than 0 to 3.
+    /// None when it can't be opened: not Linux, the emulator without
+    /// QUBIX_HARDWARE=real, no such device, another app has it, or a mode other than 0 to 3.
     pub fn open(path: &str, mode: u8, speed_hz: u32) -> Option<Spi> {
         let number = unsafe { qubix_spi_open(path.as_ptr(), path.len(), mode, speed_hz) };
         (number >= 0).then_some(Spi(number))

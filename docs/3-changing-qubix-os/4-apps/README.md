@@ -97,7 +97,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_RADIO` | Listener | It gives a recording of signal strengths, such as `apps/listener/src/sample.rec`. |
 | `QUBIX_NFC_SIM` | NFC | It gives a folder of tag images, such as `apps/nfc/sample/tags`. `t` taps. |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | They give recorded timings to learn from, and a file that records what is sent. |
-| `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | It gives a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence`. |
+| `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | It gives a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts`, `silence`, or `none` for no microphone. Without it the emulator has no microphone. |
 | `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio | It gives the player to use: `pacat`, `aplay`, `play`, `ffmpeg` or `afplay`. `none` or `off` is silent. |
 | `QUBIX_MUSIC` | Music, NFC | It gives another Music folder. |
 | `QUBIX_HEADPHONES` | Music | It gives a file with `1` while headphones are plugged in, and `0` when not. |

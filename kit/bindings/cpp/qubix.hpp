@@ -255,7 +255,8 @@ class Spi {
     Spi(const Spi &) = delete;
     Spi &operator=(const Spi &) = delete;
 
-    /// False when it can't be opened: not Linux, no such device, another app has it, or a mode other than 0 to 3.
+    /// False when it can't be opened: not Linux, the emulator without
+    /// QUBIX_HARDWARE=real, no such device, another app has it, or a mode other than 0 to 3.
     bool is_open() const { return number_ >= 0; }
     /// Sends out and receives as many bytes into in, which may be the same, with chip select held.
     bool transfer(std::span<const uint8_t> out, std::span<uint8_t> in) {

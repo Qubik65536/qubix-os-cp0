@@ -353,9 +353,14 @@ export fn qubix_clipboard_read(buffer: [*]u8, size: usize) usize {
 const max_spi = 4;
 var spi_devices: [max_spi]?kit.spi.Device = @splat(null);
 
+/// Whether the app may open a device: not in the emulator, unless QUBIX_HARDWARE=real.
+fn mayUseHardware() bool {
+    return kit.hardware.mayUse(environment orelse return false);
+}
+
 export fn qubix_spi_open(path: [*]const u8, length: usize, mode: u8, speed_hz: u32) i32 {
     var terminated: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    if (length >= terminated.len) return -1;
+    if (length >= terminated.len or !mayUseHardware()) return -1;
     @memcpy(terminated[0..length], path[0..length]);
     terminated[length] = 0;
     for (&spi_devices, 0..) |*slot, number| {
@@ -1948,11 +1953,14 @@ test "local time, the paths of files and SPI through the C interface" {
     try std.testing.expectEqualStrings("/home/pi/.local/state/qubix/scores", buffer[0..qubix_state_path("scores", 6, &buffer, buffer.len)]);
     // The path and its NUL must fit.
     try std.testing.expectEqual(0, qubix_config_path("tree.conf", 9, &buffer, 32));
+    try std.testing.expect(mayUseHardware());
     try std.testing.expectEqual(-1, qubix_spi_open("/dev/qubix-no-such-spi", 22, 0, 1_000_000));
     var bytes: [2]u8 = .{ 1, 2 };
     try std.testing.expect(!qubix_spi_transfer(0, &bytes, &bytes, 2));
     try std.testing.expect(!qubix_spi_transfer(-1, &bytes, &bytes, 2));
     qubix_spi_close(9);
+    try map.put("QUBIX_FRAMEBUFFER", "frame");
+    try std.testing.expect(!mayUseHardware());
 }
 
 test "the status given to the Ui is kept whole" {

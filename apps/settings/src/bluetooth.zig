@@ -149,11 +149,7 @@ fn takeOffKeyboard(io: std.Io, file_path: []const u8, device: []const u8) !void 
         if (lines.peek() != null) try new.writeByte('\n');
     }
     if (new.buffered().len == old.len) return;
-    var temporary_buffer: [1100]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
-    errdefer cwd.deleteFile(io, temporary) catch {};
-    try cwd.writeFile(io, .{ .sub_path = temporary, .data = new.buffered() });
-    try cwd.rename(temporary, cwd, file_path, io);
+    try kit.paths.replaceFile(io, file_path, new.buffered());
 }
 
 // Large, and an app has one connection.

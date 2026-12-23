@@ -328,32 +328,26 @@ pub const Library = struct {
     }
 
     fn writeCache(self: *Library, path: []const u8) !void {
-        const cwd = Dir.cwd();
-        try kit.paths.makeParent(self.io, path);
-        var name: [Dir.max_path_bytes]u8 = undefined;
-        const new_path = try std.fmt.bufPrint(&name, "{s}.new", .{path});
-        {
-            const file = try cwd.createFile(self.io, new_path, .{});
-            defer file.close(self.io);
-            var buffer: [16 << 10]u8 = undefined;
-            var file_writer = file.writer(self.io, &buffer);
-            const writer = &file_writer.interface;
-            const songs = self.list();
-            try writer.writeAll(cache_header ++ "\n");
-            for (songs.songs[0..songs.count]) |*song| {
-                const texts = [_][]const u8{ songs.of(song.title), songs.of(song.artist), songs.of(song.album), songs.of(song.beside), songs.of(song.path) };
-                // A song with such a name is read again each time.
-                for (texts) |text| {
-                    if (!fitsLine(text)) break;
-                } else {
-                    try writer.print("{d}\t{d}\t{d}\t{d}\t{d}\t{t}\t{d}\t{d}", .{ song.size, song.changed_ms, song.seconds, song.track, @intFromBool(song.is_probed), song.cover, song.cover_offset, song.cover_length });
-                    for (texts) |text| try writer.print("\t{s}", .{text});
-                    try writer.writeByte('\n');
-                }
+        var file = try Dir.cwd().createFileAtomic(self.io, path, .{ .make_path = true, .replace = true });
+        defer file.deinit(self.io);
+        var buffer: [16 << 10]u8 = undefined;
+        var file_writer = file.file.writer(self.io, &buffer);
+        const writer = &file_writer.interface;
+        const songs = self.list();
+        try writer.writeAll(cache_header ++ "\n");
+        for (songs.songs[0..songs.count]) |*song| {
+            const texts = [_][]const u8{ songs.of(song.title), songs.of(song.artist), songs.of(song.album), songs.of(song.beside), songs.of(song.path) };
+            // A song with such a name is read again each time.
+            for (texts) |text| {
+                if (!fitsLine(text)) break;
+            } else {
+                try writer.print("{d}\t{d}\t{d}\t{d}\t{d}\t{t}\t{d}\t{d}", .{ song.size, song.changed_ms, song.seconds, song.track, @intFromBool(song.is_probed), song.cover, song.cover_offset, song.cover_length });
+                for (texts) |text| try writer.print("\t{s}", .{text});
+                try writer.writeByte('\n');
             }
-            try writer.flush();
         }
-        try cwd.rename(new_path, cwd, path, self.io);
+        try writer.flush();
+        try file.replace(self.io);
     }
 
     fn save(self: *Library) void {

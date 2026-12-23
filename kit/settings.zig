@@ -462,23 +462,14 @@ pub fn load(io: std.Io, file_path: []const u8) Values {
     return .parse(text);
 }
 
-/// Writes the settings to a temporary file beside the real one, then renames it. A rename
-/// replaces the file in one step, so a failed save leaves the old file whole.
+/// Replaces the file in one step, so a failed save leaves the old one whole.
 pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
-    const cwd = std.Io.Dir.cwd();
-    if (std.fs.path.dirname(file_path)) |folder| try cwd.createDirPath(io, folder);
-    var temporary_buffer: [1024]u8 = undefined;
-    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
     var old_buffer: [max_saved_size]u8 = undefined;
-    const old = cwd.readFile(io, file_path, &old_buffer) catch "";
+    const old = std.Io.Dir.cwd().readFile(io, file_path, &old_buffer) catch "";
     var text: [max_saved_size]u8 = undefined;
     const known = values.format(text[0..max_file_size]);
     const length = known.len + keptLines(old, text[known.len..]).len;
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = text[0..length] }) catch |err| {
-        cwd.deleteFile(io, temporary) catch {};
-        return err;
-    };
-    try cwd.rename(temporary, cwd, file_path, io);
+    try paths.replaceFile(io, file_path, text[0..length]);
 }
 
 test "a file without settings gives the defaults" {
