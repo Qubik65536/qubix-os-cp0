@@ -5,7 +5,7 @@
 Store installs, updates and removes apps. The apps in the picture are invented.
 
 It has two catalogues, which are lists of apps: the **official** one of the CardputerZero, and Qubix's **own**. The title says
-which one you see.
+which one you see. If you or a program named another catalogue, the title has its address, such as `Store / example.org`.
 
 ## Keys
 
@@ -58,12 +58,17 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 | `Can't reach the store.` | Connect to Wi-Fi, then try again. |
 | You see `Can't refresh` and how old the list is. | You see the list from last time. Connect to Wi-Fi. |
 | `The checksum doesn't match.` | The download was damaged. Nothing was installed. Try again. |
+| `The address must start with https.` | The catalogue or the package has an address that anyone on the way could change. Nothing was installed. Ask the people behind the catalogue. |
+| `That folder isn't this app. Rename it.` | A folder with the name of the app is in `~/.local/share/qubix/apps`, but it holds something else. Store leaves it alone. Rename the folder in [Files](01-files.md), then try again. |
 | `The disk is full.` | Delete files you don't need. |
 | `It can't stop now.` | Wait until it has ended. |
 
 ## Good to Know
 
 - **It opens** on the official catalogue the first time, and later on the one you had last.
+- **Whom you trust:** Store compares each download with the checksum in the catalogue. That finds a damaged file. It doesn't say who made the app
+  or that it is safe. The people behind the catalogue wrote both, so only use a catalogue that you trust.
+- **Another catalogue:** Store shows where it is from in the title and on the page of each app, and never calls it official.
 - **Official apps** weren't made for Qubix OS, and a few things differ. See [Official Apps](08-official-apps.md).
 
 ## Not Yet

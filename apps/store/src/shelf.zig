@@ -35,6 +35,8 @@ pub const Options = struct {
     addresses: []const []const u8 = &web_addresses,
     /// A registry in a file, read instead.
     file: ?[]const u8 = null,
+    /// The file stands for the official registry in a picture of the documentation.
+    is_picture: bool = false,
     /// Where a downloaded registry is kept, or null to download it each time.
     cache: ?[]const u8 = null,
     /// dpkg's list of packages.
@@ -213,6 +215,14 @@ pub const Shelf = struct {
     category: ?u6 = null,
     selections: [tab_count]kit.ListState = @splat(.{ .rows = visible_rows, .scroll = .as_needed }),
     shown: [tab_count]Indexes = @splat(.{}),
+
+    /// Where the catalogue comes from when it isn't the official one that the Store knows. The
+    /// screens then show this place, and don't call it official.
+    pub fn namedPlace(self: *const Shelf) ?[]const u8 {
+        const options = &self.options;
+        if (options.is_picture or (options.file == null and options.addresses.ptr == @as([*]const []const u8, &web_addresses))) return null;
+        return options.file orelse if (options.addresses.len > 0) options.addresses[0] else "";
+    }
 
     pub fn entries(self: *const Shelf) []const official.Entry {
         return if (self.catalogue) |catalogue| catalogue.entries else &.{};
@@ -564,6 +574,16 @@ test "the lists follow the category and what dpkg has installed" {
     test_shelf.rescan();
     try testing.expectEqual(Event.changed, (try settle(&test_shelf)).?);
     try testing.expectEqual(0, test_shelf.of(.installed).len);
+}
+
+test "only the built-in addresses are the official catalogue" {
+    const builtin_shelf: Shelf = .{};
+    try testing.expectEqual(null, builtin_shelf.namedPlace());
+    const other: Shelf = .{ .options = .{ .addresses = &.{"https://example.org/registry.json"} } };
+    try testing.expectEqualStrings("https://example.org/registry.json", other.namedPlace().?);
+    const in_file: Shelf = .{ .options = .{ .file = "sample/registry.json" } };
+    try testing.expectEqualStrings("sample/registry.json", in_file.namedPlace().?);
+    for (web_addresses) |address| try testing.expect(std.mem.startsWith(u8, address, "https://"));
 }
 
 test "a list is downloaded once an hour, and kept for the next start" {

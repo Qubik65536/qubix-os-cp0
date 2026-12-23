@@ -28,16 +28,20 @@ Store installs, updates and removes apps from two catalogues: Qubix's own and th
 
 ### Downloads
 
-A download is a `GET` request over HTTP or HTTPS with the client of Zig's standard library. It asks for no compression, so that the checksum fits the bytes. It runs as a task beside the screen, which looks at its progress on each tick. SHA-256, a **checksum**, is calculated while the bytes come. Any change of a file gives another checksum.
+A download is a `GET` request over HTTPS with the client of Zig's standard library. It asks for no compression, so that the checksum fits the bytes. It runs as a task beside the screen, which looks at its progress on each tick. SHA-256, a **checksum**, is calculated while the bytes come. Any change of a file gives another checksum.
+
+Only an address of the computer itself, `127.0.0.1`, `[::1]` or `localhost`, may have `http`. The app follows up to three redirects itself, because the library would also follow one from HTTPS to HTTP, and checks each address. The checksum is in the catalogue and nobody signs it, so it finds damage and not a dishonest catalogue.
 
 ### An App from Qubix's Catalogue
 
 The comment at the top of [catalogue.zig](src/catalogue.zig) describes the index. A block with a mistake is left out, and the log says why.
 
-1. The package goes into `.qubix-store`, a folder beside the apps folder.
+1. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
 2. Its size and SHA-256 must match the index.
 3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index, and the program must be executable.
 4. A rename moves the folder into the apps folder. An old version moves out first, and comes back if the new one cannot move in.
+
+Removing an app first moves its folder to `gone-<name>` in `.qubix-store` and then deletes it. An interrupted removal ends at the next start, while an old version in `old-<name>` comes back. Links inside are deleted and never followed, and a `.qubix-store` that is a link itself is refused.
 
 ### The Official Catalogue
 
@@ -69,6 +73,7 @@ sudo -n LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install -y \
 | `QUBIX_STORE_URL` | It gives the web address of an index. The line `store-url` in `settings.conf` does the same. |
 | `QUBIX_STORE_OFFICIAL` | It gives another registry, as a file or a web address. |
 | `QUBIX_LINUX_ROOT` | It names a folder that stands in for `/`. Then `apt` never runs. |
+| `QUBIX_HARDWARE` | `real` lets the emulator start `sudo` and `apt`, and `none` forbids it on the device. Without it only the device may. [kit/apt.zig](../../kit/apt.zig) checks this where it starts them, and never starts the real ones in a test. |
 
 The first of `QUBIX_STORE`, `QUBIX_STORE_URL` and `store-url` that is set counts. Without any, the catalogue is empty.
 
@@ -89,7 +94,8 @@ They keep a wrong or hostile file from filling the memory or the disk.
 - Nothing stops `apt` halfway. Its error is shown as a sentence, or as its own last line.
 - What an interruption left in `.qubix-store` is put right at the next start. An app that was moved out comes back.
 - If no address answers, the kept registry stays, and a notice says how old it is.
-- On a computer that is not arm64 Linux, installing an official app says `Installing needs the device.`.
+- A folder that is in the way stays as it is, and the page of the app names it.
+- On a computer that is not arm64 Linux, and in the emulator, installing an official app says `Installing needs the device.`.
 
 ## Run and Test
 

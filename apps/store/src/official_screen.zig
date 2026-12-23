@@ -110,6 +110,8 @@ const Page = struct {
     }
 
     fn write(out: *std.Io.Writer, shelf: *const shelves.Shelf, entry: *const official.Entry) !void {
+        // First, as whoever runs that catalogue also vouches for its checksums.
+        if (shelf.namedPlace()) |place| try out.print("From {s}\n", .{place});
         try out.writeAll(shelf.categoryName(@intCast(entry.main_category)));
         for (0..shelf.catalogue.?.categories.len) |index| {
             if (index == entry.main_category or entry.categories & (@as(u64, 1) << @intCast(index)) == 0) continue;
@@ -424,7 +426,7 @@ pub const Official = struct {
 
     /// A row of the search, which says where the app is from. Its colour is the status.
     pub fn resultRow(self: *const Official, ui: *const kit.Ui, index: usize, selected: bool) kit.ui.ListItem {
-        return .{ .label = self.entryOf(index).title, .icon = self.icon(index), .value = "Official", .value_color = self.colorOf(ui, index, selected) };
+        return .{ .label = self.entryOf(index).title, .icon = self.icon(index), .value = if (self.shelf.namedPlace() == null) "Official" else "Custom", .value_color = self.colorOf(ui, index, selected) };
     }
 
     /// Browse shows the sizes. The other tabs show what can be done.

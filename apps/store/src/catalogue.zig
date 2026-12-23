@@ -72,6 +72,12 @@ pub fn isWebAddress(text: []const u8) bool {
     return std.mem.startsWith(u8, text, "http://") or std.mem.startsWith(u8, text, "https://");
 }
 
+/// A place without the start of a web address, for a title.
+pub fn shortPlace(place: []const u8) []const u8 {
+    for ([_][]const u8{ "https://", "http://" }) |start| if (std.mem.cutPrefix(u8, place, start)) |rest| return rest;
+    return place;
+}
+
 /// A web address, or a path that stays beside the index: relative, with no .. in it.
 pub fn isValidPackage(package: []const u8) bool {
     if (isWebAddress(package)) return std.mem.indexOfAny(u8, package, " \t") == null;

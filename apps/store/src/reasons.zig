@@ -5,6 +5,8 @@ pub fn describe(problem: anyerror) []const u8 {
     return switch (problem) {
         error.ChecksumMismatch => "The checksum doesn't match.",
         error.WrongSize, error.TooBig => "The download has the wrong size.",
+        error.NotSecure => "The address must start with https.",
+        error.FolderInTheWay => "That folder isn't this app. Rename it.",
         error.Timeout => "The store didn't answer in time.",
         error.FileNotFound => "The package is missing.",
         error.WrongApp, error.WrongVersion, error.NoAppConf => "The package isn't this app.",
@@ -18,7 +20,7 @@ pub fn describe(problem: anyerror) []const u8 {
         error.NotInstalled => "It isn't installed.",
         error.NotACatalogue => "It isn't a catalogue.",
         error.TlsInitializationFailed, error.CertificateBundleLoadFailure => "Can't connect securely.",
-        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.HttpStatus => "Can't reach the store.",
+        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.TooManyHttpRedirects, error.HttpStatus => "Can't reach the store.",
         else => @errorName(problem),
     };
 }

@@ -88,6 +88,7 @@ pub const Job = struct {
     fn open(self: *Job, source: sources.Source, entry: *const catalogues.Entry) !void {
         const folders = self.folders orelse return error.NoAppsFolder;
         try folders.prepare();
+        try folders.checkFree(self.name.get());
         self.parent = try folders.openParent();
         var path_buffer: [160]u8 = undefined;
         const download_path = installed_apps.downloadPath(self.name.get(), &path_buffer);

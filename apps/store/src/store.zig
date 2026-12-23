@@ -96,7 +96,7 @@ const Details = struct {
     question_text: [catalogues.max_title + 48]u8 = undefined,
     /// How the last action ended, and a second line for when nothing changed.
     message: Text(line_room) = .{},
-    note: []const u8 = "",
+    note: Text(256) = .{},
     is_problem: bool = false,
 };
 
@@ -121,6 +121,8 @@ pub const Store = struct {
     /// The file that keeps which catalogue showed last, or null to forget it.
     origin_path: ?[]const u8 = null,
     source: Source = .none,
+    /// The source stands for Qubix's own server in a picture of the documentation.
+    is_picture: bool = false,
     folders: ?Folders = null,
     loading: Loading = .none,
     load_problem: ?anyerror = null,
@@ -156,6 +158,15 @@ pub const Store = struct {
         if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
         self.example_reached = true;
         kit.example.done();
+    }
+
+    /// Where Qubix's catalogue comes from. There is no server yet, so the user has named it.
+    fn namedPlace(self: *const Store) ?[]const u8 {
+        if (self.is_picture) return null;
+        return switch (self.source) {
+            .none => null,
+            .folder, .web => |named| named,
+        };
     }
 
     fn addResult(self: *Store, result_: Result) void {
@@ -284,6 +295,7 @@ pub const Store = struct {
     /// catalogue in `store_folder` and the apps in `apps_folder`, and changes neither.
     pub fn showing(self: *Store, io: std.Io, store_folder: []const u8, apps_folder: []const u8, state: Showing) void {
         self.init(io, .{ .folder = store_folder }, apps_folder);
+        self.is_picture = true;
         self.tab = state.tab;
         const selection = &self.selections[@backingInt(state.tab)];
         selection.selected = state.selected;
@@ -308,7 +320,7 @@ pub const Store = struct {
         self.init(io, .none, null);
         self.origin = .official;
         self.official = .{ .io = io };
-        try self.official.?.shelf.load(io, .{ .file = folder ++ "/registry.json", .dpkg_status = folder ++ "/var/lib/dpkg/status" });
+        try self.official.?.shelf.load(io, .{ .file = folder ++ "/registry.json", .is_picture = true, .dpkg_status = folder ++ "/var/lib/dpkg/status" });
         switch (state) {
             .list => {},
             .groups => _ = self.handleKey(.{ .key = .{ .character = 'g' }, .down = true }),
@@ -325,7 +337,9 @@ pub const Store = struct {
 
     fn report(self: *Store, problem: anyerror) void {
         self.details.message.set(reasons.describe(problem));
-        self.details.note = nothing_changed;
+        self.details.note.set(nothing_changed);
+        // Which folder it is: only the user knows what is in it.
+        if (problem == error.FolderInTheWay) if (self.folders) |folders| self.details.note.print("{s}/{s}", .{ folders.apps, self.details.name.get() });
         self.details.is_problem = true;
     }
 
@@ -337,14 +351,14 @@ pub const Store = struct {
                 if (job.kind == .update) {
                     self.details.message.print("Updated to {s}.", .{job.version.get()});
                 } else self.details.message.print("Installed {s}.", .{job.version.get()});
-                self.details.note = "";
+                self.details.note = .{};
                 self.details.is_problem = false;
                 self.refresh();
             },
             .failed => self.report(job.problem orelse error.Unknown),
             .cancelled => {
                 self.details.message.set("Cancelled.");
-                self.details.note = nothing_changed;
+                self.details.note.set(nothing_changed);
                 self.details.is_problem = false;
             },
             else => return,
@@ -368,7 +382,7 @@ pub const Store = struct {
         const folders = self.folders orelse return self.report(error.NoAppsFolder);
         folders.remove(self.details.name.get()) catch |err| return self.report(err);
         self.details.message.set("Removed.");
-        self.details.note = "";
+        self.details.note = .{};
         self.details.is_problem = false;
         self.refresh();
     }
@@ -607,7 +621,7 @@ pub const Store = struct {
             .official => |entry| row.* = self.official.?.resultRow(ui, entry, index == state.selected),
             .qubix => |item| {
                 row.* = self.itemRow(ui, item, index == state.selected);
-                row.value = Origin.qubix.label();
+                row.value = if (self.namedPlace() == null) Origin.qubix.label() else "Custom";
             },
         };
         return ui.listWindow(state, rows_[0..shown.len], self.result_count, .{ .scroll_bar = true });
@@ -656,7 +670,7 @@ pub const Store = struct {
         if (self.details.confirming) return null;
         return ui.column().children(.{
             ui.text(self.details.message.get()).color(if (self.details.is_problem) .highlight else .name),
-            ui.text(self.details.note),
+            ui.text(self.details.note.get()).ellipsis(),
         });
     }
 
@@ -681,7 +695,8 @@ pub const Store = struct {
     /// bottom how the last action went.
     fn detailsScreen(self: *const Store, ui: *kit.Ui) void {
         const apps_ = self.apps();
-        const content = ui.column().grow().paddingX(.small).gap(.medium);
+        // The line with the place of the catalogue takes the room of the gaps.
+        const content = ui.column().grow().paddingX(.small).gap(if (self.namedPlace() == null) .medium else .small);
         ui.add(content);
         const item = self.detailsItem() orelse {
             _ = content.children(.{ ui.spacer(), self.result(ui) });
@@ -700,6 +715,8 @@ pub const Store = struct {
                 ui.pair("Code", listed.code, .{}),
             }),
         });
+        // Whoever runs the catalogue also vouches for its checksums.
+        if (self.namedPlace()) |from| _ = content.child(ui.text(ui.print("From {s}", .{from})).ellipsis());
         _ = content.children(.{ ui.spacer(), self.result(ui) });
         if (self.details.confirming) ui.confirmation(&self.details.question);
     }
@@ -746,12 +763,18 @@ pub const Store = struct {
         if (self.screen == .find) ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
     }
 
+    /// The name of the catalogue, or where it comes from when someone named another one.
+    fn listTitle(self: *const Store, ui: *kit.Ui) []const u8 {
+        const from = if (self.origin == .official) self.official.?.shelf.namedPlace() else self.namedPlace();
+        return ui.print("Store / {s}", .{if (from) |named| catalogues.shortPlace(named) else self.origin.label()});
+    }
+
     pub fn view(self: *const Store, ui: *kit.Ui) void {
         ui.hints(self.hints());
         self.help(ui);
         switch (self.screen) {
             .list => {
-                ui.title(ui.print("Store / {s}", .{self.origin.label()}));
+                ui.title(self.listTitle(ui));
                 if (self.origin == .official) self.official.?.listScreen(ui) else self.listScreen(ui);
             },
             .find => {
@@ -929,6 +952,48 @@ test "install from Browse, then remove from Installed" {
     try std.testing.expect(try workIsEmpty(&directory));
 }
 
+test "an app doesn't take the place of a folder that isn't it" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    try directory.dir.createDirPath(std.testing.io, "apps/field-notes");
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = "apps/field-notes/diary.txt", .data = "mine" });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("field-notes", store.details.name.get());
+    _ = press(store, .{ .named = .enter });
+    // Before the download, so without a tick.
+    try std.testing.expectEqual(jobs.Phase.failed, store.outcome);
+    try std.testing.expectEqual(0, store.job.received);
+    try std.testing.expectEqualStrings("That folder isn't this app. Rename it.", store.details.message.get());
+    try std.testing.expectEqualStrings("apps/field-notes", store.details.note.get());
+    renderBoth(store);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(std.testing.io, "apps/field-notes/diary.txt", &buffer));
+    try std.testing.expect(try workIsEmpty(&directory));
+}
+
+test "a catalogue that someone named shows its place, and is never called official" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const theme = kit.BuiltInTheme.default.load();
+    for ([_]Origin{ .official, .qubix }) |origin| {
+        store.origin = origin;
+        store.source = .{ .web = "https://example.org/qubix/index" };
+        store.official.?.shelf.options = .{ .addresses = &.{"https://example.org/registry.json"} };
+        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        kit.ui.build(&ui, store);
+        try std.testing.expectEqualStrings(if (origin == .official) "Store / example.org/registry.json" else "Store / example.org/qubix/index", ui.title_text.?);
+        try std.testing.expectEqualStrings("Custom", store.official.?.resultRow(&ui, 0, false).value.?);
+    }
+    store.origin = .official;
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("From https://example.org/registry.json", store.official.?.details.page.lines[0]);
+    renderBoth(store);
+}
+
 test "a wrong checksum or a broken archive changes nothing" {
     for ([_]fixture.Damage{ .wrong_checksum, .broken_archive }) |damage| {
         var directory = std.testing.tmpDir(.{});
@@ -941,7 +1006,7 @@ test "a wrong checksum or a broken archive changes nothing" {
         finishJob(store);
         try std.testing.expectEqual(jobs.Phase.failed, store.outcome);
         try std.testing.expect(store.details.is_problem);
-        try std.testing.expectEqualStrings(nothing_changed, store.details.note);
+        try std.testing.expectEqualStrings(nothing_changed, store.details.note.get());
         const after = onDisk(store);
         try std.testing.expect(sameApps(&before, &after));
         try std.testing.expectEqual(1, store.lists.of(.updates).len);

@@ -3,7 +3,8 @@
 //! QUBIX_STORE names a folder that holds `index` and the packages, as sample/store does.
 //! QUBIX_STORE_URL, or `store-url` in the settings file, names an index on a web server, such as
 //! https://example.org/qubix/index. No public store exists yet, so none is set by default.
-//! A download from the web runs in the background, so the screen never waits for it.
+//! A download from the web runs in the background, so the screen never waits for it. It needs
+//! HTTPS, because the checksum of a package is only as good as the way the catalogue came.
 
 const std = @import("std");
 const catalogues = @import("catalogue.zig");
@@ -13,6 +14,8 @@ const package = @import("package.zig");
 pub const max_place = 512;
 /// How long a download from the web may go without a byte before it stops.
 pub const timeout_ms = 20_000;
+/// How often a server may send a download on to another address.
+const max_redirects = 3;
 /// The most that one look at a download counts, because the app may have been paused since the
 /// last one, and the server is not to blame for that.
 const max_step_ms = 1000;
@@ -71,6 +74,18 @@ pub const Source = union(enum) {
     }
 };
 
+/// Whether an address is safe to download from: over HTTPS, or from this computer itself, as in a
+/// test. Over plain HTTP anyone on the way can change the catalogue, its checksums and the packages.
+fn isSecure(address: std.Uri) bool {
+    if (std.ascii.eqlIgnoreCase(address.scheme, "https")) return true;
+    if (!std.ascii.eqlIgnoreCase(address.scheme, "http")) return false;
+    const host = switch (address.host orelse return false) {
+        .raw, .percent_encoded => |text| text,
+    };
+    for ([_][]const u8{ "127.0.0.1", "[::1]", "localhost" }) |own| if (std.ascii.eqlIgnoreCase(host, own)) return true;
+    return false;
+}
+
 /// One download over HTTP in the background, into memory or into a file, with its checksum.
 /// The app looks at `received` on each tick, and at the rest once `finished` says so.
 pub const Transfer = struct {
@@ -95,17 +110,7 @@ pub const Transfer = struct {
         file: std.Io.File,
     };
 
-    fn get(self: *Transfer) !void {
-        var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = self.io };
-        defer client.deinit();
-        const uri = try std.Uri.parse(self.address[0..self.address_length]);
-        // Uncompressed, so that the checksum is of the bytes the catalogue lists.
-        var request = try client.request(.GET, uri, .{ .keep_alive = false, .headers = .{ .accept_encoding = .omit } });
-        defer request.deinit();
-        try request.sendBodiless();
-        // A file host may send a signed address of more than a thousand bytes.
-        var redirect_buffer: [8192]u8 = undefined;
-        var response = try request.receiveHead(&redirect_buffer);
+    fn receive(self: *Transfer, response: *std.http.Client.Response) !void {
         if (response.head.status != .ok) return error.HttpStatus;
         if (response.head.content_encoding != .identity) return error.Compressed;
         var transfer_buffer: [4096]u8 = undefined;
@@ -131,6 +136,30 @@ pub const Transfer = struct {
             self.received.store(total, .release);
         }
         return error.Canceled;
+    }
+
+    /// Follows the server to other addresses itself, as each of them must be secure too.
+    fn get(self: *Transfer) !void {
+        var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = self.io };
+        defer client.deinit();
+        var address = try std.Uri.parse(self.address[0..self.address_length]);
+        // A file host may send a signed address of more than a thousand bytes.
+        var redirects: [16 * 1024]u8 = undefined;
+        var room: []u8 = &redirects;
+        for (0..max_redirects + 1) |_| {
+            if (!isSecure(address)) return error.NotSecure;
+            // Uncompressed, so that the checksum is of the bytes the catalogue lists.
+            var request = try client.request(.GET, address, .{ .keep_alive = false, .redirect_behavior = .unhandled, .headers = .{ .accept_encoding = .omit } });
+            defer request.deinit();
+            try request.sendBodiless();
+            var response = try request.receiveHead(&.{});
+            if (response.head.status.class() != .redirect) return self.receive(&response);
+            const location = response.head.location orelse return error.HttpStatus;
+            if (location.len > room.len) return error.AddressTooLong;
+            @memcpy(room[0..location.len], location);
+            address = try address.resolveInPlace(location.len, &room);
+        }
+        return error.TooManyHttpRedirects;
     }
 
     fn work(self: *Transfer) void {
@@ -298,6 +327,37 @@ test "a server that stays silent is noticed, and a pause of the app isn't silenc
     try std.testing.expect(!transfer.isSilent(1000));
     for (0..20) |_| try std.testing.expect(!transfer.isSilent(1000));
     try std.testing.expect(transfer.isSilent(1000));
+}
+
+/// How a transfer from an address ends.
+fn testTransfer(address: []const u8) !void {
+    var transfer: Transfer = .{};
+    var memory: [64]u8 = undefined;
+    try transfer.start(std.testing.io, address, .{ .memory = &memory }, memory.len);
+    while (!transfer.finished()) try std.Io.sleep(std.testing.io, .fromMilliseconds(5), .awake);
+    return transfer.result;
+}
+
+test "only HTTPS and this computer itself are secure" {
+    for ([_][]const u8{ "https://example.org/index", "HTTPS://example.org/index", "http://127.0.0.1:80/index", "http://[::1]:8000/index", "http://localhost/index" }) |address|
+        try std.testing.expect(isSecure(try std.Uri.parse(address)));
+    for ([_][]const u8{ "http://example.org/index", "http://127.0.0.1.example.org/index", "http://127.0.0.1@example.org/index", "http://localhost.example.org/", "http://192.0.2.1/index", "ftp://127.0.0.1/index" }) |address|
+        try std.testing.expect(!isSecure(try std.Uri.parse(address)));
+    // Refused before anything is sent.
+    try std.testing.expectError(error.NotSecure, testTransfer("http://example.org/index"));
+}
+
+test "a server can send a download on, but only to a secure address" {
+    const io = std.testing.io;
+    var target: TestServer = undefined;
+    const there = try target.start(io, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    defer target.stop();
+    var buffer: [256]u8 = undefined;
+    for ([_][]const u8{ there, "http://example.org/index" }, [_]?anyerror{ null, error.NotSecure }) |location, problem| {
+        const address = try test_server.start(io, try std.fmt.bufPrint(&buffer, "HTTP/1.1 302 Found\r\nLocation: {s}\r\nContent-Length: 0\r\n\r\n", .{location}));
+        defer test_server.stop();
+        if (problem) |expected| try std.testing.expectError(expected, testTransfer(address)) else try testTransfer(address);
+    }
 }
 
 test "a web address that can't be reached ends the transfer with an error" {

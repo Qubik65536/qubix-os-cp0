@@ -24,7 +24,8 @@ The apps in these pictures are invented.
 - **Before it asks for the password,** the Store looks for free space, downloads the package, and checks its size, its checksum, and that it is
   the package that the catalogue names.
 - A package of Qubix's catalogue with an unsafe path, a link, or no program that can run is refused.
-- On a computer the Store only shows the official catalogue and installs nothing from it.
+- On a computer, and in the emulator also on Linux, the Store only shows the official catalogue. It starts neither `sudo` nor `apt`.
+- **Another catalogue** than the built-in ones has its address in the title and on the page of each app. A result of the search says `Custom` in place of `Official`.
 
 ## Decisions
 
@@ -36,6 +37,11 @@ The apps in these pictures are invented.
 | The [password prompt](../3-system/08-password-prompt.md) opens after the download and its checks. | Esc then drops the download, and nothing has changed. |
 | Esc cancels a download, but nothing stops `apt`. It goes on when the Store closes. | Half an install breaks the system. |
 | An app from Qubix's catalogue is unpacked beside the apps folder and then moved in. | An install that fails or is cancelled changes nothing. |
+| `sudo` and `apt` start only on the device, and the place that starts them checks it again. [`QUBIX_HARDWARE=real`](README.md#samples-for-hardware-that-isnt-there) allows them in the emulator. | Someone who tries the Store on their own computer must not change it. |
+| A catalogue and its packages need `https`. Only an address of the computer itself may have `http`. Each redirect is checked too. | The checksum comes from the catalogue. Whoever can change one on the way can change both. |
+| The Store shows the address of any catalogue that was named by a setting. | A setting can come from anywhere, and the word official is a promise. |
+| The guide says that the checksum only shows a damaged file. | Nobody signs the apps, and the user should know whom they trust. |
+| A folder that isn't the app of its name is never moved or deleted. The Store says so before the download. Deleting follows no links. | It is somebody's own work, and there is no way back. |
 | **Remove** is selected in the question before an app is removed. | Esc keeps the app. |
 
 **What goes into Qubix's own catalogue** (Dec 22, 2026) is only an app that passes [`./qubix check`](../../2-making-apps/05-share-an-app.md).
@@ -53,7 +59,7 @@ The [README of the app](../../../apps/store/README.md) says how it works: the tw
 
 ## Tested
 
-- It was tested **headless**, without a screen, with a stand-in for `apt` and a local web server, and with the real `apt` in a container with Debian.
+- It was tested **headless**, without a screen, with folders that aren't apps and with links in the apps folder, with a stand-in for `apt` and a local web server, and with the real `apt` in a container with Debian.
 - **On the device, on Dec 22, 2026,** these were tested: the password prompt, Esc, a wrong password, installing and removing.
 - Updating an official app **hasn't been tried there**.
 
