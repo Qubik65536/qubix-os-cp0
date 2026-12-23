@@ -39,7 +39,7 @@ var started: std.process.Init = undefined;
 /// Linux. In the emulator it stays unnamed, so that its pictures don't depend on the computer.
 fn networkName(buffer: *[32]u8) []const u8 {
     const path = simulation.scan_path orelse
-        return if (started.environ_map.get("QUBIX_FRAMEBUFFER") == null) wifi.connectedName(started.io, buffer) else "";
+        return if (!kit.hardware.isEmulated(started.environ_map)) wifi.connectedName(started.io, buffer) else "";
     const scan = wifi.readFile(started.io, path) catch return "";
     const network = scan.associated() orelse return "";
     const name = network.name();
@@ -50,7 +50,7 @@ fn networkName(buffer: *[32]u8) []const u8 {
 /// The title of Home on the device: who it runs as, and the name of the device. In the emulator
 /// it stays the sample, so that its pictures don't depend on the computer.
 fn readPrompt(io: std.Io, environment: *const std.process.Environ.Map) ?[]const u8 {
-    if (builtin.os.tag != .linux or environment.get("QUBIX_FRAMEBUFFER") != null) return null;
+    if (builtin.os.tag != .linux or kit.hardware.isEmulated(environment)) return null;
     var name_buffer: [80]u8 = undefined;
     const host = std.Io.Dir.cwd().readFile(io, "/proc/sys/kernel/hostname", &name_buffer) catch return null;
     var passwd_buffer: [16 * 1024]u8 = undefined;
@@ -67,6 +67,8 @@ fn reloadApps() []const @import("apps.zig").App {
 
 pub fn main(init: std.process.Init) !void {
     started = init;
+    // Removing an app runs apt, which only the device may.
+    kit.apt.guard(init.environ_map);
     const arena = init.arena.allocator();
     // For the apps it opens, which look for programs such as yaegi and whisper-cli.
     if (try kit.paths.withUserPrograms(arena, init.environ_map)) |path| try init.environ_map.put("PATH", path);
@@ -87,13 +89,14 @@ pub fn main(init: std.process.Init) !void {
     }
     removing = .{ .place = .{ .io = init.io, .environment = init.environ_map, .apps_folder = appsFolder(arena, init.environ_map) } };
     // In the emulator nothing touches the computer's own packages.
-    if (init.environ_map.get("QUBIX_FRAMEBUFFER") != null) removing.place.tools.is_device = false;
+    const may_use_hardware = kit.hardware.mayUse(init.environ_map);
+    if (!may_use_hardware) removing.place.tools.is_device = false;
     removing.start();
     system.removing = &removing;
     system.all.removed = removing.removed();
     // Nor does it turn the computer off.
     power = .{ .io = init.io };
-    if (init.environ_map.get("QUBIX_FRAMEBUFFER") != null) power.program = null;
+    if (!may_use_hardware) power.program = null;
     system.power = &power;
     // The panel shows the volume and the brightness that the device has, whatever was stored.
     controls = .init(init.io, init.environ_map, settings, &system.values);
@@ -118,8 +121,7 @@ pub fn main(init: std.process.Init) !void {
         });
     }
     // An emulator has the keyboard of its computer.
-    const is_emulated = init.environ_map.get("QUBIX_FRAMEBUFFER") != null or init.environ_map.get("CARDPUTER_INPUT") != null;
-    if (settings) |path| if (!is_emulated) external_keyboards.start(init.io, kit.keyboard.devicePath(init.environ_map), path);
+    if (settings) |path| if (!kit.hardware.isEmulated(init.environ_map)) external_keyboards.start(init.io, kit.keyboard.devicePath(init.environ_map), path);
     defer external_keyboards.stop();
     try kit.run(init, &system);
     // A change made just before the end still reaches the device.

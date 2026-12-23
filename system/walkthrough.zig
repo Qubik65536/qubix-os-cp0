@@ -75,7 +75,7 @@ pub const State = struct {
 /// emulator only QUBIX_SETUP counts, so a computer that runs it isn't taken for a new device.
 pub fn statePath(environment: *const std.process.Environ.Map, settings_path: ?[]const u8, buffer: []u8) ?[]const u8 {
     if (environment.get("QUBIX_SETUP")) |chosen| if (chosen.len > 0) return chosen;
-    if (environment.get("QUBIX_FRAMEBUFFER") != null) return null;
+    if (kit.hardware.isEmulated(environment)) return null;
     const folder = std.fs.path.dirname(settings_path orelse return null) orelse return null;
     return std.fmt.bufPrint(buffer, "{s}/setup.conf", .{folder}) catch null;
 }
@@ -419,8 +419,13 @@ test "the state file is beside the settings, and the emulator needs QUBIX_SETUP"
     defer environment.deinit();
     var buffer: [256]u8 = undefined;
     try std.testing.expectEqualStrings("/home/me/.config/qubix/setup.conf", statePath(&environment, "/home/me/.config/qubix/settings.conf", &buffer).?);
+    // Ours, and the stock one.
+    for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "CARDPUTER_FB" }) |name| {
+        try environment.put(name, "frame");
+        try std.testing.expect(statePath(&environment, "/home/me/.config/qubix/settings.conf", &buffer) == null);
+        _ = environment.swapRemove(name);
+    }
     try environment.put("QUBIX_FRAMEBUFFER", "frame");
-    try std.testing.expect(statePath(&environment, "/home/me/.config/qubix/settings.conf", &buffer) == null);
     try environment.put("QUBIX_SETUP", "/tmp/setup.conf");
     try std.testing.expectEqualStrings("/tmp/setup.conf", statePath(&environment, null, &buffer).?);
 }
