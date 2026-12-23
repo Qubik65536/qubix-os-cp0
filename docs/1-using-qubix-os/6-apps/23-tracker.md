@@ -27,10 +27,11 @@ Everything is saved at once.
 
 ### Change the Speed
 
-1. Leave Tracker with **Esc**.
-2. In [Files](01-files.md) open `tracker`, then `p01.txt`. It opens in [Editor](02-editor.md).
-3. Change the number in the line `tempo 120`. It is in beats a minute, from 40 to 240.
-4. Save with **Ctrl+S**, and open Tracker again.
+1. Change a note, if you haven't yet. The file with your loop is made then.
+2. Leave Tracker with **Esc**.
+3. In [Files](01-files.md) open `tracker`, then `p01.txt`. It opens in [Editor](02-editor.md).
+4. Change the number in the line `tempo 120`. It is in beats a minute, from 40 to 240.
+5. Save with **Ctrl+S**, and open Tracker again.
 
 ### Make a Sound File of It
 
@@ -42,11 +43,14 @@ Type this in [Terminal](21-terminal.md):
 
 `song.wav` is then in your home folder. Move it into `Music` to hear it in [Music](04-music.md).
 
+Tracker doesn't write over a file. Choose another name for the next one, or add `--replace` at the end of the line to replace it.
+
 ## If It Doesn't Work
 
 | What You See | What to Do |
 | --- | --- |
 | You see `Error on Line` and a number. | You changed `p01.txt`, and that line has a mistake. Correct it. Tracker doesn't save over the file until then. |
+| Terminal says `nothing exported` and `is already there`. | A file has this name. Choose another one, or add `--replace`. |
 
 ## Good to Know
 

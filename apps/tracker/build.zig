@@ -78,4 +78,5 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&addSmokeTest(b, app).step);
     test_step.dependOn(&addExportTest(b, app, &.{}, "use: tracker --export").step);
     test_step.dependOn(&addExportTest(b, app, &.{ ".zig-cache/none.wav", "many" }, "number of passes").step);
+    test_step.dependOn(&addExportTest(b, app, &.{"src/sample.txt"}, "src/sample.txt is already there").step);
 }

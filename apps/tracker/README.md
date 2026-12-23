@@ -70,12 +70,13 @@ qubix-tracker --export song.wav 8
 ```
 
 This writes the loop 8 times, or 4 times without a number, and opens no screen. Without a pattern file it writes the sample.
+A file that is already there stays as it is, and the export ends with exit code 1. With `--replace` at the end it is written over.
 
 ## Files and Settings
 
 | Path or Variable | What It Is |
 | --- | --- |
-| `~/tracker/p01.txt` | It is the pattern. |
+| `~/tracker/p01.txt` | It is the pattern. The first change of a note makes it. |
 | `$TMPDIR/qubix-tracker.wav` | It is the clip for `afplay`. |
 | `QUBIX_HOME` | It gives another home folder. |
 | `QUBIX_AUDIO_OUT` | It chooses the player: `pacat`, `aplay`, `play`, `afplay`, or `off` for silence. |
@@ -104,4 +105,4 @@ QUBIX_OPEN=tracker cargo run
 This edits `~/tracker/p01.txt` in your own home folder.
 
 `./qubix test tracker` runs the tests, as `zig build test` does in this folder. As the sound is always the same, they can measure its samples: the pitch, the loudness, and that no note clicks. Then the
-real program runs without a screen, edits and plays silently, and two exports with mistakes must fail.
+real program runs without a screen, edits and plays silently, and two exports with mistakes and one onto an existing file must fail.
