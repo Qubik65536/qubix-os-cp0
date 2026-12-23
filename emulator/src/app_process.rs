@@ -404,6 +404,7 @@ mod tests {
     }
 
     /// Waits until the app shows another frame than this one, for a moment.
+    #[cfg(unix)]
     fn next_frame(app: &AppProcess, last: &Option<Frame>) -> Option<Frame> {
         let mut shown = (last.clone(), Instant::now());
         eventually(|| {
