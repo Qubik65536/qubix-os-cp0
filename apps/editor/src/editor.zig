@@ -17,6 +17,9 @@
 //!
 //! Each unsaved document is kept as a draft a few seconds after its last change. The next
 //! start asks whether to recover a draft that is newer than its file.
+//!
+//! A save never replaces what another program wrote since the file was opened: Editor asks first,
+//! and saving beside it under another name is selected.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -93,6 +96,9 @@ pub const Document = struct {
     drafted: u64 = 0,
     /// A draft newer than the file waits for the question to be answered.
     offer: bool = false,
+    /// What the file had when it was last read or written here. Null when nobody looked, as for a
+    /// text that isn't from a file.
+    disk: ?files.Content = null,
 
     pub fn path(self: *const Document) []const u8 {
         return self.path_buffer[0..self.path_len];
@@ -124,6 +130,7 @@ pub const Document = struct {
         self.left = 0;
         self.mark = null;
         self.offer = false;
+        self.disk = null;
     }
 
     /// The selected text, or null when there is no mark or nothing between it and the cursor.
@@ -253,8 +260,28 @@ var line_marks: [text.max_bytes]Mark = undefined;
 // change of many places, which goes in as one step for undo.
 var large_buffer: [drafts.max_draft]u8 = undefined;
 
+/// The question of a save when the file isn't as Editor last read or wrote it. It is about the
+/// current document.
+const Conflict = struct {
+    const Answer = enum { keep_both, replace, save_again, go_on };
+
+    /// What the file has now. Replacing it replaces only this.
+    seen: files.Content,
+    /// The number of a free name beside it, or null when there is none.
+    number: ?usize,
+    /// Editor was about to save every file and leave.
+    leaves: bool = false,
+    /// The first answer starts selected, and it loses nothing.
+    list: kit.ListState = .{},
+
+    fn answers(self: *const Conflict) []const Answer {
+        if (self.seen == .missing) return &.{ .save_again, .go_on };
+        return if (self.number == null) &.{ .go_on, .replace } else &.{ .keep_both, .replace, .go_on };
+    }
+};
+
 /// Pictures for the documentation besides the modes, each on the example.
-pub const Scene = enum { selection, brackets, recovery };
+pub const Scene = enum { selection, brackets, recovery, conflict };
 
 pub const Editor = struct {
     io: std.Io,
@@ -266,6 +293,8 @@ pub const Editor = struct {
     back_to: Mode = .view,
     /// The first Esc with unsaved changes warns; the next one quits.
     warned: bool = false,
+    /// The question of a save about a file that another program changed, if it is open.
+    conflict: ?Conflict = null,
     message_buffer: [64]u8 = undefined,
     message_len: usize = 0,
     message_is_error: bool = false,
@@ -309,6 +338,7 @@ pub const Editor = struct {
         self.mode = .view;
         self.back_to = .view;
         self.warned = false;
+        self.conflict = null;
         self.message_len = 0;
         self.message_is_error = false;
         self.query_field = .init(max_query);
@@ -394,7 +424,7 @@ pub const Editor = struct {
         const folder = self.draftFolder() orelse return;
         if (opened.refusal != null) return;
         const draft = drafts.readNewer(self.io, folder, opened.path(), &large_buffer) orelse return;
-        if (std.mem.eql(u8, draft, opened.bytes())) return drafts.remove(self.io, folder, opened.path());
+        if (std.mem.eql(u8, draft.bytes, opened.bytes())) return drafts.remove(self.io, folder, opened.path());
         opened.offer = true;
     }
 
@@ -406,8 +436,9 @@ pub const Editor = struct {
             .text => |loaded| {
                 opened.buffer.reset(loaded.len);
                 opened.crlf = loaded.crlf;
+                opened.disk = loaded.content;
             },
-            .missing => {},
+            .missing => opened.disk = .missing,
             .refused => |refusal| opened.refusal = refusal,
         }
         detectLanguage(opened);
@@ -468,7 +499,7 @@ pub const Editor = struct {
                 drafts.remove(self.io, folder, each.path());
                 continue;
             }
-            drafts.write(self.io, folder, each.path(), each.bytes()) catch |err| {
+            drafts.write(self.io, folder, each.path(), each.bytes(), each.disk) catch |err| {
                 self.say("No draft is kept: {s}.", .{files.describeError(err)}, true);
             };
         }
@@ -483,21 +514,46 @@ pub const Editor = struct {
         }
     }
 
-    fn save(self: *Editor, saved: *Document) bool {
-        if (saved.refusal != null) return true;
-        files.save(self.io, saved.path(), saved.bytes(), saved.crlf) catch |err| {
-            const reason = files.describeError(err);
-            // A long name is cut, so that the reason shows whole.
-            var name_buffer: [64]u8 = undefined;
-            const room = message_cells -| ("Can't save : .".len + reason.len);
-            self.say("Can't save {s}: {s}.", .{ kit.fit(saved.name(), @max(room, 1), .{}, &name_buffer), reason }, true);
-            // The draft keeps the changes. A new one may not fit either, and then the old
-            // one stays whole.
-            if (self.draftFolder()) |folder| {
-                if (drafts.write(self.io, folder, saved.path(), saved.bytes())) |_| {
-                    saved.drafted = saved.buffer.changes;
-                } else |_| {}
-            }
+    /// The changes stay in memory and in the draft. A new draft may not fit either, and then the
+    /// old one stays whole.
+    fn keepUnsaved(self: *Editor, target: *Document) void {
+        const folder = self.draftFolder() orelse return;
+        drafts.write(self.io, folder, target.path(), target.bytes(), target.disk) catch return;
+        target.drafted = target.buffer.changes;
+    }
+
+    fn saySaveFailed(self: *Editor, target: *const Document, err: anyerror) void {
+        const reason = files.describeError(err);
+        // A long name is cut, so that the reason shows whole.
+        var name_buffer: [64]u8 = undefined;
+        const room = message_cells -| ("Can't save : .".len + reason.len);
+        self.say("Can't save {s}: {s}.", .{ kit.fit(target.name(), @max(room, 1), .{}, &name_buffer), reason }, true);
+    }
+
+    /// The number of the first free name beside a file, which no other tab has either.
+    fn freeNumber(self: *const Editor, path: []const u8) ?usize {
+        var buffer: [max_path]u8 = undefined;
+        next: for (2..1000) |number| {
+            const beside = files.numbered(path, number, &buffer) orelse return null;
+            for (self.documents[0..self.count]) |*each| if (std.mem.eql(u8, each.path(), beside)) continue :next;
+            if ((files.contentAt(self.io, beside) catch continue) == .missing) return number;
+        }
+        return null;
+    }
+
+    /// Asks what to do with a document whose file another program wrote or deleted.
+    fn ask(self: *Editor, target: *const Document) !void {
+        const seen = try files.contentAt(self.io, target.path());
+        self.current = target - &self.documents[0];
+        self.conflict = .{ .seen = seen, .number = self.freeNumber(target.path()) };
+    }
+
+    /// Saves over what the document's file may have now. Returns false when it failed, or when
+    /// there is a question to answer first.
+    fn saveOver(self: *Editor, saved: *Document, over: files.Over) bool {
+        saved.disk = files.save(self.io, saved.path(), "", saved.bytes(), saved.crlf, over) catch |err| {
+            self.keepUnsaved(saved);
+            if (err != error.Changed) self.saySaveFailed(saved, err) else self.ask(saved) catch |problem| self.saySaveFailed(saved, problem);
             return false;
         };
         saved.buffer.markSaved();
@@ -508,11 +564,82 @@ pub const Editor = struct {
         return true;
     }
 
+    fn save(self: *Editor, saved: *Document) bool {
+        if (saved.refusal != null) return true;
+        return self.saveOver(saved, if (saved.disk) |known| .{ .content = known } else .anything);
+    }
+
+    /// Saves under a free name beside the file, and goes on with that one.
+    fn saveBeside(self: *Editor, saved: *Document, first: usize) bool {
+        var old_buffer: [max_path]u8 = undefined;
+        const old = old_buffer[0..saved.path_len];
+        @memcpy(old, saved.path());
+        for (first..1000) |number| {
+            const beside = files.numbered(old, number, &saved.path_buffer) orelse break;
+            saved.path_len = beside.len;
+            // Another program may have taken the name since the question came.
+            saved.disk = files.save(self.io, beside, "", saved.bytes(), saved.crlf, .nothing) catch |err| {
+                if (err == error.PathAlreadyExists) continue;
+                saved.path_len = old.len;
+                @memcpy(saved.path_buffer[0..old.len], old);
+                self.saySaveFailed(saved, err);
+                return false;
+            };
+            saved.buffer.markSaved();
+            if (self.draftFolder()) |folder| drafts.remove(self.io, folder, old);
+            saved.drafted = saved.buffer.changes;
+            var name_buffer: [64]u8 = undefined;
+            self.say("Saved as {s}.", .{kit.fit(saved.name(), message_cells - "Saved as .".len, .{ .keep = .end }, &name_buffer)}, false);
+            return true;
+        }
+        saved.path_len = old.len;
+        @memcpy(saved.path_buffer[0..old.len], old);
+        self.saySaveFailed(saved, error.NameTooLong);
+        return false;
+    }
+
+    /// Saves every changed document, to leave then. A question stops it, and its answer goes on.
     fn saveAll(self: *Editor) bool {
         for (self.documents[0..self.count]) |*each| {
-            if (each.isModified() and !self.save(each)) return false;
+            if (!each.isModified() or self.save(each)) continue;
+            if (self.conflict) |*question| question.leaves = true;
+            return false;
         }
         return true;
+    }
+
+    /// Saves every changed document, and leaves once all are saved.
+    fn saveAndLeave(self: *Editor) kit.Action {
+        if (!self.saveAll()) return .none;
+        self.leave();
+        return .quit;
+    }
+
+    /// Keys while the question about a changed file is open. Esc goes on editing.
+    fn answerConflict(self: *Editor, event: kit.KeyEvent) kit.Action {
+        const question = &self.conflict.?;
+        const answers = question.answers();
+        const index = switch (question.list.handleKey(event, answers.len) orelse return .none) {
+            .select => return .none,
+            .cancel => {
+                self.conflict = null;
+                return .none;
+            },
+            .confirm => |index| index,
+        };
+        const asked = question.*;
+        self.conflict = null;
+        const target = &self.documents[self.current];
+        const is_saved = switch (answers[index]) {
+            .go_on => return .none,
+            .keep_both => self.saveBeside(target, asked.number.?),
+            .replace, .save_again => self.saveOver(target, .{ .content = asked.seen }),
+        };
+        if (!is_saved) {
+            if (self.conflict) |*again| again.leaves = asked.leaves;
+            return .none;
+        }
+        return if (asked.leaves) self.saveAndLeave() else .none;
     }
 
     /// The rows of text on the screen: fewer while the fields at the bottom show.
@@ -1032,10 +1159,13 @@ pub const Editor = struct {
         const draft = drafts.readNewer(self.io, folder, target.path(), &large_buffer) orelse {
             return self.say("The draft is gone.", .{}, true);
         };
-        const same = std.mem.findDiff(u8, target.bytes(), draft) orelse draft.len;
+        const recovered_text = draft.bytes;
+        const same = std.mem.findDiff(u8, target.bytes(), recovered_text) orelse recovered_text.len;
         target.mark = null;
-        if (!self.replaceRange(target, .{ .from = 0, .to = target.bytes().len }, draft, .other)) return;
-        target.moveTo(text.lineStart(target.bytes(), @min(same, draft.len)));
+        if (!self.replaceRange(target, .{ .from = 0, .to = target.bytes().len }, recovered_text, .other)) return;
+        // A save then asks when another program wrote the file while these edits were made.
+        if (draft.base) |base| target.disk = base;
+        target.moveTo(text.lineStart(target.bytes(), @min(same, recovered_text.len)));
         self.say("Recovered the unsaved edits.", .{}, false);
     }
 
@@ -1079,13 +1209,14 @@ pub const Editor = struct {
     pub fn handleKey(self: *Editor, event: kit.KeyEvent) kit.Action {
         // What types takes releases too: its input method follows held keys.
         if (!event.down) {
-            const waits = if (self.document()) |shown| shown.offer else false;
+            const waits = self.conflict != null or if (self.document()) |shown| shown.offer else false;
             if (!waits) _ = self.typeKey(event);
             return .none;
         }
         // A held Esc does one thing: it doesn't go on to discard unsaved changes.
         if (event.repeat and event.is(.esc)) return .none;
         self.message_len = 0;
+        if (self.conflict != null) return self.answerConflict(event);
         if (self.document()) |shown| if (shown.offer) {
             self.answerOffer(shown, event);
             self.noteChanges();
@@ -1099,11 +1230,7 @@ pub const Editor = struct {
                 return .quit;
             }
             // Save, and leave as the Esc that warned meant to.
-            if (event.ctrl and event.key == .character and event.key.character == 's') {
-                if (!self.saveAll()) return .none;
-                self.leave();
-                return .quit;
-            }
+            if (event.ctrl and event.key == .character and event.key.character == 's') return self.saveAndLeave();
         }
         var action: kit.Action = .none;
         if (self.typeKey(event)) {} else if (event.ctrl) {
@@ -1175,6 +1302,38 @@ pub const Editor = struct {
             ui.text("This file isn't open.").color(.highlight),
             ui.text(ui.keepBytes(refused.refusal.?.describe(&reason_buffer))).color(.name),
             ui.text(ui.keepBytes(kit.fit(refused.path(), room, .{ .keep = .end, .marker = "..." }, &path_buffer))),
+        });
+    }
+
+    /// The question about a file that another program changed, with an answer on each row.
+    fn conflictScreen(self: *const Editor, ui: *kit.Ui, question: *const Conflict) void {
+        const shown = &self.documents[self.current];
+        ui.title("Editor / Save");
+        ui.hints(&.{ .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Go On Editing" } });
+        ui.help(&.{.{ .key = "F/X", .action = "Select" }});
+        var name_buffer: [80]u8 = undefined;
+        var path_buffer: [max_path]u8 = undefined;
+        var labels: [3][]const u8 = undefined;
+        const answers = question.answers();
+        for (labels[0..answers.len], answers) |*label, answer| label.* = switch (answer) {
+            .keep_both => blk: {
+                const beside = files.numbered(shown.path(), question.number.?, &path_buffer) orelse "";
+                break :blk ui.print("Keep Both, Mine as {s}", .{kit.fit(std.fs.path.basename(beside), 14, .{ .keep = .end }, &name_buffer)});
+            },
+            .replace => "Replace It with Mine",
+            .save_again => "Save It Again",
+            .go_on => "Go On Editing",
+        };
+        const folder = std.fs.path.dirname(shown.path()) orelse ".";
+        const label_width = 4 * kit.mono.advance;
+        const room: usize = @intCast(@divTrunc(content_width - label_width, kit.mono.advance) - 4);
+        ui.add(.{
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.text(if (question.seen == .missing) "This file was deleted." else "Another program changed this file.").color(.name),
+                ui.pair("Name", ui.keepBytes(shown.name()), .{ .label_width = label_width }),
+                ui.pair("In", ui.keepBytes(kit.fit(folder, room, .{ .keep = .end, .marker = "..." }, &name_buffer)), .{ .label_width = label_width }),
+            }),
+            ui.list(&question.list, labels[0..answers.len], .{ .compact = true }),
         });
     }
 
@@ -1489,6 +1648,7 @@ pub const Editor = struct {
     }
 
     pub fn view(self: *const Editor, ui: *kit.Ui) void {
+        if (self.conflict) |*question| return self.conflictScreen(ui, question);
         ui.title(self.title(ui));
         ui.hints(self.hints());
         self.otherKeys(ui);
@@ -1575,8 +1735,8 @@ pub const Editor = struct {
     }
 
     /// Shows the example in View with more to see: "square(12)" selected in line 5, the cursor
-    /// on the bracket that opens line 1's body with the one in line 3 marked, or the question
-    /// about a draft. Call it on an editor after init.
+    /// on the bracket that opens line 1's body with the one in line 3 marked, the question
+    /// about a draft, or the one about a file that changed. Call it on an editor after init.
     pub fn showScene(self: *Editor, scene: Scene) void {
         self.showExample(.view);
         const shown = &self.documents[0];
@@ -1593,6 +1753,7 @@ pub const Editor = struct {
                 shown.offer = true;
                 shown.moveTo(0);
             },
+            .conflict => self.conflict = .{ .seen = .{ .bytes = .{ .size = 0, .hash = 0 } }, .number = 2 },
         }
         self.reveal();
     }
@@ -2376,7 +2537,7 @@ test "Esc discards the draft; an older draft or one with the file's text isn't o
     try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
 
     // A file saved after the draft wins, and the draft stays for now.
-    try drafts.write(io, draft_folder, file_path, "older draft");
+    try drafts.write(io, draft_folder, file_path, "older draft", null);
     try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "newer file" });
     recovered.init(io);
     recovered.keepDrafts(draft_folder);
@@ -2384,7 +2545,7 @@ test "Esc discards the draft; an older draft or one with the file's text isn't o
     try std.testing.expectEqual(null, recovered.firstOffer());
 
     // A draft with the file's text has nothing to recover, and goes.
-    try drafts.write(io, draft_folder, file_path, "newer file");
+    try drafts.write(io, draft_folder, file_path, "newer file", null);
     recovered.init(io);
     recovered.keepDrafts(draft_folder);
     recovered.open(file_path);
@@ -2439,6 +2600,143 @@ test "a save on a full disk keeps the original file and the draft" {
     _ = pressCtrl(editor, 's');
     try std.testing.expectEqualStrings("XYoriginal\n", try directory.dir.readFile(io, "main.zig", &read_buffer));
     try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
+}
+
+fn choose(editor: *Editor, keys: []const u8) kit.Action {
+    typeKeys(editor, keys);
+    return press(editor, .enter);
+}
+
+fn expectFile(directory: *const std.testing.TmpDir, name: []const u8, content: []const u8) !void {
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqualStrings(content, try directory.dir.readFile(std.testing.io, name, &buffer));
+}
+
+test "a save asks before it replaces what another program wrote, and keeping both loses nothing" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    const file_path, const draft_folder = try startWithFile(editor, &directory, "Original", &paths);
+    _ = press(editor, .enter);
+    typeKeys(editor, "y");
+    try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "Newer copy" });
+    try directory.dir.writeFile(io, .{ .sub_path = "main 2.zig", .data = "another file" });
+    _ = pressCtrl(editor, 's');
+    try std.testing.expect(editor.conflict != null);
+    renderBoth(editor);
+    try expectFile(&directory, "main.zig", "Newer copy");
+    try std.testing.expectEqualStrings("yOriginal", draftOf(draft_folder, file_path).?);
+    // Esc, also held, only goes back to editing.
+    for (0..3) |_| _ = editor.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+    try std.testing.expect(editor.conflict != null);
+    try std.testing.expectEqual(kit.Action.none, press(editor, .esc));
+    try std.testing.expectEqual(null, editor.conflict);
+    try std.testing.expectEqual(Mode.edit, editor.mode);
+    try std.testing.expect(editor.document().?.isModified());
+    // Keeping both is selected. The name is one that nobody has, and editing goes on there.
+    _ = pressCtrl(editor, 's');
+    try std.testing.expectEqual(kit.Action.none, choose(editor, ""));
+    try std.testing.expectEqualStrings("Saved as main 3.zig.", said(editor));
+    try expectFile(&directory, "main.zig", "Newer copy");
+    try expectFile(&directory, "main 2.zig", "another file");
+    try expectFile(&directory, "main 3.zig", "yOriginal");
+    try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
+    typeKeys(editor, "z");
+    _ = pressCtrl(editor, 's');
+    try std.testing.expectEqual(null, editor.conflict);
+    try expectFile(&directory, "main 3.zig", "yzOriginal");
+}
+
+test "replacing takes only what the question was about" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    _ = try startWithFile(editor, &directory, "Original", &paths);
+    _ = press(editor, .enter);
+    typeKeys(editor, "y");
+    try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "second" });
+    _ = pressCtrl(editor, 's');
+    // It changes again while the question is open.
+    try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "third" });
+    _ = choose(editor, "x");
+    try std.testing.expect(editor.conflict != null);
+    try expectFile(&directory, "main.zig", "third");
+    _ = choose(editor, "x");
+    try std.testing.expectEqual(null, editor.conflict);
+    try expectFile(&directory, "main.zig", "yOriginal");
+}
+
+test "a file that was deleted meanwhile is written again only when asked" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    _ = try startWithFile(editor, &directory, "Original", &paths);
+    _ = press(editor, .enter);
+    typeKeys(editor, "y");
+    try directory.dir.deleteFile(io, "main.zig");
+    _ = pressCtrl(editor, 's');
+    try std.testing.expectEqual(files.Content.missing, editor.conflict.?.seen);
+    renderBoth(editor);
+    _ = choose(editor, "x");
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "main.zig", .{}));
+    _ = pressCtrl(editor, 's');
+    _ = choose(editor, "");
+    try expectFile(&directory, "main.zig", "yOriginal");
+}
+
+test "saving every file to leave asks about each that changed, and then leaves" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    _ = try startWithFile(editor, &directory, "a", &paths);
+    var more: [2][256]u8 = undefined;
+    for ([_][]const u8{ "b.txt", "c.txt" }, &more) |name, *buffer| editor.open(try testPath(&directory, name, buffer));
+    for (editor.documents[0..3]) |*each| editor.insert(each, "mine", .typing);
+    for ([_][]const u8{ "main.zig", "c.txt" }) |name| try directory.dir.writeFile(io, .{ .sub_path = name, .data = "theirs" });
+    _ = press(editor, .esc);
+    try std.testing.expectEqual(kit.Action.none, pressCtrl(editor, 's'));
+    try std.testing.expectEqual(0, editor.current);
+    // Going on with one of them doesn't leave.
+    try std.testing.expectEqual(kit.Action.none, press(editor, .esc));
+    _ = press(editor, .esc);
+    try std.testing.expectEqual(kit.Action.none, pressCtrl(editor, 's'));
+    try std.testing.expectEqual(kit.Action.none, choose(editor, ""));
+    try std.testing.expectEqual(2, editor.current);
+    try std.testing.expectEqual(kit.Action.quit, choose(editor, "x"));
+    try expectFile(&directory, "main.zig", "theirs");
+    try expectFile(&directory, "main 2.zig", "minea");
+    try expectFile(&directory, "b.txt", "mine");
+    try expectFile(&directory, "c.txt", "mine");
+}
+
+test "a recovered draft still knows that the file changed under it" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    const file_path, const draft_folder = try startWithFile(editor, &directory, "one\n", &paths);
+    _ = press(editor, .enter);
+    typeKeys(editor, "a");
+    try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "newer\n" });
+    editor.tick(draft_delay_ms);
+    // It crashes here. The draft is offered, as it is newer than the file.
+    recovered.init(io);
+    recovered.keepDrafts(draft_folder);
+    recovered.open(file_path);
+    _ = press(&recovered, .enter);
+    try std.testing.expectEqualStrings("aone\n", recovered.document().?.bytes());
+    _ = pressCtrl(&recovered, 's');
+    try std.testing.expect(recovered.conflict != null);
+    try expectFile(&directory, "main.zig", "newer\n");
 }
 
 test "leaving the front writes the draft at once" {

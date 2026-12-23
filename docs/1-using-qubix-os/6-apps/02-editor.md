@@ -60,6 +60,16 @@ Select it in [Files](01-files.md) and press **Enter**. The names of the open fil
 Editor says `Unsaved Changes`. **Ctrl+S** saves everything and leaves. **Esc** leaves without saving, and the changes are
 lost.
 
+### Save a File That Changed Meanwhile
+
+Editor notices when another program wrote the file since you opened it, and asks when you save:
+
+- **Keep Both** saves your text beside it, for example as `notes 2.md`. You go on in that file.
+- **Replace It with Mine** throws the other version away.
+- **Go On Editing** saves nothing yet. Esc does the same.
+
+If the file was deleted, **Save It Again** writes it.
+
 ## If It Doesn't Work
 
 | What You See | What to Do |

@@ -20,6 +20,8 @@ Editor edits text and code. [Source](../../../apps/editor) · [How to Use It](..
 
 - **Saving:** A read-only file isn't replaced, and Editor says why, such as `Can't save notes.md: no permission.`. A file keeps its line ends, also when both kinds are in it; a CR then shows
   as a box. Esc in View warns once about unsaved changes.
+- **A file that changed:** If another program wrote the file since Editor opened or saved it, Ctrl+S asks. You can keep both, with your text under a free
+  name such as `notes 2.md`, replace the file, or go on editing. If the file was deleted, you can save it again. Saving all files to leave asks about each.
 - **Copying:** What the clipboard of all apps refuses, such as text that isn't UTF-8, says `Copied here only` and still pastes in Editor. Text
   from another app gets the line ends of the file, and control characters other than tabs are left out.
 
@@ -32,6 +34,10 @@ start of a line moves the line back one level, and one undo takes back both.
 | --- | --- |
 | A file opens in View. Enter goes to Edit, Esc comes back and keeps the changes. | In View the plain keys F X Z C move. In Edit letters type, and Fn with the same keys moves. |
 | Saving writes a new file and then renames it. | A save that fails leaves the old file as it was. |
+| Before it replaces a file, Editor compares what the disk has with what it last read or wrote. If they differ, it asks, and **Keep Both** is selected. | Enter loses neither text. The time of the file isn't enough, as it can stay the same. |
+| After Keep Both you go on in the new file. | Your next save doesn't ask again. |
+| A save writes only files whose names it has just created. | A file that looks like a leftover may be someone's backup. |
+| A held Esc only warns about unsaved changes. A new press discards them, and the hint says so. | The Esc that leaves Edit would otherwise throw work away. |
 | A copy of unsaved work, a **draft**, is written 3 seconds after the last change, and at once when Editor leaves the front. | A crash, an empty battery or closing Editor in the [App Switcher](../3-system/04-app-switcher.md) loses little. |
 | What you copy goes to the clipboard of all apps. | You can paste it in [Terminal](03-terminal.md). |
 

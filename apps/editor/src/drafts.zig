@@ -7,7 +7,8 @@
 //! after a hash of its file's absolute path, and starts with a header that names the file, so
 //! that a draft is never applied to another file, and records the file's time and size.
 //! Comparing those, not the times of the draft and the file, works on file systems whose clock
-//! is coarse.
+//! is coarse. It also records what Editor knew of the file, so that saving a recovered draft still
+//! notices what another program wrote before the crash.
 
 const std = @import("std");
 const files = @import("files.zig");
@@ -17,8 +18,12 @@ const header_start = "qubix editor draft\n";
 pub const max_path = 1024;
 /// The longest record of a file's state: its time in nanoseconds and its size.
 const max_state = 48;
-/// The longest header: the start, the file's path and its state, each on a line.
-const max_header = header_start.len + max_path + 1 + max_state + 1;
+/// Starts the record of the content that the edits are based on, after the state. Drafts of older
+/// versions don't have it.
+const base_start = " base ";
+const max_base = base_start.len + 20 + 1 + 16;
+/// The longest header: the start, the file's path, and its state with the base, each on a line.
+const max_header = header_start.len + max_path + 1 + max_state + max_base + 1;
 /// The largest draft: the longest text and its header.
 pub const max_draft = text.max_bytes + max_header;
 
@@ -53,18 +58,38 @@ fn fileState(io: std.Io, file_path: []const u8, buffer: *[max_state]u8) []const 
     return std.fmt.bufPrint(buffer, "{d} {d}", .{ stat.mtime.nanoseconds, stat.size }) catch unreachable;
 }
 
-/// Writes the draft of a file, replacing the last one only once the new one is whole.
-pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []const u8) !void {
+fn writeBase(writer: *std.Io.Writer, base: files.Content) !void {
+    try writer.writeAll(base_start);
+    switch (base) {
+        .missing => try writer.writeAll("none"),
+        .bytes => |known| try writer.print("{d} {x}", .{ known.size, known.hash }),
+    }
+}
+
+fn parseBase(record: []const u8) ?files.Content {
+    if (std.mem.eql(u8, record, "none")) return .missing;
+    const space = std.mem.findScalar(u8, record, ' ') orelse return null;
+    return .{ .bytes = .{
+        .size = std.fmt.parseInt(u64, record[0..space], 10) catch return null,
+        .hash = std.fmt.parseInt(u64, record[space + 1 ..], 16) catch return null,
+    } };
+}
+
+/// Writes the draft of a file, replacing the last one only once the new one is whole. The base is
+/// the content of the file that the edits started from, when it is known.
+pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []const u8, base: ?files.Content) !void {
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, &path_buffer) orelse return error.NameTooLong;
     var header_buffer: [max_header]u8 = undefined;
     const name = header(io, file_path, &header_buffer) orelse return error.NameTooLong;
     var state_buffer: [max_state]u8 = undefined;
     const state = fileState(io, file_path, &state_buffer);
-    @memcpy(header_buffer[name.len..][0..state.len], state);
-    header_buffer[name.len + state.len] = '\n';
+    var writer: std.Io.Writer = .fixed(header_buffer[name.len..]);
+    writer.writeAll(state) catch unreachable;
+    if (base) |known| writeBase(&writer, known) catch unreachable;
+    writer.writeByte('\n') catch unreachable;
     try std.Io.Dir.cwd().createDirPath(io, drafts);
-    try files.saveWithHeader(io, path, header_buffer[0 .. name.len + state.len + 1], bytes, false);
+    _ = try files.save(io, path, header_buffer[0 .. name.len + writer.end], bytes, false, .anything);
 }
 
 /// Deletes the draft of a file, if there is one.
@@ -74,9 +99,11 @@ pub fn remove(io: std.Io, drafts: []const u8, file_path: []const u8) void {
     std.Io.Dir.cwd().deleteFile(io, path) catch {};
 }
 
-/// The text of the draft of a file, read into the buffer, or null when there is none or when
-/// the file changed after the draft was written, such as by a save.
-pub fn readNewer(io: std.Io, drafts: []const u8, file_path: []const u8, buffer: *[max_draft]u8) ?[]const u8 {
+pub const Draft = struct { bytes: []const u8, base: ?files.Content };
+
+/// The draft of a file, read into the buffer, or null when there is none or when the file
+/// changed after the draft was written, such as by a save.
+pub fn readNewer(io: std.Io, drafts: []const u8, file_path: []const u8, buffer: *[max_draft]u8) ?Draft {
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, &path_buffer) orelse return null;
     const content = std.Io.Dir.cwd().readFile(io, path, buffer) catch return null;
@@ -86,8 +113,9 @@ pub fn readNewer(io: std.Io, drafts: []const u8, file_path: []const u8, buffer: 
     const rest = content[name.len..];
     const end = std.mem.findScalar(u8, rest, '\n') orelse return null;
     var state_buffer: [max_state]u8 = undefined;
-    if (!std.mem.eql(u8, rest[0..end], fileState(io, file_path, &state_buffer))) return null;
-    return rest[end + 1 ..];
+    const state = std.mem.find(u8, rest[0..end], base_start) orelse end;
+    if (!std.mem.eql(u8, rest[0..state], fileState(io, file_path, &state_buffer))) return null;
+    return .{ .bytes = rest[end + 1 ..], .base = if (state == end) null else parseBase(rest[state + base_start.len .. end]) };
 }
 
 var test_draft: [max_draft]u8 = undefined;
@@ -108,14 +136,19 @@ test "a draft is read back while it is newer than its file, and only for that fi
     const other = try testFolder(&directory, "other.md", &other_buffer);
 
     // A file that doesn't exist yet: any draft is newer.
-    try write(io, drafts, file_path, "draft one");
-    try std.testing.expectEqualStrings("draft one", readNewer(io, drafts, file_path, &test_draft).?);
+    try write(io, drafts, file_path, "draft one", null);
+    try std.testing.expectEqualStrings("draft one", readNewer(io, drafts, file_path, &test_draft).?.bytes);
     try std.testing.expectEqual(null, readNewer(io, drafts, other, &test_draft));
     // A file saved after the draft wins.
     try directory.dir.writeFile(io, .{ .sub_path = "notes.md", .data = "saved" });
     try std.testing.expectEqual(null, readNewer(io, drafts, file_path, &test_draft));
-    try write(io, drafts, file_path, "draft two");
-    try std.testing.expectEqualStrings("draft two", readNewer(io, drafts, file_path, &test_draft).?);
+    // What the edits are based on comes back too.
+    for ([_]?files.Content{ null, .missing, .{ .bytes = .{ .size = std.math.maxInt(u64), .hash = std.math.maxInt(u64) } } }) |base| {
+        try write(io, drafts, file_path, "draft two", base);
+        const draft = readNewer(io, drafts, file_path, &test_draft).?;
+        try std.testing.expectEqualStrings("draft two", draft.bytes);
+        try std.testing.expectEqual(base, draft.base);
+    }
     remove(io, drafts, file_path);
     try std.testing.expectEqual(null, readNewer(io, drafts, file_path, &test_draft));
 }
@@ -128,9 +161,9 @@ test "a full disk keeps the last draft whole" {
     const drafts = try testFolder(&directory, "drafts", &drafts_buffer);
     var file_buffer: [256]u8 = undefined;
     const file_path = try testFolder(&directory, "notes.md", &file_buffer);
-    try write(io, drafts, file_path, "kept");
+    try write(io, drafts, file_path, "kept", null);
     files.simulated_room = 10;
     defer files.simulated_room = null;
-    try std.testing.expectError(error.NoSpaceLeft, write(io, drafts, file_path, "this one doesn't fit"));
-    try std.testing.expectEqualStrings("kept", readNewer(io, drafts, file_path, &test_draft).?);
+    try std.testing.expectError(error.NoSpaceLeft, write(io, drafts, file_path, "this one doesn't fit", null));
+    try std.testing.expectEqualStrings("kept", readNewer(io, drafts, file_path, &test_draft).?.bytes);
 }

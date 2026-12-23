@@ -36,17 +36,20 @@ A file whose lines all end in CR and LF, as on Windows, has only LF in memory an
 Saving never writes into the old file:
 
 1. The path is resolved, so a link stays a link and its target is saved. The target must be writable.
-2. The text goes into `.<name>.save` beside it, with the permissions of the old file.
+2. The text goes into a new file beside it, with the permissions of the old one. Its name is `.qubix-editor-<number>.new`, with a random number, and it is created only if nothing has that name. So no other file is touched.
 3. `fsync` waits until the disk has it.
-4. A rename puts it in the place of the old file, in one step.
+4. The file on the disk is read once more. If it isn't as Editor last read or wrote it, the new file goes and Editor asks.
+5. A rename puts it in the place of the old file, in one step.
+
+To notice a change, Editor keeps the size and a **hash** of the file, a short number made from its content. The time alone would miss a change, as a copy can keep the old time. For a copy beside the file, and where there was no file, the rename refuses to replace one.
 
 ### Drafts
 
-A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. When the document is opened again, the draft is offered only if the file still has that time and size. Saving, discarding and quitting delete it.
+A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. It also has the size and the hash that Editor knew, so that saving a recovered draft still notices a change from before the crash. When the document is opened again, the draft is offered only if the file still has that time and size. Saving, discarding and quitting delete it.
 
 ### The Clipboard
 
-What is copied goes to the clipboard of all apps, a file that the kit manages, and into a buffer of Editor. The clipboard takes only UTF-8, up to 256 KB. What it refuses can still be pasted in Editor. For that case Editor keeps a **hash**, a short number made from the content, of what the clipboard held at that moment. Once the hash differs, another app has copied something newer, and that is pasted.
+What is copied goes to the clipboard of all apps, a file that the kit manages, and into a buffer of Editor. The clipboard takes only UTF-8, up to 256 KB. What it refuses can still be pasted in Editor. For that case Editor keeps a hash of what the clipboard held at that moment. Once the hash differs, another app has copied something newer, and that is pasted.
 
 ### Colours
 
@@ -76,6 +79,8 @@ The ending of the name, or a first line such as `#!/bin/sh`, chooses the languag
 
 - A file that is too large, has NUL bytes, or is a folder or a device is refused. The tab says why, and it cannot be edited.
 - A save that fails, such as on a full disk, leaves the old file and the changes in memory. The message names the reason.
+- If another program changed or deleted the file, nothing is written before you choose. Saving all files to leave asks about each of them.
+- A power cut in the middle of a save can leave a `.qubix-editor-<number>.new` file. Editor never deletes it.
 - After a crash or a power cut the draft is offered at the next start.
 
 ## Run and Test
