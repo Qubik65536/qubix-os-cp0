@@ -14,7 +14,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 1. Find out why an iPhone doesn't list [Keyboard](4-apps/05-keyboard.md). A Mac does. The [Hardware Tests](6-hardware-tests.md) have the
    steps for the owner.
 2. Send the first packets with real caps, between two devices and with the official apps, once the owner says yes.
-3. Look at the size of the download for Linux, 309 MB. Most of it is probably information for debuggers.
+3. Run the release workflow by hand, which publishes nothing, and try its downloads.
 4. Ask the owner for a yes to the version tag.
 
 **How we decide** (set by the owner on Dec 22, 2026): The agent designs the screens, keeps the keys and patterns that
