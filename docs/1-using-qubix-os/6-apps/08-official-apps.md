@@ -14,6 +14,7 @@ They weren't made for Qubix OS, so some keys differ:
 | **Esc**, Held for 3 Seconds | **Close the app** and go Home. |
 | **Tab**, Held for 3 Seconds | Lock the screen. The app waits. |
 | **Fn+Tab** | Open the [App Switcher](../3-home-screen.md#switch-between-apps). Opening another app closes the official one. |
+| **Alt+F4** | [End the app](../3-home-screen.md#end-a-frozen-app) when it has frozen. |
 | The Orange Keys for Sound and Brightness | Change the sound and the brightness, but show no notice. |
 
 > [!WARNING]

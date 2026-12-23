@@ -31,13 +31,14 @@ The guide for users is [Official Apps](../../1-using-qubix-os/6-apps/08-official
 | Esc, Held 3 Seconds | End the app and go Home. | There is always a way out, and it is the same in every app. |
 | Tab, Held 3 Seconds | Lock the screen. The app is paused, and goes on after unlocking. | A lock that some apps switch off is no lock. |
 | Fn+Tab | Open the App Switcher, with the app paused. Opening any other app ends it. | A paused official app would keep the keys that you type elsewhere, and act on all of them when it goes on. |
+| Alt+F4 | [End the app](05-system-keys.md#ending-an-app-with-altf4), frozen or not. | It is quicker than holding Esc, and the same as in every other app. |
 | Fn+J | Save a picture. The screen blinks. | It needs nothing from the app. |
 | Orange Keys for Sound and Light | Change the sound and the light, as everywhere. | |
 | All Others, Also Esc Tapped and Fn+H | Send the key to the app. | Its own guide says what they do. |
 
 No notice shows for any of them. An official music app goes silent when you go Home, since it can't let go of the screen and the keys while it plays.
 
-**An app that runs as root** can't be paused or ended by Qubix OS. Holding Tab and Fn+Tab do nothing, and the app decides what a held Esc does.
+**An app that runs as root** can't be paused or ended by Qubix OS. Holding Tab, Fn+Tab and Alt+F4 do nothing, and the app decides what a held Esc does.
 
 ### The Pictures of Official Apps
 

@@ -45,13 +45,14 @@ battery means that the charger is connected. The bar at the **bottom** names the
 | **Esc**, Held for 3 Seconds | Go Home. The app stays open. |
 | **Tab**, Held for 3 Seconds | [Lock the screen](3-home-screen.md#lock-the-screen). |
 | **Fn+Tab** | Open the App Switcher. |
+| **Alt+F4** | [End the app](3-home-screen.md#end-a-frozen-app), also when it has frozen. F4 is **Fn+4**, so hold Alt and Fn, and press 4. |
 | **Fn+H** | Open the help. |
 | **Fn+J** | Save a picture of the screen. |
 | **Fn+A** · **Fn+S** · **Fn+D** | Mute the sound, make it quieter, or make it louder. |
 | **Fn+U** · **Fn+I** | Make the screen darker or brighter. |
 
 - **Holding Esc or Tab:** Let go before the notice ends, and nothing happens.
-- In the Keyboard app, the three sound keys go to the connected computer.
+- In the Keyboard app, the three sound keys and Alt+F4 go to the connected computer.
 - In an [official app](6-apps/08-official-apps.md), one that wasn't made for Qubix OS, holding Esc closes the app.
 
 ### Help

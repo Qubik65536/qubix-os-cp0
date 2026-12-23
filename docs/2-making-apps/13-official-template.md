@@ -20,6 +20,7 @@ screen, went on after it, and ended with a held Esc.
 | Esc, Held for 3 Seconds | It **ends the app** and goes Home. |
 | Tab, Held for 3 Seconds | It locks the device. The app is paused and goes on after unlocking. |
 | Fn+Tab | It opens the App Switcher. Opening another app ends this one. |
+| Alt+F4 | It ends the app: with SIGTERM, and a second later with SIGKILL. |
 | Orange Keys for Sound and Light | They change the sound and the light, without a notice on the screen. |
 | Fn+J | It saves a screenshot. The backlight blinks. |
 

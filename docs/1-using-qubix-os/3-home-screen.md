@@ -166,4 +166,14 @@ memory each one takes.
 - **Up to eight apps stay open.** Opening one more closes the one you haven't used for the longest time.
 - **An official app** that waits in the background closes when you open another app.
 
+### End a Frozen App
+
+When an app doesn't react any more, press **Alt+F4**: hold **Alt** and **Fn**, and press **4**. You are back where you opened it.
+
+1. The app is asked to end first, so one that still works can save.
+2. If it doesn't answer within a second, Qubix OS stops it, with all that it started. What it hadn't saved is lost.
+
+- **Keyboard** sends Alt+F4 to the connected computer. To end Keyboard itself, hold Esc, press Fn+Tab, choose it and press Backspace.
+- **Official apps for the caps** that run as administrator, such as SubG Chat, can't be ended this way. Restart the device.
+
 **Next:** [Typing](4-typing.md) · **Back:** [Using Qubix OS](README.md)

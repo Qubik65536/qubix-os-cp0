@@ -146,8 +146,8 @@ pub const Program = struct {
     /// It keeps running when it leaves the front, rather than being paused, as GPS does to
     /// record. Only an app that keeps programs open lets it.
     background: bool = false,
-    /// The keys for the volume and mute go to it while it is in front, rather than to the system,
-    /// as Keyboard sends them to the computer it is connected to.
+    /// The keys for the volume and mute, and Alt+F4, go to it while it is in front, rather than to the
+    /// system, as Keyboard sends them to the computer it is connected to.
     takes_volume: bool = false,
     /// The backlight stays on while it is in front, also without a key, as for the picture of Camera.
     keeps_screen_on: bool = false,
@@ -467,6 +467,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
         const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
         if (is_switch_key and !keeps_open) continue;
+        // So does Alt+F4, but for an app that sends its keys to a computer.
+        if (event == .key and child.isEndKey(event.key) and !environment.takes_volume) continue;
         // On Linux an app reads the keys for the volume and the brightness too.
         if (event == .key and isSystemsKey(environment, event.key)) {
             const controls = controlsOf(app) orelse continue;

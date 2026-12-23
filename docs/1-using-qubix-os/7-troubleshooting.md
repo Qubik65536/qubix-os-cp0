@@ -43,6 +43,7 @@ This page says what to do about what you see. Messages are written as the screen
 | --- | --- |
 | An app isn't on Home. | Press A for [All Apps](3-home-screen.md#all-apps). Tap Tab on it and choose Add to Home. |
 | `Nothing has this in its name.` | Search found nothing. Type fewer letters. |
+| An app doesn't react any more. | Press [Alt+F4](3-home-screen.md#end-a-frozen-app): hold Alt and Fn, and press 4. |
 | An app has closed by itself. | Up to [eight apps stay open](3-home-screen.md#switch-between-apps). An official app closes when you open another one. |
 | `X can't start.` | The program of the app didn't start. If you installed it, remove it and install it again. |
 | `X ended with exit 1.` or `X ended with signal 9.` | The app stopped with an error. Open it again. For an official app, see [Official Apps](6-apps/08-official-apps.md). |

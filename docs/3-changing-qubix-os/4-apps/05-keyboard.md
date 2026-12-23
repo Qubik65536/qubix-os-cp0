@@ -91,7 +91,7 @@ This was built on Dec 22, 2026. It needs no root and no password.
 
 | Choice | Why |
 | --- | --- |
-| Fn+Tab and Fn+Space stay on the device. Alt+Tab and Ctrl+Esc go to the computer. | The first two change the app and the mode here. The computer needs the others. |
+| Fn+Tab and Fn+Space stay on the device. Alt+Tab, Alt+F4 and Ctrl+Esc go to the computer. | The first two change the app and the mode here. The computer needs the others. |
 | In Type, Fn+Esc sends Esc, and Esc alone leaves. Esc and Tab act when you release them. | Holding them goes Home or locks, and must not send a tap. |
 
 ### Mouse Controls

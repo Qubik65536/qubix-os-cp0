@@ -58,6 +58,7 @@ the middle.
 | Part | What It Will Do |
 | --- | --- |
 | Keyboard | A key deletes a macro. |
+| The Kit | An app that is too slow for its own clock still hears the keys. Radio got none on a simulated, very slow PC. |
 | Tracker | A key sets the tempo. |
 | Recorder | You can rename and delete a recording. |
 | Terminal | You can select and copy with the keyboard. |

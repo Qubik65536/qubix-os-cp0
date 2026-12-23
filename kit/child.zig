@@ -17,6 +17,9 @@
 //! Between a tap and the full hold the program is told with "hold esc 900" lines, and its kit
 //! shows a notice. `end` closes an open program from the switcher.
 //!
+//! Alt+F4 ends the program in front, also one that has frozen: it is asked first, so that a healthy one
+//! saves, and after a second it is killed with all it runs.
+//!
 //! The orange keys for the volume and the brightness are the system's too, also while a program is
 //! in front (see device_controls.zig): it gets a "level volume 60" line for its notice instead of
 //! the key. One program may keep the volume keys for itself (`Program.takes_volume`): it gets
@@ -642,6 +645,11 @@ pub fn isSwitchKey(event: KeyEvent) bool {
     return event.function and !event.ctrl and !event.alt and event.is(.tab);
 }
 
+/// Alt+F4, which ends the program in front.
+pub fn isEndKey(event: KeyEvent) bool {
+    return event.alt and !event.ctrl and !event.shift and event.is(.f4);
+}
+
 /// Whether the event is a plain Esc going down (true), any Esc coming up (false), or something
 /// else (null). Fn+Esc is a key of its own, and holding it ends nothing.
 fn escChange(event: Event) ?bool {
@@ -698,6 +706,17 @@ fn quit(io: std.Io, slot: *Slot) Outcome {
     return outcome;
 }
 
+/// Ends a program for Alt+F4. What it runs may have frozen with it, or be what has frozen, so nothing of
+/// its group stays.
+fn stop(io: std.Io, slot: *Slot) Outcome {
+    const outcome = outcomeOf(slot, .quit);
+    const pid = slot.pid;
+    const own_group = slot.own_group;
+    end(io, slot);
+    if (own_group) signal(pid, true, .kill);
+    return outcome;
+}
+
 /// Whether a key only turns the screen on after the screen timeout. While the screen is dark this app
 /// has grabbed the keyboard, so that a program on Linux doesn't see that key either.
 fn wakesScreen(host: *Host, controls: ?*DeviceControls, event: Event, now: i64) bool {
@@ -720,6 +739,7 @@ fn isSystemsKey(slot: *const Slot, event: Event) bool {
 /// - Esc, held: ends it, and goes Home. A tap is the program's own.
 /// - Tab, held: pauses it behind the lock screen.
 /// - Fn+Tab: pauses it behind the switcher. Opening another program ends it: see `open`.
+/// - Alt+F4: ends it, frozen or not.
 /// - The keys for the volume and the brightness act, without a notice: the program can't show one.
 /// - Fn+J saves a screenshot, and the backlight blinks.
 /// - After the screen timeout the backlight goes off, and the first key only turns it on.
@@ -756,6 +776,8 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
             if (event.key.phase() != .press or !canSignal(slot)) continue;
             pause(io, host, slot, false);
             return outcomeOf(slot, .switcher);
+        } else if (isEndKey(event.key)) {
+            if (event.key.phase() == .press and canSignal(slot)) return stop(io, slot);
         } else _ = Hold.follow(&held, event.key, now);
     }
     return quit(io, slot);
@@ -816,7 +838,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                     continue;
                 };
                 if (wakesScreen(host, controls, event, now)) continue;
-                const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null);
+                const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null or (isEndKey(event.key) and !slot.takes_volume));
                 if (!kept and !isSystemsKey(slot, event)) {
                     pass(io, slot.pipe, line);
                     pass(io, slot.pipe, "\n");
@@ -846,6 +868,11 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             if (!event.key.down) continue;
             pause(io, host, slot, false);
             return outcomeOf(slot, .switcher);
+        }
+        // Keyboard sends it to the computer that it is connected to.
+        if (isEndKey(event.key) and !slot.takes_volume) {
+            if (event.key.phase() != .press) continue;
+            return stop(io, slot);
         }
         // Up in time: the program gets the tap it was kept from. On Linux it read the key
         // itself, and its kit held it back (see linux.zig).
@@ -967,6 +994,8 @@ test "held keys and the switch key are told apart from modified ones" {
     try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .esc }, .down = true, .sym = true }));
     try std.testing.expect(isSwitchKey(.{ .key = .{ .named = .tab }, .down = true, .function = true }));
     try std.testing.expect(!isSwitchKey(.{ .key = .{ .named = .space }, .down = true, .function = true }));
+    try std.testing.expect(isEndKey((try Event.parse("key down alt+f4")).key));
+    for ([_][]const u8{ "key down f4", "key down alt+4", "key down ctrl+alt+f4", "key down alt+shift+f4" }) |other| try std.testing.expect(!isEndKey((try Event.parse(other)).key));
 }
 
 test "a tapped Esc or Tab is a tap also when a modifier went down before it came up" {
@@ -1225,6 +1254,55 @@ test "Fn+Tab pauses a foreign program, and it ends before another one opens" {
     try std.testing.expectEqual(Leave.quit, (try bench.run(other)).leave);
     try bench.expectText("seen", "ended\n");
     try std.testing.expectEqual(0, list().len);
+}
+
+test "Alt+F4 lets a program save, and kills a frozen one with all it runs" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    // A healthy one hears that it leaves, and has the time to save.
+    const saving = "cd \"$(dirname \"$0\")\" || exit 1\necho up > up\nwhile read -r line; do echo \"$line\" >> heard; done\nsleep 0.2\necho saved > saved\n";
+    // One that has frozen reads nothing, and neither does what it runs.
+    const frozen = "cd \"$(dirname \"$0\")\" || exit 1\nexec 2>/dev/null\ntrap '' TERM\nwhile :; do echo beat >> inner; sleep 0.02; done &\nwhile :; do sleep 0.02; done\n";
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    for ([_]struct { []const u8, []const u8, []const u8 }{ .{ "saving", saving, "up" }, .{ "frozen", frozen, "inner" } }) |case| {
+        try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = case[0], .data = case[1] });
+        const path = try std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ bench.folder, case[0] });
+        const slot = try bench.begin(.{ .path = "/bin/sh", .argument = path }, case[2]);
+        const id = slot.id;
+        // The key held before it, and its own release, do nothing.
+        try bench.send("key up alt+f4\nkey down alt+f4\n");
+        try std.testing.expectEqual(Outcome{ .leave = .quit, .id = id }, try bench.inFront(slot));
+        try std.testing.expectEqual(0, list().len);
+    }
+    var heard: [256]u8 = undefined;
+    const text = try bench.directory.dir.readFile(Bench.io, "heard", &heard);
+    try std.testing.expect(std.mem.endsWith(u8, text, "focus off\n"));
+    try std.testing.expectEqual(null, std.mem.indexOf(u8, text, "f4"));
+    try bench.expectText("saved", "saved\n");
+    try std.testing.expect(!try bench.grows("inner"));
+
+    // An official app too.
+    const slot = try bench.begin(try bench.script("deaf.sh", "exec 2>/dev/null\ntrap '' TERM\nwhile :; do echo beat >> other; sleep 0.02; done &\nwhile :; do sleep 0.02; done\n", &arguments), "other");
+    try bench.send("key down alt+f4\n");
+    try std.testing.expectEqual(Leave.quit, (try bench.inFront(slot)).leave);
+    try std.testing.expect(!try bench.grows("other"));
+}
+
+test "a program that takes the volume keys gets Alt+F4 too" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    const script = "cd \"$(dirname \"$0\")\" || exit 1\nwhile read -r line; do case $line in *f4) echo \"$line\" > heard; exit;; esac; done\n";
+    try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "keyboard", .data = script });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    try bench.send("key down alt+f4\n");
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/keyboard", .{bench.folder});
+    try std.testing.expectEqual(Leave.quit, (try bench.run(.{ .path = "/bin/sh", .argument = path, .takes_volume = true })).leave);
+    try bench.expectText("heard", "key down alt+f4\n");
 }
 
 test "a named program is open beside another with the same path" {

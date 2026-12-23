@@ -98,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 **Qubix keeps some keys.** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks, Fn+Tab
-opens the App Switcher, Fn+J saves a screenshot, and the orange keys set the sound and the light.
+opens the App Switcher, Alt+F4 ends the app, Fn+J saves a screenshot, and the orange keys set the sound and the light.
 Tapped, Esc and Tab reach your app. The key that turns the screen on again after the Screen Timeout
 doesn't.
 

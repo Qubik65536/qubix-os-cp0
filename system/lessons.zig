@@ -119,6 +119,7 @@ pub const shortcuts = [_]kit.ui.ListItem{
     .{ .label = "Home, 7-0", .value = "Favourites" },
     .{ .label = "Fn+Tab", .value = "Switch Apps" },
     .{ .label = "Switcher, Bksp", .value = "Close an App" },
+    .{ .label = "Alt+Fn+4", .value = "End a Frozen App" },
     .{ .label = "Files, Tab", .value = "N M R D Keys" },
     .{ .label = "Editor, Ctrl+M", .value = "Select" },
     .{ .label = "Ctrl+Tab", .value = "Editor Files" },

@@ -15,6 +15,7 @@ Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig)
 | Tab, Tapped | Do what the app says. On Home it opens the menu of a tile. | Everywhere |
 | Tab, Held 3 Seconds | [Lock the screen](07-screen-lock-and-battery.md#lock-screen). | Everywhere |
 | Fn+Tab | Open the [App Switcher](04-app-switcher.md). | Everywhere |
+| Alt+F4, Typed as Alt+Fn+4 | [End the app](#ending-an-app-with-altf4) in front, also when it has frozen. | Everywhere but in Keyboard |
 | Fn+H | Show [help](#help-on-fnh) for the current screen. | Screens of the Kit |
 | Fn+J | Save a [screenshot](#screenshots). | Everywhere |
 | Fn+A, Fn+S, Fn+D | [Mute the sound, or make it quieter or louder](09-sound-light-and-radios.md#orange-keys-for-sound-and-light). | Everywhere |
@@ -36,6 +37,19 @@ Letting go before that does nothing. It counts neither as a tap nor as a hold.
 - You can lock from everywhere, also from Search and over an app. After unlocking you are in the same place.
 - With another key, such as Shift+Tab, Ctrl+Tab or Fn+Esc, they are other keys. Those reach the app at once and never go Home or lock.
 - [Official Apps](19-official-apps.md) have rules of their own: holding Esc ends them.
+
+### Ending an App with Alt+F4
+
+The app in front is asked to end: the end of its input tells an app of the kit, and SIGTERM an official one. Editor then keeps its draft, as when it is closed in the App Switcher.
+After a second it is killed, with all that runs in its process group. This works on a frozen app because the system reads the keyboard too.
+
+| Choice | Why |
+| --- | --- |
+| It asks first, and kills after a second. | One key is enough for a healthy app and a frozen one, and a healthy one loses nothing. |
+| There is no question before it. | An app that has frozen covers the screen, and three keys at once are rarely an accident. |
+| Everything that the app started ends too. | A frozen app often waits for a program that it runs. |
+| Keyboard sends it to the computer. | It closes a window there. Alt+Tab goes to the computer as well. |
+| An app that runs as root stays. | Qubix OS runs as the user, and Linux doesn't let it end such an app. |
 
 ### Screenshots
 
