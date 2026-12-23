@@ -11,11 +11,14 @@ A step is done when its tests pass, the documents match, and it was tried in the
 **We prepare the first release.** Every app has a first version, and Qubix OS installs on the device as a
 [Debian package](../1-using-qubix-os/1-install.md) beside the stock launcher. Before the release:
 
-1. Find out why an iPhone doesn't list [Keyboard](4-apps/05-keyboard.md). A Mac does. The [Hardware Tests](6-hardware-tests.md) have the
-   steps for the owner.
-2. Send the first packets with real caps, between two devices and with the official apps, once the owner says yes.
-3. Run the release workflow by hand, which publishes nothing, and try its downloads.
-4. Ask the owner for a yes to the version tag.
+1. Another agent reviews `main`. We fix what it finds.
+2. We rehearse the release once more, and try its downloads. The third rehearsal was good.
+3. We ask the owner for a yes to the version tag. The [install guide](../1-using-qubix-os/1-install.md) already links to the release, so those links only work after it.
+
+Two tests of the owner are open:
+
+- **An iPhone and [Keyboard](4-apps/05-keyboard.md):** The owner pairs the iPhone with Keyboard first, and with Music after it. The [Hardware Tests](6-hardware-tests.md) have the steps.
+- **Real caps:** The owner sends the first packets later, between two devices and with the official apps. This doesn't hold up the review.
 
 **How we decide** (set by the owner on Dec 22, 2026): The agent designs the screens, keeps the keys and patterns that
 Qubix OS already has, and records each choice with its reason on the page of the app or the part. Risky changes to the device and version tags need the
@@ -27,7 +30,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 
 | What | Why It Waits |
 | --- | --- |
-| Keyboard with an iPhone | It doesn't list the device now, though one paired before. |
+| Keyboard with an iPhone | One that had paired for Music didn't list it. Pairing Keyboard first may help. |
 | Keyboard over USB | A first try failed, and it needs a computer on the cable. |
 | The Switches of Settings for Wi-Fi, Bluetooth, Airplane Mode, ADB and 5 V | They can cut the connection to the device. |
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
