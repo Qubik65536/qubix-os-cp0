@@ -2,7 +2,9 @@
 //!
 //! There are two kinds of radio, LoRa and Sub-GHz, and two uses of each. The public channel has the settings of
 //! the official chat app of the cap, so that both hear each other. Private channels have settings of their own
-//! over LoRa, which are fast enough for speech. Over Sub-GHz everything has the same ones.
+//! over LoRa, which are fast enough for speech. Over Sub-GHz they share those of the public channel, except in Europe.
+//!
+//! limits.zig has what the rules allow, with their sources, and checks every plan against it.
 //!
 //! The time of a LoRa packet is the formula in the SX1261/2 datasheet (section 6.1.4, LoRa time-on-air).
 
@@ -135,8 +137,10 @@ pub const Modem = union(Kind) {
 pub const Plan = struct {
     frequency_hz: u32 = 915_000_000,
     modem: Modem = .{ .lora = .{} },
-    /// What the chip sends with. The antenna adds about 2 dB.
+    /// What the chip sends with. The antenna adds to that: see limits.zig.
     power_dbm: i8 = 22,
+    /// False where the rules don't allow to send with it, so that the app only listens.
+    may_send: bool = true,
 
     /// Tells the plans apart that can't hear each other, for the simulated radio.
     pub fn tag(self: Plan) u32 {
@@ -148,18 +152,19 @@ pub const Plan = struct {
 };
 
 /// Where the device is, which decides the frequency, how the radio sends, and how long. The rules
-/// were read in the official texts on Dec 22, 2026. The README of Messages names the paragraphs.
+/// were read in the official texts on Dec 23, 2026. limits.zig names the paragraphs.
 /// A country whose text couldn't be read isn't here.
 pub const Region = enum {
-    /// USA and Canada, 902 to 928 MHz, without a limit on time. A LoRa signal at least 500 kHz wide may be
-    /// strong. Any other signal has at most 50 mV/m at 3 m, which is -1.2 dBm with the antenna.
+    /// USA and Canada, 902 to 928 MHz, without a limit on time. A signal at least 500 kHz wide may be strong, and a
+    /// narrower one only very weak.
     north_america,
-    /// LoRa on 869.40 to 869.65 MHz for 10 % of each hour, and Sub-GHz around 868 MHz for 1 %, with 14 dBm.
+    /// LoRa on 869.40 to 869.65 MHz for 10 % of each hour, and Sub-GHz on 868.00 to 868.60 MHz for 1 %.
     europe,
-    /// 915 to 928 MHz, where a signal less than 500 kHz wide has at most 4.8 dBm with the antenna, and 433.05 to
-    /// 434.79 MHz with 14 dBm. There is no limit on time.
+    /// 915 to 928 MHz, where only a digital modulation such as that of the private LoRa channels may be strong, and
+    /// 433.05 to 434.79 MHz. There is no limit on time.
     australia,
 
+    /// What the radio listens with until the user has chosen a region. Nothing is ever sent with it before that.
     pub const default: Region = .north_america;
 
     /// The share of an hour that the radio may send, in percent.
@@ -184,10 +189,11 @@ pub const Region = enum {
             },
             .modem = .{ .lora = .{ .spreading_factor = 12, .bandwidth_hz = 125_000, .preamble = 20, .sync_word = 0x34 } },
             // Its signal is narrow, so only Europe allows it to be strong. SF12 is heard far away all the same.
+            // -9 dBm is the least that the chip can send with.
             .power_dbm = switch (self) {
-                .north_america => -4,
+                .north_america => -9,
                 .europe => 22,
-                .australia => 2,
+                .australia => -2,
             },
         };
         // All of them leave room for live speech.
@@ -200,18 +206,28 @@ pub const Region = enum {
         };
     }
 
-    /// The official app offers four frequencies. These are the ones that the rules allow.
-    fn subGhz(self: Region) Plan {
+    /// The official app offers four frequencies, and the public channel has one of them.
+    fn subGhz(self: Region, use: Use) Plan {
         return switch (self) {
-            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -6 },
-            .europe => .{ .frequency_hz = 868_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
+            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -10 },
+            // 868.000 MHz is where two bands meet, and a signal has to lie in one of them. So the public channel
+            // only listens, and the private ones are in the middle of the upper band.
+            .europe => if (use == .public)
+                .{ .frequency_hz = 868_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10, .may_send = false }
+            else
+                .{ .frequency_hz = 868_300_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
             // 915 MHz is the edge of the band there, and half of the signal would be outside.
-            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
+            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 7 },
         };
     }
 
     pub fn plan(self: Region, kind: Kind, use: Use) Plan {
-        return if (kind == .lora) self.lora(use) else self.subGhz();
+        return if (kind == .lora) self.lora(use) else self.subGhz(use);
+    }
+
+    /// Whether the public channel and the private ones have the same settings, so that a radio hears both at once.
+    pub fn sharesPlan(self: Region, kind: Kind) bool {
+        return std.meta.eql(self.plan(kind, .public), self.plan(kind, .private));
     }
 
     pub fn label(self: Region) []const u8 {
@@ -238,20 +254,22 @@ pub const Region = enum {
 };
 
 pub const hour_ms: u64 = 60 * 60 * 1000;
-const minute_ms: u64 = 60 * 1000;
+pub const minute_ms: u64 = 60 * 1000;
 
-/// The airtime used in the last hour, kept per minute. A transmission counts until its whole
-/// minute is an hour old, so the budget errs on the safe side, by less than a minute.
+/// The airtime used in the last hour, kept per minute. A transmission belongs to the minute in which it ends, and counts
+/// until that whole minute is an hour old, so the budget errs on the safe side, by less than two minutes.
 pub const Budget = struct {
     /// Microseconds the radio may send in any hour.
     limit_us: u64,
     used_us: [slots]u64 = @splat(0),
-    /// The minute since the start that each slot holds.
+    /// The minute that each slot holds, on the clock that the caller gives.
     minute: [slots]u64 = @splat(0),
 
     /// The minute that is under way and the 60 before it: the first of those may have ended
     /// less than an hour ago.
-    const slots = 61;
+    const window = 61;
+    /// One more for a transmission that ends in the next minute.
+    pub const slots = window + 1;
 
     pub fn init(region: Region, kind: Kind) Budget {
         return .{ .limit_us = hour_ms * 1000 * region.dutyPercent(kind) / 100 };
@@ -262,8 +280,8 @@ pub const Budget = struct {
         self.limit_us = init(region, kind).limit_us;
     }
 
-    fn isCurrent(self: *const Budget, slot: usize, now_minute: u64) bool {
-        return self.used_us[slot] > 0 and self.minute[slot] + slots > now_minute;
+    pub fn isCurrent(self: *const Budget, slot: usize, now_minute: u64) bool {
+        return self.used_us[slot] > 0 and self.minute[slot] + window > now_minute;
     }
 
     pub fn used(self: *const Budget, now_ms: u64) u64 {
@@ -281,17 +299,23 @@ pub const Budget = struct {
     }
 
     pub fn allows(self: *const Budget, now_ms: u64, airtime_us: u64) bool {
-        return airtime_us <= self.remaining(now_ms);
+        return self.limit_us >= hour_ms * 1000 or airtime_us <= self.remaining(now_ms);
     }
 
-    pub fn spend(self: *Budget, now_ms: u64, airtime_us: u64) void {
-        const now_minute = now_ms / minute_ms;
-        const slot: usize = @intCast(now_minute % slots);
-        if (self.minute[slot] != now_minute) {
-            self.minute[slot] = now_minute;
+    /// Counts airtime in a minute, such as one that was read from the record.
+    pub fn put(self: *Budget, minute: u64, airtime_us: u64) void {
+        const slot: usize = @intCast(minute % slots);
+        if (self.minute[slot] != minute) {
+            self.minute[slot] = minute;
             self.used_us[slot] = 0;
         }
-        self.used_us[slot] += airtime_us;
+        self.used_us[slot] +|= airtime_us;
+    }
+
+    /// Counts a transmission, which has to happen before it starts. No packet is longer than a minute.
+    pub fn spend(self: *Budget, now_ms: u64, airtime_us: u64) void {
+        const now_minute = now_ms / minute_ms;
+        self.put(@min((now_ms + (airtime_us + 999) / 1000) / minute_ms, now_minute + 1), airtime_us);
     }
 
     /// How long until `airtime_us` fits again, in milliseconds.
@@ -299,13 +323,14 @@ pub const Budget = struct {
         if (self.allows(now_ms, airtime_us)) return 0;
         if (airtime_us > self.limit_us) return slots * minute_ms;
         const now_minute = now_ms / minute_ms;
+        const used_now = self.used(now_ms);
         // The oldest minutes free their airtime first.
         var freed: u64 = 0;
-        var minute = now_minute -| (slots - 1);
-        while (minute <= now_minute) : (minute += 1) {
+        var minute = now_minute -| (window - 1);
+        while (minute <= now_minute + 1) : (minute += 1) {
             const slot: usize = @intCast(minute % slots);
             if (self.minute[slot] == minute and self.isCurrent(slot, now_minute)) freed += self.used_us[slot];
-            if (self.remaining(now_ms) + freed >= airtime_us) return (minute + slots) * minute_ms - now_ms;
+            if (self.limit_us -| (used_now - freed) >= airtime_us) return (minute + window) * minute_ms - now_ms;
         }
         return slots * minute_ms;
     }
@@ -364,48 +389,67 @@ test "the budget allows 360 s an hour in Europe, and frees it an hour later" {
 }
 
 test "no hour holds more than the limit, wherever in a minute the sending starts" {
-    // All of it in the last moment of a minute, and again as soon as the budget allows.
-    for ([_]u64{ 0, 1, minute_ms / 2, minute_ms - 1 }) |start| {
+    // Packets of nearly 9 seconds, as fast as the budget allows, over three hours. Many of them cross the edge of a minute.
+    const packet_ms = 8_900;
+    for ([_]u64{ 0, 1, 4_321, minute_ms / 2, minute_ms - 1 }) |start| {
         var budget: Budget = .init(.europe, .lora);
-        budget.spend(start, budget.limit_us);
-        const next = start + budget.waitMs(start, 1);
-        try std.testing.expect(next - start >= hour_ms);
-        try std.testing.expect(next - start <= hour_ms + minute_ms);
-        try std.testing.expect(!budget.allows(start + hour_ms - 1, 1));
-        try std.testing.expect(budget.allows(next, budget.limit_us));
+        var starts: [200]u64 = undefined;
+        var count: usize = 0;
+        var now = start;
+        while (now < start + 3 * hour_ms) {
+            const wait = budget.waitMs(now, packet_ms * 1000);
+            if (wait > 0) {
+                try std.testing.expect(!budget.allows(now + wait - 1, packet_ms * 1000));
+                now += wait;
+            }
+            try std.testing.expect(budget.allows(now, packet_ms * 1000));
+            budget.spend(now, packet_ms * 1000);
+            starts[count] = now;
+            count += 1;
+            now += packet_ms + 7;
+        }
+        try std.testing.expect(count > 100);
+        // The hour that ends with each packet holds the most, with the part of a packet that reaches into it.
+        for (starts[0..count], 0..) |last, index| {
+            const until = last + packet_ms;
+            var held: u64 = 0;
+            for (starts[0 .. index + 1]) |one| held += (one + packet_ms) -| @max(one, until -| hour_ms);
+            try std.testing.expect(held * 1000 <= budget.limit_us);
+        }
     }
 }
 
-test "the budget never goes below zero" {
+test "a transmission that crosses into the next minute counts from the end of that one, and takes nothing off the oldest" {
     var budget: Budget = .init(.europe, .lora);
-    budget.spend(0, 500_000_000);
-    try std.testing.expectEqual(0, budget.remaining(0));
-    try std.testing.expectEqual(hour_ms + minute_ms, budget.waitMs(0, 40_000_000));
-    try std.testing.expectEqual(hour_ms * 1000, Budget.init(.north_america, .lora).limit_us);
+    const base = 100 * minute_ms;
+    // The oldest minute that still counts at the end of minute 100 is 40.
+    budget.put(40, 5_000_000);
+    budget.spend(base + minute_ms - 100, 2_000_000);
+    try std.testing.expectEqual(7_000_000, budget.used(base + minute_ms - 100));
+    try std.testing.expectEqual(2_000_000, budget.used(base + minute_ms));
+    try std.testing.expectEqual(2_000_000, budget.used(base + minute_ms + hour_ms + minute_ms - 1));
+    try std.testing.expectEqual(0, budget.used(base + minute_ms + hour_ms + minute_ms));
 }
 
-test "every plan stays inside the frequencies and the power that its region allows" {
+test "the budget never goes below zero, and without a limit nothing waits" {
+    var budget: Budget = .init(.europe, .lora);
+    budget.put(0, 500_000_000);
+    try std.testing.expectEqual(0, budget.remaining(0));
+    try std.testing.expectEqual(hour_ms + minute_ms, budget.waitMs(0, 40_000_000));
+    budget.change(.north_america, .lora);
+    budget.put(0, hour_ms * 1000);
+    try std.testing.expect(budget.allows(0, 40_000_000));
+    try std.testing.expectEqual(0, budget.waitMs(0, 40_000_000));
+}
+
+test "every region has its key, and private channels have room for speech over LoRa" {
     for (std.enums.values(Region)) |region| {
         // 67 bytes carry 160 ms of speech in a private channel.
         try std.testing.expect(region.plan(.lora, .private).modem.timeOnAirUs(67) < 80_000);
-        for (std.enums.values(Kind)) |kind| for (std.enums.values(Use)) |use| {
-            const plan = region.plan(kind, use);
-            // A Sub-GHz signal goes 25.4 kHz to each side, and the crystals of both ends may be a little off.
-            const width: u32 = switch (plan.modem) {
-                .lora => |settings| settings.bandwidth_hz,
-                .sub_ghz => 80_000,
-            };
-            const band: struct { u32, u32, i8 } = switch (region) {
-                .north_america => .{ 902_000_000, 928_000_000, if (width >= 500_000) 30 else -2 },
-                // 865 to 868.6 MHz are two bands with the same limits.
-                .europe => if (kind == .lora) .{ 869_400_000, 869_650_000, 29 } else .{ 865_000_000, 868_600_000, 16 },
-                .australia => if (kind == .sub_ghz) .{ 433_050_000, 434_790_000, 13 } else .{ 915_000_000, 928_000_000, if (width >= 500_000) 30 else 4 },
-            };
-            try std.testing.expect(plan.frequency_hz - width / 2 >= band[0] and plan.frequency_hz + width / 2 <= band[1]);
-            try std.testing.expect(plan.power_dbm + 2 <= band[2]);
-        };
         try std.testing.expectEqual(region, Region.parse(region.key()));
         try std.testing.expect(region.plan(.lora, .public).tag() != region.plan(.lora, .private).tag());
+        try std.testing.expect(!region.sharesPlan(.lora));
+        try std.testing.expectEqual(region != .europe, region.sharesPlan(.sub_ghz));
     }
     try std.testing.expectEqual(null, Region.parse("us915"));
 }
@@ -420,7 +464,7 @@ test "a packet over Sub-GHz takes its bits, in as many parts as it needs" {
 
 test "what was sent still counts in another region" {
     var budget: Budget = .init(.north_america, .lora);
-    budget.spend(0, 300_000_000);
+    budget.put(0, 300_000_000);
     budget.change(.europe, .lora);
     try std.testing.expectEqual(60_000_000, budget.remaining(0));
 }

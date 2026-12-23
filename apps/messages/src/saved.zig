@@ -51,8 +51,15 @@ pub const Saved = struct {
         return null;
     }
 
+    /// Whether a private channel would pass for the public one by its name.
+    pub fn isReserved(name: []const u8) bool {
+        return std.ascii.eqlIgnoreCase(std.mem.trim(u8, name, " "), "Public");
+    }
+
+    /// A private channel may be called Public, from the time when that was allowed. It says that it isn't.
     pub fn nameOf(self: *const Saved, id: channels.Id) []const u8 {
-        return if (self.find(id)) |index| self.joined[index].name.get() else "Public";
+        const name = self.joined[self.find(id) orelse return "Public"].name.get();
+        return if (isReserved(name)) "Public (Private)" else name;
     }
 
     /// False when there is no room. A channel that is there already stays as it is.
@@ -107,6 +114,12 @@ pub const Saved = struct {
         if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
     }
 };
+
+/// The file of the settings. Those of a simulation are apart, so that nothing that was tried there, such as a region,
+/// decides later what a real radio sends.
+pub fn fileName(is_simulated: bool) []const u8 {
+    return if (is_simulated) "messages-simulated.conf" else "messages.conf";
+}
 
 /// The file, and null for its path where nothing is kept, as in the tests.
 pub const File = struct {
@@ -213,4 +226,13 @@ test "leaving the channel in use goes back to the public one" {
     try std.testing.expectEqual(channels.open_id, saved.current);
     try std.testing.expectEqual(1, saved.count);
     try std.testing.expectEqualStrings("Public", saved.nameOf(saved.current));
+}
+
+test "a private channel that is called Public says that it is private" {
+    var saved: Saved = .{};
+    for ([_][]const u8{ "public", "Republic" }, 1..) |name, byte| _ = saved.add(example(name, @intCast(byte)));
+    try std.testing.expectEqualStrings("Public (Private)", saved.nameOf(saved.joined[0].id()));
+    try std.testing.expectEqualStrings("Republic", saved.nameOf(saved.joined[1].id()));
+    try std.testing.expectEqualStrings("Public", saved.nameOf(channels.open_id));
+    for ([_][]const u8{ "Public", "PUBLIC", " public " }) |name| try std.testing.expect(Saved.isReserved(name));
 }

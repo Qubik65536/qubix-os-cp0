@@ -43,6 +43,16 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile, radio: []const u8) 
     return run;
 }
 
+/// Runs --check, which must say what it didn't look at, and read no radio.
+fn addCheckTest(b: *std.Build, app: *std.Build.Step.Compile, variables: []const [2][]const u8, expected: []const u8) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.addArg("--check");
+    for (variables) |variable| run.setEnvironmentVariable(variable[0], variable[1]);
+    run.addCheck(.{ .expect_stdout_match = expected });
+    run.expectExitCode(0);
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for animations. This one keeps every safety check.
@@ -60,4 +70,6 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
     test_step.dependOn(&b.addRunArtifact(tests).step);
     for ([_][]const u8{ "lora", "sub-ghz" }) |radio| test_step.dependOn(&addSmokeTest(b, app, radio).step);
+    test_step.dependOn(&addCheckTest(b, app, &.{.{ "QUBIX_FRAMEBUFFER", "frame" }}, "not used in an emulator").step);
+    test_step.dependOn(&addCheckTest(b, app, &.{ .{ "QUBIX_LORA_SIM", "peer" }, .{ "QUBIX_LORA_REGION", "mars" } }, "nothing is sent").step);
 }

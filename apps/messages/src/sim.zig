@@ -193,16 +193,35 @@ pub const Sim = struct {
     tx_until_ms: u64 = 0,
     busy_until_ms: u64 = 0,
     deliveries: [16]?Delivery = @splat(null),
+    /// For the tests: the radio fails at this, as a real one can.
+    broken: Broken = .{},
+
+    pub const Broken = struct { tune: bool = false, restart: bool = false, signal: bool = false, send: bool = false, end: bool = false };
 
     pub fn init(transport: Transport, faults: Faults, seed: u64) Sim {
         return .{ .transport = transport, .faults = faults, .seed = seed, .prng = .init(seed) };
     }
 
     /// Changes the settings. What is on its way with the old ones is no longer heard.
-    pub fn tune(self: *Sim, plan: airtime.Plan) void {
+    pub fn tune(self: *Sim, plan: airtime.Plan) error{RadioFailed}!void {
+        // The settings are gone either way.
         self.plan = plan;
+        self.tx_until_ms = 0;
+        if (self.broken.tune) return error.RadioFailed;
         self.deliveries = @splat(null);
         self.busy_until_ms = 0;
+    }
+
+    pub fn restart(self: *Sim, plan: airtime.Plan) error{RadioFailed}!void {
+        if (self.broken.restart) return error.RadioFailed;
+        const was_broken = self.broken.tune;
+        self.broken.tune = false;
+        defer self.broken.tune = was_broken;
+        try self.tune(plan);
+    }
+
+    pub fn wasSent(self: *const Sim) bool {
+        return !self.broken.end;
     }
 
     fn percent(self: *Sim, chance: u8) bool {
@@ -233,13 +252,15 @@ pub const Sim = struct {
         return now_ms < self.tx_until_ms;
     }
 
-    pub fn channelBusy(self: *Sim, now_ms: u64) bool {
+    pub fn channelBusy(self: *Sim, now_ms: u64) error{RadioFailed}!bool {
+        if (self.broken.signal) return error.RadioFailed;
         self.pump(now_ms);
         return now_ms < self.busy_until_ms or self.noise(now_ms);
     }
 
-    pub fn send(self: *Sim, bytes: []const u8, now_ms: u64) error{Transmitting}!void {
+    pub fn send(self: *Sim, bytes: []const u8, now_ms: u64) error{ Transmitting, RadioFailed }!void {
         if (self.transmitting(now_ms)) return error.Transmitting;
+        if (self.broken.send) return error.RadioFailed;
         self.tx_until_ms = now_ms + milliseconds(self.plan.modem.timeOnAirUs(bytes.len));
         self.transport.put(bytes, self.plan.tag());
     }
@@ -285,10 +306,10 @@ test "a frame is heard when its time on air ends, and the channel is busy meanwh
     try radios[0].send("Hello, radio!", 1000);
     try std.testing.expect(radios[0].transmitting(1000));
     try std.testing.expectError(error.Transmitting, radios[0].send("again", 1010));
-    try std.testing.expect(radios[1].channelBusy(1000));
+    try std.testing.expect(try radios[1].channelBusy(1000));
     try std.testing.expectEqual(null, radios[1].receive(1023, &buffer));
     try std.testing.expectEqualStrings("Hello, radio!", radios[1].receive(1024, &buffer).?);
-    try std.testing.expect(!radios[1].channelBusy(1024));
+    try std.testing.expect(!try radios[1].channelBusy(1024));
     try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
 }
 
@@ -296,13 +317,13 @@ test "a radio hears only what has its own settings" {
     var air: Air = .{};
     var radios = pair(&air, .{}, 1);
     var buffer: [frame.max_packet]u8 = undefined;
-    radios[0].tune(airtime.Region.europe.plan(.lora, .public));
+    try radios[0].tune(airtime.Region.europe.plan(.lora, .public));
     try radios[0].send("Hello", 0);
-    try std.testing.expect(!radios[1].channelBusy(0));
+    try std.testing.expect(!try radios[1].channelBusy(0));
     try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
-    radios[1].tune(airtime.Region.europe.plan(.lora, .public));
+    try radios[1].tune(airtime.Region.europe.plan(.lora, .public));
     try radios[0].send("Hello", 5000);
-    try std.testing.expect(radios[1].channelBusy(5000));
+    try std.testing.expect(try radios[1].channelBusy(5000));
     try std.testing.expectEqualStrings("Hello", radios[1].receive(8000, &buffer).?);
 }
 
@@ -328,7 +349,7 @@ test "late frames can overtake earlier ones, and every one still arrives once" {
     for (0..10) |index| {
         try radios[0].send(&.{@intCast(index)}, now);
         now += 50;
-        _ = radios[1].channelBusy(now);
+        _ = try radios[1].channelBusy(now);
     }
     var seen: [10]bool = @splat(false);
     var in_order = true;
@@ -351,8 +372,8 @@ test "a busy channel is busy for about the share asked for, the same at every lo
     var busy: usize = 0;
     for (0..2000) |slot| {
         const now = slot * noise_slot_ms + 50;
-        const first = radios[0].channelBusy(now);
-        try std.testing.expectEqual(first, radios[0].channelBusy(now + 100));
+        const first = try radios[0].channelBusy(now);
+        try std.testing.expectEqual(first, try radios[0].channelBusy(now + 100));
         if (first) busy += 1;
     }
     try std.testing.expect(busy > 400 and busy < 600);
@@ -383,10 +404,10 @@ test "two copies talk through a folder" {
     // A frame is heard its time on air after the receiver finds it, so each side polls as the
     // app does with every tick.
     try a.send("over the folder", 0);
-    _ = b.channelBusy(0);
+    _ = try b.channelBusy(0);
     try std.testing.expectEqualStrings("over the folder", b.receive(1000, &buffer).?);
     try b.send("and back", 2000);
-    _ = a.channelBusy(2000);
+    _ = try a.channelBusy(2000);
     try std.testing.expectEqualStrings("and back", a.receive(3000, &buffer).?);
     try std.testing.expectEqual(null, a.receive(4000, &buffer));
     // A third copy starts later and hears only what is sent after it.
@@ -394,6 +415,6 @@ test "two copies talk through a folder" {
     var c: Sim = .init(.{ .folder = &third_folder }, .{}, 3);
     try std.testing.expectEqual(null, c.receive(5000, &buffer));
     try a.send("all", 6000);
-    _ = c.channelBusy(6000);
+    _ = try c.channelBusy(6000);
     try std.testing.expectEqualStrings("all", c.receive(7000, &buffer).?);
 }

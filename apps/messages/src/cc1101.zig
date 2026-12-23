@@ -88,10 +88,14 @@ fn frequencyWord(hz: u32) u24 {
     return @intCast((@as(u64, hz) * 65536 + crystal_hz / 2) / crystal_hz);
 }
 
-/// The value for the power table, from the measurements in TI's design note DN013. At 915 MHz it gives -5.9 dBm.
+/// The value for the power table, from the measurements in TI's design note DN013: -9.7 dBm at 915 MHz, 7.1 dBm at 433 MHz
+/// and 10.0 dBm at 868 MHz. A power that isn't there gets the weakest of them.
 fn powerValue(plan: airtime.Plan) u8 {
-    if (plan.power_dbm < 0) return 0x38;
-    return if (plan.frequency_hz < 650_000_000) 0xC0 else 0xC2;
+    return switch (plan.power_dbm) {
+        7 => 0xC8,
+        10 => 0xC2,
+        else => 0x27,
+    };
 }
 
 fn dbmOf(raw: u8) i16 {
@@ -112,6 +116,8 @@ pub const Traffic = struct {
     /// The length of the packet that comes in, and since when.
     coming: ?u8 = null,
     coming_since_ms: u64 = 0,
+    /// The chip went back to idle after every part of the last packet.
+    was_sent: bool = false,
     collector: parts.Collector = .{},
 
     fn strobe(chip: anytype, command: Strobe) !void {
@@ -146,6 +152,8 @@ pub const Traffic = struct {
 
     /// Resets nothing: that is for `Device.open`, which also knows how long to wait.
     pub fn start(self: *Traffic, chip: anytype) !void {
+        // It must not go on with some of the settings.
+        errdefer strobe(chip, .idle) catch {};
         try strobe(chip, .idle);
         for (settings) |setting| try write(chip, setting[0], &.{setting[1]});
         try write(chip, register.gdo2, &.{if (self.plan.frequency_hz < 650_000_000) 0x2F else 0x6F});
@@ -183,6 +191,7 @@ pub const Traffic = struct {
         @memcpy(self.outgoing[0..bytes.len], bytes);
         self.id +%= 1;
         self.next_part = 1;
+        self.was_sent = false;
         self.coming = null;
         var buffer: [parts.max_size]u8 = undefined;
         try self.sendPart(chip, if (self.is_whole) bytes else parts.write(bytes, self.id, 0, &buffer), now_ms);
@@ -192,14 +201,16 @@ pub const Traffic = struct {
     pub fn transmitting(self: *Traffic, chip: anytype, now_ms: u64) bool {
         const until = self.sending_until_ms orelse return false;
         if (now_ms < until) return true;
-        if (!self.is_whole and self.next_part < parts.countOf(self.outgoing_len)) {
+        // The chip is idle when it has sent a part. Anything else means that the part didn't go out whole.
+        const is_gone = (status(chip, register.state) catch 0) & 0x1F == state_idle;
+        if (is_gone and !self.is_whole and self.next_part < parts.countOf(self.outgoing_len)) {
             if (now_ms < until + between_parts_ms) return true;
             var buffer: [parts.max_size]u8 = undefined;
             const part = parts.write(self.outgoing[0..self.outgoing_len], self.id, self.next_part, &buffer);
             self.next_part += 1;
             // Without one part the others are no use.
             if (self.sendPart(chip, part, now_ms)) return true else |_| self.is_whole = true;
-        }
+        } else self.was_sent = self.was_sent or is_gone;
         self.listen(chip) catch {
             // Tried again at the next look.
             self.sending_until_ms = now_ms;
@@ -207,10 +218,11 @@ pub const Traffic = struct {
         return false;
     }
 
-    /// Whether a packet comes in, or something else is loud on the channel.
-    pub fn channelBusy(self: *Traffic, chip: anytype) bool {
+    /// Whether a packet comes in, or something else is loud on the channel. A chip that doesn't answer is an error, not a
+    /// free channel.
+    pub fn channelBusy(self: *Traffic, chip: anytype) !bool {
         if (self.sending_until_ms != null or self.coming != null) return true;
-        return (signal(chip) catch return false) > busy_dbm;
+        return try signal(chip) > busy_dbm;
     }
 
     pub fn signal(chip: anytype) !i16 {
@@ -281,17 +293,22 @@ pub const Device = struct {
         _ = std.os.linux.nanosleep(&time, null);
     }
 
-    pub fn open(path: [:0]const u8, plan: airtime.Plan, found: *Found) !Device {
-        const spi = kit.spi.Device.open(path, 0, speed_hz) catch |err| return if (err == error.Unsupported) err else error.SpiUnavailable;
-        errdefer spi.close();
-        try Traffic.strobe(spi, .reset);
+    /// Resets the chip and sets it up, also after something went wrong.
+    fn begin(self: *Device, plan: airtime.Plan, found: *Found) !void {
+        try Traffic.strobe(self.spi, .reset);
         sleepMs(10);
-        found.version = try Traffic.status(spi, register.version);
+        found.version = try Traffic.status(self.spi, register.version);
         // The part number is 0. Any other chip here answers something else.
-        const part = try Traffic.status(spi, register.part);
+        const part = try Traffic.status(self.spi, register.part);
         if (part != 0 or (found.version != 0x14 and found.version != 0x04)) return error.NoRadio;
+        try self.tune(plan);
+    }
+
+    /// The radio on `spi`, which stays the caller's when this fails.
+    pub fn open(spi: kit.spi.Device, plan: airtime.Plan, found: *Found) !Device {
         var device: Device = .{ .spi = spi, .traffic = .{ .plan = plan } };
-        try device.traffic.start(spi);
+        device.spi.speed_hz = speed_hz;
+        try device.begin(plan, found);
         return device;
     }
 
@@ -303,6 +320,15 @@ pub const Device = struct {
     pub fn tune(self: *Device, plan: airtime.Plan) !void {
         self.traffic = .{ .plan = plan, .id = self.traffic.id };
         try self.traffic.start(self.spi);
+    }
+
+    pub fn restart(self: *Device, plan: airtime.Plan) !void {
+        var found: Found = .{};
+        try self.begin(plan, &found);
+    }
+
+    pub fn wasSent(self: *const Device) bool {
+        return self.traffic.was_sent;
     }
 
     /// Leaves the radio asleep.
@@ -320,7 +346,7 @@ pub const Device = struct {
         return self.traffic.transmitting(self.spi, now_ms);
     }
 
-    pub fn channelBusy(self: *Device, _: u64) bool {
+    pub fn channelBusy(self: *Device, _: u64) !bool {
         return self.traffic.channelBusy(self.spi);
     }
 
@@ -347,6 +373,8 @@ const FakeChip = struct {
     count: usize = 0,
     signal: u8 = 0x80,
     is_broken: bool = false,
+    /// It fails at this access, counted from now.
+    fails_in: ?usize = null,
 
     fn hear(self: *FakeChip, bytes: []const u8, is_good: bool) void {
         const whole = [_][]const u8{ &.{@intCast(bytes.len)}, bytes, &.{ 0xD4, if (is_good) 0x9F else 0x1F } };
@@ -373,6 +401,13 @@ const FakeChip = struct {
 
     pub fn exchange(self: *FakeChip, bytes: []u8) !void {
         if (self.is_broken) return error.TransferFailed;
+        if (self.fails_in) |*left| {
+            if (left.* == 0) {
+                self.fails_in = null;
+                return error.TransferFailed;
+            }
+            left.* -= 1;
+        }
         const address = bytes[0] & 0x3F;
         if (bytes.len == 1) switch (address) {
             0x34 => self.state = state_receive,
@@ -407,16 +442,16 @@ const FakeChip = struct {
 };
 
 fn testTraffic(chip: *FakeChip, region: airtime.Region) !Traffic {
-    var traffic: Traffic = .{ .plan = region.plan(.sub_ghz, .public) };
+    var traffic: Traffic = .{ .plan = region.plan(.sub_ghz, .private) };
     try traffic.start(chip);
     return traffic;
 }
 
 test "each region has its frequency, filter and power" {
     for ([_]struct { airtime.Region, [3]u8, u8, u8 }{
-        .{ .north_america, .{ 0x23, 0x31, 0x3B }, 0x6F, 0x38 },
-        .{ .europe, .{ 0x21, 0x62, 0x76 }, 0x6F, 0xC2 },
-        .{ .australia, .{ 0x10, 0xB0, 0x71 }, 0x2F, 0xC0 },
+        .{ .north_america, .{ 0x23, 0x31, 0x3B }, 0x6F, 0x27 },
+        .{ .europe, .{ 0x21, 0x65, 0x6A }, 0x6F, 0xC2 },
+        .{ .australia, .{ 0x10, 0xB0, 0x71 }, 0x2F, 0xC8 },
     }) |case| {
         var chip: FakeChip = .{};
         _ = try testTraffic(&chip, case[0]);
@@ -433,17 +468,38 @@ test "a short packet goes out whole, and the radio listens again" {
     var buffer: [frame.max_packet]u8 = undefined;
     try traffic.send(&chip, "Got it", 1000);
     try std.testing.expectEqualStrings("\x06Got it", chip.sent[0..chip.sent_len]);
-    try std.testing.expect(traffic.transmitting(&chip, 1050) and traffic.channelBusy(&chip));
+    try std.testing.expect(traffic.transmitting(&chip, 1050) and try traffic.channelBusy(&chip));
     try std.testing.expectEqual(null, traffic.receive(&chip, 1050, &buffer));
     chip.state = state_idle;
-    try std.testing.expect(!traffic.transmitting(&chip, 1200));
+    try std.testing.expect(!traffic.transmitting(&chip, 1200) and traffic.was_sent);
     try std.testing.expectEqual(state_receive, chip.state);
-    try std.testing.expect(!traffic.channelBusy(&chip));
+    try std.testing.expect(!try traffic.channelBusy(&chip));
     chip.hear("Thanks", true);
     try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 1300, &buffer).?);
     try std.testing.expectEqual(null, traffic.receive(&chip, 1300, &buffer));
     chip.signal = 0x10;
-    try std.testing.expect(traffic.channelBusy(&chip));
+    try std.testing.expect(try traffic.channelBusy(&chip));
+    chip.fails_in = 0;
+    try std.testing.expectError(error.TransferFailed, traffic.channelBusy(&chip));
+    // The chip is still not done when it should be.
+    try traffic.send(&chip, "Got it", 2000);
+    try std.testing.expect(!traffic.transmitting(&chip, 2500) and !traffic.was_sent);
+    try std.testing.expectEqual(state_receive, chip.state);
+}
+
+test "a setup that fails at any step is an error, and leaves the chip idle" {
+    var steps: usize = 0;
+    while (true) : (steps += 1) {
+        var chip: FakeChip = .{ .state = state_receive, .fails_in = steps };
+        var traffic: Traffic = .{ .plan = airtime.Region.europe.plan(.sub_ghz, .private) };
+        traffic.start(&chip) catch {
+            try std.testing.expectEqual(state_idle, chip.state);
+            continue;
+        };
+        break;
+    }
+    // Idle, the settings with the filter, the frequency and the power, and the way to listening.
+    try std.testing.expectEqual(1 + settings.len + 3 + 3, steps);
 }
 
 test "a long packet goes from one radio to another in parts" {
@@ -463,11 +519,13 @@ test "a long packet goes from one radio to another in parts" {
             if (chips[0].count > seen) {
                 seen = chips[0].count;
                 chips[1].hear(chips[0].sent[1..chips[0].sent_len], true);
+                chips[0].state = state_idle;
             }
             _ = sender.transmitting(&chips[0], now);
             if (receiver.receive(&chips[1], now, &buffer)) |bytes| heard = bytes;
         }
         try std.testing.expectEqual(parts.countOf(length), seen);
+        try std.testing.expect(sender.was_sent);
         try std.testing.expectEqualSlices(u8, packet[0..length], heard.?);
         try std.testing.expectEqual(state_receive, chips[0].state);
     }
@@ -481,7 +539,7 @@ test "a packet that comes slowly is waited for, and damage is dropped" {
         chip.arrive(byte);
         try std.testing.expectEqual(null, traffic.receive(&chip, 10, &buffer));
     }
-    try std.testing.expect(traffic.coming != null and traffic.channelBusy(&chip));
+    try std.testing.expect(traffic.coming != null and try traffic.channelBusy(&chip));
     for ("lo\xD4\x9F") |byte| chip.arrive(byte);
     try std.testing.expectEqualStrings("Hello", traffic.receive(&chip, 30, &buffer).?);
     chip.hear("Hello", false);

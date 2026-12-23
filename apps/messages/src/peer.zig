@@ -66,7 +66,7 @@ pub const Peer = struct {
             .link = undefined,
             .next_ms = script[0].wait_ms,
         };
-        self.link = .init(.{ .simulated = &self.radio }, id, options);
+        self.link = .init(.{ .simulated = &self.radio }, id, options, 0);
         self.link.name.set("Ada");
     }
 
@@ -138,7 +138,7 @@ test "the peer sends its texts and talks on schedule" {
     var peer: Peer = undefined;
     peer.init(&air, 0x5A44, .{ .region = .europe, .seed = 1 }, .{});
     var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, 2);
-    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 });
+    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 }, 0);
     for ([_]*links.Link{ &link, &peer.link }) |each| {
         each.join(&.{test_channel});
         each.current = test_channel.id();
@@ -168,7 +168,7 @@ test "the peer says back what it was told, with the gaps" {
     // Its own texts and turns stay out of this.
     peer.next_ms = std.math.maxInt(u64);
     var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, 2);
-    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 });
+    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 }, 0);
     for ([_]*links.Link{ &link, &peer.link }) |each| {
         each.join(&.{test_channel});
         each.current = test_channel.id();

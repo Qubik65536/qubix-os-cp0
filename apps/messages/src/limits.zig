@@ -1,0 +1,152 @@
+//! What the rules of each region allow, with their sources, and the check that every plan of airtime.zig keeps to it.
+//!
+//! These are calculations, not measurements. They hold only with the antenna that comes with the cap: another one, or an
+//! amplifier, can send more than the rules allow. The texts were read in December 2026. A limit here is copied from its
+//! source and not from a plan, so that a wrong plan fails.
+
+const std = @import("std");
+const airtime = @import("airtime.zig");
+
+/// What the power of the chip may be off by and the antenna may be better than its maker says: the SX1262 is up to
+/// 2 dB off (its datasheet, TXACC), and the CC1101 changes by 1 dB with the temperature (its datasheet, tables 11 and 12).
+const margin_db = 3.0;
+/// The LoRa cap comes with an antenna of 3 dBi, says its maker. For those of the CC1101 cap there is no number, so the same is assumed.
+const antenna_dbi = 3.0;
+/// A power against a dipole (ERP) is this much less than the same one against an antenna that sends in all directions alike (EIRP).
+const dipole_db = 2.15;
+
+/// One way in which a region allows a signal. Powers are in dBm.
+const Rule = struct {
+    source: []const u8,
+    low_hz: f64,
+    high_hz: f64,
+    /// The power that leaves the antenna, against one that sends in all directions alike.
+    eirp: ?f64 = null,
+    /// The power that the chip gives to the antenna.
+    conducted: ?f64 = null,
+    /// How much may be in any 3 kHz, before the antenna or after it.
+    conducted_in_3khz: ?f64 = null,
+    eirp_in_3khz: ?f64 = null,
+    /// A narrower signal needs another rule.
+    least_width_hz: f64 = 0,
+    percent: u32 = 100,
+};
+
+fn dbm(milliwatts: f64) f64 {
+    return 10 * std.math.log10(milliwatts);
+}
+
+/// The EIRP that makes a field of so many millivolts per metre at a distance, in free space: P = (E d)^2 / 30.
+fn ofField(millivolts: f64, metres: f64) f64 {
+    const volts = millivolts / 1000 * metres;
+    return dbm(volts * volts / 30 * 1000);
+}
+
+fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
+    return switch (region) {
+        .north_america => if (kind == .lora and use == .private) .{
+            .source = "47 CFR 15.247 (a)(2), (b)(3), (b)(4), (e), and RSS-247 Issue 4, 6.3",
+            .low_hz = 902e6,
+            .high_hz = 928e6,
+            .conducted = dbm(1000),
+            // With an antenna of up to 6 dBi. Canada also has 4 W after the antenna.
+            .eirp = dbm(4000),
+            .conducted_in_3khz = 8,
+            .least_width_hz = 500e3,
+        } else .{
+            .source = "47 CFR 15.249 (a), and RSS-210 Issue 11, B.10",
+            .low_hz = 902e6,
+            .high_hz = 928e6,
+            .eirp = ofField(50, 3),
+        },
+        .europe => if (kind == .lora) .{
+            .source = "ETSI EN 300 220-2 V3.3.1, table 4, band O, and Decision (EU) 2025/105, entry 54",
+            .low_hz = 869.4e6,
+            .high_hz = 869.65e6,
+            .eirp = dbm(500) + dipole_db,
+            .percent = 10,
+        } else .{
+            // Clause 4.2.3: the channel lies entirely within the band. 865 to 868 MHz is another band.
+            .source = "ETSI EN 300 220-2 V3.3.1, table 4, band M, and Decision (EU) 2025/105, entry 48",
+            .low_hz = 868.0e6,
+            .high_hz = 868.6e6,
+            .eirp = dbm(25) + dipole_db,
+            .percent = 1,
+        },
+        .australia => if (kind == .sub_ghz) .{
+            .source = "LIPD Class Licence 2025, schedule 1, item 19 of any transmitter",
+            .low_hz = 433.05e6,
+            .high_hz = 434.79e6,
+            .eirp = dbm(25),
+        } else if (use == .private) .{
+            .source = "LIPD Class Licence 2025, schedule 1, item 6 of part 8, and clause 43",
+            .low_hz = 915e6,
+            .high_hz = 928e6,
+            .eirp = dbm(1000),
+            .eirp_in_3khz = dbm(25),
+        } else .{
+            .source = "LIPD Class Licence 2025, schedule 1, item 20 of any transmitter",
+            .low_hz = 915e6,
+            .high_hz = 928e6,
+            .eirp = dbm(3),
+        },
+    };
+}
+
+/// The width of a signal, and how far the crystal of a cap may move it.
+fn widthOf(plan: airtime.Plan) struct { signal: f64, drift: f64 } {
+    const hz: f64 = @floatFromInt(plan.frequency_hz);
+    return switch (plan.modem) {
+        // The datasheet of the SX1262 expects 30 ppm from a whole device.
+        .lora => |settings| .{ .signal = @floatFromInt(settings.bandwidth_hz), .drift = hz * 30e-6 },
+        // 25.4 kHz to each side and half the rate more, and the 40 ppm of the CC1101's datasheet.
+        .sub_ghz => |fsk| .{ .signal = 2 * (25.4e3 + @as(f64, @floatFromInt(fsk.bits_per_s)) / 2), .drift = hz * 40e-6 },
+    };
+}
+
+fn isInside(plan: airtime.Plan, rule: Rule) bool {
+    const width = widthOf(plan);
+    const hz: f64 = @floatFromInt(plan.frequency_hz);
+    const reach = width.signal / 2 + width.drift;
+    return hz - reach >= rule.low_hz and hz + reach <= rule.high_hz;
+}
+
+test "a field of 50 mV/m at 3 m is -1.2 dBm" {
+    try std.testing.expectApproxEqAbs(-1.25, ofField(50, 3), 0.02);
+}
+
+test "every plan that sends keeps to the frequencies, the power, the density and the time of a rule" {
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
+        const plan = region.plan(kind, use);
+        if (!plan.may_send) continue;
+        const rule = ruleOf(region, kind, use);
+        errdefer std.debug.print("{s}, {s}, {t}: {s}\n", .{ region.label(), kind.label(), use, rule.source });
+        const width = widthOf(plan).signal;
+        try std.testing.expect(isInside(plan, rule));
+        try std.testing.expect(width >= rule.least_width_hz);
+        try std.testing.expect(region.dutyPercent(kind) <= rule.percent);
+        const conducted = @as(f64, @floatFromInt(plan.power_dbm)) + margin_db;
+        // As if the power were spread evenly, which only a measurement can show.
+        const in_3khz = conducted - 10 * std.math.log10(width / 3000);
+        if (rule.conducted) |limit| try std.testing.expect(conducted <= limit);
+        if (rule.eirp) |limit| try std.testing.expect(conducted + antenna_dbi <= limit);
+        if (rule.conducted_in_3khz) |limit| try std.testing.expect(in_3khz <= limit);
+        if (rule.eirp_in_3khz) |limit| try std.testing.expect(in_3khz + antenna_dbi <= limit);
+    };
+}
+
+test "the public Sub-GHz channel in Europe lies in no single band, so it only listens" {
+    const plan = airtime.Region.europe.plan(.sub_ghz, .public);
+    try std.testing.expect(!plan.may_send);
+    const upper = ruleOf(.europe, .sub_ghz, .public);
+    var lower = upper;
+    lower.low_hz = 865e6;
+    lower.high_hz = 868e6;
+    try std.testing.expect(!isInside(plan, upper) and !isInside(plan, lower));
+    // It is the only plan that doesn't send.
+    var count: usize = 0;
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
+        count += @intFromBool(!region.plan(kind, use).may_send);
+    };
+    try std.testing.expectEqual(1, count);
+}

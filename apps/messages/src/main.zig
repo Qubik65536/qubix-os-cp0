@@ -9,11 +9,15 @@
 //!     QUBIX_LORA_SIM=<folder>    copies of the app that share the folder hear each other
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
 //!     QUBIX_LORA_SPI=/dev/spidev0.1    where the radio is
-//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe or australia
+//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe or australia. It isn't saved, and with
+//!                                any other word nothing is sent
 //!     QUBIX_LORA_SETTINGS=sf9-125    for the private channels of the simulated radio alone: the spreading factor
 //!                                and the bandwidth in kHz
 //!
 //!     QUBIX_AUDIO_IN, QUBIX_AUDIO_OUT    stand-ins for the microphone and the speaker; see kit/audio.zig
+//!
+//! An emulator uses no real radio, unless QUBIX_HARDWARE is "real": see hardware.zig of the kit. A simulation has its own
+//! settings, so nothing that was tried there counts for a real radio.
 //!
 //! Voice needs the programs c2enc and c2dec of the package codec2.
 //!
@@ -24,10 +28,12 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const cc1101 = @import("cc1101.zig");
 const codec = @import("codec.zig");
+const Ledger = @import("ledger.zig").Ledger;
 const links = @import("link.zig");
 const Messages = @import("screen.zig").Messages;
 const Peer = @import("peer.zig").Peer;
 const Radio = @import("radio.zig").Radio;
+const saved = @import("saved.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
 const Sound = @import("voice.zig").Sound;
@@ -46,6 +52,15 @@ var power: kit.caps.Power = .{};
 var lora_found: sx1262.Found = .{};
 var sub_ghz_found: cc1101.Found = .{};
 var problem_buffer: [200]u8 = undefined;
+
+const unknown_region = "QUBIX_LORA_REGION is north-america, europe or australia. With another word nothing is sent.";
+
+/// The region for this run: that of the environment, or else the saved one. It stays apart from the saved settings, so that
+/// it ends with the run. A word that isn't a region is an error: with the saved region the radio would do something else
+/// than what was asked for.
+fn regionFor(environment: *const std.process.Environ.Map, kept: ?airtime.Region) error{UnknownRegion}!?airtime.Region {
+    return airtime.Region.parse(environment.get("QUBIX_LORA_REGION") orelse return kept) orelse error.UnknownRegion;
+}
 
 fn simulatedRadio(io: std.Io, environment: *const std.process.Environ.Map, place: []const u8, id: u16, options: links.Options) !*sim.Sim {
     const faults = if (environment.get("QUBIX_LORA_FAULTS")) |text| sim.Faults.parse(text) catch blk: {
@@ -76,18 +91,18 @@ fn keepSubGhzPower(keeper: *kit.helper.Keeper) void {
 }
 
 /// Turns a cap on and opens its radio.
-fn openKind(io: std.Io, path: [:0]const u8, kind: airtime.Kind, region: airtime.Region) !Radio {
+fn openKind(io: std.Io, spi: kit.spi.Device, kind: airtime.Kind, region: airtime.Region) !Radio {
     power.step = if (kind == .lora) kit.caps.step_name else sub_ghz_step;
     power.on(io, if (kind == .lora) sx1262.need else cc1101.need);
     if (power.problem() != null) return error.NoPower;
     const plan = region.plan(kind, .public);
     switch (kind) {
         .lora => {
-            lora = try sx1262.Device.open(.{ .spi = path }, plan, &lora_found);
+            lora = try sx1262.Device.open(spi, .{}, plan, &lora_found);
             return .{ .lora = &lora };
         },
         .sub_ghz => {
-            sub_ghz = try cc1101.Device.open(path, plan, &sub_ghz_found);
+            sub_ghz = try cc1101.Device.open(spi, plan, &sub_ghz_found);
             return .{ .sub_ghz = &sub_ghz };
         },
     }
@@ -96,11 +111,17 @@ fn openKind(io: std.Io, path: [:0]const u8, kind: airtime.Kind, region: airtime.
 /// Opens the radio of the cap that is there. Both caps have it at the same place, and each driver knows its own.
 /// The CC1101 comes first: the reset of the LoRa chip is the power pin of the other cap, and a CC1101 cap that has
 /// 5 V but not that pin can stop the display.
-fn openRadio(io: std.Io, path: [:0]const u8, wanted: ?airtime.Kind, region: airtime.Region) !Radio {
-    if (wanted) |kind| return openKind(io, path, kind, region);
-    if (openKind(io, path, .sub_ghz, region)) |radio| return radio else |err| if (err != error.NoRadio) return err;
+///
+/// The bus comes before the power and any reset, so that nothing changes while another app has the cap.
+fn openRadio(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, wanted: ?airtime.Kind, region: airtime.Region) anyerror!Radio {
+    if (!kit.hardware.mayUse(environment)) return error.Unsupported;
+    // Each driver sets its own speed.
+    const spi = try kit.spi.Device.open(path, 0, 1_000_000);
+    errdefer spi.close();
+    if (wanted) |kind| return openKind(io, spi, kind, region);
+    if (openKind(io, spi, .sub_ghz, region)) |radio| return radio else |err| if (err != error.NoRadio) return err;
     power.offAndWait(io);
-    return openKind(io, path, .lora, region);
+    return openKind(io, spi, .lora, region);
 }
 
 fn closeRadio(radio: Radio) void {
@@ -115,6 +136,7 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
     std.log.info("no radio on {s}: {t}, LoRa status 0x{X:0>2}, CC1101 version 0x{X:0>2}", .{ path, err, lora_found.status, sub_ghz_found.version });
     return switch (err) {
         error.Unsupported => null,
+        error.InUse => kit.caps.in_use,
         error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
         error.NoRadio, error.RadioStuckBusy => "No radio answers. Turn the device off, push the LoRa cap or the CC1101 cap on and start again.",
         error.PinTaken => "GPIO22 or GPIO26 is in use. After an NFC app, sudo dtoverlay -r spi0-spidev2-gpio22-overlay frees it.",
@@ -127,17 +149,33 @@ fn clock(io: std.Io) i64 {
     return std.Io.Clock.real.now(io).toSeconds();
 }
 
-fn check(io: std.Io, path: [:0]const u8, wanted: ?airtime.Kind, region: airtime.Region, programs: []const u8) void {
+/// The time since the system started, which nobody can set.
+fn steadyClock(io: std.Io) u64 {
+    return @intCast(@max(0, std.Io.Clock.awake.now(io).toMilliseconds()));
+}
+
+fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, wanted: ?airtime.Kind, kept: ?airtime.Region) void {
     const out: kit.caps.Check = .init(io);
+    const programs = environment.get("PATH") orelse "";
+    const chosen = regionFor(environment, kept) catch blk: {
+        out.line("region", "{s}", .{unknown_region});
+        break :blk null;
+    };
+    // This only receives, so it needs no answer.
+    const region = chosen orelse airtime.Region.default;
     out.line("codec", "{s}", .{if (codec.isInstalled(io, programs)) "codec2 is there, for voice" else "missing, for voice: sudo apt install codec2"});
+    if (environment.get("QUBIX_LORA_SIM") != null) return out.line("radio", "simulated, so no cap is looked for", .{});
+    if (!kit.hardware.mayUse(environment)) return out.line("hardware", "not used in an emulator, or with QUBIX_HARDWARE=none", .{});
     out.node("node", path);
     out.node("pins", "/dev/gpiochip0");
     out.node("i2c", "/dev/i2c-1");
-    const opened = openRadio(io, path, wanted, region);
+    const opened = openRadio(io, environment, path, wanted, region);
     defer power.off();
     out.powered(&power);
-    const radio = opened catch |err|
-        return out.line("chip", "{t}: status 0x{X:0>2}, 0x2X is an SX1262; version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, lora_found.status, sub_ghz_found.version });
+    const radio = opened catch |err| return if (err == error.InUse)
+        out.line("chip", "{s}", .{kit.caps.in_use})
+    else
+        out.line("chip", "{t}: status 0x{X:0>2}, 0x2X is an SX1262; version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, lora_found.status, sub_ghz_found.version });
     defer closeRadio(radio);
     switch (radio) {
         .simulated => {},
@@ -168,15 +206,10 @@ pub fn main(init: std.process.Init) !void {
     // A random name on the air, so that two copies can tell each other apart.
     const id: u16 = @truncate(seed | 1);
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    messages.file = .{ .io = init.io, .path = kit.paths.config(environment, "messages.conf", &path_buffer) };
+    const simulation = environment.get("QUBIX_LORA_SIM");
+    messages.file = .{ .io = init.io, .path = kit.paths.config(environment, saved.fileName(simulation != null), &path_buffer) };
     messages.saved = messages.file.load();
     messages.saved.useUserName(environment.get("USER") orelse environment.get("LOGNAME") orelse environment.get("USERNAME") orelse "");
-    if (environment.get("QUBIX_LORA_REGION")) |name| {
-        messages.saved.region = airtime.Region.parse(name) orelse blk: {
-            std.log.info("QUBIX_LORA_REGION: expected north-america, europe or australia", .{});
-            break :blk messages.saved.region;
-        };
-    }
 
     var wanted: ?airtime.Kind = null;
     if (environment.get("QUBIX_MESSAGES_RADIO")) |name| {
@@ -184,25 +217,38 @@ pub fn main(init: std.process.Init) !void {
         if (wanted == null) std.log.info("QUBIX_MESSAGES_RADIO: expected lora or sub-ghz", .{});
     }
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
-    if (try kit.caps.Check.isAsked(init)) return check(init.io, path, wanted, messages.saved.region orelse .default, environment.get("PATH") orelse "");
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, environment, path, wanted, messages.saved.region);
 
     // After the radio is asleep.
     defer power.off();
-    defer if (messages.link) |*link| closeRadio(link.radio);
-    var options: links.Options = .{ .kind = wanted orelse .lora, .region = messages.saved.region, .seed = seed };
-    if (environment.get("QUBIX_LORA_SIM")) |place| {
+    defer if (messages.link) |*link| {
+        link.close(messages.now_ms);
+        closeRadio(link.radio);
+    };
+    var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var options: links.Options = .{ .kind = wanted orelse .lora, .region = null, .seed = seed };
+    const chosen = regionFor(environment, messages.saved.region);
+    if (chosen) |region| options.region = region else |_| messages.problem = unknown_region;
+    if (messages.problem != null) {
+        // Without a link nothing can be sent.
+    } else if (simulation) |place| {
         // Nothing goes on the air, so there is no rule to ask about.
-        options.region = messages.saved.region orelse .default;
+        options.region = options.region orelse .default;
         if (environment.get("QUBIX_LORA_SETTINGS")) |text| {
             options.settings = airtime.Settings.parse(text) catch null;
             if (options.settings == null) std.log.info("QUBIX_LORA_SETTINGS: expected such as sf9-125", .{});
         }
         if (simulatedRadio(init.io, environment, place, id, options)) |radio| {
-            messages.link = .init(.{ .simulated = radio }, id, options);
+            messages.link = .init(.{ .simulated = radio }, id, options, 0);
         } else |err| std.log.info("can't use {s} for the simulated radio: {t}", .{ place, err });
-    } else if (openRadio(init.io, path, wanted, messages.saved.region orelse .default)) |radio| {
+    } else if (openRadio(init.io, environment, path, wanted, options.region orelse .default)) |radio| {
         if (radio == .sub_ghz) options.kind = .sub_ghz;
-        messages.link = .init(radio, id, options);
+        const record = if (radio == .sub_ghz) "messages-airtime-sub-ghz" else "messages-airtime-lora";
+        // Without a place for it the record can't be kept, which counts as a full hour.
+        options.ledger = .{ .io = init.io, .path = kit.paths.state(environment, record, &state_buffer) orelse "", .boot = Ledger.bootId(init.io) };
+        messages.steady = steadyClock;
+        messages.now_ms = steadyClock(init.io);
+        messages.link = .init(radio, id, options, messages.now_ms);
     } else |err| {
         messages.problem = problemOf(init.io, path, err);
         // Nothing is there that needs it.
@@ -216,12 +262,38 @@ pub fn main(init: std.process.Init) !void {
     try kit.run(init, &messages);
 }
 
+test "a region of the environment is for one run, and one that isn't known is an error" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqual(null, try regionFor(&environment, null));
+    try std.testing.expectEqual(.europe, (try regionFor(&environment, .europe)).?);
+    try environment.put("QUBIX_LORA_REGION", "australia");
+    try std.testing.expectEqual(.australia, (try regionFor(&environment, .europe)).?);
+    for ([_][]const u8{ "", "eu", "Europe " }) |name| {
+        try environment.put("QUBIX_LORA_REGION", name);
+        try std.testing.expectError(error.UnknownRegion, regionFor(&environment, .europe));
+    }
+}
+
+test "nothing that a simulation saves is read by a real radio" {
+    try std.testing.expect(!std.mem.eql(u8, saved.fileName(true), saved.fileName(false)));
+}
+
+test "an emulator opens no radio" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_FRAMEBUFFER", "frame");
+    try std.testing.expectError(error.Unsupported, openRadio(std.testing.io, &environment, "/no/such/device", null, .europe));
+}
+
 test {
     _ = @import("airtime.zig");
     _ = @import("cc1101.zig");
     _ = @import("channel.zig");
     _ = @import("codec.zig");
     _ = @import("frame.zig");
+    _ = @import("ledger.zig");
+    _ = @import("limits.zig");
     _ = @import("link.zig");
     _ = @import("pages.zig");
     _ = @import("parts.zig");

@@ -289,6 +289,8 @@ pub const Traffic = struct {
     sending_until_ms: ?u64 = null,
     /// When the packet that comes in was first noticed.
     hearing_since_ms: ?u64 = null,
+    /// The chip said that the last packet is gone.
+    was_sent: bool = false,
 
     fn longestMs(self: *const Traffic) u64 {
         return self.settings.timeOnAirUs(frame.max_packet) / 1000 + 50;
@@ -297,6 +299,8 @@ pub const Traffic = struct {
     /// Sets the chip up and starts to listen. It may be in the middle of something.
     pub fn start(self: *Traffic, chip: anytype, plan: airtime.Plan) !void {
         self.* = .{ .settings = plan.modem.lora };
+        // It must not go on with some of the settings.
+        errdefer _ = chip.command(commands.setStandby()) catch {};
         for (setupSequence(plan)) |step| _ = try chip.command(step);
         // Section 15.2: without this the chip lowers its power more than it has to when the
         // antenna doesn't match well.
@@ -316,6 +320,7 @@ pub const Traffic = struct {
     pub fn send(self: *Traffic, chip: anytype, bytes: []const u8, now_ms: u64) !void {
         // Listening is what the chip goes back to, whatever fails.
         errdefer self.sending_until_ms = now_ms;
+        self.was_sent = false;
         _ = try chip.command(commands.setStandby());
         // Section 15.1: bit 2 is clear at 500 kHz and set at every other bandwidth.
         const register = (try chip.command(commands.readRegister(modulation_register)))[4];
@@ -337,6 +342,8 @@ pub const Traffic = struct {
         const until = self.sending_until_ms orelse return false;
         const flags = flagsOf(chip.command(commands.getIrqStatus()) catch return now_ms < until);
         if (flags & (irq.tx_done | irq.timeout) == 0 and now_ms < until) return true;
+        // Only the chip knows. Without its word the packet counts as lost.
+        self.was_sent = self.was_sent or flags & irq.tx_done != 0;
         self.listen(chip) catch {
             // Tried again at the next look.
             self.sending_until_ms = now_ms;
@@ -344,19 +351,20 @@ pub const Traffic = struct {
         return false;
     }
 
-    /// Whether a packet comes in, or something else is loud on the channel.
-    pub fn channelBusy(self: *Traffic, chip: anytype, now_ms: u64) bool {
+    /// Whether a packet comes in, or something else is loud on the channel. A chip that doesn't answer is an error, not a
+    /// free channel.
+    pub fn channelBusy(self: *Traffic, chip: anytype, now_ms: u64) !bool {
         if (self.sending_until_ms != null) return true;
-        const flags = flagsOf(chip.command(commands.getIrqStatus()) catch return false);
+        const flags = flagsOf(try chip.command(commands.getIrqStatus()));
         if (flags & irq.rx_done == 0 and flags & (irq.preamble_detected | irq.header_valid) != 0) {
             const since = self.hearing_since_ms orelse now_ms;
             self.hearing_since_ms = since;
             if (now_ms - since < self.longestMs()) return true;
             // No packet takes that long, so it was noise.
-            _ = chip.command(commands.clearIrqStatus(irq.all)) catch {};
+            _ = try chip.command(commands.clearIrqStatus(irq.all));
         }
         self.hearing_since_ms = null;
-        return (signalOf(chip) catch return false) > busy_dbm;
+        return try signalOf(chip) > busy_dbm;
     }
 
     pub fn receive(self: *Traffic, chip: anytype, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
@@ -530,7 +538,21 @@ const LinuxDevice = struct {
         return false;
     }
 
-    pub fn open(wiring: Wiring, plan: airtime.Plan, found: *Found) !LinuxDevice {
+    /// Resets the chip and sets it up, also after something went wrong.
+    fn begin(self: *LinuxDevice, plan: airtime.Plan, found: *Found) !void {
+        setLine(self.reset, false);
+        sleepUs(20_000);
+        setLine(self.reset, true);
+        sleepUs(10_000);
+        found.status = (try self.command(commands.getStatus()))[1];
+        if (!isStandby(found.status)) return error.NoRadio;
+        try self.traffic.start(self, plan);
+        const errors = try self.command(commands.getDeviceErrors());
+        found.errors = (@as(u16, errors[2]) << 8) | errors[3];
+    }
+
+    /// The radio on `spi`, which stays the caller's when this fails.
+    pub fn open(spi: kit.spi.Device, wiring: Wiring, plan: airtime.Plan, found: *Found) !LinuxDevice {
         const chip_result = linux.open(wiring.gpio_chip, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
         if (failed(chip_result)) return error.GpioUnavailable;
         const chip: i32 = @intCast(chip_result);
@@ -539,20 +561,11 @@ const LinuxDevice = struct {
         errdefer _ = linux.close(reset);
         const busy = try requestLine(chip, wiring.busy, gpio_input, "qubix-lora-busy");
         errdefer _ = linux.close(busy);
-        const spi = kit.spi.Device.open(wiring.spi, 0, spi_speed_hz) catch return error.SpiUnavailable;
-        errdefer spi.close();
 
         var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .traffic = .{} };
+        device.spi.speed_hz = spi_speed_hz;
         found.has_antenna_switch = turnAntennaOn(wiring.i2c);
-        setLine(reset, false);
-        sleepUs(20_000);
-        setLine(reset, true);
-        sleepUs(10_000);
-        found.status = (try device.command(commands.getStatus()))[1];
-        if (!isStandby(found.status)) return error.NoRadio;
-        try device.traffic.start(&device, plan);
-        const errors = try device.command(commands.getDeviceErrors());
-        found.errors = (@as(u16, errors[2]) << 8) | errors[3];
+        try device.begin(plan, found);
         return device;
     }
 
@@ -563,6 +576,15 @@ const LinuxDevice = struct {
     /// Changes to another region, or between the public channel and the private ones.
     pub fn tune(self: *LinuxDevice, plan: airtime.Plan) !void {
         try self.traffic.start(self, plan);
+    }
+
+    pub fn restart(self: *LinuxDevice, plan: airtime.Plan) !void {
+        var found: Found = .{};
+        try self.begin(plan, &found);
+    }
+
+    pub fn wasSent(self: *const LinuxDevice) bool {
+        return self.traffic.was_sent;
     }
 
     /// Leaves the radio asleep and the pins as inputs.
@@ -578,7 +600,7 @@ const LinuxDevice = struct {
         return self.traffic.transmitting(self, now_ms);
     }
 
-    pub fn channelBusy(self: *LinuxDevice, now_ms: u64) bool {
+    pub fn channelBusy(self: *LinuxDevice, now_ms: u64) !bool {
         return self.traffic.channelBusy(self, now_ms);
     }
 
@@ -594,7 +616,7 @@ const LinuxDevice = struct {
 
 /// On other systems there is no cap to talk to.
 const NoDevice = struct {
-    pub fn open(_: Wiring, _: airtime.Plan, _: *Found) !NoDevice {
+    pub fn open(_: kit.spi.Device, _: Wiring, _: airtime.Plan, _: *Found) !NoDevice {
         return error.Unsupported;
     }
 
@@ -606,14 +628,22 @@ const NoDevice = struct {
         return error.Unsupported;
     }
 
+    pub fn restart(_: *NoDevice, _: airtime.Plan) !void {
+        return error.Unsupported;
+    }
+
+    pub fn wasSent(_: *const NoDevice) bool {
+        return false;
+    }
+
     pub fn close(_: *NoDevice) void {}
 
     pub fn transmitting(_: *NoDevice, _: u64) bool {
         return false;
     }
 
-    pub fn channelBusy(_: *NoDevice, _: u64) bool {
-        return false;
+    pub fn channelBusy(_: *NoDevice, _: u64) !bool {
+        return error.Unsupported;
     }
 
     pub fn send(_: *NoDevice, _: []const u8, _: u64) error{ Transmitting, RadioFailed }!void {
@@ -653,7 +683,7 @@ test "the public channel has the mark and the slow settings of the official app"
         &.{ 0x86, 0x39, 0x08, 0x00, 0x00 }, // 912.5 MHz
         &.{ 0x8B, 12, 0x04, 0x01, 1 },
         &.{ 0x8C, 0, 20, 0, 255, 1, 0 },
-        &.{ 0x8E, 0xFC, 0x04 }, // -4 dBm
+        &.{ 0x8E, 0xF7, 0x04 }, // -9 dBm
     }) |wanted| {
         found += @intFromBool(std.mem.eql(u8, wanted, step.slice()));
     };
@@ -730,6 +760,8 @@ const FakeChip = struct {
     signal_dbm: i16 = -110,
     received: u8 = 0,
     is_broken: bool = false,
+    /// It fails at this command, counted from now.
+    fails_in: ?usize = null,
     sent: usize = 0,
 
     fn register(self: *FakeChip, high: u8, low: u8) *u8 {
@@ -738,6 +770,13 @@ const FakeChip = struct {
 
     fn command(self: *FakeChip, asked: Command) ![16]u8 {
         if (self.is_broken) return error.SpiFailed;
+        if (self.fails_in) |*left| {
+            if (left.* == 0) {
+                self.fails_in = null;
+                return error.SpiFailed;
+            }
+            left.* -= 1;
+        }
         var answer: [16]u8 = @splat(0);
         const bytes = asked.slice();
         switch (bytes[0]) {
@@ -791,9 +830,9 @@ test "a packet goes out, and the radio listens again when it is gone" {
         try std.testing.expectEqual(@as(u8, if (region == .north_america) 0 else 4), chip.registers[0]);
         var buffer: [frame.max_packet]u8 = undefined;
         try std.testing.expectEqual(null, traffic.receive(&chip, 1005, &buffer));
-        try std.testing.expect(traffic.transmitting(&chip, 1005) and traffic.channelBusy(&chip, 1005));
+        try std.testing.expect(traffic.transmitting(&chip, 1005) and try traffic.channelBusy(&chip, 1005));
         chip.flags |= irq.tx_done;
-        try std.testing.expect(!traffic.transmitting(&chip, 1020));
+        try std.testing.expect(!traffic.transmitting(&chip, 1020) and traffic.was_sent);
         try std.testing.expectEqual(.listening, chip.mode);
         try std.testing.expectEqual(255, chip.payload);
         chip.hear("Thanks");
@@ -808,8 +847,12 @@ test "a chip that never says that it has sent doesn't stop the radio" {
     try traffic.start(&chip, .{});
     try traffic.send(&chip, "Got it", 0);
     try std.testing.expect(traffic.transmitting(&chip, 50));
-    try std.testing.expect(!traffic.transmitting(&chip, 1000));
+    try std.testing.expect(!traffic.transmitting(&chip, 1000) and !traffic.was_sent);
     try std.testing.expectEqual(.listening, chip.mode);
+    // It gives up by itself.
+    try traffic.send(&chip, "Got it", 0);
+    chip.flags |= irq.timeout;
+    try std.testing.expect(!traffic.transmitting(&chip, 10) and !traffic.was_sent);
     // The cap fails for a moment while a packet goes out.
     chip.is_broken = true;
     try std.testing.expectError(error.SpiFailed, traffic.send(&chip, "Got it", 1000));
@@ -823,13 +866,34 @@ test "the channel is busy while a packet comes in or something is loud" {
     var chip: FakeChip = .{};
     var traffic: Traffic = .{};
     try traffic.start(&chip, .{});
-    try std.testing.expect(!traffic.channelBusy(&chip, 0));
+    try std.testing.expect(!try traffic.channelBusy(&chip, 0));
     chip.signal_dbm = -60;
-    try std.testing.expect(traffic.channelBusy(&chip, 0));
+    try std.testing.expect(try traffic.channelBusy(&chip, 0));
     chip.signal_dbm = -110;
     chip.flags = irq.preamble_detected;
-    try std.testing.expect(traffic.channelBusy(&chip, 10));
+    try std.testing.expect(try traffic.channelBusy(&chip, 10));
     // Noise that looked like the start of a packet.
-    try std.testing.expect(!traffic.channelBusy(&chip, 10 + traffic.longestMs()));
+    try std.testing.expect(!try traffic.channelBusy(&chip, 10 + traffic.longestMs()));
     try std.testing.expectEqual(0, chip.flags);
+    // Not a free channel, whichever of its two questions the chip doesn't answer.
+    for (0..2) |step| {
+        chip.fails_in = step;
+        try std.testing.expectError(error.SpiFailed, traffic.channelBusy(&chip, 2000));
+    }
+}
+
+test "a setup that fails at any step is an error, and leaves the chip in standby" {
+    const plan = airtime.Region.europe.plan(.lora, .public);
+    var steps: usize = 0;
+    while (true) : (steps += 1) {
+        var chip: FakeChip = .{ .mode = .listening, .fails_in = steps };
+        var traffic: Traffic = .{};
+        traffic.start(&chip, plan) catch {
+            try std.testing.expectEqual(.standby, chip.mode);
+            continue;
+        };
+        break;
+    }
+    // The sequence, the clamp and the way to listening.
+    try std.testing.expectEqual(setupSequence(plan).len + 2 + 3, steps);
 }

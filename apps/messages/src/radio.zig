@@ -29,19 +29,33 @@ pub const Radio = union(enum) {
         };
     }
 
-    /// Whether someone else is on the channel.
-    pub fn channelBusy(self: Radio, now_ms: u64) bool {
+    /// Whether someone else is on the channel. A radio that doesn't say so may not send.
+    pub fn channelBusy(self: Radio, now_ms: u64) error{RadioFailed}!bool {
         return switch (self) {
-            inline else => |radio| radio.channelBusy(now_ms),
+            inline else => |radio| radio.channelBusy(now_ms) catch error.RadioFailed,
         };
     }
 
-    /// Changes to the frequency, the settings and the power of a plan. Nothing may be going out.
-    pub fn tune(self: Radio, plan: airtime.Plan) !void {
+    /// Changes to the frequency, the settings and the power of a plan. After an error the radio may have
+    /// some of the new settings and some of the old ones, so nothing may be sent until `restart` succeeds.
+    pub fn tune(self: Radio, plan: airtime.Plan) error{RadioFailed}!void {
         switch (self) {
-            .simulated => |radio| radio.tune(plan),
-            inline else => |radio| try radio.tune(plan),
+            inline else => |radio| radio.tune(plan) catch return error.RadioFailed,
         }
+    }
+
+    /// Sets the radio up from its reset, as when the app opens.
+    pub fn restart(self: Radio, plan: airtime.Plan) error{RadioFailed}!void {
+        switch (self) {
+            inline else => |radio| radio.restart(plan) catch return error.RadioFailed,
+        }
+    }
+
+    /// Whether the last packet left the antenna, as far as the radio knows, once it isn't transmitting any more.
+    pub fn wasSent(self: Radio) bool {
+        return switch (self) {
+            inline else => |radio| radio.wasSent(),
+        };
     }
 
     pub fn transmitting(self: Radio, now_ms: u64) bool {

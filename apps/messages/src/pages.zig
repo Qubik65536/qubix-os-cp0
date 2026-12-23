@@ -27,6 +27,8 @@ pub const Outcome = union(enum) {
     open: channels.Id,
     /// The list of channels or the name has changed: keep it, and tell the link.
     changed,
+    /// The user wants to change the region.
+    ask_region,
     region: airtime.Region,
     /// For the user, for some seconds.
     say: []const u8,
@@ -40,11 +42,13 @@ pub const Pages = struct {
     is_asked: bool = false,
     rows: kit.ListState = .{},
     regions: kit.ListState = .{},
+    /// What the region is now. Without one the list starts with a row that says so, and Enter there chooses nothing.
+    region: ?airtime.Region = null,
     form: Form = .{},
     name_form: NameForm = .{},
     maker: channels.Maker = .{},
     question: ?kit.Confirmation = null,
-    question_text: kit.Text(80) = .{},
+    question_text: kit.Text(100) = .{},
 
     /// Public, the private channels, Add a Channel, Your Name and Region.
     fn rowCount(saved: *const Saved) usize {
@@ -64,11 +68,20 @@ pub const Pages = struct {
         self.rows.selected = if (saved.find(saved.current)) |index| index + 1 else 0;
     }
 
-    pub fn askRegion(self: *Pages, saved: *const Saved, is_asked: bool) void {
+    pub fn askRegion(self: *Pages, region: ?airtime.Region, is_asked: bool) void {
         self.page = .region;
         self.is_asked = is_asked;
+        self.region = region;
         self.regions.reset();
-        self.regions.selected = if (saved.region) |region| @backingInt(region) else 0;
+        self.regions.selected = if (region) |known| @backingInt(known) else 0;
+    }
+
+    /// The region of the selected row, or null on the row that chooses nothing.
+    fn selectedRegion(self: *const Pages) ?airtime.Region {
+        const row = self.regions.selected;
+        const all = std.enums.values(airtime.Region);
+        if (self.region != null) return all[row];
+        return if (row == 0) null else all[row - 1];
     }
 
     pub fn askName(self: *Pages, saved: *const Saved) void {
@@ -92,6 +105,7 @@ pub const Pages = struct {
         const name = std.mem.trim(u8, self.form.value(.name), " ");
         const password = self.form.value(.password);
         if (name.len == 0) return .{ .say = "Type a name." };
+        if (Saved.isReserved(name)) return .{ .say = "Public is taken. Type another name." };
         if (password.len < channels.min_password) return .{ .say = "Type 8 characters or more." };
         self.maker.start(io, name, password);
         self.clearForm();
@@ -102,7 +116,7 @@ pub const Pages = struct {
         if (event.is(.esc) and !event.repeat) return .leave;
         if (event.is(.backspace) and !event.repeat) {
             const index = self.selected(saved) orelse return .none;
-            self.question_text.print("Leave {s}? To come back you need its password.", .{saved.joined[index].name.get()});
+            self.question_text.print("Leave {s}? Only this device forgets it. To come back you need its password.", .{saved.nameOf(saved.joined[index].id())});
             self.question = .init(.{ .message = self.question_text.get(), .confirm_label = "Leave", .cancel_label = "Stay", .default_choice = .cancel });
             return .none;
         }
@@ -113,7 +127,7 @@ pub const Pages = struct {
         if (self.selected(saved)) |index| return .{ .open = saved.joined[index].id() };
         if (self.rows.selected == 0) return .{ .open = channels.open_id };
         if (self.rows.selected == saved.count + 3) {
-            self.askRegion(saved, false);
+            return .ask_region;
         } else if (self.rows.selected == saved.count + 2) {
             self.askName(saved);
         } else if (saved.count == links.max_channels) {
@@ -135,12 +149,12 @@ pub const Pages = struct {
     }
 
     fn regionKey(self: *Pages, event: kit.KeyEvent) Outcome {
-        const all = std.enums.values(airtime.Region);
-        if (event.is(.enter) and !event.repeat) return .{ .region = all[self.regions.selected] };
+        const rows = std.enums.values(airtime.Region).len + @intFromBool(self.region == null);
+        if (event.is(.enter) and !event.repeat) return if (self.selectedRegion()) |region| .{ .region = region } else .{ .say = "Choose where you are first." };
         if (event.is(.esc) and !event.repeat) {
             if (self.is_asked) return .leave;
             self.page = .list;
-        } else _ = self.regions.handleKey(event, all.len);
+        } else _ = self.regions.handleKey(event, rows);
         return .none;
     }
 
@@ -196,26 +210,26 @@ pub const Pages = struct {
         self.question = null;
     }
 
-    fn list(self: *const Pages, b: kit.Builder, saved: *const Saved, unread: anytype) kit.Element {
+    fn list(self: *const Pages, b: kit.Builder, saved: *const Saved, region: ?airtime.Region, unread: anytype) kit.Element {
         const all = rowCount(saved);
         const first = self.rows.first(all);
         var items: [6]kit.ui.ListItem = undefined;
         const shown = items[0..@min(items.len, all - first)];
         for (shown, first..) |*item, row| {
             item.* = if (row == all - 1)
-                .{ .label = "Region", .value = if (saved.region) |region| region.label() else "Not Chosen" }
+                .{ .label = "Region", .value = if (region) |known| known.label() else "Not Chosen" }
             else if (row == all - 2)
                 .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
             else if (row == all - 3)
                 .{ .label = "Add a Channel" }
             else if (row == 0)
-                .{ .label = "Public", .value = "Anyone Can Read" }
+                .{ .label = "Public", .value = "Open to Everyone" }
             else
-                .{ .label = b.format("{s}", .{saved.joined[row - 1].name.get()}), .value = b.format("Code {d:0>4}", .{saved.joined[row - 1].code()}) };
+                .{ .label = b.format("{s}", .{saved.nameOf(saved.joined[row - 1].id())}), .value = b.format("Private, Code {d:0>4}", .{saved.joined[row - 1].code()}) };
             if (row > saved.count) continue;
             const new = unread.count(if (row == 0) channels.open_id else saved.joined[row - 1].id());
             if (new > 0) {
-                item.value = b.format("{d} New", .{new});
+                item.value = b.format("{s}, {d} New", .{ if (row == 0) "Open" else "Private", new });
                 item.value_color = .highlight;
             }
         }
@@ -240,26 +254,33 @@ pub const Pages = struct {
 
     fn regionBody(self: *const Pages, b: kit.Builder, kind: airtime.Kind) kit.Element {
         const all = comptime std.enums.values(airtime.Region);
-        var items: [all.len]kit.ui.ListItem = undefined;
-        for (&items, all) |*item, region| item.* = .{
+        var buffer: [all.len + 1]kit.ui.ListItem = undefined;
+        buffer[0] = .{ .label = "Region", .value = "Not Chosen" };
+        // The limit is what this app allows itself. Whether a rule has one for something else isn't said here.
+        for (buffer[1..], all) |*item, region| item.* = .{
             .label = region.label(),
-            .value = if (region.hasLimit(kind)) b.format("{d} s an Hour", .{airtime.hour_ms / 1000 * region.dutyPercent(kind) / 100}) else "No Time Limit",
+            .value = if (region.hasLimit(kind)) b.format("App Limit: {d} s/h", .{airtime.hour_ms / 1000 * region.dutyPercent(kind) / 100}) else "No App Limit",
         };
+        const items = buffer[@intFromBool(self.region != null)..];
         return b.column(.{
-            b.listWindow(&self.regions, &items, all.len, .{ .density = .compact }),
-            b.text("Choose where you are. All devices of").paddingX(.small),
-            b.text("a channel need the same region.").paddingX(.small),
+            b.listWindow(&self.regions, items, items.len, .{ .density = .compact }),
+            b.text(if (self.selectedRegion()) |region| switch (region) {
+                .north_america => "It is made for the USA and Canada.",
+                .europe => "It is made for the EU countries.",
+                .australia => "It is made for Australia only.",
+            } else "Choose where you are now.").color(.name).paddingX(.small),
+            b.text("Members need the same region.").paddingX(.small),
         }).gap(.small);
     }
 
-    /// `kind` is that of the radio, if there is one. `unread` has `count(id)`: the texts of a channel that the user
-    /// hasn't seen.
-    pub fn view(self: *const Pages, b: kit.Builder, kind: ?airtime.Kind, saved: *const Saved, unread: anytype, notice: ?[]const u8) kit.Screen {
+    /// `kind` is that of the radio, if there is one, and `region` the one it is set to. `unread` has `count(id)`: the
+    /// texts of a channel that the user hasn't seen.
+    pub fn view(self: *const Pages, b: kit.Builder, kind: ?airtime.Kind, saved: *const Saved, region: ?airtime.Region, unread: anytype, notice: ?[]const u8) kit.Screen {
         const app = airtime.titleOf(kind);
         return switch (self.page) {
             .list => .{
                 .title = b.format("{s} / Channels", .{app}),
-                .body = self.list(b, saved, unread),
+                .body = self.list(b, saved, region, unread),
                 .notification = notice,
                 .modal = if (self.question) |*question| b.dialog(question) else null,
                 .hints = .of(if (self.selected(saved) != null)

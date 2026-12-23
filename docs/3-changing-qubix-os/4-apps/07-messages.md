@@ -9,32 +9,36 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 
 | Public over LoRa | Public over Sub-GHz | Your Name |
 | --- | --- | --- |
-| ![A text from Ada, one from a peer without a name, and one of the user, marked Sent.](../../pictures/messages-public.png) | ![The same over Sub-GHz, where the text of the user is marked OK.](../../pictures/messages-sub-ghz.png) | ![A field with the name Grace, and what others see.](../../pictures/messages-name.png) |
+| ![A text from Ada, one from a peer without a name, and one of the user, marked Sent.](../../pictures/messages-public.png) | ![The same over Sub-GHz, where the text of the user is marked OK, in North America.](../../pictures/messages-sub-ghz.png) | ![A field with the name Grace, and what others see.](../../pictures/messages-name.png) |
 
 | Channels | Add a Channel | Region |
 | --- | --- | --- |
-| ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region lists North America, Europe and Australia with their limits.](../../pictures/messages-region.png) |
+| ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region starts with Not Chosen, and lists North America, Europe and Australia with the limits of the app.](../../pictures/messages-region.png) |
 
 **Nobody has sent with a real cap yet.** Both drivers can do it, and were tested with made-up chips. Everything below works with a simulated radio.
 
 ## What It Does Now
 
-- **The radio** is that of the cap that is plugged in. Every title names it: `LoRa` or `Sub-GHz`. Without a cap it says `Messages`.
+- **The radio** is that of the cap that is plugged in. Every title names it: `LoRa` or `Sub-GHz`. Without a cap it says `Messages`. In an emulator no
+  real radio is used, unless [`QUBIX_HARDWARE`](README.md#samples-for-hardware-that-isnt-there) allows it.
+- **The title** also says `Open` or `Private`, in Chat and in Talk. The name of the channel stands in front of the draft, and in Talk in the first row.
 - **Chat** shows the last five lines of the conversation. `24/120 B` counts the bytes of the text that you write. A Chinese character takes three.
 - **A text** is acknowledged, except in Public over LoRa. Without an answer it is sent again, up to four times in all, and it shows only once on the other side. Up to 8 texts wait
-  while the channel is busy.
+  while the channel is busy. Its mark goes from `Wait` over `Sending` and `Sent` to `OK` or `No Reply`. `Fail` means that it was never sent.
+- **A radio that fails** stops everything that sends, and the screen offers to set it up again.
 - **Talk** shows who talks, the time left, and the airtime left. A text that arrives there shows for 5 seconds, with a bar for the time. A newer one
   replaces it. All stay in Chat.
 - **A turn** ends on release, after 6 seconds, on Tab, and when the app leaves the front. After the limit, Space must come up before the next one.
 - It goes on receiving behind other apps.
-- **The draft** stays when you change between Chat and Talk. It takes Pinyin; while you spell a word, Enter, Esc and Tab belong to the word.
+- **The draft** stays when you change between Chat and Talk, and each channel has its own. It takes Pinyin; while you spell a word, Enter, Esc and Tab belong
+  to the word.
 - **Channels:** Public is open to anyone, also with an official app. A private channel has a name and a password, and only who has both can read it,
   hear it or send in it. Speech plays only in the channel in use, and a text of another one is counted in the list.
-- **Your Name** stands in front of your texts for everyone else. It is optional.
+- **Your Name** stands in front of your texts for everyone else. It is optional. In Public the line above the draft shows it: `You Write as Grace`.
 - **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
-- **Region** decides the frequency, the power and the airtime: no limit in North America and Australia. Europe allows 360 seconds in any hour over LoRa, and
-  36 over Sub-GHz. The first text or
-  turn asks for it.
+- **Region** decides the frequency, the power and the airtime. The app counts 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It counts
+  nothing in North America and Australia. The first text or turn asks for the region, and Enter alone chooses none.
+- **Over Sub-GHz in Europe** Public only listens.
 
 | Listening | Without the Codec |
 | --- | --- |
@@ -54,6 +58,8 @@ have the same width, spreading factor and sync word as the sender, or it hears o
 | CC1101 | **SubG Chat** | [Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat) | 1.0.2 |
 
 The stock launcher once had a LoRa page of its own. It has been off since version 0.6.90, and its tile **LoRa** opens the app above.
+
+Compared were LoRa 1.0.3 and 1.0.5, and SubG Chat 1.0.2 and 1.0.3. Whether a newer version still fits isn't known.
 
 So Public uses exactly what these apps use, and private channels have settings of their own:
 
@@ -91,13 +97,32 @@ The private channels are our own design, and no other app has them.
 | Private channels over LoRa keep their fast settings. | They carry live speech, and official apps hear nothing at all of them. |
 | Over LoRa the radio hears either Public or the private channels: those of the channel in use. A notice says what is paused. | The chip can only have one set of settings. Looking at both in turn would lose the start of speech. |
 | A text on its way keeps the radio until it is done, also when the user has changed the channel. | It would never get its answer otherwise. |
-| Over Sub-GHz everything has the same settings. | All channels are then heard at once, and the slow signal has no room for speech anyway. |
+| Over Sub-GHz everything has the same settings, except in Europe. | All channels are then heard at once, and the slow signal has no room for speech anyway. Europe needs another frequency for what is sent. |
 | A private packet over Sub-GHz begins like a text with the number zero. | The official app drops it as damaged. Any other start would show as a text of strange letters. |
 | One app has both radios and finds the cap by itself. | You can only plug in one cap. The keys and channels are the same. |
 | Texts in Public over LoRa end with `Sent`, not `OK`. | The official app doesn't answer, so `OK` would be a guess. |
 | Your name is that of the user on the device until you change it. It also goes into private channels. | Others see at once who writes, and there is nothing to set up. The owner chose this. |
 | A cleared name stays cleared. | Without a name nobody in Public learns who you are. |
-| In North America Public sends with -4 dBm over LoRa, and -6 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there. [The README](../../../apps/messages/README.md#regions) has the rules. |
+| In North America Public sends with -9 dBm over LoRa, and -10 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there, with the antenna of the cap and a margin of 3 dB. [The README](../../../apps/messages/README.md#regions) has the calculation. |
+
+**What the device knows, and what it may do** (Dec 23, 2026):
+
+| Choice | Why |
+| --- | --- |
+| Each channel has its own draft, in memory only. A draft never moves by itself. | A text for friends could otherwise be sent in Public with one Enter. |
+| The title says `Open` or `Private` and never cuts it. The name of the channel moved from the title to the front of the draft. | A name can be anything, also `Public`. The title has 22 characters, which isn't enough for the radio, the kind of channel, the name and the input language. In front of the draft no notice hides the name. |
+| No new private channel can be called Public. An older one shows as `Public (Private)` and keeps its key. | The name would say the opposite of what it is, and nobody should lose a channel. |
+| The marks are `Wait`, `Sending`, `Sent`, `OK`, `No Reply` and `Fail`. | Each says what the device knows. `Sent` only comes when the chip says that it has sent. Without an answer a text may still have arrived, so that isn't a failure. |
+| After a failed setup, a failed transmission or a failed signal reading, the radio stops. Only the whole setup, from the reset on, starts it again, when the user presses a key. | Nobody knows which frequency and power it has. A signal that can't be read isn't a free channel. |
+| A text that waits belongs to the region where it was written. After a change of the region it fails. | It would go out by another place's rules, or never reach the one it was for. |
+| Over Sub-GHz in Europe, Public only listens, and doesn't acknowledge. Private channels use 868.3 MHz. | The official app uses 868.000 MHz there, where two bands meet. A channel has to lie completely inside one band (EN 300 220-2, clause 4.2.3). This breaks writing with the official app over Sub-GHz in Europe. |
+| The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
+| The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
+| When the record can't be written, the app sends nothing in a region with a limit. | The next start couldn't know what was used. |
+| A region of the environment is for one run and is never saved. An unknown one sends nothing. A simulation has settings of its own. | What was tried once must not decide later what a real radio sends. |
+| Only one app can have the cap, and the lock comes before its power and its reset. | [One app at a time](../3-system/09-sound-light-and-radios.md#one-app-at-a-time) has the reasons. |
+| The list of regions starts with `Not Chosen`, and Enter there chooses nothing. | A quick Enter chose North America before, wherever the user was. |
+| A region without a limit says `No App Limit`. | "No limit" sounded as if everything was allowed. The app only counts time. |
 
 **Channels and regions** (Dec 22, 2026):
 
@@ -108,14 +133,14 @@ The private channels are our own design, and no other app has them.
 | Each private channel shows a code of four digits. | A wrong password can't be noticed over the air. Two people compare the code. |
 | Every private channel has a password, of 8 characters at least. | A channel that only hides would look private. |
 | The key is kept, not the password. | A lost device then doesn't show a password that is used elsewhere too. |
-| **Every title starts with the radio,** such as `LoRa / Friends` and `LoRa Talk / Friends` (asked for by the owner). | LoRa and Sub-GHz devices can't hear each other, so you must see which one you use. |
+| **Every title starts with the radio,** such as `LoRa / Private` and `LoRa Talk / Private` (asked for by the owner). | LoRa and Sub-GHz devices can't hear each other, so you must see which one you use. |
 | The page for speech is called Talk. | Radio is another app. |
-| The title always names the channel. | You see who can read a text before you send it. |
+| The title says who can read the channel, and its name stands beside what you write. | You see who can read a text before you send it. |
 | Old packets are marked and not refused. | A device without a network may have a wrong clock, and a lost text would be worse. |
-| Leaving a channel asks first and forgets its texts. | Only the password brings it back. |
+| Leaving a channel asks first and forgets its texts and its draft. The question says that only this device forgets the channel. | Only the password brings it back. The others still have it. |
 | The region is asked for when it is first needed. | Whoever only looks isn't stopped, and nothing is sent by a rule that doesn't apply. |
 | The region decides the settings of the radio, and there is no page for them. | Two devices must have the same ones, and only some are legal. |
-| In North America the channel is 500 kHz wide, with SF8. | Only a wide channel may send without a limit. SF8 gets back the reach that the width costs. |
+| In North America the channel is 500 kHz wide, with SF8. | Only a wide channel may be strong there. SF8 gets back the reach that the width costs. |
 | In Europe it is 869.525 MHz with 125 kHz and SF6. | This band allows 360 s an hour instead of 36 s. A width of 250 kHz would fill it to its edge. |
 
 **Texts and airtime:**
@@ -154,6 +179,9 @@ The private channels are our own design, and no other app has them.
 - **On the device**, with the simulated radio, a turn of the peer played without a gap, and one from the microphone came back.
 - **Private channels** were tested between two simulated devices, with the right password, a wrong one and none. Packets were changed bit by bit, and sent again.
 - **The CC1101** was tested with a made-up chip: long packets in parts, slow and damaged packets, and one that fails for a moment.
+- **Failures** were tested with made-up chips that fail at each step of the setup, at the signal reading, at the start and at the end of a transmission.
+- **The rules** of each region are written down with their source, and every plan is checked against them: power, density, width, time and the edges of the band.
+  These are calculations with the antenna of the cap. Nothing was measured.
 - **The official formats** were compared with the code of the official apps, as above. No official app has received a text from us over the air yet.
 - Listening to speech on the device, the caps, and two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
