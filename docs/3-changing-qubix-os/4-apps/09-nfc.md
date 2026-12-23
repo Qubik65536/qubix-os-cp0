@@ -15,8 +15,8 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 - **Read** shows the content of a tag: plain text, a web link, a contact ([vCard](https://www.rfc-editor.org/rfc/rfc6350)), a place
   ([geo URI](https://www.rfc-editor.org/rfc/rfc5870)) or a calendar event ([iCalendar](https://www.rfc-editor.org/rfc/rfc5545)). Tab shows the
   type, the ID and the size of the tag. Reading changes nothing.
-- **Share** passes on what was read, in the same format. **Write a Tag** needs a blank tag with enough room, asks, writes, and reads it back. A used
-  or read-only tag stays as it is. A message that is too large for the tag says so, and Enter shares it by tap instead.
+- **Share** passes on what was read, in the same format. **Write a Tag** needs a blank tag with enough room, asks, writes, and reads it back. A tag with
+  a message and a read-only tag stay as they are, and for a tag with other data a question comes first. A message that is too large for the tag says so, and Enter shares it by tap instead.
 - **Sharing by tap** ends after one read, 30 seconds or Esc.
 - The ID of a tag is shown, but never written or shared.
 - **Note** is text of your own, up to 252 bytes. Esc in Share goes back to it.
@@ -27,7 +27,10 @@ NFC reads tags and shares what they hold. [Source](../../../apps/nfc) · [How to
 
 | Choice | Why |
 | --- | --- |
-| Only a blank tag is written, and only after a fresh press of Enter. | A held key must not write. |
+| A tag is written only after a fresh press of Enter. | A held key must not write. |
+| A tag is blank when its data area holds only the blocks of its maker, an empty message and zeros. | An empty message alone doesn't say that nobody uses the tag. Another app may keep its data behind it. |
+| A tag with other data asks `Overwrite it?`, with **Cancel** selected. | Refusing would make a tag useless that a phone has erased, because its old bytes are still there. |
+| What an unfinished write of NFC left on a tag is covered without that question. | It is a part of the same message, and Enter tries again. |
 | A note has up to 252 bytes. | It then fits into one short record of a tag. |
 | The language of a note is `zh` when it has a Chinese character, else `en`. | A text record names its language. |
 | The link between a card and an album stays on the device. | The card can be any tag. |

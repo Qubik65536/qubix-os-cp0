@@ -138,8 +138,8 @@ distance.
 
 ## 4. NFC
 
-**You need** the CC1101 cap, a blank NTAG213, 215 or 216 tag that you may overwrite, and a phone
-that reads NFC tags.
+**You need** the CC1101 cap, a blank NTAG213, 215 or 216 tag that you may overwrite, a spare test card of
+another type, such as an empty MIFARE Classic card, and a phone that reads NFC tags.
 
 **Prepare:** Turn the device off, plug in the cap, and turn it on. The chip needs an overlay, which
 root loads. Open NFC once: it asks for your password and loads the overlay, until the app ends.
@@ -157,11 +157,11 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 2 | Quit, open it again and press Esc in the prompt. | The screen says why there is no reader. | |
 | 3 | Load the overlay by hand and run `./qubix-nfc --check`. | You see `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), and `supply` near 5000 mV. | |
 | 4 | Open NFC. | It says `Hold a tag near the cap.` | |
-| 5 | Hold the blank tag flat on the cap. | You see its type and ID within a second. When you take it away, the screen waits again. | |
+| 5 | Hold the blank tag flat on the cap. | You see its type and ID within a second. When you take it away, its details stay until you hold another tag there. | |
 | 6 | Press `N`, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
-| 9 | Hold a bank or travel card at the cap. | It is seen but not read, and nothing is written. | |
+| 9 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
 | 10 | Take the tag away in the middle of writing. | A message says that the tag is gone, not `Written and verified.` | |
 | 11 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
 | 12 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |

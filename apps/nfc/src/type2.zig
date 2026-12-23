@@ -13,6 +13,9 @@ const data_start = 4 * page_size;
 const cc_magic = 0xE1;
 
 const tlv_null = 0x00;
+/// Where the lock bits are, and which memory is reserved. The maker writes them.
+const tlv_lock_control = 0x01;
+const tlv_memory_control = 0x02;
 const tlv_ndef = 0x03;
 const tlv_terminator = 0xFE;
 
@@ -80,9 +83,17 @@ pub const Layout = struct {
     ndef: ?Ndef,
     /// Where a new NDEF block goes: after any control blocks before it.
     free_from: usize,
+    /// Bytes that are no message and no known block, such as another app's data.
+    has_other_data: bool = false,
 
-    pub fn isBlank(self: Layout) bool {
+    /// No message is on it, but other data may be.
+    pub fn isEmpty(self: Layout) bool {
         return if (self.ndef) |ndef| ndef.length == 0 else true;
+    }
+
+    /// Nothing at all is on it, as far as its data area can be read.
+    pub fn isBlank(self: Layout) bool {
+        return self.isEmpty() and !self.has_other_data;
     }
 };
 
@@ -132,7 +143,10 @@ pub fn read(memory: []const u8) Error!Layout {
             at += 1;
             continue;
         }
-        if (kind == tlv_terminator) break;
+        if (kind == tlv_terminator) {
+            at += 1;
+            break;
+        }
         if (at + 2 > data.len) return error.Truncated;
         var header: usize = 2;
         var length: usize = data[at + 1];
@@ -145,11 +159,16 @@ pub fn read(memory: []const u8) Error!Layout {
         if (kind == tlv_ndef) {
             layout.ndef = .{ .tlv = at, .header = header, .length = length };
             layout.free_from = at;
+            var rest = data[at + header + length ..];
+            if (rest.len > 0 and rest[0] == tlv_terminator) rest = rest[1..];
+            if (!std.mem.allEqual(u8, rest, 0)) layout.has_other_data = true;
             return layout;
         }
+        if (kind != tlv_lock_control and kind != tlv_memory_control) layout.has_other_data = true;
         at += header + length;
         layout.free_from = at;
     }
+    if (!std.mem.allEqual(u8, data[at..], 0)) layout.has_other_data = true;
     return layout;
 }
 
@@ -182,11 +201,12 @@ pub const Plan = struct {
 
 pub const PlanError = error{ ReadOnly, Used, TooLarge };
 
-/// Plans writing a message to a blank, writable tag. A used or read-only tag is refused, so
-/// that it stays as it was.
+/// Plans writing a message to a writable tag without one. A used or read-only tag is refused, so
+/// that it stays as it was. The message covers what is behind an empty one: when the layout
+/// has_other_data, ask first.
 pub fn plan(memory: []const u8, layout: Layout, bytes: []const u8, result: *Plan) PlanError!void {
     if (layout.read_only) return error.ReadOnly;
-    if (!layout.isBlank()) return error.Used;
+    if (!layout.isEmpty()) return error.Used;
     if (bytes.len > room(layout)) return error.TooLarge;
     result.length = memory.len;
     @memcpy(result.image[0..memory.len], memory);
@@ -204,7 +224,7 @@ pub fn plan(memory: []const u8, layout: Layout, bytes: []const u8, result: *Plan
     @memcpy(data[at..][0..bytes.len], bytes);
     at += bytes.len;
     if (at < data.len) data[at] = tlv_terminator;
-    // The rest of the data area as it was: a blank tag holds nothing there that matters.
+    // The rest of the data area stays as it was.
     const first_header_page = 4 + layout.free_from / page_size;
     const last_header_page = 4 + (layout.free_from + header - 1) / page_size;
     result.count = 0;
@@ -294,6 +314,28 @@ test "a message is written, short and long, and read back" {
     }
 }
 
+test "only a data area that is known to be empty counts as blank" {
+    for ([_]struct { []const u8, bool }{
+        .{ &.{ 0x03, 0x00, 0xFE }, true },
+        .{ &.{ 0x00, 0x00, 0x03, 0x00 }, true },
+        .{ &.{}, true },
+        // As the maker ships an NTAG213: a lock control block first.
+        .{ &.{ 0x01, 0x03, 0xA0, 0x0C, 0x34, 0x03, 0x00, 0xFE }, true },
+        // Data of its own kind, before or after the empty message, or behind the end.
+        .{ &.{ 0xFD, 0x02, 0xAB, 0xCD, 0x03, 0x00, 0xFE }, false },
+        .{ &.{ 0x03, 0x00, 0xFD, 0x02, 0xAB, 0xCD, 0xFE }, false },
+        .{ &.{ 0x03, 0x00, 0xFE, 0x00, 0x00, 0x00, 0xAB }, false },
+        .{ &.{ 0xFD, 0x02, 0xAB, 0xCD, 0xFE }, false },
+    }) |case| {
+        const memory = blank(.ntag213, test_uid, &test_memory);
+        @memset(memory[16..24], 0);
+        @memcpy(memory[16..][0..case[0].len], case[0]);
+        const layout = try read(memory);
+        try std.testing.expect(layout.isEmpty());
+        try std.testing.expectEqual(case[1], layout.isBlank());
+    }
+}
+
 test "a write cut short leaves an empty message, never half of one" {
     const memory = blank(.ntag215, test_uid, &test_memory);
     var bytes: [300]u8 = undefined;
@@ -303,7 +345,7 @@ test "a write cut short leaves an empty message, never half of one" {
         const copy = blank(.ntag215, test_uid, test_memory[0..]);
         applyPages(copy, &test_plan, written);
         const layout = try read(copy);
-        try std.testing.expect(layout.isBlank());
+        try std.testing.expect(layout.isEmpty());
     }
 }
 

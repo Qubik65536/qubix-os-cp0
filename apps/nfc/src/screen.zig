@@ -50,7 +50,7 @@ pub const View = enum { read, info, music, share, write, tap, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
 
-pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, writing, done, failed, removed };
+pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, other_data, writing, done, failed, removed };
 
 /// The line at the bottom of Share, after a method has ended.
 pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, write_unfinished, card_read, card_timeout, card_cancelled, card_failed };
@@ -337,6 +337,8 @@ pub const Nfc = struct {
     plan: type2.Plan = .{},
     /// Pages of the plan written so far.
     written: usize = 0,
+    /// The plan was begun and not finished, so a tag may hold a part of it.
+    is_unfinished: bool = false,
     card_left_ms: u32 = 0,
     /// The note being written, in English or Pinyin.
     draft: kit.TextField = .{ .limit = note_limit, .wrap = true },
@@ -403,17 +405,39 @@ pub const Nfc = struct {
         if (self.card != null) self.view_kind = .music;
     }
 
-    /// Checks the tag on the reader as a destination: blank, writable and large enough.
+    /// Whether a tag holds nothing but what it had before the last write and pages of that write.
+    fn holdsOwnRest(self: *const Nfc, memory: []const u8) bool {
+        if (!self.is_unfinished or memory.len != self.target_len or memory.len != self.plan.length) return false;
+        var at: usize = 0;
+        while (at < memory.len) : (at += type2.page_size) {
+            const end = @min(at + type2.page_size, memory.len);
+            const page = memory[at..end];
+            if (!std.mem.eql(u8, page, self.target[at..end]) and !std.mem.eql(u8, page, self.plan.image[at..end])) return false;
+        }
+        return true;
+    }
+
+    fn askOverwrite(self: *Nfc) void {
+        self.step = .other_data;
+        self.question = .init(.{ .message = "This tag has no message, but other data. Overwrite it?", .confirm_label = "Overwrite", .cancel_label = "Cancel", .default_choice = .cancel });
+    }
+
+    /// Checks the tag on the reader as a destination: without a message, writable and large enough.
     fn checkTarget(self: *Nfc) void {
-        const memory = self.reader.read(&self.target) catch {
+        var buffer: [type2.max_bytes]u8 = undefined;
+        const memory = self.reader.read(&buffer) catch {
             self.step = .unreadable;
             return;
         };
-        self.target_len = memory.len;
         const target_layout = type2.read(memory) catch {
             self.step = .unreadable;
             return;
         };
+        // What an unfinished write left there may be covered without a question.
+        const is_own = self.holdsOwnRest(memory);
+        @memcpy(self.target[0..memory.len], memory);
+        self.target_len = memory.len;
+        self.is_unfinished = is_own;
         type2.plan(memory, target_layout, self.shareMessage(), &self.plan) catch |err| {
             self.step = switch (err) {
                 error.Used => .used,
@@ -422,6 +446,7 @@ pub const Nfc = struct {
             };
             return;
         };
+        if (target_layout.has_other_data and !is_own) return self.askOverwrite();
         self.step = .confirm;
     }
 
@@ -441,7 +466,7 @@ pub const Nfc = struct {
             .read, .music, .info => if (change == .arrived and !is_known) self.readTag(),
             .write => switch (self.step) {
                 .writing => self.step = .removed,
-                .confirm => if (change == .arrived) self.checkTarget() else {
+                .confirm, .other_data => if (change == .arrived) self.checkTarget() else {
                     self.step = .waiting;
                 },
                 // The result stays until Enter, also when the same tag is found again.
@@ -479,6 +504,7 @@ pub const Nfc = struct {
             return;
         };
         self.step = if (std.mem.eql(u8, type2.message(read_back, read_layout), self.shareMessage())) .done else .failed;
+        if (self.step == .done) self.is_unfinished = false;
     }
 
     fn writeSome(self: *Nfc) void {
@@ -504,6 +530,7 @@ pub const Nfc = struct {
             self.reader.writePage(page, self.target[page * type2.page_size ..][0..type2.page_size].*) catch return false;
         }
         self.written = 0;
+        self.is_unfinished = false;
         return true;
     }
 
@@ -514,6 +541,7 @@ pub const Nfc = struct {
     }
 
     fn startShare(self: *Nfc) void {
+        self.is_unfinished = false;
         if (self.view_kind == .music) {
             const card = self.card orelse return;
             self.share_len = (content.textMessage("en", card.album(), &self.share) catch return).len;
@@ -532,6 +560,7 @@ pub const Nfc = struct {
 
     /// Shares the note as a text record. An empty one can't be shared.
     fn shareNote(self: *Nfc) void {
+        self.is_unfinished = false;
         const text = self.draft.text();
         if (text.len == 0) {
             self.draft_notice = "Type a note first.";
@@ -603,6 +632,23 @@ pub const Nfc = struct {
         }
     }
 
+    fn startWriting(self: *Nfc) void {
+        self.step = .writing;
+        self.written = 0;
+        self.is_unfinished = true;
+    }
+
+    fn handleOverwriteKey(self: *Nfc, event: kit.KeyEvent) void {
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => {
+                self.view_kind = .share;
+                self.note = .write_cancelled;
+            },
+            .confirmed => self.startWriting(),
+        }
+    }
+
     fn handleWriteKey(self: *Nfc, event: kit.KeyEvent) void {
         if (event.is(.esc)) {
             // A tag that was swapped meanwhile must not get the old tag's pages.
@@ -615,10 +661,7 @@ pub const Nfc = struct {
         }
         if (!event.is(.enter)) return;
         switch (self.step) {
-            .confirm => {
-                self.step = .writing;
-                self.written = 0;
-            },
+            .confirm => self.startWriting(),
             .done => {
                 self.view_kind = .share;
                 self.note = .written;
@@ -707,6 +750,7 @@ pub const Nfc = struct {
             const read_layout = self.layout() orelse return;
             lines.field("Chip", read_layout.chip.name());
             lines.field("Room", lines.print("{d} bytes", .{type2.room(read_layout)}));
+            if (read_layout.has_other_data) lines.field("Other Data", "Not Shown");
             return;
         }
         const parsed = ndef.parse(bytes) catch |err| {
@@ -770,7 +814,7 @@ pub const Nfc = struct {
         if (self.view_kind == .tap) self.endCard(.card_cancelled);
         if (self.view_kind == .write) switch (self.step) {
             .writing => self.step = .removed,
-            .confirm => self.step = .waiting,
+            .confirm, .other_data => self.step = .waiting,
             else => {},
         };
         self.reader.turnOff();
@@ -808,6 +852,10 @@ pub const Nfc = struct {
         // The question has every key, its repeats and releases too.
         if (self.view_kind == .read and self.asking_open) {
             self.handleOpenKey(event);
+            return .none;
+        }
+        if (self.view_kind == .write and self.step == .other_data) {
+            self.handleOverwriteKey(event);
             return .none;
         }
         if (!event.down) return .none;
@@ -952,7 +1000,7 @@ pub const Nfc = struct {
                 footer(ui, self.readiness(), .highlight),
             });
         }
-        const kind = if (bytes.len == 0) "Blank Tag" else if (shown) |found| found.label() else "Broken Message";
+        const kind = if (bytes.len == 0) (if (read_layout.isBlank()) "Blank Tag" else "No Message") else if (shown) |found| found.label() else "Broken Message";
         const fields = ui.column().gap(.large);
         for (lines.items[first..end]) |each| {
             // A long value continues, indented, on the lines below its label.
@@ -1036,6 +1084,7 @@ pub const Nfc = struct {
             .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
             .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
             .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },
+            .other_data => .{ ui.print("This {s} isn't blank.", .{chip}), "It has no message, but other data.", "" },
             .writing => .{ "Keep the tag still while it writes.", "", ui.print("{d} of {d} Pages", .{ self.written, self.plan.count }) },
             .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter finishes." },
             .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not Verified" },
@@ -1106,6 +1155,8 @@ pub const Nfc = struct {
                 .failed, .removed => &.{ .{ .key = "Ent", .action = "Retry" }, .{ .key = "Esc", .action = "Back" } },
                 .too_small => &.{ .{ .key = "Ent", .action = "Share by Tap" }, .{ .key = "Esc", .action = "Back" } },
                 .writing => &.{.{ .key = "Esc", .action = "Cancel" }},
+                // The question gives its own.
+                .other_data => &.{},
                 else => &.{.{ .key = "Esc", .action = "Back" }},
             },
             .tap => &.{.{ .key = "Esc", .action = "Cancel" }},
@@ -1154,7 +1205,7 @@ pub const Nfc = struct {
             .tap => self.tapCard(ui),
             .compose => self.compose(ui),
         }
-        if (self.view_kind == .read and self.asking_open) ui.confirmation(&self.question);
+        if ((self.view_kind == .read and self.asking_open) or (self.view_kind == .write and self.step == .other_data)) ui.confirmation(&self.question);
         if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
     }
 
@@ -1710,7 +1761,7 @@ test "a tag taken away while writing is left empty, and a failed check says so" 
     try std.testing.expectEqual(Step.removed, screen.step);
     renderBoth(screen);
     const image = imageOf("09-blank-ntag216.tag");
-    try std.testing.expect((try type2.read(image.memory[0..image.len])).isBlank());
+    try std.testing.expect((try type2.read(image.memory[0..image.len])).isEmpty());
 
     // Enter tries again; this time the tag keeps what it is given wrong.
     _ = pressNamed(screen, .enter);
@@ -1721,9 +1772,43 @@ test "a tag taken away while writing is left empty, and a failed check says so" 
     while (screen.step == .writing) screen.tick(40);
     try std.testing.expectEqual(Step.failed, screen.step);
     renderBoth(screen);
-    // Enter looks at the tag that is still there, and asks again: it still reads as blank.
+    // Enter looks at the tag that is still there, and asks again. What it holds isn't known now.
     _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.other_data, screen.step);
+}
+
+test "a tag with other data is overwritten only after a question, and Cancel is selected" {
+    const screen = startSamples();
+    const name = "12-other-data.tag";
+    const image = imageOf(name);
+    tapSample(screen, name);
+    renderBoth(screen);
+    const before = image.*;
+    tapSample(screen, "01-note.tag");
+    writeTo(screen, name);
+    try std.testing.expectEqual(Step.other_data, screen.step);
+    renderBoth(screen);
+    try expectQuestionFits(screen);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Note.write_cancelled, screen.note);
+    screen.tick(40);
+    try std.testing.expectEqualSlices(u8, before.memory[0..before.len], image.memory[0..image.len]);
+    // Overwrite, but the tag leaves: the rest of this write needs no second question.
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, name);
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.writing, screen.step);
+    screen.tick(40);
+    test_simulator.remove();
+    screen.tick(40);
+    try std.testing.expectEqual(Step.removed, screen.step);
+    tapSample(screen, name);
     try std.testing.expectEqual(Step.confirm, screen.step);
+    _ = pressNamed(screen, .enter);
+    while (screen.step == .writing) screen.tick(40);
+    try std.testing.expectEqual(Step.done, screen.step);
+    try std.testing.expectEqualSlices(u8, messageOf(imageOf("01-note.tag")), messageOf(image));
 }
 
 test "a temporary card ends after one complete read, 30 seconds, or Esc" {

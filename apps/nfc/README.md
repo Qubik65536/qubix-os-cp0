@@ -54,7 +54,8 @@ The content is an **NDEF message**, the standard format for tags, made of record
 
 ### Writing a Tag
 
-Only a blank, unlocked tag with enough room is written. The app writes 4 pages every 40 ms, and the page with the length of the message comes last. So a tag that is
+Only an unlocked tag without a message and with enough room is written. It is **blank** when its data area holds only control blocks, an empty message and zeros. Anything else is
+`has_other_data` in `type2.zig`, and the app asks before it writes over it. The app writes 4 pages every 40 ms, and the page with the length of the message comes last. So a tag that is
 taken away too early has an empty message, not half of one. Then the app reads everything back and compares it. Esc in between puts back the pages that were there.
 
 Share passes on the bytes of the message as they were read. A note becomes one text record, with the language `zh` if it has a Chinese character and `en` otherwise.

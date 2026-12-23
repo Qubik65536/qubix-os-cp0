@@ -35,7 +35,8 @@ event.
 
 ![The note Doors open at 6 takes 15 of 252 bytes.](../../pictures/nfc-note.png)
 
-You need a **blank** tag. NFC never writes over a tag that has something on it.
+You need a **blank** tag. NFC never writes over a message. A tag can also hold data that isn't a message, such as that of another app. NFC then
+asks before it writes, but it can't recognise every use of a tag. Take a tag that you keep for writing, and never a bank, travel or door card.
 
 1. Press **N** and type the note.
 2. Press **Enter**. Choose **Write a Tag** and press **Enter**.
@@ -53,6 +54,7 @@ To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step
 | `Another reader's field is here.` | Take phones and other NFC readers away. |
 | `The NFC chip doesn't answer.` | Quit NFC and open it again. If it stays, turn the device off and push the cap on firmly. |
 | `This tag already holds a message.` | It stays as it is. Take a blank tag. |
+| `This tag has no message, but other data. Overwrite it?` | Something else may use the tag. Choose **Cancel**, unless you know that nobody needs the data. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
 | `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
 | `Writing stopped before the end.` | The tag moved away, or you left NFC. Hold the tag against the cap again, and press Enter. |
@@ -64,6 +66,7 @@ To copy a tag, read it, press **S**, choose **Write a Tag**, and go on with step
 
 - **Hardware:** NFC needs a [cap](../../glossary.md#on-the-device), the CC1101 cap, which has the NFC chip.
 - **Tags:** NFC works with NTAG213, NTAG215 and NTAG216.
+- **Whose tag:** Read and copy only tags that are yours or that are there for everyone.
 - **Behind other apps:** NFC looks for tags only while you see it. Behind another app its radio field is off, and a write stops.
 - **Limits:** A note has up to 252 letters, or 84 Chinese characters. A small tag may hold less, and NFC says so.
 - **Tags for albums:** A tag can stand for an album. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
