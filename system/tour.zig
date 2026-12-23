@@ -166,9 +166,9 @@ pub const stops = [_]Stop{
         "From SSH, press Esc, X and Enter to open Tailscale.",
         "Press T for saved networks. Esc in the list opens the guide.",
     } },
-    .{ .title = "Messages by LoRa", .task = "Talk while your draft stays in Chat.", .takeaway = "Talk shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .name = "messages-radio", .how = .{
+    .{ .title = "Messages by Radio", .task = "Talk while your draft stays in Chat.", .takeaway = "Talk shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .name = "messages-radio", .how = .{
         "In Messages, press Tab to switch from Chat to Talk.",
-        "Hold Space to talk. Release to listen.",
+        "Hold Space to talk. Voice needs a private channel.",
         "Tab returns to Chat. Esc returns.",
     } },
     .{ .title = "NFC Cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .name = "nfc-share", .how = .{

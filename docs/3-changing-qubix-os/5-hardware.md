@@ -186,6 +186,8 @@ source or notes. Check it before relying on it.
 | LoRa Cap | The SX1262 is on `/dev/spidev0.1` (SPI0, chip select 1), with mode 0 and 1 to 2 MHz. On `/dev/gpiochip0`, reset is GPIO26, BUSY is GPIO22 and DIO1 is GPIO23. The TCXO gets 3.0 V from DIO3, and DIO2 is the RF switch. |
 | LoRa Cap Power | EXT and Grove 5 V are on. It uses an I2C expander at 0x43 on `/dev/i2c-1`, and a line named `G5_HAT_5VOUT_EN`. Another source says that GPIO5 is the panel's TE line, so the two disagree. |
 | CC1101 Cap | The CC1101 is on `/dev/spidev0.1`, with mode 0 and about 4 MHz. Its version register is 0x14 or 0x04, and its crystal has 26 MHz. GDO0 is on GPIO15, which the official pin map lists as serial in. |
+| CC1101 Cap, Official Chat | It sends 2-FSK with 2,400 bit/s, 25.4 kHz to each side, sync word 0x12AD and a CRC, at 315, 433.92, 868 or 915 MHz and with up to 10 dBm. Its receiver is deaf for about 0.2 s after it has sent. |
+| LoRa Cap, Official Chat | It sends with SF12, 125 kHz, coding rate 4/5, 20 symbols of preamble and sync word 0x34, at 912.5 MHz for `US`, 869.525 MHz for `EU_868` and 919.0 MHz for `ANZ`. Version 1.0.1 only has 868.0 MHz. |
 | CC1101 Cap NFC | The ST25R3916 is on `/dev/spidev0.2` with SPI mode 1. Its chip select is on GPIO22 through the overlay `spi0-spidev2-gpio22-overlay`, loaded with `dtoverlay`. While it is loaded, GPIO22 is taken, and the LoRa cap needs that pin for BUSY. |
 | CC1101 Cap Power | When GPIO26, POWER_EN, is low while the cap has 5 V, the display can freeze, as it shares the SPI bus. |
 | Cap 5 V | It is switched with `/sys/class/leds/ext_5v_out/brightness`. Pins 1 and 3 are GPIO lines when `ext_usb_gpio_fun` is 0. |

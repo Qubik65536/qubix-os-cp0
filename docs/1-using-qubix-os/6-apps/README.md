@@ -32,7 +32,7 @@ something doesn't work.
 | [Satellites](12-satellites.md) | Know when a satellite flies over, and where to look. | The Internet, Now and Then |
 | [Aircraft](13-aircraft.md) | See the planes around you. | A USB Receiver |
 | [Radio](14-radio.md) | Hear radio stations. | A USB Receiver |
-| [Messages](15-messages.md) | Send texts and voice from device to device. Sending isn't possible yet. | **LoRa Cap** |
+| [Messages](15-messages.md) | Send texts and voice from device to device. | **LoRa Cap** or **CC1101 Cap** |
 | [Listener](16-listener.md) | See how strong radio signals below 1 GHz are. | **CC1101 Cap** |
 | [NFC](17-nfc.md) | Read and write tags. | **CC1101 Cap** |
 

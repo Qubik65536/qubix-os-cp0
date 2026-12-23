@@ -16,7 +16,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 | [Tailscale](04-network-ssh-and-tailscale.md#tailscale) | It shows the devices of your Tailscale network. | The Tailscale Client | [Tailscale](../../1-using-qubix-os/6-apps/20-tailscale.md) |
 | [Keyboard](05-keyboard.md) | It types and moves the pointer on another computer. | Bluetooth LE or a USB Data Cable | [Keyboard](../../1-using-qubix-os/6-apps/09-keyboard.md) |
 | [GPS](06-gps.md) | It shows position, satellites and speed, and records a track. | [LoRa Cap](../5-hardware.md) | [GPS](../../1-using-qubix-os/6-apps/11-gps.md) |
-| [Messages](07-messages.md) | It sends texts and voice between devices, also in private channels. | [LoRa Cap](../5-hardware.md) | [Messages](../../1-using-qubix-os/6-apps/15-messages.md) |
+| [Messages](07-messages.md) | It sends texts and voice between devices, also in private channels and with the official chat apps. | [LoRa Cap or CC1101 Cap](../5-hardware.md) | [Messages](../../1-using-qubix-os/6-apps/15-messages.md) |
 | [Listener](08-listener.md) | It compares radio channels and follows a signal. It only receives. | [CC1101 Cap](../5-hardware.md) | [Listener](../../1-using-qubix-os/6-apps/16-listener.md) |
 | [NFC](09-nfc.md) | It reads tags and shares content. | [CC1101 Cap](../5-hardware.md) | [NFC](../../1-using-qubix-os/6-apps/17-nfc.md) |
 | [Infrared](10-infrared.md) | It is a remote control, and learns from others. | | [Infrared](../../1-using-qubix-os/6-apps/10-infrared.md) |
@@ -89,6 +89,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_SSH_PINS` | SSH | It gives the file of pinned hosts. |
 | `QUBIX_TAILSCALE_SAMPLE` | Tailscale | It gives a folder of `tailscale` outputs, such as `apps/tailscale/sample`. |
 | `QUBIX_GPS` | GPS | It gives another serial port, or a file of NMEA sentences, played a second at a time. |
+| `QUBIX_MESSAGES_RADIO` | Messages | It gives the radio, `lora` or `sub-ghz`. |
 | `QUBIX_LORA_SIM` | Messages | It can be `peer` for a peer that writes, talks aloud in a made-up voice and says back what you say, or a folder that two copies share. |
 | `QUBIX_LORA_FAULTS` | Messages | It gives loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`. |
 | `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region, the settings of the simulated radio such as `sf9-125`, and the SPI device of the cap. |

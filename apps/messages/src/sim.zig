@@ -3,7 +3,8 @@
 //!
 //! A frame stays in the air for its time on air. Meanwhile the receiver senses a busy channel,
 //! as channel activity detection (CAD) would, and hears the frame only when it ends. Like a real
-//! radio it is half-duplex: a frame that arrives while this side sends is lost.
+//! radio it is half-duplex: a frame that arrives while this side sends is lost. And it hears only what was sent
+//! with the settings that it has itself.
 
 const std = @import("std");
 const airtime = @import("airtime.zig");
@@ -40,9 +41,11 @@ pub const Faults = struct {
 pub const Packet = struct {
     bytes: [frame.max_packet]u8 = undefined,
     len: usize = 0,
+    /// The settings it was sent with: see Plan.tag.
+    tag: u32 = 0,
 
-    fn of(bytes: []const u8) Packet {
-        var packet: Packet = .{ .len = bytes.len };
+    fn of(bytes: []const u8, tag: u32) Packet {
+        var packet: Packet = .{ .len = bytes.len, .tag = tag };
         @memcpy(packet.bytes[0..bytes.len], bytes);
         return packet;
     }
@@ -55,9 +58,9 @@ const Queue = struct {
     start: usize = 0,
     count: usize = 0,
 
-    fn push(self: *Queue, bytes: []const u8) void {
+    fn push(self: *Queue, bytes: []const u8, tag: u32) void {
         if (self.count == self.packets.len) return;
-        self.packets[(self.start + self.count) % self.packets.len] = .of(bytes);
+        self.packets[(self.start + self.count) % self.packets.len] = .of(bytes, tag);
         self.count += 1;
     }
 
@@ -77,7 +80,7 @@ pub const Air = struct {
 };
 
 /// The air between copies of the app on one computer: a shared folder. Each copy appends the
-/// frames it sends to a file of its own, as a length byte and the frame, and reads the others.
+/// frames it sends to a file of its own, each after a length byte and four for the settings, and reads the others.
 pub const Folder = struct {
     io: std.Io,
     dir: std.Io.Dir,
@@ -88,6 +91,7 @@ pub const Folder = struct {
     peer_count: usize = 0,
 
     const max_peers = 4;
+    const before = 5;
     const Peer = struct { name: [8]u8, offset: u64 };
 
     pub fn open(io: std.Io, path: []const u8, id: u16) !Folder {
@@ -118,23 +122,24 @@ pub const Folder = struct {
         }
     }
 
-    fn put(self: *Folder, bytes: []const u8) void {
-        var record: [1 + frame.max_packet]u8 = undefined;
+    fn put(self: *Folder, bytes: []const u8, tag: u32) void {
+        var record: [before + frame.max_packet]u8 = undefined;
         record[0] = @intCast(bytes.len);
-        @memcpy(record[1..][0..bytes.len], bytes);
-        self.own.writePositionalAll(self.io, record[0 .. 1 + bytes.len], self.written) catch return;
-        self.written += 1 + bytes.len;
+        std.mem.writeInt(u32, record[1..before], tag, .little);
+        @memcpy(record[before..][0..bytes.len], bytes);
+        self.own.writePositionalAll(self.io, record[0 .. before + bytes.len], self.written) catch return;
+        self.written += before + bytes.len;
     }
 
     fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
         const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
         defer file.close(self.io);
-        var record: [1 + frame.max_packet]u8 = undefined;
+        var record: [before + frame.max_packet]u8 = undefined;
         const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
         // A record still being written waits for the next poll.
-        if (length == 0 or record[0] > frame.max_packet or length < 1 + @as(usize, record[0])) return null;
-        peer.offset += 1 + @as(usize, record[0]);
-        return .of(record[1..][0..record[0]]);
+        if (length == 0 or record[0] > frame.max_packet or length < before + @as(usize, record[0])) return null;
+        peer.offset += before + @as(usize, record[0]);
+        return .of(record[before..][0..record[0]], std.mem.readInt(u32, record[1..before], .little));
     }
 
     fn take(self: *Folder) ?Packet {
@@ -148,10 +153,10 @@ pub const Transport = union(enum) {
     memory: struct { air: *Air, side: u1 },
     folder: *Folder,
 
-    fn put(self: Transport, bytes: []const u8) void {
+    fn put(self: Transport, bytes: []const u8, tag: u32) void {
         switch (self) {
-            .memory => |memory| memory.air.sent[memory.side].push(bytes),
-            .folder => |folder| folder.put(bytes),
+            .memory => |memory| memory.air.sent[memory.side].push(bytes, tag),
+            .folder => |folder| folder.put(bytes, tag),
         }
     }
 
@@ -181,7 +186,7 @@ fn milliseconds(microseconds: u64) u64 {
 
 pub const Sim = struct {
     transport: Transport,
-    settings: airtime.Settings,
+    plan: airtime.Plan = .{},
     faults: Faults = .{},
     seed: u64,
     prng: std.Random.DefaultPrng,
@@ -189,8 +194,15 @@ pub const Sim = struct {
     busy_until_ms: u64 = 0,
     deliveries: [16]?Delivery = @splat(null),
 
-    pub fn init(transport: Transport, settings: airtime.Settings, faults: Faults, seed: u64) Sim {
-        return .{ .transport = transport, .settings = settings, .faults = faults, .seed = seed, .prng = .init(seed) };
+    pub fn init(transport: Transport, faults: Faults, seed: u64) Sim {
+        return .{ .transport = transport, .faults = faults, .seed = seed, .prng = .init(seed) };
+    }
+
+    /// Changes the settings. What is on its way with the old ones is no longer heard.
+    pub fn tune(self: *Sim, plan: airtime.Plan) void {
+        self.plan = plan;
+        self.deliveries = @splat(null);
+        self.busy_until_ms = 0;
     }
 
     fn percent(self: *Sim, chance: u8) bool {
@@ -200,7 +212,8 @@ pub const Sim = struct {
     /// Takes what has reached the antenna: decides its fate and when it is heard.
     fn pump(self: *Sim, now_ms: u64) void {
         while (self.transport.take()) |packet| {
-            const on_air = milliseconds(self.settings.timeOnAirUs(packet.len));
+            if (packet.tag != self.plan.tag()) continue;
+            const on_air = milliseconds(self.plan.modem.timeOnAirUs(packet.len));
             self.busy_until_ms = @max(self.busy_until_ms, now_ms + on_air);
             if (now_ms < self.tx_until_ms or self.percent(self.faults.loss_percent)) continue;
             const late = if (self.faults.late_ms > 0) self.prng.random().uintAtMost(u32, self.faults.late_ms) else 0;
@@ -227,8 +240,8 @@ pub const Sim = struct {
 
     pub fn send(self: *Sim, bytes: []const u8, now_ms: u64) error{Transmitting}!void {
         if (self.transmitting(now_ms)) return error.Transmitting;
-        self.tx_until_ms = now_ms + milliseconds(self.settings.timeOnAirUs(bytes.len));
-        self.transport.put(bytes);
+        self.tx_until_ms = now_ms + milliseconds(self.plan.modem.timeOnAirUs(bytes.len));
+        self.transport.put(bytes, self.plan.tag());
     }
 
     /// The earliest frame that has been heard by now, if any.
@@ -249,10 +262,10 @@ pub const Sim = struct {
 };
 
 /// Two radios that hear each other through `air`.
-pub fn pair(air: *Air, settings: airtime.Settings, faults: Faults, seed: u64) [2]Sim {
+pub fn pair(air: *Air, faults: Faults, seed: u64) [2]Sim {
     return .{
-        .init(.{ .memory = .{ .air = air, .side = 0 } }, settings, faults, seed),
-        .init(.{ .memory = .{ .air = air, .side = 1 } }, settings, faults, mix(seed)),
+        .init(.{ .memory = .{ .air = air, .side = 0 } }, faults, seed),
+        .init(.{ .memory = .{ .air = air, .side = 1 } }, faults, mix(seed)),
     };
 }
 
@@ -266,7 +279,7 @@ test "faults are read from the environment's text" {
 
 test "a frame is heard when its time on air ends, and the channel is busy meanwhile" {
     var air: Air = .{};
-    var radios = pair(&air, .{}, .{}, 1);
+    var radios = pair(&air, .{}, 1);
     var buffer: [frame.max_packet]u8 = undefined;
     // 13 bytes at SF7 and 250 kHz take 23.04 ms.
     try radios[0].send("Hello, radio!", 1000);
@@ -279,9 +292,23 @@ test "a frame is heard when its time on air ends, and the channel is busy meanwh
     try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
 }
 
+test "a radio hears only what has its own settings" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, 1);
+    var buffer: [frame.max_packet]u8 = undefined;
+    radios[0].tune(airtime.Region.europe.plan(.lora, .public));
+    try radios[0].send("Hello", 0);
+    try std.testing.expect(!radios[1].channelBusy(0));
+    try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
+    radios[1].tune(airtime.Region.europe.plan(.lora, .public));
+    try radios[0].send("Hello", 5000);
+    try std.testing.expect(radios[1].channelBusy(5000));
+    try std.testing.expectEqualStrings("Hello", radios[1].receive(8000, &buffer).?);
+}
+
 test "loss drops about the share asked for" {
     var air: Air = .{};
-    var radios = pair(&air, .{}, .{ .loss_percent = 30 }, 7);
+    var radios = pair(&air, .{ .loss_percent = 30 }, 7);
     var buffer: [frame.max_packet]u8 = undefined;
     var heard: usize = 0;
     var now: u64 = 0;
@@ -295,7 +322,7 @@ test "loss drops about the share asked for" {
 
 test "late frames can overtake earlier ones, and every one still arrives once" {
     var air: Air = .{};
-    var radios = pair(&air, .{}, .{ .late_ms = 2000 }, 3);
+    var radios = pair(&air, .{ .late_ms = 2000 }, 3);
     var buffer: [frame.max_packet]u8 = undefined;
     var now: u64 = 0;
     for (0..10) |index| {
@@ -320,7 +347,7 @@ test "late frames can overtake earlier ones, and every one still arrives once" {
 
 test "a busy channel is busy for about the share asked for, the same at every look" {
     var air: Air = .{};
-    var radios = pair(&air, .{}, .{ .busy_percent = 25 }, 11);
+    var radios = pair(&air, .{ .busy_percent = 25 }, 11);
     var busy: usize = 0;
     for (0..2000) |slot| {
         const now = slot * noise_slot_ms + 50;
@@ -333,7 +360,7 @@ test "a busy channel is busy for about the share asked for, the same at every lo
 
 test "a frame that arrives while sending is lost" {
     var air: Air = .{};
-    var radios = pair(&air, .{}, .{}, 5);
+    var radios = pair(&air, .{}, 5);
     var buffer: [frame.max_packet]u8 = undefined;
     try radios[0].send("one", 0);
     try radios[1].send("two", 0);
@@ -350,8 +377,8 @@ test "two copies talk through a folder" {
     const path = path_buffer[0..length];
     var first = try Folder.open(io, path, 0xA11C);
     var second = try Folder.open(io, path, 0x5A44);
-    var a: Sim = .init(.{ .folder = &first }, .{}, .{}, 1);
-    var b: Sim = .init(.{ .folder = &second }, .{}, .{}, 2);
+    var a: Sim = .init(.{ .folder = &first }, .{}, 1);
+    var b: Sim = .init(.{ .folder = &second }, .{}, 2);
     var buffer: [frame.max_packet]u8 = undefined;
     // A frame is heard its time on air after the receiver finds it, so each side polls as the
     // app does with every tick.
@@ -364,7 +391,7 @@ test "two copies talk through a folder" {
     try std.testing.expectEqual(null, a.receive(4000, &buffer));
     // A third copy starts later and hears only what is sent after it.
     var third_folder = try Folder.open(io, path, 0x7777);
-    var c: Sim = .init(.{ .folder = &third_folder }, .{}, .{}, 3);
+    var c: Sim = .init(.{ .folder = &third_folder }, .{}, 3);
     try std.testing.expectEqual(null, c.receive(5000, &buffer));
     try a.send("all", 6000);
     _ = c.channelBusy(6000);

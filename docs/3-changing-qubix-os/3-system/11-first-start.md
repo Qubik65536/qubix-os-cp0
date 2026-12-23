@@ -69,7 +69,7 @@ Each example runs on the real screen: Home, the Lock Screen, Search or an app. T
 | | Shortcuts and Favourites | Open apps with 2 on two pages, then with 7. |
 | | App Switcher | Close Settings, then resume GPS. |
 | | Network Tools | Open Network, SSH and Tailscale. |
-| Sharing | Messages by LoRa | Talk while your draft stays in Chat. |
+| Sharing | Messages by Radio | Talk while your draft stays in Chat. |
 | | NFC Cards | Share the note from a tag. |
 | | Camera | Take and review a zoomed photo. |
 | | Keyboard and Mouse | Switch from typing to the mouse. |
@@ -156,7 +156,7 @@ The system can't see inside an app. So there are two ways:
 | Editor | `editor-find` | A line was copied, and Ctrl+F then finds `square`. |
 | Calculator | `calculator-plot` | The graph of `plot(square(x))` is drawn. |
 | Find Apps in Store | `store-code` | A search for `N42` shows Field Notes. |
-| Messages by LoRa | `messages-radio` | A talk is sent on Talk, and Tab is back in Chat. |
+| Messages by Radio | `messages-radio` | Space was pressed on Talk, and Tab is back in Chat. |
 | NFC Cards | `nfc-share` | Share opens for the note of the tag. |
 | Camera | `camera-zoom` | A photo taken zoomed in opens in Gallery. |
 | Keyboard and Mouse | `keyboard-mouse` | Modes switches from Type to Mouse. |

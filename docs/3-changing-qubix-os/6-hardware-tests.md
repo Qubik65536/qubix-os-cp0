@@ -16,7 +16,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [2. GPS](#2-gps) | It is open. | You need the LoRa cap with its antenna, or a GPS unit for the Grove port, and open sky. |
 | [3. Listener](#3-listener) | It is open. | You need the CC1101 cap, and something that sends at 433.92 MHz. |
 | [4. NFC](#4-nfc) | It is open. | You need the CC1101 cap, a blank NTAG tag, and a phone that reads tags. |
-| [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna, and a second device with one for the main part. For the voice you only need headphones. |
+| [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
 | [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone doesn't show it in its list. | You need a laptop and a phone. |
 | [7. Installing in the Store](#7-installing-in-the-store) | It is partly done. Two steps are open. | You need a network, and your password. |
@@ -36,8 +36,8 @@ Each test stands alone: do them in any order, and stop after any of them.
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- **Messages sends over LoRa** with 22 dBm. Choose the region where you are before you send: the frequencies of another one may be forbidden.
-  No other cap sends in these tests, except NFC, whose field reaches a few centimetres.
+- **Messages sends** over LoRa with up to 22 dBm, and over the CC1101 cap with up to 10 dBm. Choose the region where you are before you send: the
+  frequencies of another one may be forbidden. Nothing else sends in these tests, except NFC, whose field reaches a few centimetres.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
   left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
@@ -165,25 +165,50 @@ Note the supply, and the lines of the log with `nfc:`.
 
 ## 5. Messages
 
-**You need** the LoRa cap **with its antenna**. The steps from 7 on need a second CardputerZero with one. **These are the first packets that
+**You need** the LoRa cap **with its antenna**, or the CC1101 cap for the parts over Sub-GHz. The steps from 7 on need a second CardputerZero with the same cap. **These are the first packets that
 Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 
 **Prepare:** Turn the device off, plug in the cap, and turn it on. If you loaded the overlay of NFC since the last restart,
 remove it as above.
 
+**Over LoRa**
+
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, and five `signal` lines around -120 to -90 dBm. | |
-| 2 | Open Messages. | It shows the chat, not `There is no radio.` | |
-| 3 | Type a text and press Enter. Choose your region, and press Enter again. | Messages asks for the region once. Then the text shows `..`, and after some seconds `Fail`, because nobody answers. No notice says that the radio doesn't answer. | |
+| 2 | Open Messages. | The title says `LoRa`, and it doesn't say `There is no radio.` | |
+| 3 | Type a text in Public and press Enter. Choose your region, and press Enter again. | Messages asks for the region once. Then the text shows `..`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
 | 4 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |
 | 5 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | |
 | 6 | Run `sudo apt install codec2`, open Messages, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. | |
-| 7 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, and shows `OK` at the sender. Note how long that takes. | |
-| 8 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, and the texts arrive. | |
+| 7 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, after about 2 seconds, and shows `Sent` at the sender. | |
+| 8 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, the texts arrive, and the sender sees `OK`. | |
 | 9 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `Fail`. | |
 | 10 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
-| 11 | Walk away until texts fail. | Note the distance, and whether houses stood between. | |
+| 11 | Walk away until texts fail. | Note the distance, in Public and in a private channel, and whether houses stood between. | |
+
+**With the Official Apps**
+
+One device has Messages, and the other the official chat app of the same cap. In North America it has to be the [LoRa app](https://github.com/CardputerZero/Cap-LoRa-1262/releases) 1.0.3 or newer with the
+region `US`, or the [Sub-GHz chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases) 1.0.2 or newer with 915.000 MHz. [The guide](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) has the values for other places.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Over LoRa, send a text each way. Messages is in Public. | Both arrive. The official app shows your name, and Messages shows the name that is set there. | |
+| 2 | Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
+| 3 | Send a text in a private channel. | The official app shows nothing. | |
+| 4 | Do steps 1 and 3 with two CC1101 caps and the Sub-GHz chat. | The same, and your text shows `OK`. Neither side shows a text twice. | |
+
+**Over Sub-GHz with Two CC1101 Caps**
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Run `./qubix-messages --check`. | You see `chip CC1101, version 0x14` or `0x04`, and five `signal` lines. The display goes on changing. | |
+| 2 | Open Messages. | The title says `Sub-GHz`. | |
+| 3 | Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. | |
+| 4 | Stay in Public while the other device writes in the private channel. | A notice names the channel of the new text. | |
+| 5 | Press Tab. | Talk says `Voice needs the LoRa cap.` | |
+| 6 | Quit Messages, and open Listener. | Listener works as before. | |
 
 **Voice Without the Radio**
 
@@ -199,12 +224,12 @@ timeout 10 parec --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
     pacat --playback --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
 ```
 
-Then try the app with a simulated peer, as an app of its own on Home. **It talks aloud in a made-up voice**, also when you haven't said anything, so turn the volume down first:
+Then try the app with a simulated peer, as an app of its own on Home. **In a private channel it talks aloud in a made-up voice**, also when you haven't said anything, so turn the volume down first:
 
 ```sh
 app=~/qubix-dev/home/.local/share/qubix/apps/voice-try
 mkdir -p $app
-printf '#!/bin/sh\nQUBIX_LORA_SIM=peer exec ~/qubix-dev/bin/qubix-messages\n' > $app/app
+printf '#!/bin/sh\nQUBIX_LORA_SIM=peer QUBIX_MESSAGES_RADIO=lora exec ~/qubix-dev/bin/qubix-messages\n' > $app/app
 chmod +x $app/app
 echo 'name = voice-try' > $app/app.conf
 ```
@@ -212,7 +237,7 @@ echo 'name = voice-try' > $app/app.conf
 | # | Step | What You Should See and Hear | Result |
 | --- | --- | --- | --- |
 | 1 | Run the command above and speak. | You hear your voice, thin but clear enough to follow. Note what you can't understand. | |
-| 2 | Close Qubix, start it again, open voice-try, press Tab and wait 16 seconds. | You see `Listening / Peer` with moving bars, and hear a made-up voice without words for 3 seconds. Note clicks and gaps. | |
+| 2 | Close Qubix, start it again, open voice-try, add a channel in Channels, open it, press Tab and wait 16 seconds. | You see `Listening / Ada` with moving bars, and hear a made-up voice without words for 3 seconds. Note clicks and gaps. | |
 | 3 | Hold Space at once after Tab, count to five, and then release it. | The bars follow your voice. About a second later the peer says it back, from `one` to `five`. | |
 | 4 | Tap Space for a moment and say one word. | The word comes back whole. Note if its start is missing. | |
 | 5 | Hold Space for 8 seconds. | It says `A turn ends after 6 s.` | |

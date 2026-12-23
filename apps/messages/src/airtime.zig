@@ -1,10 +1,39 @@
-//! LoRa time on air, and the airtime budget that a region's duty cycle allows in an hour.
+//! How a radio sends in each region, how long a packet takes on the air, and how much of an hour a region allows.
 //!
-//! It also has the regions, with the frequency and the settings that each allows.
+//! There are two kinds of radio, LoRa and Sub-GHz, and two uses of each. The public channel has the settings of
+//! the official chat app of the cap, so that both hear each other. Private channels have settings of their own
+//! over LoRa, which are fast enough for speech. Over Sub-GHz everything has the same ones.
 //!
-//! The formula is the one in the SX1261/2 datasheet (section 6.1.4, LoRa time-on-air).
+//! The time of a LoRa packet is the formula in the SX1261/2 datasheet (section 6.1.4, LoRa time-on-air).
 
 const std = @import("std");
+
+/// The two caps with a radio. They use different signals, and can't hear each other.
+pub const Kind = enum {
+    lora,
+    sub_ghz,
+
+    pub fn label(self: Kind) []const u8 {
+        return switch (self) {
+            .lora => "LoRa",
+            .sub_ghz => "Sub-GHz",
+        };
+    }
+
+    /// As QUBIX_MESSAGES_RADIO has it.
+    pub fn parse(text: []const u8) ?Kind {
+        if (std.mem.eql(u8, text, "lora")) return .lora;
+        return if (std.mem.eql(u8, text, "sub-ghz")) .sub_ghz else null;
+    }
+};
+
+/// What the title of every page starts with: the radio, or the app without one.
+pub fn titleOf(kind: ?Kind) []const u8 {
+    return if (kind) |known| known.label() else "Messages";
+}
+
+/// Which settings a channel needs.
+pub const Use = enum { public, private };
 
 /// The LoRa modem settings that decide how long a packet takes.
 pub const Settings = struct {
@@ -17,6 +46,9 @@ pub const Settings = struct {
     preamble: u16 = 8,
     explicit_header: bool = true,
     crc: bool = true,
+    /// A mark at the start of each packet. A radio hears only its own: 0x12 is for private networks, and the
+    /// official app has 0x34, the one of public networks.
+    sync_word: u8 = 0x12,
 
     /// In nanoseconds, so that the odd bandwidths such as 7.8 kHz lose almost nothing.
     fn symbolNs(self: Settings) u64 {
@@ -62,47 +94,124 @@ pub const Settings = struct {
     }
 };
 
-/// Where the device is, which decides the channel, how the radio sends, and how long. The rules
+/// The Sub-GHz modem as the official app sets it: 2-FSK, which switches between two frequencies.
+pub const Fsk = struct {
+    bits_per_s: u32 = 2400,
+
+    /// The longest packet that the official app takes. A longer one is sent in parts: see parts.zig.
+    pub const max_packet = 61;
+    /// What a part needs besides the packet's bytes.
+    pub const part_header = 7;
+    /// 8 bytes of preamble, 2 of sync word, the length and 2 of checksum.
+    const around = 13;
+
+    /// Every packet counts as one in parts, so a short one counts for a little more than it takes.
+    pub fn timeOnAirUs(self: Fsk, payload: usize) u64 {
+        const count = std.math.divCeil(usize, @max(payload, 1), max_packet - part_header) catch unreachable;
+        return @as(u64, payload + count * (part_header + around)) * 8 * 1_000_000 / self.bits_per_s;
+    }
+};
+
+pub const Modem = union(Kind) {
+    lora: Settings,
+    sub_ghz: Fsk,
+
+    pub fn timeOnAirUs(self: Modem, payload: usize) u64 {
+        return switch (self) {
+            inline else => |modem| modem.timeOnAirUs(payload),
+        };
+    }
+
+    /// For the screen, such as "SF7 250 kHz".
+    pub fn describe(self: Modem, buffer: []u8) []const u8 {
+        return switch (self) {
+            .lora => |settings| settings.describe(buffer),
+            .sub_ghz => |fsk| std.fmt.bufPrint(buffer, "{d} bit/s", .{fsk.bits_per_s}) catch "",
+        };
+    }
+};
+
+/// Everything that a radio is set to.
+pub const Plan = struct {
+    frequency_hz: u32 = 915_000_000,
+    modem: Modem = .{ .lora = .{} },
+    /// What the chip sends with. The antenna adds about 2 dB.
+    power_dbm: i8 = 22,
+
+    /// Tells the plans apart that can't hear each other, for the simulated radio.
+    pub fn tag(self: Plan) u32 {
+        return self.frequency_hz ^ @as(u32, @truncate(self.modem.timeOnAirUs(20))) ^ @as(u32, switch (self.modem) {
+            .lora => |settings| settings.sync_word,
+            .sub_ghz => 0,
+        }) << 24;
+    }
+};
+
+/// Where the device is, which decides the frequency, how the radio sends, and how long. The rules
 /// were read in the official texts on Dec 22, 2026. The README of Messages names the paragraphs.
 /// A country whose text couldn't be read isn't here.
 pub const Region = enum {
-    /// USA and Canada, 902 to 928 MHz. A channel at least 500 kHz wide has no limit on time.
+    /// USA and Canada, 902 to 928 MHz, without a limit on time. A LoRa signal at least 500 kHz wide may be
+    /// strong. Any other signal has at most 50 mV/m at 3 m, which is -1.2 dBm with the antenna.
     north_america,
-    /// 869.40 to 869.65 MHz: 10 % of each hour, which is 360 s.
+    /// LoRa on 869.40 to 869.65 MHz for 10 % of each hour, and Sub-GHz around 868 MHz for 1 %, with 14 dBm.
     europe,
-    /// 915 to 928 MHz, without a limit on time.
+    /// 915 to 928 MHz, where a signal less than 500 kHz wide has at most 4.8 dBm with the antenna, and 433.05 to
+    /// 434.79 MHz with 14 dBm. There is no limit on time.
     australia,
 
     pub const default: Region = .north_america;
 
     /// The share of an hour that the radio may send, in percent.
-    pub fn dutyPercent(self: Region) u32 {
+    pub fn dutyPercent(self: Region, kind: Kind) u32 {
         return switch (self) {
-            .europe => 10,
+            .europe => if (kind == .lora) 10 else 1,
             .north_america, .australia => 100,
         };
     }
 
-    pub fn hasLimit(self: Region) bool {
-        return self.dutyPercent() < 100;
+    pub fn hasLimit(self: Region, kind: Kind) bool {
+        return self.dutyPercent(kind) < 100;
     }
 
-    pub fn frequencyHz(self: Region) u32 {
-        return switch (self) {
-            .north_america => 915_000_000,
-            .europe => 869_525_000,
-            .australia => 921_500_000,
+    /// The frequencies are those of the official apps: over LoRa its regions US, EU_868 and ANZ.
+    fn lora(self: Region, use: Use) Plan {
+        if (use == .public) return .{
+            .frequency_hz = switch (self) {
+                .north_america => 912_500_000,
+                .europe => 869_525_000,
+                .australia => 919_000_000,
+            },
+            .modem = .{ .lora = .{ .spreading_factor = 12, .bandwidth_hz = 125_000, .preamble = 20, .sync_word = 0x34 } },
+            // Its signal is narrow, so only Europe allows it to be strong. SF12 is heard far away all the same.
+            .power_dbm = switch (self) {
+                .north_america => -4,
+                .europe => 22,
+                .australia => 2,
+            },
         };
-    }
-
-    /// How the radio sends there. All of them leave room for live speech in a private channel.
-    pub fn settings(self: Region) Settings {
+        // All of them leave room for live speech.
         return switch (self) {
-            .north_america, .australia => .{ .spreading_factor = 8, .bandwidth_hz = 500_000 },
+            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } } },
+            .australia => .{ .frequency_hz = 921_500_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } } },
             // A quarter of a megahertz has to hold all of the signal, so 250 kHz would be too
             // much. The maker of the radio advises a longer preamble below SF7.
-            .europe => .{ .spreading_factor = 6, .bandwidth_hz = 125_000, .preamble = 12 },
+            .europe => .{ .frequency_hz = 869_525_000, .modem = .{ .lora = .{ .spreading_factor = 6, .bandwidth_hz = 125_000, .preamble = 12 } } },
         };
+    }
+
+    /// The official app offers four frequencies. These are the ones that the rules allow.
+    fn subGhz(self: Region) Plan {
+        return switch (self) {
+            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -6 },
+            .europe => .{ .frequency_hz = 868_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
+            // 915 MHz is the edge of the band there, and half of the signal would be outside.
+            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 10 },
+        };
+    }
+
+    pub fn plan(self: Region, kind: Kind, use: Use) Plan {
+        return if (kind == .lora) self.lora(use) else self.subGhz();
     }
 
     pub fn label(self: Region) []const u8 {
@@ -144,13 +253,13 @@ pub const Budget = struct {
     /// less than an hour ago.
     const slots = 61;
 
-    pub fn init(region: Region) Budget {
-        return .{ .limit_us = hour_ms * 1000 * region.dutyPercent() / 100 };
+    pub fn init(region: Region, kind: Kind) Budget {
+        return .{ .limit_us = hour_ms * 1000 * region.dutyPercent(kind) / 100 };
     }
 
     /// The user has chosen another region. What was sent in the last hour still counts.
-    pub fn change(self: *Budget, region: Region) void {
-        self.limit_us = init(region).limit_us;
+    pub fn change(self: *Budget, region: Region, kind: Kind) void {
+        self.limit_us = init(region, kind).limit_us;
     }
 
     fn isCurrent(self: *const Budget, slot: usize, now_minute: u64) bool {
@@ -235,7 +344,7 @@ test "low data rate optimisation follows the symbol time" {
 }
 
 test "the budget allows 360 s an hour in Europe, and frees it an hour later" {
-    var budget: Budget = .init(.europe);
+    var budget: Budget = .init(.europe, .lora);
     try std.testing.expectEqual(360_000_000, budget.limit_us);
     var now: u64 = 0;
     var sent: usize = 0;
@@ -257,7 +366,7 @@ test "the budget allows 360 s an hour in Europe, and frees it an hour later" {
 test "no hour holds more than the limit, wherever in a minute the sending starts" {
     // All of it in the last moment of a minute, and again as soon as the budget allows.
     for ([_]u64{ 0, 1, minute_ms / 2, minute_ms - 1 }) |start| {
-        var budget: Budget = .init(.europe);
+        var budget: Budget = .init(.europe, .lora);
         budget.spend(start, budget.limit_us);
         const next = start + budget.waitMs(start, 1);
         try std.testing.expect(next - start >= hour_ms);
@@ -268,35 +377,50 @@ test "no hour holds more than the limit, wherever in a minute the sending starts
 }
 
 test "the budget never goes below zero" {
-    var budget: Budget = .init(.europe);
+    var budget: Budget = .init(.europe, .lora);
     budget.spend(0, 500_000_000);
     try std.testing.expectEqual(0, budget.remaining(0));
     try std.testing.expectEqual(hour_ms + minute_ms, budget.waitMs(0, 40_000_000));
-    try std.testing.expectEqual(hour_ms * 1000, Budget.init(.north_america).limit_us);
+    try std.testing.expectEqual(hour_ms * 1000, Budget.init(.north_america, .lora).limit_us);
 }
 
-test "every region leaves room for live speech in a private channel, on the frequencies it allows" {
+test "every plan stays inside the frequencies and the power that its region allows" {
     for (std.enums.values(Region)) |region| {
-        const settings = region.settings();
-        // 67 bytes carry 160 ms of speech there.
-        try std.testing.expect(settings.timeOnAirUs(67) < 80_000);
-        const low = region.frequencyHz() - settings.bandwidth_hz / 2;
-        const high = region.frequencyHz() + settings.bandwidth_hz / 2;
-        const band: [2]u32 = switch (region) {
-            .north_america => .{ 902_000_000, 928_000_000 },
-            .europe => .{ 869_400_000, 869_650_000 },
-            .australia => .{ 915_000_000, 928_000_000 },
+        // 67 bytes carry 160 ms of speech in a private channel.
+        try std.testing.expect(region.plan(.lora, .private).modem.timeOnAirUs(67) < 80_000);
+        for (std.enums.values(Kind)) |kind| for (std.enums.values(Use)) |use| {
+            const plan = region.plan(kind, use);
+            // A Sub-GHz signal goes 25.4 kHz to each side, and the crystals of both ends may be a little off.
+            const width: u32 = switch (plan.modem) {
+                .lora => |settings| settings.bandwidth_hz,
+                .sub_ghz => 80_000,
+            };
+            const band: struct { u32, u32, i8 } = switch (region) {
+                .north_america => .{ 902_000_000, 928_000_000, if (width >= 500_000) 30 else -2 },
+                // 865 to 868.6 MHz are two bands with the same limits.
+                .europe => if (kind == .lora) .{ 869_400_000, 869_650_000, 29 } else .{ 865_000_000, 868_600_000, 16 },
+                .australia => if (kind == .sub_ghz) .{ 433_050_000, 434_790_000, 13 } else .{ 915_000_000, 928_000_000, if (width >= 500_000) 30 else 4 },
+            };
+            try std.testing.expect(plan.frequency_hz - width / 2 >= band[0] and plan.frequency_hz + width / 2 <= band[1]);
+            try std.testing.expect(plan.power_dbm + 2 <= band[2]);
         };
-        try std.testing.expect(low >= band[0] and high <= band[1]);
-        if (region == .north_america) try std.testing.expect(settings.bandwidth_hz >= 500_000);
         try std.testing.expectEqual(region, Region.parse(region.key()));
+        try std.testing.expect(region.plan(.lora, .public).tag() != region.plan(.lora, .private).tag());
     }
     try std.testing.expectEqual(null, Region.parse("us915"));
 }
 
+test "a packet over Sub-GHz takes its bits, in as many parts as it needs" {
+    const fsk: Fsk = .{};
+    // 20 bytes around each part, at 300 bytes a second.
+    try std.testing.expectEqual(100_000, fsk.timeOnAirUs(10));
+    try std.testing.expectEqual((54 + 20) * 1_000_000 / 300, fsk.timeOnAirUs(54));
+    try std.testing.expectEqual((55 + 40) * 1_000_000 / 300, fsk.timeOnAirUs(55));
+}
+
 test "what was sent still counts in another region" {
-    var budget: Budget = .init(.north_america);
+    var budget: Budget = .init(.north_america, .lora);
     budget.spend(0, 300_000_000);
-    budget.change(.europe);
+    budget.change(.europe, .lora);
     try std.testing.expectEqual(60_000_000, budget.remaining(0));
 }

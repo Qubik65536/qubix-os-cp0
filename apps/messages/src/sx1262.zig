@@ -201,9 +201,9 @@ pub const commands = struct {
         return .of(&.{ 0x96, 0x01 });
     }
 
-    /// The private network sync word, 0x12, which LoRaWAN gateways ignore.
-    pub fn setPrivateSyncWord() Command {
-        return .of(&.{ 0x0D, 0x07, 0x40, 0x14, 0x24 });
+    /// The sync word, whose two halves stand in two registers, each before a 4.
+    pub fn setSyncWord(word: u8) Command {
+        return .of(&.{ 0x0D, 0x07, 0x40, word & 0xF0 | 4, word << 4 | 4 });
     }
 
     /// Reads `count` bytes of the receive buffer: the opcode, offset, a status byte, then data.
@@ -212,8 +212,6 @@ pub const commands = struct {
     }
 };
 
-/// What the chip sends with. An antenna adds about 2 dB, and every region allows more than both.
-const power_dbm = 22;
 /// Registers that the datasheet corrects in chapter 15.
 const modulation_register = 0x0889;
 const clamp_register = 0x08D8;
@@ -222,7 +220,8 @@ const clamp_register = 0x08D8;
 const watched = irq.tx_done | irq.rx_done | irq.preamble_detected | irq.header_valid | irq.crc_error | irq.header_error | irq.timeout;
 
 /// The setup before listening, in the order of datasheet section 14.
-pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [16]Command {
+pub fn setupSequence(plan: airtime.Plan) [16]Command {
+    const settings = plan.modem.lora;
     return .{
         commands.setStandby(),
         commands.setDio3AsTcxo(5000),
@@ -231,14 +230,14 @@ pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [16]Command 
         commands.setDio2AsRfSwitch(),
         commands.setRegulatorDcDc(),
         commands.setPacketTypeLora(),
-        commands.setRfFrequency(frequency_hz),
-        commands.calibrateImage(frequency_hz),
+        commands.setRfFrequency(plan.frequency_hz),
+        commands.calibrateImage(plan.frequency_hz),
         commands.setBufferBaseAddress(0, 0),
         commands.setModulationParams(settings),
         commands.setPacketParams(settings, 255),
-        commands.setPrivateSyncWord(),
+        commands.setSyncWord(settings.sync_word),
         commands.setPaConfig(),
-        commands.setTxParams(power_dbm),
+        commands.setTxParams(plan.power_dbm),
         commands.setDioIrqParams(watched),
     };
 }
@@ -285,7 +284,7 @@ const busy_dbm = -80;
 /// Sending and receiving over a chip that has `command(Command) ![16]u8` and
 /// `transfer(out, in) !void`.
 pub const Traffic = struct {
-    settings: airtime.Settings,
+    settings: airtime.Settings = .{},
     /// A packet goes out, and should be gone by then.
     sending_until_ms: ?u64 = null,
     /// When the packet that comes in was first noticed.
@@ -296,8 +295,9 @@ pub const Traffic = struct {
     }
 
     /// Sets the chip up and starts to listen. It may be in the middle of something.
-    pub fn start(self: *Traffic, chip: anytype, frequency_hz: u32) !void {
-        for (setupSequence(self.settings, frequency_hz)) |step| _ = try chip.command(step);
+    pub fn start(self: *Traffic, chip: anytype, plan: airtime.Plan) !void {
+        self.* = .{ .settings = plan.modem.lora };
+        for (setupSequence(plan)) |step| _ = try chip.command(step);
         // Section 15.2: without this the chip lowers its power more than it has to when the
         // antenna doesn't match well.
         const clamp = (try chip.command(commands.readRegister(clamp_register)))[4];
@@ -530,7 +530,7 @@ const LinuxDevice = struct {
         return false;
     }
 
-    pub fn open(wiring: Wiring, settings: airtime.Settings, frequency_hz: u32, found: *Found) !LinuxDevice {
+    pub fn open(wiring: Wiring, plan: airtime.Plan, found: *Found) !LinuxDevice {
         const chip_result = linux.open(wiring.gpio_chip, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
         if (failed(chip_result)) return error.GpioUnavailable;
         const chip: i32 = @intCast(chip_result);
@@ -542,7 +542,7 @@ const LinuxDevice = struct {
         const spi = kit.spi.Device.open(wiring.spi, 0, spi_speed_hz) catch return error.SpiUnavailable;
         errdefer spi.close();
 
-        var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .traffic = .{ .settings = settings } };
+        var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .traffic = .{} };
         found.has_antenna_switch = turnAntennaOn(wiring.i2c);
         setLine(reset, false);
         sleepUs(20_000);
@@ -550,7 +550,7 @@ const LinuxDevice = struct {
         sleepUs(10_000);
         found.status = (try device.command(commands.getStatus()))[1];
         if (!isStandby(found.status)) return error.NoRadio;
-        try device.traffic.start(&device, frequency_hz);
+        try device.traffic.start(&device, plan);
         const errors = try device.command(commands.getDeviceErrors());
         found.errors = (@as(u16, errors[2]) << 8) | errors[3];
         return device;
@@ -560,10 +560,9 @@ const LinuxDevice = struct {
         return signalOf(self);
     }
 
-    /// Changes to the frequency and the settings of another region.
-    pub fn tune(self: *LinuxDevice, settings: airtime.Settings, frequency_hz: u32) !void {
-        self.traffic = .{ .settings = settings };
-        try self.traffic.start(self, frequency_hz);
+    /// Changes to another region, or between the public channel and the private ones.
+    pub fn tune(self: *LinuxDevice, plan: airtime.Plan) !void {
+        try self.traffic.start(self, plan);
     }
 
     /// Leaves the radio asleep and the pins as inputs.
@@ -595,7 +594,7 @@ const LinuxDevice = struct {
 
 /// On other systems there is no cap to talk to.
 const NoDevice = struct {
-    pub fn open(_: Wiring, _: airtime.Settings, _: u32, _: *Found) !NoDevice {
+    pub fn open(_: Wiring, _: airtime.Plan, _: *Found) !NoDevice {
         return error.Unsupported;
     }
 
@@ -603,7 +602,7 @@ const NoDevice = struct {
         return error.Unsupported;
     }
 
-    pub fn tune(_: *NoDevice, _: airtime.Settings, _: u32) !void {
+    pub fn tune(_: *NoDevice, _: airtime.Plan) !void {
         return error.Unsupported;
     }
 
@@ -642,18 +641,33 @@ test "the modem and packet settings are written as the datasheet lays them out" 
     try std.testing.expectEqualSlices(u8, &.{ 0x8C, 0, 8, 0, 255, 1, 0 }, commands.setPacketParams(settings, 255).slice());
     try std.testing.expectEqualSlices(u8, &.{ 0x97, 0x06, 0x00, 0x01, 0x40 }, commands.setDio3AsTcxo(5000).slice());
     try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x02, 0x77, 0x02, 0x77, 0, 0, 0, 0 }, commands.setDioIrqParams(watched).slice());
-    try std.testing.expectEqualSlices(u8, &.{ 0x8E, 22, 0x04 }, commands.setTxParams(power_dbm).slice());
+    try std.testing.expectEqualSlices(u8, &.{ 0x8E, 22, 0x04 }, commands.setTxParams(22).slice());
     try std.testing.expectEqualSlices(u8, &.{ 0x83, 0x00, 0x19, 0x00 }, commands.setTx(100).slice());
 }
 
+test "the public channel has the mark and the slow settings of the official app" {
+    try std.testing.expectEqualSlices(u8, &.{ 0x0D, 0x07, 0x40, 0x34, 0x44 }, commands.setSyncWord(0x34).slice());
+    try std.testing.expectEqualSlices(u8, &.{ 0x0D, 0x07, 0x40, 0x14, 0x24 }, commands.setSyncWord(0x12).slice());
+    var found: usize = 0;
+    for (setupSequence(airtime.Region.north_america.plan(.lora, .public))) |step| for ([_][]const u8{
+        &.{ 0x86, 0x39, 0x08, 0x00, 0x00 }, // 912.5 MHz
+        &.{ 0x8B, 12, 0x04, 0x01, 1 },
+        &.{ 0x8C, 0, 20, 0, 255, 1, 0 },
+        &.{ 0x8E, 0xFC, 0x04 }, // -4 dBm
+    }) |wanted| {
+        found += @intFromBool(std.mem.eql(u8, wanted, step.slice()));
+    };
+    try std.testing.expectEqual(4, found);
+}
+
 test "the setup starts in standby and ends with the interrupts" {
-    const steps = setupSequence(.{}, 868_300_000);
+    const steps = setupSequence(.{});
     try std.testing.expectEqual(0x80, steps[0].bytes[0]);
     try std.testing.expectEqual(0x08, steps[steps.len - 1].bytes[0]);
 }
 
 test "the crystal's error is cleared before the calibration, which would keep it" {
-    const steps = setupSequence(.{}, 868_300_000);
+    const steps = setupSequence(.{});
     var order: [3]usize = undefined;
     for ([_]u8{ 0x97, 0x07, 0x89 }, &order) |opcode, *at| at.* = for (steps, 0..) |step, index| {
         if (step.bytes[0] == opcode) break index;
@@ -766,8 +780,8 @@ const FakeChip = struct {
 test "a packet goes out, and the radio listens again when it is gone" {
     for ([_]airtime.Region{ .north_america, .europe }) |region| {
         var chip: FakeChip = .{};
-        var traffic: Traffic = .{ .settings = region.settings() };
-        try traffic.start(&chip, region.frequencyHz());
+        var traffic: Traffic = .{};
+        try traffic.start(&chip, region.plan(.lora, .private));
         try std.testing.expectEqual(.listening, chip.mode);
         try std.testing.expectEqual(0x1E, chip.registers[1]);
         try traffic.send(&chip, "Got it", 1000);
@@ -790,8 +804,8 @@ test "a packet goes out, and the radio listens again when it is gone" {
 
 test "a chip that never says that it has sent doesn't stop the radio" {
     var chip: FakeChip = .{};
-    var traffic: Traffic = .{ .settings = .{} };
-    try traffic.start(&chip, 915_000_000);
+    var traffic: Traffic = .{};
+    try traffic.start(&chip, .{});
     try traffic.send(&chip, "Got it", 0);
     try std.testing.expect(traffic.transmitting(&chip, 50));
     try std.testing.expect(!traffic.transmitting(&chip, 1000));
@@ -807,8 +821,8 @@ test "a chip that never says that it has sent doesn't stop the radio" {
 
 test "the channel is busy while a packet comes in or something is loud" {
     var chip: FakeChip = .{};
-    var traffic: Traffic = .{ .settings = .{} };
-    try traffic.start(&chip, 915_000_000);
+    var traffic: Traffic = .{};
+    try traffic.start(&chip, .{});
     try std.testing.expect(!traffic.channelBusy(&chip, 0));
     chip.signal_dbm = -60;
     try std.testing.expect(traffic.channelBusy(&chip, 0));

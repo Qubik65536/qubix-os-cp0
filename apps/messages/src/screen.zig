@@ -14,7 +14,7 @@ const frame = @import("frame.zig");
 const links = @import("link.zig");
 const pages = @import("pages.zig");
 const Peer = @import("peer.zig").Peer;
-const radios = @import("radio.zig");
+const public = @import("public.zig");
 const saved_file = @import("saved.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
@@ -27,6 +27,8 @@ pub const Status = enum {
     waiting,
     /// Sent, and waiting for an acknowledgement.
     sent,
+    /// Sent where nobody acknowledges a text.
+    gone,
     delivered,
     failed,
     /// From the peer.
@@ -40,9 +42,11 @@ pub const Message = struct {
     is_old: bool = false,
     is_read: bool = true,
     sender: u16,
+    /// What the sender is called, if they have said.
+    name: kit.Text(public.max_name) = .{},
     sequence: u16,
     status: Status,
-    bytes: [frame.max_text]u8,
+    bytes: [public.max_text]u8,
     len: usize,
 
     pub fn text(self: *const Message) []const u8 {
@@ -58,12 +62,16 @@ pub const talk_limit_ms = 6000;
 const notice_ms = 4000;
 
 /// The notices. Each must fit beside the byte count of a full draft.
-const no_radio = "This needs the LoRa cap.";
+const no_radio = "This needs a radio cap.";
 const radio_failed = "The radio doesn't answer.";
 const old_text = "Old Text: Is It a Copy?";
 const outbox_full = "Wait, 8 texts are going out.";
 const airtime_failed = "Airtime Spent: A Text Failed";
 const codec_stopped = "The voice codec stopped.";
+const too_long = "This text is too long here.";
+/// Over LoRa the radio hears either the public channel or the private ones.
+const private_paused = "Private channels are paused.";
+const public_paused = "Public is paused.";
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "messages-radio";
@@ -71,10 +79,14 @@ const example_name = "messages-radio";
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
 
+/// The width of a character of the font.
+const cell_width = 8;
 /// Chat shows five lines of messages above the label and the field.
 const message_lines = 5;
-/// Cells of a message line: the width left by the sender and the delivery mark.
-const text_columns = 28;
+/// The sender's column is as wide as the longest name, and at least this many cells.
+const min_sender_columns = "Peer".len;
+/// Cells of a message line that the sender and the text share, beside the delivery mark.
+const line_columns = min_sender_columns + 28;
 
 /// What belongs to a channel that the user has left. No channel has this number.
 const gone: channels.Id = std.math.maxInt(channels.Id);
@@ -92,12 +104,6 @@ const Unread = struct {
         return total;
     }
 };
-
-/// Whether a voice frame takes less time on air than the speech it carries. If not, live
-/// speech can't keep up on these settings, and only text works.
-fn voiceFits(link: *const links.Link, id: channels.Id) bool {
-    return link.voiceAirtimeUs(id) < codec.packet_ms * 1000;
-}
 
 /// Where the line that starts at `start` ends: after at most `width` cells, at the last space
 /// if the text goes on. A Chinese character takes two cells.
@@ -125,11 +131,11 @@ fn nextLine(text: []const u8, end: usize) usize {
     return if (end < text.len and text[end] == ' ') end + 1 else end;
 }
 
-fn lineCount(text: []const u8) usize {
+fn lineCount(text: []const u8, columns: usize) usize {
     var count: usize = 0;
     var start: usize = 0;
     while (true) {
-        const end = lineEnd(text, start, text_columns);
+        const end = lineEnd(text, start, columns);
         count += 1;
         start = nextLine(text, end);
         if (start >= text.len) return count;
@@ -170,7 +176,7 @@ fn drawTimeLeft(time: TimeLeft, canvas: *kit.Canvas, rect: kit.Rect, theme: *con
 }
 
 /// The states of the design sketches, for showExample.
-pub const Example = enum { chat, talking, incoming, listening, no_codec, channels, add_channel, region };
+pub const Example = enum { chat, public, sub_ghz, name, talking, incoming, listening, no_codec, channels, add_channel, region };
 
 var example_air: sim.Air = .{};
 var example_radio: sim.Sim = undefined;
@@ -212,6 +218,8 @@ pub const Messages = struct {
     before_region: View = .chat,
     is_front: bool = true,
     peer_talking_until_ms: u64 = 0,
+    /// Who that is.
+    peer_talking: u16 = 0,
     /// Speech went out since the app opened, or would have with a codec and a microphone.
     has_talked: bool = false,
     /// The result of the tour's example was seen, for the tests.
@@ -251,15 +259,57 @@ pub const Messages = struct {
         return self.saved.current;
     }
 
+    /// The radio, if there is one.
+    fn kind(self: *const Messages) ?airtime.Kind {
+        return if (self.link) |*link| link.kind else null;
+    }
+
+    fn textLimit(self: *const Messages) usize {
+        return if (self.link) |*link| link.textLimit(self.channel()) else frame.max_text;
+    }
+
+    /// What to call the sender of a message, or of speech, whose packets have no name.
+    fn nameOf(self: *const Messages, sender: u16) []const u8 {
+        var index = self.total;
+        while (index > self.oldest()) {
+            index -= 1;
+            const found = self.message(index);
+            if (!found.mine and found.sender == sender and sender != 0 and found.name.get().len > 0) return found.name.get();
+        }
+        return "Peer";
+    }
+
+    fn senderOf(shown: *const Message) []const u8 {
+        if (shown.mine) return "You";
+        return if (shown.name.get().len > 0) shown.name.get() else "Peer";
+    }
+
+    /// Cells of the sender's column.
+    fn senderColumns(self: *const Messages) usize {
+        var columns: usize = min_sender_columns;
+        for (self.oldest()..self.total) |index| if (self.isShown(index)) {
+            columns = @max(columns, senderOf(self.message(index)).len);
+        };
+        return columns;
+    }
+
+    fn textColumns(self: *const Messages) usize {
+        return line_columns - self.senderColumns();
+    }
+
     /// Whether a message of the history belongs to the conversation on the screen.
     fn isShown(self: *const Messages, index: usize) bool {
         return self.message(index).channel == self.channel();
     }
 
-    /// Tells the link which channels there are, and the simulated peer, which is in all of them.
+    /// Tells the link which channels there are, and which one is in use. The simulated peer follows.
     pub fn joinAll(self: *Messages) void {
-        if (self.link) |*link| link.join(self.saved.list());
-        if (self.peer) |peer| peer.link.join(self.saved.list());
+        const peer_link = if (self.peer) |peer| &peer.link else null;
+        for ([_]?*links.Link{ if (self.link) |*link| link else null, peer_link }) |found| if (found) |link| {
+            link.join(self.saved.list());
+            link.current = self.channel();
+        };
+        if (self.link) |*link| link.name = self.saved.name;
     }
 
     fn keep(self: *Messages) void {
@@ -282,7 +332,10 @@ pub const Messages = struct {
     }
 
     fn openChannel(self: *Messages, id: channels.Id) void {
+        const was_public = self.channel() == channels.open_id;
+        const is_public = id == channels.open_id;
         self.saved.current = id;
+        self.joinAll();
         for (self.oldest()..self.total) |index| if (self.isShown(index)) {
             self.history[index % max_messages].is_read = true;
         };
@@ -290,6 +343,7 @@ pub const Messages = struct {
         self.is_old_voice = false;
         self.peer_talking_until_ms = 0;
         self.switchView(.chat);
+        if (self.link) |*link| if (was_public != is_public and !link.hearsAll()) self.say("{s}", .{if (is_public) private_paused else public_paused});
         self.keep();
     }
 
@@ -338,6 +392,8 @@ pub const Messages = struct {
 
     /// Gives a key to the draft. A character or a chosen word that doesn't fit says why.
     fn edit(self: *Messages, event: kit.KeyEvent) kit.TextField.Outcome {
+        // Another channel may take less. What is there already stays, to be made shorter.
+        self.draft.limit = @max(self.textLimit(), self.draft.text().len);
         const before = self.draft.text().len;
         const was_composing = self.draft.isComposing();
         const spelling = self.draft.input.spelling().len;
@@ -346,7 +402,7 @@ pub const Messages = struct {
         const inserts = event.key == .character or event.is(.space);
         const chose = event.is(.space) or (event.key == .character and event.key.character >= '1' and event.key.character <= '6');
         const refused = if (was_composing) chose and self.draft.input.spelling().len == spelling else inserts and !self.draft.isComposing();
-        if (refused) self.say("A text holds {d} bytes.", .{frame.max_text});
+        if (refused) self.say("A text holds {d} bytes.", .{self.textLimit()});
         return outcome;
     }
 
@@ -358,7 +414,8 @@ pub const Messages = struct {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(self.channel(), draft.len)),
             error.NoRegion => self.askRegion(),
             error.Full => self.say(outbox_full, .{}),
-            error.Empty, error.TooLong, error.NotUtf8, error.NoChannel => self.say("This text can't be sent.", .{}),
+            error.TooLong => self.say(too_long, .{}),
+            error.Empty, error.NotUtf8, error.NoChannel => self.say("This text can't be sent.", .{}),
         };
         var sent: Message = .{ .channel = self.channel(), .mine = true, .sender = link.id, .sequence = sequence, .status = .waiting, .bytes = undefined, .len = draft.len };
         @memcpy(sent.bytes[0..draft.len], draft);
@@ -370,7 +427,7 @@ pub const Messages = struct {
     /// The microphone runs while Talk is in front and a turn could start.
     fn updateMicrophone(self: *Messages) void {
         const sound = self.sound orelse return;
-        const is_ready = if (self.link) |*link| self.is_front and self.current == .radio and voiceFits(link, self.channel()) and link.region != null else false;
+        const is_ready = if (self.link) |*link| self.is_front and self.current == .radio and link.hasVoice(self.channel()) and link.region != null else false;
         if (is_ready) sound.openMicrophone() else sound.closeMicrophone();
     }
 
@@ -378,13 +435,21 @@ pub const Messages = struct {
         return self.now_ms < self.peer_talking_until_ms;
     }
 
+    /// Why a channel has no voice, or null.
+    fn textOnly(link: *const links.Link, id: channels.Id) ?[]const u8 {
+        if (link.hasVoice(id)) return null;
+        if (link.kind == .sub_ghz) return "Voice needs the LoRa cap.";
+        return if (id == channels.open_id) "Voice needs a private channel." else "Too Slow for Voice";
+    }
+
     fn startTalking(self: *Messages) void {
         if (self.talk_ms != null) return;
         const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         if (link.region == null) return self.askRegion();
-        if (!voiceFits(link, self.channel())) {
-            var buffer: [24]u8 = undefined;
-            return self.say("{s} is too slow for voice.", .{link.settings.describe(&buffer)});
+        if (textOnly(link, self.channel())) |reason| {
+            // The tour teaches the keys. What is missing here is on the screen.
+            self.has_talked = true;
+            return self.say("{s}", .{reason});
         }
         const sound = self.sound orelse return;
         // The codec or the microphone may be there by now.
@@ -394,7 +459,7 @@ pub const Messages = struct {
             self.has_talked = true;
             return self.say("{s}", .{problem.title});
         }
-        if (self.isPeerTalking()) return self.say("Peer has the channel.", .{});
+        if (self.isPeerTalking()) return self.say("{s} has the channel.", .{self.nameOf(self.peer_talking)});
         const cost = link.voiceAirtimeUs(self.channel());
         if (!link.budget.allows(self.now_ms, cost)) return self.sayAirtimeSpent(link, cost);
         self.session +%= 1;
@@ -437,7 +502,7 @@ pub const Messages = struct {
                     self.abortTurn();
                     return self.sayAirtimeSpent(link, link.voiceAirtimeUs(self.channel()));
                 },
-                error.RadioFailed, error.NoRegion, error.NoChannel => {
+                error.RadioFailed, error.NoRegion, error.NoChannel, error.NoVoice => {
                     self.abortTurn();
                     return self.say(radio_failed, .{});
                 },
@@ -467,17 +532,20 @@ pub const Messages = struct {
         switch (event) {
             .received => |received| {
                 const is_here = received.channel == self.channel();
-                const index = self.add(.{ .channel = received.channel, .is_old = received.is_old, .is_read = is_here, .mine = false, .sender = received.sender, .sequence = received.sequence, .status = .received, .bytes = received.bytes, .len = received.len });
+                const index = self.add(.{ .channel = received.channel, .is_old = received.is_old, .is_read = is_here, .mine = false, .sender = received.sender, .name = received.name, .sequence = received.sequence, .status = .received, .bytes = received.bytes, .len = received.len });
                 self.received_total += 1;
                 if (!is_here) return self.say("New Text in {s}", .{self.saved.nameOf(received.channel)});
                 if (received.is_old) self.say(old_text, .{});
                 // Someone reading older texts keeps them in view.
-                if (self.scroll > 0) self.scroll = @min(self.scroll + lineCount(received.text()), self.totalLines() -| message_lines);
+                if (self.scroll > 0) self.scroll = @min(self.scroll + lineCount(received.text(), self.textColumns()), self.totalLines() -| message_lines);
                 // A newer text replaces the banner and restarts its timer.
                 if (self.current == .radio) self.banner = .{ .message = index, .left_ms = banner_ms };
             },
             .sent => |sequence| if (self.mine(sequence)) |found| {
                 if (found.status == .waiting) found.status = .sent;
+            },
+            .gone => |sequence| if (self.mine(sequence)) |found| {
+                found.status = .gone;
             },
             .delivered => |sequence| if (self.mine(sequence)) |found| {
                 found.status = .delivered;
@@ -494,6 +562,7 @@ pub const Messages = struct {
                 // Speech of another channel stays silent, as on a radio that is set to this one.
                 if (voice.channel != self.channel()) return;
                 self.is_old_voice = voice.is_old;
+                self.peer_talking = voice.heard.sender;
                 self.peer_talking_until_ms = if (voice.heard.packet.last) 0 else self.now_ms + links.voice_timeout_ms;
                 // While I talk, the speaker would reach my microphone.
                 if (self.sound) |sound| if (self.talk_ms == null) sound.heard(&voice.heard);
@@ -518,9 +587,10 @@ pub const Messages = struct {
     }
 
     fn totalLines(self: *const Messages) usize {
+        const columns = self.textColumns();
         var count: usize = 0;
         for (self.oldest()..self.total) |index| if (self.isShown(index)) {
-            count += lineCount(self.message(index).text());
+            count += lineCount(self.message(index).text(), columns);
         };
         return count;
     }
@@ -580,8 +650,7 @@ pub const Messages = struct {
 
     pub fn tickInterval(self: *const Messages) ?u32 {
         if (self.sound) |sound| if (sound.talker != null or sound.listener.isPlaying()) return 20;
-        // After a packet the radio listens again only when the app looks.
-        if (self.link) |*link| return if (link.radio == .device and link.radio.transmitting(self.now_ms)) 5 else 50;
+        if (self.link) |*link| return link.radio.lookAgainMs(self.now_ms);
         if (self.pages.maker.isRunning()) return 50;
         if (self.banner != null or self.notice != null) return 100;
         return null;
@@ -610,17 +679,18 @@ pub const Messages = struct {
 
     /// A line of a message: the sender on its first line, and the delivery mark of a text of
     /// mine on its last.
-    fn messageLine(self: *const Messages, ui: *kit.Ui, index: usize, start: usize, end: usize) *kit.ui.Element {
+    fn messageLine(self: *const Messages, ui: *kit.Ui, columns: usize, index: usize, start: usize, end: usize) *kit.ui.Element {
         const shown = self.message(index);
         const mark: []const u8 = if (end < shown.len) "" else switch (shown.status) {
             .waiting => "Wait",
             .sent => "..",
+            .gone => "Sent",
             .delivered => "OK",
             .failed => "Fail",
             .received => if (shown.is_old) "Old" else "",
         };
         return ui.row().gap(.large).alignment(.center).children(.{
-            ui.text(if (start > 0) "" else if (shown.mine) "You" else "Peer").width(kit.mono.measure("Peer")),
+            ui.text(if (start > 0) "" else senderOf(shown)).width(@intCast(columns * cell_width)),
             ui.text(shown.text()[start..end]).grow().color(.name),
             ui.text(mark).font(.small).color(if (shown.status == .failed or shown.is_old) .highlight else .text),
         });
@@ -631,20 +701,24 @@ pub const Messages = struct {
     fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const column = ui.column().grow().gap(.small).paddingX(.small);
         if (self.totalLines() == 0) {
-            if (self.link == null) return ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }).grow();
+            if (self.link == null) return ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap or the CC1101 cap." }).grow();
             _ = column.child(ui.text("There are no texts yet."));
-            return column.child(ui.text(if (self.channel() == channels.open_id) "Anyone nearby can read this channel." else "Only members can read this channel."));
+            if (self.channel() != channels.open_id) return column.child(ui.text("Only members can read this channel."));
+            _ = column.child(ui.text("Anyone nearby can read this channel,"));
+            return column.child(ui.text("also with the official chat app."));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);
         const shown = row;
         var skip = self.scroll;
+        const sender_columns = self.senderColumns();
+        const text_columns = self.textColumns();
         var index = self.total;
         while (index > self.oldest() and row > 0) {
             index -= 1;
             if (!self.isShown(index)) continue;
             const text = self.message(index).text();
-            var ends: [frame.max_text + 1]usize = undefined;
+            var ends: [public.max_text + 1]usize = undefined;
             var count: usize = 0;
             var start: usize = 0;
             while (true) {
@@ -663,7 +737,7 @@ pub const Messages = struct {
                 }
                 row -= 1;
                 const line_start = if (line == 0) 0 else nextLine(text, ends[line - 1]);
-                lines[row] = self.messageLine(ui, index, line_start, ends[line]);
+                lines[row] = self.messageLine(ui, sender_columns, index, line_start, ends[line]);
             }
         }
         for (lines[0..shown]) |line| _ = column.child(line);
@@ -671,13 +745,13 @@ pub const Messages = struct {
     }
 
     fn chat(self: *const Messages, ui: *kit.Ui) void {
-        const label = if (self.notice) |*notice| notice.bytes[0..notice.len] else if (self.isPeerTalking()) "Peer is talking." else if (self.scroll > 0) "Older Texts" else "Text Entry";
+        const label = if (self.notice) |*notice| notice.bytes[0..notice.len] else if (self.isPeerTalking()) ui.print("{s} is talking.", .{self.nameOf(self.peer_talking)}) else if (self.scroll > 0) "Older Texts" else "Text Entry";
         ui.add(.{
             self.conversation(ui),
             ui.row().paddingX(.small).children(.{
                 ui.text(label).ellipsis().grow().color(.highlight),
-                // Bytes, not characters: a Chinese character takes three of the 120.
-                ui.textf("{d}/{d} B", .{ self.draftText().len, frame.max_text }),
+                // Bytes, not characters: a Chinese character takes three.
+                ui.textf("{d}/{d} B", .{ self.draftText().len, self.textLimit() }),
             }),
             ui.input(&self.draft, ">"),
         });
@@ -687,7 +761,7 @@ pub const Messages = struct {
     fn voiceProblem(self: *const Messages) ?voices.Problem {
         const sound = self.sound orelse return null;
         const link = if (self.link) |*link| link else return null;
-        return if (voiceFits(link, self.channel())) sound.problem() else null;
+        return if (link.hasVoice(self.channel())) sound.problem() else null;
     }
 
     /// Who has the channel, the time left to talk, and how loud the turn is, in a box.
@@ -714,9 +788,9 @@ pub const Messages = struct {
         } else if (link == null) {
             line = ui.text("No Radio").color(.name);
         } else if (self.isPeerTalking() or (self.sound != null and self.sound.?.listener.isPlaying())) {
-            line = ui.text(if (self.is_old_voice) "Old Speech: Is It a Copy?" else "Listening / Peer").color(.highlight);
-        } else if (!voiceFits(link.?, self.channel())) {
-            line = ui.text("Text Only: Too Slow for Voice").color(.name);
+            line = ui.text(if (self.is_old_voice) "Old Speech: Is It a Copy?" else ui.print("Listening / {s}", .{self.nameOf(self.peer_talking)})).color(.highlight);
+        } else if (textOnly(link.?, self.channel())) |reason| {
+            line = ui.text(reason).color(.name);
         } else if (self.voiceProblem()) |problem| {
             line = ui.text(problem.title).color(.name);
         } else if (link.?.radio.channelBusy(self.now_ms)) {
@@ -736,7 +810,7 @@ pub const Messages = struct {
         if (banner.message < self.oldest()) return null;
         const shown = self.message(banner.message);
         return ui.column().grow().gap(.medium).padding(.medium).background(.tile).borderTop(.highlight).children(.{
-            ui.row().children(.{ ui.text("New Text / Peer").color(.highlight), ui.spacer(), ui.text("Tab: Chat") }),
+            ui.row().children(.{ ui.textf("New Text / {s}", .{senderOf(shown)}).color(.highlight), ui.spacer(), ui.text("Tab: Chat") }),
             ui.text(shown.text()).ellipsis().color(.name),
             ui.spacer(),
             ui.paint(TimeLeft{ .left_ms = banner.left_ms }, drawTimeLeft).height(2).fillWidth(),
@@ -745,19 +819,21 @@ pub const Messages = struct {
 
     fn radio(self: *const Messages, ui: *kit.Ui) void {
         var buffers: [2][32]u8 = undefined;
-        const voice_us = if (self.link) |*link| link.voiceAirtimeUs(self.channel()) else (airtime.Settings{}).timeOnAirUs(frame.voice_size);
+        const has_voice = if (self.link) |*link| link.hasVoice(self.channel()) else true;
+        // What the next thing to send takes.
+        const next_us = if (self.link) |*link| (if (has_voice) link.voiceAirtimeUs(self.channel()) else link.textAirtimeUs(self.channel(), 1)) else 0;
         const budget: []const u8 = if (self.link) |*link| text: {
             const region = link.region orelse break :text "Region Not Chosen";
-            if (!region.hasLimit()) break :text "No Limit";
+            if (!region.hasLimit(link.kind)) break :text "No Limit";
             const left = link.budget.remaining(self.now_ms);
-            if (left < voice_us) break :text "Spent";
+            if (left < next_us) break :text "Spent";
             break :text formatTenths(&buffers[1], left / 100_000, "s Left");
         } else "--";
         const has_draft = self.draftText().len > 0;
         const rows = [_][2][]const u8{
-            .{ "Voice", ui.print("{d}.{d} ms / {d} ms", .{ voice_us / 1000, voice_us / 100 % 10, codec.packet_ms }) },
+            .{ "Voice", if (self.link == null) "--" else if (has_voice) ui.print("{d}.{d} ms / {d} ms", .{ next_us / 1000, next_us / 100 % 10, codec.packet_ms }) else "Texts Only" },
             .{ "Airtime", ui.keepBytes(budget) },
-            .{ "Talk Limit", ui.print("{d} s a Turn", .{talk_limit_ms / 1000}) },
+            .{ "Talk Limit", if (has_voice) ui.print("{d} s a Turn", .{talk_limit_ms / 1000}) else "--" },
             .{ "Messages", if (has_draft) "Draft Saved" else "No Draft" },
         };
         const readings = ui.column().grow().gap(.tiny).paddingX(.small).justify(.between);
@@ -778,18 +854,18 @@ pub const Messages = struct {
     pub fn view(self: *const Messages, ui: *kit.Ui) void {
         switch (self.current) {
             .chat => {
-                ui.title(ui.print("{s} / {s} {s}", .{ radios.label, self.saved.nameOf(self.channel()), self.draft.language().label() }));
+                ui.title(ui.print("{s} / {s} {s}", .{ airtime.titleOf(self.kind()), self.saved.nameOf(self.channel()), self.draft.language().label() }));
                 ui.hints(&.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
                 if (self.totalLines() > message_lines) ui.help(&.{.{ .key = "Fn+F/X", .action = "Scroll" }});
                 ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
                 self.chat(ui);
             },
             .radio => {
-                ui.title(ui.print("{s} Talk / {s}", .{ radios.label, self.saved.nameOf(self.channel()) }));
+                ui.title(ui.print("{s} Talk / {s}", .{ airtime.titleOf(self.kind()), self.saved.nameOf(self.channel()) }));
                 ui.hints(&.{ .{ .key = "Tab", .action = "Chat" }, .{ .key = "Spc", .action = if (self.talk_ms != null) "Release" else "Hold to Talk" } });
                 self.radio(ui);
             },
-            .pages => ui.submit(self.pages.view(ui.builder(), &self.saved, Unread{ .app = self }, if (self.notice) |*notice| notice.bytes[0..notice.len] else null)),
+            .pages => ui.submit(self.pages.view(ui.builder(), self.kind(), &self.saved, Unread{ .app = self }, if (self.notice) |*notice| notice.bytes[0..notice.len] else null)),
         }
     }
 
@@ -802,25 +878,32 @@ pub const Messages = struct {
     /// radio is simulated and hears nothing.
     pub fn showExample(self: *Messages, example: Example) void {
         example_air = .{};
-        example_radio = .init(.{ .memory = .{ .air = &example_air, .side = 0 } }, .{}, .{}, 1);
-        self.* = .{ .link = .init(.{ .simulated = &example_radio }, 0xA11C, .{}, .europe, 1), .now_ms = 60_000, .saved = .{ .region = .europe } };
+        example_radio = .init(.{ .memory = .{ .air = &example_air, .side = 0 } }, .{}, 1);
+        const options: links.Options = .{ .kind = if (example == .sub_ghz) .sub_ghz else .lora, .region = .europe, .seed = 1 };
+        self.* = .{ .link = .init(.{ .simulated = &example_radio }, 0xA11C, options), .now_ms = 60_000, .saved = .{ .region = .europe, .name = .init("Grace") } };
         // In North America a radio may send as long as it likes, so Europe shows more.
         for ([_][]const u8{ "Friends", "Family" }, 1..) |name, byte| _ = self.saved.add(saved_file.example(name, @intCast(byte)));
+        if (example != .public and example != .sub_ghz) self.saved.current = self.saved.joined[0].id();
         self.joinAll();
-        self.saved.current = self.saved.joined[0].id();
         for ([_][]const u8{ "Are you there?", "Waiting at the gate.", "Bring the spare battery." }, 1..) |text, sequence| {
-            var received: Message = .{ .channel = self.channel(), .mine = false, .sender = 0x5A44, .sequence = @intCast(sequence), .status = .received, .bytes = undefined, .len = text.len };
+            var received: Message = .{ .channel = self.channel(), .mine = false, .sender = 0x5A44, .name = .init("Ada"), .sequence = @intCast(sequence), .status = .received, .bytes = undefined, .len = text.len };
             @memcpy(received.bytes[0..text.len], text);
             _ = self.add(received);
         }
         self.draft.setText("Got it");
         switch (example) {
             .chat => {},
-            .channels, .add_channel, .region => {
+            .public, .sub_ghz => {
+                // One without a name, and an answer.
+                self.history[1].name = .{};
+                self.history[2] = .{ .mine = true, .sender = 0xA11C, .sequence = 3, .status = if (example == .public) .gone else .delivered, .bytes = self.history[2].bytes, .len = self.history[2].len };
+            },
+            .channels, .add_channel, .name, .region => {
                 self.switchView(.pages);
                 self.pages.show(&self.saved);
                 self.history[2].channel = self.saved.joined[1].id();
                 self.history[2].is_read = false;
+                if (example == .name) self.pages.askName(&self.saved);
                 if (example == .region) self.pages.askRegion(&self.saved, false);
                 if (example == .add_channel) {
                     self.pages.page = .form;
@@ -838,6 +921,7 @@ pub const Messages = struct {
             .listening => {
                 self.current = .radio;
                 self.sound = &example_sound;
+                self.peer_talking = 0x5A44;
                 self.peer_talking_until_ms = self.now_ms + links.voice_timeout_ms;
                 example_sound.showTurn(.listening, 3400);
             },
@@ -911,19 +995,22 @@ fn setUpSound(app: *Messages, sound: *voices.Sound) void {
     app.sound = sound;
 }
 
-/// Two copies of the app that hear each other.
-fn setUpPairWith(settings: airtime.Settings, region: airtime.Region, faults: sim.Faults, seed: u64) void {
+/// Two copies of the app that hear each other. Both are in Friends, and use it.
+fn setUpPairWith(kind: airtime.Kind, settings: ?airtime.Settings, faults: sim.Faults, seed: u64) void {
     test_air = .{};
-    test_radios = sim.pair(&test_air, settings, faults, seed);
-    test_apps = .{
-        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, settings, region, seed) },
-        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, settings, region, seed + 1) },
-    };
-    for (&test_apps, &test_sounds) |*app, *sound| setUpSound(app, sound);
+    test_radios = sim.pair(&test_air, faults, seed);
+    for (&test_apps, &test_radios, &test_sounds, [_]u16{ 0xA11C, 0x5A44 }, 0..) |*app, *radio, *sound, id, side| {
+        app.* = .{ .link = .init(.{ .simulated = radio }, id, .{ .kind = kind, .region = .europe, .settings = settings, .seed = seed + side }) };
+        _ = app.saved.add(saved_file.example("Friends", 1));
+        app.saved.current = app.saved.joined[0].id();
+        app.joinAll();
+        app.tick(20);
+        setUpSound(app, sound);
+    }
 }
 
 fn setUpPair(faults: sim.Faults, seed: u64) void {
-    setUpPairWith(.{}, .europe, faults, seed);
+    setUpPairWith(.lora, null, faults, seed);
 }
 
 fn runPair(ms: u32) void {
@@ -934,7 +1021,7 @@ fn runPair(ms: u32) void {
 fn expectEachOnce(app: *const Messages) !void {
     for (app.oldest()..app.total) |first| {
         const a = app.message(first);
-        if (a.mine) continue;
+        if (a.mine or a.sender == 0) continue;
         for (first + 1..app.total) |second| {
             const b = app.message(second);
             try std.testing.expect(b.mine or a.sender != b.sender or a.sequence != b.sequence);
@@ -985,7 +1072,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, "New Text in Name of 16 Byte", outbox_full, airtime_failed, codec_stopped, "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, "New Text in Name of 16 Byte", outbox_full, airtime_failed, codec_stopped, "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1077,7 +1164,7 @@ test "the byte limit is that of a text: a character that doesn't fit says so" {
 }
 
 test "two copies exchange texts through a lossy, late link, each text once" {
-    setUpPair(.{ .loss_percent = 20, .late_ms = 300, .busy_percent = 5 }, 0x7e57);
+    setUpPair(.{ .loss_percent = 20, .late_ms = 300, .busy_percent = 5 }, 0x7e58);
     const lines = [_][]const u8{ "Are you there?", "Waiting at the gate.", "Bring the spare battery.", "Got it", "On my way", "Meet at the north gate after the rain stops" };
     for (lines, 0..) |line, index| {
         typeText(&test_apps[index % 2], line);
@@ -1150,9 +1237,10 @@ test "a turn ends at the talk limit" {
     _ = press(app, .{ .named = .space });
     runPair(talk_limit_ms + 100);
     try std.testing.expect(app.talk_ms == null);
-    // About one frame every 160 ms, each 38.5 ms on air.
+    // About one frame every 160 ms.
     const used = app.link.?.budget.used(app.now_ms);
-    try std.testing.expect(used > 35 * 38_000 and used < 40 * 39_000);
+    const frame_us = app.link.?.voiceAirtimeUs(app.channel());
+    try std.testing.expect(used > 35 * frame_us and used < 40 * frame_us);
     // Space is still held: its repeats don't start another turn, a new press does.
     _ = app.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
     try std.testing.expect(app.talk_ms == null);
@@ -1258,9 +1346,10 @@ test "speech goes from one copy to the other, also through a bad link, and is ne
 test "the peer says back what it heard" {
     setUpPair(.{}, 0xec40);
     const app = &test_apps[0];
-    test_peer.init(&test_air, 0x5A44, .{}, .europe, .{}, 3);
+    test_peer.init(&test_air, 0x5A44, .{ .region = .europe, .seed = 3 }, .{});
     test_peer.next_ms = std.math.maxInt(u64);
     app.peer = &test_peer;
+    app.joinAll();
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     for (0..50) |_| app.tick(20);
@@ -1317,8 +1406,7 @@ test "without a region a text and a turn ask for it, and then go on" {
     try std.testing.expectEqual(View.radio, app.current);
     try std.testing.expectEqual(.europe, app.saved.region.?);
     try std.testing.expectEqual(360_000_000, app.link.?.budget.limit_us);
-    try std.testing.expectEqual(airtime.Region.europe.settings(), app.link.?.settings);
-    test_radios[1].settings = airtime.Region.europe.settings();
+    try std.testing.expectEqual(airtime.Region.europe.plan(.lora, .private), test_radios[0].plan);
     _ = press(app, .{ .named = .tab });
     try std.testing.expectEqualStrings("Got it", app.draftText());
     _ = press(app, .{ .named = .enter });
@@ -1331,6 +1419,8 @@ test "a private channel is joined with a name and a password, and only its membe
         setUpPair(.{}, 0x5ec2);
         for (&test_apps, 0..) |*app, side| {
             app.file.io = std.testing.io;
+            app.saved = .{};
+            app.joinAll();
             _ = press(app, .{ .named = .esc });
             _ = press(app, .{ .character = 'x' });
             _ = press(app, .{ .named = .enter });
@@ -1394,7 +1484,7 @@ test "a text of another channel is counted there, and a channel that is left for
     // The channels are Public, Friends and Family.
     _ = press(app, .{ .named = .esc });
     renderBoth(app);
-    for (0..2) |_| _ = press(app, .{ .character = 'x' });
+    _ = press(app, .{ .character = 'x' });
     _ = press(app, .{ .named = .enter });
     try std.testing.expectEqual(family, app.channel());
     try std.testing.expectEqual(1, app.totalLines());
@@ -1450,7 +1540,7 @@ test "airtime that runs out in a turn ends it, with the reason" {
     const app = &test_apps[0];
     const link = &app.link.?;
     // Room for three packets.
-    link.budget.spend(0, link.budget.limit_us - 3 * link.voiceAirtimeUs(channels.open_id) - 1000);
+    link.budget.spend(0, link.budget.limit_us - 3 * link.voiceAirtimeUs(app.channel()) - 1000);
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     runPair(1000);
@@ -1463,12 +1553,12 @@ test "airtime that runs out in a turn ends it, with the reason" {
 test "settings too slow for live speech refuse to talk, and text still goes" {
     // SF9 at 125 kHz: a voice frame is 246.8 ms on air for 160 ms of speech.
     const slow = try airtime.Settings.parse("sf9-125");
-    setUpPairWith(slow, .europe, .{}, 0x51e9);
+    setUpPairWith(.lora, slow, .{}, 0x51e9);
     const app = &test_apps[0];
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     try std.testing.expect(app.talk_ms == null);
-    try std.testing.expectEqualStrings("SF9 125 kHz is too slow for voice.", app.notice.?.bytes[0..app.notice.?.len]);
+    try std.testing.expectEqualStrings("Too Slow for Voice", app.notice.?.bytes[0..app.notice.?.len]);
     try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
     renderBoth(app);
     _ = press(app, .{ .named = .tab });
@@ -1531,9 +1621,9 @@ fn rule(kept: bool, comptime name: []const u8, step: usize) !void {
 
 test "random keys keep every rule while the peer texts and talks" {
     test_air = .{};
-    test_radios[0] = .init(.{ .memory = .{ .air = &test_air, .side = 0 } }, .{}, .{ .loss_percent = 15, .late_ms = 400, .busy_percent = 10 }, 0xfee1);
-    test_peer.init(&test_air, 0x5A44, .{}, .europe, .{ .loss_percent = 15, .late_ms = 400, .busy_percent = 10 }, 0xfee2);
-    test_apps[0] = .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, .{}, .europe, 0xfee3), .peer = &test_peer, .file = .{ .io = std.testing.io } };
+    test_radios[0] = .init(.{ .memory = .{ .air = &test_air, .side = 0 } }, .{ .loss_percent = 15, .late_ms = 400, .busy_percent = 10 }, 0xfee1);
+    test_peer.init(&test_air, 0x5A44, .{ .region = .europe, .seed = 0xfee2 }, .{ .loss_percent = 15, .late_ms = 400, .busy_percent = 10 });
+    test_apps[0] = .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, .{ .region = .europe, .seed = 0xfee3 }), .peer = &test_peer, .file = .{ .io = std.testing.io } };
     defer test_apps[0].close();
     const app = &test_apps[0];
     setUpSound(app, &test_sounds[0]);
@@ -1588,11 +1678,80 @@ test "lines break at spaces, and long words where they must" {
     const end = lineEnd(text, 0, 28);
     try std.testing.expectEqualStrings("Meet at the north gate after", text[0..end]);
     try std.testing.expectEqualStrings("the rain stops", text[nextLine(text, end)..]);
-    try std.testing.expectEqual(2, lineCount(text));
+    try std.testing.expectEqual(2, lineCount(text, 28));
     const word: [40]u8 = @splat('x');
     try std.testing.expectEqual(28, lineEnd(&word, 0, 28));
-    try std.testing.expectEqual(2, lineCount(&word));
+    try std.testing.expectEqual(2, lineCount(&word, 28));
     // Characters, not bytes: each of these is three bytes.
     try std.testing.expectEqual(6, lineEnd("\u{4f60}\u{597d}", 0, 28));
     try std.testing.expectEqual(3, lineEnd("\u{4f60}\u{597d}", 0, 1));
+}
+
+test "in Public over LoRa a text is marked sent, Talk says what voice needs, and private channels pause" {
+    setUpPair(.{}, 0x9b1c);
+    const app = &test_apps[0];
+    const other = &test_apps[1];
+    app.saved.name.set("Ada_Lovela");
+    for (&test_apps) |*each| each.openChannel(channels.open_id);
+    try std.testing.expectEqualStrings(private_paused, noticeOf(app));
+    runPair(20);
+    typeText(app, "Meet at the north gate after the rain stops");
+    _ = press(app, .{ .named = .enter });
+    runPair(10_000);
+    try std.testing.expectEqual(Status.gone, app.message(app.total - 1).status);
+    try std.testing.expectEqualStrings("Ada_Lovela", Messages.senderOf(other.message(0)));
+    // The name takes its room from the text, on every line.
+    try std.testing.expectEqual(22, other.textColumns());
+    try std.testing.expectEqual(2, other.totalLines());
+    for (&test_apps) |*each| renderBoth(each);
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    try std.testing.expect(app.talk_ms == null);
+    try std.testing.expectEqualStrings("Voice needs a private channel.", noticeOf(app));
+    renderBoth(app);
+    app.openChannel(app.saved.joined[0].id());
+    try std.testing.expectEqualStrings(public_paused, noticeOf(app));
+}
+
+test "over Sub-GHz nothing pauses, and a draft that is too long for Public stays" {
+    setUpPairWith(.sub_ghz, null, .{}, 0x5b61);
+    const app = &test_apps[0];
+    for (0..100) |_| tap(app, .{ .character = 'x' }, false);
+    app.openChannel(channels.open_id);
+    try std.testing.expectEqual(null, app.notice);
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqualStrings(too_long, noticeOf(app));
+    renderBoth(app);
+    for (0..44) |_| tap(app, .{ .named = .backspace }, false);
+    try std.testing.expectEqual(56, app.draftText().len);
+    tap(app, .{ .character = 'x' }, false);
+    try std.testing.expectEqualStrings("A text holds 56 bytes.", noticeOf(app));
+    _ = press(app, .{ .named = .enter });
+    runPair(5000);
+    try std.testing.expectEqual(Status.delivered, app.message(app.total - 1).status);
+    // The other one uses Friends, and hears it all the same.
+    try std.testing.expectEqual(1, (Unread{ .app = &test_apps[1] }).count(channels.open_id));
+}
+
+test "a name is typed in Channels, and an empty one takes it away" {
+    setUpPair(.{}, 0x4a3e);
+    const app = &test_apps[0];
+    app.file.io = std.testing.io;
+    for ([_][]const u8{ "Ada", "" }) |name| {
+        _ = press(app, .{ .named = .esc });
+        // From Friends past Add a Channel.
+        for (0..2) |_| _ = press(app, .{ .character = 'x' });
+        _ = press(app, .{ .named = .enter });
+        try std.testing.expectEqual(.name, app.pages.page);
+        for (0..public.max_name) |_| tap(app, .{ .named = .backspace }, false);
+        tapText(app, name);
+        renderBoth(app);
+        tap(app, .{ .named = .enter }, false);
+        try std.testing.expectEqualStrings(name, app.link.?.name.get());
+        _ = press(app, .{ .character = 'w' });
+        for (0..5) |_| _ = press(app, .{ .named = .up });
+        _ = press(app, .{ .character = 'x' });
+        _ = press(app, .{ .named = .enter });
+        try std.testing.expectEqual(View.chat, app.current);
+    }
 }

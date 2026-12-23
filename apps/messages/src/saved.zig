@@ -1,7 +1,8 @@
-//! What Messages keeps between launches: the region, the private channels and the one in use. It is
+//! What Messages keeps between launches: the region, the user's name, the private channels and the one in use. It is
 //! a small file with the keys of the channels, so only the user can read it. The passwords aren't kept.
 //!
 //!     region north-america
+//!     name Ada
 //!     channel 1f8b...64 digits... Friends
 //!     use 3405691582
 
@@ -11,6 +12,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const channels = @import("channel.zig");
 const links = @import("link.zig");
+const public = @import("public.zig");
 
 const digits = 2 * @sizeOf(channels.Key);
 const max_file_size = 256 + links.max_channels * (16 + digits + channels.max_name);
@@ -18,6 +20,8 @@ const header = "# Messages keeps its channels here. Who has a key can read the c
 
 pub const Saved = struct {
     region: ?airtime.Region = null,
+    /// What others see in front of a text. Empty for no name.
+    name: kit.Text(public.max_name) = .{},
     joined: [links.max_channels]channels.Channel = undefined,
     count: usize = 0,
     /// The channel in use.
@@ -57,6 +61,9 @@ pub const Saved = struct {
         const value = line[space + 1 ..];
         if (std.mem.eql(u8, line[0..space], "region")) {
             self.region = airtime.Region.parse(value) orelse return null;
+        } else if (std.mem.eql(u8, line[0..space], "name")) {
+            if (!public.isName(value)) return null;
+            self.name.set(value);
         } else if (std.mem.eql(u8, line[0..space], "use")) {
             self.current = std.fmt.parseInt(channels.Id, value, 10) catch return null;
         } else if (std.mem.eql(u8, line[0..space], "channel")) {
@@ -80,6 +87,7 @@ pub const Saved = struct {
     fn write(self: *const Saved, out: *std.Io.Writer) !void {
         try out.writeAll(header);
         if (self.region) |region| try out.print("region {s}\n", .{region.key()});
+        if (self.name.get().len > 0) try out.print("name {s}\n", .{self.name.get()});
         for (self.list()) |*joined| try out.print("channel {x} {s}\n", .{ &joined.key, joined.name.get() });
         if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
     }
@@ -118,7 +126,7 @@ pub fn example(name: []const u8, byte: u8) channels.Channel {
     return .{ .name = .init(name), .key = @splat(byte) };
 }
 
-test "region and channels come back from the file, which only the user can read" {
+test "region, name and channels come back from the file, which only the user can read" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -128,7 +136,7 @@ test "region and channels come back from the file, which only the user can read"
     defer std.testing.allocator.free(path);
     const file: File = .{ .io = io, .path = path };
     try std.testing.expectEqual(0, file.load().count);
-    var saved: Saved = .{ .region = .europe };
+    var saved: Saved = .{ .region = .europe, .name = .init("Ada 2") };
     for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
     try std.testing.expect(!saved.add(example("One Too Many", 99)));
     try std.testing.expect(saved.add(saved.joined[3]));
@@ -140,6 +148,7 @@ test "region and channels come back from the file, which only the user can read"
     }
     const loaded = file.load();
     try std.testing.expectEqual(.europe, loaded.region.?);
+    try std.testing.expectEqualStrings("Ada 2", loaded.name.get());
     try std.testing.expectEqual(saved.current, loaded.current);
     try std.testing.expectEqual(saved.count, loaded.count);
     for (saved.list(), loaded.list()) |*one, *other| {
@@ -149,9 +158,10 @@ test "region and channels come back from the file, which only the user can read"
 }
 
 test "a damaged file loses only its damaged lines" {
-    const saved: Saved = .parse("# note\nregion mars\nchannel 12 Short\nchannel zz\nuse 7\nother thing\nuse\n");
+    const saved: Saved = .parse("# note\nregion mars\nchannel 12 Short\nchannel zz\nname Much Too Long\nuse 7\nother thing\nuse\n");
     try std.testing.expectEqual(null, saved.region);
     try std.testing.expectEqual(0, saved.count);
+    try std.testing.expectEqualStrings("", saved.name.get());
     // It was left, or its line is lost.
     try std.testing.expectEqual(channels.open_id, saved.current);
 }

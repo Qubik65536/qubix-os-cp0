@@ -342,12 +342,14 @@ pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
 /// The app's side.
 pub const Power = struct {
     helper: helpers.Helper = .{},
+    /// Another name for an app that fits two caps: it has a step for each.
+    step: []const u8 = step_name,
 
     /// Starts to set what the cap needs. `given` says that the user has just given the
     /// password. Where there is no cap it does nothing: opening the chip then says so.
     pub fn start(self: *Power, io: std.Io, need: []const Item, given: bool) void {
         if (builtin.os.tag != .linux) return;
-        self.helper.start(io, step_name, .{ .root = (Board{ .io = io }).needsRoot(need), .given = given });
+        self.helper.start(io, self.step, .{ .root = (Board{ .io = io }).needsRoot(need), .given = given });
     }
 
     /// Whether the cap is still being set, looked at without waiting.
@@ -381,6 +383,16 @@ pub const Power = struct {
 
     pub fn off(self: *Power) void {
         self.helper.end();
+    }
+
+    /// Turns the cap off and waits until everything is as it was, so that the step for another cap can start.
+    pub fn offAndWait(self: *Power, io: std.Io) void {
+        self.off();
+        var waited: u32 = 0;
+        while (self.helper.isRunning() and waited < longest_wait_ms) : (waited += 10) {
+            _ = self.helper.poll();
+            io.sleep(.fromMilliseconds(10), .awake) catch return;
+        }
     }
 };
 

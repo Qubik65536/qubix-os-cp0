@@ -1,29 +1,40 @@
-//! The link between two devices: texts with acknowledgements, retries and no duplicates, and
-//! voice frames, all within the airtime budget of the region.
+//! The link between devices: texts with acknowledgements, retries and no duplicates, and
+//! voice, all within the airtime that the region allows.
 //!
-//! It hears the open channel and every private channel that the user has joined, and acknowledges
-//! a text in the channel it came from. channel.zig locks what belongs to a private one.
+//! It acknowledges a text in the channel it came from. channel.zig locks what belongs to a private one, and
+//! public.zig has the format of the public one, which the official apps share. Those don't acknowledge a text over
+//! LoRa, so there it goes out once.
+//!
+//! Over LoRa the public channel and the private ones have different settings, and a radio hears only one of them at
+//! a time: that of the channel in use. It changes for a text of the other kind, and stays until that is done.
 //!
 //! A text goes out when the channel is clear. The receiver acknowledges every copy it hears,
 //! and keeps only the first. Without an acknowledgement the sender tries again, up to four
 //! times in all, after a random pause so that two senders don't keep colliding.
 
 const std = @import("std");
+const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const channels = @import("channel.zig");
+const codec = @import("codec.zig");
 const frame = @import("frame.zig");
+const public = @import("public.zig");
 const Radio = @import("radio.zig").Radio;
 const sim = @import("sim.zig");
 
 pub const max_attempts = 4;
 /// Turnaround allowed for an acknowledgement, besides the time on air of both frames.
 const ack_margin_ms = 400;
+/// The official app over Sub-GHz waits 240 ms before it answers, and as long before it listens for one.
+const public_ack_delay_ms = 260;
 /// Without a voice packet for this long, a turn has ended.
 pub const voice_timeout_ms = 600;
 /// An acknowledgement waits so long, so that the sender listens again, and a random time more, so that
 /// several people in a channel don't all answer at once.
 const ack_delay_ms = 20;
 const ack_spread_ms = 120;
+/// The random numbers of the public channel count as this sender's, whoever they are from.
+const nobody = 0;
 /// The longest random pause before trying again, or after finding the channel busy.
 const backoff_ms = 300;
 pub const max_outgoing = 8;
@@ -46,9 +57,11 @@ pub const Received = struct {
     /// Its time is far from the clock here: someone may have recorded it and sent it again, or
     /// one of the clocks is wrong.
     is_old: bool = false,
+    /// 0 in the public channel, where a sender has only a name.
     sender: u16,
     sequence: u16,
-    bytes: [frame.max_text]u8,
+    name: kit.Text(public.max_name) = .{},
+    bytes: [public.max_text]u8,
     len: usize,
 
     pub fn text(self: *const Received) []const u8 {
@@ -62,6 +75,8 @@ pub const Event = union(enum) {
     received: Received,
     /// The first attempt of a text has gone out.
     sent: u16,
+    /// The text has gone out, and nobody will acknowledge it.
+    gone: u16,
     /// The peer has the text. Once for each text; a late acknowledgement can follow a failure.
     delivered: u16,
     failed: struct { sequence: u16, failure: Failure },
@@ -70,21 +85,34 @@ pub const Event = union(enum) {
 };
 
 pub const SendError = error{ NoChannel, Empty, TooLong, NotUtf8, Full, AirtimeSpent, NoRegion };
-pub const VoiceError = error{ NoChannel, Busy, AirtimeSpent, NoRegion, RadioFailed };
+pub const VoiceError = error{ NoChannel, NoVoice, Busy, AirtimeSpent, NoRegion, RadioFailed };
 
 const Outgoing = struct {
     channel: channels.Id,
     sequence: u16,
+    /// Its number in the public channel over Sub-GHz.
+    token: public.Token,
     bytes: [frame.max_text]u8,
     len: usize,
     attempts: u8 = 0,
     next_ms: u64,
 };
 
-const Ack = struct { channel: channels.Id, to: u16, sequence: u16, due_ms: u64 };
-const Seen = struct { channel: channels.Id, sender: u16, sequence: u16 };
+/// In the public channel `sequence` is the token.
+const Ack = struct { channel: channels.Id, to: u16, sequence: u32, due_ms: u64 };
+const Seen = struct { channel: channels.Id, sender: u16, sequence: u32 };
 
-const GivenUp = struct { channel: channels.Id, sequence: u16 };
+const GivenUp = struct { channel: channels.Id, sequence: u16, token: public.Token };
+
+pub const Options = struct {
+    kind: airtime.Kind = .lora,
+    /// Nothing is sent until the user has chosen one.
+    region: ?airtime.Region,
+    /// Other settings for the private channels, to try them in the simulation.
+    settings: ?airtime.Settings = null,
+    /// Has to be random, and new for each run: it starts the numbers of the locked packets.
+    seed: u64,
+};
 
 fn milliseconds(microseconds: u64) u64 {
     return (microseconds + 999) / 1000;
@@ -93,10 +121,16 @@ fn milliseconds(microseconds: u64) u64 {
 pub const Link = struct {
     radio: Radio,
     id: u16,
-    settings: airtime.Settings,
+    kind: airtime.Kind,
+    settings: ?airtime.Settings,
     budget: airtime.Budget,
-    /// Nothing is sent until the user has chosen one.
     region: ?airtime.Region,
+    /// What the user is called in front of a text, if they have said.
+    name: kit.Text(public.max_name) = .{},
+    /// The channel in use, which decides what the radio hears.
+    current: channels.Id = channels.open_id,
+    /// What the radio is set to. Null before the first look, and when the region has changed.
+    tuned: ?airtime.Use = null,
     prng: std.Random.DefaultPrng,
     joined: [max_channels]channels.Channel = undefined,
     joined_count: usize = 0,
@@ -120,9 +154,17 @@ pub const Link = struct {
     event_start: usize = 0,
     event_count: usize = 0,
 
-    /// `seed` has to be random, and new for each run: it starts the numbers of the locked packets.
-    pub fn init(radio: Radio, id: u16, settings: airtime.Settings, region: ?airtime.Region, seed: u64) Link {
-        return .{ .radio = radio, .id = id, .settings = settings, .budget = .init(region orelse .default), .region = region, .prng = .init(seed), .place = .{ .start = seed, .counter = 0 } };
+    pub fn init(radio: Radio, id: u16, options: Options) Link {
+        return .{
+            .radio = radio,
+            .id = id,
+            .kind = options.kind,
+            .settings = options.settings,
+            .budget = .init(options.region orelse .default, options.kind),
+            .region = options.region,
+            .prng = .init(options.seed),
+            .place = .{ .start = options.seed, .counter = 0 },
+        };
     }
 
     fn push(self: *Link, event: Event) void {
@@ -151,26 +193,55 @@ pub const Link = struct {
         return null;
     }
 
-    /// A packet with this many bytes in the open channel takes so long in `id`.
-    fn airtimeUs(self: *const Link, id: channels.Id, open_size: usize) u64 {
-        return self.settings.timeOnAirUs(if (id == channels.open_id) open_size else frame.lockedSize(open_size) + channels.overhead);
+    /// Which settings of the radio a channel needs. Over Sub-GHz there is only one.
+    fn useOf(self: *const Link, id: channels.Id) airtime.Use {
+        return if (id == channels.open_id or self.kind == .sub_ghz) .public else .private;
+    }
+
+    /// Whether the radio can hear both the public channel and the private ones.
+    pub fn hearsAll(self: *const Link) bool {
+        return self.useOf(channels.open_id) == self.useOf(channels.open_id + 1);
+    }
+
+    fn planOf(self: *const Link, use: airtime.Use) airtime.Plan {
+        var plan = (self.region orelse airtime.Region.default).plan(self.kind, use);
+        if (use == .private) if (self.settings) |settings| {
+            plan.modem = .{ .lora = settings };
+        };
+        return plan;
+    }
+
+    pub fn modemOf(self: *const Link, id: channels.Id) airtime.Modem {
+        return self.planOf(self.useOf(id)).modem;
+    }
+
+    /// The longest text that the channel takes from this device.
+    pub fn textLimit(self: *const Link, id: channels.Id) usize {
+        return if (id == channels.open_id) public.textLimit(self.kind, self.name.get()) else frame.max_text;
     }
 
     pub fn textAirtimeUs(self: *const Link, id: channels.Id, length: usize) u64 {
-        return self.airtimeUs(id, 6 + length + 2);
+        const name = self.name.get();
+        return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.textSize(self.kind, name, length) else frame.textSize(name, length) + channels.overhead);
     }
 
     pub fn voiceAirtimeUs(self: *const Link, id: channels.Id) u64 {
-        return self.settings.timeOnAirUs(if (id == channels.open_id) frame.voice_size else frame.locked_voice_size + channels.overhead);
+        return self.modemOf(id).timeOnAirUs(frame.voice_size + channels.overhead);
+    }
+
+    /// Whether live speech can go through the channel: a packet of it has to take less time than what it carries.
+    /// The settings of the public channel are far too slow, and so is Sub-GHz.
+    pub fn hasVoice(self: *const Link, id: channels.Id) bool {
+        if (id == channels.open_id or self.kind == .sub_ghz) return false;
+        return self.voiceAirtimeUs(id) < codec.packet_ms * 1000;
     }
 
     fn ackAirtimeUs(self: *const Link, id: channels.Id) u64 {
-        return self.airtimeUs(id, frame.ack_size);
+        return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.answer_size else frame.ack_size + channels.overhead);
     }
 
-    /// The packet of a frame, locked if its channel is private. Null when the user has left it.
+    /// The packet of a frame, locked with the key of its channel. Null when the user has left it.
     fn packetOf(self: *Link, id: channels.Id, content: frame.Frame, buffer: *[frame.max_packet]u8) ?[]const u8 {
-        if (id == channels.open_id) return frame.encode(content, buffer[0..frame.max_size]);
         const key = self.keyOf(id) orelse return null;
         var plain: [frame.max_locked]u8 = undefined;
         return channels.lock(key, self.place.next(), frame.encodeLocked(content, self.clock_s, &plain), buffer);
@@ -178,10 +249,13 @@ pub const Link = struct {
 
     /// Changes the radio to another region, or says why it can't.
     pub fn setRegion(self: *Link, region: airtime.Region) !void {
-        try self.radio.tune(region);
+        const before = self.region;
         self.region = region;
-        self.settings = region.settings();
-        self.budget.change(region);
+        errdefer self.region = before;
+        const use = self.useOf(self.current);
+        try self.radio.tune(self.planOf(use));
+        self.tuned = use;
+        self.budget.change(region, self.kind);
     }
 
     /// Texts not yet acknowledged or given up.
@@ -195,7 +269,7 @@ pub const Link = struct {
     /// channel is clear.
     pub fn sendText(self: *Link, id: channels.Id, text: []const u8, now_ms: u64) SendError!u16 {
         if (text.len == 0) return error.Empty;
-        if (text.len > frame.max_text) return error.TooLong;
+        if (text.len > self.textLimit(id)) return error.TooLong;
         if (!std.unicode.utf8ValidateSlice(text)) return error.NotUtf8;
         if (id != channels.open_id and self.keyOf(id) == null) return error.NoChannel;
         if (self.region == null) return error.NoRegion;
@@ -207,7 +281,7 @@ pub const Link = struct {
         const sequence = self.next_sequence;
         self.next_sequence +%= 1;
         if (self.next_sequence == 0) self.next_sequence = 1;
-        slot.* = .{ .channel = id, .sequence = sequence, .bytes = undefined, .len = text.len, .next_ms = now_ms };
+        slot.* = .{ .channel = id, .sequence = sequence, .token = self.prng.random().intRangeAtMost(public.Token, 1, std.math.maxInt(public.Token)), .bytes = undefined, .len = text.len, .next_ms = now_ms };
         @memcpy(slot.*.?.bytes[0..text.len], text);
         return sequence;
     }
@@ -218,9 +292,11 @@ pub const Link = struct {
 
     /// Sends a packet of speech now, or says why not.
     pub fn sendVoice(self: *Link, id: channels.Id, packet: *const frame.VoicePacket, now_ms: u64) VoiceError!void {
+        if (!self.hasVoice(id)) return error.NoVoice;
         const cost = self.voiceAirtimeUs(id);
         if (self.region == null) return error.NoRegion;
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
+        if (self.tuned != self.useOf(id)) return error.Busy;
         if (self.radio.transmitting(now_ms) or self.radio.channelBusy(now_ms)) return error.Busy;
         var buffer: [frame.max_packet]u8 = undefined;
         const bytes = self.packetOf(id, .{ .voice = .{ .sender = self.id, .packet = packet.* } }, &buffer) orelse return error.NoChannel;
@@ -256,7 +332,7 @@ pub const Link = struct {
     }
 
     fn handle(self: *Link, bytes: []const u8, now_ms: u64) void {
-        if (!channels.isLocked(bytes)) return self.handleFrame(channels.open_id, frame.decode(bytes) catch return, false, now_ms);
+        if (!channels.isLocked(bytes)) return self.handlePublic(public.decode(self.kind, bytes) orelse return, now_ms);
         // Nothing outside the lock says which channel it is, so every key is tried.
         var buffer: [frame.max_packet]u8 = undefined;
         for (self.joined[0..self.joined_count]) |*joined| {
@@ -264,6 +340,47 @@ pub const Link = struct {
             if (!self.guard.admit(opened.place)) return;
             const unlocked = frame.decodeLocked(opened.plain) catch return;
             return self.handleFrame(joined.id(), unlocked.frame, self.isOld(unlocked.time), now_ms);
+        }
+    }
+
+    fn deliver(self: *Link, received: Received, name: []const u8, text: []const u8) void {
+        var full = received;
+        full.name.setForeign(name);
+        @memcpy(full.bytes[0..text.len], text);
+        // A line break of another device would break the line on the screen.
+        for (full.bytes[0..text.len]) |*byte| if (std.ascii.isControl(byte.*)) {
+            byte.* = ' ';
+        };
+        self.push(.{ .received = full });
+    }
+
+    /// Marks the text delivered that an acknowledgement is for. Once each: copies of an acknowledgement follow
+    /// copies of a text.
+    fn acknowledged(self: *Link, id: channels.Id, number: u32) void {
+        for (&self.outgoing) |*slot| if (slot.*) |outgoing| {
+            if (outgoing.channel != id or number != if (id == channels.open_id) outgoing.token else outgoing.sequence) continue;
+            slot.* = null;
+            return self.push(.{ .delivered = outgoing.sequence });
+        };
+        for (&self.given_up) |*slot| if (slot.*) |given_up| {
+            if (given_up.channel != id or number != if (id == channels.open_id) given_up.token else given_up.sequence) continue;
+            slot.* = null;
+            return self.push(.{ .delivered = given_up.sequence });
+        };
+    }
+
+    fn handlePublic(self: *Link, heard: public.Heard, now_ms: u64) void {
+        const id = channels.open_id;
+        switch (heard) {
+            .answer => |token| self.acknowledged(id, token),
+            .text => |text| {
+                if (text.token != 0) {
+                    const wait = public_ack_delay_ms + self.prng.random().uintAtMost(u64, ack_spread_ms);
+                    self.queueAck(.{ .channel = id, .to = nobody, .sequence = text.token, .due_ms = now_ms + wait });
+                    if (!self.remember(.{ .channel = id, .sender = nobody, .sequence = text.token })) return;
+                }
+                self.deliver(.{ .sender = nobody, .sequence = 0, .bytes = undefined, .len = text.text.len }, text.name, text.text);
+            },
         }
     }
 
@@ -275,22 +392,9 @@ pub const Link = struct {
                 const wait = ack_delay_ms + self.prng.random().uintAtMost(u64, ack_spread_ms);
                 self.queueAck(.{ .channel = id, .to = text.sender, .sequence = text.sequence, .due_ms = now_ms + wait });
                 if (!self.remember(.{ .channel = id, .sender = text.sender, .sequence = text.sequence })) return;
-                var received: Received = .{ .channel = id, .is_old = is_old, .sender = text.sender, .sequence = text.sequence, .bytes = undefined, .len = text.text.len };
-                @memcpy(received.bytes[0..text.text.len], text.text);
-                self.push(.{ .received = received });
+                self.deliver(.{ .channel = id, .is_old = is_old, .sender = text.sender, .sequence = text.sequence, .bytes = undefined, .len = text.text.len }, text.name, text.text);
             },
-            .ack => |ack| {
-                if (ack.to != self.id) return;
-                // Once each: copies of an acknowledgement follow copies of a text.
-                for (&self.outgoing) |*slot| if (slot.*) |outgoing| if (outgoing.channel == id and outgoing.sequence == ack.sequence) {
-                    slot.* = null;
-                    return self.push(.{ .delivered = ack.sequence });
-                };
-                for (&self.given_up) |*slot| if (slot.*) |given_up| if (given_up.channel == id and given_up.sequence == ack.sequence) {
-                    slot.* = null;
-                    return self.push(.{ .delivered = ack.sequence });
-                };
-            },
+            .ack => |ack| if (ack.to == self.id) self.acknowledged(id, ack.sequence),
             .voice => |voice| {
                 if (voice.sender == self.id) return;
                 self.noteVoice(&voice.packet, now_ms);
@@ -306,6 +410,11 @@ pub const Link = struct {
     fn sendAck(self: *Link, now_ms: u64) bool {
         for (&self.acks) |*slot| {
             const ack = slot.* orelse continue;
+            // The radio has changed meanwhile, so the sender couldn't hear it.
+            if (self.useOf(ack.channel) != self.tuned) {
+                slot.* = null;
+                continue;
+            }
             if (now_ms < ack.due_ms) continue;
             if (self.radio.channelBusy(now_ms)) return true;
             slot.* = null;
@@ -313,7 +422,10 @@ pub const Link = struct {
             // Without airtime the sender tries again, and may find some later.
             if (self.region == null or !self.budget.allows(now_ms, cost)) continue;
             var buffer: [frame.max_packet]u8 = undefined;
-            const bytes = self.packetOf(ack.channel, .{ .ack = .{ .sender = self.id, .sequence = ack.sequence, .to = ack.to } }, &buffer) orelse continue;
+            const bytes = if (ack.channel == channels.open_id)
+                public.encodeAnswer(@intCast(ack.sequence), buffer[0..public.max_packet])
+            else
+                self.packetOf(ack.channel, .{ .ack = .{ .sender = self.id, .sequence = @intCast(ack.sequence), .to = ack.to } }, &buffer) orelse continue;
             self.radio.send(bytes, now_ms) catch return true;
             self.budget.spend(now_ms, cost);
             return true;
@@ -323,9 +435,8 @@ pub const Link = struct {
 
     fn fail(self: *Link, slot: *?Outgoing, failure: Failure) void {
         const sequence = slot.*.?.sequence;
-        const id = slot.*.?.channel;
         self.push(.{ .failed = .{ .sequence = sequence, .failure = failure } });
-        self.given_up[self.given_up_next] = .{ .channel = id, .sequence = sequence };
+        self.given_up[self.given_up_next] = .{ .channel = slot.*.?.channel, .sequence = sequence, .token = slot.*.?.token };
         self.given_up_next = (self.given_up_next + 1) % self.given_up.len;
         slot.* = null;
     }
@@ -335,7 +446,7 @@ pub const Link = struct {
         var due: ?*?Outgoing = null;
         for (&self.outgoing) |*slot| {
             const outgoing = slot.* orelse continue;
-            if (outgoing.next_ms > now_ms) continue;
+            if (outgoing.next_ms > now_ms or self.useOf(outgoing.channel) != self.tuned) continue;
             if (due == null or outgoing.next_ms < due.?.*.?.next_ms) due = slot;
         }
         const slot = due orelse return;
@@ -348,9 +459,12 @@ pub const Link = struct {
         const cost = self.textAirtimeUs(outgoing.channel, outgoing.len);
         if (!self.budget.allows(now_ms, cost)) return self.fail(slot, .airtime);
         var buffer: [frame.max_packet]u8 = undefined;
-        const content: frame.Frame = .{ .text = .{ .sender = self.id, .sequence = outgoing.sequence, .text = outgoing.bytes[0..outgoing.len] } };
-        // The user has left its channel meanwhile.
-        const bytes = self.packetOf(outgoing.channel, content, &buffer) orelse return self.fail(slot, .no_ack);
+        const text = outgoing.bytes[0..outgoing.len];
+        const bytes = if (outgoing.channel == channels.open_id)
+            public.encodeText(self.kind, outgoing.token, .{ .name = self.name.get(), .text = text }, buffer[0..public.max_packet])
+        else
+            // Null when the user has left its channel meanwhile.
+            self.packetOf(outgoing.channel, .{ .text = .{ .sender = self.id, .sequence = outgoing.sequence, .name = self.name.get(), .text = text } }, &buffer) orelse return self.fail(slot, .no_ack);
         self.radio.send(bytes, now_ms) catch |err| switch (err) {
             error.Transmitting => return,
             error.RadioFailed => return self.fail(slot, .radio),
@@ -358,8 +472,26 @@ pub const Link = struct {
         self.budget.spend(now_ms, cost);
         outgoing.attempts += 1;
         if (outgoing.attempts == 1) self.push(.{ .sent = outgoing.sequence });
-        const wait = milliseconds(cost + self.ackAirtimeUs(outgoing.channel)) + ack_margin_ms;
+        if (outgoing.channel == channels.open_id and self.kind == .lora) {
+            self.push(.{ .gone = outgoing.sequence });
+            slot.* = null;
+            return;
+        }
+        const wait = milliseconds(cost + self.ackAirtimeUs(outgoing.channel)) + ack_margin_ms + @as(u64, if (outgoing.channel == channels.open_id) public_ack_delay_ms else 0);
         outgoing.next_ms = now_ms + wait + self.pause();
+    }
+
+    /// Sets the radio for the channel in use, or for a text that still has to go out or to be acknowledged.
+    fn retune(self: *Link) void {
+        var wanted = self.useOf(self.current);
+        for (self.outgoing) |slot| if (slot) |outgoing| {
+            wanted = self.useOf(outgoing.channel);
+            if (wanted == self.tuned) break;
+        };
+        if (wanted == self.tuned) return;
+        // A radio that fails is tried again at the next look.
+        self.radio.tune(self.planOf(wanted)) catch return;
+        self.tuned = wanted;
     }
 
     /// Hears what has arrived, then sends at most one frame: an acknowledgement first, since a
@@ -368,24 +500,48 @@ pub const Link = struct {
         var buffer: [frame.max_packet]u8 = undefined;
         while (self.radio.receive(now_ms, &buffer)) |bytes| self.handle(bytes, now_ms);
         if (self.radio.transmitting(now_ms)) return;
+        self.retune();
         if (self.sendAck(now_ms)) return;
         self.sendDueText(now_ms);
     }
 };
 
-/// Two links that hear each other, with the same faults both ways.
+fn testChannel(name: []const u8, byte: u8) channels.Channel {
+    var made: channels.Channel = .{ .name = .{}, .key = @splat(byte) };
+    made.name.set(name);
+    return made;
+}
+
+const friends = testChannel("Friends", 1);
+const home = blk: {
+    @setEvalBranchQuota(100_000);
+    break :blk friends.id();
+};
+const open = channels.open_id;
+
+/// Two links that hear each other, with the same faults both ways. Both are in Friends, and use it.
 const TestPair = struct {
     air: sim.Air = .{},
     radios: [2]sim.Sim = undefined,
     links: [2]Link = undefined,
     now: u64 = 0,
 
+    fn setUpWith(self: *TestPair, kind: airtime.Kind, faults: sim.Faults, seed: u64) void {
+        self.radios = sim.pair(&self.air, faults, seed);
+        for (&self.links, &self.radios, [_]u16{ 0xA11C, 0x5A44 }, 0..) |*link, *radio, id, side| {
+            link.* = .init(.{ .simulated = radio }, id, .{ .kind = kind, .region = .europe, .seed = seed + side });
+            link.join(&.{friends});
+        }
+        self.use(home);
+    }
+
     fn setUp(self: *TestPair, faults: sim.Faults, seed: u64) void {
-        self.radios = sim.pair(&self.air, .{}, faults, seed);
-        self.links = .{
-            .init(.{ .simulated = &self.radios[0] }, 0xA11C, .{}, .europe, seed),
-            .init(.{ .simulated = &self.radios[1] }, 0x5A44, .{}, .europe, seed + 1),
-        };
+        self.setUpWith(.lora, faults, seed);
+    }
+
+    fn use(self: *TestPair, id: channels.Id) void {
+        for (&self.links) |*link| link.current = id;
+        self.run(20);
     }
 
     fn run(self: *TestPair, ms: u64) void {
@@ -400,14 +556,13 @@ const TestPair = struct {
     }
 };
 
-const open = channels.open_id;
 var test_pair: TestPair = .{};
 const test_packet: frame.VoicePacket = .{ .session = 1, .sequence = 0, .speech = @splat(7) };
 
 test "a text is acknowledged and delivered once" {
     test_pair = .{};
     test_pair.setUp(.{}, 1);
-    const sequence = try test_pair.links[0].sendText(open, "Got it", 0);
+    const sequence = try test_pair.links[0].sendText(home, "Got it", 0);
     test_pair.run(1000);
     const received = test_pair.links[1].nextEvent().?.received;
     try std.testing.expectEqualStrings("Got it", received.text());
@@ -423,22 +578,22 @@ test "without acknowledgements the sender tries four times, and the receiver kee
     test_pair.setUp(.{}, 2);
     // The sender hears nothing at all.
     test_pair.radios[0].faults.loss_percent = 100;
-    const sequence = try test_pair.links[0].sendText(open, "Are you there?", 0);
+    const sequence = try test_pair.links[0].sendText(home, "Are you there?", 0);
     test_pair.run(10_000);
     try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .received));
     try std.testing.expectEqual(Event{ .sent = sequence }, test_pair.links[0].nextEvent().?);
     try std.testing.expectEqual(Event{ .failed = .{ .sequence = sequence, .failure = .no_ack } }, test_pair.links[0].nextEvent().?);
     // Four texts and four acknowledgements were sent.
-    const text_us = test_pair.links[0].textAirtimeUs(open, 14);
+    const text_us = test_pair.links[0].textAirtimeUs(home, 14);
     try std.testing.expectEqual(4 * text_us, test_pair.links[0].budget.used(test_pair.now));
-    try std.testing.expectEqual(4 * test_pair.links[1].settings.timeOnAirUs(frame.ack_size), test_pair.links[1].budget.used(test_pair.now));
+    try std.testing.expectEqual(4 * test_pair.links[1].ackAirtimeUs(home), test_pair.links[1].budget.used(test_pair.now));
 }
 
 test "late acknowledgements bring retries and duplicates, and still one copy each" {
     test_pair = .{};
     test_pair.setUp(.{ .late_ms = 900 }, 3);
     var sequences: [5]u16 = undefined;
-    for (&sequences, 0..) |*sequence, index| sequence.* = try test_pair.links[0].sendText(open, &.{'a' + @as(u8, @intCast(index))}, 0);
+    for (&sequences, 0..) |*sequence, index| sequence.* = try test_pair.links[0].sendText(home, &.{'a' + @as(u8, @intCast(index))}, 0);
     test_pair.run(20_000);
     var seen: [5]bool = @splat(false);
     while (test_pair.links[1].nextEvent()) |event| {
@@ -455,14 +610,14 @@ test "an acknowledgement that comes after giving up still marks the text deliver
     test_pair.setUp(.{}, 9);
     // The sender hears nothing until it has given up.
     test_pair.radios[0].faults.loss_percent = 100;
-    const sequence = try test_pair.links[0].sendText(open, "Got it", 0);
+    const sequence = try test_pair.links[0].sendText(home, "Got it", 0);
     test_pair.run(10_000);
     try std.testing.expectEqual(1, TestPair.count(&test_pair.links[0], .failed));
     test_pair.radios[0].faults.loss_percent = 0;
     // The receiver answers a copy that it hears again, as after a long delay.
-    var buffer: [frame.max_size]u8 = undefined;
-    const copy = frame.encode(.{ .text = .{ .sender = 0xA11C, .sequence = sequence, .text = "Got it" } }, &buffer);
     for (0..2) |_| {
+        var buffer: [frame.max_packet]u8 = undefined;
+        const copy = test_pair.links[0].packetOf(home, .{ .text = .{ .sender = 0xA11C, .sequence = sequence, .text = "Got it" } }, &buffer).?;
         try test_pair.radios[0].send(copy, test_pair.now);
         test_pair.run(500);
     }
@@ -475,7 +630,7 @@ test "an acknowledgement that comes after giving up still marks the text deliver
 test "a busy channel holds a text back without using its attempts" {
     test_pair = .{};
     test_pair.setUp(.{ .busy_percent = 100 }, 4);
-    _ = try test_pair.links[0].sendText(open, "Waiting at the gate.", 0);
+    _ = try test_pair.links[0].sendText(home, "Waiting at the gate.", 0);
     test_pair.run(30_000);
     try std.testing.expectEqual(null, test_pair.links[0].nextEvent());
     try std.testing.expectEqual(1, test_pair.links[0].pending());
@@ -491,13 +646,13 @@ test "a spent budget refuses a text, and a retry that no longer fits fails" {
     test_pair.setUp(.{}, 5);
     const link = &test_pair.links[0];
     link.budget.spend(0, link.budget.limit_us);
-    try std.testing.expectError(error.AirtimeSpent, link.sendText(open, "Bring the spare battery.", 0));
-    try std.testing.expectError(error.AirtimeSpent, link.sendVoice(open, &test_packet, 0));
+    try std.testing.expectError(error.AirtimeSpent, link.sendText(home, "Bring the spare battery.", 0));
+    try std.testing.expectError(error.AirtimeSpent, link.sendVoice(home, &test_packet, 0));
 
     test_pair = .{};
     test_pair.setUp(.{}, 6);
     test_pair.radios[0].faults.loss_percent = 100;
-    const sequence = try link.sendText(open, "Bring the spare battery.", 0);
+    const sequence = try link.sendText(home, "Bring the spare battery.", 0);
     test_pair.run(100);
     // Spend all but a little after the first attempt.
     link.budget.spend(test_pair.now, link.budget.remaining(test_pair.now) - 1000);
@@ -512,19 +667,19 @@ test "texts are checked before they are queued" {
     test_pair.setUp(.{}, 7);
     const link = &test_pair.links[0];
     const long: [frame.max_text + 1]u8 = @splat('x');
-    try std.testing.expectError(error.Empty, link.sendText(open, "", 0));
-    try std.testing.expectError(error.TooLong, link.sendText(open, &long, 0));
-    try std.testing.expectError(error.NotUtf8, link.sendText(open, &.{0xE4}, 0));
-    for (0..max_outgoing) |_| _ = try link.sendText(open, "x", 0);
-    try std.testing.expectError(error.Full, link.sendText(open, "x", 0));
+    try std.testing.expectError(error.Empty, link.sendText(home, "", 0));
+    try std.testing.expectError(error.TooLong, link.sendText(home, &long, 0));
+    try std.testing.expectError(error.NotUtf8, link.sendText(home, &.{0xE4}, 0));
+    for (0..max_outgoing) |_| _ = try link.sendText(home, "x", 0);
+    try std.testing.expectError(error.Full, link.sendText(home, "x", 0));
 }
 
 test "voice frames reach the peer, and wait for a clear channel" {
     test_pair = .{};
     test_pair.setUp(.{}, 8);
-    try test_pair.links[0].sendVoice(open, &test_packet, 0);
-    try std.testing.expectError(error.Busy, test_pair.links[0].sendVoice(open, &test_packet, 10));
-    try std.testing.expectError(error.Busy, test_pair.links[1].sendVoice(open, &test_packet, 10));
+    try test_pair.links[0].sendVoice(home, &test_packet, 0);
+    try std.testing.expectError(error.Busy, test_pair.links[0].sendVoice(home, &test_packet, 10));
+    try std.testing.expectError(error.Busy, test_pair.links[1].sendVoice(home, &test_packet, 10));
     test_pair.run(200);
     try std.testing.expectEqual(frame.Voice{ .sender = 0xA11C, .packet = test_packet }, test_pair.links[1].nextEvent().?.voice.heard);
 }
@@ -533,29 +688,22 @@ test "a text waits until the turn has ended, here and over there" {
     for ([_]bool{ true, false }) |has_last| for (0..2) |side| {
         test_pair = .{};
         test_pair.setUp(.{}, 9);
-        _ = try test_pair.links[side].sendText(open, "Got it", 0);
+        _ = try test_pair.links[side].sendText(home, "Got it", 0);
         // Side 0 talks for 1.6 s.
         for (0..10) |index| {
-            try test_pair.links[0].sendVoice(open, &.{ .session = 1, .sequence = @intCast(index), .speech = @splat(7) }, test_pair.now);
+            try test_pair.links[0].sendVoice(home, &.{ .session = 1, .sequence = @intCast(index), .speech = @splat(7) }, test_pair.now);
             // The first look comes before the peer can have heard anything.
             if (index == 0 and side == 1) test_pair.links[1].outgoing[0].?.next_ms = 60;
             test_pair.run(160);
         }
         try std.testing.expectEqual(1, test_pair.links[side].pending());
-        if (has_last) try test_pair.links[0].sendVoice(open, &.{ .session = 1, .sequence = 10, .last = true, .speech = null }, test_pair.now);
+        if (has_last) try test_pair.links[0].sendVoice(home, &.{ .session = 1, .sequence = 10, .last = true, .speech = null }, test_pair.now);
         test_pair.run(if (has_last) 700 else voice_timeout_ms + 700);
         try std.testing.expectEqual(0, test_pair.links[side].pending());
     };
 }
 
-fn testChannel(name: []const u8, byte: u8) channels.Channel {
-    var made: channels.Channel = .{ .name = .{}, .key = @splat(byte) };
-    made.name.set(name);
-    return made;
-}
-
 test "only those in a private channel hear it" {
-    const friends = testChannel("Friends", 1);
     const others = testChannel("Friends", 2);
     // Without the channel, and with the same name but another password.
     for ([_][]const channels.Channel{ &.{}, &.{others} }) |joined| {
@@ -590,7 +738,6 @@ test "only those in a private channel hear it" {
 }
 
 test "a packet that is sent again is refused, and after a restart it is marked as old" {
-    const friends = testChannel("Friends", 1);
     test_pair = .{};
     test_pair.setUp(.{}, 12);
     for (&test_pair.links) |*link| {
@@ -619,17 +766,120 @@ test "a packet that is sent again is refused, and after a restart it is marked a
 }
 
 test "the airtime of a private channel counts its lock" {
-    const friends = testChannel("Friends", 1);
     test_pair = .{};
     test_pair.setUp(.{}, 13);
     const link = &test_pair.links[0];
     link.join(&.{friends});
     var buffer: [frame.max_packet]u8 = undefined;
     const text = link.packetOf(friends.id(), .{ .text = .{ .sender = 1, .sequence = 1, .text = "Got it" } }, &buffer).?;
-    try std.testing.expectEqual(link.settings.timeOnAirUs(text.len), link.textAirtimeUs(friends.id(), 6));
+    try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(text.len), link.textAirtimeUs(friends.id(), 6));
     const ack = link.packetOf(friends.id(), .{ .ack = .{ .sender = 1, .sequence = 1, .to = 2 } }, &buffer).?;
-    try std.testing.expectEqual(link.settings.timeOnAirUs(ack.len), link.ackAirtimeUs(friends.id()));
+    try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(ack.len), link.ackAirtimeUs(friends.id()));
     const voice = link.packetOf(friends.id(), .{ .voice = .{ .sender = 1, .packet = test_packet } }, &buffer).?;
     try std.testing.expectEqual(67, voice.len);
-    try std.testing.expectEqual(link.settings.timeOnAirUs(voice.len), link.voiceAirtimeUs(friends.id()));
+    try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(voice.len), link.voiceAirtimeUs(friends.id()));
+}
+
+test "a public text over LoRa goes out once, with the name, and nobody acknowledges it" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 14);
+    test_pair.use(open);
+    test_pair.links[0].name.set("Ada");
+    const sequence = try test_pair.links[0].sendText(open, "Hello", test_pair.now);
+    test_pair.run(20_000);
+    const received = test_pair.links[1].nextEvent().?.received;
+    try std.testing.expectEqualStrings("Ada", received.name.get());
+    try std.testing.expectEqualStrings("Hello", received.text());
+    try std.testing.expectEqual(null, test_pair.links[1].nextEvent());
+    try std.testing.expectEqual(Event{ .sent = sequence }, test_pair.links[0].nextEvent().?);
+    try std.testing.expectEqual(Event{ .gone = sequence }, test_pair.links[0].nextEvent().?);
+    try std.testing.expectEqual(null, test_pair.links[0].nextEvent());
+    try std.testing.expectEqual(0, test_pair.links[1].budget.used(test_pair.now));
+    try std.testing.expectError(error.NoVoice, test_pair.links[0].sendVoice(open, &test_packet, test_pair.now));
+    // The official app takes no more than this from a person with a name.
+    const long: [frame.max_text]u8 = @splat('x');
+    try std.testing.expectError(error.TooLong, test_pair.links[0].sendText(open, &long, test_pair.now));
+    _ = try test_pair.links[0].sendText(open, long[0..test_pair.links[0].textLimit(open)], test_pair.now);
+}
+
+test "over LoRa a radio hears the kind of channel in use, and finishes a text before it changes" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 15);
+    const link = &test_pair.links[0];
+    try std.testing.expect(!link.hearsAll());
+    // The other one listens to the public channel, so a private text doesn't reach it.
+    test_pair.links[1].current = open;
+    _ = try link.sendText(home, "Meet me at the gate.", test_pair.now);
+    link.current = open;
+    test_pair.run(100);
+    try std.testing.expectEqual(airtime.Use.private, link.tuned.?);
+    test_pair.run(10_000);
+    try std.testing.expectEqual(1, TestPair.count(link, .failed));
+    try std.testing.expectEqual(airtime.Use.public, link.tuned.?);
+    try std.testing.expectEqual(null, test_pair.links[1].nextEvent());
+    // A text from a channel that isn't in use changes the radio for as long as it needs.
+    test_pair.links[1].current = home;
+    test_pair.run(20);
+    _ = try link.sendText(home, "Meet me at the gate.", test_pair.now);
+    test_pair.run(2000);
+    try std.testing.expectEqual(1, TestPair.count(link, .delivered));
+    try std.testing.expectEqual(airtime.Use.public, link.tuned.?);
+}
+
+test "over Sub-GHz all channels are heard at once, and public texts are acknowledged" {
+    test_pair = .{};
+    test_pair.setUpWith(.sub_ghz, .{ .loss_percent = 20 }, 16);
+    const link = &test_pair.links[0];
+    try std.testing.expect(link.hearsAll());
+    test_pair.links[1].current = open;
+    for ([_]channels.Id{ open, home, open }) |id| {
+        _ = try link.sendText(id, "Meet me at the gate.", test_pair.now);
+        test_pair.run(15_000);
+    }
+    try std.testing.expectEqual(3, TestPair.count(link, .delivered));
+    try std.testing.expectEqual(3, TestPair.count(&test_pair.links[1], .received));
+    try std.testing.expectError(error.NoVoice, link.sendVoice(home, &test_packet, test_pair.now));
+}
+
+test "the official Sub-GHz chat can answer in its own time, and send the same text again" {
+    test_pair = .{};
+    test_pair.setUpWith(.sub_ghz, .{}, 17);
+    const link = &test_pair.links[0];
+    const official = &test_pair.radios[1];
+    const sequence = try link.sendText(open, "Hello", test_pair.now);
+    var buffer: [frame.max_packet]u8 = undefined;
+    // It listens again 240 ms after a packet, and sends its answer then.
+    var answer_at: ?u64 = null;
+    var token: public.Token = 0;
+    for (0..200) |_| {
+        test_pair.now += 10;
+        link.update(test_pair.now);
+        if (official.receive(test_pair.now, &buffer)) |bytes| {
+            token = public.decode(.sub_ghz, bytes).?.text.token;
+            answer_at = test_pair.now + 240;
+        }
+        if (answer_at) |at| if (test_pair.now >= at) {
+            answer_at = null;
+            var answer: [public.max_packet]u8 = undefined;
+            try official.send(public.encodeAnswer(token, &answer), test_pair.now);
+        };
+    }
+    try std.testing.expectEqual(Event{ .sent = sequence }, link.nextEvent().?);
+    try std.testing.expectEqual(Event{ .delivered = sequence }, link.nextEvent().?);
+    // Its text comes twice, and is answered twice, but shown once.
+    var answers: usize = 0;
+    for (0..2) |_| {
+        var text: [public.max_packet]u8 = undefined;
+        try official.send(public.encodeText(.sub_ghz, 7, .{ .name = "Ada", .text = "Line\nbreak" }, &text), test_pair.now);
+        for (0..180) |_| {
+            test_pair.now += 10;
+            link.update(test_pair.now);
+            if (official.receive(test_pair.now, &buffer)) |bytes| answers += @intFromBool(public.decode(.sub_ghz, bytes).?.answer == 7);
+        }
+    }
+    try std.testing.expectEqual(2, answers);
+    const received = link.nextEvent().?.received;
+    try std.testing.expectEqualStrings("Ada", received.name.get());
+    try std.testing.expectEqualStrings("Line break", received.text());
+    try std.testing.expectEqual(null, link.nextEvent());
 }

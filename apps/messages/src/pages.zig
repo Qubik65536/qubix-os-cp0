@@ -1,5 +1,5 @@
 //! The pages around the conversations: Channels, which lists them, the form that joins or makes a
-//! private one, and Region. They change what saved.zig keeps, and say by an outcome what the app
+//! private one, Your Name, and Region. They change what saved.zig keeps, and say by an outcome what the app
 //! has to do about it.
 
 const std = @import("std");
@@ -7,7 +7,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const channels = @import("channel.zig");
 const links = @import("link.zig");
-const radios = @import("radio.zig");
+const public = @import("public.zig");
 const Saved = @import("saved.zig").Saved;
 const example = @import("saved.zig").example;
 
@@ -16,20 +16,23 @@ const Form = kit.Form(.{
     .password = kit.field("Password", kit.TextField.initPassword(channels.max_password)),
 });
 
+/// Without the input method: a name has letters, digits and signs, as in the official apps.
+const NameForm = kit.Form(.{ .name = kit.field("Name", kit.TextField.initSecret(public.max_name)) });
+
 pub const Outcome = union(enum) {
     /// The key is dealt with.
     none,
     /// Esc on the list.
     leave,
     open: channels.Id,
-    /// The list of channels has changed: keep it, and tell the link.
+    /// The list of channels or the name has changed: keep it, and tell the link.
     changed,
     region: airtime.Region,
     /// For the user, for some seconds.
     say: []const u8,
 };
 
-pub const Page = enum { list, form, region };
+pub const Page = enum { list, form, name, region };
 
 pub const Pages = struct {
     page: Page = .list,
@@ -38,13 +41,14 @@ pub const Pages = struct {
     rows: kit.ListState = .{},
     regions: kit.ListState = .{},
     form: Form = .{},
+    name_form: NameForm = .{},
     maker: channels.Maker = .{},
     question: ?kit.Confirmation = null,
     question_text: kit.Text(80) = .{},
 
-    /// Public, the private channels, Add a Channel and Region.
+    /// Public, the private channels, Add a Channel, Your Name and Region.
     fn rowCount(saved: *const Saved) usize {
-        return saved.count + 3;
+        return saved.count + 4;
     }
 
     /// The private channel of the selected row.
@@ -65,6 +69,12 @@ pub const Pages = struct {
         self.is_asked = is_asked;
         self.regions.reset();
         self.regions.selected = if (saved.region) |region| @backingInt(region) else 0;
+    }
+
+    pub fn askName(self: *Pages, saved: *const Saved) void {
+        self.page = .name;
+        self.name_form = .{};
+        self.name_form.control(.name).setText(saved.name.get());
     }
 
     /// Forgets what was typed.
@@ -102,12 +112,26 @@ pub const Pages = struct {
         }
         if (self.selected(saved)) |index| return .{ .open = saved.joined[index].id() };
         if (self.rows.selected == 0) return .{ .open = channels.open_id };
-        if (self.rows.selected == saved.count + 2) {
+        if (self.rows.selected == saved.count + 3) {
             self.askRegion(saved, false);
+        } else if (self.rows.selected == saved.count + 2) {
+            self.askName(saved);
         } else if (saved.count == links.max_channels) {
             return .{ .say = "Leave a channel first." };
         } else self.page = .form;
         return .none;
+    }
+
+    fn nameKey(self: *Pages, event: kit.KeyEvent, saved: *Saved) Outcome {
+        if (event.down and !event.repeat and event.is(.esc)) {
+            self.page = .list;
+            return .none;
+        }
+        if (self.name_form.handleKey(event) != .ignored) return .none;
+        if (!event.down or event.repeat or !event.is(.enter)) return .none;
+        saved.name.set(std.mem.trim(u8, self.name_form.value(.name), " "));
+        self.page = .list;
+        return .changed;
     }
 
     fn regionKey(self: *Pages, event: kit.KeyEvent) Outcome {
@@ -146,6 +170,7 @@ pub const Pages = struct {
             }
             return self.submit(io);
         }
+        if (self.page == .name) return self.nameKey(event, saved);
         if (!event.down) return .none;
         return if (self.page == .list) self.listKey(event, saved) else self.regionKey(event);
     }
@@ -167,6 +192,7 @@ pub const Pages = struct {
     /// The pages leave the front.
     pub fn leave(self: *Pages) void {
         if (self.page == .form and !self.maker.isRunning()) self.closeForm();
+        if (self.page == .name) self.page = .list;
         self.question = null;
     }
 
@@ -179,6 +205,8 @@ pub const Pages = struct {
             item.* = if (row == all - 1)
                 .{ .label = "Region", .value = if (saved.region) |region| region.label() else "Not Chosen" }
             else if (row == all - 2)
+                .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "Not Set" }
+            else if (row == all - 3)
                 .{ .label = "Add a Channel" }
             else if (row == 0)
                 .{ .label = "Public", .value = "Anyone Can Read" }
@@ -202,12 +230,20 @@ pub const Pages = struct {
         }).gap(.medium).padding(.medium);
     }
 
-    fn regionBody(self: *const Pages, b: kit.Builder) kit.Element {
+    fn nameBody(self: *const Pages, b: kit.Builder) kit.Element {
+        return b.column(.{
+            self.name_form.view(b),
+            b.text("Others see it before your texts."),
+            b.text("Without one they see Peer."),
+        }).gap(.medium).padding(.medium);
+    }
+
+    fn regionBody(self: *const Pages, b: kit.Builder, kind: airtime.Kind) kit.Element {
         const all = comptime std.enums.values(airtime.Region);
         var items: [all.len]kit.ui.ListItem = undefined;
         for (&items, all) |*item, region| item.* = .{
             .label = region.label(),
-            .value = if (region.hasLimit()) b.format("{d} s an Hour", .{airtime.hour_ms / 1000 * region.dutyPercent() / 100}) else "No Time Limit",
+            .value = if (region.hasLimit(kind)) b.format("{d} s an Hour", .{airtime.hour_ms / 1000 * region.dutyPercent(kind) / 100}) else "No Time Limit",
         };
         return b.column(.{
             b.listWindow(&self.regions, &items, all.len, .{ .density = .compact }),
@@ -216,11 +252,13 @@ pub const Pages = struct {
         }).gap(.small);
     }
 
-    /// `unread` has `count(id)`: the texts of a channel that the user hasn't seen.
-    pub fn view(self: *const Pages, b: kit.Builder, saved: *const Saved, unread: anytype, notice: ?[]const u8) kit.Screen {
+    /// `kind` is that of the radio, if there is one. `unread` has `count(id)`: the texts of a channel that the user
+    /// hasn't seen.
+    pub fn view(self: *const Pages, b: kit.Builder, kind: ?airtime.Kind, saved: *const Saved, unread: anytype, notice: ?[]const u8) kit.Screen {
+        const app = airtime.titleOf(kind);
         return switch (self.page) {
             .list => .{
-                .title = radios.label ++ " / Channels",
+                .title = b.format("{s} / Channels", .{app}),
                 .body = self.list(b, saved, unread),
                 .notification = notice,
                 .modal = if (self.question) |*question| b.dialog(question) else null,
@@ -230,7 +268,7 @@ pub const Pages = struct {
                     &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Esc", .action = "Back" } }),
             },
             .form => .{
-                .title = radios.label ++ " / Add",
+                .title = b.format("{s} / Add", .{app}),
                 .body = self.formBody(b),
                 .notification = notice,
                 .hints = if (self.maker.isRunning()) .{} else .of(&.{
@@ -240,9 +278,16 @@ pub const Pages = struct {
                 }),
                 .focus = if (self.maker.isRunning()) null else self.form.textFocus(),
             },
+            .name => .{
+                .title = b.format("{s} / Name", .{app}),
+                .body = self.nameBody(b),
+                .notification = notice,
+                .hints = .of(&.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } }),
+                .focus = self.name_form.textFocus(),
+            },
             .region => .{
-                .title = radios.label ++ " / Region",
-                .body = self.regionBody(b),
+                .title = b.format("{s} / Region", .{app}),
+                .body = self.regionBody(b, kind orelse .lora),
                 .notification = notice,
                 .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
             },

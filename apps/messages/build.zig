@@ -1,5 +1,5 @@
 //! Builds Messages on its own. The build at the root of the repository also builds it, as
-//! qubix-messages beside the system. QUBIX_LORA_SIM=peer talks to a simulated peer, and
+//! qubix-messages beside the system. QUBIX_LORA_SIM=peer writes to a simulated peer, and
 //! QUBIX_LORA_SIM=<folder> lets two copies of the app talk through that folder.
 //!
 //!     zig build           the app, for this computer
@@ -25,9 +25,10 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 }
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
-fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile, radio: []const u8) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    run.setEnvironmentVariable("QUBIX_MESSAGES_RADIO", radio);
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", b.fmt(".zig-cache/smoke-test-{s}.frame", .{radio}));
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setEnvironmentVariable("QUBIX_LORA_SIM", "peer");
     run.setEnvironmentVariable("QUBIX_LORA_FAULTS", "loss=10,late=300,busy=10");
@@ -58,5 +59,5 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = app.root_module });
     const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    test_step.dependOn(&addSmokeTest(b, app).step);
+    for ([_][]const u8{ "lora", "sub-ghz" }) |radio| test_step.dependOn(&addSmokeTest(b, app, radio).step);
 }

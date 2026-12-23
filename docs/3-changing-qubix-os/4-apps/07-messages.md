@@ -1,30 +1,39 @@
 # Messages
 
-Messages sends short texts and voice between devices over LoRa radio, in a public channel or in private ones. [Source](../../../apps/messages) · [How to Use It](../../1-using-qubix-os/6-apps/15-messages.md)
+Messages sends short texts and voice between devices, over the LoRa cap or the CC1101 cap. The public channel works with the official chat apps, and
+private ones have a password. [Source](../../../apps/messages) · [How to Use It](../../1-using-qubix-os/6-apps/15-messages.md)
 
 | Chat | Talk | A Text Arrives in Talk |
 | --- | --- | --- |
 | ![Chat shows three received texts and a draft reply.](../../pictures/messages.png) | ![The user is talking with 4.0 s left, and ten bars show how loud it was.](../../pictures/messages-radio.png) | ![A new text from the peer stands below the radio status, with the time left.](../../pictures/messages-incoming.png) |
 
+| Public over LoRa | Public over Sub-GHz | Your Name |
+| --- | --- | --- |
+| ![A text from Ada, one from a peer without a name, and one of the user, marked Sent.](../../pictures/messages-public.png) | ![The same over Sub-GHz, where the text of the user is marked OK.](../../pictures/messages-sub-ghz.png) | ![A field with the name Grace, and what others see.](../../pictures/messages-name.png) |
+
 | Channels | Add a Channel | Region |
 | --- | --- | --- |
-| ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region lists North America, Europe and Australia with their limits.](../../pictures/messages-region.png) |
+| ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region lists North America, Europe and Australia with their limits.](../../pictures/messages-region.png) |
 
-**Nobody has sent with a real cap yet.** The driver can do it, and was tested with a made-up chip. Everything below works with a simulated radio.
+**Nobody has sent with a real cap yet.** Both drivers can do it, and were tested with made-up chips. Everything below works with a simulated radio.
 
 ## What It Does Now
 
+- **The radio** is that of the cap that is plugged in. Every title names it: `LoRa` or `Sub-GHz`. Without a cap it says `Messages`.
 - **Chat** shows the last five lines of the conversation. `24/120 B` counts the bytes of the text that you write. A Chinese character takes three.
-- **A text** is acknowledged. Without an answer it is sent again, up to four times in all, and it shows only once on the other side. Up to 8 texts wait
+- **A text** is acknowledged, except in Public over LoRa. Without an answer it is sent again, up to four times in all, and it shows only once on the other side. Up to 8 texts wait
   while the channel is busy.
 - **Talk** shows who talks, the time left, and the airtime left. A text that arrives there shows for 5 seconds, with a bar for the time. A newer one
   replaces it. All stay in Chat.
 - **A turn** ends on release, after 6 seconds, on Tab, and when the app leaves the front. After the limit, Space must come up before the next one.
 - It goes on receiving behind other apps.
 - **The draft** stays when you change between Chat and Talk. It takes Pinyin; while you spell a word, Enter, Esc and Tab belong to the word.
-- **Channels:** Public is open to anyone. A private channel has a name and a password, and only who has both can read it, hear it or send in it. All
-  channels receive at once. Speech plays only in the channel in use, and a text of another one is counted in the list.
-- **Region** decides the frequency and the airtime: no limit in North America and Australia, and 360 seconds in any hour in Europe. The first text or
+- **Channels:** Public is open to anyone, also with an official app. A private channel has a name and a password, and only who has both can read it,
+  hear it or send in it. Speech plays only in the channel in use, and a text of another one is counted in the list.
+- **Your Name** stands in front of your texts for everyone else. It is optional.
+- **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
+- **Region** decides the frequency, the power and the airtime: no limit in North America and Australia. Europe allows 360 seconds in any hour over LoRa, and
+  36 over Sub-GHz. The first text or
   turn asks for it.
 
 | Listening | Without the Codec |
@@ -33,34 +42,50 @@ Messages sends short texts and voice between devices over LoRa radio, in a publi
 
 ## Who Receives What
 
-A **channel** is only a name and a password. There is no server and no list of members: whoever types the same two gets the same key.
+**LoRa is a way of sending, not a frequency.** It is like FM: two FM radios only hear the same station when they are tuned to the same number. The law of
+each country decides which frequencies are free, for example 902 to 928 MHz in North America and 863 to 870 MHz in Europe. A LoRa receiver must also
+have the same width, spreading factor and sync word as the sender, or it hears only noise.
 
-1. You send a text in Friends. The app locks it with the key of Friends and sends it on the frequency of your region.
-2. Every device with Messages and the same region receives the packet. It tries its own keys, one after the other.
-3. The key of Friends fits only for members. They see the text, and their Messages confirms it.
-4. For everyone else no key fits. Their Messages drops the packet and shows nothing, not even that there was one.
+So Public uses exactly what the official apps use, and private channels have settings of their own:
 
-| Who Listens | A Text in Public | A Text in a Private Channel |
+| North America | Public over LoRa | Private over LoRa | All over Sub-GHz |
+| --- | --- | --- | --- |
+| Frequency | 912.5 MHz | 915.0 MHz | 915.0 MHz |
+| Signal | 125 kHz, SF12 | 500 kHz, SF8 | 2-FSK, 2,400 bit/s |
+| Sync Word, a Mark at the Start of Each Packet | 0x34 | 0x12 | 0x12AD |
+| A Text of 20 Letters Takes | 1.7 s | 0.05 s | 0.15 s, and 0.3 s in a Private Channel |
+| Voice | No | Yes | No |
+
+A private **channel** is only a name and a password. There is no server and no list of members: whoever types the same two gets the same key. A device
+with Messages tries its own keys on each packet. If none fits, it drops the packet and shows nothing, not even that there was one.
+
+| Who Listens, with the Same Kind of Cap | A Text in Public | A Text in a Private Channel |
 | --- | --- | --- |
 | Messages, in the Channel | It shows the text. | It shows the text. |
 | Messages, not in the Channel | It shows the text. | It shows nothing. |
-| The LoRa Page of the Stock Launcher | It receives nothing. | It receives nothing. |
-| Another LoRa Program with Exactly Our Settings | It sees some bytes and the readable text. | It sees unreadable bytes. |
-| A Device with the CC1101 Cap | It can't receive LoRa. | It can't receive LoRa. |
+| The Official App, Set to the Same Region or Frequency | It shows the text and the name. | It shows nothing. |
+| The Official App in Version 1.0.1, and the LoRa Page of the Stock Launcher | They only know 868.0 MHz. That fits the Sub-GHz chat in Europe, and nothing else. | They show nothing. |
 
-The stock launcher receives nothing because a LoRa radio only hears what has its own settings. All four differ:
-
-| | Stock Launcher | Messages in North America |
-| --- | --- | --- |
-| Frequency | 868.0 MHz | 915.0 MHz |
-| Width | 125 kHz | 500 kHz |
-| Spreading Factor | 12 | 8 |
-| Sync Word, a Mark at the Start of Each Packet | 0x34 | 0x12 |
-
-So neither gets extra messages from the other, and the two can't talk to each other. The settings of the stock launcher were read in its source on Dec 22, 2026.
-Other official apps for LoRa weren't checked.
+The official LoRa app needs version 1.0.3 for its regions, and the official Sub-GHz chat 1.0.2 for its list of frequencies. Their formats and settings were
+read in their source, in versions 1.0.5 and 1.0.3. On Dec 22, 2026 the code of those apps was run against
+ours: each side read about 6,000 packets of the other exactly as they were written, and theirs dropped all 13,433 private ones.
 
 ## Decisions
+
+**Public and the two radios** (Dec 22, 2026). The owner asked that Public works with the official apps, and that Sub-GHz has both kinds of channel:
+
+| Choice | Why |
+| --- | --- |
+| Public speaks the format of the official apps, and gave up voice for that. | Those apps can't change for us. Their LoRa settings need more than 2 s to send 0.16 s of speech. |
+| Private channels over LoRa keep their fast settings. | They carry live speech, and official apps hear nothing at all of them. |
+| Over LoRa the radio hears either Public or the private channels: those of the channel in use. A notice says what is paused. | The chip can only have one set of settings. Looking at both in turn would lose the start of speech. |
+| A text on its way keeps the radio until it is done, also when the user has changed the channel. | It would never get its answer otherwise. |
+| Over Sub-GHz everything has the same settings. | All channels are then heard at once, and the slow signal has no room for speech anyway. |
+| A private packet over Sub-GHz begins like a text with the number zero. | The official app drops it as damaged. Any other start would show as a text of strange letters. |
+| One app has both radios and finds the cap by itself. | You can only plug in one cap. The keys and channels are the same. |
+| Texts in Public over LoRa end with `Sent`, not `OK`. | The official app doesn't answer, so `OK` would be a guess. |
+| Names are optional, and also go into private channels. | The official apps have them. Without a name nobody learns who you are. |
+| In North America Public sends with -4 dBm over LoRa, and -6 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there. [The README](../../../apps/messages/README.md#regions) has the rules. |
 
 **Channels and regions** (Dec 22, 2026):
 
@@ -86,7 +111,7 @@ Other official apps for LoRa weren't checked.
 | Choice | Why |
 | --- | --- |
 | A text that arrives in Talk never takes the keys, and leaves the status visible. | It must not interrupt someone who talks. |
-| Settings that are too slow for voice refuse to talk and say why. Texts still go. | Speech can't wait, a text can. |
+| A channel without voice refuses to talk and says what voice needs. Texts still go. | Speech can't wait, a text can. |
 | Airtime counts by the minute, until the whole minute is an hour old. | No hour then holds more than the region allows. The wait can be 61 minutes. |
 
 **Voice** (Dec 22, 2026):
@@ -116,10 +141,12 @@ Other official apps for LoRa weren't checked.
   as long to decode, on a laptop, with 2 MB of memory.
 - **On the device**, with the simulated radio, a turn of the peer played without a gap, and one from the microphone came back.
 - **Private channels** were tested between two simulated devices, with the right password, a wrong one and none. Packets were changed bit by bit, and sent again.
-- Listening to speech on the device, the cap, and two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- **The CC1101** was tested with a made-up chip: long packets in parts, slow and damaged packets, and one that fails for a moment.
+- **The official formats** were compared with the code of the official apps, as above. No official app has received a text from us over the air yet.
+- Listening to speech on the device, the caps, and two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 ## Ideas
 
-Names for the people in a channel, sending a position, a volume of its own, and choosing the microphone aren't built.
+Hearing Public and private channels over LoRa in turn, sending a position, a volume of its own, and choosing the microphone aren't built.
 
 **Next:** [Listener](08-listener.md) · **Back:** [The Design of the Apps](README.md)

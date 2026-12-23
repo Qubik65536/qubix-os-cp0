@@ -13,7 +13,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 
 1. Find out why an iPhone doesn't list [Keyboard](4-apps/05-keyboard.md). A Mac does. The [Hardware Tests](6-hardware-tests.md) have the
    steps for the owner.
-2. Bring private messages to the CC1101 cap too, if its small packets and the rules leave room.
+2. Send the first packets with real caps, between two devices and with the official apps, once the owner says yes.
 3. Look at the size of the download for Linux, 309 MB. Most of it is probably information for debuggers.
 4. Ask the owner for a yes to the version tag.
 
@@ -72,7 +72,7 @@ These ideas are kept, but not decided.
 
 - **Run the build for the device in the emulator,** in a container or a virtual machine. It would find bugs that the build for the computer hides.
 - **Support a mouse and a desktop over HDMI.**
-- **Messages:** It sends a position when you ask for it.
+- **Messages:** It sends a position when you ask for it. Over LoRa it listens to Public and the private channels in turn.
 - **NFC:** You share by touching a phone.
 
 These ideas are for the [CC1101 cap](5-hardware.md#caps):
@@ -103,6 +103,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | Rime comes with the package, and one command adds the larger dictionary Rime-ice. The pages are numbered in reading order. Every text, also on the screen, is a full sentence or a name in Title Case, and apps show their titles, such as Bank Shot. |
 | Dec 22 | Messages got private channels with a password, regions with their own airtime, and sending over the LoRa cap, which nobody has tried yet. Settings updates everything or one package. Shift and a number types a symbol. Music has a calmer minimal look and a song list with larger rows. Each app has a README about how its program works. |
 | Dec 22 | P on Home turns the device off or restarts it. Every open app saves and quits first, whoever stops Qubix OS. The titles of Messages name the radio, LoRa. |
+| Dec 22 | Messages uses the CC1101 cap too. Its public channel has the format, frequencies and settings of the official chat apps, so both can write to each other, and texts carry a name. Only simulated radios were tried. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

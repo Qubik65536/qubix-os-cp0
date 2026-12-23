@@ -2,6 +2,9 @@
 //! sends a few texts on a schedule, talks for a moment now and then, and acknowledges texts. What
 //! it is told it says back, so that one person can hear what the codec and the link do to a voice.
 //!
+//! It is always in the channel that the app uses, as if it did what the user does. In the public one it only
+//! writes, since that has no voice.
+//!
 //! peer.speech is what it says by itself: 19 packets of a made-up voice, an impulse train through
 //! three formants, coded with `c2enc 1300`.
 
@@ -41,8 +44,6 @@ const Turn = struct {
 pub const Peer = struct {
     radio: sim.Sim,
     link: links.Link,
-    /// It goes on in the channel where it was last spoken to. The app gives it the keys of all.
-    channel: channels.Id = channels.open_id,
     step: usize = 0,
     next_ms: u64,
     /// What it says or will say, and the next packet of it while it talks.
@@ -59,13 +60,14 @@ pub const Peer = struct {
     received: usize = 0,
 
     /// Sets up the peer in place, on side 1 of `air`: its link points to its own radio.
-    pub fn init(self: *Peer, air: *sim.Air, id: u16, settings: airtime.Settings, region: airtime.Region, faults: sim.Faults, seed: u64) void {
+    pub fn init(self: *Peer, air: *sim.Air, id: u16, options: links.Options, faults: sim.Faults) void {
         self.* = .{
-            .radio = .init(.{ .memory = .{ .air = air, .side = 1 } }, settings, faults, seed),
+            .radio = .init(.{ .memory = .{ .air = air, .side = 1 } }, faults, options.seed),
             .link = undefined,
             .next_ms = script[0].wait_ms,
         };
-        self.link = .init(.{ .simulated = &self.radio }, id, settings, region, seed ^ 0x5eed);
+        self.link = .init(.{ .simulated = &self.radio }, id, options);
+        self.link.name.set("Ada");
     }
 
     fn startTalking(self: *Peer, now_ms: u64) void {
@@ -80,7 +82,7 @@ pub const Peer = struct {
         const last = index + 1 >= self.turn.count;
         const packet: frame.VoicePacket = .{ .session = self.session, .sequence = @intCast(index), .last = last, .speech = self.turn.packets[index] };
         // A packet that can't go is speech lost.
-        self.link.sendVoice(self.channel, &packet, now_ms) catch {};
+        self.link.sendVoice(self.link.current, &packet, now_ms) catch {};
         // Not from now on: each tick is a little late, and that would add up.
         self.next_voice_ms += codec.packet_ms;
         self.next_packet = if (last) null else index + 1;
@@ -103,14 +105,8 @@ pub const Peer = struct {
         self.link.update(now_ms);
         while (self.link.nextEvent()) |event| switch (event) {
             .delivered => self.delivered += 1,
-            .received => |received| {
-                self.received += 1;
-                self.channel = received.channel;
-            },
-            .voice => |voice| {
-                self.channel = voice.channel;
-                self.hear(&voice.heard.packet, now_ms);
-            },
+            .received => self.received += 1,
+            .voice => |voice| self.hear(&voice.heard.packet, now_ms),
             else => {},
         };
         if (self.answer_at_ms) |at| if (now_ms >= at) {
@@ -120,7 +116,7 @@ pub const Peer = struct {
         self.talk(now_ms);
         if (now_ms < self.next_ms) return;
         switch (script[self.step].step) {
-            .text => |text| if (self.link.sendText(self.channel, text, now_ms)) |_| {
+            .text => |text| if (self.link.sendText(self.link.current, text, now_ms)) |_| {
                 self.sent += 1;
             } else |_| {},
             // Not over someone, nor over its own answer.
@@ -135,12 +131,18 @@ pub const Peer = struct {
     }
 };
 
+const test_channel: channels.Channel = .{ .name = .init("Friends"), .key = @splat(1) };
+
 test "the peer sends its texts and talks on schedule" {
     var air: sim.Air = .{};
     var peer: Peer = undefined;
-    peer.init(&air, 0x5A44, .{}, .europe, .{}, 1);
-    var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, .{}, 2);
-    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{}, .europe, 3);
+    peer.init(&air, 0x5A44, .{ .region = .europe, .seed = 1 }, .{});
+    var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, 2);
+    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 });
+    for ([_]*links.Link{ &link, &peer.link }) |each| {
+        each.join(&.{test_channel});
+        each.current = test_channel.id();
+    }
     var texts: usize = 0;
     var voice: usize = 0;
     var now: u64 = 0;
@@ -162,11 +164,17 @@ test "the peer sends its texts and talks on schedule" {
 test "the peer says back what it was told, with the gaps" {
     var air: sim.Air = .{};
     var peer: Peer = undefined;
-    peer.init(&air, 0x5A44, .{}, .europe, .{}, 1);
+    peer.init(&air, 0x5A44, .{ .region = .europe, .seed = 1 }, .{});
     // Its own texts and turns stay out of this.
     peer.next_ms = std.math.maxInt(u64);
-    var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, .{}, 2);
-    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{}, .europe, 3);
+    var radio: sim.Sim = .init(.{ .memory = .{ .air = &air, .side = 0 } }, .{}, 2);
+    var link: links.Link = .init(.{ .simulated = &radio }, 0xA11C, .{ .region = .europe, .seed = 3 });
+    for ([_]*links.Link{ &link, &peer.link }) |each| {
+        each.join(&.{test_channel});
+        each.current = test_channel.id();
+    }
+    link.update(0);
+    peer.link.update(0);
     // The end is lost once.
     for ([_]bool{ true, false }, 1..) |has_last, session| {
         var said: [5]?u8 = .{ 1, null, 3, 4, 5 };
@@ -178,7 +186,7 @@ test "the peer says back what it was told, with the gaps" {
         while (now < start + 5000) : (now += 20) {
             const index = (now - start) / codec.packet_ms;
             if ((now - start) % codec.packet_ms == 0 and index < said.len) if (said[index]) |byte| {
-                try link.sendVoice(channels.open_id, &.{ .session = @intCast(session), .sequence = @intCast(index), .last = index == 4, .speech = @splat(byte) }, now);
+                try link.sendVoice(test_channel.id(), &.{ .session = @intCast(session), .sequence = @intCast(index), .last = index == 4, .speech = @splat(byte) }, now);
             };
             peer.tick(now);
             link.update(now);

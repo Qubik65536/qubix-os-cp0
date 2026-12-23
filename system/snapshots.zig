@@ -94,6 +94,9 @@ const Picture = enum {
     messages_channels,
     messages_add_channel,
     messages_region,
+    messages_public,
+    messages_sub_ghz,
+    messages_name,
     ssh,
     python,
     ocaml,
@@ -495,6 +498,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "messages-channels", .events = device, .picture = .messages_channels },
     .{ .name = "messages-add-channel", .events = device, .picture = .messages_add_channel },
     .{ .name = "messages-region", .events = device, .picture = .messages_region },
+    .{ .name = "messages-public", .events = device, .picture = .messages_public },
+    .{ .name = "messages-sub-ghz", .events = device, .picture = .messages_sub_ghz },
+    .{ .name = "messages-name", .events = device, .picture = .messages_name },
     .{ .name = "ssh", .events = device, .picture = .ssh },
     .{ .name = "python", .events = device, .picture = .python },
     .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
@@ -709,7 +715,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region => {
+        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region, .messages_public, .messages_sub_ghz, .messages_name => {
             messages.showExample(switch (picture) {
                 .messages => .chat,
                 .messages_radio => .talking,
@@ -718,6 +724,9 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 .messages_channels => .channels,
                 .messages_add_channel => .add_channel,
                 .messages_region => .region,
+                .messages_public => .public,
+                .messages_sub_ghz => .sub_ghz,
+                .messages_name => .name,
                 else => .incoming,
             });
             messages.render(&canvas, context);
