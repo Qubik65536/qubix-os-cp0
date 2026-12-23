@@ -438,7 +438,8 @@ pub const Paste = struct {
         const name = self.name.slice();
         var from = try Dir.cwd().openDir(io, self.source_folder.slice(), .{});
         defer from.close(io);
-        var to = try Dir.cwd().openDir(io, self.target_folder.slice(), .{});
+        // Without .iterate, Linux gets a handle that names the folder only, and flush fails with it.
+        var to = try Dir.cwd().openDir(io, self.target_folder.slice(), .{ .iterate = true });
         defer to.close(io);
         if (self.is_move and !self.trial.is_other_disk) {
             if (self.place(from, name, to)) return else |err| if (err != error.CrossDevice) return err;
