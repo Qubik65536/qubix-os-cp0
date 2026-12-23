@@ -29,7 +29,7 @@ said; this is called **Timed Notes**.
 You can use other apps while it records. Hold Esc to go Home.
 
 To throw a recording away, press **Esc** while it records. A question comes, and it goes on recording meanwhile. **Keep** is
-selected. A second Esc discards it.
+selected. Press Esc a second time to discard it. Holding Esc doesn't.
 
 ### Listen
 
@@ -61,7 +61,8 @@ Everything happens on the device. Esc cancels the work, and you can listen meanw
 
 - **Files:** Recordings are WAV files in `~/recordings`. Delete them in [Files](01-files.md).
 - **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
-- **If the device turns off** while it records, the next start of Recorder saves what is there.
+- **If the device turns off** while it records, the next start of Recorder saves what is there. It leaves
+  unfinished files of other programs alone.
 
 ## Not Yet
 

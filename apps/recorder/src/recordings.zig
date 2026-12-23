@@ -4,7 +4,8 @@
 //! local time the take started: 2026-12-20-140712.wav. A transcript has the same name with
 //! .txt. A take is written to a hidden file, .2026-12-20-140712.wav.part, and renamed when it
 //! is saved, so a recording is never seen half-written. A part file left by a crash or a power
-//! cut becomes a recording the next time the app starts.
+//! cut becomes a recording the next time the app starts, if its name and its header are those of
+//! a take. Recorder leaves every other file as it is.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -166,19 +167,40 @@ fn completePart(io: std.Io, folder: Dir, file: std.Io.File, part_name: []const u
     return name;
 }
 
+const part_ending = ".wav.part";
+
+/// The name that a part file gets as a recording, such as 2026-12-20-140712. Null for a file that
+/// Recorder didn't name, as other programs call their unfinished files .part too.
+fn takeName(part_name: []const u8) ?[]const u8 {
+    if (part_name.len == 0 or part_name[0] != '.' or !std.mem.endsWith(u8, part_name, part_ending)) return null;
+    const name = part_name[1 .. part_name.len - part_ending.len];
+    if (name.len != "2026-12-20-140712".len or name[10] != '-') return null;
+    _ = kit.Date.parse(name[0..10]) catch return null;
+    if (std.mem.indexOfNone(u8, name[11..], "0123456789") != null) return null;
+    return name;
+}
+
+/// Whether a file starts as a take does: with exactly the header that Recorder writes. Its size is
+/// zero while the take runs, and the real one from just before the file is renamed.
+fn hasTakeHeader(io: std.Io, file: std.Io.File) bool {
+    var head: [wav.header_size]u8 = undefined;
+    if ((file.readPositionalAll(io, &head, 0) catch return false) != head.len) return false;
+    const data_size = std.mem.readInt(u32, head[40..44], .little);
+    return std.mem.eql(u8, &head, &wav.header(rate, data_size));
+}
+
 /// Turns the part files that a crash left into recordings. Returns how many.
 pub fn recover(io: std.Io, folder_path: []const u8) usize {
     var folder = Dir.cwd().openDir(io, folder_path, .{ .iterate = true }) catch return 0;
     defer folder.close(io);
-    var names: [16][max_name + 16]u8 = undefined;
+    var names: [16][32]u8 = undefined;
     var lengths: [16]usize = undefined;
     var found_count: usize = 0;
     // Renaming while iterating could skip entries: collect first.
     var iterator = folder.iterate();
     while (iterator.next(io) catch null) |found| {
         const name = found.name;
-        if (found_count == names.len or name.len > names[0].len) continue;
-        if (name.len < 11 or name[0] != '.' or !std.mem.endsWith(u8, name, ".wav.part")) continue;
+        if (found_count == names.len or takeName(name) == null) continue;
         @memcpy(names[found_count][0..name.len], name);
         lengths[found_count] = name.len;
         found_count += 1;
@@ -186,15 +208,19 @@ pub fn recover(io: std.Io, folder_path: []const u8) usize {
     var recovered: usize = 0;
     for (names[0..found_count], lengths[0..found_count]) |*name_buffer, length| {
         const part_name = name_buffer[0..length];
-        const file = folder.openFile(io, part_name, .{ .mode = .read_write }) catch continue;
+        // A link has the name, but it isn't a take.
+        const stat = folder.statFile(io, part_name, .{ .follow_symlinks = false }) catch continue;
+        if (stat.kind != .file) continue;
+        const file = folder.openFile(io, part_name, .{ .mode = .read_write, .follow_symlinks = false }) catch continue;
         defer file.close(io);
+        if (!hasTakeHeader(io, file)) continue;
         // A take that ended before its first sample holds nothing to keep.
         if ((file.length(io) catch continue) < wav.header_size + 2) {
             folder.deleteFile(io, part_name) catch {};
             continue;
         }
         var buffer: [max_name]u8 = undefined;
-        _ = completePart(io, folder, file, part_name, part_name[1 .. length - ".wav.part".len], &buffer) catch continue;
+        _ = completePart(io, folder, file, part_name, takeName(part_name).?, &buffer) catch continue;
         recovered += 1;
     }
     return recovered;
@@ -231,7 +257,7 @@ pub const Take = struct {
         const folder = try Dir.cwd().openDir(io, folder_path, .{});
         errdefer folder.close(io);
         var take: Take = .{ .io = io, .folder = folder, .file = undefined };
-        const part = try std.fmt.bufPrint(&take.part_buffer, ".{s}.wav.part", .{wanted});
+        const part = try std.fmt.bufPrint(&take.part_buffer, ".{s}" ++ part_ending, .{wanted});
         take.part_len = part.len;
         @memcpy(take.name_buffer[0..wanted.len], wanted);
         take.name_len = wanted.len;
@@ -457,12 +483,63 @@ test "a discarded take leaves nothing, and a crashed one is recovered" {
     try std.testing.expectEqual(0, recover(io, folder));
 
     // One cut short before its first sample leaves no empty recording.
-    var empty = try Take.begin(io, folder, "empty");
+    var empty = try Take.begin(io, folder, "2026-12-20-150000");
     empty.file.close(io);
     empty.folder.close(io);
     try std.testing.expectEqual(0, recover(io, folder));
-    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "empty.wav", .{}));
-    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, ".empty.wav.part", .{}));
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "2026-12-20-150000.wav", .{}));
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, ".2026-12-20-150000.wav.part", .{}));
+}
+
+test "a take whose header was complete before the crash is recovered beside a recording of its name" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const whole = wav.header(rate, 4) ++ [4]u8{ 1, 0, 2, 0 };
+    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712.wav", .data = "kept" });
+    try directory.dir.writeFile(io, .{ .sub_path = ".2026-12-20-140712.wav.part", .data = &whole });
+    try std.testing.expectEqual(1, recover(io, folder));
+    var read: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("kept", try directory.dir.readFile(io, "2026-12-20-140712.wav", &read));
+    try std.testing.expectEqualSlices(u8, &whole, try directory.dir.readFile(io, "2026-12-20-140712-2.wav", &read));
+}
+
+test "a part file that isn't a take stays as it is" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const take = wav.header(rate, 0) ++ [2]u8{ 1, 0 };
+    const words: [90]u8 = @splat('w');
+    const Other = struct { name: []const u8, data: []const u8 };
+    for ([_]Other{
+        // Other names, whatever is in them.
+        .{ .name = ".test.wav.part", .data = "short" },
+        .{ .name = ".other.wav.part", .data = &words },
+        .{ .name = ".meeting.wav.part", .data = &take },
+        .{ .name = "2026-12-20-140712.wav.part", .data = &take },
+        .{ .name = ".2026-12-20-meeting.wav.part", .data = &take },
+        .{ .name = ".2026-13-20-140712.wav.part", .data = &take },
+        // The name of a take, and something else in it.
+        .{ .name = ".2026-12-20-140712.wav.part", .data = &words },
+        .{ .name = ".2026-12-20-140713.wav.part", .data = "" },
+        .{ .name = ".2026-12-20-140714.wav.part", .data = "RIFF" },
+        .{ .name = ".2026-12-20-140715.wav.part", .data = &(wav.headerOf(48000, 2, 0) ++ [4]u8{ 1, 0, 2, 0 }) },
+    }) |other| {
+        try directory.dir.writeFile(io, .{ .sub_path = other.name, .data = other.data });
+        try std.testing.expectEqual(0, recover(io, folder));
+        var read: [128]u8 = undefined;
+        try std.testing.expectEqualSlices(u8, other.data, try directory.dir.readFile(io, other.name, &read));
+        try directory.dir.deleteFile(io, other.name);
+        // Nothing else came into the folder.
+        var listed = try directory.dir.openDir(io, ".", .{ .iterate = true });
+        defer listed.close(io);
+        var entries = listed.iterate();
+        try std.testing.expectEqual(null, try entries.next(io));
+    }
 }
 
 test "a transcript is saved beside its recording and read back" {

@@ -22,9 +22,11 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | Choice | Why |
 | --- | --- |
 | The sound is saved first, and only then turned into text. | A failed transcript must not cost the recording. |
-| Esc during a recording asks, and goes on recording meanwhile. **Keep** is selected, so Enter keeps recording. Esc again discards. | A stray Enter loses nothing. The first Esc already asked. |
+| Esc during a recording asks, and goes on recording meanwhile. **Keep** is selected, so Enter keeps recording. Esc again discards, and the hint says `Esc Discard`. | A stray Enter loses nothing. The first Esc already asked. |
+| A held Esc only asks. It takes a new press to discard. | Holding Esc also goes Home, and that must not cost a take. |
 | The first 100 ms are left out. | The microphone starts with a loud click. |
 | A recording gets its name only when it is whole. One that a crash cut short is recovered at the next start. | You never see half a file. |
+| Only a file with the name and the header of a take is recovered. | Someone may keep unfinished files of other programs in this folder. |
 
 ## How It Works
 

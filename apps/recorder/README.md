@@ -31,7 +31,7 @@ during a recording.
 - **A [tick](../../docs/2-making-apps/07-how-an-app-works.md#time)** every 100 ms takes what has arrived, appends it to a hidden file and adds a bar to the waveform.
 - **The first 100 ms** of a real microphone are left out, as it starts with a loud click.
 - **Saving** writes the size into the WAV header, waits until the data is on the card, and renames the file. There is no compression, so a minute has about 1.9 MB.
-- **After a crash** the hidden file is still there. The next start gives it a header and a name.
+- **After a crash** the hidden file is still there. The next start gives it a header and a name. It does so only for a file that is named as a take is, and that starts with exactly the header of one: PCM, one channel, 16,000 samples a second. Every other `.part` file stays as it is, also a take whose header a power cut has damaged.
 
 ### Playing
 
