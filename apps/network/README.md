@@ -40,7 +40,9 @@ A scan runs in the background every 30 seconds, and every 10 while the chart is 
 | --- | --- |
 | `iw dev wlan0 scan` | It gives the signal in dBm. Only root may start it. |
 | `nmcli -t -f IN-USE,CHAN,FREQ,SIGNAL device wifi list ifname wlan0` | It works for every user, and gives the signal in percent. |
-| `iw dev wlan0 scan dump` | It gives what the kernel kept of an earlier scan. This can be the connected network alone. |
+| `iw dev wlan0 scan dump` | It gives what the kernel kept of an earlier scan. This can be the connected network alone, so the chart says `Cached.` |
+
+With the first scan `iw phy` runs once. It lists the frequencies of the radios and sends nothing. A band whose frequencies are missing or all `disabled` can't be received here.
 
 The name of the first Wi-Fi interface takes the place of `wlan0`.
 
@@ -58,6 +60,7 @@ The app is paused behind other apps, and neither reads nor scans.
 | Variable | What It Is For |
 | --- | --- |
 | `QUBIX_LINUX_ROOT` | It names a folder in place of `/`. The scan is then `iw-scan.txt` in it, and no program runs. |
+| `QUBIX_HARDWARE` | `real` lets the app scan in the emulator, and `none` forbids it on the device. Without it only the device scans. |
 | `QUBIX_WIFI_SCAN` | It names a file with the output of `iw dev wlan0 scan`, to read instead of a scan. |
 
 The app writes no files.
@@ -76,7 +79,7 @@ The app writes no files.
 - **No interface is there:** The screen says so.
 - **A file is missing:** Its values stay empty, and show as `--`.
 - **No command can scan:** The chart gives way to the reason, which is the first line of the error of the last command that ran, or that `iw` and `nmcli` are missing.
-- **A later scan fails:** The chart keeps the last readings.
+- **A later scan fails:** The chart keeps the last readings, dimmed, and says that the scan failed and how old they are.
 
 ## Run and Test
 

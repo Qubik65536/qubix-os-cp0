@@ -30,6 +30,8 @@ pub const Band = enum {
     }
 };
 
+pub const Bands = std.EnumSet(Band);
+
 pub const Place = struct { band: Band, channel: u8 };
 
 /// The band and channel of a centre frequency in MHz.
@@ -159,6 +161,23 @@ pub fn parse(text: []const u8, scan: *Scan) void {
     }
 }
 
+/// The bands that a radio of this device can use, from what "iw phy" prints: a line for each
+/// frequency, such as "* 5180.0 MHz [36] (23.0 dBm)" or "* 5180 MHz [36] (disabled)". Null when there
+/// is none, as from another version of iw.
+pub fn parseBands(text: []const u8) ?Bands {
+    var bands: Bands = .empty;
+    var has_any = false;
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |line| {
+        const field = std.mem.cutPrefix(u8, std.mem.trim(u8, line, " \t"), "* ") orelse continue;
+        if (std.mem.indexOf(u8, field, " MHz [") == null) continue;
+        const place = placeOf(std.math.cast(u32, parseLeadingInt(field) orelse continue) orelse continue) orelse continue;
+        has_any = true;
+        if (std.mem.indexOf(u8, field, "(disabled)") == null) bands.insert(place.band);
+    }
+    return if (has_any) bands else null;
+}
+
 /// What nmcli is asked for, in the order that parseNmcli reads. The chart doesn't show names, and
 /// none of these can hold the colon that separates them, so nothing needs its escapes.
 pub const nmcli_fields = "IN-USE,CHAN,FREQ,SIGNAL";
@@ -240,6 +259,14 @@ test "nmcli's networks have a percentage, and the connected one a star" {
     // Lines that aren't networks are left out.
     parseNmcli("Error: NetworkManager is not running.\n\n*:\n :6\n :x:2437 MHz:50\n", &scan);
     try std.testing.expectEqual(0, scan.count);
+}
+
+test "iw tells which bands the radios have" {
+    const both = parseBands("Wiphy phy0\n\tBand 1:\n\t\tFrequencies:\n\t\t\t* 2412.0 MHz [1] (20.0 dBm)\n\tBand 2:\n\t\t\t* 5180 MHz [36] (23.0 dBm) (no IR)\n").?;
+    try std.testing.expect(both.contains(.ghz_2_4) and both.contains(.ghz_5));
+    const one = parseBands("\t\t\t* 2412 MHz [1] (20.0 dBm)\n\t\t\t* 5180 MHz [36] (disabled)\n").?;
+    try std.testing.expect(one.contains(.ghz_2_4) and !one.contains(.ghz_5));
+    try std.testing.expectEqual(null, parseBands("command not understood"));
 }
 
 test "frequencies map to channels" {

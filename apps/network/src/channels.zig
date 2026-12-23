@@ -16,6 +16,8 @@ const Band = scans.Band;
 /// How often the scan runs again while the chart shows, and otherwise for the link's channel.
 pub const scan_every_ms = 10_000;
 pub const scan_idle_ms = 30_000;
+/// From this age on the chart says how old it is, also when no scan has failed.
+const old_ms = 60_000;
 const scan_timeout_ms = 15_000;
 /// The chart's drawing: room above the bars, the tallest bar, the channel numbers below
 /// them and the line under it all.
@@ -34,6 +36,7 @@ const Source = enum { iw, nmcli, iw_dump };
 
 // Too large for the stack.
 var scan_output: [256 * 1024]u8 = undefined;
+var bands_output: [64 * 1024]u8 = undefined;
 
 /// F, X, Z and C or the arrows; Shift doesn't change what a letter does. Null for other keys.
 pub fn navOf(event: kit.KeyEvent) ?kit.Nav {
@@ -76,6 +79,17 @@ pub const Channels = struct {
     scan: scans.Scan = .{},
     /// A scan has finished, so the readings are real.
     scanned: bool = false,
+    /// The time since the readings came.
+    age_ms: u32 = 0,
+    /// Every source failed since then, so the readings are only those of before.
+    failed: bool = false,
+    /// The readings are what the kernel kept, and networks may be missing.
+    is_partial: bool = false,
+    /// The bands that this device can receive, once iw has told them.
+    bands: ?scans.Bands = null,
+    bands_job: ?Job = null,
+    /// Whether it may use the Wi-Fi. In the emulator it reads only files.
+    may_scan: bool = true,
     problem: ?Problem = .scanning,
     reason_buffer: [160]u8 = undefined,
     reason_len: usize = 0,
@@ -100,8 +114,27 @@ pub const Channels = struct {
         return scans.readingAt(&self.scan, self.band, self.channel());
     }
 
+    /// Whether the readings may no longer be true.
+    fn isOld(self: *const Channels) bool {
+        return self.failed or self.age_ms >= old_ms;
+    }
+
+    /// Whether this device has no radio for the band, so that its channels only look empty. A
+    /// network that was seen there says more than iw.
+    fn isDeaf(self: *const Channels) bool {
+        const bands = self.bands orelse return false;
+        return !bands.contains(self.band) and scans.busiest(&self.scan, self.band) == 0;
+    }
+
+    /// Time has passed.
+    pub fn age(self: *Channels, elapsed_ms: u32) void {
+        self.since_scan_ms +|= elapsed_ms;
+        self.age_ms +|= elapsed_ms;
+    }
+
     /// The channel of the network this device is connected to.
     pub fn linkChannel(self: *const Channels) ?u8 {
+        if (self.isOld()) return null;
         const network = self.scan.associated() orelse return null;
         return (network.place() orelse return null).channel;
     }
@@ -110,6 +143,9 @@ pub const Channels = struct {
     fn apply(self: *Channels, source: Source, text: []const u8) void {
         if (source == .nmcli) scans.parseNmcli(text, &self.scan) else scans.parse(text, &self.scan);
         self.scanned = true;
+        self.age_ms = 0;
+        self.failed = false;
+        self.is_partial = source == .iw_dump;
         self.problem = null;
         if (self.moved) return;
         const network = self.scan.associated() orelse return;
@@ -128,8 +164,25 @@ pub const Channels = struct {
     /// Reads a scan saved in a file, as in the emulator.
     pub fn readFile(self: *Channels, io: std.Io, path: []const u8) void {
         self.since_scan_ms = 0;
-        const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch return self.fail(.failed, "There is no saved scan to read.");
+        const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch {
+            self.failed = true;
+            return self.fail(.failed, "There is no saved scan to read.");
+        };
         self.apply(.iw, text);
+    }
+
+    /// Asks once which bands this device can receive, which needs no root and sends nothing.
+    fn askBands(self: *Channels, io: std.Io) void {
+        if (self.bands_job != null) return;
+        self.bands_job = .init(io, &bands_output);
+        _ = self.bands_job.?.start(&.{ self.iw, "phy" }, scan_timeout_ms);
+    }
+
+    fn takeBands(self: *Channels) bool {
+        const job = if (self.bands_job) |*job| job else return false;
+        if (!job.finished()) return false;
+        if (job.outcome == .exited and job.code == 0) self.bands = scans.parseBands(job.output());
+        return self.bands != null;
     }
 
     fn startCommand(self: *Channels, interface: []const u8) void {
@@ -145,11 +198,22 @@ pub const Channels = struct {
     /// Scans in the background, with the first source that works.
     pub fn startScan(self: *Channels, io: std.Io, interface: []const u8) void {
         self.since_scan_ms = 0;
+        if (!self.may_scan) return self.fail(.failed, "Scanning is turned off here.");
+        self.askBands(io);
         if (self.job == null) self.job = .init(io, &scan_output);
         if (self.job.?.isRunning()) return;
         self.source = .iw;
         self.problem = .scanning;
         self.startCommand(interface);
+    }
+
+    fn isAsking(self: *const Channels) bool {
+        return if (self.bands_job) |*job| job.isRunning() else false;
+    }
+
+    /// Whether something runs whose answer poll takes.
+    pub fn isBusy(self: *const Channels) bool {
+        return self.isScanning() or self.isAsking();
     }
 
     pub fn isScanning(self: *const Channels) bool {
@@ -158,8 +222,9 @@ pub const Channels = struct {
 
     /// Takes the scan's output once it is there. Returns true when something changed.
     pub fn poll(self: *Channels, interface: []const u8) bool {
-        const job = if (self.job) |*job| job else return false;
-        if (!job.finished()) return false;
+        const has_bands = self.takeBands();
+        const job = if (self.job) |*job| job else return has_bands;
+        if (!job.finished()) return has_bands;
         switch (job.outcome) {
             .exited => {
                 if (job.code == 0) {
@@ -176,7 +241,10 @@ pub const Channels = struct {
         self.source = switch (self.source) {
             .iw => .nmcli,
             .nmcli => .iw_dump,
-            .iw_dump => return true,
+            .iw_dump => {
+                self.failed = true;
+                return true;
+            },
         };
         self.startCommand(interface);
         return true;
@@ -208,7 +276,7 @@ pub const Channels = struct {
             const x = rect.x + place.x;
             const count = scans.readingAt(&self.scan, self.band, number).count;
             const height = scans.barHeight(count, most, chart_height);
-            const color = if (index == selected) theme.highlight else theme.main;
+            const color = if (index == selected) theme.highlight else if (self.isOld()) theme.disabled else theme.main;
             canvas.fill(.{ .x = x, .y = bottom - height, .w = place.w, .h = height }, color);
             if (!labelShows(self.band, index, selected)) continue;
             var label: [4]u8 = undefined;
@@ -237,6 +305,17 @@ pub const Channels = struct {
         } });
     }
 
+    /// What the chart is: how old when it is no longer current, whether some may be missing, or
+    /// what its bars count.
+    fn caption(self: *const Channels, ui: *kit.Ui) []const u8 {
+        if (self.scanned and self.isOld()) {
+            const seconds = self.age_ms / 1000;
+            const start = if (self.failed) "Scan failed. " else "";
+            return if (seconds < 100) ui.print("{s}This is {d} s old.", .{ start, seconds }) else ui.print("{s}This is {d} min old.", .{ start, @min(seconds / 60, 999) });
+        }
+        return if (self.is_partial) "Cached. Some may be missing." else "Networks Per Channel";
+    }
+
     /// The selected channel's count and strongest signal.
     fn readings(self: *const Channels, ui: *kit.Ui) *kit.ui.Element {
         if (!self.scanned) return ui.emptyState("Scanning...", .{});
@@ -260,9 +339,10 @@ pub const Channels = struct {
             .{ .key = "B", .action = "Band" },
             .{ .key = "Esc", .action = "Back" },
         });
+        if (self.isDeaf()) return ui.add(ui.emptyState(ui.print("This device has no {s} Wi-Fi.", .{self.band.label()}), .{ .detail = "Networks there don't show here." }));
         ui.add(.{
             ui.row().paddingX(.small).children(.{
-                ui.text("Networks Per Channel"),
+                ui.text(self.caption(ui)).color(if (self.scanned and self.isOld()) .highlight else .text),
                 ui.spacer(),
                 ui.textf("Ch {d}", .{self.channel()}).color(.highlight),
             }),
@@ -288,7 +368,7 @@ const FakeScanners = struct {
         const io = std.testing.io;
         try self.directory.dir.writeFile(io, .{
             .sub_path = name,
-            .data = try std.fmt.bufPrint(&text, "#!/bin/sh\necho \"{s} $*\" >> '{s}/calls'\n{s}\n", .{ name, folder, script }),
+            .data = try std.fmt.bufPrint(&text, "#!/bin/sh\n[ \"$1\" = phy ] && exit 1\necho \"{s} $*\" >> '{s}/calls'\n{s}\n", .{ name, folder, script }),
             .flags = .{ .permissions = .executable_file },
         });
         return std.fmt.bufPrint(buffer, "{s}/{s}", .{ folder, name });
@@ -373,6 +453,69 @@ test "as root iw scans, in dBm; without nmcli the kernel's last scan is read" {
         try std.testing.expectEqual(1, channels.scan.count);
         try expectStrongest("-58 dBm", channels);
     }
+}
+
+fn expectCaption(expected: []const u8, channels: *const Channels) !void {
+    const canvas = struct {
+        var value: kit.Canvas = .{};
+    };
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&canvas.value, .{ .theme = &theme, .status = .{} });
+    try std.testing.expectEqualStrings(expected, channels.caption(&ui));
+    channels.view(&ui);
+    ui.end();
+}
+
+test "after a failed scan the chart says so, and how old it is" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var fake: FakeScanners = .{ .directory = std.testing.tmpDir(.{}) };
+    defer fake.directory.cleanup();
+    const channels = &test_channels;
+    const io = std.testing.io;
+    try fake.scan(channels, "printf 'BSS 02:00:00:00:00:01(on wlan0) -- associated\n\tfreq: 2437\n\tsignal: -52.00 dBm\n'", null);
+    channels.age(10_000);
+    try expectCaption("Networks Per Channel", channels);
+    try std.testing.expectEqual(6, channels.linkChannel().?);
+    channels.iw = "qubix-no-such-iw";
+    channels.startScan(io, "wlan0");
+    // The next source may still answer.
+    try expectCaption("Networks Per Channel", channels);
+    for (0..2000) |_| {
+        _ = channels.poll("wlan0");
+        if (!channels.isScanning()) break;
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    channels.age(15_000);
+    try expectCaption("Scan failed. This is 25 s old.", channels);
+    try std.testing.expectEqual(null, channels.linkChannel());
+    channels.age(200_000);
+    try expectCaption("Scan failed. This is 3 min old.", channels);
+    // Without a failure too, as when a scan hangs.
+    channels.failed = false;
+    try expectCaption("This is 3 min old.", channels);
+    // What the kernel kept may be the connected network alone.
+    try fake.scan(channels, iw_without_root, null);
+    try expectCaption("Cached. Some may be missing.", channels);
+}
+
+test "a band without a radio isn't an empty band" {
+    const channels = &test_channels;
+    channels.* = .{ .scanned = true, .problem = null, .band = .ghz_5 };
+    try std.testing.expect(!channels.isDeaf());
+    channels.bands = scans.parseBands("\t\t\t* 2412.0 MHz [1] (20.0 dBm)\n\t\t\t* 5180 MHz [36] (disabled)\n");
+    try std.testing.expect(channels.isDeaf());
+    try expectCaption("Networks Per Channel", channels);
+    channels.band = .ghz_2_4;
+    try std.testing.expect(!channels.isDeaf());
+}
+
+test "without leave to use the Wi-Fi no program runs" {
+    const channels = &test_channels;
+    channels.* = .{ .may_scan = false };
+    channels.startScan(std.testing.io, "wlan0");
+    try std.testing.expect(channels.job == null and channels.bands_job == null);
+    try std.testing.expectEqualStrings("Scanning is turned off here.", channels.reason_buffer[0..channels.reason_len]);
+    try std.testing.expect(!chartShows(channels));
 }
 
 test "a scan that can't run says why" {

@@ -27,13 +27,22 @@ The app scans by itself, with `iw` or `nmcli`.
 
 - A percentage shows as one, such as `87%`, and is never converted to dBm.
 - When nothing can scan, a note says why in place of the chart.
-- The chart has channels 1 to 13 of 2.4 GHz and 36 to 165 of 5 GHz. This device is [2.4 GHz only](../5-hardware.md), so its 5 GHz chart stays
-  empty.
+- The chart has channels 1 to 13 of 2.4 GHz and 36 to 165 of 5 GHz. This device is [2.4 GHz only](../5-hardware.md), so in place of the 5 GHz
+  chart it says `This device has no 5 GHz Wi-Fi.`
+
+| Choice | Why |
+| --- | --- |
+| After a failed scan, or without a new one for a minute, the bars are dimmed and the line above says how old they are. The line `Link` leaves out the channel. | Old readings look like new ones otherwise. The last ones are still of use, so they stay. |
+| Readings that the kernel had kept say `Cached. Some may be missing.` | They can be the connected network alone. |
+| A band that no radio here receives has a sentence, not an empty chart. If `iw` doesn't tell the bands, the chart shows. | An empty chart looks like a free band. |
+| The guide says that few networks mean neither a free channel nor an allowed one. | A bar counts networks, not traffic. The channels that are allowed depend on the country. |
+| In the emulator nothing scans without `QUBIX_HARDWARE=real`. | A scan sends on the radio of that computer. |
 
 The [README of Network](../../../apps/network/README.md) says how it works: the files of Linux that it reads, and the scans.
 
 Network was **tested** headless, without a screen, with simulated files and programs, and in a Linux container with two links on one network
-and a tunnel. The connection and the scan were checked on the device on Dec 21, 2026. Scanning with `nmcli` **hasn't been tried there**.
+and a tunnel. The connection and the scan were checked on the device on Dec 21, 2026. Scanning with `nmcli`, the bands that `iw phy` lists and a
+failed scan **haven't been tried there**.
 
 ## SSH
 

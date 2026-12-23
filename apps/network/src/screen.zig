@@ -90,13 +90,13 @@ pub const Network = struct {
     }
 
     pub fn tickInterval(self: *const Network) ?u32 {
-        if (self.wifi.isScanning()) return busy_poll_ms;
+        if (self.wifi.isBusy()) return busy_poll_ms;
         return @min(refresh_ms -| self.since_refresh_ms, self.scanInterval() -| self.wifi.since_scan_ms);
     }
 
     pub fn tick(self: *Network, elapsed_ms: u32) void {
         self.since_refresh_ms +|= elapsed_ms;
-        self.wifi.since_scan_ms +|= elapsed_ms;
+        self.wifi.age(elapsed_ms);
         _ = self.wifi.poll(self.interface());
         if (self.since_refresh_ms >= refresh_ms) self.refresh();
         if (!self.wifi.isScanning() and self.wifi.since_scan_ms >= self.scanInterval()) self.scan();

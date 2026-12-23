@@ -10,6 +10,8 @@ var network: Network = undefined;
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     network = .{ .io = init.io, .root = environment.get("QUBIX_LINUX_ROOT") orelse "", .scan_file = environment.get("QUBIX_WIFI_SCAN") };
+    // Reading the addresses is harmless, but a scan uses the radio of the computer.
+    network.wifi.may_scan = kit.hardware.mayUse(environment);
     network.refresh();
     try kit.run(init, &network);
 }
