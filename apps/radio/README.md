@@ -92,6 +92,7 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 | `TZ`, `/etc/localtime` | They give the time zone. |
 | `QUBIX_SDR=sample` | It plays the invented band. |
 | `QUBIX_RTL_TCP` | It names a program to run in place of `rtl_tcp`. |
+| `QUBIX_HARDWARE` | With `real` the app uses a receiver in the emulator too, and with `none` never. |
 | `QUBIX_AUDIO_OUT` | It chooses the player, or `off`. |
 
 `radio.conf` has lines such as `station 145.500 nfm Calling Channel`. `correction` says by how many millionths the receiver is off, and is only set there.
@@ -116,6 +117,6 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 | --- | --- |
 | `./qubix test radio` | It runs the tests, and then the app without a screen. |
 | `zig build`, then `cd emulator && cargo run -- ../zig-out/bin/qubix-radio` | It plays the invented band in the emulator. |
-| `zig-out/bin/qubix-radio --check` | It listens for five seconds at 98.5 MHz, and says how many samples came and how strong the signal is. |
+| `zig-out/bin/qubix-radio --check` | It does nothing in the emulator. Elsewhere it listens for five seconds at 98.5 MHz, and says how many samples came and how strong the signal is. |
 
 The tests send the invented band through the whole chain and measure the tones in the sound. A small server stands in for `rtl_tcp`.

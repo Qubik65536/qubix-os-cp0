@@ -598,7 +598,7 @@ receives.
 | 5 | Press N some times, and then B. | It stops at stations that you can hear, and not beside them. | |
 | 6 | Hold C for some seconds and let go. | The numbers run, and the sound is back within half a second. | |
 | 7 | Press Enter and N, type a name, and press Enter. Quit and open the app again. | It plays the same station. The name is in the list. | |
-| 8 | Type `121.5` or an airport's frequency near you, and press F and X. | It shows AM, and you hear silence or a voice. With squelch `Off` you hear noise. | |
+| 8 | Look up first whether you may listen to aircraft where you are, and skip this step if not. Type the frequency of the weather or information recording of an airport near you, and press F and X. | While you type, a line says the frequency in MHz. Then it shows AM, and you hear silence or a voice. With squelch `Off` you hear noise. | |
 | 9 | Use NFM with a handheld radio, if you may use one. | The voice is clear. It is silent when the radio stops sending. | |
 | 10 | Hold Esc, open Editor and type for a while. | The sound goes on without gaps. | |
 | 11 | Open Aircraft. | It says `Radio lets go of the receiver.`, and Aircraft works within three seconds. | |

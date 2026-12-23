@@ -62,18 +62,29 @@ pub fn writeHz(hz: u32, buffer: []u8) []const u8 {
     return text[0..length];
 }
 
-/// Reads a frequency: 98.5 in MHz, or a number over the highest one, such as 145500, in kHz.
-pub fn parseHz(text: []const u8) ?u32 {
+/// A typed frequency: 98.5 is in MHz, and a number over the highest one, such as 145500, in kHz.
+pub const Typed = struct {
+    is_khz: bool = false,
+    /// Null when it isn't a number, or one that the receiver can't tune to.
+    hz: ?u32 = null,
+};
+
+pub fn readTyped(text: []const u8) Typed {
     var buffer: [16]u8 = undefined;
     const trimmed = std.mem.trim(u8, text, " ");
-    if (trimmed.len == 0 or trimmed.len > buffer.len) return null;
+    if (trimmed.len == 0 or trimmed.len > buffer.len) return .{};
     for (trimmed, buffer[0..trimmed.len]) |character, *kept| {
-        if (!std.ascii.isDigit(character) and character != '.' and character != ',') return null;
+        if (!std.ascii.isDigit(character) and character != '.' and character != ',') return .{};
         kept.* = if (character == ',') '.' else character;
     }
-    const value = std.fmt.parseFloat(f64, buffer[0..trimmed.len]) catch return null;
-    const hz = @round(value * @as(f64, if (value * 1e6 > highest_hz) 1e3 else 1e6));
-    return if (hz >= lowest_hz and hz <= highest_hz) @intFromFloat(hz) else null;
+    const value = std.fmt.parseFloat(f64, buffer[0..trimmed.len]) catch return .{};
+    const is_khz = value * 1e6 > highest_hz;
+    const hz = @round(value * @as(f64, if (is_khz) 1e3 else 1e6));
+    return .{ .is_khz = is_khz, .hz = if (hz >= lowest_hz and hz <= highest_hz) @intFromFloat(hz) else null };
+}
+
+pub fn parseHz(text: []const u8) ?u32 {
+    return readTyped(text).hz;
 }
 
 /// A band that is the same in many countries.
@@ -87,10 +98,11 @@ pub const Band = struct {
     step_khz: f64,
 };
 
-/// The limits are the widest that a region has. Seek stays within them.
+/// The limits are the widest that a region has. Seek stays within them. The airband opens at its lower
+/// end, as a choice in a list mustn't lead to the emergency channel.
 pub const bands = [_]Band{
     .{ .name = "FM Broadcast", .from = 87_500_000, .to = 108_000_000, .start = 98_500_000, .mode = .fm, .step_khz = 100 },
-    .{ .name = "Airband", .from = 118_000_000, .to = 137_000_000, .start = 121_500_000, .mode = .am, .step_khz = 25 },
+    .{ .name = "Airband", .from = 118_000_000, .to = 137_000_000, .start = 118_000_000, .mode = .am, .step_khz = 25 },
     .{ .name = "2 m Amateur", .from = 144_000_000, .to = 148_000_000, .start = 145_500_000, .mode = .nfm, .step_khz = 12.5 },
     .{ .name = "433 MHz", .from = 433_050_000, .to = 434_790_000, .start = 433_920_000, .mode = .nfm, .step_khz = 25 },
 };
@@ -98,6 +110,15 @@ pub const bands = [_]Band{
 pub fn bandOf(hz: u32) ?*const Band {
     for (&bands) |*band| if (hz >= band.from and hz <= band.to) return band;
     return null;
+}
+
+const emergency_hz = 121_500_000;
+/// Voices are heard this far beside the middle of a channel.
+const beside_hz = 5_000;
+
+/// Whether this is the emergency channel of aircraft, which is the same everywhere.
+pub fn isEmergency(hz: u32) bool {
+    return hz > emergency_hz - beside_hz and hz < emergency_hz + beside_hz;
 }
 
 pub const Name = kit.Text(max_name);
@@ -236,6 +257,16 @@ test "frequencies are written and read" {
     }
 }
 
+test "a typed number says its unit, and the emergency channel is known" {
+    try std.testing.expectEqual(Typed{ .is_khz = false, .hz = 145_500_000 }, readTyped("145.5"));
+    try std.testing.expectEqual(Typed{ .is_khz = true, .hz = 145_500_000 }, readTyped("145500"));
+    // On the way to 145500 the number is in kHz already, but too low.
+    try std.testing.expectEqual(Typed{ .is_khz = true, .hz = null }, readTyped("14550"));
+    try std.testing.expectEqual(Typed{}, readTyped("14.5.5"));
+    for ([_]u32{ 121_500_000, 121_498_000, 121_504_999 }) |hz| try std.testing.expect(isEmergency(hz));
+    for ([_]u32{ 121_491_667, 121_508_333, 121_525_000, 118_000_000 }) |hz| try std.testing.expect(!isEmergency(hz));
+}
+
 test "the file brings everything back, and names the line of a mistake" {
     var settings: Settings = .{ .hz = 145_012_500, .mode = .nfm, .correction = -23 };
     settings.step[2] = stepIndex(8.33).?;
@@ -275,8 +306,9 @@ test "the longest file fits" {
     try settings.write(&writer);
 }
 
-test "every band opens inside its limits, with a step that exists" {
+test "every band opens inside its limits, with a step that exists, and not on the emergency channel" {
     for (&bands) |*band| {
+        try std.testing.expect(@abs(@as(i64, band.start) - 121_500_000) > 25_000);
         try std.testing.expectEqual(band, bandOf(band.start).?);
         try std.testing.expect(stepIndex(band.step_khz) != null);
     }

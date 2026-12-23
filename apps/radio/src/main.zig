@@ -5,7 +5,7 @@
 //! from its samples. `qubix-radio --check` says line by line what it finds of the receiver.
 //!
 //! QUBIX_SDR=sample plays an invented band, which the emulator also does. QUBIX_RTL_TCP names a program
-//! for rtl_tcp.
+//! for rtl_tcp. The emulator leaves a real receiver alone, unless QUBIX_HARDWARE is "real".
 
 const std = @import("std");
 const kit = @import("kit");
@@ -32,9 +32,21 @@ fn zoneOf(io: std.Io, environment: *const std.process.Environ.Map, buffer: []u8)
     return buffer[0..length];
 }
 
+/// The variable that names a program for rtl_tcp.
+const stand_in = "QUBIX_RTL_TCP";
+
+/// Where the samples come from: "sample", or nothing for the receiver. An app that may not use the
+/// hardware never gets the receiver by itself.
+fn sourceName(environment: *const std.process.Environ.Map) []const u8 {
+    const asked = environment.get("QUBIX_SDR") orelse "";
+    if (asked.len > 0) return asked;
+    return if (kit.rtl_sdr.mayStart(environment, stand_in)) "" else "sample";
+}
+
 /// Listens for five seconds. It says how much came and how strong the station is.
-fn check(io: std.Io) void {
+fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
+    if (!kit.rtl_sdr.mayStart(environment, stand_in)) return out.line("receiver", "not used here. QUBIX_HARDWARE=real allows it", .{});
     out.line("program", "{s}", .{tuner.program});
     tuner.start();
     defer tuner.stop();
@@ -78,15 +90,15 @@ pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     var zone_buffer: [256]u8 = undefined;
     radio.init(.init(io, environment, dsp.audio_rate, ""), emphasis(zoneOf(io, environment, &zone_buffer)));
-    tuner.init(io, environment.get("QUBIX_RTL_TCP") orelse "rtl_tcp", radio.tuned_hz);
+    const program = environment.get(stand_in) orelse "";
+    tuner.init(io, if (program.len > 0) program else "rtl_tcp", radio.tuned_hz);
     tuner.receiver.share(environment, "radio");
-    if (try kit.caps.Check.isAsked(init)) return check(io);
+    if (try kit.caps.Check.isAsked(init)) return check(io, environment);
     if (kit.paths.config(environment, "radio.conf", &path_buffer)) |path| {
         radio.system = .{ .io = io, .path = path };
         radio.load();
     }
-    const is_emulated = environment.get("QUBIX_FRAMEBUFFER") != null and environment.get("QUBIX_RTL_TCP") == null;
-    const source = environment.get("QUBIX_SDR") orelse if (is_emulated) "sample" else "";
+    const source = sourceName(environment);
     if (std.mem.eql(u8, source, "sample")) {
         radio.source = .{ .sample = .{} };
     } else if (source.len == 0) {
@@ -106,6 +118,18 @@ test "the time zone says how high notes are raised" {
     try std.testing.expectEqual(75, emphasis("Asia/Seoul"));
     try std.testing.expectEqual(50, emphasis("../usr/share/zoneinfo/Europe/Paris"));
     try std.testing.expectEqual(50, emphasis(""));
+}
+
+test "only the device takes the receiver by itself" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqualStrings("", sourceName(&environment));
+    try environment.put("QUBIX_HARDWARE", "none");
+    try std.testing.expectEqualStrings("sample", sourceName(&environment));
+    try environment.put(stand_in, "./rtl_tcp");
+    try std.testing.expectEqualStrings("", sourceName(&environment));
+    try environment.put("QUBIX_SDR", "sample");
+    try std.testing.expectEqualStrings("sample", sourceName(&environment));
 }
 
 test {

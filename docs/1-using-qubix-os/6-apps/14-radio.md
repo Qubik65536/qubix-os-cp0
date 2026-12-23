@@ -49,7 +49,8 @@ You need a USB receiver with a chip called **RTL2832U**, and an antenna. [Aircra
 1. Open Radio. The first time it starts at 98.5 MHz, and later at the station you had last.
 2. Press **N**. It stops at the next strong station. Any key stops it earlier.
 
-If you know the frequency, type it, such as `98.5`, and press **Enter**.
+If you know the frequency, type it, such as `98.5`, and press **Enter**. A number over 1766 is in kHz, such as `145500`. The line below says
+which frequency it is, such as `This is 145.500 MHz.`
 
 ### Save a Station
 
@@ -58,8 +59,16 @@ If you know the frequency, type it, such as `98.5`, and press **Enter**.
 
 ### Listen to Something Other Than Broadcast
 
-1. Press **Enter** and choose one of the bands below your stations, such as **Airband**.
-2. Raise the squelch with **F** until the noise stops. You then hear only signals.
+> [!IMPORTANT]
+> **First look up the rules of the country where you are.** They say what you may listen to, and what you may record, use or pass
+> on. In some countries listening to aircraft, police or other people's calls is forbidden. Broadcast stations are meant for everyone.
+
+1. Press **Enter** and choose one of the bands below your stations, such as **2 m Amateur**.
+2. Tune with **Z** and **C**, or type a frequency.
+3. Raise the squelch with **F** until the noise stops. You then hear only signals.
+
+**Airband** opens at 118 MHz, its lower end. `Emergency Channel` appears at 121.5 MHz. Aircraft in danger call there, so the band
+doesn't open on it.
 
 **FM** is for broadcast, **NFM** (narrow FM) for handheld radios, and **AM** for aircraft. In these bands Radio sets it by
 itself.
@@ -84,7 +93,7 @@ itself.
 ## Good to Know
 
 - **It plays on** while you use other apps: hold Esc to go Home. After you leave Aircraft it goes on by itself.
-- **The rules differ by country.** They say what you may listen to, and what you may tell others about it. Look them up.
+- **The rules differ by country.** See [Listen to Something Other Than Broadcast](#listen-to-something-other-than-broadcast).
 - **Limits:** Radio keeps 64 stations, and tunes from 24 to 1766 MHz.
 - **File:** `~/.config/qubix/radio.conf` has one station in each line, such as `station 98.500 fm Example`. Close Radio
   before you edit it. If all stations stand a little beside their frequency, change the number after `correction`. It counts in

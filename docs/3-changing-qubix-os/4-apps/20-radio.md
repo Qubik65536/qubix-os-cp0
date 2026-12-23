@@ -12,6 +12,7 @@ Radio plays FM, narrow FM and AM from a USB receiver, and shows the band around 
 
 - It is a **software-defined radio**: the receiver sends raw samples of a piece of the band, and Qubix OS makes the sound and the picture from them. It never sends.
 - The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger.
+- The emulator plays an invented band, and never starts a real receiver by itself.
 - When something is missing it shows the same messages as [Aircraft](19-aircraft.md), and tries again every 5 seconds.
 
 ## Decisions
@@ -32,8 +33,11 @@ These are all from Dec 22, 2026.
 | The volume is the system's. | Fn+S and Fn+D work everywhere. A second volume would be one more thing to look for. |
 | B and N seek down and up. | N is next, and B is beside it. It stays in the band and goes around it. Any key ends it, and Esc only that. |
 | A digit starts to type a frequency. | Nothing else needs digits here. The number is in MHz, or in kHz when it is over 1766. A frequency in a known band brings the band's mode. |
+| While you type, the field shows the unit, and a line says what Enter tunes to. | The field said MHz also for `145500`, which is in kHz. |
 | Enter opens the stations. | Enter opens what there is, as the songs in Music. N saves, R renames, D asks and deletes. |
 | Four bands come after the saved stations: FM Broadcast, Airband, 2 m Amateur and 433 MHz. | They are the same nearly everywhere. Real stations differ in each town, so none are listed. |
+| Airband opens at 118 MHz, and 121.5 MHz is called `Emergency Channel` wherever it shows, also with a name of your own. | It opened at 121.5 before. Aircraft in danger call there, and a choice in a list mustn't lead to it. |
+| The guide names the local rules before the steps for other bands. | In some countries receiving, using or passing on what isn't meant for everyone is forbidden. |
 | Stations are in `~/.config/qubix/radio.conf`. | Each has one line, which you can read and edit. With a mistake in it the file is left alone, the screen names the line, and changes last until the app quits. |
 | It plays on behind other apps, and Space stops it. | A radio is for listening while you do something else. Space also frees the receiver and the processor. |
 | **When two apps want the receiver, the one that came to the front last has it.** | What you look at should work. Radio falls silent when Aircraft opens, and goes on by itself when Aircraft leaves the front. Both say so. |

@@ -621,7 +621,9 @@ pub const Radio = struct {
         const strength = if (self.chain.signal()) |db| b.format("{d:.0} dB", .{db}) else "-- dB";
         const squelch = if (self.chain.squelch > 0) b.format("{d}", .{self.chain.squelch}) else "Off";
         const state, const role = self.stateText();
-        const name = if (settings.current()) |station| station.name.get() else if (stations.bandOf(settings.hz)) |band| band.name else "";
+        const is_emergency = stations.isEmergency(settings.hz);
+        const own = if (settings.current()) |station| station.name.get() else "";
+        const name = if (is_emergency) b.format("Emergency Channel{s}{s}", .{ if (own.len > 0) ", " else "", own }) else if (own.len > 0) own else if (stations.bandOf(settings.hz)) |band| band.name else "";
         return b.column(.{
             b.row(.{
                 b.paint(self, drawFrequency).grow().fillHeight(),
@@ -630,15 +632,27 @@ pub const Radio = struct {
                     b.row(.{ b.spacer(), b.text(b.format("{s}, Squelch {s}", .{ strength, squelch })).font(.small).color(.text) }),
                 }).width(152),
             }).height(2 * kit.small.lineHeight()),
-            b.row(.{ b.text(name).grow().ellipsis().color(.name), b.text(state).color(role) }).gap(.medium),
+            b.row(.{ b.text(name).grow().ellipsis().color(if (is_emergency) .highlight else .name), b.text(state).color(role) }).gap(.medium),
         });
     }
 
     fn typingHeader(self: *const Radio, b: kit.Builder) Element {
         const typing = &self.page.typing;
+        const typed = stations.readTyped(typing.field.text());
+        const is_emergency = if (typed.hz) |hz| stations.isEmergency(hz) else false;
+        var buffer: [16]u8 = undefined;
+        const line = if (typing.is_wrong)
+            "It has to be from 24 to 1766 MHz."
+        else if (is_emergency)
+            b.format("{s} MHz is the emergency channel.", .{stations.writeHz(typed.hz.?, &buffer)})
+        else if (typed.hz) |hz|
+            // What Enter would tune to, as a number can be in MHz or in kHz.
+            b.format("This is {s} MHz.", .{stations.writeHz(hz, &buffer)})
+        else
+            "Examples are 98.5, and 145500 in kHz.";
         return b.column(.{
-            b.inputWith(&typing.field, "MHz", .{ .invalid = typing.is_wrong }),
-            b.text(if (typing.is_wrong) "It has to be from 24 to 1766 MHz." else "Examples are 98.5, and 145500 in kHz.").color(if (typing.is_wrong) .highlight else .text),
+            b.inputWith(&typing.field, if (typed.is_khz) "kHz" else "MHz", .{ .invalid = typing.is_wrong }),
+            b.text(line).color(if (typing.is_wrong or is_emergency) .highlight else .text),
         });
     }
 
@@ -691,11 +705,13 @@ pub const Radio = struct {
             item.* = .{ .label = band.name, .value = b.format("From {s} {s}", .{ stations.writeHz(band.from, &buffer), modeName(band.mode) }) };
         }
         var buffer: [16]u8 = undefined;
+        const is_saved = self.list.selected < settings.count;
         const line = if (self.mistake > 0)
             b.format("Line {d} of radio.conf has a mistake.", .{self.mistake})
+        else if (is_saved and stations.isEmergency(settings.stations[self.list.selected].hz))
+            b.format("{s} MHz is the emergency channel.", .{stations.writeHz(settings.stations[self.list.selected].hz, &buffer)})
         else
             b.format("N saves {s} {s}.", .{ stations.writeHz(settings.hz, &buffer), modeName(settings.mode) });
-        const is_saved = self.list.selected < settings.count;
         var screen: kit.Screen = .{
             .title = "Radio / Stations",
             .body = b.column(.{
@@ -765,7 +781,7 @@ pub fn showExample(self: *Radio, io: std.Io, example: Example, tuner: *Tuner) vo
         .typing => {
             self.tick(5000);
             self.openTyping('1');
-            self.page.typing.field.setText("121.5");
+            self.page.typing.field.setText("145500");
         },
         .missing => {
             tuner.init(io, "rtl_tcp", 0);
@@ -825,6 +841,35 @@ test "keys tune, change the mode, the step and the squelch, and a frequency can 
     _ = press(app, .{ .named = .backspace });
     try std.testing.expect(app.page == .main);
     try std.testing.expectEqual(.quit, press(app, .{ .named = .esc }));
+}
+
+/// Whether some text of the frame has this in it.
+fn shows(app: *const Radio, wanted: []const u8) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, app);
+    for (0..ui.count) |index| switch (ui.element(@intCast(index)).content) {
+        .text => |text| if (std.mem.indexOf(u8, text, wanted) != null) return true,
+        else => {},
+    };
+    return false;
+}
+
+test "a typed frequency shows its unit, and the emergency channel its name" {
+    const app = startTest();
+    typeText(app, "145500");
+    try std.testing.expect(shows(app, "This is 145.500 MHz."));
+    _ = press(app, .{ .named = .esc });
+    typeText(app, "121.5");
+    try std.testing.expect(shows(app, "121.500 MHz is the emergency channel."));
+    try std.testing.expect(!shows(app, "Emergency Channel"));
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expect(shows(app, "Emergency Channel"));
+    // A name of the user's own doesn't hide it.
+    _ = try app.settings.add(.{ .hz = 121_500_000, .mode = .am, .name = .init("Guard") });
+    try std.testing.expect(shows(app, "Emergency Channel, Guard"));
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expect(shows(app, "121.500 MHz is the emergency channel."));
 }
 
 test "seek finds the next station, a key ends it, and it says when there is none" {
@@ -905,7 +950,7 @@ test "stations are saved, renamed and deleted, and the file is left alone when i
     // A band, and back to the station.
     typeText(app, "xx");
     _ = press(app, .{ .named = .enter });
-    try std.testing.expectEqual(121_500_000, app.settings.hz);
+    try std.testing.expectEqual(118_000_000, app.settings.hz);
     try std.testing.expectEqual(.am, app.settings.mode);
     _ = press(app, .{ .named = .enter });
     typeText(app, "ff");
