@@ -33,7 +33,7 @@ screen <- terminal.zig <- grid.zig <- PTY <- shell
 | Several | They are a program and its arguments, and are passed on unchanged. |
 
 On Linux Terminal opens `/dev/ptmx` and calls `fork`. The child makes the other end its controlling terminal, goes to the home folder and calls `execve`. `TERM` is `xterm`. `QUBIX_FRAMEBUFFER`,
-`QUBIX_CLOCK`, `COLUMNS` and `LINES` are taken out of the environment.
+`QUBIX_CLOCK`, `COLUMNS` and `LINES` are taken out of the environment. In the emulator `QUBIX_HARDWARE=none` takes their place, so that an app started from the shell still knows that it isn't on the device.
 
 ### Reading and Drawing
 

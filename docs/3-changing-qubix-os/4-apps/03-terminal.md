@@ -69,7 +69,8 @@ When line 1 is too long, `user@host` goes first, and then the folder keeps its e
 ![After a failed cat, Fish suggests git log in a dimmed colour.](../../pictures/terminal-fish.png)
 
 A line `profile fish` in `~/.config/qubix/terminal.conf` starts [Fish](https://fishshell.com) with a configuration of Terminal's own, with the same prompt and the colours of the theme. Right
-accepts a suggestion, and Tab completes. Without Fish, Terminal says so once and starts the usual shell.
+accepts a suggestion, and Tab completes. Without Fish, or when its configuration
+can't be written, Terminal says which of the two it is and names the shell that runs.
 
 | Choice | Why |
 | --- | --- |

@@ -34,8 +34,8 @@ These send a key to the program that Terminal would keep for itself:
 
 1. Type it, such as `ls`, which lists the files of the folder.
 2. Press **Enter**.
-3. If it starts with `sudo`, it changes the system and asks for your password. Nothing shows while you type it. Press
-   **Enter**.
+3. A command that starts with `sudo` runs with the rights of the administrator, so it can change or delete anything. Check it
+   first. It may ask for your password. Nothing shows while you type that. Press **Enter**.
 
 ### Read Wide Output
 
@@ -62,7 +62,8 @@ The program `starship` makes a richer prompt. If it is installed, Terminal uses 
 | `command not found` | The word is misspelled, or its program isn't installed. |
 | Esc doesn't leave Terminal. | Hold it for three seconds, or type `exit`. |
 | A program is cut off at the right. | Press Fn+6 for 80 columns. |
-| `fish isn't installed, so bash runs.` | Install it, as in step 1 above. |
+| `fish isn't installed, so bash runs.` | Install it, as in [Use the Fish Shell](#use-the-fish-shell). In place of `bash` you see the name of your own shell. |
+| `fish can't be set up, so bash runs.` | Fish is there, but Terminal can't write its files. The disk may be full. Delete files you don't need in [Files](01-files.md). |
 
 Another app may open Terminal for one command, such as SSH. When the command has ended, any key closes it.
 

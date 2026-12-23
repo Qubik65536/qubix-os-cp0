@@ -144,12 +144,13 @@ pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Env
 /// fish with the Qubix profile, or the user's shell with a notice that says why.
 pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) !ptys.Command {
     var fish_buffer: [max_path]u8 = undefined;
-    if (findProgram(io, environment, "fish", &fish_buffer)) |fish| {
-        if (fishCommand(arena, environment, fish, writeStarshipPreset(arena, io, environment))) |command| return command else |_| {}
+    const found = findProgram(io, environment, "fish", &fish_buffer);
+    if (found) |fish| {
+        if (fishCommand(arena, environment, fish, writeStarshipPreset(arena, io, environment))) |command| return command else |err| std.log.info("can't set up fish: {t}", .{err});
     }
     var command = try prepareShell(arena, io, environment);
     const shell = std.fs.path.basenamePosix(std.mem.span(command.path));
-    command.notice = try std.fmt.allocPrint(arena, "fish isn't installed, so {s} runs.", .{shell});
+    command.notice = try std.fmt.allocPrint(arena, "fish {s}, so {s} runs.", .{ if (found == null) "isn't installed" else "can't be set up", shell });
     return command;
 }
 
@@ -323,4 +324,8 @@ test "fish is found in PATH; without it the shell runs and says why" {
     try std.testing.expect(std.mem.endsWith(u8, std.mem.span(command.path), "/fish"));
     try std.testing.expectEqual(null, command.notice);
     try std.testing.expectEqualStrings("--init-command", std.mem.span(command.argv[2].?));
+    // Fish is there, and what it needs isn't: the notice doesn't send anyone to install it again.
+    _ = environment.swapRemove("HOME");
+    const unset = try prepareFish(arena.allocator(), io, &environment);
+    try std.testing.expectEqualStrings("fish can't be set up, so zsh runs.", unset.notice.?);
 }

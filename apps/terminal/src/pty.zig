@@ -51,6 +51,8 @@ pub fn programEnvironment(
     // A kit app started from the shell would otherwise draw into this app's frames.
     // The size comes from the PTY, never from old variables.
     for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "QUBIX_CLOCK", "COLUMNS", "LINES" }) |name| _ = map.swapRemove(name);
+    // Without the frame such an app would think that it is on the device.
+    if (!kit.hardware.mayUse(environment)) try map.put("QUBIX_HARDWARE", "none");
     for (unset) |name| _ = map.swapRemove(name);
     for (set) |pair| try map.put(pair[0], pair[1]);
     const block = try map.createPosixBlock(arena, .{});
