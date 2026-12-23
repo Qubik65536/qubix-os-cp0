@@ -98,8 +98,10 @@ Terminal=false
 - `Exec` is split into the program and its arguments as the specification says. No shell sees it. Codes for files to open, such as `%U`, are left out.
 - Entries with `NoDisplay=true` or `Hidden=true` don't show. A broken one is left out, and the log says why.
 - `Icon` names the picture: a path from `/usr/share/APPLaunch`, the name of a file in its `share/images`, or an absolute path.
-- The system reads the folder at its start. When an app leaves the front it looks at the folder's time, and reads the entries again only when that has
-  changed.
+- The system reads the folder at its start. When an app leaves the front it looks at the names, sizes and times of the entries and their pictures, and reads them
+  again only when one has changed. So it also notices an entry that was changed in place, which leaves the folder's own time as it was.
+- Texts of the list are kept once, however often it is read ([strings.zig](../../../system/strings.zig)). Home and paused apps may still point at an older list, so
+  they stay, and the same apps take no more memory at each return.
 - In `home.conf` such an app is `official:` and the name of its file, such as `official:tide-table`.
 - `QUBIX_DESKTOP_ENTRIES` names another folder. Only Linux reads the usual one.
 - The programs start in the folder above the entries. One with `Terminal=true` runs as a command in Terminal.

@@ -9,6 +9,7 @@ const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
 const desktop = @import("desktop.zig");
+const Strings = @import("strings.zig").Strings;
 
 const App = apps.App;
 
@@ -76,15 +77,17 @@ pub const Installed = struct {
     current: u1 = 0,
     count: usize = 0,
     official: desktop.Entries = .{},
+    /// The names and the paths of all apps. Reading the same apps again needs no memory.
+    strings: Strings = .{},
 
     /// Reads one app's folder. Its strings live as long as the system.
-    fn read(gpa: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, path: []const u8) !App {
+    fn read(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, path: []const u8) !App {
         var buffer: [2048]u8 = undefined;
         const conf = try folder.readFile(io, "app.conf", &buffer);
-        const name = try gpa.dupe(u8, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
+        const name = try self.strings.keep(gpa, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
         if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
-        const own_title = try gpa.dupe(u8, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
-        const program = try std.fs.path.join(gpa, &.{ path, program_name });
+        const own_title = try self.strings.keep(gpa, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
+        const program = try self.strings.keep(gpa, try std.fs.path.join(scratch, &.{ path, program_name }));
         _ = try folder.statFile(io, program_name, .{});
         const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
         return .{ .name = name, .own_title = own_title, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
@@ -108,8 +111,8 @@ pub const Installed = struct {
     }
 
     /// Adds the apps in the apps folder.
-    fn addOwn(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
-        const path = appsFolder(gpa, environment) orelse return;
+    fn addOwn(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
+        const path = appsFolder(scratch, environment) orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
         defer folder.close(io);
         var entries = folder.iterate();
@@ -121,8 +124,8 @@ pub const Installed = struct {
             }
             var app_folder = folder.openDir(io, entry.name, .{}) catch continue;
             defer app_folder.close(io);
-            const app_path = std.fs.path.join(gpa, &.{ path, entry.name }) catch continue;
-            self.add(read(gpa, io, app_folder, app_path) catch |err| {
+            const app_path = std.fs.path.join(scratch, &.{ path, entry.name }) catch continue;
+            self.add(self.read(gpa, scratch, io, app_folder, app_path) catch |err| {
                 std.log.info("left out the app in {s}: {t}", .{ app_path, err });
                 continue;
             });
@@ -147,15 +150,18 @@ pub const Installed = struct {
 
     /// Finds the installed apps, those of Qubix by name after those that come with the system, then
     /// the official ones by name. One that can't be read is left out, and the log says why. Call
-    /// findBundled first.
+    /// findBundled first. The system calls it each time an app quits, so only texts that are new stay
+    /// in the memory of `gpa`.
     pub fn load(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
         self.current +%= 1;
         self.count = self.bundled_count;
         const list = &self.lists[self.current];
         @memcpy(list[0..self.count], self.bundled[0..self.count]);
-        self.addOwn(gpa, io, environment);
+        var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer scratch.deinit();
+        self.addOwn(gpa, scratch.allocator(), io, environment);
         std.mem.sort(App, list[self.bundled_count..self.count], {}, byName);
-        self.official.refresh(gpa, io, environment);
+        self.official.refresh(gpa, scratch.allocator(), io, environment, &self.strings);
         self.addOfficial();
     }
 
@@ -487,7 +493,34 @@ test "the pictures of the list before last while the entries are read again" {
     try std.testing.expectEqualDeep(copy, list[1].picture.?.*);
 }
 
-test "the entries are read again only after their folder has changed" {
+test "reading the same apps again takes no more memory, and what an older list named stays" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    try sample.install("pet", "title = My Pet\n");
+    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=tide\nExec=/opt/tide --now \"a b\"\n");
+    try addEntry(&sample, "log.desktop", "[Desktop Entry]\nName=log\nExec=/usr/bin/tail -f log\nTerminal=true\n");
+    var counted: std.testing.FailingAllocator = .init(sample.arena.allocator(), .{});
+    const gpa = counted.allocator();
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    installed.load(gpa, std.testing.io, &sample.environment);
+    const pet = installed.all()[apps.bundled.len];
+    const allocated = counted.allocated_bytes;
+    for (0..20) |_| installed.load(gpa, std.testing.io, &sample.environment);
+    // Also when the entries are read again.
+    for (0..20) |_| {
+        installed.official.seen = null;
+        installed.load(gpa, std.testing.io, &sample.environment);
+    }
+    try std.testing.expectEqual(allocated, counted.allocated_bytes);
+    try std.testing.expectEqual(pet.name.ptr, installed.all()[apps.bundled.len].name.ptr);
+    try sample.directory.dir.deleteTree(std.testing.io, "pet");
+    for (0..3) |_| installed.load(gpa, std.testing.io, &sample.environment);
+    try std.testing.expectEqualStrings("My Pet", pet.own_title);
+}
+
+test "the entries are read again only after a change, also one in place" {
     // Official apps are for Linux, and Windows may date a folder late.
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -504,13 +537,29 @@ test "the entries are read again only after their folder has changed" {
     try sample.directory.dir.setTimestamps(io, "launcher/applications", .{ .modify_timestamp = old });
     sample.load(&installed);
     try expectNames(&installed, &.{"tide"});
-    // A file written in place doesn't change its folder. A package always puts in a new one.
-    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=ebb\nExec=/opt/tide\n");
+    // Without a change nothing is read: the pictures stay in their set.
+    const set = installed.official.set;
     sample.load(&installed);
-    try expectNames(&installed, &.{"tide"});
+    try std.testing.expectEqual(set, installed.official.set);
+    // A file written in place doesn't change its folder.
+    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=low tide\nExec=/opt/tide\nIcon=tide.png\n");
+    try sample.directory.dir.setTimestamps(io, "launcher/applications", .{ .modify_timestamp = old });
+    sample.load(&installed);
+    try expectNames(&installed, &.{"low tide"});
+    try std.testing.expectEqual(null, installed.all()[apps.bundled.len].picture);
+    // Nor does its picture, which came later, and then changed too.
+    var buffer: [128]u8 = undefined;
+    const picture = try pictureFile(&buffer);
+    try sample.directory.dir.createDirPath(io, "launcher/share/images");
+    try sample.write("launcher/share/images/tide.png", .{}, picture);
+    sample.load(&installed);
+    try std.testing.expect(installed.all()[apps.bundled.len].picture != null);
+    try sample.write("launcher/share/images/tide.png", .{}, picture[0 .. picture.len - 20]);
+    sample.load(&installed);
+    try std.testing.expectEqual(null, installed.all()[apps.bundled.len].picture);
     try addEntry(&sample, "chart.desktop", "[Desktop Entry]\nName=chart\nExec=/opt/chart\n");
     sample.load(&installed);
-    try expectNames(&installed, &.{ "chart", "ebb" });
+    try expectNames(&installed, &.{ "chart", "low tide" });
     try sample.directory.dir.deleteTree(io, "launcher");
     sample.load(&installed);
     try expectNames(&installed, &.{});

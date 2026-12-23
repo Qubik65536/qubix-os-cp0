@@ -8,6 +8,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const Strings = @import("strings.zig").Strings;
 
 const App = apps.App;
 const Picture = kit.picture.Picture;
@@ -240,19 +241,71 @@ fn byName(_: void, one: App, other: App) bool {
     };
 }
 
-/// The official apps, in order of name.
+/// The tile that opens Qubix from the stock launcher.
 const own_entry = "qubix.desktop";
 
+/// The official apps, in order of name.
 pub const Entries = struct {
     list: [apps.max_installed]App = undefined,
     count: usize = 0,
     /// The pictures of the apps. Two sets, as Home shows the list before while the next is read.
     pictures: [2][apps.max_installed]Picture = undefined,
     set: u1 = 0,
-    /// When the folder last changed before it was read. Null when it wasn't there.
-    changed: ?std.Io.Timestamp = null,
+    /// Where the pictures are that the entries name, also those that aren't there.
+    picture_paths: [apps.max_installed][]const u8 = undefined,
+    picture_count: usize = 0,
+    /// What tells the files that were read from any others: their names, sizes and times. Null when the
+    /// folder wasn't there.
+    seen: ?u64 = null,
 
     const Found = struct { app: App, picture_path: ?[]const u8 };
+
+    /// What changes when a file does, without reading it.
+    fn fingerprint(name: []const u8, stat: ?std.Io.File.Stat) u64 {
+        var hasher: std.hash.Wyhash = .init(0);
+        hasher.update(name);
+        if (stat) |found| std.hash.autoHash(&hasher, .{ found.size, found.inode, found.mtime.nanoseconds, found.ctime.nanoseconds });
+        return hasher.final();
+    }
+
+    fn isEntry(name: []const u8) bool {
+        // Also passes over templates, whose names go on after .desktop, and the tile that opens Qubix
+        // from the stock launcher.
+        return std.mem.endsWith(u8, name, suffix) and !std.mem.eql(u8, name, own_entry);
+    }
+
+    /// The fingerprint of all entries. A sum, as a folder gives its files in any order.
+    fn entryFiles(io: std.Io, folder: std.Io.Dir) u64 {
+        var sum: u64 = 0;
+        var files = folder.iterate();
+        while (files.next(io) catch null) |file| {
+            if (isEntry(file.name)) sum +%= fingerprint(file.name, folder.statFile(io, file.name, .{}) catch null);
+        }
+        return sum;
+    }
+
+    fn pictureFile(io: std.Io, path: []const u8) u64 {
+        return fingerprint(path, std.Io.Dir.cwd().statFile(io, path, .{}) catch null);
+    }
+
+    /// The fingerprint of the pictures that the last entries name.
+    fn pictureFiles(self: *const Entries, io: std.Io) u64 {
+        var sum: u64 = 0;
+        for (self.picture_paths[0..self.picture_count]) |path| sum +%= pictureFile(io, path);
+        return sum;
+    }
+
+    /// The app with texts that stay.
+    fn kept(strings: *Strings, gpa: std.mem.Allocator, app: App) !App {
+        var own = app;
+        own.id = try strings.keep(gpa, app.id);
+        own.name = try strings.keep(gpa, app.name);
+        if (app.program) |program| own.program = try strings.keep(gpa, program);
+        if (app.argument) |argument| own.argument = try strings.keep(gpa, argument);
+        own.arguments = try strings.keepList(gpa, app.arguments);
+        if (app.folder) |folder| own.folder = try strings.keep(gpa, folder);
+        return own;
+    }
 
     /// Reads one file, if it is an entry.
     fn read(arena: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, file: []const u8, start_folder: []const u8) !?Found {
@@ -269,12 +322,14 @@ pub const Entries = struct {
 
     /// Puts an app into the list, with its picture. Without a readable one its tile has the icon for
     /// its categories.
-    fn add(self: *Entries, io: std.Io, loader: ?*kit.picture.Loader, found: Found) void {
+    fn add(self: *Entries, gpa: std.mem.Allocator, io: std.Io, strings: *Strings, loader: ?*kit.picture.Loader, found: Found) !void {
         const app = &self.list[self.count];
-        app.* = found.app;
+        app.* = try kept(strings, gpa, found.app);
         const place = &self.pictures[self.set][self.count];
         self.count += 1;
-        const path = found.picture_path orelse return;
+        const path = try strings.keep(gpa, found.picture_path orelse return);
+        self.picture_paths[self.picture_count] = path;
+        self.picture_count += 1;
         place.* = (loader orelse return).load(io, path) catch |err| {
             std.log.info("no picture for {s}: {s}: {t}", .{ app.id, path, err });
             return;
@@ -282,35 +337,34 @@ pub const Entries = struct {
         app.picture = place;
     }
 
-    /// Reads the entries when the folder has changed since the last time, as it does when a package
-    /// is installed, updated or removed. One that can't be read is left out, and the log says why.
-    /// Without the folder there are no apps. The strings live as long as the arena, and the pictures
+    /// Reads the entries when one of them, or a picture, has changed since the last time, as when a
+    /// package is installed, updated or removed. One that can't be read is left out, and the log says
+    /// why. Without the folder there are no apps. The strings live as long as `gpa`, and the pictures
     /// until the entries have been read twice more.
-    pub fn refresh(self: *Entries, arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
+    pub fn refresh(self: *Entries, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map, strings: *Strings) void {
         const path = folderPath(environment) orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch {
             self.count = 0;
-            self.changed = null;
+            self.picture_count = 0;
+            self.seen = null;
             return;
         };
         defer folder.close(io);
         // Taken before reading, so that a change meanwhile is seen the next time.
-        const changed = if (folder.stat(io)) |stat| stat.mtime else |_| null;
-        if (changed != null and self.changed != null and changed.?.nanoseconds == self.changed.?.nanoseconds) return;
-        self.changed = changed;
+        const entry_files = entryFiles(io, folder);
+        if (self.seen) |seen| if (seen == entry_files +% self.pictureFiles(io)) return;
+        var picture_files: u64 = 0;
         self.count = 0;
+        self.picture_count = 0;
         self.set +%= 1;
         // Only needed now, so its memory goes back.
         const loader = std.heap.page_allocator.create(kit.picture.Loader) catch null;
         defer if (loader) |made| std.heap.page_allocator.destroy(made);
-        const start_folder = arena.dupe(u8, std.fs.path.dirname(path) orelse ".") catch return;
+        const start_folder = std.fs.path.dirname(path) orelse ".";
         var files = folder.iterate();
         while (files.next(io) catch null) |file| {
-            // Also passes over templates, whose names go on after .desktop.
-            if (!std.mem.endsWith(u8, file.name, suffix)) continue;
-            // The tile that opens Qubix from the stock launcher.
-            if (std.mem.eql(u8, file.name, own_entry)) continue;
-            const found = read(arena, io, folder, file.name, start_folder) catch |err| {
+            if (!isEntry(file.name)) continue;
+            const found = read(scratch, io, folder, file.name, start_folder) catch |err| {
                 std.log.info("left out the app in {s}/{s}: {t}", .{ path, file.name, err });
                 continue;
             } orelse continue;
@@ -318,8 +372,10 @@ pub const Entries = struct {
                 std.log.info("left out the app in {s}/{s}: Home has {d} already", .{ path, file.name, self.list.len });
                 continue;
             }
-            self.add(io, loader, found);
+            if (found.picture_path) |picture| picture_files +%= pictureFile(io, picture);
+            self.add(gpa, io, strings, loader, found) catch continue;
         }
+        self.seen = entry_files +% picture_files;
         std.mem.sort(App, self.list[0..self.count], {}, byName);
     }
 
