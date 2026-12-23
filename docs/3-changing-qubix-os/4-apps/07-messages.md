@@ -82,6 +82,9 @@ with Messages tries its own keys on each packet. If none fits, it drops the pack
 | The Official App, Set to the Same Region or Frequency | It shows the text and the name. | It shows nothing. |
 | The Official App in Version 1.0.1, and the Old LoRa Page of the Stock Launcher | They only know 868.0 MHz. That fits SubG Chat in Europe, and nothing else. | They show nothing. |
 
+**In the channel** means that the device has its key. Over LoRa, and over Sub-GHz in Europe, the radio must also be set to that kind of channel at the moment: the kind that is open, or
+that of a text which is still going out.
+
 LoRa needs version 1.0.3 for its regions, and SubG Chat 1.0.2 for its list of frequencies.
 
 **How we know this:** Everything about the official apps was read in their source code, and their code was run against ours.
@@ -97,7 +100,7 @@ The private channels are our own design, and no other app has them.
 | Public speaks the format of the official apps, and gave up voice for that. | Those apps can't change for us. Their LoRa settings need more than 2 s to send 0.16 s of speech. |
 | Private channels over LoRa keep their fast settings. | They carry live speech, and official apps hear nothing at all of them. |
 | Over LoRa the radio hears either Public or the private channels: those of the channel in use. A notice says what is paused. | The chip can only have one set of settings. Looking at both in turn would lose the start of speech. |
-| A text on its way keeps the radio until it is done, also when the user has changed the channel. | It would never get its answer otherwise. |
+| A text on its way keeps the radio until it is done, also when the user has changed the channel. | It would never get its answer otherwise. Until then a notice says `Public waits for your text.`, and only afterwards what is paused. |
 | Over Sub-GHz everything has the same settings, except in Europe. | All channels are then heard at once, and the slow signal has no room for speech anyway. Europe needs another frequency for what is sent. |
 | A private packet over Sub-GHz begins like a text with the number zero. | The official app drops it as damaged. Any other start would show as a text of strange letters. |
 | One app has both radios and finds the cap by itself. | You can only plug in one cap. The keys and channels are the same. |
@@ -120,10 +123,12 @@ The private channels are our own design, and no other app has them.
 | The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
 | The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
 | When the record can't be written, the app sends nothing in a region with a limit. | The next start couldn't know what was used. |
-| A region of the environment is for one run and is never saved. An unknown one sends nothing. A simulation has settings of its own. | What was tried once must not decide later what a real radio sends. |
+| With a region of the environment a real radio only listens until the user confirms it on the screen. An unknown one sends nothing. A simulation has settings of its own. | A variable can stay in a start file and travel along, and nobody can tell it from one that was just typed. |
+| A region that was chosen while there is no radio is only a preference. | The user confirms where a radio sends, and there was none. |
+| Only a new press of Enter sends a text. A held one does nothing. | The Enter that opened a channel or confirmed the region could send a draft otherwise. |
 | After each start of the device the user confirms the region, before a text, a turn or an acknowledgement goes out. The list opens with the region of last time selected. | A device that was off may be in another country, and an acknowledgement goes out without a key. One more Enter a day is little. The cost: until then a friend sees `No Reply`, though the text arrived. |
 | The airtime is written into the user's own home, not into that of a test copy. | Both use the same radio. With two records, changing between them would double the hour. Another user of the device has a record of their own: a file that all may write would need rights and a cleaner for a case that a personal device hardly has. |
-| The tests with an official app let it send only where its values fit our calculation. | The app LoRa sends with 22 dBm everywhere. The concern doesn't go away because the other device sends. |
+| The tests with an official app let it send only where its values fit our calculation, and SubG Chat is set without its cap first. | The app LoRa sends with 22 dBm everywhere, and SubG Chat answers by itself with the settings of last time. The concern doesn't go away because the other device sends. |
 | Only one app can have the cap, and the lock comes before its power and its reset. | [One app at a time](../3-system/09-sound-light-and-radios.md#one-app-at-a-time) has the reasons. |
 | The list of regions starts with `Not Chosen`, and Enter there chooses nothing. | A quick Enter chose North America before, wherever the user was. |
 | A region without a limit says `No App Limit`. | "No limit" sounded as if everything was allowed. The app only counts time. |

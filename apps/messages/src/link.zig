@@ -283,6 +283,12 @@ pub const Link = struct {
         return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.answer_size else frame.ack_size + channels.overhead);
     }
 
+    /// Whether a text has to go out before the radio can change to the channel in use.
+    pub fn finishesFirst(self: *const Link) bool {
+        const tuned = self.tuned orelse return false;
+        return tuned != self.useOf(self.current) and self.pending() > 0;
+    }
+
     /// The packet of a frame, locked with the key of its channel. Null when the user has left it.
     fn packetOf(self: *Link, id: channels.Id, content: frame.Frame, buffer: *[frame.max_packet]u8) ?[]const u8 {
         const key = self.keyOf(id) orelse return null;

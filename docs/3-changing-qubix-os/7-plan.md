@@ -95,7 +95,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 - **Is the smoothed text sharp enough on the real display?** If not, we compare it with a pixel font.
 - **Which colour is a warning?** It must differ from orange.
 - **How strongly does Messages really send?** The [power for each region](../../apps/messages/README.md#regions) is calculated for the antennas that come with the caps. Someone with a
-  measuring receiver has to check the power and the width of the signal.
+  measuring receiver has to check [these values](../../apps/messages/README.md#what-nobody-has-measured).
 - **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions). Its
   makers may have measured it. Until we know, the guide says that it only reads there.
 - **May Public in Europe send on 433.92 MHz?** Now it only listens there, because its frequency lies across two bands. The official chat app also has 433.92 MHz, where the rules

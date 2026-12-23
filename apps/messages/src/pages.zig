@@ -213,14 +213,14 @@ pub const Pages = struct {
         self.question = null;
     }
 
-    fn list(self: *const Pages, b: kit.Builder, saved: *const Saved, region: ?airtime.Region, unread: anytype) kit.Element {
+    fn list(self: *const Pages, b: kit.Builder, saved: *const Saved, region: ?airtime.Region, last: ?airtime.Region, unread: anytype) kit.Element {
         const all = rowCount(saved);
         const first = self.rows.first(all);
         var items: [6]kit.ui.ListItem = undefined;
         const shown = items[0..@min(items.len, all - first)];
         for (shown, first..) |*item, row| {
             item.* = if (row == all - 1)
-                .{ .label = "Region", .value = if (region) |known| known.label() else if (saved.region) |last| b.format("{s}, Not Confirmed", .{last.label()}) else "Not Chosen" }
+                .{ .label = "Region", .value = if (region) |known| known.label() else if (last) |known| b.format("{s}, Not Confirmed", .{known.label()}) else "Not Chosen" }
             else if (row == all - 2)
                 .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
             else if (row == all - 3)
@@ -278,12 +278,12 @@ pub const Pages = struct {
 
     /// `kind` is that of the radio, if there is one, and `region` the one it is set to. `unread` has `count(id)`: the
     /// texts of a channel that the user hasn't seen.
-    pub fn view(self: *const Pages, b: kit.Builder, kind: ?airtime.Kind, saved: *const Saved, region: ?airtime.Region, unread: anytype, notice: ?[]const u8) kit.Screen {
+    pub fn view(self: *const Pages, b: kit.Builder, kind: ?airtime.Kind, saved: *const Saved, region: ?airtime.Region, last: ?airtime.Region, unread: anytype, notice: ?[]const u8) kit.Screen {
         const app = airtime.titleOf(kind);
         return switch (self.page) {
             .list => .{
                 .title = b.format("{s} / Channels", .{app}),
-                .body = self.list(b, saved, region, unread),
+                .body = self.list(b, saved, region, last, unread),
                 .notification = notice,
                 .modal = if (self.question) |*question| b.dialog(question) else null,
                 .hints = .of(if (self.selected(saved) != null)

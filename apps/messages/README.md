@@ -181,6 +181,21 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
 | EU | ETSI EN 300 220-2 V3.3.1, Clause 4.2.3 and Table 4 | A channel lies completely inside one band. |
 | Australia | [LIPD Class Licence 2025](https://www.legislation.gov.au/F2025L01047/asmade/2025-09-05/text/original/pdf), items 6, 19 and 20, and clause 43 | 915 to 928 MHz: 1 W for a transmitter with digital modulation, with 25 mW at most in any 3 kHz, and 3 mW for any other. 433.05 to 434.79 MHz: 25 mW. |
 
+#### What Nobody Has Measured
+
+The tables above come from datasheets and from the settings of the chips. No cap was measured, and none was tested for an approval by us. Someone with a measuring receiver has to find out:
+
+| Region | Use | What Has to Be Measured |
+| --- | --- | --- |
+| North America | Private, LoRa | Whether the signal is at least 500 kHz wide where it has dropped by 6 dB. The chip is set to 500 kHz, which leaves nothing to spare. Also the most power in any 3 kHz: the value above takes it as spread evenly. |
+| | Public, LoRa, and Sub-GHz | The field at 3 m, with the antenna of the cap. |
+| Europe | LoRa | The power with the antenna, and whether the signal stays inside the 250 kHz of its band. |
+| | Private, Sub-GHz | The power with the antenna. The maker gives no gain for it, and beyond the margin only 0.1 dB is left. |
+| Australia | Private, LoRa | The most power in any 3 kHz. |
+| | Public, LoRa, and Sub-GHz | The power with the antenna. |
+
+#### The Signals
+
 **SF** is the spreading factor: a higher one reaches further and takes more time. The coding rate is 4/5.
 
 - The frequencies of Public are those that the official apps use for the regions `US`, `EU_868` and `ANZ`. Of the four frequencies of the official Sub-GHz chat, each region
@@ -191,7 +206,10 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
 - A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **It wasn't measured.**
 - **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia it
   would fit too if it counts as a digital modulation. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
-  [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit.
+  [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit. SubG Chat [listens and answers](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/models/chat_model.cpp#L294-L329) with its saved values as
+  soon as it opens, so the guide has them set before the cap is plugged in. The app LoRa sends nothing by itself.
+- **The CC1101** can't send with exactly 2,400 bit/s. Its registers give 2,398.97, and its crystal may be 40 ppm slow. The airtime counts with 100 ppm less than that speed, and with every byte around the
+  packet, so 36 s are never more on the air.
 - **The hour** is counted by the minute, until the whole minute is an hour old. A transmission counts before it starts, in the minute in which it ends. A change of the region
   keeps the count, and so does a restart: see [Files and Settings](#files-and-settings).
 - The region Europe is made for the EU. Other countries of Europe have tables of their own, which weren't read. New Zealand's rules couldn't be read either, so it has no region.
@@ -268,11 +286,11 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 | --- | --- |
 | `~/.config/qubix/messages.conf` | It has the region, the start of the system in which it was confirmed, your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
-| `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. |
+| `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. No release had these files in another place, so nothing is moved from there. |
 | `QUBIX_HARDWARE` | In an emulator no real radio is used unless it is `real`. With `none` the app on the device doesn't use it either. |
 | `QUBIX_MESSAGES_RADIO` | It chooses the radio, `lora` or `sub-ghz`, also for the simulation. |
 | `QUBIX_LORA_SIM`, `QUBIX_LORA_FAULTS` | They choose the simulated radio and its trouble. |
-| `QUBIX_LORA_REGION` | It gives the region for one run, and isn't saved: `north-america`, `europe` or `australia`. With any other word nothing is sent. |
+| `QUBIX_LORA_REGION` | It gives the region for one run: `north-america`, `europe` or `australia`. A real radio only listens there until the user confirms it on the screen, which also saves it. A simulation doesn't ask. With any other word nothing is sent. |
 | `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | They give the settings of private channels in the simulation, and the SPI device. |
 | `QUBIX_AUDIO_IN`, `QUBIX_AUDIO_OUT` | They stand in for the microphone and the speaker. |
 

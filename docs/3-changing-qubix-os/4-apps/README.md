@@ -93,7 +93,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_MESSAGES_RADIO` | Messages | It gives the radio, `lora` or `sub-ghz`. |
 | `QUBIX_LORA_SIM` | Messages | It gives a simulated radio, with settings of its own. It can be `peer` for a peer that writes, talks aloud in a made-up voice and says back what you say, or a folder that two copies share. |
 | `QUBIX_LORA_FAULTS` | Messages | It gives loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`. |
-| `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region for this run, where an unknown one sends nothing, the settings of the simulated radio such as `sf9-125`, and the SPI device of the cap. |
+| `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region for this run, which the user still confirms with a real radio, and where an unknown one sends nothing. They also give the settings of the simulated radio such as `sf9-125`, and the SPI device of the cap. |
 | `QUBIX_RADIO` | Listener | It gives a recording of signal strengths, such as `apps/listener/src/sample.rec`. |
 | `QUBIX_NFC_SIM` | NFC | It gives a folder of tag images, such as `apps/nfc/sample/tags`. `t` taps. |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | They give recorded timings to learn from, and a file that records what is sent. |

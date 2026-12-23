@@ -409,6 +409,11 @@ pub const Tailscale = struct {
             self.say("{s} is offline.", .{device.name()});
             return .none;
         }
+        // SSH is a program of the computer, and somebody else may have the address of the sample there.
+        if (self.source == .sample) {
+            self.say("SSH doesn't open for a sample.", .{});
+            return .none;
+        }
         if (self.terminal_len == 0) {
             self.say("Terminal isn't installed.", .{});
             return .none;
@@ -756,6 +761,13 @@ fn startInSample(terminal_folder: ?[]const u8) *Tailscale {
     return &test_app;
 }
 
+/// Real devices, as far as the app knows. No program runs, since nothing answers its requests.
+fn startWithDevices(terminal_folder: ?[]const u8) *Tailscale {
+    test_app.init(std.testing.io, .none, terminal_folder);
+    test_app.applyStatus(.{ .outcome = .exited, .text = nas_offline });
+    return &test_app;
+}
+
 /// A temporary folder with an empty file named as Terminal, and its absolute path.
 fn fakeTerminal(directory: *std.testing.TmpDir, buffer: []u8) ![]const u8 {
     try directory.dir.writeFile(std.testing.io, .{ .sub_path = terminal_name, .data = "" });
@@ -818,7 +830,7 @@ test "S opens SSH in Terminal for an online device, never for an offline one" {
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var buffer: [max_path]u8 = undefined;
-    const app = startInSample(try fakeTerminal(&directory, &buffer));
+    const app = startWithDevices(try fakeTerminal(&directory, &buffer));
     const action = app.handleKey(letterKey('s'));
     try std.testing.expect(std.mem.endsWith(u8, action.open.path, terminal_name));
     try std.testing.expectEqualStrings("ssh 100.64.0.2", action.open.argument.?);
@@ -832,8 +844,21 @@ test "S opens SSH in Terminal for an online device, never for an offline one" {
     try std.testing.expectEqual(0, app.extras[app.selected].history.count);
 }
 
+test "S opens nothing for a device of the sample, in the list and in its details" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [max_path]u8 = undefined;
+    const app = startInSample(try fakeTerminal(&directory, &buffer));
+    for ([_]Screen{ .devices, .details }) |screen| {
+        try std.testing.expectEqual(screen, app.screen);
+        try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey('s')));
+        try std.testing.expectEqualStrings("SSH doesn't open for a sample.", app.message.?);
+        _ = app.handleKey(namedKey(.enter));
+    }
+}
+
 test "without Terminal beside the app, S says so" {
-    const app = startInSample("/no/such/folder");
+    const app = startWithDevices("/no/such/folder");
     try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey('s')));
     try std.testing.expectEqualStrings("Terminal isn't installed.", app.message.?);
     _ = app.handleKey(letterKey('x'));

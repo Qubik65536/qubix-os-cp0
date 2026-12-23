@@ -98,7 +98,12 @@ pub const Settings = struct {
 
 /// The Sub-GHz modem as the official app sets it: 2-FSK, which switches between two frequencies.
 pub const Fsk = struct {
+    /// What it is called. The chip can't divide its clock to exactly that: see `bit_ns`.
     bits_per_s: u32 = 2400,
+
+    /// How long a bit takes at most, in nanoseconds. By the datasheet a second has (256 + 131) * 2^6 * 26 MHz / 2^28 bits with
+    /// the registers of cc1101.zig, which is 2,398.97. The crystal may be 40 ppm slow, and 100 ppm are taken.
+    const bit_ns = std.math.divCeil(comptime_int, (1 << 28) * 1_000_000_000 * 10_001, (256 + 131) * (1 << 6) * 26_000_000 * 10_000) catch unreachable;
 
     /// The longest packet that the official app takes. A longer one is sent in parts: see parts.zig.
     pub const max_packet = 61;
@@ -108,9 +113,10 @@ pub const Fsk = struct {
     const around = 13;
 
     /// Every packet counts as one in parts, so a short one counts for a little more than it takes.
-    pub fn timeOnAirUs(self: Fsk, payload: usize) u64 {
+    pub fn timeOnAirUs(_: Fsk, payload: usize) u64 {
         const count = std.math.divCeil(usize, @max(payload, 1), max_packet - part_header) catch unreachable;
-        return @as(u64, payload + count * (part_header + around)) * 8 * 1_000_000 / self.bits_per_s;
+        const bits = @as(u64, payload + count * (part_header + around)) * 8;
+        return std.math.divCeil(u64, bits * bit_ns, 1000) catch unreachable;
     }
 };
 
@@ -456,10 +462,23 @@ test "every region has its key, and private channels have room for speech over L
 
 test "a packet over Sub-GHz takes its bits, in as many parts as it needs" {
     const fsk: Fsk = .{};
-    // 20 bytes around each part, at 300 bytes a second.
-    try std.testing.expectEqual(100_000, fsk.timeOnAirUs(10));
-    try std.testing.expectEqual((54 + 20) * 1_000_000 / 300, fsk.timeOnAirUs(54));
-    try std.testing.expectEqual((55 + 40) * 1_000_000 / 300, fsk.timeOnAirUs(55));
+    // 20 bytes around each part, at 2,398.97 bit/s. Never less than that, and at most 200 ppm more.
+    for ([_][2]usize{ .{ 10, 30 }, .{ 40, 60 }, .{ 54, 74 }, .{ 55, 95 }, .{ 108, 148 }, .{ 109, 169 } }) |case| {
+        const exact = @as(f64, @floatFromInt(case[1] * 8)) / 2398.967743 * 1e6;
+        const counted: f64 = @floatFromInt(fsk.timeOnAirUs(case[0]));
+        try std.testing.expect(counted > exact * 1.00004 and counted < exact * 1.0002);
+    }
+}
+
+test "what the CC1101 sends in Europe stays below 36 s an hour at the speed that it really has" {
+    var budget: Budget = .init(.europe, .sub_ghz);
+    const cost = (Fsk{}).timeOnAirUs(40);
+    var sent: u32 = 0;
+    // A private text of one letter every three seconds: 60 bytes on the air.
+    while (budget.allows(@as(u64, sent) * 3000, cost)) : (sent += 1) budget.spend(@as(u64, sent) * 3000, cost);
+    try std.testing.expectEqual(179, sent);
+    // With 2,400 bit/s it would have been 180, which take 36.015 s.
+    try std.testing.expect(@as(f64, @floatFromInt(sent * 60 * 8)) / 2398.967743 < 36.0);
 }
 
 test "what was sent still counts in another region" {

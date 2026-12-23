@@ -74,15 +74,35 @@ not tried over the air yet:
 2. If it is older, they install a newer one from its makers: [LoRa](https://github.com/CardputerZero/Cap-LoRa-1262/releases) or [SubG Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases).
    Version 1.0.1, which can come with the device, only uses 868.0 MHz, and North America doesn't allow that.
 3. Look at the table below. **In some places the other person should only read, or not use the app at all.**
-4. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
-5. They set the app as in the table. You choose the same place in **Region**.
-6. You open **Public** and write.
+4. **For SubG Chat, they first set the app without a cap,** as [below](#set-subg-chat-without-the-cap).
+5. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
+6. In LoRa, they choose the region of the table before they write. You choose the same place in **Region**.
+7. You open **Public** and write.
 
 | Your Region | In LoRa | In SubG Chat |
 | --- | --- | --- |
 | North America | Region `US`, and They Only Read | 915.000 MHz and -10 dBm |
 | Europe | Region `EU_868` | Don't Use It |
 | Australia | Region `ANZ`, and They Only Read | 433.920 MHz and 7 dBm |
+
+#### Set SubG Chat without the Cap
+
+SubG Chat listens as soon as it opens, with the frequency and the power of last time, and answers every text by itself. So it could send with the wrong settings before
+anyone can change them. The app LoRa only sends what someone writes.
+
+1. They turn their device off, take the cap off, and turn it on again.
+2. They open SubG Chat and press **Enter** at the notice. Without a cap it can't send. It says that the radio has a problem, and that is right here.
+3. They choose the frequency and the power of the table, and save them. If the app doesn't ask, **S** in Info opens the settings.
+4. In a terminal on their device they check what was saved:
+
+```sh
+cat ~/.config/M5CardputerZero-Cap-CC1101-SubG-Chat/radio
+```
+
+The second line is the frequency and the third one the power: `915000` and `-10` in North America, or `433920` and `7` in Australia. **If anything else stands there, they don't
+plug the cap in.** We read these steps in the source code of the app, and haven't tried them yet.
+
+#### Why Not Everywhere
 
 **Why they only read:** Messages lowers its power where the rules ask for it. The app LoRa sends with 22 dBm in all three regions. As we read the rules, that is
 far too strong for its narrow signal in North America, and may be in Australia. Nobody has measured it, and its makers may know more.
@@ -153,7 +173,8 @@ also while you are in Chat or in another app.
 | `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. |
 | `This needs a radio cap.` | Connect a cap, as above. |
 | Someone with the official app doesn't get your texts. | Compare the version and the region with [the tables above](#write-with-the-official-apps). Go nearer: Public has to send with little power in North America and Australia. |
-| `Private channels are paused.`, or `Public is paused.` | Here Messages hears [either Public or the private channels](#good-to-know). It hears the kind that you have open. |
+| `Private channels are paused.`, or `Public is paused.` | Here Messages hears [either Public or the private channels](#good-to-know). From now on it hears the kind that you have open. |
+| `Public waits for your text.`, or `Private waits for your text.` | A text of yours is still going out in the other kind of channel. Until it is done, Messages hears that kind. |
 | `Voice needs a private channel.` | Public is too slow for voice. Open a private channel. |
 | `Voice needs the LoRa cap.` | Sub-GHz is too slow for voice. Write a text. |
 | `This text is too long here.` | Shorten it to the number that stands over the text field. |
@@ -173,7 +194,7 @@ also while you are in Chat or in another app.
   members have the same one. When you leave a channel, only your device forgets it: the others go on, and whoever knows the password still can read it.
   To keep someone out, make a new channel.
 - **What it hears:** With the LoRa cap, and with the CC1101 cap in Europe, Messages hears either Public or all of your private channels: the kind that
-  you have open. Texts of the other kind are lost, and nobody tells you. With the CC1101 cap in North America and Australia, it hears all channels at once. Speech
+  you have open. When you change while a text of yours is still going out, it finishes that text first, and a notice says so. Texts of the other kind are lost, and nobody tells you. With the CC1101 cap in North America and Australia, it hears all channels at once. Speech
   plays only from the channel that is open.
 - **What stays on the device:** Your region, your name, the names and keys of your channels, and how long the radio has sent. Only you and an
   administrator can read the file with the keys. Passwords, texts, drafts and speech aren't saved: Messages has the last 64 texts until you close it.

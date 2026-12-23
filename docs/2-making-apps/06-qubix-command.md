@@ -15,7 +15,7 @@ This page has every command, with what it prints. To learn how to use the device
 | **Try a Change to Qubix OS Itself** | `./qubix push`, then `./qubix stop` | A test copy is there until you stop it. |
 
 **A test copy** is a second Qubix OS on the device, in the folder `~/qubix-dev`. It has its own
-apps, settings and files, and leaves the installed Qubix OS alone. If you only write apps, you never
+apps, settings and files, and leaves the installed Qubix OS alone. Only the [airtime of Messages](#where-files-go) is shared. If you only write apps, you never
 need it. Only one of the two has the screen at a time.
 
 ## What It Needs
@@ -261,8 +261,8 @@ the test copy crashes, and after a restart of the device.
 - It writes only into the folder `qubix-dev` in the user's home folder.
 - It leaves an installed Qubix OS and its files alone, and also the files of the stock launcher, the
   default launcher, the settings of the system and its packages.
-- Apps can do more once you use them: Files deletes what you tell it to, and Terminal runs any
-  command.
+- Apps can do more once you use them: Files deletes what you tell it to, Terminal runs any
+  command, and Messages writes its [airtime](#where-files-go) outside of this folder.
 
 **To take your files along,** such as recordings from the test copy, copy them into your own home folder first. A file that is
 there already stays as it is:
@@ -337,6 +337,9 @@ nothing when all went well.
 | `setup-done.conf` | `push <app>` writes it, to skip the greeting. |
 | `incoming.…/` | It has an app while it is copied. One that was left by a pulled cable goes after an hour. |
 
+**One thing is shared with the installed Qubix OS:** how long Messages has sent in the last hour, in `~/.local/state/qubix/messages-airtime-lora` and `messages-airtime-sub-ghz`. The law
+limits the radio and not the program, so both count together. These two files stay when you remove the test copy. If you delete them, the count of the hour is lost: wait an hour before you send again.
+
 Commands that you type in Terminal still see the user's own home folder in `$HOME`.
 
 ## Environment Variables
@@ -369,7 +372,7 @@ Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | Satellites, Aircraft | Set nothing. They show invented satellites and aircraft until there is real data. |
 | Radio | Set nothing. It plays an invented band, with tones instead of music. |
 | Network | Set `QUBIX_LINUX_ROOT=../apps/network/sample`. |
-| Tailscale | Set `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample`. With `QUBIX_HARDWARE=real` instead, it uses the Tailscale **of your computer**, and a switch changes the account there. |
+| Tailscale | Set `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample`. S opens no SSH then. With `QUBIX_HARDWARE=real` instead, it uses the Tailscale **of your computer**, and a switch changes the account there. |
 | Store | Set `QUBIX_STORE=../apps/store/sample/store`. |
 
 For example:

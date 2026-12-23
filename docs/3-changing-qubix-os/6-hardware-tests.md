@@ -176,8 +176,11 @@ Note the supply, and the lines of the log with `nfc:`.
 
 ## 5. Messages
 
-**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 13 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
+**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
 Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
+
+**What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. If that isn't enough for you, stop before
+anything is sent: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
 
 **Prepare** each device in this order, before it has power:
 
@@ -196,23 +199,25 @@ Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 | 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` If you chose a region on another day, `Confirm Your Region to Send` stands over the text field. | |
 | 3 | Leave Messages open, and run `./qubix-messages --check` in Terminal. | The line `chip` says that another app uses the cap. Messages goes on as before. | |
 | 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. | |
-| 5 | Press Enter, choose the place where you are with Enter, and press Enter once more. | The second Enter only goes back to the text. Over the text field stands `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
+| 5 | Press Enter, choose the place where you are, and **hold** Enter for two seconds. Release it, and press Enter once more. | The held Enter only goes back to the text, and sends nothing. Over the text field stands `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
 | 6 | Quit Messages, open it again, and send another text in Public. In Europe, look at Airtime in Talk before and after you quit. | It doesn't ask for the region again. In Europe the airtime that is left doesn't go back to 360 s. | |
 | 7 | Restart the device, and open Messages. | It says `Confirm Your Region to Send`. Press Enter twice: the region of last time was selected. In Europe Airtime in Talk still counts what was sent before. | |
 | 8 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |
 | 9 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | |
 | 10 | Turn on EXT Power in Settings, open Messages, send a text, quit it, and run the command of step 9. | Messages works. Afterwards it prints `1`: the 5 V were on before, so they stay on. Turn them off again. | |
 | 11 | Add a private channel, and open it. Type a text there without sending it, go to Public, and come back. | The text isn't in Public, and it is there when you come back. The title says `Private` in one and `Open` in the other. | |
-| 12 | Run `sudo apt install codec2`, open Messages **in the private channel**, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. In Public it says `Voice needs a private channel.` | |
-| 13 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, after about 2 seconds, and shows `Sent` at the sender. | |
-| 14 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, the texts arrive, and the sender sees `OK`. | |
-| 15 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `No Reply`. | |
-| 16 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
-| 17 | Walk away until texts show `No Reply`. | Note the distance, in Public and in a private channel, and whether houses stood between. | |
+| 12 | Send that text, and open Public at once. | It says `Public waits for your text.` When the text has `No Reply`, it says `Private channels are paused.` | |
+| 13 | Run `sudo apt install codec2`, open Messages **in the private channel**, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. In Public it says `Voice needs a private channel.` | |
+| 14 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, after about 2 seconds, and shows `Sent` at the sender. | |
+| 15 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, the texts arrive, and the sender sees `OK`. | |
+| 16 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `No Reply`. | |
+| 17 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
+| 18 | Walk away until texts show `No Reply`. | Note the distance, in Public and in a private channel, and whether houses stood between. | |
 
 **With the Official Apps**
 
-One device has Messages, and the other the official chat app of the same cap. **Both have the antenna for your region, and both are set to the place where you are before anyone writes.** The
+One device has Messages, and the other the official chat app of the same cap. **Both have the antenna for your region. The Sub-GHz chat is set [without its cap](../1-using-qubix-os/6-apps/15-messages.md#set-subg-chat-without-the-cap)
+first,** because it answers by itself with the settings of last time as soon as it opens. If the file there doesn't have the values of the table, leave the cap off. In the LoRa app choose the region before anyone writes. The
 official app also sends, with a frequency and a power of its own, so not every step is for every region. [The guide](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) says why. Compared were the
 [LoRa app](https://github.com/CardputerZero/Cap-LoRa-1262/releases) 1.0.3 and 1.0.5, and the [Sub-GHz chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases) 1.0.2 and 1.0.3. Use one of these, and write its version into the Result
 column.

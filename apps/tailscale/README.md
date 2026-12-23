@@ -57,7 +57,7 @@ The app is paused behind other apps.
 **In the emulator** the app asks nothing and says `The emulator doesn't use Tailscale.` It would talk to the Tailscale of your computer, and a switch would change the account there.
 `QUBIX_HARDWARE=real` allows exactly that.
 
-`QUBIX_TAILSCALE_SAMPLE` names a folder with recorded answers, and no program runs then:
+`QUBIX_TAILSCALE_SAMPLE` names a folder with recorded answers, and no program runs then. S says `SSH doesn't open for a sample.`, because someone else may have such an address in your network:
 
 | File | What It Has |
 | --- | --- |

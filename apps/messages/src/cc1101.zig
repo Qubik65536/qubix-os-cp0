@@ -447,6 +447,22 @@ fn testTraffic(chip: *FakeChip, region: airtime.Region) !Traffic {
     return traffic;
 }
 
+test "the airtime counts with the speed that the registers give" {
+    var exponent: u5 = 0;
+    var mantissa: f64 = 0;
+    for (settings) |setting| switch (setting[0]) {
+        0x10 => exponent = @intCast(setting[1] & 0x0F),
+        0x11 => mantissa = @floatFromInt(setting[1]),
+        else => {},
+    };
+    // The formula of the datasheet, in its chapter on the data rate.
+    const rate = (256 + mantissa) * @as(f64, @floatFromInt(@as(u32, 1) << exponent)) * crystal_hz / (1 << 28);
+    // 60 bytes on the air: see airtime.zig.
+    const exact = 480 / rate * 1e6;
+    const counted: f64 = @floatFromInt((airtime.Fsk{}).timeOnAirUs(40));
+    try std.testing.expect(counted > exact and counted < exact * 1.0002);
+}
+
 test "each region has its frequency, filter and power" {
     for ([_]struct { airtime.Region, [3]u8, u8, u8 }{
         .{ .north_america, .{ 0x23, 0x31, 0x3B }, 0x6F, 0x27 },

@@ -9,8 +9,8 @@
 //!     QUBIX_LORA_SIM=<folder>    copies of the app that share the folder hear each other
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
 //!     QUBIX_LORA_SPI=/dev/spidev0.1    where the radio is
-//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe or australia. It isn't saved, and with
-//!                                any other word nothing is sent
+//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe or australia. With a real radio the user
+//!                                still confirms it, and with any other word nothing is sent
 //!     QUBIX_LORA_SETTINGS=sf9-125    for the private channels of the simulated radio alone: the spreading factor
 //!                                and the bandwidth in kHz
 //!
@@ -28,7 +28,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const cc1101 = @import("cc1101.zig");
 const codec = @import("codec.zig");
-const Ledger = @import("ledger.zig").Ledger;
+const ledger = @import("ledger.zig");
 const links = @import("link.zig");
 const Messages = @import("screen.zig").Messages;
 const Peer = @import("peer.zig").Peer;
@@ -60,6 +60,18 @@ const unknown_region = "QUBIX_LORA_REGION is north-america, europe or australia.
 /// than what was asked for.
 fn regionFor(environment: *const std.process.Environ.Map, kept: ?airtime.Region) error{UnknownRegion}!?airtime.Region {
     return airtime.Region.parse(environment.get("QUBIX_LORA_REGION") orelse return kept) orelse error.UnknownRegion;
+}
+
+/// Where the radio listens, and where it may send.
+const Regions = struct { listens_in: airtime.Region, sends_in: ?airtime.Region };
+
+/// A real radio may send where the user has confirmed to be since the device started. A variable is no confirmation: it can
+/// be left from another place. Nothing goes on the air in a simulation, so there is no rule to ask about.
+fn regionsFor(environment: *const std.process.Environ.Map, kept: *const saved.Saved, start: ?ledger.Start, is_simulated: bool) error{UnknownRegion}!Regions {
+    const region = try regionFor(environment, kept.region) orelse airtime.Region.default;
+    if (is_simulated) return .{ .listens_in = region, .sends_in = region };
+    const confirmed = kept.regionSince(start) orelse return .{ .listens_in = region, .sends_in = null };
+    return .{ .listens_in = region, .sends_in = if (confirmed == region) region else null };
 }
 
 fn simulatedRadio(io: std.Io, environment: *const std.process.Environ.Map, place: []const u8, id: u16, options: links.Options) !*sim.Sim {
@@ -227,16 +239,15 @@ pub fn main(init: std.process.Init) !void {
     };
     var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
     var options: links.Options = .{ .kind = wanted orelse .lora, .region = null, .seed = seed };
-    // Nothing goes on the air in a simulation. A real radio may be somewhere else since the device was off.
-    messages.start = Ledger.bootId(init.io);
-    const chosen = regionFor(environment, if (simulation != null) messages.saved.region else messages.saved.regionSince(messages.start));
-    options.listens_in = messages.saved.region orelse .default;
-    if (chosen) |region| options.region = region else |_| messages.problem = unknown_region;
+    messages.start = ledger.Ledger.bootId(init.io);
+    if (regionsFor(environment, &messages.saved, messages.start, simulation != null)) |regions| {
+        options.listens_in = regions.listens_in;
+        options.region = regions.sends_in;
+        messages.asked_region = regionFor(environment, null) catch null;
+    } else |_| messages.problem = unknown_region;
     if (messages.problem != null) {
         // Without a link nothing can be sent.
     } else if (simulation) |place| {
-        // Nothing goes on the air, so there is no rule to ask about.
-        options.region = options.region orelse .default;
         if (environment.get("QUBIX_LORA_SETTINGS")) |text| {
             options.settings = airtime.Settings.parse(text) catch null;
             if (options.settings == null) std.log.info("QUBIX_LORA_SETTINGS: expected such as sf9-125", .{});
@@ -247,7 +258,7 @@ pub fn main(init: std.process.Init) !void {
     } else if (openRadio(init.io, environment, path, wanted, options.region orelse options.listens_in)) |radio| {
         if (radio == .sub_ghz) options.kind = .sub_ghz;
         // Without a place for it the record can't be kept, which counts as a full hour.
-        options.ledger = .{ .io = init.io, .path = Ledger.pathOf(environment, options.kind, &state_buffer) orelse "", .boot = messages.start };
+        options.ledger = .{ .io = init.io, .path = ledger.Ledger.pathOf(environment, options.kind, &state_buffer) orelse "", .boot = messages.start };
         messages.steady = steadyClock;
         messages.now_ms = steadyClock(init.io);
         messages.link = .init(radio, id, options, messages.now_ms);
@@ -275,6 +286,27 @@ test "a region of the environment is for one run, and one that isn't known is an
         try environment.put("QUBIX_LORA_REGION", name);
         try std.testing.expectError(error.UnknownRegion, regionFor(&environment, .europe));
     }
+}
+
+test "a real radio sends only where the user has confirmed to be, whatever the environment says" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var kept: saved.Saved = .{};
+    const today: ledger.Start = @splat('b');
+    try std.testing.expectEqual(Regions{ .listens_in = .default, .sends_in = null }, try regionsFor(&environment, &kept, today, false));
+    try std.testing.expectEqual(Regions{ .listens_in = .default, .sends_in = .default }, try regionsFor(&environment, &kept, today, true));
+    kept.region = .europe;
+    kept.confirmed = today;
+    try std.testing.expectEqual(Regions{ .listens_in = .europe, .sends_in = .europe }, try regionsFor(&environment, &kept, today, false));
+    // The variable was exported in a start file, and is there after every start of the device.
+    try environment.put("QUBIX_LORA_REGION", "australia");
+    for ([_]ledger.Start{ today, @splat('c'), @splat('d') }) |start| {
+        try std.testing.expectEqual(Regions{ .listens_in = .australia, .sends_in = null }, try regionsFor(&environment, &kept, start, false));
+    }
+    kept.region = .australia;
+    try std.testing.expectEqual(.australia, (try regionsFor(&environment, &kept, today, false)).sends_in.?);
+    try std.testing.expectEqual(null, (try regionsFor(&environment, &kept, @splat('c'), false)).sends_in);
+    try std.testing.expectEqual(null, (try regionsFor(&environment, &kept, null, false)).sends_in);
 }
 
 test "nothing that a simulation saves is read by a real radio" {
