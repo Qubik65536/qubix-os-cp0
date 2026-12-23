@@ -130,7 +130,15 @@ What it does **not** do:
 
 The rules were read in the official texts on Dec 23, 2026. The app sends nothing until the user has chosen a region.
 
-**These are calculations, not measurements.** They hold only with the antenna that comes with the cap. No radio was measured, and nobody has certified anything.
+**After a start of the device** the region has to be confirmed. Until then the radio listens with that of last time, and sends no text, no speech and no
+acknowledgement. A cap can only be changed while the device is off, and a device that was off may be in another country. Quitting the app doesn't ask again.
+
+**These are calculations, not measurements.** They hold only with the antenna that comes with the cap for that frequency. No radio was measured, and nobody has certified anything.
+
+| Region | Antenna of the LoRa Cap | Antenna of the CC1101 Cap |
+| --- | --- | --- |
+| North America, Europe | Its Own, 3 dBi | 868 MHz, Also for 915 MHz |
+| Australia | Its Own, 3 dBi | 433 MHz |
 
 | Region | Use | Frequency | Settings | Power of the Chip | Limit |
 | --- | --- | --- | --- | --- | --- |
@@ -181,6 +189,9 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
   either. That breaks writing with the official app. Private channels use 868.3 MHz, the middle of the upper band.
 - Public over LoRa in Australia counts as "any other" transmitter, though LoRa is a digital modulation. That is the stricter reading.
 - A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **It wasn't measured.**
+- **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia it
+  would fit too if it counts as a digital modulation. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
+  [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit.
 - **The hour** is counted by the minute, until the whole minute is an hour old. A transmission counts before it starts, in the minute in which it ends. A change of the region
   keeps the count, and so does a restart: see [Files and Settings](#files-and-settings).
 - The region Europe is made for the EU. Other countries of Europe have tables of their own, which weren't read. New Zealand's rules couldn't be read either, so it has no region.
@@ -228,6 +239,8 @@ holds one packet, so the app reads it before the next one can come.
 | SubG Chat: Text, Acknowledgement and Damaged Packets | [chat_protocol.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.cpp#L10-L115) |
 | SubG Chat: 56 Bytes for a Text and 10 for a Name | [chat_protocol.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.hpp#L12-L13) |
 | SubG Chat: 240 ms before an Answer, and Five Attempts | [radio_worker.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_worker.cpp#L23-L27) |
+| LoRa: 22 dBm in `US`, `EU_868` and `ANZ` | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L67-L95) |
+| SubG Chat: The Powers to Choose From | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L11) |
 | SubG Chat: The Four Frequencies | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L10) |
 | SubG Chat: Speed, Deviation and Filter | [cc1101.h](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.h#L20-L27) |
 | SubG Chat: 2-FSK, Sync Word 0x12AD, Length and CRC | [cc1101.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.cpp#L333-L357) |
@@ -253,9 +266,9 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 
 | Path or Variable | What It Is |
 | --- | --- |
-| `~/.config/qubix/messages.conf` | It has the region, your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
+| `~/.config/qubix/messages.conf` | It has the region, the start of the system in which it was confirmed, your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
-| `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. |
+| `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. |
 | `QUBIX_HARDWARE` | In an emulator no real radio is used unless it is `real`. With `none` the app on the device doesn't use it either. |
 | `QUBIX_MESSAGES_RADIO` | It chooses the radio, `lora` or `sub-ghz`, also for the simulation. |
 | `QUBIX_LORA_SIM`, `QUBIX_LORA_FAULTS` | They choose the simulated radio and its trouble. |

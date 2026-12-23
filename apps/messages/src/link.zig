@@ -119,8 +119,10 @@ const GivenUp = struct { channel: channels.Id, sequence: u16, token: public.Toke
 
 pub const Options = struct {
     kind: airtime.Kind = .lora,
-    /// Nothing is sent until the user has chosen one.
+    /// Nothing is sent until the user has chosen one, or confirmed that of last time.
     region: ?airtime.Region,
+    /// What the radio hears until then.
+    listens_in: airtime.Region = .default,
     /// Other settings for the private channels, to try them in the simulation.
     settings: ?airtime.Settings = null,
     /// Where a real radio keeps its airtime. A simulated one has no record.
@@ -141,6 +143,7 @@ pub const Link = struct {
     budget: airtime.Budget,
     ledger: ?Ledger,
     region: ?airtime.Region,
+    listens_in: airtime.Region,
     /// What the user is called in front of a text, if they have said.
     name: kit.Text(public.max_name) = .{},
     /// The channel in use, which decides what the radio hears.
@@ -181,9 +184,10 @@ pub const Link = struct {
             .id = id,
             .kind = options.kind,
             .settings = options.settings,
-            .budget = .init(options.region orelse .default, options.kind),
+            .budget = .init(options.region orelse options.listens_in, options.kind),
             .ledger = options.ledger,
             .region = options.region,
+            .listens_in = options.listens_in,
             .prng = .init(options.seed),
             .place = .{ .start = options.seed, .counter = 0 },
         };
@@ -222,9 +226,14 @@ pub const Link = struct {
         return null;
     }
 
+    /// The region whose frequencies the radio uses. Whether it may send there says `region`.
+    fn regionInUse(self: *const Link) airtime.Region {
+        return self.region orelse self.listens_in;
+    }
+
     /// Which settings of the radio a channel needs. Over Sub-GHz most regions have only one.
     fn useOf(self: *const Link, id: channels.Id) airtime.Use {
-        return if (id == channels.open_id or (self.region orelse airtime.Region.default).sharesPlan(self.kind)) .public else .private;
+        return if (id == channels.open_id or self.regionInUse().sharesPlan(self.kind)) .public else .private;
     }
 
     /// Whether the radio can hear both the public channel and the private ones.
@@ -233,7 +242,7 @@ pub const Link = struct {
     }
 
     fn planOf(self: *const Link, use: airtime.Use) airtime.Plan {
-        var plan = (self.region orelse airtime.Region.default).plan(self.kind, use);
+        var plan = self.regionInUse().plan(self.kind, use);
         if (use == .private) if (self.settings) |settings| {
             plan.modem = .{ .lora = settings };
         };
@@ -330,7 +339,7 @@ pub const Link = struct {
         ledger.keep(&self.budget, now_ms) catch |err| {
             std.log.info("the airtime can't be kept: {t}", .{err});
             // Without a limit it matters only if the user changes the region later.
-            if ((self.region orelse airtime.Region.default).hasLimit(self.kind)) return error.NoRecord;
+            if (self.regionInUse().hasLimit(self.kind)) return error.NoRecord;
         };
     }
 
@@ -996,6 +1005,36 @@ test "the official Sub-GHz chat can answer in its own time, and send the same te
     try std.testing.expectEqualStrings("Ada", received.name.get());
     try std.testing.expectEqualStrings("Line break", received.text());
     try std.testing.expectEqual(null, link.nextEvent());
+}
+
+test "without a confirmed region nothing answers, over both radios and in every kind of channel" {
+    for ([_]struct { airtime.Kind, airtime.Region, channels.Id }{
+        .{ .lora, .europe, home },
+        .{ .sub_ghz, .europe, home },
+        .{ .sub_ghz, .north_america, open },
+        .{ .sub_ghz, .australia, home },
+    }) |case| {
+        const kind, const region, const id = case;
+        test_pair = .{};
+        test_pair.setUpWith(kind, .{}, 21);
+        const link = &test_pair.links[1];
+        try test_pair.links[0].setRegion(region);
+        link.region = null;
+        link.listens_in = region;
+        link.tuned = null;
+        test_pair.use(id);
+        const sequence = try test_pair.links[0].sendText(id, "Hello", test_pair.now);
+        test_pair.run(12_000);
+        try expectEvents(&test_pair.links[0], &.{ .{ .sending = sequence }, .{ .sent = sequence }, .{ .failed = .{ .sequence = sequence, .failure = .no_ack, .was_sent = true } } });
+        try std.testing.expectEqualStrings("Hello", link.nextEvent().?.received.text());
+        try std.testing.expectEqual(0, link.budget.used(test_pair.now));
+        try std.testing.expectError(error.NoRegion, link.sendText(id, "Hi", test_pair.now));
+        // With it the next one is answered.
+        try link.setRegion(region);
+        const next = try test_pair.links[0].sendText(id, "Hello again", test_pair.now);
+        test_pair.run(4000);
+        try expectEvents(&test_pair.links[0], &.{ .{ .sending = next }, .{ .sent = next }, .{ .delivered = next } });
+    }
 }
 
 test "over Sub-GHz in Europe Public only listens, also for a text that asks for an answer" {

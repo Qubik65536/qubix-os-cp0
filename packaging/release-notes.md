@@ -26,6 +26,7 @@ it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1
 - An iPhone that has paired for Music doesn't list the keyboard. The
   [guide of Keyboard](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/6-apps/09-keyboard.md) says how to pair Keyboard first, which works. Nobody has tried Music after that yet.
 - In Europe, Public in Messages only listens with the CC1101 cap, because its frequency lies across two bands. Private channels can send.
+- After each start of the device, Messages only listens until you confirm your region.
 
 ## What Nobody Has Tried Yet
 

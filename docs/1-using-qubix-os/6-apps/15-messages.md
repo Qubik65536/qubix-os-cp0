@@ -29,14 +29,21 @@ same cap. A **private channel** with a password is only for those who know it. T
 
 1. Check that Messages is made for the place where you are: the USA and Canada, the countries of the EU, or Australia. **Don't send anywhere else.**
 2. Turn the device off.
-3. Put the antenna that came with the cap on the LoRa cap or the CC1101 cap, and plug the cap in.
+3. Screw the right antenna on the cap, as in the table below, and plug the cap in.
 4. Turn the device on and open Messages. The title says which radio it uses: `LoRa` or `Sub-GHz`.
 5. Press **Esc** for Channels, and open **Region**. Choose where you are now. Nothing is sent before that.
+   After the device was off, Messages asks once more, because you may be somewhere else. **Enter** confirms the region of last time.
 6. Look at **Your Name**: others see it in front of your texts, also in Public. It is your user name until you change it, up to 10 letters.
    To send without a name, clear it. In Public, `You Write as` over the text field shows it.
 
+| Where You Are | LoRa Cap | CC1101 Cap |
+| --- | --- | --- |
+| The USA, Canada and the EU | Its Own Antenna | The One for 868 MHz, Which Is Also for 915 MHz |
+| Australia | Its Own Antenna | The One for 433 MHz |
+
 > [!WARNING]
-> Never power the LoRa cap without its antenna: it can break. Use only the antenna that came with a cap. A better one can send more than the law allows.
+> Never power the LoRa cap without its antenna: it can break. Use only an antenna that came with the cap. A better one can send more than the law allows.
+> The CC1101 cap comes with three. If you don't know which one you have in your hand, don't send.
 
 ![Region starts with Not Chosen. North America and Australia have no app limit, and Europe has 360 s an hour.](../../pictures/messages-region.png)
 
@@ -66,18 +73,22 @@ not tried over the air yet:
 1. The other person looks up the version that they have. In a terminal on their device, `dpkg -l 'm5cardputerzero-cap-*'` lists it.
 2. If it is older, they install a newer one from its makers: [LoRa](https://github.com/CardputerZero/Cap-LoRa-1262/releases) or [SubG Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases).
    Version 1.0.1, which can come with the device, only uses 868.0 MHz, and North America doesn't allow that.
-3. Both of you turn your devices off, put the antenna on your caps, and plug them in.
-4. They set the app to your place, as in the table below, **before they write**. You choose the same place in **Region**.
-5. You open **Public** and write.
+3. Look at the table below. **In some places the other person should only read, or not use the app at all.**
+4. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
+5. They set the app as in the table. You choose the same place in **Region**.
+6. You open **Public** and write.
 
 | Your Region | In LoRa | In SubG Chat |
 | --- | --- | --- |
-| North America | Region `US` | 915.000 MHz |
-| Europe | Region `EU_868` | 868.000 MHz, and You Can Only Read |
-| Australia | Region `ANZ` | 433.920 MHz |
+| North America | Region `US`, and They Only Read | 915.000 MHz and -10 dBm |
+| Europe | Region `EU_868` | Don't Use It |
+| Australia | Region `ANZ`, and They Only Read | 433.920 MHz and 7 dBm |
 
-**Over Sub-GHz in Europe, Public only listens.** The official app uses exactly the border of two frequency bands there, and a signal has to lie inside one of
-them. So Messages shows what comes in and sends nothing, not even that it has arrived. Private channels use a frequency inside one band, and work.
+**Why they only read:** Messages lowers its power where the rules ask for it. The app LoRa sends with 22 dBm in all three regions. As we read the rules, that is
+far too strong for its narrow signal in North America, and may be in Australia. Nobody has measured it, and its makers may know more.
+
+**Why not over Sub-GHz in Europe:** SubG Chat uses exactly the border of two frequency bands there, and a signal has to lie inside one of them. Messages sends
+nothing on it, not even that a text has arrived. If a text comes, it shows it. Write in a private channel instead: that one lies inside a band.
 
 [Where This Comes From](../../../apps/messages/README.md#where-this-comes-from) shows how we know what these apps send.
 
@@ -128,6 +139,7 @@ also while you are in Chat or in another app.
 | What You See | What to Do |
 | --- | --- |
 | Messages asks for a region. | Choose where you are now. Nothing is sent before that. |
+| `Confirm Your Region to Send` | The device was off since you chose the region. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers see `No Reply`. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
@@ -141,7 +153,7 @@ also while you are in Chat or in another app.
 | `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. |
 | `This needs a radio cap.` | Connect a cap, as above. |
 | Someone with the official app doesn't get your texts. | Compare the version and the region with [the tables above](#write-with-the-official-apps). Go nearer: Public has to send with little power in North America and Australia. |
-| `Private channels are paused.` | With the LoRa cap, Messages hears either Public or the private channels. Open a private one to hear those again. |
+| `Private channels are paused.`, or `Public is paused.` | Here Messages hears [either Public or the private channels](#good-to-know). It hears the kind that you have open. |
 | `Voice needs a private channel.` | Public is too slow for voice. Open a private channel. |
 | `Voice needs the LoRa cap.` | Sub-GHz is too slow for voice. Write a text. |
 | `This text is too long here.` | Shorten it to the number that stands over the text field. |
@@ -160,8 +172,9 @@ also while you are in Chat or in another app.
 - **A private channel is encrypted.** Others only notice that something is sent, and how long it is. It is as safe as its password, and all
   members have the same one. When you leave a channel, only your device forgets it: the others go on, and whoever knows the password still can read it.
   To keep someone out, make a new channel.
-- **What it hears:** With the CC1101 cap, all channels receive while Messages runs. With the LoRa cap, all private channels receive while you use one of
-  them, and only Public while you use Public. Speech plays only from the channel that is open.
+- **What it hears:** With the LoRa cap, and with the CC1101 cap in Europe, Messages hears either Public or all of your private channels: the kind that
+  you have open. Texts of the other kind are lost, and nobody tells you. With the CC1101 cap in North America and Australia, it hears all channels at once. Speech
+  plays only from the channel that is open.
 - **What stays on the device:** Your region, your name, the names and keys of your channels, and how long the radio has sent. Only you and an
   administrator can read the file with the keys. Passwords, texts, drafts and speech aren't saved: Messages has the last 64 texts until you close it.
 - **Airtime** is how long a device may send. In Europe it is 360 seconds an hour with the LoRa cap, about 13 minutes of speech, and 36 seconds with the
@@ -176,6 +189,6 @@ also while you are in Chat or in another app.
 
 ## Not Yet
 
-Messages can't hear Public and the private channels at the same time with the LoRa cap. It has no voice over Sub-GHz.
+Messages can't hear Public and the private channels at the same time with the LoRa cap, or in Europe. It has no voice over Sub-GHz.
 
 **Next:** [Listener](16-listener.md) · **Back:** [The Apps](README.md)

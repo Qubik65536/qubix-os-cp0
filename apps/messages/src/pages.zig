@@ -44,6 +44,8 @@ pub const Pages = struct {
     regions: kit.ListState = .{},
     /// What the region is now. Without one the list starts with a row that says so, and Enter there chooses nothing.
     region: ?airtime.Region = null,
+    /// It is that of last time, and the device was off since.
+    is_unconfirmed: bool = false,
     form: Form = .{},
     name_form: NameForm = .{},
     maker: channels.Maker = .{},
@@ -68,9 +70,10 @@ pub const Pages = struct {
         self.rows.selected = if (saved.find(saved.current)) |index| index + 1 else 0;
     }
 
-    pub fn askRegion(self: *Pages, region: ?airtime.Region, is_asked: bool) void {
+    pub fn askRegion(self: *Pages, region: ?airtime.Region, is_unconfirmed: bool, is_asked: bool) void {
         self.page = .region;
         self.is_asked = is_asked;
+        self.is_unconfirmed = is_unconfirmed;
         self.region = region;
         self.regions.reset();
         self.regions.selected = if (region) |known| @backingInt(known) else 0;
@@ -217,7 +220,7 @@ pub const Pages = struct {
         const shown = items[0..@min(items.len, all - first)];
         for (shown, first..) |*item, row| {
             item.* = if (row == all - 1)
-                .{ .label = "Region", .value = if (region) |known| known.label() else "Not Chosen" }
+                .{ .label = "Region", .value = if (region) |known| known.label() else if (saved.region) |last| b.format("{s}, Not Confirmed", .{last.label()}) else "Not Chosen" }
             else if (row == all - 2)
                 .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
             else if (row == all - 3)
@@ -269,7 +272,7 @@ pub const Pages = struct {
                 .europe => "It is made for the EU countries.",
                 .australia => "It is made for Australia only.",
             } else "Choose where you are now.").color(.name).paddingX(.small),
-            b.text("Members need the same region.").paddingX(.small),
+            b.text(if (self.is_unconfirmed) "Are you there now? Then press Enter." else "Members need the same region.").paddingX(.small),
         }).gap(.small);
     }
 

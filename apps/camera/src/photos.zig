@@ -1,7 +1,7 @@
 //! The photos folder: ~/photos, or photos in QUBIX_HOME. Each photo is a PNG named by the local
 //! time it was taken, such as photo-20261220-141502.png. A second photo in the same second
-//! gets a number: photo-20261220-141502-2.png. A photo is written under its name and .part,
-//! then renamed, so that a photo cut short never shows.
+//! gets a number: photo-20261220-141502-2.png. A photo gets its name only when it is
+//! whole, so that one cut short never shows, and it never replaces another file.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -130,17 +130,20 @@ pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, picture: imag
     defer folder.close(io);
     const bytes = try work.encoder.encode(picture, area, &work.file);
     var buffer: [max_name]u8 = undefined;
-    var part_buffer: [max_name + 5]u8 = undefined;
     for (1..100) |number| {
         const wanted = makeName(&buffer, time, number);
         if (folder.access(io, wanted, .{})) |_| continue else |err| switch (err) {
             error.FileNotFound => {},
             else => return err,
         }
-        const part = std.fmt.bufPrint(&part_buffer, "{s}.part", .{wanted}) catch unreachable;
-        errdefer folder.deleteFile(io, part) catch {};
-        try folder.writeFile(io, .{ .sub_path = part, .data = bytes });
-        try std.Io.Dir.rename(folder, part, folder, wanted, io);
+        // Until it is whole it has a random name or none, and it never takes the place of another file.
+        var file = try folder.createFileAtomic(io, wanted, .{});
+        defer file.deinit(io);
+        try file.file.writeStreamingAll(io, bytes);
+        file.link(io) catch |err| switch (err) {
+            error.PathAlreadyExists => continue,
+            else => return err,
+        };
         name.* = .init(wanted);
         return;
     }
@@ -248,6 +251,10 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     for (&test_pixels, 0..) |*byte, index| byte.* = @intCast(index % 251);
     const picture: image.Image = .{ .width = 40, .height = 30, .rgb = &test_pixels };
     var names: [2]Name = undefined;
+    // The user's own files, with names that a save could want.
+    const draft_names = [_][]const u8{ "photos/photo-20261220-141502.png.part", "photos/photo-20261220-141502-2.png.part" };
+    try home.dir.createDirPath(io, folder_name);
+    for (draft_names) |draft| try home.dir.writeFile(io, .{ .sub_path = draft, .data = "mine" });
     try save(io, path, .fromSeconds(1_797_776_102), picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]);
     try save(io, path, .fromSeconds(1_797_776_102), picture, .{ .x = 4, .y = 3, .w = 20, .h = 15 }, &test_work, &names[1]);
     try std.testing.expectEqualStrings("photo-20261220-141502.png", names[0].slice());
@@ -262,7 +269,14 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     const read = sink.image();
     try std.testing.expectEqual(20, read.width);
     try std.testing.expectEqual(picture.at(4, 3), read.at(0, 0));
-    // Nothing is left under a temporary name.
-    try std.testing.expectError(error.FileNotFound, home.dir.access(io, "photos/photo-20261220-141502.png.part", .{}));
+    var draft_buffer: [16]u8 = undefined;
+    // They are as before, and nothing is left under a temporary name.
+    for (draft_names) |draft| try std.testing.expectEqualStrings("mine", try home.dir.readFile(io, draft, &draft_buffer));
+    var folder = try home.dir.openDir(io, folder_name, .{ .iterate = true });
+    defer folder.close(io);
+    var entries = folder.iterate();
+    var count: usize = 0;
+    while (try entries.next(io)) |_| count += 1;
+    try std.testing.expectEqual(4, count);
     try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
 }

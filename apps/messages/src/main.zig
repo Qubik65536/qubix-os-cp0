@@ -227,7 +227,10 @@ pub fn main(init: std.process.Init) !void {
     };
     var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
     var options: links.Options = .{ .kind = wanted orelse .lora, .region = null, .seed = seed };
-    const chosen = regionFor(environment, messages.saved.region);
+    // Nothing goes on the air in a simulation. A real radio may be somewhere else since the device was off.
+    messages.start = Ledger.bootId(init.io);
+    const chosen = regionFor(environment, if (simulation != null) messages.saved.region else messages.saved.regionSince(messages.start));
+    options.listens_in = messages.saved.region orelse .default;
     if (chosen) |region| options.region = region else |_| messages.problem = unknown_region;
     if (messages.problem != null) {
         // Without a link nothing can be sent.
@@ -241,11 +244,10 @@ pub fn main(init: std.process.Init) !void {
         if (simulatedRadio(init.io, environment, place, id, options)) |radio| {
             messages.link = .init(.{ .simulated = radio }, id, options, 0);
         } else |err| std.log.info("can't use {s} for the simulated radio: {t}", .{ place, err });
-    } else if (openRadio(init.io, environment, path, wanted, options.region orelse .default)) |radio| {
+    } else if (openRadio(init.io, environment, path, wanted, options.region orelse options.listens_in)) |radio| {
         if (radio == .sub_ghz) options.kind = .sub_ghz;
-        const record = if (radio == .sub_ghz) "messages-airtime-sub-ghz" else "messages-airtime-lora";
         // Without a place for it the record can't be kept, which counts as a full hour.
-        options.ledger = .{ .io = init.io, .path = kit.paths.state(environment, record, &state_buffer) orelse "", .boot = Ledger.bootId(init.io) };
+        options.ledger = .{ .io = init.io, .path = Ledger.pathOf(environment, options.kind, &state_buffer) orelse "", .boot = messages.start };
         messages.steady = steadyClock;
         messages.now_ms = steadyClock(init.io);
         messages.link = .init(radio, id, options, messages.now_ms);

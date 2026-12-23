@@ -16,6 +16,7 @@ const links = @import("link.zig");
 const pages = @import("pages.zig");
 const Peer = @import("peer.zig").Peer;
 const public = @import("public.zig");
+const Start = @import("ledger.zig").Start;
 const saved_file = @import("saved.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
@@ -71,6 +72,7 @@ const radio_failed = "The radio doesn't answer.";
 const radio_works = "The radio works again.";
 const radio_still_fails = "The radio still fails.";
 const listen_only = "Public only listens here.";
+const confirm_region = "Confirm Your Region to Send";
 const region_changed = "Region Changed: Not Sent";
 const record_failed = "Airtime can't be saved.";
 const old_text = "Old Text: Is It a Copy?";
@@ -233,6 +235,8 @@ pub const Messages = struct {
     /// How long Space has been down for my turn. Null when nobody talks here.
     talk_ms: ?u32 = null,
     session: u8 = 0,
+    /// Which start of the system this is, for the region. Null when nobody knows.
+    start: ?Start = null,
     /// Where Region was asked for.
     before_region: View = .chat,
     is_front: bool = true,
@@ -286,6 +290,17 @@ pub const Messages = struct {
     /// The region that the radio is set to. Without a radio it is the saved one.
     fn region(self: *const Messages) ?airtime.Region {
         return if (self.link) |*link| link.region else self.saved.region;
+    }
+
+    /// The region of last time, while the user hasn't confirmed it. Until then the radio only listens.
+    fn unconfirmed(self: *const Messages) ?airtime.Region {
+        const link = if (self.link) |*link| link else return null;
+        return if (link.region == null) self.saved.region else null;
+    }
+
+    fn openRegion(self: *Messages, is_asked: bool) void {
+        const last = self.unconfirmed();
+        self.pages.askRegion(self.region() orelse last, last != null, is_asked);
     }
 
     fn isStopped(self: *const Messages) bool {
@@ -419,13 +434,14 @@ pub const Messages = struct {
         self.stopTalking();
         self.before_region = self.current;
         self.switchView(.pages);
-        self.pages.askRegion(self.region(), true);
+        self.openRegion(true);
     }
 
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
         if (self.link) |*link| link.setRegion(chosen) catch return self.say(radio_failed, .{});
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.saved.region = chosen;
+        self.saved.confirmed = self.start;
         if (self.pages.is_asked) {
             self.switchView(self.before_region);
         } else self.pages.page = .list;
@@ -441,7 +457,7 @@ pub const Messages = struct {
             },
             .open => |id| self.openChannel(id),
             .changed => self.channelsChanged(),
-            .ask_region => self.pages.askRegion(self.region(), false),
+            .ask_region => self.openRegion(false),
             .region => |chosen| self.chooseRegion(chosen),
             .say => |text| self.say("{s}", .{text}),
         }
@@ -482,7 +498,7 @@ pub const Messages = struct {
     fn sendDraft(self: *Messages) void {
         if (self.link) |*link| if (link.is_stopped) return self.restart(link);
         const draft = self.draftText();
-        if (draft.len == 0) return;
+        if (draft.len == 0) return if (self.unconfirmed() != null) self.askRegion();
         const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         const sequence = link.sendText(self.channel(), draft, self.now_ms) catch |err| return switch (err) {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(self.channel(), draft.len)),
@@ -835,6 +851,7 @@ pub const Messages = struct {
         if (self.isStopped()) return "Radio Stopped: Press Enter";
         if (self.isPeerTalking()) return ui.print("{s} is talking.", .{self.nameOf(self.peer_talking)});
         if (self.scroll > 0) return "Older Texts";
+        if (self.unconfirmed() != null) return confirm_region;
         if (self.onlyListens()) return listen_only;
         // The name goes out with the text, so it is on the screen before the first one.
         const name = self.saved.name.get();
@@ -922,7 +939,7 @@ pub const Messages = struct {
         // What the next thing to send takes.
         const next_us = if (self.link) |*link| (if (has_voice) link.voiceAirtimeUs(self.channel()) else link.textAirtimeUs(self.channel(), 1)) else 0;
         const budget: []const u8 = if (self.link) |*link| text: {
-            const place = link.region orelse break :text "Region Not Chosen";
+            const place = link.region orelse break :text if (self.saved.region == null) "Region Not Chosen" else "Region Not Confirmed";
             if (!place.hasLimit(link.kind)) break :text "No App Limit";
             const left = link.budget.remaining(self.now_ms);
             if (left < next_us) break :text "Spent";
@@ -957,7 +974,7 @@ pub const Messages = struct {
                 // The radio, who can read the channel and the input language fit with every radio. The name wouldn't, so it is
                 // in front of the draft, where no notice hides it.
                 ui.title(ui.print("{s} / {s} {s}", .{ airtime.titleOf(self.kind()), opennessOf(self.channel()), self.draft.language().label() }));
-                ui.hints(&.{ .{ .key = "Ent", .action = if (self.isStopped()) "Try Again" else "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
+                ui.hints(&.{ .{ .key = "Ent", .action = if (self.isStopped()) "Try Again" else if (self.unconfirmed() != null) "Region" else "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
                 if (self.totalLines() > message_lines) ui.help(&.{.{ .key = "Fn+F/X", .action = "Scroll" }});
                 ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
                 self.chat(ui);
@@ -1008,7 +1025,7 @@ pub const Messages = struct {
                 self.history[2].channel = self.saved.joined[1].id();
                 self.history[2].is_read = false;
                 if (example == .name) self.pages.askName(&self.saved);
-                if (example == .region) self.pages.askRegion(null, false);
+                if (example == .region) self.pages.askRegion(null, false, false);
                 if (example == .add_channel) {
                     self.pages.page = .form;
                     self.pages.form.control(.name).setText("Hiking");
@@ -1176,7 +1193,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, region_changed, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1488,8 +1505,74 @@ test "the microphone runs only while Talk is in front, and its sound is dropped 
     try std.testing.expectEqual(null, sound.microphone);
 }
 
+/// As after a start of the device: the region is that of last time, and nobody has confirmed it.
+fn unconfirm(app: *Messages, last: airtime.Region) void {
+    app.saved.region = last;
+    app.link.?.region = null;
+    app.link.?.listens_in = last;
+    app.link.?.tuned = null;
+}
+
 fn noticeOf(app: *const Messages) []const u8 {
     return if (app.notice) |*notice| notice.bytes[0..notice.len] else "";
+}
+
+test "after a start of the device it only listens until the user confirms the region" {
+    setUpPair(.{}, 0x4e61);
+    const app = &test_apps[0];
+    const other = &test_apps[1];
+    app.start = @splat('b');
+    app.saved.confirmed = @splat('a');
+    unconfirm(app, .europe);
+    // A text comes before the first key: it shows, and no answer goes out.
+    typeText(other, "Hello");
+    _ = press(other, .{ .named = .enter });
+    runPair(8000);
+    try std.testing.expectEqual(1, app.received_total);
+    try std.testing.expectEqual(Status.no_reply, other.message(other.total - 1).status);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+    renderBoth(app);
+    // Its own text asks. The region of last time is selected, and Enter confirms it without sending.
+    typeText(app, "Hi");
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(pages.Page.region, app.pages.page);
+    try std.testing.expectEqual(.europe, app.pages.region.?);
+    renderBoth(app);
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(View.chat, app.current);
+    try std.testing.expectEqual(.europe, app.link.?.region.?);
+    try std.testing.expectEqual(.europe, app.saved.regionSince(@splat('b')).?);
+    try std.testing.expectEqualStrings("Hi", app.draftText());
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+    _ = press(app, .{ .named = .enter });
+    runPair(3000);
+    try std.testing.expectEqual(1, other.received_total);
+    // From now on it answers.
+    typeText(other, "Good");
+    _ = press(other, .{ .named = .enter });
+    runPair(3000);
+    try std.testing.expectEqual(Status.delivered, other.message(other.total - 1).status);
+}
+
+test "a traveller changes the region of last time before anything is sent" {
+    setUpPair(.{}, 0x4e62);
+    const app = &test_apps[0];
+    unconfirm(app, .europe);
+    // Without a text Enter asks too, and a turn does.
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(pages.Page.region, app.pages.page);
+    _ = press(app, .{ .named = .esc });
+    _ = press(app, .{ .named = .tab });
+    renderBoth(app);
+    _ = press(app, .{ .named = .space });
+    try std.testing.expectEqual(View.pages, app.current);
+    try std.testing.expectEqual(null, app.talk_ms);
+    release(app, .{ .named = .space });
+    _ = press(app, .{ .character = 'f' });
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(.north_america, app.link.?.region.?);
+    try std.testing.expectEqual(airtime.Region.north_america.plan(.lora, .private), test_radios[0].plan);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
 }
 
 test "without a region a text and a turn ask for it, and then go on" {

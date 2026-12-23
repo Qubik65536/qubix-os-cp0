@@ -88,6 +88,7 @@ Tailscale shows the devices of a [Tailscale](https://tailscale.com) network, cal
 | Choice | Why |
 | --- | --- |
 | Switching to another tailnet asks. | It can interrupt existing connections. |
+| The emulator leaves Tailscale alone, unless [`QUBIX_HARDWARE=real`](README.md#samples-for-hardware-that-isnt-there) allows it. | It would ping your devices and switch the account of your computer, while you think that you try an app. |
 | **Switch** is selected in the question, but only a fresh press of Enter answers. | The Enter that chose the network can't switch too. |
 
 The [README of Tailscale](../../../apps/tailscale/README.md) says how it works: the commands that it runs, and what it reads from them.

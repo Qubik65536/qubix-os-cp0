@@ -66,7 +66,7 @@ details.
 > hardware yet.**
 
 **The emulator uses no hardware,** even on a Linux computer that has some. Ask `kit.hardware.mayUse` before your app opens a
-device or changes the system: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. **It is a question, not a lock:** nothing stops an app
+device, changes the system or uses an account of the computer: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. **It is a question, not a lock:** nothing stops an app
 that doesn't ask. The microphone of `kit.audio` and SPI in C++, Rust and OCaml ask by themselves. Sound still plays in the emulator, and `QUBIX_AUDIO_OUT=none` makes it silent.
 
 ```zig

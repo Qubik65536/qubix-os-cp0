@@ -50,8 +50,8 @@ Only one program can use the camera at a time, so the app does this:
 3. It starts the viewfinder again.
 4. A second task crops the photo and saves it, as this takes the device a few seconds. The screen goes on meanwhile.
 
-The file is a PNG with 8 bits for each colour, compressed at the fastest level, and keeps every pixel of the part that the viewfinder showed. It is written with the ending `.part` and
-renamed when it is whole.
+The file is a PNG with 8 bits for each colour, compressed at the fastest level, and keeps every pixel of the part that the viewfinder showed. It gets its name when it is whole, and
+never takes the place of another file.
 
 ### Zoom and Pan
 

@@ -16,6 +16,8 @@ const airtime = @import("airtime.zig");
 
 const Budget = airtime.Budget;
 const boot_length = 36;
+/// Which start of the system it is: the ID that Linux gives each one.
+pub const Start = [boot_length]u8;
 const ahead_us = 2_000_000;
 const max_size = 256 + Budget.slots * 48;
 const header = "# Messages keeps its airtime here, for the limit of an hour.\n";
@@ -24,12 +26,19 @@ pub const Ledger = struct {
     io: std.Io,
     path: []const u8,
     /// Which start of the system this is. Null when it can't be read.
-    boot: ?[boot_length]u8,
+    boot: ?Start,
     /// What the file has for each slot of the budget.
     kept: [Budget.slots]struct { minute: u64 = 0, us: u64 = 0 } = @splat(.{}),
 
-    /// The ID that Linux gives each start.
-    pub fn bootId(io: std.Io) ?[boot_length]u8 {
+    /// Where the record of a radio is. The limit is that of the radio, so the installed Qubix OS and a test copy, whose
+    /// QUBIX_HOME differs, share the record in the user's real home. Null without one.
+    pub fn pathOf(environment: *const std.process.Environ.Map, kind: airtime.Kind, buffer: []u8) ?[]const u8 {
+        const home = environment.get("HOME") orelse return null;
+        if (home.len == 0) return null;
+        return std.fmt.bufPrint(buffer, "{s}/.local/state/qubix/messages-airtime-{s}", .{ home, if (kind == .lora) "lora" else "sub-ghz" }) catch null;
+    }
+
+    pub fn bootId(io: std.Io) ?Start {
         var buffer: [64]u8 = undefined;
         const text = std.Io.Dir.cwd().readFile(io, "/proc/sys/kernel/random/boot_id", &buffer) catch return null;
         return if (text.len < boot_length) null else text[0..boot_length].*;
@@ -133,6 +142,11 @@ const TestFolder = struct {
         return .{ .io = io, .path = self.buffer[0 .. folder.len + name.len], .boot = if (boot) |byte| @splat(byte) else null };
     }
 
+    /// How much of the path is the folder itself.
+    fn homeLength(self: *const TestFolder) usize {
+        return std.mem.indexOf(u8, &self.buffer, "/qubix/airtime").?;
+    }
+
     fn put(self: *TestFolder, text: []const u8) !void {
         try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = "qubix/airtime", .data = text });
     }
@@ -160,6 +174,39 @@ test "airtime counts after the app starts again, and frees after its hour" {
     second = .init(.europe, .lora);
     again.load(&second, start + 61 * minute_ms);
     try std.testing.expectEqual(0, second.used(start + 61 * minute_ms));
+}
+
+test "a test copy with a home of its own goes on with the same hour" {
+    var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
+    defer folder.directory.cleanup();
+    const home = (try folder.ledger('a')).path[0..folder.homeLength()];
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    // Without a home there is no record, and then nothing is sent where there is a limit.
+    try environment.put("QUBIX_HOME", home);
+    try std.testing.expectEqual(null, Ledger.pathOf(&environment, .lora, &buffer));
+    try environment.put("HOME", home);
+    const now = 600_000;
+    for (std.enums.values(airtime.Kind)) |kind| {
+        _ = environment.swapRemove("QUBIX_HOME");
+        _ = environment.swapRemove("XDG_STATE_HOME");
+        var budget: Budget = .init(.europe, kind);
+        var installed: Ledger = .{ .io = std.testing.io, .path = Ledger.pathOf(&environment, kind, &buffer).?, .boot = @splat('a') };
+        installed.load(&budget, now);
+        try std.testing.expectEqual(budget.limit_us, budget.remaining(now));
+        budget.put(10, budget.limit_us);
+        try installed.keep(&budget, now);
+        // As ./qubix push starts it, and as a shell with other folders would.
+        try environment.put("QUBIX_HOME", "/home/ada/qubix-dev/home");
+        try environment.put("XDG_STATE_HOME", "/home/ada/elsewhere");
+        var other_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var copy: Ledger = .{ .io = std.testing.io, .path = Ledger.pathOf(&environment, kind, &other_buffer).?, .boot = @splat('a') };
+        var again: Budget = .init(.europe, kind);
+        copy.load(&again, now);
+        try std.testing.expectEqual(0, again.remaining(now));
+        try std.testing.expect(!again.allows(now, 1));
+    }
 }
 
 test "small packets don't write the file each time, and it is never behind" {

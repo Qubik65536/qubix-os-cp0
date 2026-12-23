@@ -38,6 +38,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
 - **Region** decides the frequency, the power and the airtime. The app counts 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It counts
   nothing in North America and Australia. The first text or turn asks for the region, and Enter alone chooses none.
+- **After a start of the device** it only listens until the user confirms the region. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
 - **Over Sub-GHz in Europe** Public only listens.
 
 | Listening | Without the Codec |
@@ -120,6 +121,9 @@ The private channels are our own design, and no other app has them.
 | The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
 | When the record can't be written, the app sends nothing in a region with a limit. | The next start couldn't know what was used. |
 | A region of the environment is for one run and is never saved. An unknown one sends nothing. A simulation has settings of its own. | What was tried once must not decide later what a real radio sends. |
+| After each start of the device the user confirms the region, before a text, a turn or an acknowledgement goes out. The list opens with the region of last time selected. | A device that was off may be in another country, and an acknowledgement goes out without a key. One more Enter a day is little. The cost: until then a friend sees `No Reply`, though the text arrived. |
+| The airtime is written into the user's own home, not into that of a test copy. | Both use the same radio. With two records, changing between them would double the hour. Another user of the device has a record of their own: a file that all may write would need rights and a cleaner for a case that a personal device hardly has. |
+| The tests with an official app let it send only where its values fit our calculation. | The app LoRa sends with 22 dBm everywhere. The concern doesn't go away because the other device sends. |
 | Only one app can have the cap, and the lock comes before its power and its reset. | [One app at a time](../3-system/09-sound-light-and-radios.md#one-app-at-a-time) has the reasons. |
 | The list of regions starts with `Not Chosen`, and Enter there chooses nothing. | A quick Enter chose North America before, wherever the user was. |
 | A region without a limit says `No App Limit`. | "No limit" sounded as if everything was allowed. The app only counts time. |

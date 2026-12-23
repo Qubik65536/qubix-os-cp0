@@ -96,6 +96,8 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 - **Which colour is a warning?** It must differ from orange.
 - **How strongly does Messages really send?** The [power for each region](../../apps/messages/README.md#regions) is calculated for the antennas that come with the caps. Someone with a
   measuring receiver has to check the power and the width of the signal.
+- **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions). Its
+  makers may have measured it. Until we know, the guide says that it only reads there.
 - **May Public in Europe send on 433.92 MHz?** Now it only listens there, because its frequency lies across two bands. The official chat app also has 433.92 MHz, where the rules
   allow 10 mW for a tenth of the time. The owner decides whether Public moves there.
 - **Are two licence texts right?** The library `rust-mac` names Apache-2.0 but has no text, so it gets the standard one. The text of SeaHash is from its former repository. Someone who knows

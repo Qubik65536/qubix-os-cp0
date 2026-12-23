@@ -350,20 +350,17 @@ pub fn loadTranscript(io: std.Io, folder_path: []const u8, name: []const u8, tra
     return true;
 }
 
-/// Writes a transcript beside its recording: to a temporary file first, then renamed.
+/// Writes a transcript beside its recording, whole or not at all. An older one is replaced, and no other file.
 pub fn saveTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *const transcripts.Transcript, buffer: []u8) !void {
     var writer: std.Io.Writer = .fixed(buffer);
     try transcript.format(&writer);
     var folder = try Dir.cwd().openDir(io, folder_path, .{});
     defer folder.close(io);
-    var temporary: [max_name + 16]u8 = undefined;
     var final: [max_name + 8]u8 = undefined;
-    const temporary_name = try std.fmt.bufPrint(&temporary, ".{s}.txt.new", .{name});
-    folder.writeFile(io, .{ .sub_path = temporary_name, .data = writer.buffered() }) catch |err| {
-        folder.deleteFile(io, temporary_name) catch {};
-        return err;
-    };
-    try folder.rename(temporary_name, folder, try std.fmt.bufPrint(&final, "{s}.txt", .{name}), io);
+    var file = try folder.createFileAtomic(io, try std.fmt.bufPrint(&final, "{s}.txt", .{name}), .{ .replace = true });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, writer.buffered());
+    try file.replace(io);
 }
 
 /// A path in a fresh folder for a test, relative to the working directory.
@@ -554,7 +551,11 @@ test "a transcript is saved beside its recording and read back" {
         var text: [4096]u8 = undefined;
     };
     Static.transcript.parse(transcripts.sample);
-    try saveTranscript(io, folder, "packing-list", &Static.transcript, &Static.text);
+    // The user's own file, with a name that a save could want.
+    try directory.dir.writeFile(io, .{ .sub_path = ".packing-list.txt.new", .data = "mine" });
+    for (0..2) |_| try saveTranscript(io, folder, "packing-list", &Static.transcript, &Static.text);
+    var draft: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, ".packing-list.txt.new", &draft));
     try std.testing.expect(loadTranscript(io, folder, "packing-list", &Static.copy, &Static.text));
     try std.testing.expectEqual(3, Static.copy.count);
     try std.testing.expect(!loadTranscript(io, folder, "other", &Static.copy, &Static.text));

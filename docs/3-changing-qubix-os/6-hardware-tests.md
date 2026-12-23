@@ -37,9 +37,9 @@ Each test stands alone: do them in any order, and stop after any of them.
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- **Messages sends** over LoRa with up to 22 dBm, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only the antenna that came
-  with the cap: [the calculation](../../apps/messages/README.md#regions) holds for that one alone, and nothing was measured. Choose the region where you are on **every**
-  device before you send: the frequencies of another one may be forbidden. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
+- **Messages sends** over LoRa with up to 22 dBm, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only an antenna that came
+  with the cap, and the one [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap): [the calculation](../../apps/messages/README.md#regions) holds for no other, and nothing was measured. Choose the region where you are on **every**
+  device before you send: the frequencies of another one may be forbidden. An official app sends too, by its own rules: do only the steps that the table names for your region. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
   left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
@@ -181,23 +181,24 @@ Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 
 **Prepare** each device in this order, before it has power:
 
-1. Check that you are in the USA, Canada, the EU or Australia. Elsewhere do only the steps that send nothing: 1 to 4 over LoRa, and 1 and 2 over Sub-GHz.
+1. Check that you are in the USA, Canada, the EU or Australia. **Anywhere else, do only steps 1 to 3 over LoRa, and 1 and 2 over Sub-GHz.** They send nothing, because
+   Messages only listens until you confirm the region. Don't choose or confirm one there.
 2. Turn the device off.
-3. Put the antenna that came with the cap on it, and plug the cap in.
+3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA, Canada and the EU, and the one for 433 MHz in Australia.
 4. Turn the device on. If you loaded the overlay of NFC since the last restart, remove it as above.
-5. Before the first text, both devices have the same region: the place where you are.
+5. Confirm the region on both devices when a step says so. Both need the same one: the place where you are.
 
 **Over LoRa**
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, and five `signal` lines around -120 to -90 dBm. | |
-| 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` | |
+| 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` If you chose a region on another day, `Confirm Your Region to Send` stands over the text field. | |
 | 3 | Leave Messages open, and run `./qubix-messages --check` in Terminal. | The line `chip` says that another app uses the cap. Messages goes on as before. | |
-| 4 | Type a text in Public and press Enter. In the list of regions press Enter again at once, and then Esc. | It says `Choose where you are first.` Nothing was sent, and the text is still there. | |
-| 5 | Press Enter, choose the place where you are, and press Enter again. | Over the text field stands `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
+| 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. | |
+| 5 | Press Enter, choose the place where you are with Enter, and press Enter once more. | The second Enter only goes back to the text. Over the text field stands `You Write as` with your name. Then the text shows `Sending`, and after some seconds `Sent`. No notice says that the radio doesn't answer. | |
 | 6 | Quit Messages, open it again, and send another text in Public. In Europe, look at Airtime in Talk before and after you quit. | It doesn't ask for the region again. In Europe the airtime that is left doesn't go back to 360 s. | |
-| 7 | Restart the device, and look at Airtime in Talk again. | In Europe it still counts what was sent before. | |
+| 7 | Restart the device, and open Messages. | It says `Confirm Your Region to Send`. Press Enter twice: the region of last time was selected. In Europe Airtime in Talk still counts what was sent before. | |
 | 8 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |
 | 9 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | |
 | 10 | Turn on EXT Power in Settings, open Messages, send a text, quit it, and run the command of step 9. | Messages works. Afterwards it prints `1`: the 5 V were on before, so they stay on. Turn them off again. | |
@@ -211,16 +212,26 @@ Qubix OS sends over a real radio.** Keep the devices at least a metre apart.
 
 **With the Official Apps**
 
-One device has Messages, and the other the official chat app of the same cap. **Both have their antenna, and both are set to the place where you are before anyone writes.** Compared were the
+One device has Messages, and the other the official chat app of the same cap. **Both have the antenna for your region, and both are set to the place where you are before anyone writes.** The
+official app also sends, with a frequency and a power of its own, so not every step is for every region. [The guide](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) says why. Compared were the
 [LoRa app](https://github.com/CardputerZero/Cap-LoRa-1262/releases) 1.0.3 and 1.0.5, and the [Sub-GHz chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases) 1.0.2 and 1.0.3. Use one of these, and write its version into the Result
-column. In North America the LoRa app needs the region `US`, and the Sub-GHz chat 915.000 MHz. [The guide](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) has the values for other places.
+column.
+
+| Your Region | LoRa App | Sub-GHz Chat |
+| --- | --- | --- |
+| North America | Region `US`. Do steps 1 and 4. **Never write in the official app.** | 915.000 MHz and -10 dBm. Do step 5. |
+| Europe | Region `EU_868`. Do steps 1 to 4. | **Do none of these steps.** |
+| Australia | Region `ANZ`. Do steps 1 and 4. **Never write in the official app.** | 433.920 MHz and 7 dBm. Do step 5. |
+
+The other direction was compared on a computer, with [packets that their code made](../../apps/messages/README.md#where-this-comes-from).
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Over LoRa, send a text each way. Messages is in Public. | Both arrive. The official app shows your name, and Messages shows the name that is set there. | |
-| 2 | Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
-| 3 | Send a text in a private channel. | The official app shows nothing. | |
-| 4 | Do steps 1 and 3 with two CC1101 caps and the Sub-GHz chat. **In Europe** only the official app writes, at 868.000 MHz. | The same, and your text shows `OK`. Neither side shows a text twice. In Europe Messages shows the text and sends nothing, so the official app gets no answer and may send it again. | |
+| 1 | Over LoRa, send a text from Messages in Public. | The official app shows it with your name. | |
+| 2 | **Only in Europe:** Write in the official LoRa app. | Messages shows the text, and the name that is set there. | |
+| 3 | **Only in Europe:** Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
+| 4 | Send a text from Messages in a private channel. | The official app shows nothing. | |
+| 5 | **Not in Europe:** With two CC1101 caps and the Sub-GHz chat, send a text each way in Public, and one from Messages in a private channel. | Those in Public arrive, and yours shows `OK`. Neither side shows a text twice. The official app shows nothing of the private one. | |
 
 **Over Sub-GHz with Two CC1101 Caps**
 
@@ -228,7 +239,7 @@ column. In North America the LoRa app needs the region `US`, and the Sub-GHz cha
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-messages --check`. | You see `chip CC1101, version 0x14` or `0x04`, and five `signal` lines. The display goes on changing. | |
 | 2 | Open Messages. | The title says `Sub-GHz / Open`. | |
-| 3 | Choose the same region on both. Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. In Europe Public says `Public only listens here.` and sends nothing. | |
+| 3 | Choose or confirm the same region on both. Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. In Europe Public says `Public only listens here.` and sends nothing. | |
 | 4 | Stay in Public while the other device writes in the private channel. | A notice names the channel of the new text. In Europe Public and the private channels take turns, as over LoRa, so nothing comes. | |
 | 5 | Press Tab. | Talk says `Voice needs the LoRa cap.` | |
 | 6 | Open Listener while Messages is open. | Listener says that another app uses the cap, and Messages goes on. | |

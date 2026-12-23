@@ -35,6 +35,8 @@ pub const Screen = enum { devices, details, networks, confirm };
 pub const Source = union(enum) {
     /// The tailscale program, as on the device.
     command,
+    /// Nowhere: the emulator leaves the account of the computer alone, since a switch would act on it.
+    none,
     /// A folder of recorded answers: switch.txt, status/<id>.json and ping/<address>.txt.
     sample: []const u8,
 };
@@ -79,7 +81,7 @@ const Answer = struct {
 };
 
 /// Why there is no device list.
-const Problem = enum { checking, missing, failed };
+const Problem = enum { checking, not_used, missing, failed };
 
 /// What we keep about a device between readings of the list.
 const Extra = struct {
@@ -164,6 +166,7 @@ pub const Tailscale = struct {
             const path = std.fmt.bufPrint(&self.terminal, "{s}" ++ std.fs.path.sep_str ++ terminal_name, .{folder}) catch "";
             self.terminal_len = path.len;
         }
+        if (source == .none) self.problem = .not_used;
         if (source == .sample) {
             var profiles: saved.Profiles = .{};
             saved.parse(self.readSample("switch.txt", .{}), &profiles);
@@ -263,6 +266,7 @@ pub const Tailscale = struct {
     }
 
     fn ask(self: *Tailscale, wanted: Request) void {
+        if (self.source == .none) return;
         if (self.source == .sample) return self.answer(wanted, self.sampleAnswer(wanted));
         // Checks of many devices leave room for what the user asks for.
         const room: usize = if (wanted.kind == .ping) max_queue - 4 else max_queue;
@@ -430,6 +434,12 @@ pub const Tailscale = struct {
         self.ask(.with(.profiles, ""));
     }
 
+    /// Whether there may be saved networks to list.
+    fn hasNetworks(self: *const Tailscale) bool {
+        const problem = self.problem orelse return true;
+        return problem != .missing and problem != .not_used;
+    }
+
     /// Whether the devices show, and not a note about why there are none.
     fn listShows(self: *const Tailscale) bool {
         return self.problem == null and self.tailnet.state == .running and self.tailnet.count > 0;
@@ -437,7 +447,7 @@ pub const Tailscale = struct {
 
     fn handleDevices(self: *Tailscale, event: kit.KeyEvent) kit.Action {
         if (event.is(.esc)) return .quit;
-        if (isLetter(event, 't') and self.problem != .missing) self.openNetworks();
+        if (isLetter(event, 't') and self.hasNetworks()) self.openNetworks();
         if (!self.listShows()) return .none;
         if (isUp(event)) self.selected -|= 1;
         if (isDown(event) and self.selected + 1 < self.tailnet.count) self.selected += 1;
@@ -516,6 +526,7 @@ pub const Tailscale = struct {
     fn problemNote(self: *const Tailscale, ui: *kit.Ui) ?*kit.ui.Element {
         if (self.problem) |problem| return switch (problem) {
             .checking => ui.emptyState("Checking Tailscale...", .{}),
+            .not_used => ui.emptyState("The emulator doesn't use Tailscale.", .{ .detail = "QUBIX_TAILSCALE_SAMPLE shows an example." }),
             .missing => ui.emptyState("Tailscale isn't installed.", .{ .detail = "Install it to see your devices." }),
             .failed => ui.emptyState("Can't read Tailscale's status.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
         };
@@ -645,7 +656,7 @@ pub const Tailscale = struct {
     fn hints(self: *const Tailscale) []const kit.widgets.Hint {
         const online = if (self.selectedDevice()) |device| device.online else false;
         return switch (self.screen) {
-            .devices => if (self.problem == .missing)
+            .devices => if (!self.hasNetworks())
                 &.{.{ .key = "Esc", .action = "Back" }}
             else if (!self.listShows())
                 &.{ .{ .key = "T", .action = "Nets" }, .{ .key = "Esc", .action = "Back" } }
@@ -969,6 +980,20 @@ test "a missing tailscale program, or a status that can't be read, is told" {
     try std.testing.expectEqualStrings("Esc", app.hints()[0].key);
     _ = app.handleKey(letterKey('t'));
     try std.testing.expectEqual(Screen.devices, app.screen);
+}
+
+test "in the emulator nothing is asked, pinged or switched" {
+    const app = &test_app;
+    app.init(std.testing.io, .none, "/no/such/folder");
+    _ = app.start();
+    for ("tspx") |letter| try std.testing.expectEqual(kit.Action.none, app.handleKey(letterKey(letter)));
+    _ = app.handleKey(namedKey(.enter));
+    app.tick(status_every_ms);
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqual(Problem.not_used, app.problem.?);
+    try std.testing.expect(!app.job.isRunning() and app.queued == 0);
+    try std.testing.expectEqualStrings("Esc", app.hints()[0].key);
+    try std.testing.expectEqual(kit.Action.quit, app.handleKey(namedKey(.esc)));
 }
 
 test "while a note stands in for the devices, no key acts on them" {

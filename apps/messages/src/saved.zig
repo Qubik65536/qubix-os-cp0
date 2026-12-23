@@ -2,6 +2,7 @@
 //! a small file with the keys of the channels, so only the user can read it. The passwords aren't kept.
 //!
 //!     region north-america
+//!     confirmed 2f1c7a3e-...       the start of the system in which the user said so
 //!     name Ada
 //!     channel 1f8b...64 digits... Friends
 //!     use 3405691582
@@ -12,6 +13,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const channels = @import("channel.zig");
 const links = @import("link.zig");
+const Start = @import("ledger.zig").Start;
 const public = @import("public.zig");
 
 const digits = 2 * @sizeOf(channels.Key);
@@ -20,6 +22,9 @@ const header = "# Messages keeps its channels here. Who has a key can read the c
 
 pub const Saved = struct {
     region: ?airtime.Region = null,
+    /// In which start of the system the user chose or confirmed it. A cap can only be changed while the device is off, and
+    /// a device that was off may be somewhere else.
+    confirmed: ?Start = null,
     /// What others see in front of a text. Empty for no name.
     name: kit.Text(public.max_name) = .{},
     /// The user has set the name, or cleared it. Until then it is that of the user on this device.
@@ -28,6 +33,12 @@ pub const Saved = struct {
     count: usize = 0,
     /// The channel in use.
     current: channels.Id = channels.open_id,
+
+    /// The region that a real radio may send with: not before the user has confirmed it since the system started.
+    pub fn regionSince(self: *const Saved, start: ?Start) ?airtime.Region {
+        const confirmed = self.confirmed orelse return null;
+        return if (std.mem.eql(u8, &confirmed, &(start orelse return null))) self.region else null;
+    }
 
     pub fn chooseName(self: *Saved, name: []const u8) void {
         self.name.set(name);
@@ -83,6 +94,9 @@ pub const Saved = struct {
         const value = line[space + 1 ..];
         if (std.mem.eql(u8, line[0..space], "region")) {
             self.region = airtime.Region.parse(value) orelse return null;
+        } else if (std.mem.eql(u8, line[0..space], "confirmed")) {
+            if (value.len != @sizeOf(Start)) return null;
+            self.confirmed = value[0..@sizeOf(Start)].*;
         } else if (std.mem.eql(u8, line[0..space], "name")) {
             if (value.len > 0 and !public.isName(value)) return null;
             self.chooseName(value);
@@ -109,6 +123,7 @@ pub const Saved = struct {
     fn write(self: *const Saved, out: *std.Io.Writer) !void {
         try out.writeAll(header);
         if (self.region) |region| try out.print("region {s}\n", .{region.key()});
+        if (self.confirmed) |*start| try out.print("confirmed {s}\n", .{start});
         if (self.has_chosen_name) try out.print("name {s}\n", .{self.name.get()});
         for (self.list()) |*joined| try out.print("channel {x} {s}\n", .{ &joined.key, joined.name.get() });
         if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
@@ -186,7 +201,7 @@ test "region, name and channels come back from the file, which only the user can
     defer std.testing.allocator.free(path);
     const file: File = .{ .io = io, .path = path };
     try std.testing.expectEqual(0, file.load().count);
-    var saved: Saved = .{ .region = .europe, .name = .init("Ada 2"), .has_chosen_name = true };
+    var saved: Saved = .{ .region = .europe, .confirmed = @splat('a'), .name = .init("Ada 2"), .has_chosen_name = true };
     for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
     try std.testing.expect(!saved.add(example("One Too Many", 99)));
     try std.testing.expect(saved.add(saved.joined[3]));
@@ -198,6 +213,10 @@ test "region, name and channels come back from the file, which only the user can
     }
     const loaded = file.load();
     try std.testing.expectEqual(.europe, loaded.region.?);
+    try std.testing.expectEqual(.europe, loaded.regionSince(@splat('a')).?);
+    // The device was off, or nobody knows.
+    try std.testing.expectEqual(null, loaded.regionSince(@splat('b')));
+    try std.testing.expectEqual(null, loaded.regionSince(null));
     try std.testing.expectEqualStrings("Ada 2", loaded.name.get());
     try std.testing.expectEqual(saved.current, loaded.current);
     try std.testing.expectEqual(saved.count, loaded.count);
@@ -208,8 +227,9 @@ test "region, name and channels come back from the file, which only the user can
 }
 
 test "a damaged file loses only its damaged lines" {
-    const saved: Saved = .parse("# note\nregion mars\nchannel 12 Short\nchannel zz\nname Much Too Long\nuse 7\nother thing\nuse\n");
+    const saved: Saved = .parse("# note\nregion mars\nconfirmed today\nchannel 12 Short\nchannel zz\nname Much Too Long\nuse 7\nother thing\nuse\n");
     try std.testing.expectEqual(null, saved.region);
+    try std.testing.expectEqual(null, saved.confirmed);
     try std.testing.expectEqual(0, saved.count);
     try std.testing.expectEqualStrings("", saved.name.get());
     // It was left, or its line is lost.

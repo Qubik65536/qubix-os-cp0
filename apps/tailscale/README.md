@@ -54,6 +54,9 @@ The app is paused behind other apps.
 
 ## Settings
 
+**In the emulator** the app asks nothing and says `The emulator doesn't use Tailscale.` It would talk to the Tailscale of your computer, and a switch would change the account there.
+`QUBIX_HARDWARE=real` allows exactly that.
+
 `QUBIX_TAILSCALE_SAMPLE` names a folder with recorded answers, and no program runs then:
 
 | File | What It Has |

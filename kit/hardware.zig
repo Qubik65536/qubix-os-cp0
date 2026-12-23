@@ -1,5 +1,5 @@
-//! Whether an app may touch the hardware and the system it runs on: caps, radios, serial ports,
-//! power switches and package managers.
+//! Whether an app may touch the hardware and the system it runs on: caps, radios, the microphone,
+//! serial ports, power switches, package managers, and services with an account, such as Tailscale.
 //!
 //! On the device it may. In the emulator it may not, also when that computer runs Linux and has such
 //! hardware, because someone who tries an app there expects that nothing happens outside of it.

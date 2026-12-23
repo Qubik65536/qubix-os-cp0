@@ -369,7 +369,7 @@ Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | Satellites, Aircraft | Set nothing. They show invented satellites and aircraft until there is real data. |
 | Radio | Set nothing. It plays an invented band, with tones instead of music. |
 | Network | Set `QUBIX_LINUX_ROOT=../apps/network/sample`. |
-| Tailscale | Set `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample`. |
+| Tailscale | Set `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample`. With `QUBIX_HARDWARE=real` instead, it uses the Tailscale **of your computer**, and a switch changes the account there. |
 | Store | Set `QUBIX_STORE=../apps/store/sample/store`. |
 
 For example:
