@@ -168,6 +168,12 @@ impl Studio {
 }
 
 fn main() {
+    // No apps, settings or files of the person who runs it. No other thread reads the environment yet.
+    let nowhere = std::env::temp_dir().join(format!("qubix-pictures-{}", std::process::id()));
+    for (name, folder) in [("QUBIX_HOME", nowhere.clone()), ("QUBIX_APPS", nowhere.join("apps"))] {
+        // SAFETY: this is the only thread.
+        unsafe { std::env::set_var(name, folder) };
+    }
     let mut studio = Studio::open(false, 2.0, |_| ());
     studio.save("emulator");
     studio.save_display_detail("resolution-monitor");
