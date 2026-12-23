@@ -9,7 +9,8 @@ let check label condition = if not condition then failwith ("failed: " ^ label)
 let names () =
   List.iter (fun name -> check name (App.valid_name name)) [ "pixel-pet"; "tree"; "app2" ];
   List.iter (fun name -> check name (not (App.valid_name name))) [ ""; "Pixel"; "2app"; "pet-"; "a b"; "pet_go" ];
-  check "identifier" (App.identifier "pixel-pet" = "pixel_pet")
+  check "identifier" (App.identifier "pixel-pet" = "pixel_pet");
+  check "the rule about the last hyphen" (Str_find.contains (App.bad_name "pet-") "don't end with a hyphen")
 
 let conf () =
   (match App.parse_conf "# comment\nname = tree\nlanguage = zig\n" with
@@ -59,7 +60,9 @@ let kit_paths () =
 
 let package () =
   check "package name" (Zig.package_name ".{\n    .name = .pixel_pet,\n" = Some "pixel_pet");
-  check "no name" (Zig.package_name ".{}" = None)
+  check "no name" (Zig.package_name ".{}" = None);
+  (* A word of Zig can't be the name of a package, so an app of that name couldn't be built. *)
+  check "words of Zig" (List.map App.identifier [ "test"; "error"; "tests"; "test-app" ] = [ "test_app"; "error_app"; "tests"; "test_app" ])
 
 let folders () =
   check "bare name" (App.folder ~root:"/r" ~cwd:"/c" "pet" = "/r/apps/pet");
@@ -77,6 +80,85 @@ let repository () =
     else up (Filename.dirname folder)
   in
   up (Sys.getcwd ())
+
+(* new, check and install ask one list of the names that Qubix OS uses itself. It has every program of the build. *)
+let names_of_system () =
+  let root = repository () in
+  let names = App.names_of_system ~root in
+  let build = String.split_on_char '\n' (Files.read (Filename.concat root "build.zig")) in
+  let listed prefix =
+    match List.find_opt (String.starts_with ~prefix) build with
+    | Some line -> String.split_on_char '"' line |> List.filteri (fun index _ -> index mod 2 = 1)
+    | None -> failwith ("build.zig has no " ^ prefix)
+  in
+  let built = listed "const built_in_apps" @ listed "const languages" @ [ "christmas-tree"; "pinyin"; "system" ] in
+  check "the build has a list" (List.length built > 30);
+  List.iter (fun name -> check (name ^ " is a name of Qubix OS") (List.mem name names)) built;
+  List.iter (fun name -> check (name ^ " is in the build") (List.mem name built)) names;
+  let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-names-%d" (Unix.getpid ())) in
+  List.iter
+    (fun name ->
+      check ("no new app with the name " ^ name)
+        (Commands.create ~root ~cwd:base ~language:"zig" ~catalogue:false ("./" ^ name) = Error (App.taken_name name)))
+    [ "calculator"; "go"; "christmas-tree"; "catalogue" ];
+  check "nothing is made" (Files.kind base = Files.Nothing);
+  let conf name = { App.name; language = "zig"; icon = "icon.txt" } in
+  Files.make_folder (Filename.concat base "go");
+  check "another app of that name" (Result.is_error (Commands.check_name ~root (Filename.concat base "go") (conf "go")));
+  check "an app of its own name" (Commands.check_name ~root (Filename.concat base "go") (conf "gone") = Ok ());
+  check "Calculator itself" (Commands.is_built_in ~root (Filename.concat root "apps/calculator") (conf "calculator"));
+  check "the catalogue itself" (Commands.is_built_in ~root (Filename.concat root "templates/zig") (conf "catalogue"));
+  Files.remove base
+
+(* compare may start with a catalogue in any language, so the names of its demos are read from each. *)
+let demos () =
+  let root = repository () in
+  let names language = List.sort compare (Compare.demo_names (Filename.concat root ("templates/" ^ language))) in
+  let zig = names "zig" in
+  check "72 demos" (List.length zig = 72 && List.mem "Slider" zig && List.mem "Key Hints" zig);
+  List.iter (fun language -> check ("the demos in " ^ language) (names language = zig)) [ "cpp"; "rust"; "ocaml" ];
+  let compare apps only = Commands.compare ~root ~cwd:root ~only ~fuzz:0 apps in
+  let is label expected result = check label (match result with Error text -> Str_find.contains text expected | Ok _ -> false) in
+  is "an unknown demo" "templates/rust has no demo with the name Slidder." (compare [ "templates/rust"; "templates/cpp" ] [ "Slider"; "Slidder" ]);
+  is "two kinds" "apps of one kind" (compare [ "templates/rust"; "templates/starter/cpp" ] []);
+  is "a starter has no demos" "a starter has none" (compare [ "templates/starter/rust"; "templates/starter/cpp" ] [ "Slider" ]);
+  is "one app" "two apps or more" (compare [ "templates/rust" ] [])
+
+(* Each wrong argument gets one sentence and exit status 1. *)
+let command_line () =
+  let said = Filename.temp_file "qubix" ".txt" in
+  let is expected arguments =
+    let label = "./qubix " ^ String.concat " " arguments in
+    let status = Sys.command (Filename.quote_command "../bin/main.exe" ~stdout:said ~stderr:said arguments) in
+    let text = Files.read said in
+    check (Printf.sprintf "%s: %S" label text) (text = expected ^ "\n" && status = 1)
+  in
+  let fuzz = "--fuzz needs a whole number from 1 to 10000, such as --fuzz 100." in
+  is fuzz [ "compare"; "--fuzz"; "typo"; "a"; "b" ];
+  is fuzz [ "compare"; "a"; "b"; "--fuzz"; "0" ];
+  is fuzz [ "compare"; "a"; "b"; "--fuzz"; "-3" ];
+  is fuzz [ "compare"; "a"; "b"; "--fuzz"; "99999999999999999999" ];
+  is "--fuzz needs a value after it." [ "compare"; "a"; "b"; "--fuzz" ];
+  is "--only needs a value after it." [ "compare"; "a"; "b"; "--only"; "--fuzz"; "3" ];
+  is "--only needs the names of demos, such as --only Slider,Tabs." [ "compare"; "a"; "b"; "--only"; "Slider,," ];
+  is "--fuzz presses random keys in the whole catalogue, so it doesn't go with --only." [ "compare"; "a"; "b"; "--only"; "Tabs"; "--fuzz"; "3" ];
+  is "./qubix compare needs two apps or more." [ "compare" ];
+  is "./qubix install has no option --devcie." [ "install"; "--devcie"; "pet" ];
+  is "./qubix install needs one app, such as ./qubix install my-app." [ "install" ];
+  is "./qubix new needs a language and a name, such as ./qubix new zig my-app." [ "new"; "zig" ];
+  is "./qubix uninstall needs the name of one app, such as ./qubix uninstall my-app." [ "uninstall"; "a"; "b" ];
+  is "./qubix run needs one app, such as ./qubix run my-app." [ "run" ];
+  is "./qubix apps takes only --device." [ "apps"; "pet" ];
+  is "./qubix package takes only --install." [ "package"; "now" ];
+  is "./qubix push takes one app at most, such as ./qubix push my-app." [ "push"; "a"; "b" ];
+  is "./qubix stop takes nothing after it." [ "stop"; "now" ];
+  is "./qubix screenshot takes one file at most, such as ./qubix screenshot home.png." [ "screenshot"; "a"; "b" ];
+  is "./qubix key needs keys, such as h i enter." [ "key" ];
+  is "There is no command instal. ./qubix help lists the commands." [ "instal"; "pet" ];
+  is (App.bad_name "timer-") [ "new"; "zig"; "timer-" ];
+  check "help" (Sys.command (Filename.quote_command "../bin/main.exe" ~stdout:said [ "new"; "--help" ]) = 0);
+  check "a key that is a hyphen" ((Arguments.parse ~command:"key" ~flags:[ "--any" ] [ "-"; "--any" ] |> Result.get_ok).rest = [ "-" ]);
+  Sys.remove said
 
 (* Where the links of a line go, such as ../kit/ui/keys.zig. *)
 let link_targets line =
@@ -477,7 +559,7 @@ let guide () =
   in
   check "the help lists the commands" (List.mem "install" commands && List.mem "screenshot" commands);
   List.iter (fun name -> check ("docs/2-making-apps/06-qubix-command.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
-  let source = String.concat "\n" (List.map (fun file -> read ("scripts/qubix/lib/" ^ file)) [ "app.ml"; "commands.ml"; "device.ml" ]) in
+  let source = String.concat "\n" (List.map (fun file -> read ("scripts/qubix/lib/" ^ file)) [ "app.ml"; "commands.ml"; "device.ml"; "installed.ml" ]) in
   List.iter
     (fun message ->
       check ("docs/2-making-apps/06-qubix-command.md explains: " ^ message) (Str_find.contains doc message);
@@ -526,7 +608,12 @@ shell) shift; echo "$*" >>"$FAKE/calls"; exec sh -c "$*" ;;
 push) [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
 *) exit 1 ;;
 esac|} );
-    ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet|});
+    (* The test copy may start or end during a build. *)
+    ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet
+if [ -e "$FAKE/ends" ]; then rm "$FAKE/ends" "$FAKE/running"; fi|});
+    (* macOS has no flock. *)
+    ("flock", {|[ "$1" = 9 ]|});
+    ("mv", {|if [ -e "$FAKE/stuck" ]; then case "$1" in */incoming.*) echo "mv: no space" >&2; exit 1 ;; esac; fi; exec /bin/mv "$@"|});
     ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
     (* The test copy and the installed Qubix OS are asked for by their paths. *)
     ( "pgrep",
@@ -569,7 +656,7 @@ let device_apps () =
   Unix.putenv "QUBIX_DEVICE_UID" (string_of_int (Unix.getuid ()));
   Unix.putenv "QUBIX_DEVICE_PACKAGE" (at [ "package" ]);
   let install name = Device.install ~root:fake ~cwd:fake name in
-  let installed () = Device.apps () |> Result.map (fun (_, names) -> "[" ^ String.concat " " names ^ "]") in
+  let installed () = Device.apps () |> Result.map (fun (_, _, names) -> "[" ^ String.concat " " names ^ "]") in
   let there = [ "user"; "qubix-dev"; "home"; ".local"; "share"; "qubix"; "apps"; "pet" ] in
 
   Unix.putenv "PATH" (at [ "empty" ]);
@@ -603,21 +690,70 @@ let device_apps () =
   is "a built-in app" "calculator comes with Qubix OS" (install "calculator");
   is "an OCaml app" "OCaml apps have no build for the device yet" (install "camel");
   is "an unknown app" "There is no app in" (install "nope");
-  is "install" "Home shows it after the built-in pages when Qubix starts" (install "pet");
+  is "install" "Installed pet on the device, in the test copy. Home shows it after the built-in pages when the test copy starts" (install "pet");
   check "only the app is built" (Files.read (at [ "built" ]) = "build device\n");
   check "its files are there" (List.map (fun file -> Files.read (at (there @ [ file ]))) [ "app"; "icon.txt" ] = [ "new\n"; "icon" ]);
   check "only the user may change it" (List.for_all (fun path -> (Unix.stat (at path)).st_perm land 0o022 = 0) [ there; there @ [ "app" ]; there @ [ "icon.txt" ] ]);
   check "it can run" ((Unix.stat (at (there @ [ "app" ]))).st_perm land 0o111 = 0o111);
-  check "nothing is left beside it" (not (Sys.file_exists (at [ "user"; "qubix-dev"; "incoming" ])));
+  let names path = List.sort compare (Array.to_list (Sys.readdir (at path))) in
+  let work = [ "user"; "qubix-dev"; "home"; ".local"; "share"; "qubix"; ".qubix-install" ] in
+  let nothing_left label = check label (names [ "user"; "qubix-dev" ] = [ "bin"; "home" ] && names work = [ "lock" ]) in
+  nothing_left "nothing is left beside it";
   is "apps" "[pet]" (installed ());
 
   Files.write (at (there @ [ "app" ])) "old";
   Files.write (at [ "full" ]) "";
   is "a failed send" "error: adb push" (install "pet");
   check "a failed send keeps the old app" (Files.read (at (there @ [ "app" ])) = "old");
+  nothing_left "and nothing of the new one";
   Sys.remove (at [ "full" ]);
+  Files.write (at [ "stuck" ]) "";
+  is "a move that fails" "error: The device couldn't put pet in its place" (install "pet");
+  check "the old app comes back" (Files.read (at (there @ [ "app" ])) = "old");
+  nothing_left "nothing is left of a move that failed";
+  Sys.remove (at [ "stuck" ]);
+
+  (* Two at once: each has a folder of its own. One that was interrupted goes after an hour. *)
+  let receive () = Device.on_device [ "receive" ] |> Result.get_ok in
+  let first = receive () and second = receive () in
+  check "a folder for each" (first <> second && Sys.is_directory first && Sys.is_directory second);
+  Unix.utimes first 1. 1.;
+  Files.remove (receive ());
+  check "only the old one goes" ((not (Sys.file_exists first)) && Sys.file_exists second);
+  Files.remove second;
+
+  (* The device went off after the old version moved out. *)
+  Unix.rename (at there) (at (work @ [ "old-pet" ]));
+  Files.make_folder (at (work @ [ "gone-tree" ]));
+  is "it comes back with the next command" "[pet]" (installed ());
+  check "as it was" (Files.read (at (there @ [ "app" ])) = "old");
+  nothing_left "nothing is left of the interruption";
+
+  (* What isn't the app stays, and what a link leads to. *)
+  let apps_there = List.rev (List.tl (List.rev there)) in
+  Files.make_folder (at (apps_there @ [ "notes" ]));
+  Files.write (at (apps_there @ [ "notes"; "notes.txt" ])) "mine";
+  is "a folder that isn't the app" "apps/notes on the device isn't the app notes" (Device.uninstall "notes");
+  app "notes" "zig";
+  is "and an install" "isn't the app notes" (Device.send_app ~apps:(at apps_there) "notes" [ (at [ "apps"; "pet"; "icon.txt" ], "app"); (at [ "apps"; "notes"; "app.conf" ], "app.conf") ] |> Result.map (fun _ -> ""));
+  check "it is still there" (Files.read (at (apps_there @ [ "notes"; "notes.txt" ])) = "mine");
+  Files.remove (at (apps_there @ [ "notes" ]));
+  Files.make_folder (at [ "linked" ]);
+  Files.write (at [ "linked"; "app.conf" ]) "name = pet\n";
+  Files.write (at [ "linked"; "app" ]) "mine";
+  let link () = Files.remove (at there); Unix.symlink (at [ "linked" ]) (at there) in
+  link ();
+  is "a link isn't an app, as on Home" "[]" (installed ());
+  is "uninstall a link" "from the test copy. It was a link." (Device.uninstall "pet");
+  check "the link is gone" (Files.kind (at there) = Files.Nothing);
+  link ();
+  is "install over a link" "It takes the place of a link." (install "pet");
+  check "an app is there now" (Files.kind (at there) = Files.Folder && Files.read (at (there @ [ "app" ])) = "new\n");
+  check "its folder stays" (Files.read (at [ "linked"; "app" ]) = "mine");
+  Files.write (at (there @ [ "app" ])) "old";
+
   Files.write (at [ "running" ]) "";
-  is "install again" "open any app and leave it" (install "pet");
+  is "install again" "in the test copy. It is running: open any app and leave it" (install "pet");
   check "the new app replaces the old" (Files.read (at (there @ [ "app" ])) = "new\n");
   is "uninstall" "Uninstalled pet from the device" (Device.uninstall "pet");
   is "uninstall again" "error: pet isn't installed on the device." (Device.uninstall "pet");
@@ -634,49 +770,125 @@ let device_apps () =
   let own = [ "user"; ".local"; "share"; "qubix"; "apps"; "pet"; "app" ] in
   is "beside a test copy that runs" "open any app and leave it" (install "pet");
   check "it goes to the test copy" (Sys.file_exists (at (there @ [ "app" ])) && not (Sys.file_exists (at own)));
-  Sys.remove (at [ "running" ]);
-  is "with the package" "choose the Qubix tile" (install "pet");
+  Files.write (at [ "ends" ]) "";
+  is "a test copy that ends during the build" "error: The device would put pet into another Qubix OS now" (install "pet");
+  check "nothing goes to the installed one" (not (Sys.file_exists (at own)));
+  is "with the package" "in the installed Qubix OS. Home shows it after the built-in pages when Qubix OS starts: choose the Qubix tile" (install "pet");
   check "it goes to the installed one" (Files.read (at own) = "new\n");
   Files.remove (at there);
-  check "a push takes it along" (Device.send_app ~test_copy:true ~dir:(at [ "user"; "qubix-dev" ]) "pet" [ (at [ "apps"; "pet"; "app.conf" ], "app") ] = Ok Device.Test_copy);
+  check "a push takes it along" (Device.send_app ~test_copy:true ~apps:(at apps_there) "pet" [ (at [ "apps"; "pet"; "app.conf" ], "app"); (at [ "apps"; "pet"; "app.conf" ], "app.conf") ] = Ok { Device.target = Test_copy; running = false; over_link = false });
   check "to the test copy" (Sys.file_exists (at (there @ [ "app" ])));
   Files.write (at [ "installed-running" ]) "";
   is "while the installed one runs" "open any app and leave it" (install "pet");
   is "its log" "the log of the installed one" (Device.log ());
-  check "its folder" (Device.apps () = Ok (at [ "user"; ".local"; "share"; "qubix"; "apps" ], [ "pet" ]));
+  check "its folder" (Device.apps () = Ok (Device.Installed, at [ "user"; ".local"; "share"; "qubix"; "apps" ], [ "pet" ]));
   is "a built-in app of the package" "calculator comes with Qubix OS" (install "calculator");
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package deb);
   check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
-  check "its copy on the device is gone" (not (Sys.file_exists ("/tmp/" ^ Filename.basename deb)));
+  check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/tmp")));
   Files.write (at [ "refuse" ]) "";
   is "a package that apt refuses" "E: held" (Device.install_package deb);
   Files.remove (at [ "user"; "qubix-dev" ]);
   is "without any push" "Installed pet on the device" (install "pet");
   check "no folder of a push is left" (not (Sys.file_exists (at [ "user"; "qubix-dev" ])));
-  is "uninstall from the installed one" "Uninstalled pet" (Device.uninstall "pet");
+  is "uninstall from the installed one" "Uninstalled pet from the device, from the installed Qubix OS." (Device.uninstall "pet");
   check "it is gone there" (not (Sys.file_exists (at own)));
 
   Unix.putenv "PATH" path;
   Files.remove fake
 
-(* What ./qubix apps lists: the folders that Home shows, by name. *)
+(* The apps folder of the emulator: only an app of the right name is replaced or removed, a link is never followed, and
+   the last version stays when something fails. *)
 let emulator_apps () =
-  let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-apps-%d" (Unix.getpid ())) in
-  Unix.putenv "QUBIX_APPS" base;
-  check "no apps folder" (Commands.apps () = (base, []));
-  let add name files =
-    Files.make_folder (Filename.concat base name);
-    List.iter (fun file -> Files.write (Filename.concat (Filename.concat base name) file) "") files
+  let base = Filename.concat (Unix.realpath (Filename.get_temp_dir_name ())) (Printf.sprintf "qubix-apps-%d" (Unix.getpid ())) in
+  let apps = Filename.concat base "apps" in
+  let at = List.fold_left Filename.concat base in
+  Unix.putenv "QUBIX_APPS" apps;
+  let is label expected result =
+    let text = match result with Ok text -> text | Error text -> "error: " ^ text in
+    check (Printf.sprintf "%s: %S" label text) (Str_find.contains text expected)
   in
-  add "tree" [ "app.conf"; Commands.installed_program ];
-  add "pet" [ "app.conf"; Commands.installed_program ];
-  add "half" [ "app.conf" ];
-  check "apps by name" (Commands.apps () = (base, [ "pet"; "tree" ]));
-  check "uninstall" (Commands.uninstall "pet" = Ok ());
-  check "uninstall an unknown one" (Result.is_error (Commands.uninstall "pet"));
-  check "one left" (snd (Commands.apps ()) = [ "tree" ]);
+  check "no apps folder" (Installed.apps () = (apps, []));
+  is "nothing to uninstall" "error: pet isn't installed." (Installed.remove "pet");
+  check "and nothing is made" (Files.kind base = Files.Nothing);
+  let put path text =
+    Files.make_folder (Filename.dirname (at path));
+    Files.write (at path) text
+  in
+  let version name text into =
+    Files.write (Filename.concat into Installed.program) text;
+    Files.write (Filename.concat into "app.conf") ("name = " ^ name ^ "\n")
+  in
+  let install ?rename name text = Installed.replace ?rename name (version name text) in
+  let program name = Files.read (at [ "apps"; name; Installed.program ]) in
+  is "install" "" (install "tree" "one");
+  is "install another" "" (install "pet" "one");
+  put [ "apps"; "half"; "app.conf" ] "name = half\n";
+  check "apps by name" (Installed.apps () = (apps, [ "pet"; "tree" ]));
+  is "a new version" "" (install "pet" "two");
+  check "it is there" (program "pet" = "two");
+  let left () = List.sort compare (Array.to_list (Sys.readdir (at [ ".qubix-install" ]))) in
+  check "nothing is left beside it" (left () = [ "lock" ]);
+
+  (* A version that can't be made or moved in leaves the last one. *)
+  is "a version that fails" "The version from before is still there."
+    (Installed.replace "pet" (fun into ->
+         version "pet" "three" into;
+         ignore (Files.read (at [ "nothing" ]))));
+  check "the last one stays" (program "pet" = "two" && left () = [ "lock" ]);
+  let failing at_call =
+    let calls = ref 0 in
+    fun from into ->
+      incr calls;
+      if !calls = at_call then raise (Unix.Unix_error (Unix.ENOSPC, "rename", from)) else Unix.rename from into
+  in
+  List.iter
+    (fun call ->
+      is "a move that fails" "The version from before is still there." (install ~rename:(failing call) "pet" "three");
+      check "the last one comes back" (program "pet" = "two" && left () = [ "lock" ]))
+    [ 1; 2 ];
+  is "a first version that fails" "Nothing has changed." (install ~rename:(failing 1) "new-one" "one");
+  check "nothing is there" (Files.kind (at [ "apps"; "new-one" ]) = Files.Nothing);
+
+  (* The computer went off after the old version moved out. *)
+  Unix.rename (at [ "apps"; "pet" ]) (at [ ".qubix-install"; "old-pet" ]);
+  put [ ".qubix-install"; "new-pet"; Installed.program ] "half";
+  put [ ".qubix-install"; "gone-tree"; "app.conf" ] "name = tree\n";
+  check "it comes back with the next command" (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+
+  (* What isn't the app stays, and what a link leads to. *)
+  put [ "work"; "notes.txt" ] "mine";
+  put [ "apps"; "notes"; "notes.txt" ] "mine";
+  is "a folder without app.conf" "It has no app.conf. Move it" (Installed.remove "notes");
+  is "a folder in the way" "nothing has changed. It has no app.conf." (install "notes" "one");
+  put [ "apps"; "other"; "app.conf" ] "name = tree\n";
+  is "a folder of another app" "Its app.conf names tree." (Installed.remove "other");
+  put [ "apps"; "file" ] "mine";
+  is "a file" "It is a file." (install "file" "one");
+  check "they are all there" (List.for_all (fun path -> Files.read (at path) = "mine") [ [ "apps"; "notes"; "notes.txt" ]; [ "apps"; "file" ] ]);
+  if not Sys.win32 then begin
+    put [ "work"; "app.conf" ] "name = linked\n";
+    let link () = Unix.symlink (at [ "work" ]) (at [ "apps"; "linked" ]) in
+    let work_stays label = check label (Files.read (at [ "work"; "notes.txt" ]) = "mine" && Sys.file_exists (at [ "work"; "app.conf" ])) in
+    link ();
+    check "a link isn't an app, as on Home" (not (List.mem "linked" (snd (Installed.apps ()))));
+    is "uninstall a link" "which was a link. The folder that it led to, " (Installed.remove "linked");
+    check "the link is gone" (Files.kind (at [ "apps"; "linked" ]) = Files.Nothing);
+    work_stays "its folder stays";
+    link ();
+    is "install over a link" "It takes the place of a link." (install "linked" "one");
+    check "an app is there now" (Files.kind (at [ "apps"; "linked" ]) = Files.Folder && program "linked" = "one");
+    work_stays "its folder stays after an install";
+    Unix.symlink (at [ "work" ]) (at [ "apps"; "pet"; "work" ]);
+    is "uninstall with a link inside" "Uninstalled pet." (Installed.remove "pet");
+    work_stays "the folder of a link inside stays";
+    Unix.symlink (at [ "nowhere" ]) (at [ "apps"; "lost" ]);
+    is "a link to nothing" "Uninstalled lost" (Installed.remove "lost")
+  end;
+  is "uninstall an unknown one" "error: gone isn't installed." (Installed.remove "gone");
+  is "a path isn't a name" "error: ../work isn't an app name." (Installed.remove "../work");
   Files.remove base
 
 (* What ./qubix check finds in an app, and the package it makes. *)
@@ -714,7 +926,7 @@ let shelf () =
     | Error message -> failwith message
   in
   let example = Some (Files.read (Filename.concat app "icon.txt")) in
-  let built_in = Shelf.built_in_apps ~root in
+  let built_in = App.names_of_system ~root in
   check "the apps of Qubix OS" (List.mem "calculator" built_in && List.mem "music" built_in);
   let look name = Shelf.look_through ~built_in ~example app { App.name; language = "zig"; icon = "icon.txt" } in
   let corrections name = List.length (List.filter Shelf.is_correct (look name)) in
@@ -783,6 +995,9 @@ let () =
   manifest ();
   kit_paths ();
   package ();
+  names_of_system ();
+  demos ();
+  command_line ();
   folders ();
   guide_with_spaces ();
   new_apps ();

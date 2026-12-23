@@ -108,15 +108,19 @@ let private_in line =
   in
   List.find_map of_word (words line)
 
-(* Every file of the app that a person wrote, without what a build makes. *)
+(* Every file of the app that a person wrote, without what a build makes and without links, which aren't followed. *)
 let files_in folder =
+  (* The folder itself may be named through a link. *)
+  let folder = Unix.realpath folder in
   let rec list relative =
     let path = if relative = "" then folder else Filename.concat folder relative in
-    if Sys.is_directory path then
-      Sys.readdir path |> Array.to_list |> List.sort compare
-      |> List.filter (fun name -> not (List.mem name Files.skipped || name = ".git"))
-      |> List.concat_map (fun name -> list (if relative = "" then name else relative ^ "/" ^ name))
-    else [ relative ]
+    match Files.kind path with
+    | Files.Folder ->
+        Sys.readdir path |> Array.to_list |> List.sort compare
+        |> List.filter (fun name -> not (List.mem name Files.skipped || name = ".git"))
+        |> List.concat_map (fun name -> list (if relative = "" then name else relative ^ "/" ^ name))
+    | File -> [ relative ]
+    | Link | Nothing -> []
   in
   list ""
 
@@ -140,14 +144,7 @@ let licence_findings folder =
   else [ Correct "There is no LICENSE file. Without one nobody may share or change the app." ]
 
 let name_findings ~built_in name =
-  if List.mem name built_in then [ Correct (Printf.sprintf "%s is an app of Qubix OS itself. Choose another name in app.conf." name) ] else []
-
-(* The apps that come with Qubix OS, from the list in build.zig. *)
-let built_in_apps ~root =
-  let is_list line = String.starts_with ~prefix:"const built_in_apps" line in
-  match List.find_opt is_list (String.split_on_char '\n' (Files.read (Filename.concat root "build.zig"))) with
-  | Some line -> String.split_on_char '"' line |> List.filteri (fun index _ -> index mod 2 = 1)
-  | None -> []
+  if List.mem name built_in then [ Correct ("app.conf: " ^ App.taken_name name) ] else []
 
 (* Everything that can be seen without building. [example] is the icon a new app starts with. *)
 let look_through ~built_in ~example folder (conf : App.conf) =
@@ -218,7 +215,7 @@ let check ~root ~cwd argument =
     if Sys.file_exists path then Some (Files.read path) else None
   in
   let show findings = List.iter (fun finding -> print_endline (line finding)) findings in
-  let findings = look_through ~built_in:(built_in_apps ~root) ~example folder conf in
+  let findings = look_through ~built_in:(App.names_of_system ~root) ~example folder conf in
   show findings;
   flush stdout;
   let count = List.length (List.filter is_correct findings) in

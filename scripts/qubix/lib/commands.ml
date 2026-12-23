@@ -1,4 +1,5 @@
-(* The commands: new, install, uninstall, apps, run, test and compare. device.ml has push and the other device commands. *)
+(* The commands: new, install, run, test and compare. installed.ml has the apps folder, and device.ml push and the other
+   device commands. *)
 
 type language = {
   (* Fills in the app's name and the path to the kit, given the app's folder from the repository,
@@ -113,7 +114,8 @@ let create ~root ~cwd ~language:key ~catalogue argument =
   let name = Filename.basename folder in
   if not (App.valid_name name) then
     Error (App.bad_name name)
-  else if Sys.file_exists folder then Error (folder ^ " already exists.")
+  else if List.mem name (App.names_of_system ~root) then Error (App.taken_name name)
+  else if Files.kind folder <> Files.Nothing then Error (folder ^ " already exists.")
   else begin
     Files.make_folder folder;
     let kit = Files.relative ~from:folder (Filename.concat root "kit") in
@@ -141,51 +143,46 @@ let open_app ~root ~cwd argument =
   let* language = language_named conf.language in
   Ok (folder, conf, language)
 
-(* Where installed apps live, for Qubix OS in the emulator: QUBIX_APPS, or the same folder as
-   on the device. *)
-let apps_folder () =
-  match Sys.getenv_opt "QUBIX_APPS" with
-  | Some folder -> folder
-  | None -> List.fold_left Filename.concat (Sys.getenv "HOME") [ ".local"; "share"; "qubix"; "apps" ]
+(* Whether an app is one of those that come with Qubix OS, from its own folder in the repository. *)
+let is_built_in ~root folder (conf : App.conf) =
+  let own = if conf.name = "catalogue" then [ "templates"; "zig" ] else [ "apps"; conf.name ] in
+  let own = List.fold_left Filename.concat root own in
+  List.mem conf.name (App.names_of_system ~root) && Sys.file_exists own && Unix.realpath own = Unix.realpath folder
 
-(* The program's name in an installed app's folder; Qubix OS looks for it. *)
-let installed_program = if Sys.win32 then "app.exe" else "app"
+(* Another app of such a name would be installed, but Home would open the one of Qubix OS. *)
+let check_name ~root folder (conf : App.conf) =
+  if List.mem conf.name (App.names_of_system ~root) && not (is_built_in ~root folder conf) then
+    Error ("app.conf: " ^ App.taken_name conf.name)
+  else Ok ()
 
-(* Builds the app and copies its program, app.conf and icon into the apps folder. *)
+(* Builds the app and copies its program, app.conf and icon into the apps folder. Returns its name, its folder there,
+   and a note. *)
 let install ~root ~cwd argument =
   let* folder, conf, language = open_app ~root ~cwd argument in
-  let* () = run_in folder language.build in
-  let into = Filename.concat (apps_folder ()) conf.name in
-  if Sys.file_exists into then Files.remove into;
-  Files.make_folder into;
-  let program = Filename.concat into installed_program in
-  Files.write program (Files.read (language.program (Unix.realpath folder)));
-  Unix.chmod program 0o755;
-  Files.write (Filename.concat into "app.conf") (Files.read (Filename.concat folder "app.conf"));
-  let icon = Filename.concat folder conf.icon in
-  if Sys.file_exists icon then Files.write (Filename.concat into "icon.txt") (Files.read icon);
-  Ok (conf.name, into)
-
-let uninstall name =
-  let folder = Filename.concat (apps_folder ()) name in
-  if not (App.valid_name name) then Error (name ^ " isn't an app name.")
-  else if not (Sys.file_exists folder) then Error (name ^ " isn't installed.")
-  else Ok (Files.remove folder)
-
-(* The names of the apps installed for the emulator, and the folder they are in. Home leaves out
-   a folder without an app.conf or a program, and so does this. *)
-let apps () =
-  let into = apps_folder () in
-  let complete name = List.for_all (fun file -> Sys.file_exists (List.fold_left Filename.concat into [ name; file ])) [ "app.conf"; installed_program ] in
-  let names = if Sys.file_exists into then Array.to_list (Sys.readdir into) else [] in
-  (into, List.sort compare (List.filter complete names))
+  let* () = check_name ~root folder conf in
+  if is_built_in ~root folder conf then
+    Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix run %s opens it." conf.name argument)
+  else
+    let* () = run_in folder language.build in
+    let* note =
+      Installed.replace conf.name (fun into ->
+          let program = Filename.concat into Installed.program in
+          Files.write program (Files.read (language.program (Unix.realpath folder)));
+          Unix.chmod program 0o755;
+          Files.write (Filename.concat into "app.conf") (Files.read (Filename.concat folder "app.conf"));
+          let icon = Filename.concat folder conf.icon in
+          if Sys.file_exists icon then Files.write (Filename.concat into "icon.txt") (Files.read icon))
+    in
+    Ok (conf.name, Filename.concat (Installed.folder ()) conf.name, note)
 
 (* Installs the app and starts Qubix OS in the emulator with the app open. Esc at its top
-   level, or holding Esc, brings Home back with the app on its own page. *)
+   level, or holding Esc, brings Home back with the app on its own page. An app of Qubix OS is built with it, so it
+   isn't installed. *)
 let run ~root ~cwd argument =
-  let* name, _ = install ~root ~cwd argument in
+  let* folder, conf, _ = open_app ~root ~cwd argument in
+  let* () = if is_built_in ~root folder conf then Ok () else install ~root ~cwd argument |> Result.map ignore in
   let* () = run_in root [ "zig"; "build" ] in
-  Unix.putenv "QUBIX_OPEN" name;
+  Unix.putenv "QUBIX_OPEN" conf.name;
   let system = List.fold_left Filename.concat root [ "zig-out"; "bin"; "qubix-system" ] in
   (* The first build takes minutes, so its progress shows. Without it the command seems to hang. *)
   print_endline "Opening the emulator in its own window. The first time, building it takes a few minutes.";
@@ -198,10 +195,33 @@ let test ~root ~cwd argument =
 (* Builds each app and runs the same walk in all of them: every demo of a catalogue, or the keys
    of the Counter starter. The first app is the reference. *)
 let compare ~root ~cwd ~only ~fuzz arguments =
+  (* A catalogue has its demos in src/demos; a starter has none and gets the Counter walk. *)
+  let is_catalogue folder = Sys.file_exists (Filename.concat folder "src/demos") in
+  let* folders =
+    List.fold_left
+      (fun result argument ->
+        let* folders = result in
+        let* folder, _, _ = open_app ~root ~cwd argument in
+        Ok (folders @ [ folder ]))
+      (Ok []) arguments
+  in
+  let catalogue = List.exists is_catalogue folders in
+  let names = if catalogue then Compare.demo_names (List.hd folders) else [] in
+  let unknown = List.filter (fun name -> not (List.mem name names)) only in
+  let* () =
+    if List.length arguments < 2 then Error "./qubix compare needs two apps or more."
+    else if catalogue && not (List.for_all is_catalogue folders) then
+      Error "./qubix compare needs apps of one kind: catalogues of demos, or starters."
+    else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none."
+    else if catalogue && names = [] then Error (Printf.sprintf "No demo with a name is in %s/src/demos." (List.hd folders))
+    else if unknown <> [] then
+      Error (Printf.sprintf "%s has no demo with the name %s." (List.hd arguments) (String.concat ", " unknown))
+    else Ok ()
+  in
   let built argument =
     let* folder, _, language = open_app ~root ~cwd argument in
     let* () = run_in folder language.build in
-    Ok (folder, language.program (Unix.realpath folder))
+    Ok (language.program (Unix.realpath folder))
   in
   let* apps =
     List.fold_left
@@ -211,28 +231,18 @@ let compare ~root ~cwd ~only ~fuzz arguments =
         Ok (apps @ [ app ]))
       (Ok []) arguments
   in
-  match apps with
-  | (reference_folder, reference) :: (_ :: _ as others) ->
-      (* A catalogue has its demos in src/demos; a starter has none and gets the Counter walk. *)
-      let catalogue = Sys.file_exists (Filename.concat reference_folder "src/demos") in
-      let names = if catalogue then Compare.demo_names reference_folder else [] in
-      let names = match only with [] -> names | only -> List.filter (fun name -> List.mem name only) names in
-      if catalogue && names = [] then Error "No demo has that name."
-      else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none."
-      else
-        let runs =
-          if catalogue then Compare.catalogue_runs ~fuzz_runs:fuzz names else Compare.counter_runs ~fuzz_runs:fuzz ()
-        in
-        (* Its own folder, so that two compares at once don't share a framebuffer. *)
-        let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
-        let report = Compare.programs ~runs ~reference ~others:(List.map snd others) ~output () in
-        if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "The %d frames of %d random runs are all the same." report.frames fuzz)
-        else if report.differing = [] && catalogue then
-          Ok (Printf.sprintf "The %d frames of %d demos are all the same." report.frames (List.length names))
-        else if report.differing = [] then Ok (Printf.sprintf "The %d frames of %d runs are all the same." report.frames (List.length runs))
-        else
-          Error
-            (String.concat "\n" report.differing
-            ^ Printf.sprintf "\n%d runs of %d frames differ. The pictures and the apps' log are in %s."
-                (List.length report.differing) report.frames output)
-  | _ -> Error "./qubix compare needs two apps or more."
+  let reference = List.hd apps and others = List.tl apps in
+  let names = if only = [] then names else List.filter (fun name -> List.mem name only) names in
+  let runs = if catalogue then Compare.catalogue_runs ~fuzz_runs:fuzz names else Compare.counter_runs ~fuzz_runs:fuzz () in
+  (* Its own folder, so that two compares at once don't share a framebuffer. *)
+  let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
+  let report = Compare.programs ~runs ~reference ~others ~output () in
+  if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "The %d frames of %d random runs are all the same." report.frames fuzz)
+  else if report.differing = [] && catalogue then
+    Ok (Printf.sprintf "The %d frames of %d demos are all the same." report.frames (List.length names))
+  else if report.differing = [] then Ok (Printf.sprintf "The %d frames of %d runs are all the same." report.frames (List.length runs))
+  else
+    Error
+      (String.concat "\n" report.differing
+      ^ Printf.sprintf "\n%d runs of %d frames differ. The pictures and the apps' log are in %s." (List.length report.differing)
+          report.frames output)

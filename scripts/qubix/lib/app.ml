@@ -8,10 +8,14 @@ let valid_name name =
   && name.[length - 1] <> '-'
   && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) name
 
-let bad_name name = Printf.sprintf "%S isn't a valid name. Use up to 32 lowercase letters, digits and hyphens, starting with a letter." name
+let bad_name name =
+  Printf.sprintf "%S isn't a valid name. Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen." name
 
-(* Zig and dune names can't contain hyphens. *)
-let identifier name = String.map (function '-' -> '_' | c -> c) name
+(* The name of the app's package and program. Zig and dune names can't contain hyphens, and a word of Zig such as test
+   can't be a package: that one becomes test_app. *)
+let identifier name =
+  let plain = String.map (function '-' -> '_' | c -> c) name in
+  if List.mem plain Zig.keywords then plain ^ "_app" else plain
 
 type conf = { name : string; language : string; icon : string }
 
@@ -40,6 +44,20 @@ let read_conf folder =
   if Sys.file_exists path then parse_conf (Files.read path)
   else if Sys.file_exists folder then Error (folder ^ " has no app.conf.")
   else Error ("There is no app in " ^ folder ^ ".")
+
+(* The names that Qubix OS uses itself: its apps, from the lists of system/apps.zig that Home shows, and its two other
+   programs. new, check and install ask this one list. *)
+let names_of_system ~root =
+  let path = List.fold_left Filename.concat root [ "system"; "apps.zig" ] in
+  let name_in line =
+    match (String.starts_with ~prefix:".{ .kind = ." line, String.split_on_char '"' line) with
+    | true, before :: name :: _ when String.ends_with ~suffix:".name = " before -> Some name
+    | _ -> None
+  in
+  let lines = if Sys.file_exists path then String.split_on_char '\n' (Files.read path) else [] in
+  List.filter_map (fun line -> name_in (String.trim line)) lines @ [ "system"; "pinyin" ]
+
+let taken_name name = Printf.sprintf "Qubix OS uses the name %s itself, so Home would open its own app. Choose another name." name
 
 (* A bare name means apps/<name> in the repository; anything with a slash is a path. *)
 let folder ~root ~cwd argument =

@@ -46,6 +46,9 @@ It applies on the next boot.
 | The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. Everything else still asks. |
 | Starting straight into Qubix OS ends the maker's logo, and sets the brightness chosen in Qubix OS, or all of it. | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75%. |
 | The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers. | As the device comes, music from a phone breaks off. It counts from the next restart, and removing the package undoes it. A file that somebody else put there stays. |
+| A new version of an app is made complete beside the apps, and then takes the place of the old one. | A full disk or a pulled cable must not cost the version that works. |
+| Installing and removing an app touches only a folder whose `app.conf` has its name, and follows no link. | Whatever else is there belongs to the user. |
+| A name of a built-in app is refused when an app is made, checked and installed. | Home would open the built-in one, and nobody would see why. |
 | Settings shows `One Moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
 | The tile's picture is the cube of the Lock Screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |
 
@@ -105,13 +108,18 @@ script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/d
 ### Installing One App
 
 `./qubix install --device` first asks the device whether Qubix OS is there and whether the app comes with it, since a build takes
-longer than that. It then copies the app's program, `app.conf` and `icon.txt` to `~/qubix-dev/incoming`. Only when all are there does the
-script move the folder, so Home never finds half an app:
+longer than that. It also decides then which Qubix OS gets the app. It copies the app's program, `app.conf` and `icon.txt` to a new folder `~/qubix-dev/incoming.…`, so
+two commands at once don't mix their files. Only when all are there does the
+script move the folder, so Home never finds half an app. If the test copy started or ended since the first question, it stops and changes nothing:
 
 | Which Qubix OS | The App Goes To |
 | --- | --- |
 | The Test Copy, While It Runs or When It Is the Only One | `~/qubix-dev/home/.local/share/qubix/apps/<name>` |
 | The Installed One | `~/.local/share/qubix/apps/<name>` |
+
+**The Swap.** On the computer and on the device, a version that is there moves to a folder beside the apps first, `.qubix-install`, and the new one then
+moves to its place. If the second move fails, the first is taken back. If the command dies in between, the next one that changes an app finds the old
+version there and puts it back. A lock lets one command at a time do this. [installed.ml](../../../scripts/qubix/lib/installed.ml) does it on the computer.
 
 Home reads that folder at its start and each time an app leaves the front (`resumed` in [system.zig](../../../system/system.zig)).
 Nothing tells a Home in front about a new app. `uninstall --device` and `apps --device` send the script along, so

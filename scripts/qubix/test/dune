@@ -2,5 +2,5 @@
 ; so they run every time rather than when this folder changes.
 (test
  (name test_qubix)
- (deps (universe))
+ (deps (universe) ../bin/main.exe)
  (libraries qubix))

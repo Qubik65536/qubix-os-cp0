@@ -2,7 +2,21 @@
 
 let read path = In_channel.with_open_bin path In_channel.input_all
 
-let write path text = Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel text)
+(* Flushed here, as closing the file would keep quiet about a full disk. *)
+let write path text =
+  Out_channel.with_open_bin path (fun channel ->
+      Out_channel.output_string channel text;
+      Out_channel.flush channel)
+
+type kind = Nothing | File | Folder | Link
+
+(* What is at a path itself: a symbolic link isn't followed. *)
+let kind path =
+  match (Unix.lstat path).st_kind with
+  | Unix.S_LNK -> Link
+  | Unix.S_DIR -> Folder
+  | _ -> File
+  | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Nothing
 
 let rec make_folder path =
   if not (Sys.file_exists path) then begin
@@ -27,12 +41,15 @@ let copy_tree ~source ~destination ~change =
   in
   copy ""
 
+(* Deletes a file, or a folder with all that is in it. Of a symbolic link only the link itself goes, never what it
+   leads to. *)
 let rec remove path =
-  if Sys.is_directory path then begin
-    Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
-    Sys.rmdir path
-  end
-  else Sys.remove path
+  match kind path with
+  | Nothing -> ()
+  | File | Link -> Sys.remove path
+  | Folder ->
+      Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
+      Sys.rmdir path
 
 let parts path = String.split_on_char '/' path |> List.filter (fun part -> part <> "" && part <> ".")
 

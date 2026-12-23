@@ -67,7 +67,9 @@ the right USB-C port, and check that `adb devices` lists it.
 - **`<app>`** is the name of a folder in `apps/`, such as `my-app`, or a path with a slash to a
   folder anywhere else, such as `./my-app` or `~/code/my-app`.
 - **`<name>`** is the name in the app's `app.conf`. Its tile shows the `title`, or the name in capitals: `my-app` is `My App`.
-- A command that fails says why and ends with exit status 1.
+- A command that fails says why and ends with exit status 1. A word that a command doesn't know, or one too many, stops it before it does
+  anything.
+- `--help` behind any command lists the commands.
 
 In the outputs below, `/home/ada` stands for a home folder.
 
@@ -79,7 +81,13 @@ Created /home/ada/qubix-os/apps/my-app, a Counter app.
 Its screen is src/screens/counter.zig. ./qubix run my-app opens it, and ./qubix test my-app runs its tests.
 ```
 
-`new` never changes a folder that is there already. [Your First App](02-your-first-app.md) shows how to go
+`new` never changes a folder that is there already. It also refuses the name of a built-in app, such as `files`: Home would open the built-in
+one instead.
+
+The program of the app has an underscore for each hyphen, as `my_app`. If its name is a word of the Zig language, such as `test`, the program
+is `test_app`. The app keeps its name.
+
+[Your First App](02-your-first-app.md) shows how to go
 on.
 
 ## Run an App
@@ -112,14 +120,21 @@ wait for the next key: click **fn**, then press H, for the help. Right-click the
 [side panel](../3-changing-qubix-os/3-system/18-emulator.md#the-side-panel).
 [Desktop Builds](../3-changing-qubix-os/1-build-and-test.md#desktop-builds) has more ways to build and run it.
 
-**Your real files.** An app in the emulator is a normal program on your computer. Files, Editor,
-Terminal and the others work with your real home folder. To keep them out of it, give them another
-one:
+### Your Real Files
+
+An app in the emulator is a normal program on your computer. Files, Editor, Terminal and the others work with **your real home folder**, and
+what you delete there is gone. To try things, give them a folder of their own first:
 
 ```sh
-mkdir -p /tmp/qubix-home
-QUBIX_HOME=/tmp/qubix-home cargo run
+mkdir -p ~/qubix-try
+export QUBIX_HOME=~/qubix-try QUBIX_APPS=~/qubix-try/apps
 ```
+
+Everything that you start in this terminal window then uses it, with `cargo run` and with `./qubix run`. Files, settings and installed apps are
+in `~/qubix-try`. A new window works with your real files again.
+
+**This keeps the apps in order, but it locks nothing.** Commands in Terminal, scripts that you run in the language apps, and the apps of others
+still run as you. They see your real home folder in `$HOME`, and may change all that you may change.
 
 ## Install an App
 
@@ -135,31 +150,38 @@ $ ./qubix uninstall my-app
 Uninstalled my-app.
 ```
 
+**What it never touches.** `install` and `uninstall` change a folder only if its `app.conf` has the name of the app. If another folder or a
+file is there, they say so and change nothing. If the app's folder is a link to a folder elsewhere, only the link goes, and never what it leads
+to. Home shows no app behind a link.
+
 **On the device,** add `--device`. Qubix OS must be there already: see
 [Install Qubix OS](../1-using-qubix-os/1-install.md). This sends only your app, and stops neither Qubix OS nor
 the app that you have open there.
 
 ```console
 $ ./qubix install --device my-app
-Installed my-app on the device. Qubix is running there: open any app and leave it, and Home shows the new one after the built-in pages.
+Installed my-app on the device, in the installed Qubix OS. It is running: open any app and leave it, and Home shows the new one after the built-in pages.
 $ ./qubix apps --device
-These apps are installed on the device, in /home/ada/.local/share/qubix/apps:
+These apps are installed on the device, in the installed Qubix OS, in /home/ada/.local/share/qubix/apps:
   my-app
 $ ./qubix uninstall --device my-app
-Uninstalled my-app from the device. A running Home drops it when you open any app and leave it.
+Uninstalled my-app from the device, from the installed Qubix OS. A running Home drops it when you open any app and leave it.
 ```
 
 - **When Home shows it.** Home reads the installed apps when Qubix OS starts and each time an app
   leaves the screen. So open any app and press Esc.
 - **A new version.** Install it again. The new files take the place of the old ones only when all of
-  them have arrived. An app that is open keeps running as it was: close it in the
+  them have arrived. If that fails, the version from before is still there. If it is interrupted, by a pulled cable for example, the next command brings
+  the version from before back and says so. An app that is open keeps running as it was: close it in the
   [App Switcher](../1-using-qubix-os/3-home-screen.md#switch-between-apps) with Fn+Tab and Backspace, then open it again.
 - **With a test copy.** While one runs, the app goes there. Otherwise it goes to the installed Qubix
-  OS, or to the test copy if there is no other. `uninstall` and `apps` choose the same way, and
-  `apps --device` shows the folder.
+  OS, or to the test copy if there is no other. `uninstall` and `apps` choose the same way. Each one
+  says which it was. If that changes during a build, the command stops and sends nothing.
 - **Languages.** Zig, C++ and Rust apps run on the device. OCaml apps have no build for it yet.
-- **Built-in apps** come with Qubix OS. To try a change to Calculator, use
-  `./qubix push calculator`.
+- **Built-in apps** come with Qubix OS, so `install` refuses them. To try a change to Calculator, use
+  `./qubix run calculator` or `./qubix push calculator`.
+- **Several users.** The device's user is the one whose program has the screen. If nobody has it, it is the only one with a session. If two could be
+  meant, the command stops and says so.
 
 ## Run an App's Tests
 
@@ -181,12 +203,13 @@ The 96 frames of 4 runs are all the same.
 ```
 
 It works for the catalogues and for the Counter starters, in both themes, at the size of the device
-and four times as large.
+and four times as large. The apps may come in any order. They must be of one kind, all catalogues or all starters. The first one is what the others are
+compared with.
 
 | Option | What It Does |
 | --- | --- |
 | `--only Name,Name` | It compares only these demos of a catalogue. |
-| `--fuzz 100` | It presses random keys in 100 runs instead. |
+| `--fuzz 100` | It presses random keys in 100 runs instead, or in any number from 1 to 10000. It doesn't go with `--only`. |
 
 When frames differ, it names the runs and the folder with the pictures.
 
@@ -294,6 +317,7 @@ nothing when all went well.
 | `apps/<app>/zig-out` | It has the programs of the app: `bin` for your computer, `device` for the CardputerZero. |
 | `zig-out/bin`, `zig-out/device/bin` | They have Qubix OS and its apps, for your computer and for the device. |
 | `~/.local/share/qubix/apps/<name>` | It has an app installed for the emulator: `app`, `app.conf` and `icon.txt`. |
+| `~/.local/share/qubix/.qubix-install` | It has an app while `install` puts it in place, and the version from before. |
 | The Temporary Folder | It has screenshots without a name, and the pictures of a failed `compare`. |
 
 **On the device,** an installed app is in `~/.local/share/qubix/apps/<name>`, as on your computer.
@@ -309,7 +333,7 @@ nothing when all went well.
 | `device.sh` | It is the script that starts and stops the test copy. |
 | `stock-unit` | It has the name of the launcher from before, to start it again. |
 | `setup-done.conf` | `push <app>` writes it, to skip the greeting. |
-| `incoming/` | It has an app while it is copied. |
+| `incoming.…/` | It has an app while it is copied. One that was left by a pulled cable goes after an hour. |
 
 Commands that you type in Terminal still see the user's own home folder in `$HOME`.
 
@@ -365,12 +389,16 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
 | `Qubix isn't on the device yet.` | [Install Qubix OS](#put-qubix-os-on-the-device), or send a test copy with `./qubix push`. |
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |
+| `More than one user has a session on the device, …` | Log the others out on the device, and run the command again. |
+| `… isn't the app …` | Something else is at the place of the app, and it stays. Look at it, move it away or delete it yourself, and run the command again. |
+| `The last change of … was interrupted.` | Nothing is lost: the version from before is back. Install the app again for the new one. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
 | `There is no app in ….` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
 | `… has no app.conf.` | The folder isn't an app. Make one with `./qubix new`. |
 | `… isn't a valid name.` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
+| `Qubix OS uses the name … itself` | Choose another name for the app. With `app.conf:` in front, change the name in that file. |
 | `… already exists.` | Choose another name for the new app. |
 | `The language "…" is unknown.` | Write `zig`, `cpp`, `rust` or `ocaml`. |
 | `zig build device failed` | Read the error above it. If a target is missing for a Rust app, run `rustup target add aarch64-unknown-linux-gnu`. |

@@ -35,12 +35,89 @@ reach it over ADB. docs/2-making-apps/06-qubix-command.md explains every command
 (* The launcher passes the repository and the folder it was called from. *)
 let environment key = match Sys.getenv_opt key with Some value -> value | None -> Sys.getcwd ()
 
-(* Takes --device out of the arguments, and says whether it was there. *)
-let for_device arguments = (List.mem "--device" arguments, List.filter (( <> ) "--device") arguments)
+let ( let* ) = Result.bind
 
 let print_apps place (folder, names) =
   if names = [] then Printf.printf "No apps are installed %s, in %s.\n" place folder
   else Printf.printf "These apps are installed %s, in %s:\n%s\n" place folder (String.concat "\n" (List.map (( ^ ) "  ") names))
+
+(* Each command checks what stands after it, and answers a mistake with one sentence. *)
+let run ~root ~cwd command arguments =
+  let parse = Qubix.Arguments.parse ~command in
+  let needs what = Error (Printf.sprintf "./qubix %s %s" command what) in
+  let one_app act =
+    let* found = parse arguments in
+    match found.rest with [ app ] -> act app | _ -> needs (Printf.sprintf "needs one app, such as ./qubix %s my-app." command)
+  in
+  let nothing act =
+    let* found = parse arguments in
+    if found.rest = [] then act () else needs "takes nothing after it."
+  in
+  match command with
+  | "new" -> (
+      let* found = parse ~flags:[ "--catalogue" ] arguments in
+      let catalogue = found.flags <> [] in
+      match found.rest with
+      | [ language; app ] ->
+          let* folder = Qubix.Commands.create ~root ~cwd ~language ~catalogue app in
+          if catalogue then Printf.printf "Created %s with the catalogue of demos.\n./qubix run %s opens it.\n" folder app
+          else
+            Printf.printf "Created %s, a Counter app.\nIts screen is %s. ./qubix run %s opens it, and ./qubix test %s runs its tests.\n" folder
+              (Qubix.Commands.screen_file language) app app;
+          Ok ()
+      | _ -> needs "needs a language and a name, such as ./qubix new zig my-app.")
+  | "install" -> (
+      let* found = parse ~flags:[ "--device" ] arguments in
+      match found.rest with
+      | [ app ] when found.flags <> [] -> Qubix.Device.install ~root ~cwd app |> Result.map print_endline
+      | [ app ] ->
+          let* name, folder, note = Qubix.Commands.install ~root ~cwd app in
+          Printf.printf "Installed %s in %s. Home shows it after the built-in pages.%s\n" name folder note;
+          Ok ()
+      | _ -> needs "needs one app, such as ./qubix install my-app.")
+  | "uninstall" -> (
+      let* found = parse ~flags:[ "--device" ] arguments in
+      match found.rest with
+      | [ name ] -> (if found.flags <> [] then Qubix.Device.uninstall name else Qubix.Installed.remove name) |> Result.map print_endline
+      | _ -> needs "needs the name of one app, such as ./qubix uninstall my-app.")
+  | "apps" ->
+      let* found = parse ~flags:[ "--device" ] arguments in
+      if found.rest <> [] then needs "takes only --device."
+      else if found.flags = [] then Ok (print_apps "for the emulator" (Qubix.Installed.apps ()))
+      else
+        let* target, folder, names = Qubix.Device.apps () in
+        Ok (print_apps (Printf.sprintf "on the device, in %s" (Qubix.Device.target_name target)) (folder, names))
+  | "run" -> one_app (Qubix.Commands.run ~root ~cwd)
+  | "test" -> one_app (fun app -> Qubix.Commands.test ~root ~cwd app |> Result.map (fun () -> print_endline "All tests passed."))
+  | "check" -> one_app (fun app -> Qubix.Shelf.check ~root ~cwd app |> Result.map print_endline)
+  | "compare" ->
+      let* found = parse ~valued:[ "--only"; "--fuzz" ] arguments in
+      let* fuzz = Qubix.Arguments.fuzz found in
+      let* only = Qubix.Arguments.only found in
+      if fuzz > 0 && only <> [] then Error "--fuzz presses random keys in the whole catalogue, so it doesn't go with --only."
+      else Qubix.Commands.compare ~root ~cwd ~only ~fuzz found.rest |> Result.map print_endline
+  | "push" -> (
+      let* found = parse arguments in
+      match found.rest with
+      | [] -> Qubix.Device.push ~root ~cwd None |> Result.map print_endline
+      | [ app ] -> Qubix.Device.push ~root ~cwd (Some app) |> Result.map print_endline
+      | _ -> needs "takes one app at most, such as ./qubix push my-app.")
+  | "package" ->
+      let* found = parse ~flags:[ "--install" ] arguments in
+      if found.rest <> [] then needs "takes only --install."
+      else (if found.flags = [] then Qubix.Package.build ~root else Qubix.Device.package ~root) |> Result.map print_endline
+  | "stop" -> nothing (fun () -> Qubix.Device.stop () |> Result.map print_endline)
+  | "log" -> nothing (fun () -> Qubix.Device.log () |> Result.map print_string)
+  | "key" ->
+      let* found = parse ~flags:[ "--any" ] arguments in
+      Qubix.Device.key ~any:(found.flags <> []) found.rest
+  | "screenshot" -> (
+      let* found = parse arguments in
+      match found.rest with
+      | [] -> Qubix.Device.screenshot None |> Result.map print_endline
+      | [ path ] -> Qubix.Device.screenshot (Some (if Filename.is_relative path then Filename.concat cwd path else path)) |> Result.map print_endline
+      | _ -> needs "takes one file at most, such as ./qubix screenshot home.png.")
+  | _ -> Error (Printf.sprintf "There is no command %s. ./qubix help lists the commands." command)
 
 let () =
   Random.self_init ();
@@ -49,59 +126,12 @@ let () =
   let root = environment "QUBIX_ROOT" and cwd = environment "QUBIX_CWD" in
   let result =
     match List.tl (Array.to_list Sys.argv) with
-    | "new" :: arguments -> (
-        let catalogue = List.mem "--catalogue" arguments in
-        match List.filter (( <> ) "--catalogue") arguments with
-        | [ language; app ] ->
-            Qubix.Commands.create ~root ~cwd ~language ~catalogue app
-            |> Result.map (fun folder ->
-                   if catalogue then Printf.printf "Created %s with the catalogue of demos.\n./qubix run %s opens it.\n" folder app
-                   else
-                     Printf.printf "Created %s, a Counter app.\nIts screen is %s. ./qubix run %s opens it, and ./qubix test %s runs its tests.\n"
-                       folder (Qubix.Commands.screen_file language) app app)
-        | _ -> Error usage)
-    | "install" :: arguments -> (
-        match for_device arguments with
-        | false, [ app ] ->
-            Qubix.Commands.install ~root ~cwd app
-            |> Result.map (fun (name, folder) -> Printf.printf "Installed %s in %s. Home shows it after the built-in pages.\n" name folder)
-        | true, [ app ] -> Qubix.Device.install ~root ~cwd app |> Result.map print_endline
-        | _ -> Error usage)
-    | "uninstall" :: arguments -> (
-        match for_device arguments with
-        | false, [ name ] -> Qubix.Commands.uninstall name |> Result.map (fun () -> Printf.printf "Uninstalled %s.\n" name)
-        | true, [ name ] -> Qubix.Device.uninstall name |> Result.map print_endline
-        | _ -> Error usage)
-    | "apps" :: arguments -> (
-        match for_device arguments with
-        | false, [] -> Ok (print_apps "for the emulator" (Qubix.Commands.apps ()))
-        | true, [] -> Qubix.Device.apps () |> Result.map (print_apps "on the device")
-        | _ -> Error usage)
-    | [ "run"; app ] -> Qubix.Commands.run ~root ~cwd app
-    | [ "test"; app ] -> Qubix.Commands.test ~root ~cwd app |> Result.map (fun () -> print_endline "All tests passed.")
-    | [ "check"; app ] -> Qubix.Shelf.check ~root ~cwd app |> Result.map print_endline
-    | "compare" :: arguments ->
-        let rec split only fuzz apps = function
-          | "--only" :: names :: rest -> split (String.split_on_char ',' names) fuzz apps rest
-          | "--fuzz" :: count :: rest -> split only (int_of_string count) apps rest
-          | app :: rest -> split only fuzz (apps @ [ app ]) rest
-          | [] -> (only, fuzz, apps)
-        in
-        let only, fuzz, apps = split [] 0 [] arguments in
-        Qubix.Commands.compare ~root ~cwd ~only ~fuzz apps |> Result.map print_endline
-    | [ "push" ] -> Qubix.Device.push ~root ~cwd None |> Result.map print_endline
-    | [ "push"; app ] -> Qubix.Device.push ~root ~cwd (Some app) |> Result.map print_endline
-    | [ "package" ] -> Qubix.Package.build ~root |> Result.map print_endline
-    | [ "package"; "--install" ] -> Qubix.Device.package ~root |> Result.map print_endline
-    | [ "stop" ] -> Qubix.Device.stop () |> Result.map print_endline
-    | [ "log" ] -> Qubix.Device.log () |> Result.map print_string
-    | "key" :: keys -> Qubix.Device.key ~any:(List.mem "--any" keys) (List.filter (( <> ) "--any") keys)
-    | [ "screenshot" ] -> Qubix.Device.screenshot None |> Result.map print_endline
-    | [ "screenshot"; path ] -> Qubix.Device.screenshot (Some (if Filename.is_relative path then Filename.concat cwd path else path)) |> Result.map print_endline
-    | [] | [ ("help" | "-h" | "--help") ] ->
-        print_endline usage;
-        Ok ()
-    | _ -> Error usage
+    | [] | ("help" | "-h" | "--help") :: _ -> Ok (print_endline usage)
+    | _ :: arguments when List.mem "--help" arguments || List.mem "-h" arguments -> Ok (print_endline usage)
+    | command :: arguments -> (
+        try run ~root ~cwd command arguments with
+        | Sys_error message | Failure message -> Error message
+        | Unix.Unix_error (code, _, path) -> Error (Printf.sprintf "%s: %s." path (Unix.error_message code)))
   in
   match result with
   | Ok () -> ()

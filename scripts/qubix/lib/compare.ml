@@ -217,26 +217,28 @@ let save path frame =
 let slug text =
   String.map (function ('a' .. 'z' | '0' .. '9') as c -> c | 'A' .. 'Z' as c -> Char.lowercase_ascii c | _ -> '-') text
 
-(* The demo names of a catalogue, from its Zig sources: the line `.name = "Slider",` after
-   `.info = .{`. A demo may name other things before it, such as the screens of Key hints. *)
+(* Where the description of a demo starts in each language. A file may name other things before it or after it, such as
+   the screens of Key Hints. *)
+let descriptions = [ (".zig", ".info = .{"); (".cpp", ".info = {"); (".rs", ": Info = Info {"); (".ml", "let demo =") ]
+
+(* The name in a line such as `.name = "Slider",`, `name: "Slider",` or `name = "Slider";`. *)
+let name_in line =
+  match String.split_on_char '"' (String.trim line) with
+  | key :: name :: _ when List.mem key [ ".name = "; "name: "; "name = " ] -> Some name
+  | _ -> None
+
+(* The demo names of a catalogue in any of the languages, from the sources of its demos. *)
 let demo_names folder =
   let demos = Filename.concat folder "src/demos" in
+  let rec first_name = function
+    | [] -> None
+    | line :: rest -> ( match name_in line with Some name -> Some name | None -> first_name rest)
+  in
+  let rec from start = function [] -> [] | line :: rest -> if contains line start then rest else from start rest in
   Sys.readdir demos |> Array.to_list |> List.sort compare
-  |> List.filter (fun file -> Filename.check_suffix file ".zig")
   |> List.filter_map (fun file ->
-         Files.read (Filename.concat demos file)
-         |> String.split_on_char '\n'
-         |> List.fold_left
-              (fun (seen, lines) line -> if seen || contains line ".info = .{" then (true, lines @ [ line ]) else (false, lines))
-              (false, [])
-         |> snd
-         |> List.find_map (fun line ->
-                let line = String.trim line in
-                let prefix = ".name = \"" in
-                if String.starts_with ~prefix line then
-                  let rest = String.sub line (String.length prefix) (String.length line - String.length prefix) in
-                  Some (String.sub rest 0 (String.index rest '"'))
-                else None))
+         Option.bind (List.assoc_opt (Filename.extension file) descriptions) (fun start ->
+             first_name (from start (String.split_on_char '\n' (Files.read (Filename.concat demos file))))))
 
 (* One run: what it is, its theme and scale for the report, and the steps it sends. *)
 type run = { name : string; theme : string; scale : int; steps : step list }

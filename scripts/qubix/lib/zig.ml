@@ -20,6 +20,13 @@ let fingerprint name =
   let id = 1 + Random.full_int 0xFFFFFFFE in
   Printf.sprintf "0x%08x%08x" (crc32 name) id
 
+(* The words of Zig itself. None of them can be the name of a package, not even in quotes. *)
+let keywords =
+  String.split_on_char ' '
+    "addrspace align allowzero and anyframe anytype asm break callconv catch comptime const continue defer else enum errdefer \
+     error export extern fn for if inline noalias noinline nosuspend opaque or orelse packed pub resume return \
+     linksection struct suspend switch test threadlocal try union unreachable var volatile while"
+
 (* The package name in a build.zig.zon, `.name = .pixel_pet,`. The build names the program after it. *)
 let package_name text =
   String.split_on_char '\n' text
