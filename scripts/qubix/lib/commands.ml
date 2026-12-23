@@ -187,7 +187,9 @@ let run ~root ~cwd argument =
   let* () = run_in root [ "zig"; "build" ] in
   Unix.putenv "QUBIX_OPEN" name;
   let system = List.fold_left Filename.concat root [ "zig-out"; "bin"; "qubix-system" ] in
-  run_in (Filename.concat root "emulator") [ "cargo"; "run"; "--quiet"; "--"; system ]
+  (* The first build takes minutes, so its progress shows. Without it the command seems to hang. *)
+  print_endline "Opening the emulator in its own window. The first time, building it takes a few minutes.";
+  run_in (Filename.concat root "emulator") [ "cargo"; "run"; "--"; system ]
 
 let test ~root ~cwd argument =
   let* folder, _, language = open_app ~root ~cwd argument in

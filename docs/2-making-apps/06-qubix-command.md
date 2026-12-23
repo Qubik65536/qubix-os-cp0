@@ -91,6 +91,9 @@ on.
 This builds the app, installs it for the emulator, builds Qubix OS and opens the emulator with your
 app in front. After a change to your app, run it again.
 
+The first time, it also builds the emulator, which takes a few minutes. Then the emulator opens in
+**its own window**. Type there, not in the terminal. Close the window to end it.
+
 ## Try Qubix OS in the Emulator
 
 This opens Qubix OS without an app of yours. It needs only Zig and Rust. The first build takes a few
