@@ -46,6 +46,18 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     return run;
 }
 
+/// The self-check uses no hardware when it may not, and says when it reads a recording.
+fn addCheckTest(b: *std.Build, app: *std.Build.Step.Compile, name: []const u8, value: []const u8, says: []const u8) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.setCwd(b.path("."));
+    run.addArg("--check");
+    run.setEnvironmentVariable("QUBIX_HARDWARE", "none");
+    run.setEnvironmentVariable(name, value);
+    run.expectStdOutMatch(says);
+    run.expectExitCode(0);
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for animations. This one keeps every safety check.
@@ -63,4 +75,6 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
     test_step.dependOn(&b.addRunArtifact(tests).step);
     test_step.dependOn(&addSmokeTest(b, app).step);
+    test_step.dependOn(&addCheckTest(b, app, "QUBIX_RADIO", "cc1101", "hardware    not used").step);
+    test_step.dependOn(&addCheckTest(b, app, "QUBIX_RADIO", "src/sample.rec", "not the radio").step);
 }

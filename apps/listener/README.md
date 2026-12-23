@@ -23,9 +23,10 @@ antenna -> CC1101 -> SPI -> level in dBm -> history of 30 s -> Levels, Scope
                                                |-> bursts -> Bursts
 ```
 
-1. The app turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap): the 5 V, GPIO26 for the power of the chips, and GPIO14, which
+1. The app opens `/dev/spidev0.1` and takes its [lock](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#one-app-at-a-time). **SPI** is the bus between
+   the processor and the chip. It runs in mode 0 at 4 MHz. When another app has the lock, Listener stops here and changes nothing.
+2. It turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap): the 5 V, GPIO26 for the power of the chips, and GPIO14, which
    leads the antenna to the CC1101 together with one of the chip's own pins. That pin chooses the filter for 433 MHz.
-2. It opens `/dev/spidev0.1`. **SPI** is the bus between the processor and the chip. It runs in mode 0 at 4 MHz.
 3. It checks the chip's version, `0x14` or `0x04`, and writes the settings for listening: on-off keying, and a receiver that is 203 kHz wide. The channels are 200 kHz
    apart, except 433.82 and 433.92 MHz with 100 kHz, so a signal on one of these two also shows on the other.
 4. Every 100 ms it measures the channels.
@@ -37,12 +38,13 @@ what is received. The chip gives it in half decibels, and the app turns it into 
 -100 is about the noise. A value counts only when the chip says that it is receiving.
 
 Levels and Bursts measure all six channels one after another, which takes about 21 ms. Scope measures only its own channel, so the others have a gap
-for that time, and gaps are never filled.
+for that time, and gaps are never filled. After a long pause only the newest sample is known, and the time before it is a gap.
 
 ### Bursts
 
 A **burst** is a short signal, such as that of a remote control. It starts at the trigger of -75 dBm. It goes on while the level is at least -78 dBm, so a level
-that trembles around the trigger gives one burst and not many. It ends after 200 ms below that. The pulses in a burst come only from a recording, as
+that trembles around the trigger gives one burst and not many. It ends after 200 ms below that, or when there was no sample for more than 300 ms.
+Its length comes from the steady clock of the app, which nobody sets. The pulses in a burst come only from a recording, as
 the driver reads levels and no data.
 
 ### Recordings
@@ -56,6 +58,7 @@ from the start at its end.
 | --- | --- |
 | `~/sub-ghz/reading-20261219-140730.txt` | It is what Enter saved from the view, as text. The name has the local time and the content UTC. A second one of the same second gets `-2`, and so on up to `-99`. |
 | `QUBIX_RADIO` | It names a recording. Without it, or with `cc1101`, the app uses the chip. |
+| `QUBIX_HARDWARE` | `real` lets the app use the chip in the emulator on a Linux computer, and `none` keeps it away from the chip on the device. |
 
 ## Limits
 
@@ -71,7 +74,7 @@ from the start at its end.
 - The screen says what is missing: the power, the SPI device, or the right chip, for example `Put dtparam=spi=on in /boot/firmware/config.txt and restart.`
 - After 20 ticks without a sample, which is 2 s, it says `The radio doesn't answer.` and stops asking. The list of bursts stays.
 - A file that cannot be saved gives a line such as `Not Saved: ~/sub-ghz Is Read-Only`.
-- Behind other apps Listener is paused and measures nothing. At the end the chip is switched off and the pins get their old values, also after a crash.
+- Behind other apps Listener is paused and measures nothing, but keeps the cap. Another app for a radio cap then says that it is in use. At the end the chip is switched off and the pins get their old values, also after a crash.
 
 ## Run and Test
 

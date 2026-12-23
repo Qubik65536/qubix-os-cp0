@@ -90,6 +90,10 @@ pub const Listener = struct {
     home: []const u8 = "",
     real_clock: bool = false,
     now_ms: i64 = manual_start_ms,
+    /// The time since the start, for lengths and ages. The real clock can jump, this one can't.
+    steady_ms: i64 = 0,
+    /// Time that has no place in the history yet, less than a sample's.
+    unplaced_ms: u32 = 0,
     /// The time zone of the bursts' times and the readings' names.
     zone: kit.time.Zone = .utc,
     current: View = .levels,
@@ -178,6 +182,7 @@ pub const Listener = struct {
 
     pub fn tick(self: *Listener, elapsed_ms: u32) void {
         if (self.real_clock) self.now_ms = std.Io.Clock.real.now(self.io).toMilliseconds() else self.now_ms += elapsed_ms;
+        self.steady_ms += elapsed_ms;
         // Scope listens to its channel alone; the other views go round all of them.
         var listen: [max_channels]bool = @splat(self.current != .scope);
         listen[self.channel] = true;
@@ -189,17 +194,20 @@ pub const Listener = struct {
                 if (dbm != null) break 0;
             } else self.silent_ticks + 1;
         }
-        // A long tick fills the slots it covers with what it found.
-        const slots = std.math.clamp(elapsed_ms / tick_ms, 1, history_len);
+        // The sample is of now. After a long tick, such as when the device was busy, nothing is known of the time before it.
+        self.unplaced_ms +|= elapsed_ms;
+        const slots = std.math.clamp(self.unplaced_ms / tick_ms, 1, history_len);
+        self.unplaced_ms = if (self.unplaced_ms < tick_ms) 0 else self.unplaced_ms % tick_ms;
         for (0..slots) |slot| {
-            for (0..count) |channel| self.history[channel][(self.history_at + slot) % history_len] = frame.dbm[channel];
+            for (0..count) |channel| self.history[channel][(self.history_at + slot) % history_len] = if (slot + 1 == slots) frame.dbm[channel] else null;
         }
         self.history_at = (self.history_at + slots) % history_len;
+        const now: bursts.Moment = .{ .steady_ms = self.steady_ms, .real_ms = self.now_ms };
         for (self.channels(), 0..) |khz, channel| {
             self.level[channel] = frame.dbm[channel];
-            self.detector.feed(channel, khz, frame.dbm[channel], self.now_ms, &self.log);
+            self.detector.feed(channel, khz, frame.dbm[channel], now, &self.log);
         }
-        if (frame.pulses) |pulses| self.detector.attach(self.channelOf(pulses.khz), pulses, self.now_ms, &self.log);
+        if (frame.pulses) |pulses| self.detector.attach(self.channelOf(pulses.khz), pulses, now, &self.log);
         if (self.burst) |id| if (self.log.indexOf(id) == null) {
             self.burst = null;
         };
@@ -356,7 +364,7 @@ pub const Listener = struct {
                 ui.print("{d:0>2}:{d:0>2}:{d:0>2}", .{ time.hour, time.minute, time.second }),
                 ui.keepBytes(writeMhz(burst.khz, &mhz)),
                 ui.print("{d}", .{burst.peak_dbm}),
-                ui.keepBytes(writeAgo(self.now_ms - burst.start_ms, &ago)),
+                ui.keepBytes(writeAgo(self.steady_ms - burst.steady_ms, &ago)),
             };
             row.* = line;
         }
@@ -530,6 +538,23 @@ test "Levels and Scope share the channel, Scope leaves gaps where it didn't list
     // Before the app started there was nothing either.
     try std.testing.expectEqual(null, list[0]);
     renderBoth(listener);
+}
+
+test "a long tick leaves a gap for the time without a sample" {
+    const listener = startSample();
+    play(listener, 2000);
+    listener.tick(1050);
+    const channel = listener.channel;
+    try std.testing.expect(listener.sampleAt(channel, 0) != null);
+    for (1..10) |ago| try std.testing.expectEqual(null, listener.sampleAt(channel, ago));
+    try std.testing.expect(listener.sampleAt(channel, 10) != null);
+    // What is left of a sample's time adds up, so that the 30 seconds stay 30 seconds.
+    listener.tick(tick_ms);
+    try std.testing.expect(listener.sampleAt(channel, 1) != null);
+    listener.tick(tick_ms + 50);
+    try std.testing.expect(listener.sampleAt(channel, 0) != null);
+    try std.testing.expectEqual(null, listener.sampleAt(channel, 1));
+    try std.testing.expectEqual(3300, listener.steady_ms);
 }
 
 test "the tour's example is done when Bursts shows after a change of view, and only then" {

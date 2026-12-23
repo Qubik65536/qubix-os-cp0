@@ -9,14 +9,26 @@ pub const trigger_dbm: i16 = -75;
 /// Within this much below the trigger a burst goes on, so that it doesn't break up.
 const hysteresis_db = 3;
 const quiet_ms = 200;
+/// A burst can't go on over a longer time without a sample: what was on the air then isn't known.
+const longest_gap_ms = 300;
 /// Pulses that arrive this soon after a burst on the same channel belong to it.
 const pulses_after_ms = 1000;
 pub const max_log = 64;
+
+/// A point in time on two clocks. The real one is for people, and can jump when the network sets it.
+/// Lengths and ages come from the steady one, which only goes forward.
+pub const Moment = struct {
+    steady_ms: i64,
+    /// UTC.
+    real_ms: i64,
+};
 
 pub const Burst = struct {
     id: u32,
     /// The time it started, in ms of the real clock (UTC).
     start_ms: i64,
+    /// The same moment on the steady clock.
+    steady_ms: i64 = 0,
     khz: u32,
     peak_dbm: i16,
     duration_ms: u32,
@@ -24,8 +36,10 @@ pub const Burst = struct {
 };
 
 const Open = struct {
-    start_ms: i64,
+    start: Moment,
+    /// On the steady clock, as the next one.
     last_strong_ms: i64,
+    last_sample_ms: i64,
     peak_dbm: i16,
     pulses: recording.Pulses = .{},
 };
@@ -83,47 +97,56 @@ pub fn Detector(comptime channels: usize) type {
             self.open[channel] = null;
             log.add(.{
                 .id = 0,
-                .start_ms = burst.start_ms,
+                .start_ms = burst.start.real_ms,
+                .steady_ms = burst.start.steady_ms,
                 .khz = khz,
                 .peak_dbm = burst.peak_dbm,
-                .duration_ms = @intCast(burst.last_strong_ms - burst.start_ms + self.period_ms),
+                .duration_ms = @intCast(burst.last_strong_ms - burst.start.steady_ms + self.period_ms),
                 .pulses = burst.pulses,
             });
         }
 
         /// One sample of a channel. None means the receiver didn't listen to it.
-        pub fn feed(self: *Self, channel: usize, khz: u32, dbm: ?i16, now_ms: i64, log: *Log) void {
+        pub fn feed(self: *Self, channel: usize, khz: u32, dbm: ?i16, now: Moment, log: *Log) void {
             const value = dbm orelse return self.close(channel, khz, log);
+            const now_ms = now.steady_ms;
+            if (self.open[channel]) |burst| if (now_ms - burst.last_sample_ms > longest_gap_ms) self.close(channel, khz, log);
             if (self.open[channel]) |*burst| {
+                burst.last_sample_ms = now_ms;
                 if (value >= trigger_dbm - hysteresis_db) {
                     burst.last_strong_ms = now_ms;
                     burst.peak_dbm = @max(burst.peak_dbm, value);
                 } else if (now_ms - burst.last_strong_ms >= quiet_ms) self.close(channel, khz, log);
             } else if (value >= trigger_dbm) {
-                self.open[channel] = .{ .start_ms = now_ms, .last_strong_ms = now_ms, .peak_dbm = value };
+                self.open[channel] = .{ .start = now, .last_strong_ms = now_ms, .last_sample_ms = now_ms, .peak_dbm = value };
             }
         }
 
         /// Pulses go with the open burst of their channel, or with the one that just ended.
-        pub fn attach(self: *Self, channel: ?usize, pulses: recording.Pulses, now_ms: i64, log: *Log) void {
+        pub fn attach(self: *Self, channel: ?usize, pulses: recording.Pulses, now: Moment, log: *Log) void {
             if (channel) |index| if (self.open[index]) |*burst| {
                 burst.pulses = pulses;
                 return;
             };
             const recent = log.newestOn(pulses.khz) orelse return;
-            if (now_ms - recent.start_ms <= recent.duration_ms + pulses_after_ms) recent.pulses = pulses;
+            if (now.steady_ms - recent.steady_ms <= recent.duration_ms + pulses_after_ms) recent.pulses = pulses;
         }
     };
+}
+
+/// The tests' real clock is ahead of the steady one.
+fn at(ms: i64) Moment {
+    return .{ .steady_ms = ms, .real_ms = ms + 5000 };
 }
 
 test "a burst starts at the trigger, rides out a dip and ends after a quiet" {
     var detector: Detector(2) = .{};
     var log: Log = .{};
     const samples = [_]i16{ -95, -70, -60, -77, -65, -90, -90, -90, -95 };
-    for (samples, 0..) |dbm, step| detector.feed(0, 433_920, dbm, @intCast(step * 100), &log);
+    for (samples, 0..) |dbm, step| detector.feed(0, 433_920, dbm, at(@intCast(step * 100)), &log);
     try std.testing.expectEqual(1, log.count);
     const burst = log.newest(0);
-    try std.testing.expectEqual(100, burst.start_ms);
+    try std.testing.expectEqual(5100, burst.start_ms);
     try std.testing.expectEqual(-60, burst.peak_dbm);
     try std.testing.expectEqual(400, burst.duration_ms);
     try std.testing.expectEqual(1, burst.id);
@@ -132,23 +155,49 @@ test "a burst starts at the trigger, rides out a dip and ends after a quiet" {
 test "no sample ends a burst at once, and pulses join their burst" {
     var detector: Detector(2) = .{};
     var log: Log = .{};
-    detector.feed(1, 433_420, -60, 0, &log);
+    detector.feed(1, 433_420, -60, at(0), &log);
     var pulses: recording.Pulses = .{ .khz = 433_420, .count = 2 };
     pulses.durations[0] = 350;
     pulses.durations[1] = 1050;
-    detector.attach(1, pulses, 50, &log);
-    detector.feed(1, 433_420, null, 100, &log);
+    detector.attach(1, pulses, at(50), &log);
+    detector.feed(1, 433_420, null, at(100), &log);
     try std.testing.expectEqual(1, log.count);
     try std.testing.expectEqual(2, log.newest(0).pulses.count);
     // Pulses after the end still find it, but not much later.
-    detector.feed(0, 433_220, -50, 1000, &log);
-    detector.feed(0, 433_220, null, 1100, &log);
+    detector.feed(0, 433_220, -50, at(1000), &log);
+    detector.feed(0, 433_220, null, at(1100), &log);
     pulses.khz = 433_220;
-    detector.attach(null, pulses, 1500, &log);
+    detector.attach(null, pulses, at(1500), &log);
     try std.testing.expectEqual(2, log.newest(0).pulses.count);
     log.items[(log.next + max_log - 1) % max_log].pulses = .{};
-    detector.attach(null, pulses, 9000, &log);
+    detector.attach(null, pulses, at(9000), &log);
     try std.testing.expectEqual(0, log.newest(0).pulses.count);
+}
+
+test "the length of a burst doesn't follow a clock that is set" {
+    var detector: Detector(1) = .{};
+    var log: Log = .{};
+    detector.feed(0, 433_920, -60, .{ .steady_ms = 0, .real_ms = 9_000_000 }, &log);
+    // The network sets the clock back by an hour, and later ahead by a day.
+    detector.feed(0, 433_920, -60, .{ .steady_ms = 100, .real_ms = 5_400_100 }, &log);
+    detector.feed(0, 433_920, -60, .{ .steady_ms = 200, .real_ms = 91_800_200 }, &log);
+    detector.feed(0, 433_920, null, .{ .steady_ms = 300, .real_ms = 0 }, &log);
+    try std.testing.expectEqual(1, log.count);
+    try std.testing.expectEqual(300, log.newest(0).duration_ms);
+    try std.testing.expectEqual(9_000_000, log.newest(0).start_ms);
+}
+
+test "a burst doesn't go on over a time without samples" {
+    var detector: Detector(1) = .{};
+    var log: Log = .{};
+    detector.feed(0, 433_920, -60, at(0), &log);
+    detector.feed(0, 433_920, -60, at(longest_gap_ms), &log);
+    detector.feed(0, 433_920, -60, at(longest_gap_ms + 2000), &log);
+    try std.testing.expectEqual(1, log.count);
+    try std.testing.expectEqual(longest_gap_ms + 100, log.newest(0).duration_ms);
+    detector.feed(0, 433_920, null, at(longest_gap_ms + 2100), &log);
+    try std.testing.expectEqual(2, log.count);
+    try std.testing.expectEqual(100, log.newest(0).duration_ms);
 }
 
 test "the log keeps the newest bursts, each with its own number" {

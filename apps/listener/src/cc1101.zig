@@ -161,10 +161,10 @@ fn RadioOn(comptime Bus: type) type {
 
 pub const Radio = RadioOn(kit.spi.Device);
 
-pub fn open(path: [*:0]const u8, version: *u8) !Radio {
-    const spi = try kit.spi.Device.open(path, 0, speed_hz);
-    errdefer spi.close();
-    return Radio.start(spi, version);
+/// Takes the radio's device for this app, without a word to the chip. It comes before the power and
+/// the pins of the cap, which another app may be using.
+pub fn claim(path: [*:0]const u8) !kit.spi.Device {
+    return kit.spi.Device.open(path, 0, speed_hz);
 }
 
 /// Stands in for the chip: its registers, and an answer to each access.

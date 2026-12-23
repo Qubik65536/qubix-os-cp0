@@ -18,10 +18,11 @@ there. It only receives.
 
 ### See Whether Something Is Sending
 
-1. Turn the device off, plug in the CC1101 cap, and turn the device on.
+1. Turn the device off. Screw the 433 MHz antenna to the CC1101 cap, plug the cap in, and turn the device on.
 2. Open Listener. **Levels** shows six channels. A longer bar is a stronger signal. The mark is the strongest
    signal of the last 10 seconds.
-3. Press the button of a remote control beside the device. The bar of its channel jumps.
+3. Let something harmless of your own send beside the device, such as a wireless doorbell or a weather sensor for 433 MHz. The bar of its channel
+   jumps. Leave the remotes of garages, gates and cars alone: they open something, and may stop working when they are pressed too often out of reach.
 4. Press **C** for **Scope**, which shows the last 30 seconds of the channel.
 5. Press **C** again for **Bursts**, a list of the short signals with their time, channel and strength.
 
@@ -35,7 +36,9 @@ Press **Enter**. The file is in `~/sub-ghz`.
 | --- | --- |
 | `There is no radio.` | Turn the device off, plug in the CC1101 cap, and start again. |
 | `The radio doesn't answer.` | See whether the cap sits firmly, then open Listener again. |
+| `Another app uses the cap.` | Only one app at a time can use the radio. Quit Messages in the [App Switcher](../3-home-screen.md#switch-between-apps), then open Listener again. |
 | `There are no bursts yet.` | No signal has been strong enough since you opened it. |
+| Scope has empty places. | Nothing was measured there, such as while another app was in front. |
 
 `/usr/lib/qubix/qubix-listener --check` in Terminal says what it finds.
 

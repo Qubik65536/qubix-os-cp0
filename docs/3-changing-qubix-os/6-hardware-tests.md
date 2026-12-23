@@ -115,19 +115,22 @@ boot files.** Choose the login shell again there to undo it.
 
 ## 3. Listener
 
-**You need** the CC1101 cap, and something that sends at 433.92 MHz, such as a weather sensor, a
-doorbell or a garage remote. The app only listens.
+**You need** the CC1101 cap with its 433 MHz antenna, and something harmless of your own that sends at 433.92 MHz, such as a weather sensor or a
+wireless doorbell. Don't use the remote of a garage, a gate or a car. The app only listens.
 
-**Prepare:** Turn the device off, plug in the cap, and turn it on.
+**Prepare:** Turn the device off, screw on the antenna, plug in the cap, and turn it on.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-listener --check`. | You see `chip CC1101, version 0x14`, five `signal` lines around -110 to -80 dBm, and `state 0x0D`. | |
 | 2 | Open Listener. | It shows six channels, each with a bar that moves a little. | |
-| 3 | Select 433.92 and press the button of the sender a few times. | The bar jumps while it sends. | |
+| 3 | Select 433.92 and let the sender send a few times. | The bar jumps while it sends. | |
 | 4 | Press `C` for Scope, and send again. Press `C` again for Bursts, and send again. | Scope has a high bar over "now", and Bursts has a new row. | |
 | 5 | Press Enter. | The line says what was saved. The file is in `~/sub-ghz`. | |
-| 6 | Quit with Esc and use Home for a minute. | **The display still changes.** If it stands still, note it, and run `echo 1 > /sys/class/leds/ext_5v_out/brightness` over SSH. | |
+| 6 | In Scope, open Editor for ten seconds, and come back. | About ten seconds of Scope are empty, and then the bars go on. | |
+| 7 | Go Home with Listener open, and open Messages. | It says `Another app uses the cap.` Back in Listener, the bars still move. | |
+| 8 | Quit both. Turn EXT Power on in Quick Controls, open Listener and quit it. | The display still changes, and EXT Power is still on. Turn it off again. | |
+| 9 | Quit with Esc and use Home for a minute. | **The display still changes.** If it stands still, note it, and run `echo 1 > /sys/class/leds/ext_5v_out/brightness` over SSH. | |
 
 **If it fails:** When the signal never moves although the sender works, note which channel it was and the
 distance.
