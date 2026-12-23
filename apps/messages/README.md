@@ -50,16 +50,20 @@ The app looks at the radio every 50 ms, every 20 ms during speech or while a pac
 | `Sent` | The chip says that it has sent the packet. The SX1262 reports it, and the CC1101 is idle again at the end of the time. |
 | `OK` | An acknowledgement came. |
 | `No Reply` | At least one copy was sent, and no acknowledgement came. |
-| `Cut Off` | The user changed the region while the first copy was on the air. The radio stopped it, and nobody knows how much was heard. |
+| `Cut Off` | The first copy was on the air when the user changed the region, or when a change failed and stopped the radio. Nobody knows how much was heard. |
 | `Fail` | No copy was sent. |
 
 **When the radio fails** in its setup, at the start of a transmission or when it reads the signal, the link stops. Nothing is sent, also no acknowledgement and no
 repeat, until the user presses a key and the whole setup, with the reset of the chip, has succeeded. Texts wait meanwhile. Each belongs to the region
-where it was written, and fails when the region changes.
+where it was written, and fails when the region changes. A text of Public over LoRa that was on the air just then isn't sent again and gets the mark `Cut Off`: nobody there acknowledges it, and the others
+would see it twice. A private one waits, because its receivers know a second copy (`Link.cutOff`).
 
 **L in Region takes the permission away at once,** also when the radio or the disk fails (`Link.listenIn`): texts that wait are given up, and nothing is acknowledged. The
 permission also has to leave the settings file, or it would count again when the app opens. When the file can't be written anew, one byte turns its line into a comment
 (`File.withdraw`). If that fails too, the screen says `Not Saved: Press L Next Time`. To confirm the region that holds already changes nothing, so it cuts nothing off.
+
+**Enter in Region does the same with the permission of before.** When the new region can't be saved, the old one leaves the file, so that Messages asks when it opens again. If that fails too, the screen says `Unsaved: Old Region Returns`: until
+the device restarts, Messages would send in the old region again when it opens.
 
 In Public, over Sub-GHz the acknowledgement comes after 260 to 380 ms, because the official app is deaf for a moment after it has sent. Over LoRa a text
 goes out once and isn't acknowledged.
@@ -162,8 +166,9 @@ acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenI
 the app stops nothing there. It writes the airtime down everywhere, because it counts after a change to Europe.
 
 **The power** that leaves the antenna is that of the chip, plus the gain of the antenna, plus a margin of 3 dB. The antenna of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in the
-certificate for the EU, so the larger number counts. For those of the CC1101 cap there is no number, and 3 dBi are assumed. The margin is for the tolerance: the SX1262 may be 2 dB off, and the CC1101
-changes by 1 dB with the temperature. **EIRP** is the power against an antenna that sends in all directions alike.
+certificate for the EU, so the larger number counts. For those of the CC1101 cap there is no number, and 3 dBi are assumed. **The margin is our own choice,** and no limit of the tolerance that a maker promises. The SX1262 is typically up to 2 dB off, and its
+datasheet names no maximum (table 3-9, TXACC). The CC1101 changes by about 1 dB with temperature and voltage in the examples of its datasheet, which are typical values too, at 868 and 915 MHz only (tables 11 and 12). The rest is for what
+nobody has measured: the antenna on this cap, and the step from a laboratory's signal to ours. A chip further off than that could send more than the table says. **EIRP** is the power against an antenna that sends in all directions alike.
 
 | Region | Use | EIRP with the Margin | Allowed EIRP | In Any 3 kHz | Allowed There |
 | --- | --- | --- | --- | --- | --- |
@@ -176,7 +181,7 @@ changes by 1 dB with the temperature. **EIRP** is the power against an antenna t
 | | Private, LoRa | 20.5 dBm | 30 dBm | 13.94 dBm, Estimated | 13.98 dBm |
 | | Sub-GHz | 13.8 dBm | 14 dBm | | |
 
-[limits.zig](src/limits.zig) checks this, and that each signal lies inside its band when the crystal is off by as much as its datasheet expects: 30 ppm for the SX1262, and
+[limits.zig](src/limits.zig) checks this calculation, not a real cap, and that each signal lies inside its band when the crystal is off by as much as its datasheet expects: 30 ppm for the SX1262, and
 40 ppm for the CC1101. The steps of the CC1101 are those that TI measured in its [design note DN013](https://www.ti.com/lit/an/swra151a/swra151a.pdf). The values for 3 kHz come from [a measurement of the cap at less power](#the-power-in-3-khz). These are the rules:
 
 | Region | Rule | What It Allows |
@@ -219,7 +224,9 @@ If the peak grows with the power, it is 6.6 dB below what we set. With the margi
 | North America | 11 - 6.6 + 3 = 7.4 dBm | 8 dBm before the antenna | 8.4 dBm is too much. |
 | Australia | 14 - 6.6 + 3.54 + 3 = 13.94 dBm | 25 mW, or 13.98 dBm, after the antenna | 14.94 dBm is too much. |
 
-**These are estimates until someone measures our own signal.** The report calls its setting "power level 9", which we take as 9 dBm, and it doesn't give the spreading factor. Europe has no such
+**These are estimates until someone measures our own signal.** The report calls its setting "power level 9", which we take as 9 dBm, and it doesn't give the spreading factor. It also matters what the peak is compared with. We take
+the power that is set, as the app sets it too. The report's own whole power is a little lower, so against that the peak is 5.92 to 6.65 dB below. With the lowest of these, the sum is 8.08 dBm in North America and 14.62 dBm in Australia: 0.1 and
+0.6 dB over the limit with the whole margin, and 2.9 and 2.4 dB under it without one. So the choice only decides how much of the margin is left. Europe has no such
 limit for its band, so nothing changes there.
 
 **What it costs:** with 22 dBm everywhere, as before, the peak would be about 18 dBm in North America with the margin, where 8 dBm are allowed. In open air 11 dBm reach about a quarter as far as 22 dBm, and 14 dBm about 40 %.
@@ -233,8 +240,8 @@ laboratory confirms that, about 3 dB more are possible.
 #### Near the Body
 
 The [exposure report for the USA](https://cdn.shopify.com/s/files/1/0935/3727/2132/files/2504A01367E-RF_FCC_RF_Exposure_Report.pdf?v=1787119798#page=5) (2504A01367E-RF, page 5) finds that the cap needs no test at 5 mm from the body, with 9 dBm. It takes the power in milliwatts, divides it by the distance in millimetres and multiplies it with the root of the frequency in GHz. Up to 3.0 no
-test is needed. **The report prints 2.5 for the cap, but its own formula with its 8 mW and 5 mm gives 1.5.** We don't know which number is wrong. For our signals the formula gives 2.4 with 11 dBm, 4.8 with 14 dBm, and 30 with the 22 dBm of Europe.
-That is no test of our signals, and the 2.4 has no room for the tolerance of the chip.
+test is needed. **The report prints 2.5 for the cap, but its own formula with its 8 mW and 5 mm gives 1.5.** We don't know which number is wrong. For our signals the formula gives 2.5 with 11 dBm, 4.8 with 14 dBm, and 29.5 with the 22 dBm of Europe,
+rounded to whole milliwatts as the report does. These use the power that we set. The rule asks for the most power with the tolerance, so they are too low for a decision, and no test of our signals.
 
 | Signal | Power of the Chip | What Is Known |
 | --- | --- | --- |
@@ -269,8 +276,8 @@ The calculation comes from datasheets and from the settings of the chips. We mea
   either. That breaks writing with the official app. Private channels use 868.3 MHz, the middle of the upper band.
 - Public over LoRa in Australia counts as "any other" transmitter, though LoRa is a digital modulation. That is the stricter reading.
 - A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **With our settings it wasn't measured.**
-- **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia it
-  would fit too if it counts as a digital modulation. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
+- **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia
+  its whole power would fit too if it counts as a digital modulation. But then it also may have only 25 mW in any 3 kHz, and nobody has measured that for this narrow signal. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
   [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit. SubG Chat [listens and answers](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/models/chat_model.cpp#L294-L329) with its saved values as
   soon as it opens, so the guide has them set before the cap is plugged in. The app LoRa sends nothing by itself.
 - **The CC1101** can't send with exactly 2,400 bit/s. Its registers give 2,398.97, and its crystal may be 40 ppm slow. The airtime counts with 100 ppm less than that speed, and with every byte around the
@@ -283,7 +290,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 ### The Radio Chips
 
 Both caps have their radio at the same place. The app looks for the CC1101 first, and then for the SX1262: the reset pin of the LoRa chip is the power pin of the
-other cap, and a CC1101 cap without that pin can stop the display.
+other cap, and a CC1101 cap without that pin can stop the display. That order holds with `QUBIX_MESSAGES_RADIO=lora` too. When a CC1101 answers then, the app puts it to sleep, turns the power off and says that it is the other cap.
 
 Only one program can have a radio: the app locks the SPI device before it switches the power or resets a chip. When another one has it, the app says so and changes nothing.
 GPS doesn't use SPI, so it works beside Messages.
@@ -353,7 +360,7 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
 | `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. No release had these files in another place, so nothing is moved from there. |
 | `QUBIX_HARDWARE` | In an emulator no real radio is used unless it is `real`. With `none` the app on the device doesn't use it either. |
-| `QUBIX_MESSAGES_RADIO` | It chooses the radio, `lora` or `sub-ghz`, also for the simulation. |
+| `QUBIX_MESSAGES_RADIO` | It says which radio to use, `lora` or `sub-ghz`, also for the simulation. With the other cap the app has no radio. |
 | `QUBIX_LORA_SIM`, `QUBIX_LORA_FAULTS` | They choose the simulated radio and its trouble. |
 | `QUBIX_LORA_REGION` | It gives the region for one run: `north-america`, `europe` or `australia`. A real radio only listens there until the user confirms it on the screen, which also saves it. A simulation doesn't ask. With any other word nothing is sent. |
 | `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | They give the settings of private channels in the simulation, and the SPI device. |

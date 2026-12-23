@@ -8,8 +8,9 @@ const std = @import("std");
 const airtime = @import("airtime.zig");
 const cc1101 = @import("cc1101.zig");
 
-/// What the power of the chip may be off by and the antenna may be better than its maker says: the SX1262 is up to
-/// 2 dB off (its datasheet, TXACC), and the CC1101 changes by 1 dB with the temperature (its datasheet, tables 11 and 12).
+/// Our own allowance for what the chip and the antenna send beyond their numbers. No datasheet gives a maximum: the SX1262 is
+/// typically up to 2 dB off (table 3-9, TXACC), and the CC1101 typically changes by 1 dB with temperature and voltage (tables 11
+/// and 12, at 868 and 915 MHz). So the tests check this calculation, and not a real cap.
 const margin_db = 3.0;
 /// How much stronger the antenna makes the signal. That of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in its
 /// certificate for the EU, so the larger number counts. For those of the CC1101 cap there is none, and 3 dBi are assumed.

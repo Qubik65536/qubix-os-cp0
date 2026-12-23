@@ -311,6 +311,7 @@ fn saveFailure(err: anyerror) []const u8 {
         error.AccessDenied, error.PermissionDenied => "You may not save this.",
         error.NoSpaceLeft, error.DiskQuota => "The disk is full, so it isn't saved.",
         error.ReadOnlyFileSystem => "The read-only disk can't save this.",
+        error.FileTooBig => "The settings file is too long.",
         else => "The settings file can't be written.",
     };
 }

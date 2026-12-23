@@ -120,9 +120,40 @@ fn openKind(io: std.Io, spi: kit.spi.Device, kind: airtime.Kind, region: airtime
     }
 }
 
-/// Opens the radio of the cap that is there. Both caps have it at the same place, and each driver knows its own.
-/// The CC1101 comes first: the reset of the LoRa chip is the power pin of the other cap, and a CC1101 cap that has
-/// 5 V but not that pin can stop the display.
+/// The steps of `findRadio` on the device.
+const Slot = struct {
+    io: std.Io,
+    spi: kit.spi.Device,
+    region: airtime.Region,
+
+    fn open(self: Slot, kind: airtime.Kind) anyerror!Radio {
+        return openKind(self.io, self.spi, kind, self.region);
+    }
+
+    /// The bus stays the caller's.
+    fn sleep(_: Slot) void {
+        sub_ghz.sleep();
+    }
+
+    fn turnOff(self: Slot) void {
+        power.offAndWait(self.io);
+    }
+};
+
+/// Finds the radio of the cap that is there. Both caps have it at the same place, and each driver knows its own.
+/// The CC1101 comes first, also when the user asks for LoRa: the reset of the LoRa chip is the power pin of the other cap,
+/// and a CC1101 cap that has 5 V but not that pin can stop the display.
+fn findRadio(slot: anytype, wanted: ?airtime.Kind) anyerror!Radio {
+    if (slot.open(.sub_ghz)) |radio| {
+        if (wanted != .lora) return radio;
+        slot.sleep();
+        return error.OtherCap;
+    } else |err| if (err != error.NoRadio or wanted == .sub_ghz) return err;
+    slot.turnOff();
+    return slot.open(.lora);
+}
+
+/// Opens the radio of the cap.
 ///
 /// The bus comes before the power and any reset, so that nothing changes while another app has the cap.
 fn openRadio(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, wanted: ?airtime.Kind, region: airtime.Region) anyerror!Radio {
@@ -130,10 +161,7 @@ fn openRadio(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]
     // Each driver sets its own speed.
     const spi = try kit.spi.Device.open(path, 0, 1_000_000);
     errdefer spi.close();
-    if (wanted) |kind| return openKind(io, spi, kind, region);
-    if (openKind(io, spi, .sub_ghz, region)) |radio| return radio else |err| if (err != error.NoRadio) return err;
-    power.offAndWait(io);
-    return openKind(io, spi, .lora, region);
+    return findRadio(Slot{ .io = io, .spi = spi, .region = region }, wanted);
 }
 
 fn closeRadio(radio: Radio) void {
@@ -151,6 +179,7 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
         error.InUse => kit.caps.in_use,
         error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
         error.NoRadio, error.RadioStuckBusy => "No radio answers. Turn the device off, push the LoRa cap or the CC1101 cap on and start again.",
+        error.OtherCap => "This is the CC1101 cap, and QUBIX_MESSAGES_RADIO asks for LoRa. Leave it out, or turn the device off and change the cap.",
         error.PinTaken => "GPIO22 or GPIO26 is in use. After an NFC app, sudo dtoverlay -r spi0-spidev2-gpio22-overlay frees it.",
         error.GpioUnavailable => kit.caps.deviceProblem(io, "/dev/gpiochip0", "", &problem_buffer),
         else => kit.caps.deviceProblem(io, path, kit.caps.spi_missing, &problem_buffer),
@@ -186,6 +215,8 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]cons
     out.powered(&power);
     const radio = opened catch |err| return if (err == error.InUse)
         out.line("chip", "{s}", .{kit.caps.in_use})
+    else if (err == error.OtherCap)
+        out.line("chip", "CC1101, version 0x{X:0>2}, but QUBIX_MESSAGES_RADIO asks for LoRa", .{sub_ghz_found.version})
     else
         out.line("chip", "{t}: status 0x{X:0>2}, 0x2X is an SX1262; version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, lora_found.status, sub_ghz_found.version });
     defer closeRadio(radio);
@@ -311,6 +342,48 @@ test "a real radio sends only where the user has confirmed to be, whatever the e
 
 test "nothing that a simulation saves is read by a real radio" {
     try std.testing.expect(!std.mem.eql(u8, saved.fileName(true), saved.fileName(false)));
+}
+
+test "the CC1101 is looked for before the LoRa chip is reset, whatever the user asks for" {
+    const Bench = struct {
+        cap: ?airtime.Kind,
+        steps: [4]u8 = undefined,
+        count: usize = 0,
+
+        fn note(self: *@This(), step: u8) void {
+            self.steps[self.count] = step;
+            self.count += 1;
+        }
+
+        fn open(self: *@This(), kind: airtime.Kind) anyerror!Radio {
+            self.note(if (kind == .lora) 'L' else 'C');
+            if (self.cap != kind) return error.NoRadio;
+            return if (kind == .lora) .{ .lora = &lora } else .{ .sub_ghz = &sub_ghz };
+        }
+
+        fn sleep(self: *@This()) void {
+            self.note('s');
+        }
+
+        fn turnOff(self: *@This()) void {
+            self.note('0');
+        }
+    };
+    const Case = struct { cap: ?airtime.Kind, wanted: ?airtime.Kind, steps: []const u8, failure: ?anyerror = null };
+    for ([_]Case{
+        .{ .cap = .sub_ghz, .wanted = null, .steps = "C" },
+        .{ .cap = .sub_ghz, .wanted = .sub_ghz, .steps = "C" },
+        .{ .cap = .sub_ghz, .wanted = .lora, .steps = "Cs", .failure = error.OtherCap },
+        .{ .cap = .lora, .wanted = null, .steps = "C0L" },
+        .{ .cap = .lora, .wanted = .lora, .steps = "C0L" },
+        .{ .cap = .lora, .wanted = .sub_ghz, .steps = "C", .failure = error.NoRadio },
+        .{ .cap = null, .wanted = .lora, .steps = "C0L", .failure = error.NoRadio },
+    }) |case| {
+        var bench: Bench = .{ .cap = case.cap };
+        const found = findRadio(&bench, case.wanted);
+        if (case.failure) |failure| try std.testing.expectError(failure, found) else try std.testing.expect((try found == .lora) == (case.cap == .lora));
+        try std.testing.expectEqualStrings(case.steps, bench.steps[0..bench.count]);
+    }
 }
 
 test "an emulator opens no radio" {

@@ -22,7 +22,7 @@ const stores = @import("store.zig");
 // Too large for the stack, with the catalogue and its index.
 var store: stores.Store = undefined;
 var settings_path: [1024]u8 = undefined;
-var settings_text: [4096]u8 = undefined;
+var settings_text: [kit.settings.max_file_size]u8 = undefined;
 var state_path: [1024]u8 = undefined;
 var named_address: [1][]const u8 = undefined;
 

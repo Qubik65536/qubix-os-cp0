@@ -671,7 +671,8 @@ pub const Store = struct {
             };
             return ui.progress(if (self.job.phase == .downloading) self.job.percent() else 100, .{ .caption = caption });
         }
-        if (self.details.confirming) return null;
+        // Two empty lines would take the room of the text above.
+        if (self.details.confirming or self.details.message.length == 0) return null;
         return ui.column().children(.{
             ui.text(self.details.message.get()).color(if (self.details.is_problem) .highlight else .name),
             ui.text(self.details.note.get()).ellipsis(),
@@ -1186,6 +1187,28 @@ test "the longest summary can be read to its end, also below a named catalogue a
     }
     try std.testing.expectEqual(page.count - store.visibleLines(), store.details.scroll.top);
     try std.testing.expect(std.mem.endsWith(u8, page.lines[page.count - 1], "END."));
+}
+
+test "the details fit the screen, long or short, with a message or without one" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    _ = press(store, .{ .named = .enter });
+    const name = store.details.name.get();
+    const theme = kit.BuiltInTheme.default.load();
+    for ([_][]const u8{ "", "Short.", "Keeps every note with its time and place, finds them again by any word, and shows a week or a month at once, with pictures and lists that you can tick, on END." }) |summary| {
+        for (store.catalogue.entries[0..store.catalogue.count]) |*entry| if (std.mem.eql(u8, entry.name, name)) {
+            entry.summary = summary;
+        };
+        for ([_][]const u8{ "", "Cancelled." }) |message| for ([_]bool{ false, true }) |is_named| {
+            store.source = if (is_named) .{ .web = "https://example.org/qubix/index" } else .none;
+            store.details.message.set(message);
+            var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+            kit.ui.build(&ui, store);
+            ui.end();
+            try std.testing.expectEqual(null, ui.problem);
+        };
+    }
 }
 
 test "the documentation states show what they ask for" {

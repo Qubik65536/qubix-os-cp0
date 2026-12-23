@@ -339,10 +339,14 @@ pub const Device = struct {
         return self.traffic.was_sent;
     }
 
-    /// Leaves the radio asleep.
-    pub fn close(self: *Device) void {
+    pub fn sleep(self: *Device) void {
         Traffic.strobe(self.spi, .idle) catch {};
         Traffic.strobe(self.spi, .power_down) catch {};
+    }
+
+    /// Leaves the radio asleep.
+    pub fn close(self: *Device) void {
+        self.sleep();
         self.spi.close();
     }
 

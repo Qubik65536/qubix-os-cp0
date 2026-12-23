@@ -9,9 +9,10 @@ const BuiltInTheme = @import("theme.zig").BuiltIn;
 const paths = @import("paths.zig");
 
 /// Room for every setting. A complete file of them is under 500 bytes.
-pub const max_file_size = 1024;
-/// The largest file: the settings, then the lines of other apps that saving keeps.
-const max_saved_size = 2 * max_file_size;
+const max_values_size = 1024;
+/// The largest file: the settings, then the lines of other apps that saving keeps. An app that reads its own line needs
+/// this much room.
+pub const max_file_size = 8 * 1024;
 
 /// How many Quick Controls the panel on Home shows. The others are spares.
 pub const panel_rows = 6;
@@ -268,7 +269,7 @@ pub const Values = struct {
     }
 
     /// Writes the file. It is the same text that parse reads.
-    pub fn format(self: *const Values, buffer: *[max_file_size]u8) []const u8 {
+    pub fn format(self: *const Values, buffer: *[max_values_size]u8) []const u8 {
         var length: usize = 0;
         const header = "# Qubix OS settings: one \"key value\" line each.\n";
         @memcpy(buffer[0..header.len], header);
@@ -283,7 +284,7 @@ pub const Values = struct {
                 [default_order.len]Control => writeOrder(buffer[length..], &key, &value),
                 [favourite_keys.len]Favourite => writeFavourites(buffer[length..], &key, &value),
                 else => std.fmt.bufPrint(buffer[length..], "{s} {t}\n", .{ &key, value }),
-            } catch unreachable; // max_file_size has room for every value
+            } catch unreachable; // max_values_size has room for every value
             length += written.len;
         }
         return buffer[0..length];
@@ -440,14 +441,15 @@ pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const 
 
 /// Copies the lines of an old file that no value here knows, such as an app's own setting
 /// like the Store's address, so that saving keeps them.
-fn keptLines(old: []const u8, out: []u8) []const u8 {
+fn keptLines(old: []const u8, out: []u8) error{FileTooBig}![]const u8 {
     var length: usize = 0;
     var lines = std.mem.tokenizeAny(u8, old, "\r\n");
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t");
         if (trimmed.len == 0 or trimmed[0] == '#') continue;
         const key = trimmed[0 .. std.mem.indexOfAny(u8, trimmed, " \t") orelse trimmed.len];
-        if (Values.knows(key) or length + trimmed.len + 1 > out.len) continue;
+        if (Values.knows(key)) continue;
+        if (length + trimmed.len + 1 > out.len) return error.FileTooBig;
         @memcpy(out[length..][0..trimmed.len], trimmed);
         out[length + trimmed.len] = '\n';
         length += trimmed.len + 1;
@@ -457,18 +459,21 @@ fn keptLines(old: []const u8, out: []u8) []const u8 {
 
 /// Reads the settings. A missing or unreadable file gives the defaults.
 pub fn load(io: std.Io, file_path: []const u8) Values {
-    var buffer: [max_saved_size]u8 = undefined;
+    var buffer: [max_file_size]u8 = undefined;
     const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
     return .parse(text);
 }
 
-/// Replaces the file in one step, so a failed save leaves the old one whole.
+/// Replaces the file in one step, so a failed save leaves the old one whole. It fails when it can't keep the lines of
+/// other apps, because the old file can't be read or is too long.
 pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
-    var old_buffer: [max_saved_size]u8 = undefined;
-    const old = std.Io.Dir.cwd().readFile(io, file_path, &old_buffer) catch "";
-    var text: [max_saved_size]u8 = undefined;
-    const known = values.format(text[0..max_file_size]);
-    const length = known.len + keptLines(old, text[known.len..]).len;
+    // One byte more tells a file that is too long from one that just fits.
+    var old_buffer: [max_file_size + 1]u8 = undefined;
+    const old = std.Io.Dir.cwd().readFile(io, file_path, &old_buffer) catch |err| if (err == error.FileNotFound) "" else return err;
+    if (old.len > max_file_size) return error.FileTooBig;
+    var text: [max_file_size]u8 = undefined;
+    const known = values.format(text[0..max_values_size]);
+    const length = known.len + (try keptLines(old, text[known.len..])).len;
     try paths.replaceFile(io, file_path, text[0..length]);
 }
 
@@ -522,7 +527,7 @@ test "settings are written as they are read" {
     var values: Values = .{ .brightness = 100, .screen_timeout = .@"30s", .theme = .orange, .volume = 0, .mute = true, .wifi = false, .airplane = true, .ext_power = true };
     values.quick_controls[2] = .grove_power;
     values.quick_controls[7] = .airplane;
-    var buffer: [max_file_size]u8 = undefined;
+    var buffer: [max_values_size]u8 = undefined;
     const text = values.format(&buffer);
     try std.testing.expect(std.mem.indexOf(u8, text, "\nscreen-timeout 30s\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "\nquick-controls wifi bluetooth grove-power mute brightness volume ext-power airplane\n") != null);
@@ -571,7 +576,7 @@ test "favourites are written and read, and a bad line keeps the default" {
     var values: Values = .{};
     values.favourites[1] = .{};
     values.favourites[2] = Favourite.of("christmas-tree").?;
-    var buffer: [max_file_size]u8 = undefined;
+    var buffer: [max_values_size]u8 = undefined;
     const text = values.format(&buffer);
     try std.testing.expect(std.mem.indexOf(u8, text, "\nfavourites messages - christmas-tree files\n") != null);
     try std.testing.expectEqual(values, Values.parse(text));
@@ -647,6 +652,37 @@ test "long lines of other apps are read and kept, and hide no setting after them
     const saved = try directory.dir.readFile(io, "settings.conf", &buffer);
     try std.testing.expect(std.mem.indexOf(u8, saved, "two " ++ long ++ "\n") != null);
     try std.testing.expectEqual(40, load(io, file_path).brightness);
+}
+
+test "a save that can't keep every line of other apps changes nothing" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    var lines: [2 * max_file_size]u8 = undefined;
+    var out: std.Io.Writer = .fixed(&lines);
+    // More than 2,048 bytes, which was the limit once.
+    for (0..100) |number| try out.print("demo-{d:0>3} the value of an app that is long\n", .{number});
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = out.buffered() });
+    try save(io, file_path, &.{ .volume = 20 });
+    var buffer: [2 * max_file_size]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "settings.conf", &buffer), out.buffered()));
+    // One that only just fits has no room for the settings too, and one can be longer than any that is read.
+    for ([_]usize{ max_file_size, max_file_size + 1, lines.len }) |size| {
+        @memset(&lines, 'a');
+        lines[size - 1] = '\n';
+        try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = lines[0..size] });
+        try std.testing.expectError(error.FileTooBig, save(io, file_path, &.{}));
+        try std.testing.expectEqualStrings(lines[0..size], try directory.dir.readFile(io, "settings.conf", &buffer));
+    }
+    // What can't be read isn't replaced either. Windows has no such permission, and nothing stops root.
+    if (@import("builtin").os.tag == .windows) return;
+    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0), .{});
+    if (directory.dir.readFile(io, "settings.conf", &buffer)) |_| return else |_| {}
+    try std.testing.expectError(error.AccessDenied, save(io, file_path, &.{}));
+    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0o600), .{});
+    try std.testing.expectEqualStrings(&lines, try directory.dir.readFile(io, "settings.conf", &buffer));
 }
 
 test "saving keeps the lines of other apps" {

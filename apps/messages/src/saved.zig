@@ -164,7 +164,8 @@ pub const File = struct {
     }
 
     /// Takes the permission to send out of a file that can't be written anew, such as on a full disk or in a folder that is
-    /// read-only. One byte turns its line into a comment, which needs neither room nor a new file.
+    /// read-only. One byte turns its line into a comment, which needs neither room nor a new file. Without an error the file
+    /// has no permission any more.
     pub fn withdraw(self: File) !void {
         const path = self.path orelse return;
         var buffer: [max_file_size]u8 = undefined;
@@ -176,8 +177,10 @@ pub const File = struct {
         var start: usize = 0;
         while (start < text.len) {
             if (std.mem.startsWith(u8, text[start..], "confirmed ")) try file.writePositionalAll(self.io, "#", start);
-            start = (std.mem.indexOfScalarPos(u8, text, start, '\n') orelse text.len) + 1;
+            // The same ends of a line as in `parse`.
+            start = (std.mem.indexOfAnyPos(u8, text, start, "\r\n") orelse text.len) + 1;
         }
+        if (self.load().confirmed != null) return error.StillThere;
     }
 };
 
@@ -292,4 +295,27 @@ test "a private channel that is called Public says that it is private" {
     try std.testing.expectEqualStrings("Republic", saved.nameOf(saved.joined[1].id()));
     try std.testing.expectEqualStrings("Public", saved.nameOf(channels.open_id));
     for ([_][]const u8{ "Public", "PUBLIC", " public " }) |name| try std.testing.expect(Saved.isReserved(name));
+}
+
+test "a permission is withdrawn however the lines end" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const file: File = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path}) };
+    // Without a file there is none.
+    try file.withdraw();
+    const start: Start = @splat('b');
+    const line = "confirmed " ++ start;
+    for ([_][]const u8{ "\n", "\r", "\r\n", "\n\n", "\r\r" }) |end| {
+        var buffer: [256]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buffer, "# A note.{s}region europe{s}{s}{s}{s}{s}name Ada", .{ end, end, line, end, line, end });
+        try directory.dir.writeFile(io, .{ .sub_path = "messages.conf", .data = text });
+        try std.testing.expectEqual(.europe, file.load().regionSince(start).?);
+        try file.withdraw();
+        const kept = file.load();
+        try std.testing.expectEqual(null, kept.confirmed);
+        try std.testing.expectEqual(.europe, kept.region.?);
+        try std.testing.expectEqualStrings("Ada", kept.name.get());
+    }
 }

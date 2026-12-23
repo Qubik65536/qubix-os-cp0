@@ -11,7 +11,9 @@
 //! can freeze. So GPIO26 keeps its value for as long as the 5 V stay on, such as for another app or
 //! because they were on before. Whoever turns the 5 V off puts it back.
 //!
-//!     const need: []const kit.caps.Item = &.{ .power, .{ .pin = .{ .number = "26", .state = "op dh" } } };
+//! The items are set in their order, so the pin comes before the power:
+//!
+//!     const need: []const kit.caps.Item = &.{ .header_pins, .{ .pin = .{ .number = "26", .state = "op dh" } }, .power };
 //!     fn keepPower(keeper: *kit.helper.Keeper) void { kit.caps.hold(keeper, need); }
 //!     ... kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})
 //!     power.on(init.io, need);

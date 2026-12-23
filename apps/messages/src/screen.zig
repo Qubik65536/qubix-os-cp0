@@ -85,6 +85,10 @@ const listens_once = "Not Saved: Press L Next Time";
 /// Over LoRa the private channels, and in Europe Public too, send with all the power of the cap.
 const keep_away = "Stay away from the antenna.";
 const keep_away_unsaved = "Not Saved: Avoid the Antenna";
+/// The choice can't be written, but the one before is gone from the settings.
+const region_unsaved = "Region Unsaved: Asks Again";
+/// Not even that worked, so the app sends in the region of before when it opens again. This matters more than the antenna.
+const old_region_stays = "Unsaved: Old Region Returns";
 const record_failed = "Airtime can't be saved.";
 const old_text = "Old Text: Is It a Copy?";
 const outbox_full = "Wait, 8 texts are going out.";
@@ -473,14 +477,25 @@ pub const Messages = struct {
         return self.keep();
     }
 
+    /// Whether the settings file already lets a radio send in this region, and only there.
+    fn isPermitted(self: *const Messages, chosen: airtime.Region) bool {
+        return self.link != null and self.file.load().regionSince(self.start) == chosen;
+    }
+
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
         if (self.link) |*link| link.setRegion(chosen) catch return self.say(radio_failed, .{});
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
         self.saved.region = chosen;
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
         self.saved.confirmed = if (self.link != null) self.start else null;
-        const is_kept = self.leaveRegion();
-        if (self.link) |*link| if (link.kind == .lora) self.say("{s}", .{if (is_kept) keep_away else keep_away_unsaved});
+        const is_kept = self.leaveRegion() or self.isPermitted(chosen);
+        // The region of before would count again when the app opens.
+        if (!is_kept) self.file.withdraw() catch |err| {
+            std.log.info("permission not withdrawn: {t}", .{err});
+            return self.say(old_region_stays, .{});
+        };
+        const is_lora = if (self.link) |*link| link.kind == .lora else false;
+        if (is_lora) self.say("{s}", .{if (is_kept) keep_away else keep_away_unsaved}) else if (!is_kept) self.say(region_unsaved, .{});
     }
 
     /// The user wants to read and send nothing, as after a start of the device. That holds even if the radio or the disk fails.
@@ -707,15 +722,14 @@ pub const Messages = struct {
                 found.status = .delivered;
             },
             .failed => |failed| if (self.mine(failed.sequence)) |found| {
-                if (found.status != .delivered) found.status = if (failed.was_sent) .no_reply else if (failed.failure == .cut_off) .cut_off else .failed;
+                if (found.status != .delivered) found.status = if (failed.was_sent) .no_reply else if (failed.was_cut) .cut_off else .failed;
                 switch (failed.failure) {
                     .no_ack => {},
-                    .airtime => self.say("{s}", .{if (failed.was_sent) airtime_unanswered else airtime_failed}),
+                    .airtime => self.say("{s}", .{if (failed.was_sent or failed.was_cut) airtime_unanswered else airtime_failed}),
                     .radio => self.say(radio_failed, .{}),
                     .record => self.say(record_failed, .{}),
                     // What the user has just done has its own notice, and that may be a warning.
-                    .changed => if (!failed.was_sent and self.notice == null) self.say(region_changed, .{}),
-                    .cut_off => {},
+                    .changed => if (!failed.was_sent and !failed.was_cut and self.notice == null) self.say(region_changed, .{}),
                 }
             },
             .voice => |voice| {
@@ -1257,7 +1271,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1733,8 +1747,9 @@ test "a permission that can't be taken out of the settings says so, and that not
         defer directory.dir.setPermissions(io, .fromMode(0o755)) catch {};
         // Nothing stops root.
         if (app.file.save(&app.saved)) |_| return error.SkipZigTest else |_| {}
+        // The file has this permission already.
         app.chooseRegion(.europe);
-        try std.testing.expectEqualStrings(keep_away_unsaved, noticeOf(app));
+        try std.testing.expectEqualStrings(keep_away, noticeOf(app));
         app.switchView(.chat);
         typeText(app, "Late");
         _ = press(app, .{ .named = .enter });
@@ -1750,6 +1765,47 @@ test "a permission that can't be taken out of the settings says so, and that not
         try directory.dir.setPermissions(io, .fromMode(0o755));
         try directory.dir.deleteFile(io, "messages.conf");
     }
+}
+
+test "a region that can't be saved doesn't leave the permission for the one before" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{ .iterate = true });
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
+    const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "messages.conf" });
+    defer std.testing.allocator.free(path);
+    for ([_]airtime.Kind{ .lora, .sub_ghz }) |kind| for ([_]bool{ true, false }) |may_write| {
+        setUpPairWith(kind, null, .{}, 0x4e69);
+        const app = &test_apps[0];
+        app.start = @splat('b');
+        app.file = .{ .io = io, .path = path };
+        app.chooseRegion(.europe);
+        try std.testing.expectEqual(.europe, app.file.load().regionSince(app.start).?);
+        try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(if (may_write) 0o600 else 0o400), .{});
+        try directory.dir.setPermissions(io, .fromMode(0o555));
+        defer directory.dir.setPermissions(io, .fromMode(0o755)) catch {};
+        // Nothing stops root.
+        if (app.file.save(&app.saved)) |_| return error.SkipZigTest else |_| {}
+        app.chooseRegion(.north_america);
+        try std.testing.expectEqual(.north_america, app.link.?.region.?);
+        // Who opens the app again is asked, or has read that the region of before counts.
+        const kept = app.file.load().regionSince(app.start);
+        if (may_write) {
+            try std.testing.expectEqualStrings(if (kind == .lora) keep_away_unsaved else region_unsaved, noticeOf(app));
+            try std.testing.expectEqual(null, kept);
+        } else {
+            try std.testing.expectEqualStrings(old_region_stays, noticeOf(app));
+            try std.testing.expectEqual(.europe, kept.?);
+        }
+        try directory.dir.setPermissions(io, .fromMode(0o755));
+        // With room again the choice is kept.
+        app.chooseRegion(.north_america);
+        try std.testing.expectEqual(.north_america, app.file.load().regionSince(app.start).?);
+        try std.testing.expectEqual(null, app.file.load().regionSince(@splat('c')));
+        try directory.dir.deleteFile(io, "messages.conf");
+    };
 }
 
 test "the simulated peer goes along to the region where the app listens" {

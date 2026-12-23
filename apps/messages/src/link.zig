@@ -58,8 +58,6 @@ pub const Failure = enum {
     record,
     /// The user has changed the region, or left the channel.
     changed,
-    /// The same, while the text was on the air for the first time. Someone may have heard all of it.
-    cut_off,
 };
 
 pub const Received = struct {
@@ -91,7 +89,8 @@ pub const Event = union(enum) {
     /// The peer has the text. Once for each text; a late acknowledgement can follow a failure.
     delivered: u16,
     /// `was_sent` says that it went out at least once, so that someone may have read it all the same.
-    failed: struct { sequence: u16, failure: Failure, was_sent: bool },
+    /// `was_cut` says that the radio stopped while its first copy was on the air. Someone may have heard all of that too.
+    failed: struct { sequence: u16, failure: Failure, was_sent: bool, was_cut: bool = false },
     /// A packet of the peer's speech.
     voice: Voice,
 };
@@ -110,6 +109,7 @@ const Outgoing = struct {
     len: usize,
     attempts: u8 = 0,
     was_sent: bool = false,
+    was_cut: bool = false,
     next_ms: u64,
 };
 
@@ -298,23 +298,32 @@ pub const Link = struct {
         return channels.lock(key, self.place.next(), frame.encodeLocked(content, self.clock_s, &plain), buffer);
     }
 
-    /// Nothing more goes out. A text that was on the air may have been cut off, so it waits to be sent again.
+    /// The radio leaves what it is sending, and nobody knows how much of that was heard. The text remembers it, and is sent
+    /// again if it may be. In Public over LoRa it isn't: nobody there tells a second copy from a new text.
+    fn cutOff(self: *Link, failure: Failure) void {
+        const sequence = self.on_air orelse return;
+        self.on_air = null;
+        for (&self.outgoing) |*slot| if (slot.*) |*outgoing| if (outgoing.sequence == sequence) {
+            outgoing.was_cut = !outgoing.was_sent;
+            if (outgoing.channel == channels.open_id and self.kind == .lora) self.fail(slot, failure);
+            return;
+        };
+    }
+
+    /// Nothing more goes out until the radio is set up again. Texts wait for that.
     fn stop(self: *Link) void {
         self.is_stopped = true;
         self.tuned = null;
-        self.on_air = null;
+        self.cutOff(.radio);
         self.voice_until_ms = 0;
         // Whoever waits for one sends the text again.
         self.acks = @splat(null);
     }
 
-    /// Gives up the texts that were written for another region, or that may no longer go out. A radio that changes ends
-    /// what it is sending, and nobody knows how much of that was heard.
+    /// Gives up the texts that were written for another region, or that may no longer go out.
     fn dropTexts(self: *Link) void {
-        for (&self.outgoing) |*slot| if (slot.*) |outgoing| {
-            if (outgoing.region == self.region) continue;
-            self.fail(slot, if (self.on_air == outgoing.sequence and !outgoing.was_sent) .cut_off else .changed);
-        };
+        self.cutOff(.changed);
+        for (&self.outgoing) |*slot| if (slot.*) |outgoing| if (outgoing.region != self.region) self.fail(slot, .changed);
     }
 
     /// Sets a stopped radio up from its reset. False when it still doesn't answer.
@@ -353,7 +362,6 @@ pub const Link = struct {
             return error.RadioFailed;
         };
         self.dropTexts();
-        self.on_air = null;
     }
 
     /// From now on it hears the region and sends nothing, not even an answer. That holds also after an error, when the link
@@ -363,7 +371,6 @@ pub const Link = struct {
         self.listens_in = region;
         self.acks = @splat(null);
         self.dropTexts();
-        self.on_air = null;
         self.follow() catch {
             self.budget.change(region, self.kind);
             self.stop();
@@ -573,7 +580,7 @@ pub const Link = struct {
 
     fn fail(self: *Link, slot: *?Outgoing, failure: Failure) void {
         const sequence = slot.*.?.sequence;
-        self.push(.{ .failed = .{ .sequence = sequence, .failure = failure, .was_sent = slot.*.?.was_sent } });
+        self.push(.{ .failed = .{ .sequence = sequence, .failure = failure, .was_sent = slot.*.?.was_sent, .was_cut = slot.*.?.was_cut } });
         self.given_up[self.given_up_next] = .{ .channel = slot.*.?.channel, .sequence = sequence, .token = slot.*.?.token };
         self.given_up_next = (self.given_up_next + 1) % self.given_up.len;
         slot.* = null;
@@ -626,6 +633,7 @@ pub const Link = struct {
             if (!self.radio.wasSent()) return self.fail(slot, .radio);
             if (!outgoing.was_sent) self.push(.{ .sent = sequence });
             outgoing.was_sent = true;
+            outgoing.was_cut = false;
             // Nobody acknowledges it there.
             if (outgoing.channel == channels.open_id and self.kind == .lora) slot.* = null;
             return;
@@ -1147,7 +1155,7 @@ test "a change of the region cuts off a text once, and the same region again lea
         if (what == .stay) {
             try std.testing.expectEqual(Event{ .sent = sequence }, link.nextEvent().?);
         } else {
-            try std.testing.expectEqual(Event{ .failed = .{ .sequence = sequence, .failure = .cut_off, .was_sent = false } }, link.nextEvent().?);
+            try std.testing.expectEqual(Event{ .failed = .{ .sequence = sequence, .failure = .changed, .was_sent = false, .was_cut = true } }, link.nextEvent().?);
             // Who listens on can still hear that a private text arrived whole.
             if (what == .listen and id == home) try expectEvents(link, &.{.{ .delivered = sequence }}) else try expectEvents(link, &.{});
         }
@@ -1213,6 +1221,34 @@ test "a radio that fails while it changes sends nothing until it is set up again
     test_pair.run(2000);
     _ = link.nextEvent();
     try expectEvents(link, &.{ .{ .sending = sequence }, .{ .sent = sequence }, .{ .delivered = sequence } });
+}
+
+test "a text that a failed change cut off is never sent twice in Public, and never counts as unsent" {
+    for ([_]channels.Id{ open, home }) |id| for ([_]bool{ true, false }) |goes_back| {
+        test_pair = .{};
+        test_pair.setUp(.{}, 26);
+        const link = &test_pair.links[0];
+        try test_pair.setRegion(.north_america);
+        test_pair.use(id);
+        const sequence = try link.sendText(id, "The simulated radio hands it over at once", test_pair.now);
+        while (link.on_air == null) test_pair.run(10);
+        const used = link.budget.used(test_pair.now);
+        test_pair.radios[0].broken.tune = true;
+        try std.testing.expectError(error.RadioFailed, link.setRegion(.australia));
+        test_pair.radios[0].broken = .{};
+        // Either the region of before again, or the other one at the second try.
+        if (goes_back) try std.testing.expect(link.restart()) else try link.setRegion(.australia);
+        test_pair.run(30_000);
+        try std.testing.expectEqual(.sending, std.meta.activeTag(link.nextEvent().?));
+        if (id == home and goes_back) {
+            // It waits, and an answer to the first copy still counts. The others know a second copy from a new text.
+            try expectEvents(link, &.{.{ .delivered = sequence }});
+        } else {
+            try expectEvents(link, &.{.{ .failed = .{ .sequence = sequence, .failure = if (id == open) .radio else .changed, .was_sent = false, .was_cut = true } }});
+            try std.testing.expectEqual(used, link.budget.used(test_pair.now));
+        }
+        try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .received));
+    };
 }
 
 test "a text never goes out in another region than the one it was written for" {

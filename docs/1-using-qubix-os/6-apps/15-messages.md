@@ -159,7 +159,7 @@ The official apps show nothing either.
 | `Sent` | The radio has sent it. In Public over LoRa it stays like this, because nobody answers there. |
 | `OK` | Someone has received it. |
 | `No Reply` | It went out up to four times, and nobody answered. Someone may have received it all the same. |
-| `Cut Off` | You changed the region while it went out. Someone may have received it, so ask before you write it again. |
+| `Cut Off` | You changed the region while it went out, or the radio stopped. Someone may have received it, so ask before you write it again. |
 | `Fail` | It wasn't sent. |
 
 Each channel keeps its own draft. What you wrote for one never moves to another one. Drafts are gone when you close Messages.
@@ -183,7 +183,9 @@ also while you are in Chat or in another app.
 | `Only Listens: Region Unsaved` | The same, but your settings can't be saved. It also only listens when you open it again. Free some space on the device. |
 | `Not Saved: Press L Next Time` | It only listens now, but your settings can't be changed at all. **When you open Messages again, it may answer by itself.** Press **L** again then, or restart the device. |
 | `Stay away from the antenna.` | You have just let the LoRa cap send. See [Before It Sends](#before-it-sends). |
-| `Not Saved: Avoid the Antenna` | The same, and your choice can't be saved. Messages asks again next time. |
+| `Not Saved: Avoid the Antenna` | The same, and your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
+| `Region Unsaved: Asks Again` | Your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
+| `Unsaved: Old Region Returns` | Your new region counts now, but your settings can't be changed at all. **When you open Messages again, it sends in the region that you had before.** Choose the right one again then, or restart the device before you open it. With the LoRa cap, also stay away from the antenna. |
 | `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers don't get an `OK` from you. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |
@@ -230,8 +232,8 @@ also while you are in Chat or in another app.
 - **Reach:** Public has to send with little power in North America and Australia. Over LoRa it sends slowly instead: a short text
   takes two seconds, and a long one five. Slow signals reach further.
 - **The same region:** Devices only hear each other when they have the same region.
-- **Limits:** A text has up to 120 letters in a private channel, or 40 Chinese characters. In Public it has 116 with LoRa, and 56 with Sub-GHz, less your
-  name. The number over the text field shows it. You can be in 8 private channels.
+- **Limits:** A text has up to 120 letters in a private channel, or 40 Chinese characters. In Public it has 116 with LoRa, whatever your name is. With Sub-GHz it has 56 without a name, and a
+  name takes its letters and one more: as Maker you have 50. Letters with an accent, Chinese and emoji count as two to four. The number over the text field shows it. You can be in 8 private channels.
 - **Hardware:** Messages needs a [cap](../../glossary.md#on-the-device): the LoRa cap or the CC1101 cap. Without one you can only look at it.
 
 ## Not Yet

@@ -48,7 +48,7 @@ The apps are in the order of Home. The name leads to the page about the design, 
 - **Behind another app** an app is paused, unless its `app.conf` says `background = yes`. Then it goes on without drawing and without keys.
   [How Apps Run](../3-system/15-how-apps-run.md) has the details.
 - **An app keeps its own settings** in files in `~/.config/qubix`. Settings keeps lines that it doesn't know in `settings.conf`, so apps can have lines there too, such as `store-url` and
-  `speech-model`.
+  `speech-model`. The file has room for 8 KB. When it is longer or can't be read, Settings saves nothing and says so, and the file stays as it is.
 
 ## Installed Apps
 
