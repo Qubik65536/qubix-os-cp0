@@ -36,9 +36,30 @@ The list is a text file, `~/.ssh/config`. You write it once.
 ### Connect
 
 1. Choose the computer and press **Enter**. Terminal opens.
-2. The first time, SSH asks whether you know this computer. Type `yes`.
+2. The first time, SSH shows a **fingerprint** and asks whether to go on. [Compare it](#compare-the-fingerprint) before you type `yes`.
 3. Type your password for that computer. Nothing shows while you type.
 4. To end, type `exit`.
+
+### Compare the Fingerprint
+
+A fingerprint is a short code for the key of a computer, such as `SHA256:` and 43 letters and digits. It shows that you reached your
+computer, and not another one in between that wants your password.
+
+1. Get the fingerprint in a way that you trust. For your own computer, sit down at it and type this. For somebody else's, ask the person who
+   runs it, or look at their web site.
+
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+2. Compare the whole code with the one in Terminal. Terminal also names the kind of key, such as `ED25519`. For another kind, use the file with that name.
+3. If they are the same, type `yes`. SSH remembers the key and doesn't ask again. You can also type the fingerprint in place of `yes`. SSH then
+   compares it for you.
+4. If they differ, or you can't compare them, type `no`. Don't type your password.
+
+**If you see `REMOTE HOST IDENTIFICATION HAS CHANGED!`,** stop. SSH doesn't connect. The computer may have been set up again, or somebody is in
+between. Ask the person who runs it whether the key is new, and compare the new fingerprint as above. Only then remove the old key with the
+command `ssh-keygen -R` that the message shows.
 
 ## If It Doesn't Work
 
@@ -46,11 +67,13 @@ The list is a text file, `~/.ssh/config`. You write it once.
 | --- | --- |
 | `There is no ~/.ssh/config yet.` or `There are no saved connections.` | Add a computer, as above. |
 | A computer is missing in the list. | Lines with `Include`, `Match` or a `*` in the name don't count. |
+| You see `REMOTE HOST IDENTIFICATION HAS CHANGED!` | Stop, and [compare the fingerprint](#compare-the-fingerprint). |
 | Terminal says that it can't connect. | See in [Network](18-network.md) whether you are online, and whether the address is right. |
 
 ## Good to Know
 
-- **Files:** The computers are in `~/.ssh/config`, and the pins in `~/.config/qubix/ssh-pins`.
+- **Files:** The computers are in `~/.ssh/config`, and the pins in `~/.config/qubix/ssh-pins`. The keys that SSH remembers are in
+  `~/.ssh/known_hosts`.
 - **Limits:** The list has up to 128 computers.
 
 ## Not Yet

@@ -21,7 +21,7 @@ SSH lists the computers of `~/.ssh/config` and opens the chosen one in Terminal.
 3. Enter opens `qubix-terminal`, which lies in the same folder as this app, with one argument, such as `ssh Media`.
 4. Terminal runs the command. When it quits, the app reads both files again.
 
-The app has no code for the SSH protocol. The program `ssh` makes the connection, and asks for passwords and keys in Terminal. It looks the name up in the configuration itself, so every option there counts.
+The app has no code for the SSH protocol. The program `ssh` makes the connection, and asks for passwords and keys in Terminal. It looks the name up in the configuration itself, so every option there counts. It also checks the key of the computer: the app never passes `StrictHostKeyChecking` or another option that turns this off.
 
 ### Reading the Configuration
 

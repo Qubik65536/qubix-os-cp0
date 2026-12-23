@@ -59,6 +59,7 @@ SSH opens a shell on another computer from a list of saved ones. [Source](../../
 | Choice | Why |
 | --- | --- |
 | Enter opens [Terminal](03-terminal.md) with `ssh` and the name. | A session has everything that Terminal has. |
+| `ssh` itself asks about a new key and refuses a changed one. The app adds no option that changes this. The guide says how to compare a fingerprint, and to stop when it differs. | Only the user can get the right fingerprint from someone they trust. The list has no free line for a hint, and Terminal opens at once. |
 | It only connects to others. | Using the app doesn't let anyone in here. |
 
 The [README of SSH](../../../apps/ssh/README.md) says how it works: reading the configuration, the pins and the command for Terminal.
