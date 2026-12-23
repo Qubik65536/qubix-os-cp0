@@ -10,9 +10,10 @@ Install only what your goal needs:
 | You Want To | What to Do |
 | --- | --- |
 | Look at the Screens Without Building Anything | Open the [browser pages](../../README.md#try-it-on-your-computer). You need to install nothing. |
-| **Make an App** in Zig, C++, Rust or OCaml | Install Zig, Rust and OCaml. |
 | Try Qubix OS in the Emulator | Install Zig and Rust. |
-| Put Qubix OS or an App on a CardputerZero | Also install `adb`, and get a USB-C data cable. |
+| **Make an App** in Zig, C++, Rust or OCaml | Install Zig, Rust and OCaml. Every language needs all three: Rust builds the emulator, and OCaml the `./qubix` command. |
+| Put an App on a CardputerZero | Also install `adb`, and get a USB-C data cable. For an app in Rust, also run `rustup target add aarch64-unknown-linux-gnu`. |
+| Put Qubix OS on a CardputerZero, from the Source | Install Zig, OCaml, `adb` and `xz`. With Rust and the same `rustup` line it also has the Christmas tree. |
 | Build the Browser Pages | Install Zig and Python 3. |
 
 | Tool | What It Does Here | Version |
@@ -20,7 +21,9 @@ Install only what your goal needs:
 | [Zig](https://ziglang.org/download/) | It builds Qubix OS and the apps, also those in C++. | Use **0.17**. The automatic builds use 0.17.0. The system also builds with 0.17.1, which was tried on macOS. |
 | [Rust](https://rustup.rs) | It builds the emulator, and apps in Rust. | Install it through rustup, which fetches the version that [the emulator asks for](../../emulator/rust-toolchain.toml) by itself. |
 | [OCaml](https://ocaml.org/install) with [Dune](https://dune.build) | It builds the `./qubix` command, and apps in OCaml. | Use OCaml 5. It was tried with 5.3 and 5.5. |
-| [adb](https://developer.android.com/tools/releases/platform-tools) | It copies files to the device and runs commands there, over USB. | Use any recent version. |
+| [adb](https://developer.android.com/tools/releases/platform-tools) | It copies files to the device and runs commands there, over USB. Only the device needs it. | Use any recent version. |
+| [xz](https://tukaani.org/xz/) | It packs the Debian package. Only `./qubix package` needs it. | Use any version. |
+| [Python](https://www.python.org) | It puts the browser pages together. Only `zig build catalogue` needs it. | Use Python 3. |
 
 The [kit](../glossary.md#making-apps) is part of this repository, so there is nothing to install for
 it. The builds take room: about 2 GB for the system and 4 to 6 GB for the emulator.
@@ -30,11 +33,13 @@ it. The builds take room: about 2 GB for the system and 4 to 6 GB for the emulat
 You need [Homebrew](https://brew.sh), which gives you `brew`. The full Xcode isn't needed.
 
 ```sh
-xcode-select --install                            # Apple's command line tools: Git and a linker
+xcode-select --install                            # Apple's command line tools: Git, a linker and Python
 brew install zig                                  # Zig
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh    # Rust
 brew install ocaml dune                           # OCaml, for ./qubix
-brew install --cask android-platform-tools        # adb, for a device
+brew install --cask android-platform-tools        # adb, only for a device
+brew install xz                                   # only for ./qubix package
+rustup target add aarch64-unknown-linux-gnu       # only for an app in Rust on a device
 ```
 
 Homebrew always installs the newest Zig. When `zig version` doesn't start with 0.17, take the
@@ -85,7 +90,8 @@ eval $(opam env)
 opam install dune
 ```
 
-4. For a device, install adb and let your user reach USB devices:
+4. Only for a device, install adb and let your user reach USB devices. An app in Rust also needs
+   `rustup target add aarch64-unknown-linux-gnu`.
 
 ```sh
 sudo apt install adb android-sdk-platform-tools-common
@@ -133,13 +139,16 @@ cd qubix-os
 
 Every command in this guide starts in this folder.
 
-3. Check that all is there:
+3. Check what your goal needs. A tool of another goal may be missing:
 
-```sh
-zig version      # 0.17.0 or 0.17.1
-cargo --version
-./qubix          # lists its commands. The first time it takes a few seconds
-```
+| For | Type This | What You See |
+| --- | --- | --- |
+| Everything | `zig version` | You see `0.17.0` or `0.17.1`. |
+| The Emulator, and Making Apps | `cargo --version` | You see `cargo` and a number. |
+| Making Apps, and the Device | `./qubix` | You see the list of its commands. The first time it takes a few seconds. This is for macOS and Linux. |
+| The Device | `adb version` | You see `Android Debug Bridge` and a number. |
+| `./qubix package` | `xz --version` | You see a number. |
+| The Browser Pages | `python3 --version` | You see `Python 3` and a number. |
 
 ## Troubleshooting
 

@@ -105,9 +105,11 @@ The first time, it also builds the emulator, which takes a few minutes. Then the
 ## Try Qubix OS in the Emulator
 
 This opens Qubix OS without an app of yours. It needs only Zig and Rust. The first build takes a few
-minutes.
+minutes. The first two lines [keep your real files out of it](#your-real-files).
 
 ```sh
+mkdir -p ~/qubix-try
+export QUBIX_HOME=~/qubix-try QUBIX_APPS=~/qubix-try/apps
 zig build
 cd emulator
 cargo run
@@ -123,7 +125,7 @@ wait for the next key: click **fn**, then press H, for the help. Right-click the
 ### Your Real Files
 
 An app in the emulator is a normal program on your computer. Files, Editor, Terminal and the others work with **your real home folder**, and
-what you delete there is gone. To try things, give them a folder of their own first:
+what you delete there is gone. To try things, give them a folder of their own first. For `./qubix run` too:
 
 ```sh
 mkdir -p ~/qubix-try

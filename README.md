@@ -41,10 +41,17 @@ Rust or OCaml.
 the libraries that Linux needs. The first build takes a few minutes.
 
 ```sh
+mkdir -p ~/qubix-try
+export QUBIX_HOME=~/qubix-try QUBIX_APPS=~/qubix-try/apps
 zig build
 cd emulator
 cargo run
 ```
+
+**The first two lines keep your own files out of it.** The apps are normal programs on your computer. Without these lines Files and Editor work with
+your real home folder, and can change and delete what is in it. With them they use `~/qubix-try`. This is no lock: commands in Terminal, scripts in
+the language apps and the apps of others still run as you, with all your files.
+[Your Real Files](docs/2-making-apps/06-qubix-command.md#your-real-files) has more. For the downloaded emulator, its README says how.
 
 | To | Do This |
 | --- | --- |
@@ -69,7 +76,7 @@ Download `qubix-os_0.1.0_arm64.deb` from the [newest release](https://github.com
 sudo apt install ./qubix-os_0.1.0_arm64.deb
 ```
 
-**From the source:** You also need OCaml 5 with dune for `./qubix`, and `adb`: see [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md). Switch ADB on in the
+**From the source:** You also need OCaml 5 with dune for `./qubix`, `xz` for the package, and `adb`: see [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md). Switch ADB on in the
 Settings of the device, set the side switch to **Slave** and connect the right USB-C port. Then, on the computer:
 
 ```sh
@@ -86,6 +93,8 @@ Qubix OS is then a tile in the stock launcher, the home screen that the device c
 ./qubix run my-app                 # builds it and opens it in the emulator
 ./qubix install --device my-app    # puts it on Home on your device
 ```
+
+For the device, an app in Rust also needs `rustup target add aarch64-unknown-linux-gnu`, once.
 
 The app starts as a small counter with a test. [Your First App](docs/2-making-apps/02-your-first-app.md) goes on from there. Apps in OCaml run only in the
 emulator so far. Apps made with the official template run in Qubix OS too.

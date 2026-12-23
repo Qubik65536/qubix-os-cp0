@@ -618,6 +618,19 @@ everywhere, the signal is too strong. Take a shorter antenna and note it.
 
 The results are from Dec 22, 2026, over ADB with written key events.
 
+**What Changed Since Then**
+
+Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, and step 6 the internet and 100 MB of storage.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Restart the device from Settings, Power, and with P on Home. | Nothing asks for a password. | |
+| 2 | Join a network in Network, and forget it again. | Nothing asks for a password. | |
+| 3 | Run `sudo apt-get install --reinstall firmware-brcm80211`. | It ends with `Processing triggers for qubix-os`. `head -2 /usr/lib/firmware/updates/brcm/*` shows a line with a checksum. | |
+| 4 | Run `adb shell qubix launcher status` while Qubix OS runs, and while the stock launcher runs. | It answers for your user both times. | |
+| 5 | Log in as the second user over SSH, and choose Turn Off in Settings, Power. | Settings asks for your password first. | |
+| 6 | Run `qubix rime-ice install` twice. The second time, press Ctrl+C during the 30 examples, and type Chinese in Editor. | The dictionary from before still works. `qubix rime-ice status` says that it is in use. | |
+
 ## 16. The Battery Warning
 
 **You need** a device whose battery is below 20%, without a cable. ADB is off then.

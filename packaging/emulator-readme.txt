@@ -16,8 +16,22 @@ Start "qubix-emulator" in this folder. Keep the other files beside it.
 Type on your keyboard, or click the keys of the device. Right-click the device
 for more.
 
-The apps use your real home folder. To keep them out of it, set QUBIX_HOME to
-the path of another folder before you start the emulator.
+YOUR FILES: The apps are normal programs on your computer. Files and Editor work
+with your real home folder, and can delete what is in it. To try things, give
+them a folder of their own. On macOS and Linux, start the emulator like this, in
+a terminal in this folder:
+
+  mkdir -p ~/qubix-try
+  QUBIX_HOME=~/qubix-try QUBIX_APPS=~/qubix-try/apps ./qubix-emulator
+
+On Windows, in PowerShell:
+
+  mkdir ~/qubix-try -Force
+  $env:QUBIX_HOME="$HOME\qubix-try"; $env:QUBIX_APPS="$HOME\qubix-try\apps"
+  ./qubix-emulator
+
+This is no lock. Commands in Terminal, scripts in the language apps and the apps
+of others still run as you, with all your files.
 
 The guides are at https://github.com/Qubik65536/qubix-os-cp0.
 LICENSES.txt has the licences of everything in this folder.

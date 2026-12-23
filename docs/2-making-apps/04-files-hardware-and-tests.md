@@ -42,12 +42,16 @@ pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
 An app in Rust that does the same is the Christmas tree, in
 [settings.rs](../../apps/christmas-tree/src/settings.rs).
 
-**Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app:
+**Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed
+apps:
 
 ```sh
-mkdir -p /tmp/qubix-home
-QUBIX_HOME=/tmp/qubix-home ./qubix run my-app
+mkdir -p ~/qubix-try
+export QUBIX_HOME=~/qubix-try QUBIX_APPS=~/qubix-try/apps
+./qubix run my-app
 ```
+
+An app that reads `HOME` itself still finds your real files. [Your Real Files](06-qubix-command.md#your-real-files) says what else this doesn't stop.
 
 ## Use the Device
 
