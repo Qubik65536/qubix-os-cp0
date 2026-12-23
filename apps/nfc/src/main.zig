@@ -5,6 +5,7 @@
 //! QUBIX_MUSIC names the music library: by default the user's Music folder, as kit.paths.music
 //! finds it.
 //! QUBIX_OPENER names the program that opens web links, xdg-open by default.
+//! The emulator leaves a cap alone, unless QUBIX_HARDWARE is "real".
 //! `qubix-nfc --check` says line by line what it finds of the chip, without a screen. It
 //! leaves the field off.
 
@@ -45,6 +46,21 @@ fn startChip(io: std.Io) !st25r3916.Device {
     return opened;
 }
 
+/// Where tags come from.
+const Source = union(enum) {
+    /// A folder of tag images.
+    samples: []const u8,
+    chip,
+    /// This program may not use the hardware.
+    none,
+};
+
+fn sourceOf(environment: *const std.process.Environ.Map) Source {
+    const folder = environment.get("QUBIX_NFC_SIM") orelse "";
+    if (folder.len > 0) return .{ .samples = folder };
+    return if (kit.hardware.mayUse(environment)) .chip else .none;
+}
+
 /// Turns the cap on, loads the overlay and starts the chip. It never asks for a password.
 fn openChip(io: std.Io) !st25r3916.Device {
     power.on(io, st25r3916.need);
@@ -67,8 +83,9 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     };
 }
 
-fn check(io: std.Io) void {
+fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
+    if (!kit.hardware.mayUse(environment)) return out.line("chip", "not used here. QUBIX_HARDWARE=real allows it", .{});
     out.node("node", st25r3916.default_path);
     out.node("overlay", "/boot/firmware/overlays/" ++ st25r3916.overlay ++ ".dtbo");
     const opened = openChip(io);
@@ -100,27 +117,43 @@ fn openCap(io: std.Io, is_first: bool) ?screen.Opened {
 
 pub fn main(init: std.process.Init) !void {
     if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
-    if (try kit.caps.Check.isAsked(init)) return check(init.io);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, init.environ_map);
     // After the chip's field is off.
     defer power.off();
     defer nfc.password.close();
     defer if (nfc.reader == .device) st25r3916.close(&device);
     const environment = init.environ_map;
     nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
-    if (environment.get("QUBIX_NFC_SIM")) |folder| {
-        simulator.load(init.io, folder);
-        nfc.reader = .{ .simulated = &simulator };
-    } else if (useChip(openChip(init.io))) |reader| {
-        nfc.reader = reader;
-    } else |err| if (power.needsPassword() and environment.get("QUBIX_FRAMEBUFFER") == null) {
-        // Not in the emulator, which has no cap to set up.
-        nfc.open_cap = openCap;
-        nfc.askPassword(.{});
-    } else {
-        nfc.problem = problemOf(init.io, err);
+    switch (sourceOf(environment)) {
+        .samples => |folder| {
+            simulator.load(init.io, folder);
+            nfc.reader = .{ .simulated = &simulator };
+        },
+        .chip => if (useChip(openChip(init.io))) |reader| {
+            nfc.reader = reader;
+        } else |err| if (power.needsPassword()) {
+            nfc.open_cap = openCap;
+            nfc.askPassword(.{});
+        } else {
+            nfc.problem = problemOf(init.io, err);
+        },
+        .none => nfc.problem = "The emulator uses no cap. QUBIX_NFC_SIM names a folder of sample tags to try it.",
     }
     nfc.library = kit.paths.music(init.io, environment, &library_buffer) orelse "";
     try kit.run(init, &nfc);
+}
+
+test "only the device takes the chip by itself" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqual(Source.chip, sourceOf(&environment));
+    try environment.put("QUBIX_FRAMEBUFFER", "frame");
+    try std.testing.expectEqual(Source.none, sourceOf(&environment));
+    try environment.put("QUBIX_NFC_SIM", "sample/tags");
+    try std.testing.expectEqualStrings("sample/tags", sourceOf(&environment).samples);
+    try environment.put("QUBIX_NFC_SIM", "");
+    try environment.put("QUBIX_HARDWARE", "real");
+    try std.testing.expectEqual(Source.chip, sourceOf(&environment));
 }
 
 test {

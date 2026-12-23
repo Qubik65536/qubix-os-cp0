@@ -72,6 +72,7 @@ After a question the app runs `xdg-open <address>` without a shell, for `http` a
 | `QUBIX_MUSIC` | It names another music folder. |
 | `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. |
 | `QUBIX_OPENER` | It names a program in place of `xdg-open`. |
+| `QUBIX_HARDWARE` | `real` lets the app use a cap in the emulator, which leaves it alone otherwise. |
 
 The app writes no files. A tag image is a text file `*.tag` with the bytes in hexadecimal, four on a line. Writing to it changes it only in memory.
 
