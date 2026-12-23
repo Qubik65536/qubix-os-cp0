@@ -6,7 +6,8 @@ and its limits. For a lesson, see [Screens](03-screens.md). To see them at work,
 
 - **`ui.` is `b.` in your view.** A view that returns a screen makes the same components from its
   builder, such as `b.list`. Two options differ there: `.density = .compact` or `.dense` for a list,
-  and `.check = .on` or `.mixed` for a checkbox.
+  and `.check = .on` or `.mixed` for a checkbox. The layers aren't in the builder. They are
+  [fields of the screen](#layers-in-a-screen).
 - **C++, Rust and OCaml** have the same parts with names in their own style, such as `move_by` and
   `List_state`.
 - **The tables match the source.** Each piece of code in a row is in a file that the row links to. A
@@ -75,5 +76,37 @@ menus, then a dialog, then a notification. A dialog always has its room.
 | [`ui.dialog`, `ui.confirmation`](../../kit/ui/ui.zig) | They are in the middle, alone between the bars. | They use the keys of their `Confirmation` or `TabsState`, whose hints replace the screen's. | They have a layer of their own, which is always kept. |
 | [`ui.notification`](../../kit/ui/ui.zig) | It is along the top of the content, as high as a compact control. It waits while a dialog is open. | It takes no keys, and the focus stays where it was. | It has one line, which is cut with three dots. |
 | [`ui.sheet`, `ui.popover`, `ui.menuLayer`](../../kit/ui/ui.zig) | They are over the bottom of an element, beside it, or under or over a field where there is more room. | They use the keys of the screen's state. | A frame has `const max_overlays = 6;` layers, and one is kept for a dialog. |
+
+## Layers in a Screen
+
+The functions in the table above are for [the older form of a view](07-how-an-app-works.md#the-older-form-of-a-view).
+A view that returns a `kit.Screen` gives each layer as a field, and null while it is closed:
+
+| In the Older Form | In a Screen |
+| --- | --- |
+| `ui.confirmation(question)` | `.modal = b.dialog(question)` brings the hints of the question too. |
+| `ui.dialog(message, answers, focus)` | `.modal = .{ .content = b.dialogBox(message, answers, focus), .hints = hints }` |
+| `ui.notification(message)` | `.notification = message` |
+| `ui.sheet(over, content)` | `.sheet = .{ .over = over, .content = content }` |
+| `ui.popover(beside, content)` | `.popover = .{ .beside = beside, .content = content }` |
+| `ui.menuLayer(under, content, shown)` | `b.select(labels, saved, .{ .open = menu })` opens its own menu. A screen has no field for another menu layer. |
+
+This view has all of them. Each shows while its state says so:
+
+<!-- from ../../kit/ui/tests.zig -->
+```zig
+pub fn view(self: *const Places, b: kit.Builder) kit.Screen {
+    const rows = b.list(&self.rows, &names, .{});
+    const unit = b.select(&units, self.unit, .{ .open = if (self.menu) |*menu| menu else null });
+    return .{
+        .title = "Places",
+        .body = b.column(.{ rows, unit }).gap(.screen),
+        .sheet = if (self.shows_details) .{ .over = rows, .content = b.text("12 km away") } else null,
+        .popover = if (self.shows_help) .{ .beside = unit, .content = b.text("For distances") } else null,
+        .notification = self.message,
+        .modal = if (self.question) |*question| b.dialog(question) else null,
+    };
+}
+```
 
 **Next:** [Helper Reference](11-helper-reference.md) · **Back:** [Making Apps](README.md)

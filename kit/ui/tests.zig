@@ -460,6 +460,72 @@ test "the small screen of the documents draws its list under the title" {
     try std.testing.expectEqual(default_theme.background, canvas.pixels[45 * canvases.width + 317]);
 }
 
+/// The layers of docs/2-making-apps/10-component-reference.md, as they are written there, and the
+/// same screen in the older form of a view.
+const with_layers = struct {
+    const names = [_][]const u8{ "Harbour", "Mill", "Tower" };
+    const units = [_][]const u8{ "Metric", "Imperial" };
+
+    const Places = struct {
+        rows: kit.ListState = .{ .rows = 3 },
+        unit: usize = 0,
+        shows_details: bool = false,
+        shows_help: bool = false,
+        /// While the menu of units is open.
+        menu: ?kit.TabsState = null,
+        message: ?[]const u8 = null,
+        question: ?kit.Confirmation = null,
+
+        pub fn view(self: *const Places, b: kit.Builder) kit.Screen {
+            const rows = b.list(&self.rows, &names, .{});
+            const unit = b.select(&units, self.unit, .{ .open = if (self.menu) |*menu| menu else null });
+            return .{
+                .title = "Places",
+                .body = b.column(.{ rows, unit }).gap(.screen),
+                .sheet = if (self.shows_details) .{ .over = rows, .content = b.text("12 km away") } else null,
+                .popover = if (self.shows_help) .{ .beside = unit, .content = b.text("For distances") } else null,
+                .notification = self.message,
+                .modal = if (self.question) |*question| b.dialog(question) else null,
+            };
+        }
+    };
+
+    const Older = struct {
+        places: *const Places,
+
+        pub fn view(self: *const Older, ui: *Ui) void {
+            const places = self.places;
+            const rows = ui.list(&places.rows, &names, .{});
+            const unit = ui.select(&units, places.unit, .{ .open = if (places.menu) |*menu| menu else null });
+            ui.title("Places");
+            ui.add(.{ rows, unit });
+            if (places.message) |message| ui.notification(message);
+            if (places.shows_details) ui.sheet(rows, ui.text("12 km away"));
+            if (places.shows_help) ui.popover(unit, ui.text("For distances"));
+            if (places.question) |*question| ui.confirmation(question);
+        }
+    };
+};
+
+test "each layer of a screen draws what its function of the Ui draws" {
+    loadThemes();
+    var plain: Canvas = .{};
+    const closed: with_layers.Places = .{};
+    kit.ui.draw(&closed, &plain, context(&default_theme));
+    for ([_]with_layers.Places{
+        .{ .shows_details = true },
+        .{ .shows_help = true },
+        .{ .menu = .{ .selected = 1 } },
+        .{ .message = "The map is saved." },
+        .{ .question = .init(.{ .message = "Remove Mill?", .cancel_label = "Keep", .confirm_label = "Remove", .default_choice = .cancel }) },
+    }) |places| {
+        kit.ui.draw(&places, &canvas, context(&default_theme));
+        kit.ui.draw(&with_layers.Older{ .places = &places }, &expected, context(&default_theme));
+        try std.testing.expectEqualSlices(canvases.Color, &expected.pixels, &canvas.pixels);
+        try std.testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(&plain.pixels), std.mem.sliceAsBytes(&canvas.pixels)));
+    }
+}
+
 fn pixelAt(target: *const Canvas, x: i32, y: i32) canvases.Color {
     return target.pixels[@intCast(y * canvases.width + x)];
 }
