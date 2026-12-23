@@ -39,8 +39,9 @@ jobs:
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev \
             libxkbcommon-x11-dev libvulkan1 mesa-vulkan-drivers
 
+      # Without a processor, Zig uses all that this machine's has, and the programs crash on others.
       - name: Build the system
-        run: zig build -Doptimize=fast -Dstrip
+        run: zig build -Doptimize=fast -Dstrip -Dcpu=baseline
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emulator

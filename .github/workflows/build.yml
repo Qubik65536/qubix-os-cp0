@@ -46,7 +46,8 @@ jobs:
       - name: Build and test the system
         run: |
           zig fmt --check build.zig kit system templates apps
-          zig build
+          # The programs go into the download, so they must run on every processor, not only on this one.
+          zig build -Dcpu=baseline
           zig build test --summary all
       - name: Test the Zig app template
         working-directory: templates/zig
