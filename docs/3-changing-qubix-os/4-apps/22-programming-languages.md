@@ -20,7 +20,8 @@ This is one app with four tiles. It runs programs that you write on the device. 
 | Go | It uses `go build` and then runs the program. | It is [yaegi](https://github.com/traefik/yaegi), a Go interpreter. |
 
 - **The output screen** shows the command, what the program prints, and `Exited with Status 0` at the end. A line that you type goes to the program,
-  such as an answer to Python's `input()`. **Ctrl+D** ends its input. Esc on an empty line stops it and goes back to the list.
+  such as an answer to Python's `input()`. **Ctrl+D** ends its input. Esc on an empty line stops it, and the output stays.
+  The next Esc goes back to the list.
 - Errors have a bar beside them. The app knows them by how they start, such as Python's `Traceback` or Rust's `error:`. An ordinary line such as
   `errors: 0` stays ordinary.
 - **The prompt** takes Pinyin too. The title shows the language of the input.
@@ -37,8 +38,12 @@ This is one app with four tiles. It runs programs that you write on the device. 
 | Go's folder is `~/golang`, not `~/go`. | Go's own tools keep their modules and programs in `~/go`. |
 | Rust has no prompt. | The ones that exist for Rust need more memory than the device has. |
 | Go files are built with `go build`, not run by yaegi. | On the device the first run of a small program takes about 6 seconds, and the next ones less than one. With yaegi it took 19 or more, and that needs `go` too. |
+| Without yaegi, Go's prompt names the guide, not a command. | The steps are too long for the screen, and no package has it. |
 | Qubix builds yaegi 2 itself. | Linux distributions have the older version 0. |
-| In Go's prompt Ctrl+C ends the session, and the hint says `^C End`. | Yaegi can't stop a running entry. |
+| **Esc does one thing at a time,** in all four languages, while a file is built or runs and at the prompt. It clears the typed line, then stops what runs, as Ctrl+C does, and goes back when nothing runs. | It used to end the program and close its output in one press. The result was gone. |
+| If the program goes on after Esc, the hint says `End Now`, and the next Esc ends it with `SIGKILL`. | A program can ignore the gentle way. |
+| Only a fresh press of Esc counts. | An Esc that is held for Home, or from the step before, stops nothing. |
+| In Go's prompt Esc and Ctrl+C end the session, and the hint says `Esc End`. | Yaegi can't stop a running entry. |
 
 ## How It Works
 

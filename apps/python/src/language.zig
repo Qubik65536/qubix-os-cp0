@@ -31,7 +31,7 @@ pub const Tool = enum {
             .rustc, .cargo => .{ .message = "Use this command on Debian, or use rustup.", .command = "sudo apt install rustc cargo" },
             .go => .{ .message = debian, .command = "sudo apt install golang-go" },
             // Distributions package the older version 0 of yaegi, so Qubix builds version 2.
-            .yaegi => .{ .message = "Get it from the Qubix release downloads and put it in PATH, such as in ~/.local/bin." },
+            .yaegi => .{ .message = "It comes with the releases of Qubix OS. The guide has the commands, under The Prompt of Go." },
         };
     }
 };

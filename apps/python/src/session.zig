@@ -48,6 +48,8 @@ pub const Fake = struct {
     exited: bool = false,
     /// A program run from a file, not an interpreter.
     program: bool = false,
+    /// Goes on after Ctrl+C, as a program that handles SIGINT may.
+    ignores_interrupt: bool = false,
     /// What it prints as it ends, right when the session asks whether it has ended.
     last_words: ?[]const u8 = null,
     exit_code: u8 = 0,
@@ -157,7 +159,13 @@ pub const Fake = struct {
         return .{ .data = length };
     }
 
+    fn kill(self: *Fake) void {
+        self.exited = true;
+        self.exit_code = 137;
+    }
+
     fn interrupt(self: *Fake) void {
+        if (self.ignores_interrupt) return;
         if (self.program) {
             self.say("^C\r\n");
             self.exited = true;
@@ -206,6 +214,7 @@ const Sink = struct {
                 // What the interpreter printed as it started, such as its banner, isn't shown.
                 if (session.state == .starting) self.lines.clear();
                 session.state = .ready;
+                session.stopping = false;
                 session.reading = .output;
             },
             .more => session.state = .more,
@@ -223,6 +232,8 @@ pub const Session = struct {
     reading: dialects.Reading = .output,
     /// Ctrl+C was sent, which ends an interpreter such as yaegi.
     interrupted: bool = false,
+    /// Esc has asked what runs to stop, and it hasn't ended yet.
+    stopping: bool = false,
     /// Whether the setup has gone to the interpreter. It goes once the interpreter has
     /// written something: what is typed before it has opened its terminal can be lost.
     setup_sent: bool = false,
@@ -299,6 +310,7 @@ pub const Session = struct {
     pub fn send(self: *Session, text: []const u8) void {
         self.writeLine(text);
         self.state = .busy;
+        self.stopping = false;
     }
 
     /// Sends a line to a running program, such as an answer to Python's input(). What the
@@ -326,6 +338,21 @@ pub const Session = struct {
             .none => {},
             .pty => |*pty| pty.interrupt(),
             .fake => |fake| fake.interrupt(),
+        }
+    }
+
+    /// Esc: asks what runs to stop, as Ctrl+C does, so that it can tidy up. The next Esc ends it
+    /// at once, if it goes on. Either way its output stays.
+    pub fn stop(self: *Session) void {
+        if (!self.stopping) {
+            self.stopping = true;
+            return self.interrupt();
+        }
+        self.interrupted = true;
+        switch (self.backend) {
+            .none => {},
+            .pty => |*pty| pty.kill(),
+            .fake => |fake| fake.kill(),
         }
     }
 
@@ -380,7 +407,7 @@ pub const Session = struct {
         lines.add(.notice, text);
         // Where Ctrl+C ended the interpreter, the screen says so, and how to go on.
         if (self.interrupted and self.dialect.interrupt_ends) {
-            lines.add(.notice, "Ctrl+C ends its session.");
+            lines.add(.notice, "Stopping it ends its session.");
             lines.add(.notice, "Open the prompt again for a new one.");
         }
     }

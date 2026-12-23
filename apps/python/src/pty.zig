@@ -12,6 +12,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 
 pub const supported = builtin.os.tag == .linux or builtin.os.tag == .macos;
 
@@ -68,6 +69,8 @@ pub const Command = struct {
     ) !Command {
         var map = try environment.clone(arena);
         for (hidden_variables) |name| _ = map.swapRemove(name);
+        // Without the frame such an app would think that it is on the device.
+        if (!kit.hardware.mayUse(environment)) try map.put("QUBIX_HARDWARE", "none");
         for (extra) |pair| try map.put(pair[0], pair[1]);
         const block = try map.createPosixBlock(arena, .{});
         const argv = try arena.allocSentinel(?[*:0]const u8, 3 + arguments.len, null);
@@ -366,6 +369,12 @@ pub const Pty = struct {
         if (self.exit == null) calls.signalGroup(self.pid, .INT);
     }
 
+    /// Sends SIGKILL to the program and the processes it started, for one that goes on after
+    /// SIGINT. What it wrote before can still be read.
+    pub fn kill(self: *const Pty) void {
+        if (self.exit == null) calls.signalGroup(self.pid, .KILL);
+    }
+
     /// Ends the session at once: SIGKILL to the program's process group, which nothing can
     /// catch, then the program is collected so that no zombie stays behind. The terminal
     /// closes first: on macOS a program can't finish exiting while output it wrote to its
@@ -385,8 +394,8 @@ test "a program on a PTY gets its arguments, finds its tools in PATH and doesn't
     var environment: std.process.Environ.Map = .init(arena);
     try environment.put("PATH", "/usr/bin:/bin");
     try environment.put("QUBIX_FRAMEBUFFER", "frame");
-    // sh reads a line, prints it with what the PTY's settings say, and the hidden variable.
-    const script = "echo start; read line; echo \"[$line] $QUBIX_FRAMEBUFFER $EXTRA\"; stty -a | grep -o -- '-echo ' | head -1";
+    // sh reads a line, prints it with what the PTY's settings say, the hidden variable, and that it is in an emulator.
+    const script = "echo start; read line; echo \"[$line] $QUBIX_FRAMEBUFFER $QUBIX_HARDWARE $EXTRA\"; stty -a | grep -o -- '-echo ' | head -1";
     const command: Command = try .prepare(arena, &environment, &.{ "sh", "-c", script }, &.{.{ "EXTRA", "extra" }}, null);
     var pty: Pty = try .start(command, .{ .columns = 39, .rows = 7 });
     defer pty.end();
@@ -413,7 +422,7 @@ test "a program on a PTY gets its arguments, finds its tools in PATH and doesn't
     const text = output[0..length];
     // Without echo, the typed line shows only where the program prints it.
     try std.testing.expectEqual(1, std.mem.count(u8, text, "typed"));
-    try std.testing.expect(std.mem.indexOf(u8, text, "[typed]  extra") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "[typed]  none extra") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "-echo") != null);
 }
 

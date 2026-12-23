@@ -1,7 +1,8 @@
 //! The output screen: a file run on the app's own pseudoterminal, with its command, what it
 //! printed and how it ended. A line typed while it runs goes to the program, such as an
-//! answer to Python's input(). Once it has ended, Esc goes back to the scripts, E edits the
-//! file, F5 runs it again and T runs it in Terminal, for a program that draws a full screen.
+//! answer to Python's input(). While it runs or is built, Esc stops it and its output stays.
+//! Once it has ended, Esc goes back to the list, E edits the file, F5 runs it again and T runs it
+//! in Terminal, for a program that draws a full screen.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -154,11 +155,6 @@ pub const Output = struct {
         self.editor.clear();
     }
 
-    fn leave(self: *Output) Outcome {
-        self.close();
-        return .leave;
-    }
-
     fn handleControl(self: *Output, character: u8) Outcome {
         switch (std.ascii.toLower(character)) {
             'c' => {
@@ -183,8 +179,10 @@ pub const Output = struct {
             },
             .named => |named| switch (named) {
                 .enter => self.send(),
-                // Esc on an empty line stops the program and goes back to the scripts.
-                .esc => if (self.editor.len == 0) return self.leave() else self.editor.clear(),
+                // Only a fresh press: one that is held clears the line and stops nothing.
+                .esc => if (!event.repeat) {
+                    if (self.editor.len == 0) self.session.stop() else self.editor.clear();
+                },
                 .space => self.editor.insert(" "),
                 .tab => self.editor.insert("    "),
                 .backspace => self.editor.deleteBefore(),
@@ -204,7 +202,8 @@ pub const Output = struct {
     /// Once the program has ended, the keys of the hints. Others do nothing, so that a key
     /// meant for the program, pressed late, can't leave the output.
     fn handleEndedKey(event: kit.KeyEvent) Outcome {
-        if (event.ctrl) return .stay;
+        // An Esc that is still held from stopping the program doesn't leave its output.
+        if (event.ctrl or event.repeat) return .stay;
         return switch (event.key) {
             .character => |character| switch (std.ascii.toLower(character)) {
                 'e' => .edit,
@@ -378,7 +377,7 @@ pub const Output = struct {
 
     fn hints(self: *const Output) []const kit.widgets.Hint {
         const ended = [_]kit.widgets.Hint{
-            .{ .key = "Esc", .action = "Scripts" },
+            .{ .key = "Esc", .action = "Back" },
             .{ .key = "E", .action = "Edit" },
             .{ .key = "F5", .action = "Again" },
             .{ .key = "T", .action = "Term" },
@@ -386,7 +385,7 @@ pub const Output = struct {
         if (!self.isRunning()) return &ended;
         if (self.input.hints()) |spelling| return spelling;
         if (self.scroll > 0) return &.{ .{ .key = "PgUp", .action = "Older" }, .{ .key = "PgDn", .action = "Newer" } };
-        return &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "^C", .action = "Stop" }, .{ .key = "Esc", .action = "Scripts" } };
+        return repls.runningHints(self.editor.len > 0, self.session.stopping);
     }
 
     /// The keys that the hint bar doesn't show, for the help.
@@ -397,7 +396,7 @@ pub const Output = struct {
         const is_scrolled = running and self.scroll > 0;
         if (!is_scrolled and self.rowsTotal() > body_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Scroll" }});
         if (!running) return;
-        if (is_scrolled) ui.help(&.{.{ .key = "^C", .action = "Stop" }});
+        ui.help(&.{.{ .key = "^C", .action = "Stop" }});
         ui.help(&.{
             .{ .key = "Ctrl+Spc", .action = "Input Language" },
             .{ .key = "Fn+F/X", .action = "History" },
@@ -483,7 +482,7 @@ test "a line answers the program's question, and the screen says how it ended" {
     try std.testing.expectEqualStrings("Ada", output.editor.line());
 }
 
-test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
+test "Ctrl+C or Esc stops the program, its output stays, and then Esc goes back" {
     const output = &test_output;
     output.openFake(.go, "go build -o ask golang/ask.go && ./ask", &test_fake);
     output.tick(10);
@@ -497,8 +496,52 @@ test "Ctrl+C stops the program, and Esc on an empty line leaves while it runs" {
     _ = output.handleKey(letterKey('a'));
     try std.testing.expectEqual(Outcome.stay, output.handleKey(namedKey(.esc)));
     try std.testing.expectEqual(0, output.editor.len);
-    try std.testing.expectEqual(Outcome.leave, output.handleKey(namedKey(.esc)));
+    try std.testing.expect(output.isRunning());
+    try std.testing.expectEqualStrings("Stop", output.hints()[1].action);
+    // The Esc that cleared the line, still held, stops nothing.
+    _ = output.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+    try std.testing.expect(!output.session.stopping);
+    try std.testing.expectEqual(Outcome.stay, output.handleKey(namedKey(.esc)));
+    output.tick(10);
     try std.testing.expect(!output.session.isRunning());
+    try std.testing.expect(!output.ranToEnd());
+    try expectLine(output, 0, .output, "Name? ^C");
+    try std.testing.expectEqual(Outcome.stay, output.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    try std.testing.expectEqual(Outcome.leave, output.handleKey(namedKey(.esc)));
+}
+
+test "a program that goes on after Esc is ended by the next one, in every language" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("PATH", "/usr/bin:/bin");
+    const output = &test_output;
+    for (std.enums.values(Language)) |chosen| {
+        output.open(chosen, "trap '' INT; echo up; sleep 60", &environment, null);
+        defer output.close();
+        for (0..1000) |_| {
+            if (output.lines.count > 1) break;
+            output.tick(5);
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try expectLine(output, 0, .output, "up");
+        _ = output.handleKey(namedKey(.esc));
+        for (0..20) |_| {
+            output.tick(5);
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expect(output.isRunning());
+        try std.testing.expectEqualStrings("End Now", output.hints()[1].action);
+        renderBoth(output);
+        _ = output.handleKey(namedKey(.esc));
+        for (0..1000) |_| {
+            if (!output.isRunning()) break;
+            output.tick(5);
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expectEqual(ptys.Exit{ .signal = 9 }, output.session.exit.?);
+        try expectLine(output, 0, .output, "up");
+    }
 }
 
 test "how a program ends, in words" {

@@ -1,7 +1,7 @@
 //! The interactive prompt's screen: the entries and answers scroll up, and the entry being
 //! typed is at the bottom, after the language's prompt. Enter runs it in the interpreter,
-//! Up and Down recall earlier ones, Ctrl+C stops a running entry, and Esc or Ctrl+D on an
-//! empty line leaves. Ctrl+Space switches the input method between English and Chinese.
+//! Up and Down recall earlier ones, Esc or Ctrl+C stops a running entry, and Esc or Ctrl+D on an
+//! empty line leaves when nothing runs. Ctrl+Space switches the input method between English and Chinese.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -105,6 +105,14 @@ pub fn wrappedRows(text: []const u8) usize {
     return count;
 }
 
+/// The hints while a program or an entry runs. Esc does one thing after the other: it clears the
+/// line that is typed, stops what runs, and ends it at once when it goes on.
+pub fn runningHints(is_typing: bool, is_stopping: bool) []const kit.widgets.Hint {
+    if (is_typing) return &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Esc", .action = "Clear" } };
+    if (is_stopping) return &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Esc", .action = "End Now" } };
+    return &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Esc", .action = "Stop" } };
+}
+
 /// What a running program printed without ending its line, such as a question: its end, in at
 /// most half of a row with `room` cells.
 pub fn questionEnd(session: *const Session, room: usize) []const u8 {
@@ -203,6 +211,14 @@ pub const Repl = struct {
         self.editor.clear();
     }
 
+    /// Esc clears the line that is typed, then stops what runs, and leaves when nothing does.
+    fn escape(self: *Repl) Outcome {
+        if (self.editor.len > 0) {
+            self.editor.clear();
+        } else if (self.session.state == .busy) self.session.stop() else return self.leave();
+        return .stay;
+    }
+
     fn leave(self: *Repl) Outcome {
         self.close();
         return .leave;
@@ -255,7 +271,8 @@ pub const Repl = struct {
         if (live and self.typeText(event)) return .stay;
         if (!event.down) return .stay;
         self.quiet_ms = 0;
-        if (!live) return self.leave();
+        // A key that is still held from stopping the interpreter doesn't leave its last words.
+        if (!live) return if (event.repeat) .stay else self.leave();
         if (event.key == .named and !event.ctrl) switch (event.key.named) {
             .pgup => return self.scrollStay(-1),
             .pgdn => return self.scrollStay(1),
@@ -270,7 +287,7 @@ pub const Repl = struct {
             },
             .named => |named| switch (named) {
                 .enter => return self.enter(),
-                .esc => if (self.editor.len == 0) return self.leave() else self.editor.clear(),
+                .esc => return if (event.repeat) .stay else self.escape(),
                 .space => self.editor.insert(" "),
                 .tab => self.editor.insert("    "),
                 .backspace => self.editor.deleteBefore(),
@@ -456,11 +473,11 @@ pub const Repl = struct {
         return switch (self.session.state) {
             // There is nothing to stop yet.
             .starting => &.{.{ .key = "^D", .action = "Exit" }},
-            // Where the interpreter can't stop an entry, Ctrl+C ends it, and the hint says so.
-            .busy => if (self.dialect.interrupt_ends)
-                &.{ .{ .key = "^C", .action = "End" }, .{ .key = "^D", .action = "Exit" } }
+            // Where the interpreter can't stop an entry, Esc ends it, and the hint says so.
+            .busy => if (self.dialect.interrupt_ends and self.editor.len == 0 and !self.session.stopping)
+                &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Esc", .action = "End" } }
             else
-                &.{ .{ .key = "^C", .action = "Stop" }, .{ .key = "^D", .action = "Exit" } },
+                runningHints(self.editor.len > 0, self.session.stopping),
             else => &.{ .{ .key = "Ent", .action = "Run" }, .{ .key = "Up", .action = "History" }, .{ .key = "^D", .action = "Exit" } },
         };
     }
@@ -481,9 +498,9 @@ pub const Repl = struct {
         if (self.scroll > 0) {
             ui.help(&.{.{ .key = "^D", .action = "Exit" }});
         } else if (self.rowsTotal() > visible_rows) ui.help(&.{.{ .key = "Fn+L/M", .action = "Scroll" }});
-        // While an entry runs the hints have it, and say what it does there.
-        if (self.scroll > 0 or self.session.state != .busy) ui.help(&.{.{ .key = "^C", .action = "Cancel" }});
+        if (self.scroll == 0 and self.session.state == .busy) ui.help(&.{.{ .key = "^D", .action = "Exit" }});
         ui.help(&.{
+            .{ .key = "^C", .action = if (self.session.state == .busy) "Stop" else "Cancel" },
             .{ .key = "Ctrl+Spc", .action = "Input Language" },
             .{ .key = "Tab", .action = "Indent" },
             .{ .key = "^A/E", .action = "Start or End" },
@@ -643,6 +660,33 @@ test "the cursor edits the line, and Esc or Ctrl+D on an empty line leaves" {
     try std.testing.expectEqual(Outcome.leave, repl.handleKey(ctrlKey('d')));
 }
 
+test "Esc stops a running entry and stays, and the next one ends an interpreter that goes on" {
+    const repl = &test_repl;
+    repl.* = .{};
+    repl.openFake(.python, &test_fake);
+    repl.tick(10);
+    _ = typeLine(repl, "loop");
+    try std.testing.expectEqualStrings("Stop", repl.hints()[1].action);
+    _ = repl.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+    try std.testing.expect(!repl.session.stopping);
+    try std.testing.expectEqual(Outcome.stay, repl.handleKey(namedKey(.esc)));
+    repl.tick(10);
+    try std.testing.expectEqual(sessions.State.ready, repl.session.state);
+    try expectLine(repl, 0, .failure, "KeyboardInterrupt");
+    // One that goes on needs a second press, and its last lines stay until a fresh key.
+    test_fake.ignores_interrupt = true;
+    _ = typeLine(repl, "loop");
+    _ = repl.handleKey(namedKey(.esc));
+    repl.tick(10);
+    try std.testing.expectEqual(sessions.State.busy, repl.session.state);
+    try std.testing.expectEqualStrings("End Now", repl.hints()[1].action);
+    try std.testing.expectEqual(Outcome.stay, repl.handleKey(namedKey(.esc)));
+    repl.tick(10);
+    try std.testing.expectEqual(sessions.State.ended, repl.session.state);
+    try std.testing.expectEqual(Outcome.stay, repl.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    try std.testing.expectEqual(Outcome.leave, repl.handleKey(namedKey(.esc)));
+}
+
 test "Pinyin types Chinese into the entry, and Esc drops a word being spelled first" {
     const repl = &test_repl;
     repl.* = .{};
@@ -790,9 +834,12 @@ test "thousands of random keys keep every rule against the fake interpreter" {
             }
             try expectRules(repl, history_before);
             repl.render(&test_canvas, context);
-            // Esc, and then Esc again, always lead out.
+            // Esc clears the line, stops what runs, and then leads out.
             if (step % 97 == 0 and repl.problem == null) {
-                if (repl.handleKey(namedKey(.esc)) != .leave) try std.testing.expectEqual(Outcome.leave, repl.handleKey(namedKey(.esc)));
+                for (0..4) |_| {
+                    if (repl.handleKey(namedKey(.esc)) == .leave) break;
+                    repl.tick(10);
+                } else return error.EscDoesNotLeadOut;
                 repl.openFake(chosen, &test_fake);
             }
         }

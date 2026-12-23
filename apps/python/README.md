@@ -45,7 +45,9 @@ The name of the program chooses the language: `qubix-python`, `qubix-ocaml`, `qu
 
 A **pseudoterminal** (PTY) lets a program believe that it runs in a terminal, so that it asks and answers as it does for a person. The app opens `/dev/ptmx`, starts a child process with `fork`, makes the PTY its terminal, and starts the program with `execve`. Its size is 39 columns and 7 rows. The echo is off, because the app draws what is typed. `TERM=dumb` and `NO_COLOR=1` ask for plain text.
 
-Ctrl+C sends the signal `SIGINT` to the program and all that it started. Leaving the screen sends `SIGKILL`, which no program can ignore.
+Esc and Ctrl+C send the signal `SIGINT` to the program and all that it started. If it still runs, the next Esc sends `SIGKILL`, which no program can ignore. Closing the app does too.
+
+The program doesn't see `QUBIX_FRAMEBUFFER`. In the emulator it gets `QUBIX_HARDWARE=none` in its place, so that an app started from it still knows that it isn't on the device.
 
 The screen reads without waiting, every 30 ms, and every 200 ms after 2 seconds without output or keys. A prompt that works on an entry stays at 30 ms.
 
@@ -91,7 +93,7 @@ A longer line of output becomes several lines.
 
 - A missing tool is named over the list, with the command that installs it.
 - The last row says how a program ended, such as `Exited with Status 1` or `Stopped by Signal 9`.
-- `yaegi` cannot stop an entry, so Ctrl+C ends it, and the prompt says how to go on.
+- `yaegi` cannot stop an entry, so Esc or Ctrl+C ends it, and the prompt says how to go on.
 - On Windows there is no pseudoterminal, and the screens say so.
 
 ## Run and Test

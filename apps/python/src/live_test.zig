@@ -225,6 +225,6 @@ test "yaegi at the prompt: values, an error, a function, Chinese, and Ctrl+C end
     }
     try std.testing.expectEqual(sessions.State.ended, repl.session.state);
     var said = false;
-    for (0..repl.lines.count) |index| said = said or std.mem.eql(u8, repl.lines.get(index).slice(), "Ctrl+C ends its session.");
+    for (0..repl.lines.count) |index| said = said or std.mem.eql(u8, repl.lines.get(index).slice(), "Stopping it ends its session.");
     try std.testing.expect(said);
 }

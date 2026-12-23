@@ -19,6 +19,7 @@ These four apps are for programming languages. You write a program on the device
 | Key While a Program Runs | What It Does |
 | --- | --- |
 | Letters, **Enter** | Answer the program. |
+| **Esc** | Clear what you typed. If the line is empty, stop the program. What it printed stays. If it goes on, press Esc again to end it at once. |
 | **Ctrl+C** | Stop the program. |
 | **Ctrl+D** | Tell it that no more input comes. |
 | **Fn+F** | Bring back an earlier answer. |
@@ -50,6 +51,7 @@ These four apps are for programming languages. You write a program on the device
 | Key at the Prompt | What It Does |
 | --- | --- |
 | **Fn+F** · **Fn+X** | Bring back an earlier line or a later one. |
+| **Esc** | Clear the line. While an answer is worked out, stop that. In Go this ends the prompt. If nothing runs, leave. |
 | **Ctrl+C** | Stop a line that takes too long. In Go it ends the prompt. |
 | **Ctrl+U** · **Ctrl+L** | Clear the line or the screen. |
 | **Tab** | Move the text in. |
@@ -59,9 +61,9 @@ These four apps are for programming languages. You write a program on the device
 
 | What You See | What to Do |
 | --- | --- |
-| You see a name and `isn't installed.` | Type the command that the screen shows, in Terminal. See the table below. |
+| You see a name and `isn't installed.` | Type the command that the screen shows, in Terminal. See the table below. For `yaegi` see [The Prompt of Go](#the-prompt-of-go). |
 | You see `Exited with Status` and a number that isn't 0. | The program stopped with an error. The lines above say where. Press **E** to correct it. |
-| It waits and nothing happens. | It may wait for your answer. Type it and press Enter, or stop it with Ctrl+C. |
+| It waits and nothing happens. | It may wait for your answer. Type it and press Enter, or stop it with Esc. |
 
 ## Good to Know
 
@@ -70,14 +72,14 @@ These four apps are for programming languages. You write a program on the device
 | Python | `~/python` | `python3` | Yes |
 | OCaml | `~/ocaml` | `ocaml` | No: `sudo apt install ocaml` |
 | Rust | `~/rust` | `rustc`, or `cargo` for a Project | No: `sudo apt install rustc cargo` |
-| Go | `~/golang` | `go`, and [`yaegi`](#the-prompt-of-go) for the Prompt | No: `sudo apt install golang-go` |
+| Go | `~/golang` | `go`, and [`yaegi`](#the-prompt-of-go) for the Prompt | No: `sudo apt install golang-go`, and the Download for `yaegi` |
 
 - **The list** shows the newest 64 files. In Rust it also shows folders of `cargo`, Rust's tool for larger programs.
 - **File names:** A new file is called `untitled-1.py`, `untitled-2.py` and so on. Rename it in [Files](01-files.md).
 
 ### The Prompt of Go
 
-It needs `yaegi`, a program that comes with the [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) of Qubix OS. In [Terminal](21-terminal.md), type:
+It needs `yaegi`, a program that comes with the [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) of Qubix OS. It isn't in the stock image or in `apt`. On the device, type this in [Terminal](21-terminal.md):
 
 ```sh
 curl -LO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.0/yaegi-linux-arm64.tar.gz

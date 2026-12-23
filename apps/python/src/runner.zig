@@ -875,9 +875,12 @@ test "a run shows its output and status on its own screen, then F5, E and T" {
     try std.testing.expect(std.mem.endsWith(u8, terminal_action.open.path, terminal_name));
     try std.testing.expectEqualStrings("python3 python/convert.py", terminal_action.open.argument.?);
 
-    // Esc while it runs stops it and comes back to the list.
+    // Esc while it runs stops it and keeps its output, and the next one comes back to the list.
     _ = runner.handleKey(namedKey(.enter));
     try waitForOutput(runner, .question);
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.esc)));
+    try waitForOutput(runner, .end);
+    try std.testing.expect(runner.output_open);
     try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.esc)));
     try std.testing.expect(!runner.output_open);
     try std.testing.expect(!runner.output.session.isRunning());
