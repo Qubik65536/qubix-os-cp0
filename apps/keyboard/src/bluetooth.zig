@@ -524,7 +524,10 @@ pub const BluetoothLe = struct {
         return false;
     }
 
+    /// Whether it reconnects from its line of the list. One whose pairing was forgotten, such as in
+    /// Settings, is new again.
     fn isKnown(self: *const BluetoothLe, device: *const Device) bool {
+        if (!device.was_paired) return false;
         const address = device.address orelse return false;
         for (self.known[0..self.known_count]) |*each| if (each.is(address)) return true;
         return false;
@@ -2042,6 +2045,22 @@ test "only the chosen computer gets the reports, and a saved one never asks" {
     app.owner = .of(":1.9");
     try fake.use(laptop, "hid/map", "ReadValue", 0, null);
     try std.testing.expectEqual(.no, fake.answer);
+}
+
+test "a saved computer whose pairing was forgotten elsewhere is asked about again" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    const app = &fake.app;
+    app.pair(&.{.{ .address = phone_address }});
+    try fake.pass(0);
+    // It pairs without a code, so its first question comes when it reads.
+    try fake.become(&fake.computers[1], true, true);
+    try fake.use(phone, "hid/map", "ReadValue", 0, null);
+    try std.testing.expect(app.question != null);
+    app.answer(true);
+    try fake.pass(0);
+    try std.testing.expect(app.chosen.is(phone));
 }
 
 test "a phone on its connection for sound gets no question, and can still pair over Bluetooth LE" {
