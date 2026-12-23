@@ -47,6 +47,7 @@ is made of them, inches to miles, tonnes to ounces, litres, hours and days, ener
 | `real` is the mode at the start: `sqrt(-4)` is a mistake there, and `2i` in the mode `cplx`. With a number that has an i, `real` calculates with complex numbers too. | A mistake in a real formula stays visible. |
 | The title shows the modes. | A result is never a surprise. |
 | The empty search shows one tool of each kind first. | You see at once what Calculator can do. |
+| Every example works in a new session. Only `ans * 2` needs a result before it. | A tool that needs something defined first would show a mistake, or a graph without a curve. |
 | The curve isn't joined at a jump, as of `tan(x)`. | A line there would show values that the function doesn't have. |
 
 ## How It Works

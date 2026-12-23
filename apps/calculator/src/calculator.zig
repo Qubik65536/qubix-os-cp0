@@ -99,12 +99,14 @@ pub const Calculator = struct {
         }
     }
 
-    /// Whether Calculator was opened for its example of the tour, and the result shows: the graph
-    /// of square(x), with a curve. Before the function is defined the graph is empty.
+    /// Whether Calculator was opened for its example of the tour, and the result shows: the curve
+    /// of x squared, from the tool or from a function square(x). Before that function is defined
+    /// its graph is empty.
     fn exampleIsDone(self: *const Calculator) bool {
         const example = kit.example.name() orelse return false;
+        const body = self.graph.bodyText();
         return std.mem.eql(u8, example, tour_example) and self.screen == .graph and
-            std.mem.eql(u8, self.graph.bodyText(), "square(x)") and self.graph.at(&self.session, self.graph.cursor) != null;
+            (std.mem.eql(u8, body, "square(x)") or std.mem.eql(u8, body, tools.plot_body)) and self.graph.at(&self.session, self.graph.cursor) != null;
     }
 
     fn runPrompt(self: *Calculator) void {
@@ -546,7 +548,7 @@ fn loadExample(name: []const u8) !void {
     kit.example.load(null, &environment);
 }
 
-test "the tour's example is done by the graph of square(x), and only in the example" {
+test "the tour's example is done by the graph of x squared, and only in the example" {
     defer loadExample("") catch unreachable;
     for ([_][]const u8{ tour_example, "", "camera-zoom" }) |name| {
         try loadExample(name);
@@ -560,14 +562,18 @@ test "the tour's example is done by the graph of square(x), and only in the exam
         try std.testing.expectEqual(.graph, calculator.screen);
         try std.testing.expect(!calculator.exampleIsDone());
         _ = press(&calculator, .esc);
+        const is_example = std.mem.eql(u8, name, tour_example);
+        typeLine(&calculator, "plot(square(x))");
+        try std.testing.expectEqual(is_example, calculator.exampleIsDone());
+        _ = press(&calculator, .esc);
         // The steps of the tour: Tab, Enter on Plot graph, and one step short of Enter again.
         _ = press(&calculator, .tab);
         _ = press(&calculator, .enter);
-        try std.testing.expectEqualStrings("plot(square(x))", calculator.prompt.text());
+        try std.testing.expectEqualStrings("plot(x^2)", calculator.prompt.text());
         try std.testing.expect(!calculator.exampleIsDone());
         _ = press(&calculator, .enter);
         try std.testing.expectEqual(.graph, calculator.screen);
-        try std.testing.expectEqual(std.mem.eql(u8, name, tour_example), calculator.exampleIsDone());
+        try std.testing.expectEqual(is_example, calculator.exampleIsDone());
     }
 }
 

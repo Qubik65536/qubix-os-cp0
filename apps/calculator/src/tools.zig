@@ -5,9 +5,12 @@ const std = @import("std");
 
 pub const Tool = struct { name: []const u8, example: []const u8 };
 
+/// What the first graph tool draws. It needs nothing that the user has defined.
+pub const plot_body = "x^2";
+
 /// One tool of each kind first, so an empty search shows the range of the calculator.
 pub const all = [_]Tool{
-    .{ .name = "Plot Graph", .example = "plot(square(x))" },
+    .{ .name = "Plot Graph", .example = "plot(" ++ plot_body ++ ")" },
     .{ .name = "Hexadecimal", .example = "hex(144)" },
     .{ .name = "Convert Units", .example = "2 MiB to MB" },
     .{ .name = "Scientific", .example = "sqrt(144)" },
@@ -71,12 +74,19 @@ test "tools are found by name or by example, ignoring case" {
     try std.testing.expectEqual(0, search("nothing like it", &found).len);
 }
 
-test "every example runs" {
+test "every example runs in a new session, and each plot has a curve" {
     const Session = @import("expression.zig").Session;
-    var session: Session = .{};
-    _ = try session.run("square(x) = x^2");
-    for (all) |tool| _ = session.run(tool.example) catch |err| {
-        std.debug.print("{s}: {t}\n", .{ tool.example, err });
-        return err;
-    };
+    const graphs = @import("graph.zig");
+    for (all) |tool| {
+        var session: Session = .{};
+        const outcome = session.run(tool.example) catch |err| {
+            // The last result needs one before it.
+            if (std.mem.startsWith(u8, tool.example, "ans")) continue;
+            std.debug.print("{s}: {t}\n", .{ tool.example, err });
+            return err;
+        };
+        if (outcome != .plot) continue;
+        const graph: graphs.Graph = .open(&session, outcome.plot);
+        try std.testing.expect(graph.at(&session, 1) != null);
+    }
 }
