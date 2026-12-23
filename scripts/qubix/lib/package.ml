@@ -102,6 +102,9 @@ let compressed command suffix data =
   List.iter (fun path -> if Sys.file_exists path then Sys.remove path) [ from; into ];
   result
 
+(* The files that dpkg reads besides control: the scripts it runs, and when it runs postinst again. *)
+let scripts = [ "postinst"; "prerm"; "postrm"; "triggers" ]
+
 (* The whole package. [compress] gets the tar of the files. *)
 let assemble ~version ~scripts ~files ~compress =
   let paths = List.map (fun (path, _, _) -> path) files @ List.map fst links in
@@ -115,7 +118,7 @@ let assemble ~version ~scripts ~files ~compress =
   let about =
     Archive.File ("./control", control ~version ~size, 0o644)
     :: Archive.File ("./md5sums", sums, 0o644)
-    :: List.map (fun (name, text) -> Archive.File ("./" ^ name, text, 0o755)) scripts
+    :: List.map (fun (name, text) -> Archive.File ("./" ^ name, text, if name = "triggers" then 0o644 else 0o755)) scripts
   in
   let* data = compress (Archive.tar entries) in
   Ok (Archive.ar [ ("debian-binary", "2.0\n"); ("control.tar", Archive.tar about); ("data.tar.xz", data) ])
@@ -133,7 +136,7 @@ let make ~root =
   if Sys.file_exists programs_folder then Files.remove programs_folder;
   let* () = Commands.run_in root [ "zig"; "build"; "-Dtarget=aarch64-linux"; "-Dmax-scale=1"; "-Dstrip"; "--prefix"; prefix ] in
   let programs = Sys.readdir programs_folder |> Array.to_list |> List.sort compare |> List.map (fun name -> (name, Files.read (Filename.concat programs_folder name))) in
-  let scripts = List.map (fun name -> (name, read ("packaging/" ^ name))) [ "postinst"; "prerm"; "postrm" ] in
+  let scripts = List.map (fun name -> (name, read ("packaging/" ^ name))) scripts in
   let* package = assemble ~version ~scripts ~files:(files ~read ~licences ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
   let path = Filename.concat prefix (Printf.sprintf "%s_%s_%s.deb" name version architecture) in
   Files.write path package;

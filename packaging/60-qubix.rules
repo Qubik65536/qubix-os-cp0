@@ -1,16 +1,20 @@
-// Qubix OS runs as a service of the user, which polkit doesn't count as sitting at the device. These are the
-// things that whoever holds the device may do anyway: join Wi-Fi networks, restart and turn it off. And Qubix OS
-// ends the picture that the device shows while it starts, see qubix.service.
+// Qubix OS runs as a service of the user, which polkit doesn't count as a session at the device. So what whoever sits
+// at a computer may do anyway needs this rule: join and leave Wi-Fi networks, restart and turn it off. And Qubix OS ends
+// the picture that the device shows while it starts, see qubix.service.
+//
+// polkit can't tell Qubix OS from the other programs of the user, so all of them may do these things without a password.
+// NetworkManager and logind say nothing more about a request, so it can't be narrowed further.
 polkit.addRule(function(action, subject) {
     var allowed = [
+        // Join, leave, and connect the cable.
         "org.freedesktop.NetworkManager.network-control",
         "org.freedesktop.NetworkManager.enable-disable-wifi",
         "org.freedesktop.NetworkManager.wifi.scan",
+        // Add and forget a network. This also covers changing every saved network, and reading its password.
         "org.freedesktop.NetworkManager.settings.modify.system",
+        // Not while another user is logged in: then Linux asks for a password.
         "org.freedesktop.login1.power-off",
-        "org.freedesktop.login1.power-off-multiple-sessions",
-        "org.freedesktop.login1.reboot",
-        "org.freedesktop.login1.reboot-multiple-sessions"
+        "org.freedesktop.login1.reboot"
     ];
     var ends_splash = action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("unit") == "fb_load.service" && action.lookup("verb") == "stop";
     if ((ends_splash || allowed.indexOf(action.id) >= 0) && subject.isInGroup("netdev") && subject.isInGroup("sudo")) return polkit.Result.YES;

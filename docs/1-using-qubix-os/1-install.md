@@ -149,12 +149,34 @@ The package takes 3 MB to download and 55 MB of storage.
 | Rime and Its Dictionary, from Debian | They find [whole Chinese sentences](4-typing.md#whole-sentences). They take 47 MB more. |
 | A **Qubix** Tile in the Stock Launcher | It opens Qubix OS. |
 | Three User Services, and a Small Addition to That of the Stock Launcher | They make sure that only one launcher uses the screen at a time. |
-| One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. |
-| A Rule for Wi-Fi, Restarting, Turning Off and the Logo at the Start | With it, Settings does the first three without a password, and Qubix OS ends the logo when it is ready. |
+| One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. When an update brings new settings for Wi-Fi, this file is made again from them. If you change it yourself, it stays as you left it. |
+| A Rule in `/usr/share/polkit-1/rules.d/60-qubix.rules` | It lets [some things happen without a password](#what-programs-may-do-without-a-password). |
 
 **It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
 installation the device looks as before, with one more tile. Bluetooth in the stock launcher should get steadier too, as
 the file counts for the whole device. If your image already has a file of that name, it stays as it is.
+
+### What Programs May Do Without a Password
+
+The device asks for a password before most changes to the system. With Qubix OS **every program that you run, not only Qubix OS,** may do these
+things without one:
+
+- It may switch Wi-Fi on and off, and connect to networks and leave them.
+- It may add, change and remove saved networks, and **read their passwords**.
+- It may restart and turn off the device, unless somebody else is logged in too.
+- It may end the logo that the device shows at the start.
+
+The rule counts for users in the groups `netdev` and `sudo`, as the first user of the device is. Linux can't limit it to Qubix OS alone. So install only programs that you trust.
+
+**To remove the rule,** give its file another ending, so that Linux doesn't read it. An update of Qubix OS then keeps it so:
+
+```sh
+rule=/usr/share/polkit-1/rules.d/60-qubix.rules
+sudo dpkg-divert --local --rename --divert $rule.off --add $rule
+```
+
+Without the rule, changing networks in Qubix OS and turning the device off may ask for your password or fail, and the logo may stay longer at the start. To have the rule back, type
+`sudo dpkg-divert --local --rename --remove $rule`, with the first line in front.
 
 If something goes wrong, look in [Troubleshooting](7-troubleshooting.md#installing-and-starting).
 

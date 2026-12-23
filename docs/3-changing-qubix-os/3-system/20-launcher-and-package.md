@@ -43,9 +43,11 @@ It applies on the next boot.
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
 | An update of either launcher leaves the running one alone. | Neither may close apps with unsaved work. |
 | Home and All Apps don't show Qubix's own tile. | It would open what is open already. |
-| The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. Everything else still asks. |
+| The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. [What the rule allows](#what-the-rule-allows) says what this costs. |
+| The command works for the user whose program has the screen, or else for the only one with a session. If two could be meant, it refuses. | A guess would change the launcher, or put an app, in the home folder of somebody else. |
 | Starting straight into Qubix OS ends the maker's logo, and sets the brightness chosen in Qubix OS, or all of it. | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75%. |
-| The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers. | As the device comes, music from a phone breaks off. It counts from the next restart, and removing the package undoes it. A file that somebody else put there stays. |
+| The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers. | As the device comes, music from a phone breaks off. It counts from the next restart, and removing the package undoes it. A file that somebody else put there stays, and so does ours if someone changed it. |
+| Our copy of Wi-Fi's settings follows the maker's. | Linux reads the copy instead of the maker's file. Without this, an update of the firmware would never reach Wi-Fi. |
 | A new version of an app is made complete beside the apps, and then takes the place of the old one. | A full disk or a pulled cable must not cost the version that works. |
 | Installing and removing an app touches only a folder whose `app.conf` has its name, and follows no link. | Whatever else is there belongs to the user. |
 | A name of a built-in app is refused when an app is made, checked and installed. | Home would open the built-in one, and nobody would see why. |
@@ -69,18 +71,50 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 
 | Part | What It Does |
 | --- | --- |
-| [`qubix`](../../../packaging/qubix) | It is the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs. |
+| [`qubix`](../../../packaging/qubix) | It is the command. As root, over ADB or with `sudo`, it goes on as the user [whose session is meant](#whose-session-is-meant). |
 | [`rime-ice`](../../../packaging/rime-ice) | It adds and removes the [larger Chinese dictionary](10-chinese-input.md), for `qubix rime-ice`. |
 | `qubix-launcher.service` | It runs once before either launcher. If the first file says `qubix`, it makes the second one and sets the brightness of `settings.conf`. |
 | `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
 | `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. |
-| `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` join networks, restart, turn off, and stop `fb_load.service`, but no other service. |
-| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`. |
-| `prerm` | It makes the stock launcher the default again and stops Qubix OS. |
+| `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
+| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest, which tells whether someone changed it. |
+| `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
+| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. |
 
 Stopping a launcher ends everything that it started, which may be the command itself. So the change runs as a service of its own.
 For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
+
+### Whose Session Is Meant
+
+Over ADB and with `sudo` a command runs as root, but the launcher belongs to a user. `qubix` on the device and `./qubix` find that user in the same
+way, with the same two functions, `display_programs` and `session_users`:
+
+1. It is the user of the program that draws on the display, `/dev/fb0` or `/dev/fb_lcd`. Services, with a user ID below 1000, don't count.
+2. If nobody draws, it is the only user with a folder in `/run/user`.
+3. If two users could be meant, the command names them and stops.
+
+### What the Rule Allows
+
+[`60-qubix.rules`](../../../packaging/60-qubix.rules) is a rule of *polkit*, the part of Linux that decides who may do what only the administrator may.
+It answers yes for a user who is in the groups `netdev` and `sudo`, as the user of the stock system is:
+
+| What It Allows | Why Qubix OS Needs It |
+| --- | --- |
+| Switch Wi-Fi on and off, look for networks, and connect or disconnect any connection | Network and Settings do this. |
+| Add, change and remove saved networks for all users. This includes **reading their passwords**. | Joining a network saves it. NetworkManager has one permission for all of this. |
+| Restart and turn off the device, unless another user is logged in | Settings and Home do this. |
+| Stop `fb_load.service`, and no other service | Its picture would keep the display at the start. |
+
+**Every program of that user may do these things without a password,** not only Qubix OS: polkit sees the user, and not which of their programs asks.
+Three narrower rules were looked at and don't work:
+
+- *Only a user who sits at the device.* polkit has `subject.active` and `subject.local` for this. They are true for a program in a login session at a
+  seat. Qubix OS is a service of the user, outside of any session, so it would be refused.
+- *Only the service of Qubix OS.* `subject.system_unit` is there only for services of the system, not for those of a user.
+- *Only some networks.* NetworkManager gives polkit no details of a request, and neither does the part of systemd that restarts the device.
+
+To remove the rule, see [Install Qubix OS](../../1-using-qubix-os/1-install.md#what-programs-may-do-without-a-password).
 
 ### Making the Package
 
@@ -96,8 +130,8 @@ writes them itself, so Debian's tools aren't needed, only `xz`. No file has a ti
 `./qubix push` builds Qubix OS for arm64 Linux at render scale 1 into `zig-out/device`. ADB runs as root on the device. A small shell
 script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/device.ml), does the work there:
 
-1. It finds the process that holds the display, `/dev/fb0`. The user of that process is the user Qubix OS runs as, and its service
-   is the launcher to come back to: the stock one, or an installed Qubix OS. So no user or service name is written in the repository.
+1. It finds [whose session is meant](#whose-session-is-meant). This is the user Qubix OS runs as, and the service of the program that
+   has the display is the launcher to come back to: the stock one, or an installed Qubix OS. So no user or service name is written in the repository.
 2. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files.
 3. The script stops that service and starts `qubix-system` in a service of its own (`systemd-run`), because the device ends
    everything that ADB started when ADB disconnects. `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and
@@ -133,6 +167,9 @@ file. Every program that reads the keyboard gets them as key presses, so a check
 
 ## Tested
 
+- **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
+  system. It covers whose session is meant, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.
 - **In a Container:** 38 checks ran with Debian 13 and systemd, with [stand-ins](../../glossary.md) for the stock launcher, `fb_load` and the Wi-Fi settings.

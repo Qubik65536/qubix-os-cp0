@@ -23,18 +23,37 @@ Usage: qubix <command>
 EOF
 }
 
-# Over ADB or with sudo this runs as root. The launchers belong to the user of the device.
+# ./qubix has the same two functions for its commands, in scripts/qubix/lib/device.ml. A test compares them.
+# The programs that draw on the display, each with its process ID and its user's ID. Users below 1000 are services, such
+# as the one of the picture at the start.
+display_programs() {
+  ls -ld /proc/[0-9]*/fd/* 2>/dev/null | sed -n -E 's,.* /proc/([0-9]+)/fd/[0-9]+ -> /dev/fb(0|_lcd)$,\1,p' | sort -u |
+    while read -r process; do echo "$process $(stat -c %u "/proc/$process" 2>/dev/null)"; done | awk '$2 >= 1000'
+}
+# Whose session is meant: that of the user who draws on the display, or else the only user with a session. More than one
+# line is for the caller to refuse.
+session_users() {
+  users=$(display_programs | awk '{ print $2 }' | sort -u)
+  if [ -z "$users" ]; then users=$(ls /run/user 2>/dev/null | awk '$1 >= 1000'); fi
+  echo "$users"
+}
+
+# Over ADB or with sudo this runs as root. The launchers belong to the user whose session is meant.
 if [ "$(id -u)" = 0 ]; then
-  for folder in /run/user/*; do
-    uid=${folder##*/}
-    if [ "$uid" != '*' ] && [ "$uid" -ge 1000 ]; then
-      name=$(id -nu "$uid")
-      home=$(getent passwd "$name" | cut -d: -f6)
-      exec runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$0" "$@"
-    fi
-  done
-  echo "qubix: Nobody is logged in on this device." >&2
-  exit 1
+  uid=$(session_users)
+  if [ -z "$uid" ]; then
+    echo "qubix: Nobody is logged in on this device." >&2
+    exit 1
+  fi
+  if [ "$(echo "$uid" | wc -l)" -gt 1 ]; then
+    names=$(for one in $uid; do id -nu "$one"; done | tr '\n' ' ')
+    echo "qubix: More than one user has a session on this device: ${names% }. Type the command as the one you mean, without sudo." >&2
+    exit 1
+  fi
+  name=$(id -nu "$uid")
+  home=$(getent passwd "$name" | cut -d: -f6)
+  folder="/run/user/$uid"
+  exec runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="$folder" DBUS_SESSION_BUS_ADDRESS="unix:path=$folder/bus" "$0" "$@"
 fi
 
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"

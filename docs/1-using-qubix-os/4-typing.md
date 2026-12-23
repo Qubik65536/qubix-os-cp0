@@ -137,6 +137,12 @@ The device has 512 MB of memory for everything, so stay with Luna Pinyin if you 
 | `qubix rime-ice status` | It says which dictionary is in use. |
 | `qubix rime-ice remove` | It goes back to Luna Pinyin. The words that you taught it stay. |
 
+**For an update,** type `qubix rime-ice install` again. If it fails, the dictionary from before is still in use.
+
+The dictionary is in `~/.local/share/qubix/rime`. Its folders `build`, `lua`, `opencc` and `en_dicts` are replaced by an update, and changes in their files are
+lost. Files that you add there stay, and so do `custom_phrase.txt` and the words that you taught it. If you installed Rime-ice with the
+first release of Qubix OS, 0.1.0, copy your own files out of the four folders before you update it.
+
 ### With a Computer
 
 This is for a device without internet, or for a newer Rime-ice. It is the same on **Windows, macOS and every Linux**: you only download a file

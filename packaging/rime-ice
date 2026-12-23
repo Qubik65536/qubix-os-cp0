@@ -9,8 +9,14 @@ sum=ae810e0023f28d3eb45ff98a7c58830dd0b505c2272638a321fa6d5a6f5d5418
 address="https://github.com/iDvel/rime-ice/releases/download/$version/full_compiled.zip"
 
 folder="${XDG_DATA_HOME:-$HOME/.local/share}/qubix/rime"
-# What Rime reads of it. The rest is for other systems, or for preparing it.
-parts='build/default.yaml build/rime_ice.* build/melt_eng.* build/radical_pinyin.* lua/* opencc/* en_dicts/cn_en.txt LICENSE'
+# What Rime reads of it. The rest is for other systems, or for preparing it. Another version may lack some of the second kind.
+needed='build/default.yaml build/rime_ice.* lua/* opencc/* LICENSE'
+welcome='build/melt_eng.* build/radical_pinyin.* en_dicts/cn_en.txt custom_phrase.txt'
+# These places in the folder belong to the dictionary. The list names its files there. Any other file there is the user's.
+managed='build lua opencc en_dicts LICENSE'
+list="$folder/rime-ice.files"
+# While the dictionary is replaced, the old one waits here.
+old="${folder%/rime}/rime-ice.old"
 
 usage() {
   cat <<'EOF'
@@ -32,44 +38,110 @@ is_there() { [ -e "$folder/build/rime_ice.schema.yaml" ]; }
 # The program that has the old dictionary open ends. The next Chinese word starts it again.
 start_again() { pkill -u "$(id -u)" -x qubix-pinyin || true; }
 
-# The words that were learned, and the user's own phrases, stay.
-remove_parts() { rm -rf "$folder/build" "$folder/lua" "$folder/opencc" "$folder/en_dicts" "$folder/LICENSE"; }
+# The files in the managed places of a folder, by their paths in it.
+files_in() {
+  (cd "$1" && for part in $managed; do if [ -e "$part" ] || [ -L "$part" ]; then find "$part" ! -type d; fi; done)
+}
+
+# The files there that the user added. A Rime-ice without a list is from an older version of this script, which can't tell.
+added() {
+  if [ -e "$list" ]; then files_in "$folder" | grep -vxF -f "$list" || true
+  elif ! is_there; then files_in "$folder"; fi
+}
+
+# Copies the files of the user from the managed places into the same places of another folder.
+take_along() {
+  added >"$work/added"
+  while read -r path; do
+    { mkdir -p "$1/$(dirname "$path")" && cp -pP "$folder/$path" "$1/$path"; } || return 1
+  done <"$work/added"
+}
+
+# Goes back to the old dictionary, after a failure or an interruption. The mark says that all of the old one had moved out,
+# so what is in its places now is new.
+go_back() {
+  [ -d "$old" ] || return 0
+  for part in $managed rime-ice.files; do
+    if [ -e "$old/moved-out" ]; then rm -rf "${folder:?}/$part"; fi
+    if [ -e "$old/$part" ] || [ -L "$old/$part" ]; then mv "$old/$part" "$folder/$part"; fi
+  done
+  rm -rf "$old"
+}
+
+# Puts the managed places of the folder $1 in place of the ones in use. They are on the same disk, so each move is one step.
+swap() {
+  mkdir "$old" || return 1
+  for part in $managed rime-ice.files; do
+    if [ -e "$folder/$part" ] || [ -L "$folder/$part" ]; then mv "$folder/$part" "$old/$part" || return 1; fi
+  done
+  : >"$old/moved-out" || return 1
+  for part in $managed rime-ice.files; do
+    if [ -e "$1/$part" ] || [ -L "$1/$part" ]; then mv "$1/$part" "$folder/$part" || return 1; fi
+  done
+  # From here on the new one counts, also when deleting the old one is interrupted.
+  mv "$old" "$work/old"
+}
+
+# Takes the files $2 out of the archive $1. unzip answers 11 when the archive has none of a name.
+unpack() {
+  # The names have a star for unzip, not for the shell.
+  set -f
+  status=0
+  # shellcheck disable=SC2086
+  unzip -q "$1" $2 -d "$work/data/qubix/rime" >/dev/null 2>&1 || status=$?
+  set +f
+}
 
 install_from() {
-  # Each part has a file name with a star for unzip, not for the shell.
-  set -f
-  # shellcheck disable=SC2086
-  unzip -q "$1" $parts custom_phrase.txt -d "$work/new" 2>/dev/null || true
-  set +f
-  if ! [ -s "$work/new/build/rime_ice.table.bin" ] || ! [ -s "$work/new/build/rime_ice.schema.yaml" ]; then
-    fail "This file has no ready-made Rime-ice, or the disk is full. Take full_compiled.zip from its page."
+  new="$work/data/qubix/rime"
+  mkdir -p "$new"
+  unzip -tqq "$1" >/dev/null 2>&1 || fail "This file is damaged, or it is no zip file. Nothing has changed."
+  unpack "$1" "$needed"
+  complete=no
+  if [ -s "$new/build/rime_ice.table.bin" ] && [ -s "$new/build/rime_ice.schema.yaml" ]; then complete=yes; fi
+  if [ "$status" = 11 ] || { [ "$status" -le 1 ] && [ $complete = no ]; }; then
+    fail "This file has no complete, ready-made Rime-ice. Take full_compiled.zip from its page. Nothing has changed."
   fi
+  if [ "$status" -le 1 ]; then unpack "$1" "$welcome"; fi
+  if [ "$status" -gt 1 ] && [ "$status" != 11 ]; then fail "The file couldn't be unpacked. The disk may be full. Nothing has changed."; fi
   echo 'Trying it with 30 examples. This takes up to a minute.'
   # In a folder of its own, so that a file that doesn't work changes nothing.
-  mkdir -p "$work/data/qubix"
-  mv "$work/new" "$work/data/qubix/rime"
   right=$(XDG_DATA_HOME="$work/data" /usr/lib/qubix/qubix-pinyin --check 2>/dev/null | sed -n 's/^\([0-9]*\) of 30 .*/\1/p') || true
   if [ "${right:-0}" -lt 20 ]; then
     fail "Rime can't read this dictionary. Nothing has changed."
   fi
-  remove_parts
-  for part in build lua opencc en_dicts LICENSE; do
-    if [ -e "$work/data/qubix/rime/$part" ]; then mv "$work/data/qubix/rime/$part" "$folder/"; fi
-  done
-  if ! [ -e "$folder/custom_phrase.txt" ] && [ -e "$work/data/qubix/rime/custom_phrase.txt" ]; then
-    mv "$work/data/qubix/rime/custom_phrase.txt" "$folder/"
+  files_in "$new" >"$work/files"
+  take_along "$new" || fail "The files that you added couldn't be copied. The disk may be full. Nothing has changed."
+  # A file of the user with the name of one of the dictionary stays the user's.
+  grep -vxF -f "$work/added" "$work/files" >"$new/rime-ice.files" || true
+  swap "$new" || fail "The new dictionary couldn't be put in place, so the one from before is back."
+  if ! [ -e "$folder/custom_phrase.txt" ] && [ -e "$new/custom_phrase.txt" ]; then
+    mv "$new/custom_phrase.txt" "$folder/"
   fi
   start_again
   echo 'Rime-ice is in use now.'
 }
 
+# A folder for the work, on the same disk. However the script ends, the old dictionary comes back if the new one isn't
+# complete.
+prepare() {
+  mkdir -p "$folder"
+  exec 9>"${folder%/rime}/rime-ice.lock"
+  flock -n 9 || fail 'Another qubix rime-ice is at work. Wait until it ends.'
+  # What an interrupted one left.
+  if [ -d "$old" ]; then
+    go_back
+    echo 'The last change of the dictionary was interrupted. The one from before is back.' >&2
+  fi
+  rm -rf "${folder%/rime}"/rime-ice.work.*
+  work=$(mktemp -d "${folder%/rime}/rime-ice.work.XXXXXX")
+  trap 'go_back; rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
+}
+
 install() {
   command -v unzip >/dev/null || fail 'This needs unzip. The command sudo apt install unzip installs it.'
-  mkdir -p "$folder"
-  # On the same disk, so that moving it is quick and can't stop halfway.
-  work=$(mktemp -d "${folder%/rime}/rime-ice.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
-  trap 'exit 1' HUP INT TERM
+  prepare
   if [ -n "${1:-}" ]; then
     [ -r "$1" ] || fail "There is no file $1, or it can't be read."
     install_from "$1"
@@ -85,11 +157,15 @@ install() {
 case "${1:-} $#" in
 "status 1")
   if is_there; then echo 'Rime-ice is in use.'; else echo 'Luna Pinyin is in use. It came with Qubix OS.'; fi
+  if [ -d "$old" ]; then echo 'The last change of the dictionary was interrupted. The next install or remove repairs it first.'; fi
   ;;
 "install 1" | "install 2") install "${2:-}" ;;
 "remove 1")
-  is_there || fail "Rime-ice isn't installed."
-  remove_parts
+  is_there || [ -d "$old" ] || fail "Rime-ice isn't installed."
+  prepare
+  mkdir "$work/kept"
+  take_along "$work/kept" || fail "The files that you added couldn't be copied. The disk may be full. Nothing has changed."
+  swap "$work/kept" || fail "The dictionary couldn't be removed. Nothing has changed."
   start_again
   echo 'Rime-ice is gone. Luna Pinyin is in use again, and the words that you taught it stay.'
   ;;

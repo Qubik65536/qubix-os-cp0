@@ -988,6 +988,218 @@ let debian () =
     (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
     [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin"; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
 
+(* A scratch folder with stand-ins for programs of the device, in front of the PATH. [act] gets the path of a file in it
+   and a function that runs a script there, with its output and exit status. *)
+let with_stand_ins name programs act =
+  let base = Filename.concat (Unix.realpath (Filename.get_temp_dir_name ())) (Printf.sprintf "qubix-%s-%d" name (Unix.getpid ())) in
+  let at = List.fold_left Filename.concat base in
+  let put ?(mode = 0o644) path text =
+    Files.make_folder (Filename.dirname (at path));
+    Files.write (at path) text;
+    Unix.chmod (at path) mode
+  in
+  List.iter (fun (name, text) -> put ~mode:0o755 [ "path"; name ] ("#!/bin/sh\n" ^ text ^ "\n")) programs;
+  let path = Sys.getenv "PATH" in
+  Unix.putenv "FAKE" base;
+  Unix.putenv "PATH" (at [ "path" ] ^ ":/usr/bin:/bin:/usr/sbin:/sbin");
+  let run script arguments =
+    let status = Sys.command ("exec " ^ Filename.quote_command "sh" ~stdout:(at [ "said" ]) ~stderr:(at [ "said" ]) (script :: arguments)) in
+    (Files.read (at [ "said" ]), status)
+  in
+  act ~at ~put ~run;
+  Unix.putenv "PATH" path;
+  Files.remove base
+
+(* Whose session the commands of the device are for, with a stand-in for /proc and /run/user. *)
+let sessions () =
+  let read path = Files.read (Filename.concat (repository ()) path) in
+  let packaged = read "packaging/qubix" in
+  let block text =
+    match (Str_find.index_from text 0 "# The programs that draw on the display", Str_find.index_from text 0 "  echo \"$users\"\n}\n") with
+    | Some start, Some stop -> String.sub text start (stop - start)
+    | _ -> failwith "the script has no session_users"
+  in
+  check "both commands have one rule" (block packaged = block Device.script);
+  let programs =
+    [
+      ("id", {|if [ "$1" = -u ]; then echo 0; else echo "user-$2"; fi|});
+      ("getent", {|echo "$2:x:1:1::/home/$2:/bin/sh"|});
+      ("stat", {|cat "$3/uid"|});
+      ("runuser", {|echo "$*"|});
+    ]
+  in
+  with_stand_ins "sessions" programs (fun ~at ~put ~run ->
+      put [ "qubix" ] (Commands.replace_all [ ("/proc/", at [ "proc" ] ^ "/"); ("/run/user", at [ "run" ]) ] packaged);
+      Files.make_folder (at [ "run" ]);
+      let program id uid file =
+        put [ "proc"; id; "uid" ] (uid ^ "\n");
+        Files.make_folder (at [ "proc"; id; "fd" ]);
+        Unix.symlink file (at [ "proc"; id; "fd"; "5" ])
+      in
+      let is label expected status =
+        let text, ended = run (at [ "qubix" ]) [ "launcher"; "status" ] in
+        check (Printf.sprintf "%s: %S" label text) (Str_find.contains text expected && ended = status)
+      in
+      is "nobody" "Nobody is logged in" 1;
+      program "50" "0" "/dev/fb0";
+      Files.make_folder (at [ "run"; "0" ]);
+      is "only services" "Nobody is logged in" 1;
+      Files.make_folder (at [ "run"; "1001" ]);
+      program "60" "1001" "/dev/null";
+      is "the only session" "-u user-1001 -- env HOME=/home/user-1001" 0;
+      Files.make_folder (at [ "run"; "1000" ]);
+      is "two sessions" "More than one user has a session on this device: user-1000 user-1001." 1;
+      program "70" "1001" "/dev/fb0";
+      program "71" "1001" "/dev/fb_lcd";
+      is "the one with the display" "-u user-1001" 0;
+      program "80" "1000" "/dev/fb0";
+      is "two with the display" "More than one user" 1)
+
+(* The settings of Wi-Fi's firmware, in a scratch folder in place of the system. *)
+let firmware () =
+  let packaging = Filename.concat (repository ()) "packaging" in
+  check "dpkg says when the firmware changes" (Str_find.contains (Files.read (Filename.concat packaging "triggers")) "\ninterest-noawait /usr/lib/firmware\n");
+  with_stand_ins "firmware" [ ("runuser", "exit 1") ] (fun ~at ~put ~run ->
+      Unix.putenv "DPKG_ROOT" (at []);
+      let folder = [ "usr"; "lib"; "firmware" ] and name = "brcmfmac43439-sdio.raspberrypi,0-compute-module.txt" in
+      let given = folder @ [ "brcm"; name ] and ours = folder @ [ "updates"; "brcm"; name ] in
+      let script name arguments = fst (run (Filename.concat packaging name) arguments) in
+      let triggered () = script "postinst" [ "triggered"; "/usr/lib/firmware" ] in
+      let has text = Str_find.contains (Files.read (at ours)) text in
+      let restart = "Restart the device once" in
+      put given "power=1\nbtc_mode=0\nbtc_params1=1\n";
+      check "installing writes it" (Str_find.contains (script "postinst" [ "configure"; "" ]) restart);
+      check "with turns" (has "power=1\nbtc_mode=1\n" && not (has "btc_mode=0"));
+      check "again it says nothing" (triggered () = "");
+      put given "power=2\nbtc_mode=0\n";
+      check "an update of the firmware" (Str_find.contains (triggered ()) restart && has "power=2\n" && not (has "power=1"));
+      check "nothing else is there" (Sys.readdir (at (folder @ [ "updates"; "brcm" ])) = [| name |]);
+      put ours (Files.read (at ours) ^ "mine=1\n");
+      put given "power=3\nbtc_mode=0\n";
+      check "a change by hand stays" (Str_find.contains (triggered ()) "Someone changed" && has "power=2\n" && has "mine=1\n");
+      check "also after removing" (Str_find.contains (script "postrm" [ "remove" ]) "Someone changed" && has "mine=1\n");
+      put ours "# By qubix-os: an older version wrote this.\npower=0\n";
+      ignore (triggered ());
+      check "a file of an older version" (has "power=3\n");
+      put given "power=4\nbtc_mode=1\n";
+      check "firmware with turns of its own" (Str_find.contains (triggered ()) restart && not (Sys.file_exists (at ours)));
+      put ours "power=9\n";
+      put given "power=5\nbtc_mode=0\n";
+      ignore (triggered ());
+      ignore (script "postrm" [ "remove" ]);
+      check "a file of somebody else stays" (Files.read (at ours) = "power=9\n");
+      Sys.remove (at ours);
+      ignore (triggered ());
+      ignore (script "postrm" [ "remove" ]);
+      check "removing takes it away" (not (Sys.file_exists (at (folder @ [ "updates" ]))));
+      Unix.putenv "DPKG_ROOT" "")
+
+(* The larger Chinese dictionary. The archive is a folder, which the stand-in for unzip reads. *)
+let rime_ice () =
+  let programs =
+    [
+      ( "unzip",
+        {|[ -e "$FAKE/disk-full" ] && [ "$1" = -q ] && exit 50
+if [ "$1" = -tqq ]; then [ ! -e "$2/damaged" ]; exit; fi
+from=$2; shift 2; status=0
+while [ "$1" != -d ]; do
+  found=no
+  for file in $(cd "$from" && ls -d $1 2>/dev/null); do found=yes; mkdir -p "$FAKE/out/$(dirname "$file")"; cp "$from/$file" "$FAKE/out/$file"; done
+  [ $found = yes ] || status=11
+  shift
+done
+cp -R "$FAKE/out/." "$2"; rm -rf "$FAKE/out"; exit $status|} );
+      ("flock", {|[ ! -e "$FAKE/busy" ]|});
+      ("pkill", "exit 0");
+      ("qubix-pinyin", {|cat "$XDG_DATA_HOME/qubix/rime/build/rime_ice.table.bin" | grep -q works && echo "26 of 30 are right."|});
+      ( "mv",
+        {|if [ -e "$FAKE/moves" ]; then
+  left=$(cat "$FAKE/moves"); if [ "$left" = 0 ]; then rm "$FAKE/moves"; [ ! -e "$FAKE/power-off" ] || kill -KILL $PPID; exit 1; fi
+  echo $((left - 1)) >"$FAKE/moves"
+fi
+exec /bin/mv "$@"|} );
+    ]
+  in
+  with_stand_ins "rime" programs (fun ~at ~put ~run ->
+      let script = Files.read (Filename.concat (repository ()) "packaging/rime-ice") in
+      put [ "rime-ice" ] (Commands.replace_all [ ("/usr/lib/qubix/qubix-pinyin", "qubix-pinyin") ] script);
+      Unix.putenv "XDG_DATA_HOME" (at [ "data" ]);
+      let folder = [ "data"; "qubix"; "rime" ] in
+      let archive name version =
+        List.iter
+          (fun (path, text) -> put ([ name ] @ String.split_on_char '/' path) text)
+          [
+            ("build/default.yaml", version); ("build/rime_ice.schema.yaml", version); ("build/rime_ice.table.bin", "works " ^ version);
+            ("build/melt_eng.table.bin", version); ("lua/date.lua", version); ("lua/" ^ version ^ ".lua", version); ("opencc/emoji.json", version);
+            ("en_dicts/cn_en.txt", version); ("LICENSE", version); ("custom_phrase.txt", "phrases of " ^ version);
+          ]
+      in
+      archive "one" "1";
+      archive "two" "2";
+      let ice arguments = run (at [ "rime-ice" ]) arguments in
+      let install name = ice [ "install"; at [ name ] ] in
+      let is label expected (text, _) = check (Printf.sprintf "%s: %S" label text) (Str_find.contains text expected) in
+      let read path = if Sys.file_exists (at (folder @ path)) then Files.read (at (folder @ path)) else "nothing" in
+      let version label expected =
+        List.iter
+          (fun path -> check (Printf.sprintf "%s: %s" label (String.concat "/" path)) (read path = expected))
+          [ [ "build"; "default.yaml" ]; [ "build"; "rime_ice.schema.yaml" ]; [ "lua"; "date.lua" ]; [ "opencc"; "emoji.json" ]; [ "en_dicts"; "cn_en.txt" ]; [ "LICENSE" ] ];
+        check (label ^ ": nothing is left") (List.sort compare (Array.to_list (Sys.readdir (at [ "data"; "qubix" ]))) = [ "rime"; "rime-ice.lock" ])
+      in
+      put (folder @ [ "rime_ice.userdb"; "learned" ]) "words";
+      put (folder @ [ "opencc"; "mine.json" ]) "mine";
+      is "install" "Rime-ice is in use now." (install "one");
+      version "the first" "1";
+      check "its phrases" (read [ "custom_phrase.txt" ] = "phrases of 1");
+      put (folder @ [ "lua"; "mine.lua" ]) "mine";
+      put (folder @ [ "custom_phrase.txt" ]) "my phrases";
+      is "an update" "Rime-ice is in use now." (install "two");
+      version "the second" "2";
+      check "a file that only the first had" (read [ "lua"; "1.lua" ] = "nothing" && read [ "lua"; "2.lua" ] = "2");
+      let stays label = check label (read [ "lua"; "mine.lua" ] = "mine" && read [ "opencc"; "mine.json" ] = "mine" && read [ "custom_phrase.txt" ] = "my phrases" && read [ "rime_ice.userdb"; "learned" ] = "words") in
+      stays "what the user added stays";
+
+      (* Whatever goes wrong, the second one stays. *)
+      let fails label expected =
+        is label expected (install "one");
+        version label "2";
+        stays label
+      in
+      put [ "one"; "damaged" ] "";
+      fails "a damaged file" "This file is damaged";
+      Sys.remove (at [ "one"; "damaged" ]);
+      put [ "disk-full" ] "";
+      fails "a full disk" "The disk may be full. Nothing has changed.";
+      Sys.remove (at [ "disk-full" ]);
+      put [ "busy" ] "";
+      fails "two at once" "Another qubix rime-ice is at work.";
+      Sys.remove (at [ "busy" ]);
+      put [ "one"; "build"; "rime_ice.table.bin" ] "broken";
+      fails "a dictionary that Rime can't read" "Rime can't read this dictionary.";
+      Files.remove (at [ "one"; "lua" ]);
+      fails "an archive without a part" "no complete, ready-made Rime-ice";
+      archive "one" "1";
+      for move = 0 to 12 do
+        put [ "moves" ] (string_of_int move);
+        fails (Printf.sprintf "move %d fails" move) "so the one from before is back."
+      done;
+      Files.remove (at [ "moves" ]);
+      (* The power goes at each of the moves. The next command repairs it. *)
+      put [ "power-off" ] "";
+      for move = 0 to 12 do
+        put [ "moves" ] (string_of_int move);
+        ignore (install "one");
+        if Sys.file_exists (at [ "data"; "qubix"; "rime-ice.old" ]) then is "the status tells it" "was interrupted" (ice [ "status" ]);
+        ignore (ice [ "install"; at [ "nothing" ] ]);
+        version (Printf.sprintf "the power goes at move %d" move) "2";
+        stays "and what the user added"
+      done;
+      is "remove" "Rime-ice is gone." (ice [ "remove" ]);
+      check "it is gone" (read [ "build"; "default.yaml" ] = "nothing" && read [ "LICENSE" ] = "nothing" && read [ "lua"; "2.lua" ] = "nothing");
+      stays "what the user added is still there";
+      is "remove again" "Rime-ice isn't installed." (ice [ "remove" ]);
+      Unix.putenv "XDG_DATA_HOME" "")
+
 let () =
   names ();
   conf ();
@@ -1015,5 +1227,10 @@ let () =
   shelf ();
   debian ();
   (* The stand-ins are shell scripts. *)
-  if not Sys.win32 then device_apps ();
+  if not Sys.win32 then begin
+    device_apps ();
+    sessions ();
+    firmware ();
+    rime_ice ()
+  end;
   print_endline "All tests of ./qubix passed."

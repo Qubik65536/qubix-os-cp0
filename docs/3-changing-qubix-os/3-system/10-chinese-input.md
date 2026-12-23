@@ -39,7 +39,8 @@ Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](.
 | Luna Pinyin is the default, and Rime-ice is a choice. | Luna Pinyin is one result behind Rime-ice, and takes a quarter of the memory. |
 | `qubix rime-ice install` downloads the version that its makers prepared, and knows its checksum. | Preparing it needs 800 MB of memory, more than the device has. One command works for everybody, whatever computer they have. |
 | It tries the new dictionary in a folder of its own first. | A broken or newer file must not take Chinese input away. |
-| Removing Rime-ice keeps the learned words and `custom_phrase.txt`. | They are the user's. |
+| Installing the new dictionary changes nothing until it is complete and tried. The old one comes back if anything fails, and at the next command after the power went. | A full disk or an empty battery must not take Chinese input away. |
+| Files that the user added stay, also beside those of the dictionary, and also when it is removed. So do the learned words and `custom_phrase.txt`. | They are the user's. |
 | Rime is a program of its own, for all apps. | Its memory is taken once, and only while someone types Chinese. |
 | The kit keeps a small dictionary. | It answers at once, and goes on without Rime, or while its program starts, hangs or fails. |
 | A candidate is never cut. | You couldn't tell which one you choose. When two rows of three are too narrow, the first gets one or two lines of its own, and the page may hold fewer than six. |
@@ -97,8 +98,21 @@ turned doesn't change.
 It is opened while the program runs, with `dlopen`, so Qubix OS builds without it, and the test copy runs where it is missing. That needs the system's C library, so `qubix-pinyin` is the one Zig
 program for the device that is linked to glibc. It uses data that is prepared already, as in Debian's package, and never prepares any: that takes many
 times the memory. The makers of Rime-ice offer it prepared by a newer librime, 1.17, and Debian's 1.13 reads it.
-[rime-ice](../../../packaging/rime-ice) takes only the parts from the file that Rime opens. Its extras, such as dates, need the Lua plugin for librime, which the package
+[rime-ice](../../../packaging/rime-ice) takes only the parts from the file that Rime opens. A file that lacks one of the needed parts is refused. Its extras, such as dates, need the Lua plugin for librime, which the package
 recommends. The words come without it too.
+
+### The Folder of the Larger Dictionary
+
+Rime-ice is in `~/.local/share/qubix/rime`. `qubix rime-ice` manages these places in it:
+
+| Place | What Happens to It |
+| --- | --- |
+| `build`, `lua`, `opencc`, `en_dicts` and `LICENSE` | They are replaced as a whole. `rime-ice.files` lists which files came with the dictionary. Any other file there is the user's, and is taken along. A Rime-ice from before this list has none, so its first update replaces these folders completely. |
+| `custom_phrase.txt` | It comes with the first installation, and is never changed after that. |
+| `*.userdb`, with the Learned Words, and Everything Else | It isn't touched. |
+
+An installation prepares the new dictionary in a folder beside this one. Then the old parts move to `rime-ice.old` there, and the new ones to their places. The
+file `moved-out` marks the moment in between, so the script knows after an interruption which of them to put back. A change that the user made *in* a file of the dictionary is lost with an update.
 
 On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
 and the Chinese font are listed in the [README](../../../README.md#licence).
@@ -110,6 +124,7 @@ stay in `EN` there.
 
 ## Tested
 
+- **The Script of the Dictionary:** `dune test` runs it with stand-ins for `unzip` and the programs of the device. Each move of the replacement fails once, and is once cut off as if the power went.
 - **Headless:** The tests run the program with a [stand-in](../../../system/pinyin/stand_in.zig) for librime that crashes or is missing on demand. One
   more test uses librime where it is installed. With `QUBIX_CLOCK=manual` the client stays off, so tests see the same words everywhere.
 - **On the Device:** The packages of Debian work. The first start takes 0.5 s and a key 11 to 60 ms

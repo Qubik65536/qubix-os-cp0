@@ -2,13 +2,20 @@
 # After removing: Wi-Fi has its own settings again from the next restart on, sessions forget the services,
 # and the stock launcher starts if nothing has the screen.
 set -e
+root=${DPKG_ROOT:-}
 if [ "$1" = remove ]; then
-  ours='/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt'
+  ours="$root/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt"
   if grep -qs '^# By qubix-os' "$ours"; then
-    rm -f "$ours"
-    rmdir --ignore-fail-on-non-empty -p "${ours%/*}" 2>/dev/null || true
+    # The second line has the checksum of what follows, unless an older version wrote it.
+    sum=$(sed -n '2s/^# Checksum: //p' "$ours")
+    if [ -n "$sum" ] && [ "$sum" != "$(tail -n +3 "$ours" | sha256sum | cut -d ' ' -f 1)" ]; then
+      echo "Someone changed $ours, so it stays. Delete it for the settings of Wi-Fi's maker."
+    else
+      rm -f "$ours"
+      rmdir "${ours%/*}" 2>/dev/null && rmdir "${ours%/brcm/*}" 2>/dev/null || true
+    fi
   fi
-  for folder in /run/user/*; do
+  for folder in "$root"/run/user/*; do
     uid=${folder##*/}
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
     session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }

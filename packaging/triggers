@@ -1,0 +1,4 @@
+# dpkg runs postinst again after a package changed files in this folder, so that our copy of the settings of Wi-Fi's
+# firmware follows the maker's.
+interest-noawait /usr/lib/firmware
+interest-noawait /lib/firmware
