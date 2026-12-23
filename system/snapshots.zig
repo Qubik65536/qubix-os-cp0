@@ -106,6 +106,7 @@ const Picture = enum {
     keyboard_password,
     keyboard_pairing,
     keyboard_question,
+    keyboard_classic,
     keyboard_connecting,
     keyboard_forget,
     keyboard_type,
@@ -511,6 +512,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "keyboard-password-orange", .events = device ++ "theme orange\n", .picture = .keyboard_password, .in_documents = false },
     .{ .name = "keyboard-pairing", .events = device, .picture = .keyboard_pairing },
     .{ .name = "keyboard-question", .events = device, .picture = .keyboard_question },
+    .{ .name = "keyboard-classic", .events = device, .picture = .keyboard_classic },
     .{ .name = "keyboard-connecting", .events = device, .picture = .keyboard_connecting, .in_documents = false },
     .{ .name = "keyboard-forget", .events = device, .picture = .keyboard_forget, .in_documents = false },
     .{ .name = "keyboard-type", .events = device, .picture = .keyboard_type },
@@ -762,8 +764,8 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             keyboard.showing(.{ .screen = .connecting, .saved_computer = "Laptop" });
             keyboard.render(&canvas, context);
         },
-        .keyboard_pairing, .keyboard_question => {
-            keyboard.showing(.{ .screen = .pairing, .asks = picture == .keyboard_question });
+        .keyboard_pairing, .keyboard_question, .keyboard_classic => {
+            keyboard.showing(.{ .screen = .pairing, .asks = picture == .keyboard_question, .is_classic = picture == .keyboard_classic });
             keyboard.render(&canvas, context);
         },
         .keyboard_forget => {

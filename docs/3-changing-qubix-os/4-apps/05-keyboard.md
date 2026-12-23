@@ -10,7 +10,7 @@ Keyboard makes the device the keyboard, mouse and media remote of another comput
 
 | Way | How It Stands |
 | --- | --- |
-| Bluetooth LE | It works with a Mac, also with Music at the same time. An iPhone doesn't show the keyboard in its list of devices; the cause is being looked for. |
+| Bluetooth LE | It works with a Mac, also with Music at the same time. An iPhone that has paired for Music doesn't list the keyboard. Pairing Keyboard first may help, which is still to try. |
 | USB | It is built, but failed in a first try on the device. |
 
 ## What It Does Now
@@ -73,6 +73,7 @@ This was built on Dec 22, 2026. It needs no root and no password.
 | For pairing, this device's name has `Keyboard` after it. Music keeps the name alone. | A phone may list both. After pairing it may read the name from BlueZ, which has only one for both, and changing that would rename Music too. |
 | Music goes on beside Keyboard, from the same phone or another. Esc in Keyboard doesn't disconnect a device that sends sound. | Typing on a laptop with music from a phone is an ordinary evening. BlueZ can only end both connections of a phone at once. |
 | The pairing screen says that Music and Keyboard pair separately. | A phone sends music over Bluetooth Classic and takes keys over Bluetooth LE, and it may keep a pairing for each. An iPhone asked twice, and nothing said why. |
+| A phone that looks at the keyboard over Bluetooth Classic gets no question. The screen says that it is `connected for Music only`, and what to do. | An iPhone that had paired for Music did this. Keyboard asked, the owner said yes, and no key could arrive, because keys only go over Bluetooth LE. |
 | A saved computer that comes while you pair another is turned away without a question. | It has a line of its own in the list. |
 | Only the chosen computer can read the keys or get them. The service exists only during a wait or a session. | Nothing can listen, and nothing is typed on the wrong computer. |
 | The keys, the report map and the lights can't be read or changed without encryption. | The standard asks for it, and the keys may be a password. |
@@ -157,7 +158,7 @@ Esc. A shortcut is the exact keys, on every computer: a saved Ctrl+S sends Ctrl+
 ## Tested
 
 - **On the device, on Dec 22, 2026,** Keyboard ran over Bluetooth LE, and Keyboard and Music ran at the same time, both with a Mac. An iPhone paired once and was typed on, but
-  it doesn't show the keyboard in its list of devices. It may count the device as known since it paired for Music: the
+  it didn't list the keyboard after it had paired for Music. It was connected over Bluetooth Classic only, and had keys for Bluetooth LE from that pairing. The
   [hardware tests](../6-hardware-tests.md#an-iphone-that-doesnt-list-the-keyboard) check this.
 - **USB on the device:** In a first try, started by hand as root, a computer took the keyboard and the mouse, but only after the cable was plugged in again, and the way back failed. Both
   were changed since then and are still to try.

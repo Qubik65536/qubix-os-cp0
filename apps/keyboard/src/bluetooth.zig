@@ -273,6 +273,8 @@ const Request = struct {
     offset: usize = 0,
     /// The most bytes of a message to that computer.
     mtu: u16 = 23,
+    /// It came over Bluetooth Classic, the connection for sound. Keys can't go that way.
+    is_classic: bool = false,
     value: ?u8 = null,
 };
 
@@ -411,6 +413,8 @@ pub const BluetoothLe = struct {
     allowed: Path = .{},
     /// The one computer that gets the reports.
     chosen: Path = .{},
+    /// One that looked at the keyboard over its connection for sound.
+    classic: Path = .{},
     refused: [max_refused]Path = undefined,
     refused_count: usize = 0,
     held: [max_held]Request = undefined,
@@ -614,6 +618,7 @@ pub const BluetoothLe = struct {
             device.is_connected = value.boolean() orelse return;
             if (device.is_connected and !was_connected and self.link == .waiting) self.is_hidden = true;
             self.quiet_ms = 0;
+            if (!device.is_connected and self.classic.is(device.path.slice())) self.classic = .{};
             if (!device.is_connected and self.chosen.is(device.path.slice())) self.dropChosen();
         }
     }
@@ -838,6 +843,7 @@ pub const BluetoothLe = struct {
         var options = try body.array(8);
         while (try dbus.nextEntry(&options)) |option| {
             if (std.mem.eql(u8, option.name, "device")) request.device = .of(option.value.string() orelse "");
+            if (std.mem.eql(u8, option.name, "link")) request.is_classic = std.mem.eql(u8, option.value.string() orelse "", "BR/EDR");
             if (std.mem.eql(u8, option.name, "offset")) request.offset = @intCast(option.value.number() orelse 0);
             if (std.mem.eql(u8, option.name, "mtu")) request.mtu = std.math.cast(u16, option.value.number() orelse 23) orelse 23;
         }
@@ -847,6 +853,12 @@ pub const BluetoothLe = struct {
     fn requested(self: *BluetoothLe, request: *const Request) void {
         self.quiet_ms = 0;
         if (request.entry.part == .open) return self.perform(request);
+        // An iPhone that paired for Music reads the service this way, and never listens for keys.
+        // A question would promise a keyboard that can't work.
+        if (request.is_classic) {
+            self.classic = request.device;
+            return self.refuse(request);
+        }
         const is_allowed = self.mayUse(&request.device) orelse {
             if (request.kind == .write) return self.refuse(request);
             if (self.question == null) self.ask(request.device, null, null);
@@ -1243,6 +1255,7 @@ pub const BluetoothLe = struct {
         self.passkey = null;
         self.allowed = .{};
         self.chosen = .{};
+        self.classic = .{};
         self.refused_count = 0;
         self.held_count = 0;
         self.keyboard = .{};
@@ -1319,6 +1332,14 @@ pub const BluetoothLe = struct {
     pub fn peer(self: *const BluetoothLe) ?Peer {
         for (self.devices[0..self.device_count]) |*device| {
             if (self.chosen.is(device.path.slice())) return .{ .name = device.name.get(), .address = device.address };
+        }
+        return null;
+    }
+
+    /// The name of a phone or computer that came over its connection for sound, which carries no keys.
+    pub fn classicName(self: *const BluetoothLe) ?[]const u8 {
+        for (self.devices[0..self.device_count]) |*device| {
+            if (self.classic.is(device.path.slice())) return if (device.name.length == 0) "This Phone" else device.name.get();
         }
         return null;
     }
@@ -1456,6 +1477,8 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
     problem_length: usize = 0,
     value: [300]u8 = undefined,
     value_length: usize = 0,
+    /// Its calls come over the connection for sound.
+    is_classic: bool = false,
     /// The ends that a computer listens at.
     sockets: std.enums.EnumArray(Channel, ?net.Stream) = .initFill(null),
 
@@ -1681,6 +1704,7 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
             .{ .name = "device", .value = .{ .path = computer } },
             .{ .name = "offset", .value = .{ .small = offset } },
             .{ .name = "mtu", .value = .{ .small = 185 } },
+            .{ .name = "link", .value = .{ .text = if (self.is_classic) "BR/EDR" else "LE" } },
         });
         const is_descriptor = std.mem.endsWith(u8, name, "/reference");
         self.answer = .none;
@@ -2018,6 +2042,32 @@ test "only the chosen computer gets the reports, and a saved one never asks" {
     app.owner = .of(":1.9");
     try fake.use(laptop, "hid/map", "ReadValue", 0, null);
     try std.testing.expectEqual(.no, fake.answer);
+}
+
+test "a phone on its connection for sound gets no question, and can still pair over Bluetooth LE" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    const app = &fake.app;
+    fake.computers[1].is_there = true;
+    fake.computers[1].is_paired = true;
+    app.pair(&.{});
+    try fake.pass(0);
+    try fake.become(&fake.computers[1], true, true);
+    try std.testing.expect(app.classicName() == null);
+    fake.is_classic = true;
+    try std.testing.expectError(error.Refused, fake.read(phone, "hid/map"));
+    try fake.subscribe(phone, .keyboard);
+    try std.testing.expectEqual(.no, fake.answer);
+    try std.testing.expect(app.question == null and !app.chosen.isSet() and app.link == .waiting);
+    try std.testing.expectEqualStrings("Sample Phone", app.classicName().?);
+    // Over Bluetooth LE the same phone is asked about as before.
+    fake.is_classic = false;
+    try fake.use(phone, "hid/map", "ReadValue", 0, null);
+    try std.testing.expect(app.question != null and app.question.?.is_paired);
+    app.answer(false);
+    try fake.become(&fake.computers[1], true, false);
+    try std.testing.expect(app.classicName() == null);
 }
 
 test "a computer that goes ends the session, and one that only pairs may come back" {

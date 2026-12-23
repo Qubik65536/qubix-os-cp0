@@ -419,6 +419,12 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []con
     return &.{ .{ .key = "Tab", .action = "Field" }, .{ .key = "Ctrl+S", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } };
 }
 
+/// What to do about a phone that knows this device from Music: it lists the keyboard only after both
+/// have forgotten each other.
+fn classicHelp(keyboard: *const Keyboard, name: []const u8, status: []const u8, ui: *Ui) void {
+    _ = waiting(ui, &.{ name, "is connected for Music only.", "Forget the pairing on both sides,", "then pair Keyboard first:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, status);
+}
+
 pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
     var title: []const u8 = "Keyboard / Devices";
     const hints: []const Hint = switch (keyboard.screen) {
@@ -438,12 +444,13 @@ pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
                 ui.print("Type {d:0>3} {d:0>3} on the computer.", .{ code / 1000 % 1000, code % 1000 })
             else
                 "Waiting for a Computer";
-            _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
+            if (keyboard.out.transport.classicName()) |name| classicHelp(keyboard, name, status, ui) else _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
             break :blk &.{.{ .key = "Esc", .action = "Cancel" }};
         },
         .connecting => blk: {
             title = "Keyboard / Connect";
-            _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, "Connecting with Bluetooth LE");
+            const status = "Connecting with Bluetooth LE";
+            if (keyboard.out.transport.classicName()) |name| classicHelp(keyboard, name, status, ui) else _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, status);
             break :blk &.{.{ .key = "Esc", .action = "Cancel" }};
         },
         .session => blk: {

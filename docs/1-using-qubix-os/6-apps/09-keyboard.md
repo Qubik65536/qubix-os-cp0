@@ -87,6 +87,20 @@ use two kinds of Bluetooth, so a phone or computer pairs once for each.
 In Keyboard, the orange sound keys change the volume of the computer. Change the volume here in Quick Controls. If one device
 does both, disconnecting it in Music ends Keyboard's connection too.
 
+### Pair an iPhone That Plays Music Here
+
+![The screen says that Phone is connected for Music only, and to forget the pairing on both sides.](../../pictures/keyboard-classic.png)
+
+An iPhone that has paired for Music knows this device already, and may leave the keyboard out of its list. Its connection for music can't
+carry keys.
+
+1. On the iPhone, open Settings, Bluetooth. Tap the **i** beside this device and choose **Forget This Device**.
+2. Here, open Settings, Wireless, **Bluetooth Devices**. Press **Tab** on the iPhone and choose **Forget**.
+3. Open Keyboard, choose **Bluetooth LE** and pair the iPhone.
+4. Then pair it in Music.
+
+We haven't tried these steps with an iPhone yet.
+
 ### Forget a Computer
 
 1. Select it in the list and press **D**.
@@ -102,7 +116,7 @@ does both, disconnecting it in Music ends Keyboard's connection too.
 | `It stopped when you left.` | You left Keyboard while it waited. Start again and stay in it. |
 | `The connection is lost.` | Choose the computer in the list again. |
 | `The USB port is in use.` or `USB setup failed.` | Use Bluetooth instead. |
-| An iPhone doesn't list the keyboard. | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. |
+| An iPhone doesn't list the keyboard, or you see `is connected for Music only.` | [Pair Keyboard first](#pair-an-iphone-that-plays-music-here). |
 | The mouse does nothing on an iPhone. | Turn AssistiveTouch on there. |
 
 `/usr/lib/qubix/qubix-keyboard --check` in Terminal says what is missing.

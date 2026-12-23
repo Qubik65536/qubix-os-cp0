@@ -103,6 +103,8 @@ pub const Simulated = struct {
     peer: []const u8 = "Laptop",
     /// A new computer needs the user's yes, as over Bluetooth LE.
     asks: bool = false,
+    /// It came over its connection for sound, which carries no keys.
+    is_classic: bool = false,
     is_new: bool = false,
     question: enum { none, open, refused } = .none,
     is_forgotten: bool = false,
@@ -366,6 +368,14 @@ pub const Transport = union(enum) {
         return switch (self.*) {
             .simulated => .init("Qubix Keyboard"),
             .device => |*device| if (device.bluetooth.name.length == 0) .init("This Device") else device.bluetooth.shownName(),
+        };
+    }
+
+    /// The name of a phone or computer that came over its connection for sound. Keys can't go that way.
+    pub fn classicName(self: *const Transport) ?[]const u8 {
+        return switch (self.*) {
+            .simulated => |*simulated| if (simulated.is_classic) simulated.peer else null,
+            .device => |*device| device.bluetooth.classicName(),
         };
     }
 

@@ -80,6 +80,8 @@ pub const Example = struct {
     password: ?std.Io = null,
     /// A new computer asks while the device waits for one.
     asks: bool = false,
+    /// A phone came over its connection for sound while the device waits.
+    is_classic: bool = false,
 };
 
 /// What the prompt for the password says.
@@ -545,6 +547,8 @@ pub const Keyboard = struct {
             .pairing => {
                 self.out.transport.simulated.delay_ms = if (state.asks) 0 else 1000;
                 self.out.transport.simulated.asks = state.asks;
+                self.out.transport.simulated.is_classic = state.is_classic;
+                if (state.is_classic) self.out.transport.simulated.peer = "Phone";
                 self.selected = 1;
                 self.open();
                 return;
@@ -1656,6 +1660,7 @@ test "every screen renders in both themes" {
         .{ .screen = .usb },
         .{ .screen = .pairing },
         .{ .screen = .pairing, .asks = true },
+        .{ .screen = .pairing, .is_classic = true },
         .{ .screen = .connecting, .saved_computer = "Laptop" },
         .{ .screen = .session, .saved_computer = "Laptop" },
         .{ .screen = .session, .modes_open = true, .mode = .slides },

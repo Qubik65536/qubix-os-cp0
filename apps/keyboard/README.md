@@ -74,6 +74,8 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 - **Only one computer hears the keys.** BlueZ could also send a value to all subscribers, but the app refuses that way.
 - **BlueZ gets in the way twice.** It answers `Busy` while it changes `Pairable` itself, so the app tries again after 0.1 s. A connection
   ends the advertisement, so the app advertises again when the wrong computer came.
+- **Bluetooth Classic carries no keys.** BlueZ offers the service there too, and says in `link` which way a call came. The app refuses those
+  calls, and shows that the phone is connected for Music only.
 - **Music goes on.** The agent lets a device that had paired before play sound, and one that plays stays connected at the end.
 
 ## Files and Settings

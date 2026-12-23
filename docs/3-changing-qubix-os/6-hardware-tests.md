@@ -277,18 +277,22 @@ help, restart the device. The gadget is as before after a restart.
 
 ### An iPhone That Doesn't List the Keyboard
 
-**The guess to check:** The iPhone paired with the device for Music. It may then count the device as known and leave the keyboard out of its list. While
-Keyboard waited, no connection from the iPhone came (Dec 22, 2026).
+**What we know (Dec 22, 2026):** The iPhone was paired for Music. It was connected only over Bluetooth Classic, the kind that music uses, and not over Bluetooth LE,
+which keys need. That pairing also stored the keys for Bluetooth LE, so the iPhone knows this device already and probably leaves the keyboard out of its list. After Bluetooth was turned off and on there, it
+read the keyboard over the connection for music. Keyboard then asked whether to allow it, and nothing could be typed. Now it shows `is connected for Music only` instead.
+
+**What is still to check:** whether forgetting on both sides helps, and whether music works afterwards.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | On the iPhone, open Settings, Bluetooth, tap the **i** beside the CardputerZero, and choose **Forget This Device**. | It is gone from the list. | |
 | 2 | On the device, open Settings, Wireless, Bluetooth Devices, press Tab on the iPhone and choose **Forget**. | It is gone here too. | |
-| 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone. | If the guess is right, it has the name with `Keyboard` at its end. | |
+| 3 | Open Keyboard, choose Bluetooth LE, press Enter, and look at the list on the iPhone. | It has the name with `Keyboard` at its end. | |
 | 4 | Pair it, allow it here, and type in a note. | The text appears on the iPhone. | |
-| 5 | Open Music, press S, choose Bluetooth, press Enter, and pair the iPhone again. | Note whether the iPhone lists the device now, and whether music plays. | |
+| 5 | Open Music, press S, choose Bluetooth, press Enter, and connect the iPhone. | Note whether the iPhone lists the device for music, and whether music plays. | |
+| 6 | Go back to Keyboard and type again. | Note whether the text still appears. | |
 
-If step 3 shows nothing, the guess is wrong. Note the version of iOS.
+If step 3 shows nothing, there is another cause. Note the version of iOS.
 
 ### Over Bluetooth
 
@@ -297,7 +301,7 @@ If step 3 shows nothing, the guess is wrong. Note the version of iOS.
 **State (Dec 22, 2026, tried by the owner):**
 
 - Keyboard works with a Mac. Keyboard and Music at the same time work too, also with a Mac.
-- An iPhone paired once and was typed on. But it doesn't show the keyboard in its list of Bluetooth devices. The cause is being looked for, so the steps with an iPhone may stop there.
+- An iPhone paired once and was typed on. After it had paired for Music, it no longer listed the keyboard. Do [the steps above](#an-iphone-that-doesnt-list-the-keyboard) first.
 - No result was noted for each step, so the tables are still empty.
 
 **Prepare:** Turn Bluetooth on in Settings, Wireless. In Terminal, run `bluetoothctl show` and note Pairable, PairableTimeout and
