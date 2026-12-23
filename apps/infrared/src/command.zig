@@ -82,6 +82,14 @@ pub const Command = union(enum) {
         };
     }
 
+    /// Whether both send the same light.
+    pub fn eql(self: *const Command, other: *const Command) bool {
+        return switch (self.*) {
+            .nec => |code| other.* == .nec and code.word() == other.nec.word(),
+            .raw => |*raw| other.* == .raw and raw.carrier_hz == other.raw.carrier_hz and std.mem.eql(u16, raw.slice(), other.raw.slice()),
+        };
+    }
+
     /// A short name for the tile, such as "NEC" or "Raw".
     pub fn tag(self: *const Command) []const u8 {
         return switch (self.*) {

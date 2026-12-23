@@ -280,6 +280,18 @@ pub const Remotes = struct {
     }
 };
 
+var examples: Remotes = .{};
+
+/// Whether a command is one of the made-up ones of the examples. The code itself tells it, also in a
+/// file that was saved with the examples in it.
+pub fn isExample(command: *const Command) bool {
+    if (examples.count == 0) examples.loadSample();
+    for (examples.list[0..examples.count]) |*remote| for (remote.buttons[0..remote.count]) |*button| {
+        if (button.command) |*example| if (example.eql(command)) return true;
+    };
+    return false;
+}
+
 var test_remotes: Remotes = .{};
 var test_again: Remotes = .{};
 var test_text: [1 << 16]u8 = undefined;
@@ -297,6 +309,19 @@ test "the sample has a TV of two pages and a Sound remote of one" {
     try std.testing.expectEqual(1, sound.pages());
     try std.testing.expectEqual(40_000, sound.buttons[4].command.?.raw.carrier_hz);
     try std.testing.expectEqual(nec.Kind.necx, sound.buttons[0].command.?.nec.kind());
+}
+
+test "an example is known by its code, also after a rename and in a file" {
+    test_remotes.loadSample();
+    test_remotes.remote(0).buttons[0].label = try .init("Lamp");
+    var writer: std.Io.Writer = .fixed(&test_text);
+    try test_remotes.write(&writer);
+    var line: usize = 0;
+    try test_again.parse(writer.buffered(), &line);
+    try std.testing.expect(isExample(&test_again.remote(0).buttons[0].command.?));
+    try std.testing.expect(isExample(&test_again.remote(1).buttons[4].command.?));
+    try test_again.parse("remote TV\nbutton Power nec 20 01\nbutton Input raw 38000 +2400 -600 +1200\n", &line);
+    for (test_again.remote(0).buttons[0..2]) |*button| try std.testing.expect(!isExample(&button.command.?));
 }
 
 test "the file is written and read back unchanged" {

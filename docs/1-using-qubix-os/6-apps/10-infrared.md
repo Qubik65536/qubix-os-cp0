@@ -25,6 +25,15 @@ Infrared makes the device a remote control for a television or another machine. 
 3. Point your old remote at the device, and press the button on it. The bottom line shows what arrived.
 4. Press **Enter** to save. **L** tries again, and Esc cancels.
 
+### Use the Examples
+
+The first start has two invented remotes, TV and Sound. Their buttons say `Example`. Your television doesn't know these codes, but another machine nearby may
+obey one.
+
+1. To make them your own, learn each button as above. A button that you learned has `NEC` or `Raw` below its name.
+2. To try an example, press **Enter**. A question comes, and **Cancel** is selected. Press **C** for **Send**, then **Enter**. Infrared doesn't ask again
+   until you open it the next time.
+
 ### Rename a Button or a Remote
 
 1. Choose the button and press **R**.
@@ -36,13 +45,15 @@ Infrared makes the device a remote control for a television or another machine. 
 1. Press **M**.
 2. Choose **New Remote** or **New Page** with F and X, and press **Enter**.
 
-The same menu clears a button, and deletes a page or a remote. It asks first, and **Cancel** is selected.
+The same menu clears a button, and deletes a page or a remote. It asks first, and **Cancel** is selected. A learned button can't be brought
+back: you need the old remote to learn it again.
 
 ## If It Doesn't Work
 
 | What You See | What to Do |
 | --- | --- |
 | `It's empty. Press L to learn it.` | Nothing is saved on this button yet. |
+| `It's an example. L learns yours.` | The code of this button is invented. [Learn the button](#learn-a-button). |
 | `No Infrared Transmitter` or `No Infrared Receiver` | Infrared can't find that part. The check below says more. |
 | You see `No Permission for` and a name. | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
 | You see `Check line` and a number. | That line of `infrared.conf` has a mistake. Correct it in [Editor](02-editor.md). |

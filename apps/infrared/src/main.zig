@@ -2,8 +2,8 @@
 //! and send them.
 //!
 //! The remotes are kept in infrared.conf in the configuration folder of the kit,
-//! ~/.config/qubix; QUBIX_HOME stands in for the home folder. On Linux the app uses the LIRC
-//! devices of the receiver and transmitter. QUBIX_IR_SIM names a file of recorded timings to
+//! ~/.config/qubix; QUBIX_HOME stands in for the home folder. On the device the app uses the
+//! LIRC devices of the receiver and transmitter, but not in the emulator; see kit/hardware.zig. QUBIX_IR_SIM names a file of recorded timings to
 //! learn from instead, such as src/remote.ir, and QUBIX_IR_SENT a file that gets what the
 //! simulation sends. `qubix-infrared --check` says line by line what it finds, and waits five
 //! seconds for a button of a remote. It sends nothing.
@@ -33,7 +33,7 @@ fn openPort(io: std.Io, environment: *const std.process.Environ.Map) screen.Port
         std.log.info("can't play {s}: {t}", .{ path, err });
         return .none;
     };
-    if (!lirc.supported) return .none;
+    if (!lirc.supported or !kit.hardware.mayUse(environment)) return .none;
     device = lirc.Device.open() catch return .none;
     return .{ .lirc = &device };
 }
@@ -41,8 +41,10 @@ fn openPort(io: std.Io, environment: *const std.process.Environ.Map) screen.Port
 /// How long `--check` waits for a remote.
 const listen_ms = 5000;
 
-fn check(io: std.Io) void {
+fn check(init: std.process.Init) void {
+    const io = init.io;
     const out: kit.caps.Check = .init(io);
+    if (!kit.hardware.mayUse(init.environ_map)) return out.line("hardware", "it isn't used here", .{});
     device = lirc.Device.open() catch |err| return out.line("nodes", "{t}", .{err});
     defer device.close();
     var count: usize = 0;
@@ -68,7 +70,7 @@ fn check(io: std.Io) void {
 }
 
 pub fn main(init: std.process.Init) !void {
-    if (try kit.caps.Check.isAsked(init)) return check(init.io);
+    if (try kit.caps.Check.isAsked(init)) return check(init);
     const environment = init.environ_map;
     const path = kit.paths.config(environment, "infrared.conf", &path_buffer);
     infrared = .{ .io = init.io, .port = openPort(init.io, environment), .path = path };

@@ -85,6 +85,7 @@ next restart with `sudo dtoverlay gpio-ir gpio_pin=13` (receiver) or
 | 2 | Open Infrared on Home, select the empty button Mute, press `L`, and press Mute on the remote. | The button shows `nec` or `raw`. Enter saves it. | |
 | 3 | Point the device at the appliance and press Enter. | The appliance reacts as it does to its remote. | |
 | 4 | Learn a volume button, and then hold Enter for 2 seconds. | The volume keeps changing, and stops when you let go. | |
+| 5 | Press Enter on a button that says `Example`. | A question comes, with Cancel selected. Nothing is sent before you choose Send. | |
 
 **If it fails:** When nothing arrives, try the remote from another side and at 10 cm. When the appliance
 doesn't react, look at the transmitter through a phone's camera while sending. It may show a

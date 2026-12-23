@@ -6,11 +6,11 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 | --- | --- | --- |
 | ![The page has six buttons. Mute is selected, empty and ready to learn.](../../pictures/infrared.png) | ![The label Mute is in a text field above the remote's name, TV.](../../pictures/infrared-rename.png) | ![An NEC command was captured for Mute, and Enter saves it.](../../pictures/infrared-learn.png) |
 | **TV, Page Two** | **The Menu on M** | **Before Deleting a Page** |
-| ![Back is selected on the second page, ready to send.](../../pictures/infrared-more.png) | ![The menu is open over Mute on page 1 of 2 of the TV, with New Page selected.](../../pictures/infrared-edit.png) | ![Infrared asks before it deletes page 2 of the TV, and Cancel is selected.](../../pictures/infrared-delete.png) |
+| ![Back is selected on the second page. Its code is an example.](../../pictures/infrared-more.png) | ![The menu is open over Mute on page 1 of 2 of the TV, with New Page selected.](../../pictures/infrared-edit.png) | ![Infrared asks before it deletes page 2 of the TV, and Cancel is selected.](../../pictures/infrared-delete.png) |
 
 ## What It Does Now
 
-- The first start has two examples, TV and Sound.
+- The first start has two examples, TV and Sound. Their buttons say `Example`, and nothing is sent from them before you allow it.
 - A button knows a code of **NEC**, the protocol of many remotes, or for any other protocol the raw times of its pulses.
 - F X Z C also turn the page at its edge, as on Home. The line under the buttons shows the page, such as `1 / 2`, and what happened.
 - An empty button sends nothing. Its hint is `R Name` in place of `Ent Send`.
@@ -24,6 +24,10 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 | Choice | Why |
 | --- | --- |
 | A held Enter sends the repeat code of the protocol. Leaving the app ends it. | A remote does the same while its button is held. |
+| A code of the examples is known by the code itself, not by a mark in the file. | A file that was saved with examples in it is recognised too, and so is a renamed button. |
+| Enter on an example asks, with **Cancel** selected. After **Send** it isn't asked again until the app starts anew. A learned button never asks. | The codes are invented, but a machine nearby may know one. Asking each time would be in the way when you try the app. |
+| The Enter that answers **Send** sends the code once. | It isn't held for repeats. |
+| In the emulator nothing is sent or received without `QUBIX_HARDWARE=real`. | That computer may have a transmitter. |
 | A held Tab switches once, and an Enter held after learning doesn't send. | One press does one thing. |
 | The page key N has no hint, only a line in the help. | The bar has room for four keys, and Z C turn the page too. |
 
@@ -32,8 +36,8 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 | Choice | Why |
 | --- | --- |
 | **New Remote** adds an empty remote with one page and opens its name, empty. Esc keeps a name such as `Remote 3`. | You can type the name at once. |
-| **Clear Button** doesn't ask, and keeps the label. | You can teach it again. |
-| **Delete Page** and **Delete Remote** ask, and **Cancel** is selected. | A quick Enter deletes nothing. |
+| **Clear Button**, **Delete Page** and **Delete Remote** ask, and **Cancel** is selected. | A quick Enter deletes nothing. Clearing used to be done at once, but the old remote may be gone by then. |
+| **Clear Button** keeps the label. | You can learn it again under the same name. |
 | An empty page has the line `button -` in the file. | The page is still there after a restart. |
 
 ## How It Works

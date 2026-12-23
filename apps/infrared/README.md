@@ -69,12 +69,15 @@ button Fan nec32 A1B2C3D4
 button Play raw 38000 +2400 -600 +1200
 ```
 
+The app starts with made-up remotes. A button that has one of their codes is an example, also in the file, and is sent only after a question.
+
 A button without a command is empty, and `button -` is an empty place. Every change is saved at once: a new file is written and takes the place of the old one.
 
 | Variable | What It Does |
 | --- | --- |
 | `QUBIX_IR_SIM` | It names a text file to learn from, in the format of `ir-ctl` or `mode2`. |
 | `QUBIX_IR_SENT` | It names a file that gets what is sent. |
+| `QUBIX_HARDWARE` | `real` lets the app use the LIRC devices in the emulator, and `none` forbids it on the device. Without it only the device uses them. |
 
 ## Limits
 

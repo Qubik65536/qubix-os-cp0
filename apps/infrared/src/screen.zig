@@ -1,6 +1,7 @@
 //! The Infrared screen: six buttons of a remote per page. Tab switches remotes, N turns the
 //! page, Enter sends the selected command, L learns one from the original remote, R renames
-//! the button and its remote, and M opens the menu that adds, clears and deletes.
+//! the button and its remote, and M opens the menu that adds, clears and deletes. A made-up code of the
+//! examples is sent only after a question.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -38,8 +39,10 @@ pub const Mode = enum {
     renaming,
     /// The menu of M: adding remotes and pages, clearing a button, deleting.
     editing,
-    /// The question before a page or a remote is deleted.
+    /// The question before a button is cleared, or a page or a remote deleted.
     confirming,
+    /// The question before the first code of an example is sent.
+    allowing,
 };
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
@@ -171,6 +174,8 @@ pub const Infrared = struct {
     /// The question before a deletion, while confirming. Cancel starts selected, so that a quick
     /// Enter deletes nothing.
     question: kit.Confirmation = undefined,
+    /// The user has said yes to sending the made-up codes of the examples. It holds until the app ends.
+    may_send_examples: bool = false,
     /// The question's text, with the page and the remote: the question shows it from here.
     question_text: [64]u8 = undefined,
     /// What the last item of the menu did, or why it didn't.
@@ -239,11 +244,22 @@ pub const Infrared = struct {
         return true;
     }
 
+    /// Whether Enter asks before it sends this command. Somebody's machine may know a made-up code.
+    fn isHeldBack(self: *const Infrared, command: *const Command) bool {
+        return !self.may_send_examples and remotes.isExample(command);
+    }
+
     /// Enter: the frame now, then repeats while it is held. An empty button sends nothing.
     fn press(self: *Infrared) void {
         const command = self.selected().command orelse return;
         if (!self.port.canSend()) {
             self.message = .no_transmitter;
+            return;
+        }
+        if (self.isHeldBack(&command)) {
+            self.question = .init(.{ .message = "This code is only an example. A machine nearby may obey it. Send it?", .confirm_label = "Send", .cancel_label = "Cancel", .default_choice = .cancel });
+            self.mode = .allowing;
+            self.message = .none;
             return;
         }
         self.hold = .{ .command = command, .next_us = command.periodUs() };
@@ -414,15 +430,16 @@ pub const Infrared = struct {
         self.message = .refused;
     }
 
-    /// Opens the question before the deletion that the menu has selected.
+    /// Opens the question before what the menu has selected and can't be taken back.
     fn ask(self: *Infrared) void {
         const name = self.current().name.slice();
         // The text has room for the longest name.
-        const message = if (self.item() == .delete_page)
-            std.fmt.bufPrint(&self.question_text, "Delete page {d} of {s} and its buttons?", .{ self.page() + 1, name }) catch unreachable
-        else
-            std.fmt.bufPrint(&self.question_text, "Delete the remote {s} and all its buttons?", .{name}) catch unreachable;
-        self.question = .init(.{ .message = message, .confirm_label = "Delete", .cancel_label = "Cancel", .default_choice = .cancel });
+        const message = switch (self.item()) {
+            .clear_button => std.fmt.bufPrint(&self.question_text, "Clear {s}? You need its remote to learn it again.", .{if (self.selected().label.len > 0) self.selected().label.slice() else "it"}) catch unreachable,
+            .delete_page => std.fmt.bufPrint(&self.question_text, "Delete page {d} of {s} and its buttons?", .{ self.page() + 1, name }) catch unreachable,
+            else => std.fmt.bufPrint(&self.question_text, "Delete the remote {s} and all its buttons?", .{name}) catch unreachable,
+        };
+        self.question = .init(.{ .message = message, .confirm_label = if (self.item() == .clear_button) "Clear" else "Delete", .cancel_label = "Cancel", .default_choice = .cancel });
         self.mode = .confirming;
     }
 
@@ -448,8 +465,7 @@ pub const Infrared = struct {
             },
             .clear_button => {
                 if (self.selected().command == null) return self.refuse("There is nothing to clear.");
-                self.selected().command = null;
-                self.edited("Button Cleared");
+                self.ask();
             },
             .delete_page, .delete_remote => {
                 if (chosen == .delete_page and self.current().pages() == 1) return self.refuse("A remote keeps one page.");
@@ -459,9 +475,13 @@ pub const Infrared = struct {
         }
     }
 
-    /// Delete, once the question is answered.
+    /// Clear or delete, once the question is answered.
     fn delete(self: *Infrared) void {
         switch (self.item()) {
+            .clear_button => {
+                self.selected().command = null;
+                self.edited("Button Cleared");
+            },
             .delete_page => {
                 const shown = self.current();
                 shown.deletePage(self.page()) catch unreachable;
@@ -495,6 +515,20 @@ pub const Infrared = struct {
             .pending => {},
             .cancelled => self.mode = .editing,
             .confirmed => self.delete(),
+        }
+    }
+
+    /// Send sends the example once: the Enter that says so isn't held for repeats.
+    fn allowingKey(self: *Infrared, event: kit.KeyEvent) void {
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.mode = .browse,
+            .confirmed => {
+                self.mode = .browse;
+                self.may_send_examples = true;
+                self.press();
+                self.hold = null;
+            },
         }
     }
 
@@ -552,6 +586,10 @@ pub const Infrared = struct {
             self.confirmingKey(event);
             return .none;
         }
+        if (self.mode == .allowing) {
+            self.allowingKey(event);
+            return .none;
+        }
         if (!event.down) {
             if (event.is(.enter)) self.hold = null;
             return .none;
@@ -574,7 +612,7 @@ pub const Infrared = struct {
                 self.editingKey(event);
                 return .none;
             },
-            .renaming, .confirming, .browse => {},
+            .renaming, .confirming, .allowing, .browse => {},
         }
         if (event.is(.esc)) return .quit;
         if (event.is(.enter)) return {
@@ -630,7 +668,7 @@ pub const Infrared = struct {
             else
                 "Press the button on its remote.",
             .captured => std.fmt.bufPrint(buffer, "{s}: Enter saves it.", .{self.captured.?.describe(&described)}) catch "",
-            .renaming, .browse, .editing, .confirming => switch (self.message) {
+            .renaming, .browse, .editing, .confirming, .allowing => switch (self.message) {
                 .sent => sent: {
                     const what = self.sent[0..self.sent_len];
                     const verb = if (self.hold != null) "Sending" else "Sent";
@@ -657,7 +695,7 @@ pub const Infrared = struct {
                 .none => if (shown.command == null)
                     (if (self.port.canLearn()) "It's empty. Press L to learn it." else "Empty, No Infrared Receiver")
                 else
-                    (if (self.port.canSend()) "Ready to Send" else "No Infrared Transmitter"),
+                    (if (!self.port.canSend()) "No Infrared Transmitter" else if (self.isHeldBack(&shown.command.?)) "It's an example. L learns yours." else "Ready to Send"),
             },
         };
     }
@@ -675,7 +713,7 @@ pub const Infrared = struct {
     fn detail(self: *const Infrared, button: *const remotes.Button, is_selected: bool) []const u8 {
         if (is_selected and self.mode == .listening) return "...";
         if (is_selected and self.mode == .captured) return self.captured.?.tag();
-        if (button.command) |*command| return command.tag();
+        if (button.command) |*command| return if (remotes.isExample(command)) "Example" else command.tag();
         return if (is_selected) "New" else "---";
     }
 
@@ -743,7 +781,8 @@ pub const Infrared = struct {
         if (self.mode == .editing or self.mode == .confirming) return self.editScreen(ui);
         const shown = &self.remotes.list[self.remote];
         ui.title(ui.print("Infrared / {s}", .{shown.name.slice()}));
-        ui.hints(switch (self.mode) {
+        // The question has hints of its own.
+        if (self.mode != .allowing) ui.hints(switch (self.mode) {
             // An empty button sends nothing, so its hints teach renaming instead.
             // N for the next page has no room but is in the help: the line under the buttons
             // shows the page, and Z/C turn it at the edge.
@@ -753,7 +792,7 @@ pub const Infrared = struct {
                 &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "L", .action = "Learn" }, .{ .key = "M", .action = "Edit" }, .{ .key = "Tab", .action = "Next" } },
             .listening => &.{.{ .key = "Esc", .action = "Cancel" }},
             .captured => &.{ .{ .key = "Ent", .action = "Save" }, .{ .key = "L", .action = "Again" }, .{ .key = "Esc", .action = "Cancel" } },
-            .renaming, .editing, .confirming => unreachable,
+            .renaming, .editing, .confirming, .allowing => unreachable,
         });
         if (self.mode == .browse) {
             ui.help(&.{.{ .key = "FXZC", .action = "Select" }});
@@ -769,6 +808,7 @@ pub const Infrared = struct {
                 if (self.showsCommand()) null else ui.textf("{d} / {d}", .{ self.page() + 1, shown.pages() }).color(.name),
             }),
         });
+        if (self.mode == .allowing) ui.confirmation(&self.question);
     }
 
     /// The whole frame, for the snapshots, which draw the app outside the runtime.
@@ -800,6 +840,7 @@ pub const Infrared = struct {
         if (wanted.mode == .renaming) self.startRenaming();
         self.menu.selected = @backingInt(wanted.item);
         if (wanted.mode == .confirming) self.ask();
+        if (wanted.mode == .allowing) self.press();
     }
 };
 
@@ -815,7 +856,7 @@ var test_after: [1 << 16]u8 = undefined;
 
 fn startSimulated(path: ?[]const u8) *Infrared {
     test_simulated = .{ .samples = timings.parse(sample_capture, &test_samples) catch unreachable };
-    test_app = .{ .io = std.testing.io, .port = .{ .simulated = &test_simulated }, .path = path };
+    test_app = .{ .io = std.testing.io, .port = .{ .simulated = &test_simulated }, .path = path, .may_send_examples = true };
     test_app.load();
     return &test_app;
 }
@@ -1139,6 +1180,50 @@ test "a file of remotes that can't be read says so, without a line" {
     try std.testing.expectEqualStrings("infrared.conf can't be read.", app.status(&buffer));
 }
 
+test "an example is sent only after a yes, and what was learned at once" {
+    const app = startSimulated(null);
+    app.may_send_examples = false;
+    var line: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("It's an example. L learns yours.", app.status(&line)); // Power
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.allowing, app.mode);
+    // The Enter that asks, still held, and one on Cancel send nothing.
+    _ = letter(app, 'c');
+    _ = repeatKey(app, .{ .named = .enter });
+    _ = key(app, .{ .named = .enter }, false);
+    renderBoth(app);
+    _ = letter(app, 'z');
+    _ = key(app, .{ .named = .enter }, true);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    app.tick(1000);
+    try std.testing.expectEqual(0, test_simulated.sends);
+    // Mute is learned: no question.
+    _ = letter(app, 'x');
+    _ = letter(app, 'l');
+    play(app, 500);
+    _ = key(app, .{ .named = .enter }, true);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqualStrings("It is learned, but not saved.", app.status(&line));
+    _ = key(app, .{ .named = .enter }, true);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqual(1, test_simulated.sends);
+    // Send sends the example once, however long Enter is held, and the next one at once.
+    _ = letter(app, 'f');
+    _ = key(app, .{ .named = .enter }, true);
+    _ = key(app, .{ .named = .enter }, false);
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
+    play(app, 500);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqual(2, test_simulated.sends);
+    _ = key(app, .{ .named = .enter }, true);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqual(3, test_simulated.sends);
+    // A new start asks again, also for examples that a rename has put into the file.
+    try std.testing.expect(!(Infrared{ .io = std.testing.io }).may_send_examples);
+}
+
 test "a held button sends its frame, then repeat codes only while held" {
     const app = startSimulated(null);
     _ = key(app, .{ .named = .enter }, true); // Power
@@ -1283,7 +1368,15 @@ test "the menu adds a Fan remote and a third TV page and clears Mute, all kept i
     play(app, 500);
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expect(app.selected().command != null);
+    // It asks, with Cancel selected: a code that was learned can't be had back.
     pickItem(app, .clear_button);
+    try std.testing.expectEqual(Mode.confirming, app.mode);
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expect(app.mode == .editing and app.selected().command != null);
+    _ = key(app, .{ .named = .enter }, true);
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(null, app.selected().command);
     try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
     try std.testing.expectEqualStrings("Button Cleared", status(app, &line));
@@ -1407,6 +1500,8 @@ test "every view renders for the pictures" {
         .{ .slot = 3, .mode = .editing, .item = .clear_button },
         .{ .page = 1, .mode = .confirming, .item = .delete_page },
         .{ .remote = 1, .mode = .confirming, .item = .delete_remote },
+        .{ .mode = .confirming, .item = .clear_button },
+        .{ .mode = .allowing },
         .{ .remote = 9, .page = 9, .slot = 9 },
     }) |wanted| {
         test_app.showing(std.testing.io, wanted);
@@ -1453,7 +1548,7 @@ test "random keys and time keep every rule" {
         try std.testing.expect(app.page() < app.current().pages());
         try std.testing.expect(app.slot < per_page);
         try std.testing.expect((app.mode == .captured) == (app.captured != null));
-        if (app.mode == .confirming) try std.testing.expect(app.item() == .delete_page or app.item() == .delete_remote);
+        if (app.mode == .confirming) try std.testing.expect(app.item() == .delete_page or app.item() == .delete_remote or app.item() == .clear_button);
         renderBoth(app);
         // Esc leads out from every view: from a question to the menu, from learning, the menu
         // or a name to the buttons, then out.
