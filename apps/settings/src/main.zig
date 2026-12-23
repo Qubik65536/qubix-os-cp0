@@ -17,6 +17,7 @@ var state_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 var controls: kit.DeviceControls = undefined;
 
 pub fn main(init: std.process.Init) !void {
+    kit.apt.guard(init.environ_map);
     if (kit.settings.path(init.environ_map, &path_buffer)) |path| {
         screen.storage = .{ .io = init.io, .path = path };
         screen.values = kit.settings.load(init.io, path);

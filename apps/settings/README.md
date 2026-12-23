@@ -60,7 +60,7 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 2. `apt-get -s upgrade` runs as the user. It only simulates, and each line `Inst <name>` is an update.
 3. After a question, `apt-get upgrade` or `apt-get install --only-upgrade <name>` runs as root.
 
-`apt` writes to a log file and holds a **lock** on it, a mark that the kernel removes when the program ends. It runs in a process group of its own, so it goes on when Settings closes. At the next visit the lock shows that it still runs.
+`apt` writes to a log file and holds a **lock** on it, a mark that the kernel removes when the program ends. It runs in a process group of its own, so it goes on when Settings closes. At the next visit the lock shows that it still runs. In the emulator neither `sudo` nor `apt` ever starts, unless `QUBIX_HARDWARE` is `real`.
 
 ## Files and Settings
 

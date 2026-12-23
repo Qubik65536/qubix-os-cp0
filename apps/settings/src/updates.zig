@@ -127,9 +127,10 @@ pub const Updates = struct {
             kit.apt.upgradeOneArguments(self.apt, self.names[number].get())
         else
             kit.apt.upgradeArguments(self.apt);
-        self.run = kit.apt.Run.start(self.io, log, arguments, .{ .is_fetching = true, .percent = 0 }) catch {
+        self.run = kit.apt.Run.start(self.io, log, arguments, .{ .is_fetching = true, .percent = 0 }) catch |err| {
             self.closeLog();
-            return self.fail("This system has no apt or no sudo.", "");
+            const reason = kit.apt.describe(if (err == error.NotTheDevice) err else error.NoApt).?;
+            return self.fail(reason.message, "");
         };
     }
 
@@ -396,6 +397,22 @@ test "updates are looked for, listed and installed after a question" {
     try std.testing.expectEqual(Stage.installing, updates.stage);
     try pass(updates);
     try std.testing.expect(updates.stage == .ready and updates.total == 0);
+}
+
+test "without the device the real sudo and apt never start, and the page says why" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    // With the commands of the device, which a test and an emulator must not run.
+    test_updates = .{ .io = io, .is_sample = false, .path = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)] };
+    test_updates.open();
+    defer test_updates.close();
+    _ = test_updates.handleKey(enter);
+    try std.testing.expectEqual(Stage.failed, test_updates.stage);
+    try std.testing.expectEqualStrings("This needs the device.", test_updates.message.get());
+    try std.testing.expect(!test_updates.isRunning());
 }
 
 test "an update from an earlier visit is told until it has ended" {
