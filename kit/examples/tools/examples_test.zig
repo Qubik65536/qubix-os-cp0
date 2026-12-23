@@ -332,6 +332,57 @@ test "quit from an open page ends the app; back returns home" {
     try expect(try send(&app, "key down q") == .quit);
 }
 
+/// A screen that sounds while Space is down, and writes down what it hears.
+const Tone = struct {
+    heard: [8]u8 = undefined,
+    count: usize = 0,
+
+    fn hear(self: *Tone, what: u8) void {
+        self.heard[self.count] = what;
+        self.count += 1;
+    }
+
+    pub fn handleKey(self: *Tone, event: kit.KeyEvent) kit.Action {
+        if (event.is(.esc) and event.down) return .back;
+        if (event.is(.space)) self.hear(if (event.down) '+' else '-');
+        return .none;
+    }
+
+    pub fn view(_: *const Tone, b: kit.Builder) kit.Screen {
+        return .{ .title = "Tone", .body = b.text("Hold Space.") };
+    }
+
+    pub fn focused(self: *Tone, on: bool) void {
+        self.hear(if (on) 'f' else 'o');
+    }
+};
+
+test "the open page of a menu gets its releases, and hears that the app left the front" {
+    var app: kit.MenuApp("Tones", .{ .tone = kit.page("Tone", Tone), .counter = kit.page("Counter", Counter) }) = .{};
+    const tone = app.navigation.screen(.tone);
+    // A closed page hears nothing.
+    app.focused(false);
+    app.focused(true);
+    try expect(tone.count == 0);
+    try tap(&app, "enter");
+    _ = try send(&app, "key down space");
+    app.focused(false);
+    app.focused(true);
+    // The release came with the change, so one that arrives late isn't the page's.
+    _ = try send(&app, "key up space");
+    try std.testing.expectEqualStrings("+-of", tone.heard[0..tone.count]);
+    try tap(&app, "space");
+    try std.testing.expectEqualStrings("+-of+-", tone.heard[0..tone.count]);
+    try expect(try send(&app, "key down esc") == .none);
+    app.focused(false);
+    try expect(tone.count == 6);
+    // A page without focused only gets the releases.
+    try tap(&app, "x");
+    try tap(&app, "enter");
+    app.focused(false);
+    try expect(app.navigation.current == .counter);
+}
+
 test "every screen of Tools fits in a small part of the frame's storage" {
     var app: App = .{};
     var buffer: [128]u8 = undefined;

@@ -1260,9 +1260,9 @@ pub trait Page {
     fn tick(&mut self, _elapsed_ms: u32) -> Action {
         Action::Stay
     }
-    /// At the root: the app left the front, or came back. Out of the front it draws nothing
-    /// and gets no keys, but ticks go on. The release of a key held then goes elsewhere, so
-    /// end here what it started.
+    /// The app left the front, or came back. Out of the front it draws nothing and gets no keys,
+    /// but ticks go on. The release of a key held then goes elsewhere, so a root ends here what
+    /// it started. The open page of a MenuApp gets that release first.
     fn focused(&mut self, _on: bool) {}
 }
 
@@ -1373,6 +1373,21 @@ impl Navigation {
         let action = self.pages[index].1.tick(elapsed_ms);
         self.after(action)
     }
+
+    /// The app has left the front, or is back. The open page first gets the releases of the keys
+    /// still down, as those come up elsewhere, and then hears it.
+    pub fn focused(&mut self, on: bool) {
+        let releases = self.held.hand_over();
+        self.held.forget();
+        let Some(index) = self.current else {
+            return;
+        };
+        let page = &mut self.pages[index].1;
+        for release in releases {
+            page.handle_key(&release);
+        }
+        page.focused(on);
+    }
 }
 
 /// An app that is a menu of pages: F/X choose one, Enter opens it, and its Back returns to the
@@ -1413,6 +1428,10 @@ impl Page for MenuApp {
 
     fn tick(&mut self, elapsed_ms: u32) -> Action {
         self.navigation.tick(elapsed_ms)
+    }
+
+    fn focused(&mut self, on: bool) {
+        self.navigation.focused(on);
     }
 
     fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
@@ -1727,6 +1746,40 @@ mod tests {
         assert_eq!(tools.handle_key(&esc), Action::Back);
         assert!(quits(Action::Back) && quits(Action::Quit) && !quits(Action::Stay));
         assert_eq!((interval(None), interval(Some(100)), interval(Some(u32::MAX))), (-1, 100, i32::MAX));
+    }
+
+    /// A screen that sounds while Space is down, and writes down what it hears.
+    struct Tone(std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>);
+
+    impl Page for Tone {
+        fn handle_key(&mut self, key: &Key) -> Action {
+            if key.named == key::SPACE {
+                self.0.borrow_mut().push(if key.down { "on" } else { "off" });
+            }
+            Action::Stay
+        }
+
+        fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
+            Screen::new("Tone", b.text("Hold Space."))
+        }
+
+        fn focused(&mut self, on: bool) {
+            self.0.borrow_mut().push(if on { "front" } else { "left" });
+        }
+    }
+
+    #[test]
+    fn a_menu_tells_its_open_page_that_the_app_left_the_front() {
+        let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut tools = MenuApp::new("Tools", vec![("Tone", Box::new(Tone(heard.clone())))]);
+        // A closed page hears nothing.
+        tools.focused(false);
+        tools.focused(true);
+        tools.handle_key(&Key::named(key::ENTER));
+        tools.handle_key(&Key::named(key::SPACE));
+        tools.focused(false);
+        tools.focused(true);
+        assert_eq!(*heard.borrow(), ["on", "off", "left", "front"]);
     }
 
     #[test]

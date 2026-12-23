@@ -1388,11 +1388,13 @@ module Page = struct
     view : Builder.t -> Screen.t;
     tick_interval : unit -> int option;
     tick : int -> Action.t;
+    focused : bool -> unit;
   }
 
   (* tick gives the next model and an action, as update does, so that the time can end the
-     screen or the app, as when the work it waited for has ended. *)
-  let make ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> (model, Action.Stay)) ~init ~update ~view () =
+     screen or the app, as when the work it waited for has ended. focused hears when the app
+     leaves the front and comes back. *)
+  let make ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> (model, Action.Stay)) ?(focused = fun model _ -> model) ~init ~update ~view () =
     let model = ref (init ()) in
     {
       update =
@@ -1407,6 +1409,7 @@ module Page = struct
           let next, action = tick !model elapsed_ms in
           model := next;
           action);
+      focused = (fun on -> model := focused !model on);
     }
 end
 
@@ -1459,6 +1462,18 @@ module Navigation = struct
     match navigation.current with
     | None -> Action.Stay
     | Some index -> after navigation ((snd navigation.pages.(index)).tick elapsed_ms)
+
+  (* The app has left the front, or is back. The open page first gets the releases of the keys
+     still down, as those come up elsewhere, and then hears it. *)
+  let focused navigation on =
+    let releases = Held_keys.hand_over navigation.held in
+    Held_keys.forget navigation.held;
+    match navigation.current with
+    | None -> ()
+    | Some index ->
+        let page = snd navigation.pages.(index) in
+        List.iter (fun release -> ignore (page.update release)) releases;
+        page.focused on
 end
 
 (* An app that is a menu of pages: F/X choose one, Enter opens it, and its Back returns to the
@@ -1483,6 +1498,11 @@ module Menu_app = struct
   let tick_interval app = Navigation.tick_interval app.navigation
 
   let tick app elapsed_ms = (app, Navigation.tick app.navigation elapsed_ms)
+
+  (* App.mount takes it as ~focused. *)
+  let focused app on =
+    Navigation.focused app.navigation on;
+    app
 
   let view b app =
     match Navigation.view app.navigation b with

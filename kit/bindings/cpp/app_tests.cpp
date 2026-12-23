@@ -178,6 +178,35 @@ void a_menu_keeps_two_counters_apart() {
     check(tools.selected() == 1 && tools.handle_key(named(QUBIX_KEY_ESC)) == qubix::Action::back, test, "back");
 }
 
+/// A screen that sounds while Space is down.
+struct Tone {
+    bool sounds = false;
+    int left = 0;
+
+    qubix::Action handle_key(const qubix::Key &key) {
+        if (qubix::is(key, QUBIX_KEY_SPACE)) sounds = key.down;
+        return qubix::Action::stay;
+    }
+    qubix::Screen view(qubix::Builder &b) const { return {.title = "Tone", .body = b.text(sounds ? "On" : "Off")}; }
+    void focused(bool on) { left += on ? 0 : 1; }
+};
+
+void a_menu_tells_its_page_that_the_app_left_the_front() {
+    const char *test = "a menu tells its open page that the app left the front, after the releases of its keys";
+    qubix::MenuApp tools("Tools", qubix::page<Tone>("Tone"), qubix::page<Tone>("Tone 2"));
+    Tone &open = tools.navigation.page<Tone>(0);
+    qubix::focused_of(tools, false);
+    qubix::focused_of(tools, true);
+    check(open.left == 0, test, "a closed page hears nothing");
+    tools.handle_key(named(QUBIX_KEY_ENTER));
+    tools.handle_key(named(QUBIX_KEY_SPACE));
+    check(open.sounds, test, "space");
+    qubix::focused_of(tools, false);
+    check(!open.sounds && open.left == 1 && tools.navigation.page<Tone>(1).left == 0, test, "out of the front");
+    qubix::focused_of(tools, true);
+    check(!open.sounds && open.left == 1, test, "back in front");
+}
+
 void a_screen_reaches_the_kit_with_its_hints() {
     const char *test = "a screen reaches the kit with its title, and a question's hints replace its own";
     Counter counter;
@@ -257,6 +286,7 @@ int stand_ins::run_app_tests() {
     controls_stay_in_their_limits();
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();
+    a_menu_tells_its_page_that_the_app_left_the_front();
     a_screen_reaches_the_kit_with_its_hints();
     the_root_keeps_its_state_between_calls();
     the_root_hears_about_focus_and_a_tick_can_end_it();

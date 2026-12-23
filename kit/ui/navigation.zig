@@ -15,6 +15,10 @@
 //! and gives a key to its home when handleKey returns null. Work that goes on after a screen
 //! closes, such as a recording, belongs to the app: closing a screen starts, pauses or ends
 //! nothing, and a closed screen gets no time.
+//!
+//! When the app leaves the front, the open screen gets the releases of the keys still down, and
+//! hears it when it has `pub fn focused(self: *Screen, on: bool) void`. kit.MenuApp does that by
+//! itself. An app with a kit.Navigation of its own calls navigation.focused(on) in its focused.
 
 const std = @import("std");
 const Action = @import("../app.zig").Action;
@@ -31,7 +35,7 @@ const Builder = builders.Builder;
 const Screen = builders.Screen;
 
 /// A screen that opens from a menu: its name in the menu and its type, which has handleKey and
-/// a view that returns a kit.Screen, and may have tickInterval and tick.
+/// a view that returns a kit.Screen, and may have tickInterval and tick, and focused.
 pub const Page = struct { label: []const u8, Screen: type };
 
 pub fn page(comptime label: []const u8, comptime Type: type) Page {
@@ -139,6 +143,21 @@ pub fn Navigation(comptime pages: anytype) type {
             }
         }
 
+        /// The app has left the front, or is back. The open page first gets the releases of the keys
+        /// still down, as those come up elsewhere, and then hears it, if it has focused.
+        pub fn focused(self: *Self, on: bool) void {
+            const releases = self.held.handOver();
+            self.held.forget();
+            const id = self.current orelse return;
+            switch (id) {
+                inline else => |each| {
+                    const shown = self.screen(each);
+                    for (releases.all()) |release| _ = shown.handleKey(release);
+                    if (@hasDecl(@TypeOf(shown.*), "focused")) shown.focused(on);
+                },
+            }
+        }
+
         pub fn tick(self: *Self, elapsed_ms: u32) Action {
             const id = self.current orelse return .none;
             switch (id) {
@@ -180,6 +199,11 @@ pub fn MenuApp(comptime title: []const u8, comptime pages: anytype) type {
 
         pub fn tick(self: *Self, elapsed_ms: u32) Action {
             return self.navigation.tick(elapsed_ms);
+        }
+
+        /// See Navigation.focused.
+        pub fn focused(self: *Self, on: bool) void {
+            self.navigation.focused(on);
         }
 
         /// The open page as it returns itself, or the menu.

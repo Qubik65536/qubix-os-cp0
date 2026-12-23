@@ -137,6 +137,28 @@ let test_menu () =
   check "esc on the menu leaves the app" (press tools (key Key.esc) = Action.Back);
   check "the root ends at back and quit" (App.quits Action.Back && App.quits Action.Quit && not (App.quits Action.Stay))
 
+let test_menu_focus () =
+  let heard = ref [] in
+  let hear word = heard := word :: !heard in
+  let tone =
+    Page.make
+      ~init:(fun () -> ())
+      ~update:(fun () (key : key) ->
+        if key.named = Key.space then hear (if key.down then "on" else "off");
+        ((), Action.Stay))
+      ~focused:(fun () on -> hear (if on then "front" else "left"))
+      ~view:(fun b () -> Screen.make ~title:"Tone" ~body:(Builder.text b "Hold Space.") ())
+      ()
+  in
+  let tools = Menu_app.make ~title:"Tools" [ ("Tone", tone) ] in
+  let focus on = ignore (Menu_app.focused tools on) in
+  focus false;
+  focus true;
+  List.iter (fun key -> ignore (Menu_app.update tools key)) [ key Key.enter; key Key.space ];
+  focus false;
+  focus true;
+  check "a menu tells its open page that the app left the front" (List.rev !heard = [ "on"; "off"; "left"; "front" ])
+
 let test_screen () =
   let model, _ = Counter.update (Counter.init ()) (key Key.enter) in
   ignore (notes ());
@@ -222,5 +244,6 @@ let () =
   test_controls ();
   test_form ();
   test_menu ();
+  test_menu_focus ();
   test_screen ();
   print_endline "qubix: all tests passed"

@@ -1832,8 +1832,8 @@ template <void (*view)(Ui &)> void use_view() {
 
 /// A screen of an app, or the whole app: it handles keys and returns a Screen for each frame.
 /// It may also have tick_interval, which gives std::optional<uint32_t>, and tick, which may
-/// return an Action, such as quit when the work it waited for has ended. A root may have
-/// focused(bool), which the kit calls when the app leaves the front and comes back.
+/// return an Action, such as quit when the work it waited for has ended, and focused(bool),
+/// which hears when the app leaves the front and comes back.
 template <class T>
 concept Page = requires(T &page, const T &shown, const Key &key, Ui &b) {
     { page.handle_key(key) } -> std::same_as<Action>;
@@ -1857,7 +1857,7 @@ template <class T> auto tick_of(T &page, uint32_t elapsed_ms) {
         return Action::stay;
     }
 }
-/// Tells a root that has focused(bool) that the app left the front, or came back.
+/// Tells a page that has focused(bool) that the app left the front, or came back.
 template <class T> void focused_of(T &page, bool on) {
     if constexpr (requires { page.focused(on); }) page.focused(on);
 }
@@ -1870,6 +1870,7 @@ class AnyPage {
     virtual Screen view(Ui &b) const = 0;
     virtual std::optional<uint32_t> tick_interval() const = 0;
     virtual Action tick(uint32_t elapsed_ms) = 0;
+    virtual void focused(bool on) = 0;
 };
 
 template <Page P> class PageOf final : public AnyPage {
@@ -1879,6 +1880,7 @@ template <Page P> class PageOf final : public AnyPage {
     Screen view(Ui &b) const override { return page.view(b); }
     std::optional<uint32_t> tick_interval() const override { return tick_interval_of(page); }
     Action tick(uint32_t elapsed_ms) override { return tick_of(page, elapsed_ms); }
+    void focused(bool on) override { focused_of(page, on); }
 };
 
 /// A page of a menu: its name and its own state.
@@ -1935,6 +1937,16 @@ class Navigation {
     std::optional<uint32_t> tick_interval() const { return current_ ? pages_[*current_].page->tick_interval() : std::nullopt; }
     /// Gives the time to the open page. Its back closes it, as a key's does.
     Action tick(uint32_t elapsed_ms) { return current_ ? after(pages_[*current_].page->tick(elapsed_ms)) : Action::stay; }
+    /// The app has left the front, or is back. The open page first gets the releases of the keys
+    /// still down, as those come up elsewhere, and then hears it.
+    void focused(bool on) {
+        auto releases = held_.hand_over();
+        held_.forget();
+        if (!current_) return;
+        AnyPage &page = *pages_[*current_].page;
+        for (const Key &release : releases) page.handle_key(release);
+        page.focused(on);
+    }
 
   private:
     /// Back from the open page closes it; any other action goes on.
@@ -1970,6 +1982,7 @@ class MenuApp {
     }
     std::optional<uint32_t> tick_interval() const { return navigation.tick_interval(); }
     Action tick(uint32_t elapsed_ms) { return navigation.tick(elapsed_ms); }
+    void focused(bool on) { navigation.focused(on); }
 
     Screen view(Ui &b) const {
         if (std::optional<Screen> open = navigation.view(b)) return *open;
