@@ -5,7 +5,7 @@
 | ![Chat shows three received texts and a draft reply.](../../pictures/messages.png) | ![You are talking with 4.0 s left, and bars show how loud it was.](../../pictures/messages-radio.png) | ![Channels lists Public, Friends, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) |
 
 Messages is for short texts and voice between devices, without a network or a phone. It uses the radio of the cap that you plug in:
-[LoRa](../../glossary.md#radio-and-sound) or [Sub-GHz](../../glossary.md#radio-and-sound). Everyone can read **Public**, also with the official chat app of the
+[LoRa](../../glossary.md#radio-and-sound) or [Sub-GHz](../../glossary.md#radio-and-sound). Everyone can read **Public**, also with [the official chat app](#write-with-the-official-apps) of the
 same cap. A **private channel** with a password is only for those who know it.
 
 > [!NOTE]
@@ -49,16 +49,26 @@ The two can't hear each other, so everyone needs the same kind of cap.
 
 ![Public shows a text from Ada, one from someone without a name, and yours, marked Sent.](../../pictures/messages-public.png)
 
-Open **Public**. The other person uses the official chat app of the same cap, and sets it to your place:
+Each cap has one official chat app, made by M5Stack. Public works with these two, and with no other app:
 
-| Your Region | Official LoRa App, 1.0.3 or Newer | Official Sub-GHz Chat, 1.0.2 or Newer |
+| Your Cap | Its Official App | Version | Package | Source Code |
+| --- | --- | --- | --- | --- |
+| LoRa | **LoRa** | 1.0.3 or Newer | `m5cardputerzero-cap-lora-1262` | [Cap-LoRa-1262](https://github.com/CardputerZero/Cap-LoRa-1262) |
+| CC1101 | **SubG Chat** | 1.0.2 or Newer | `m5cardputerzero-cap-cc1101-subg-chat` | [Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat) |
+
+1. The other person looks up the version that they have. In a terminal on their device, `dpkg -l 'm5cardputerzero-cap-*'` lists it.
+2. If it is older, they install a newer one from its makers: [LoRa](https://github.com/CardputerZero/Cap-LoRa-1262/releases) or [SubG Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases).
+   Version 1.0.1, which can come with the device, only uses 868.0 MHz, and North America doesn't allow that.
+3. They set the app to your place, as in the table below.
+4. You open **Public** and write.
+
+| Your Region | In LoRa | In SubG Chat |
 | --- | --- | --- |
 | North America | Region `US` | 915.000 MHz |
 | Europe | Region `EU_868` | 868.000 MHz |
 | Australia | Region `ANZ` | 433.920 MHz |
 
-Version 1.0.1, which can come with the device, only uses 868.0 MHz, and North America doesn't allow that. The makers have newer ones:
-[LoRa](https://github.com/CardputerZero/Cap-LoRa-1262/releases) and [Sub-GHz](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases).
+[Where This Comes From](../../../apps/messages/README.md#where-this-comes-from) shows how we know what these apps send.
 
 ### Write and Talk in Private
 
@@ -100,7 +110,7 @@ also while you are in Chat or in another app.
 | `Old` beside a text, or `Old Text: Is It a Copy?` | It was written more than 10 minutes ago. Someone may have recorded it and sent it again, or a clock is wrong. |
 | `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. |
 | `This needs a radio cap.` | Connect a cap, as above. |
-| Someone with the official app doesn't get your texts. | Compare the version and the region with the table above. Go nearer: Public has to send with little power in North America and Australia. |
+| Someone with the official app doesn't get your texts. | Compare the version and the region with [the tables above](#write-with-the-official-apps). Go nearer: Public has to send with little power in North America and Australia. |
 | `Private channels are paused.` | With the LoRa cap, Messages hears either Public or the private channels. Open a private one to hear those again. |
 | `Voice needs a private channel.` | Public is too slow for voice. Open a private channel. |
 | `Voice needs the LoRa cap.` | Sub-GHz is too slow for voice. Write a text. |

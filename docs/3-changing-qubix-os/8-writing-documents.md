@@ -42,8 +42,8 @@ These were made on Dec 22, 2026. Before, ten long guides lay in one folder, and 
 5. The last line leads to the next page, and back to the page of the folder.
 
 **The page of an app for users** always has the same parts, and leaves out the empty ones. They are a picture, one sentence on what the app
-does, Keys, How To with one part for each thing that people want, If It Doesn't Work, Good to Know, and Not Yet. It never mentions source code, the test
-copy or `./qubix`.
+does, Keys, How To with one part for each thing that people want, If It Doesn't Work, Good to Know, and Not Yet. It never mentions our source code, the test
+copy or `./qubix`. Where an app works with one that others made, it names that app exactly, with its version, its package and a link to its source.
 
 **The page with the design of an app** has What It Does Now, Decisions as a table of choices and reasons, How It Works with links to the source, Tested,
 and Ideas. It leaves out how a decision came about.

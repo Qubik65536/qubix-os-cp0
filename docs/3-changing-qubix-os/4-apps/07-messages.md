@@ -46,7 +46,16 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 each country decides which frequencies are free, for example 902 to 928 MHz in North America and 863 to 870 MHz in Europe. A LoRa receiver must also
 have the same width, spreading factor and sync word as the sender, or it hears only noise.
 
-So Public uses exactly what the official apps use, and private channels have settings of their own:
+**The official apps** are the two chat apps that M5Stack made for the caps. No other app is meant by the name on this page:
+
+| Cap | Tile in the Stock Launcher | Source Code | Works with Public from |
+| --- | --- | --- | --- |
+| LoRa | **LoRa** | [Cap-LoRa-1262](https://github.com/CardputerZero/Cap-LoRa-1262) | 1.0.3 |
+| CC1101 | **SubG Chat** | [Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat) | 1.0.2 |
+
+The stock launcher once had a LoRa page of its own. It has been off since version 0.6.90, and its tile **LoRa** opens the app above.
+
+So Public uses exactly what these apps use, and private channels have settings of their own:
 
 | North America | Public over LoRa | Private over LoRa | All over Sub-GHz |
 | --- | --- | --- | --- |
@@ -64,11 +73,13 @@ with Messages tries its own keys on each packet. If none fits, it drops the pack
 | Messages, in the Channel | It shows the text. | It shows the text. |
 | Messages, not in the Channel | It shows the text. | It shows nothing. |
 | The Official App, Set to the Same Region or Frequency | It shows the text and the name. | It shows nothing. |
-| The Official App in Version 1.0.1, and the LoRa Page of the Stock Launcher | They only know 868.0 MHz. That fits the Sub-GHz chat in Europe, and nothing else. | They show nothing. |
+| The Official App in Version 1.0.1, and the Old LoRa Page of the Stock Launcher | They only know 868.0 MHz. That fits SubG Chat in Europe, and nothing else. | They show nothing. |
 
-The official LoRa app needs version 1.0.3 for its regions, and the official Sub-GHz chat 1.0.2 for its list of frequencies. Their formats and settings were
-read in their source, in versions 1.0.5 and 1.0.3. On Dec 22, 2026 the code of those apps was run against
-ours: each side read about 6,000 packets of the other exactly as they were written, and theirs dropped all 13,433 private ones.
+LoRa needs version 1.0.3 for its regions, and SubG Chat 1.0.2 for its list of frequencies.
+
+**How we know this:** Everything about the official apps was read in their source code, and their code was run against ours.
+[Where This Comes From](../../../apps/messages/README.md#where-this-comes-from) names the file and the lines for each fact, and says what nobody has tried yet.
+The private channels are our own design, and no other app has them.
 
 ## Decisions
 

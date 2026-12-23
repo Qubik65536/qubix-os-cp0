@@ -1,5 +1,6 @@
 //! The messages of the public channel, in the format of the official chat apps of the two caps, so that people
-//! who use those read ours, and we read theirs. Source: the maker's Cap-LoRa-1262 and Cap-CC1101-SubG-Chat.
+//! who use those read ours, and we read theirs. "Where This Comes From" in the README of Messages
+//! has the files and lines of their source, Cap-LoRa-1262 and Cap-CC1101-SubG-Chat by M5Stack.
 //!
 //!     name      0x80 + its length, then 1 to 10 printable ASCII characters
 //!     LoRa      [name] text, 127 bytes at most

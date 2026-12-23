@@ -61,7 +61,7 @@ The app runs its programs `c2enc 1300` and `c2dec 1300` of the Debian package `c
 
 ### The Packets
 
-**Public** has the formats of the official apps. `:3` means three bytes, and the name is optional.
+**Public** has the formats of [the official apps](#where-this-comes-from). `:3` means three bytes, and the name is optional.
 
 | Radio | Packet | Layout | Limit |
 | --- | --- | --- | --- |
@@ -165,6 +165,47 @@ holds one packet, so the app reads it before the next one can come.
 | --- | --- |
 | North America, Australia | 56.4 ms |
 | Europe | 72.3 ms |
+
+## Where This Comes From
+
+"The official apps" are the two chat apps that M5Stack made for the caps. Both have the MIT licence, and none of their code is here.
+
+| App | Repository | Version That Was Read | Package |
+| --- | --- | --- | --- |
+| **LoRa** | [CardputerZero/Cap-LoRa-1262](https://github.com/CardputerZero/Cap-LoRa-1262) | [1.0.5](https://github.com/CardputerZero/Cap-LoRa-1262/tree/v1.0.5) | `m5cardputerzero-cap-lora-1262` |
+| **SubG Chat** | [CardputerZero/Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat) | [1.0.3](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/tree/v1.0.3) | `m5cardputerzero-cap-cc1101-subg-chat` |
+
+**Read in their source,** on Dec 22, 2026. There is no document of the formats, so the code is the only source:
+
+| Fact | Where It Is |
+| --- | --- |
+| LoRa: Name, Reply and Text, and Their Limits | [lora_chat_protocol.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/models/lora_chat_protocol.hpp#L11-L93) |
+| LoRa: 125 kHz and SF12 | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L10-L14) |
+| LoRa: The Regions, and the Frequency in the Middle of Each | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L47-L95) |
+| LoRa: Sync Word 0x34, Coding Rate and Preamble | [cap_lora_1262.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/cap_lora_1262.hpp#L45-L49) |
+| SubG Chat: Text, Acknowledgement and Damaged Packets | [chat_protocol.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.cpp#L10-L115) |
+| SubG Chat: 56 Bytes for a Text and 10 for a Name | [chat_protocol.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.hpp#L12-L13) |
+| SubG Chat: 240 ms before an Answer, and Five Attempts | [radio_worker.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_worker.cpp#L23-L27) |
+| SubG Chat: The Four Frequencies | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L10) |
+| SubG Chat: Speed, Deviation and Filter | [cc1101.h](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.h#L20-L27) |
+| SubG Chat: 2-FSK, Sync Word 0x12AD, Length and CRC | [cc1101.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.cpp#L333-L357) |
+
+**Older versions:**
+
+| Fact | Where It Is |
+| --- | --- |
+| LoRa 1.0.1 only has 868.0 MHz. | [cap_lora_1262.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.1/src/lora/cap_lora_1262.hpp#L46) |
+| LoRa 1.0.3 is the first with regions. Its format and radio settings are those of 1.0.5. | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.3/src/lora/lora_radio_settings.hpp#L9-L61) |
+| SubG Chat 1.0.1 only has 868.0 MHz. | [cc1101_chat_types.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.1/src/core/cc1101_chat_types.hpp#L62) |
+| SubG Chat 1.0.2 is the first with four frequencies. Its format is that of 1.0.3. | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.2/src/radio/radio_settings.hpp#L10) |
+| The stock launcher had a LoRa page at 868.0 MHz. It has been off since version 0.6.90, and its code moved to the app LoRa. | [The change that turned it off](https://github.com/CardputerZero/launcher/commit/91876df), and [the one that removed it](https://github.com/CardputerZero/launcher/commit/9bbef1d) |
+
+**Tried with their code:** The files with the formats were built on a computer, and packets went both ways. Theirs read 12,000 public packets of ours, and ours
+read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped all 13,433 parts of private packets as damaged.
+
+**Not known yet:** No text has gone over the air between Messages and an official app. That the radios hear each other follows from equal settings, and is not tried.
+
+**Our own:** the private channels, their packets, the voice, and their radio settings. The limits of power and time come from [the law](#regions), not from the official apps.
 
 ## Files and Settings
 
