@@ -68,7 +68,8 @@ details.
 > power the LoRa cap without its antenna. **GPS, Listener and the other apps for caps haven't been tried with their
 > hardware yet.**
 
-**The emulator has no hardware.** Let your app read a sample instead, from the file that an
+**The emulator uses no hardware,** even on a Linux computer that has some. Ask `kit.hardware.mayUse` before your app opens a
+device or changes the system: it says no in the emulator, unless you set `QUBIX_HARDWARE=real`. Let your app read a sample instead, from the file that an
 environment variable names, as GPS does with `QUBIX_GPS`. Then you can work without the device, and
 your tests can use the same sample. Give the whole path, because the emulator starts in its own
 folder:

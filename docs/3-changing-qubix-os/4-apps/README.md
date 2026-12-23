@@ -84,6 +84,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 
 | Variable | App | What It Gives |
 | --- | --- | --- |
+| `QUBIX_HARDWARE` | All Apps | It says whether an app may use the real hardware and change the system. `real` allows it in the emulator, and `none` forbids it on the device. Without it only the device allows it. |
 | `QUBIX_LINUX_ROOT` | Apps That Read Files of Linux, Such as Network | It gives a folder that stands in for `/`, such as `apps/network/sample`. |
 | `QUBIX_WIFI_SCAN` | Network | It gives a file in the format of `iw dev wlan0 scan`. |
 | `QUBIX_SSH_PINS` | SSH | It gives the file of pinned hosts. |

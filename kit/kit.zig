@@ -50,6 +50,8 @@ pub const dial = @import("dial.zig");
 pub const example = @import("example.zig");
 /// Places on the Earth: distance, bearing, and where to look for something in the sky.
 pub const geo = @import("geo.zig");
+/// Whether an app may touch the hardware and the system: yes on the device, no in the emulator.
+pub const hardware = @import("hardware.zig");
 /// A second run of the app's own program, with root if it needs it, for a change of the system
 /// that is put back when the app ends.
 pub const helper = @import("helper.zig");

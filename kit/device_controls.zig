@@ -17,6 +17,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Job = @import("command.zig").Job;
 const events = @import("event.zig");
+const hardware = @import("hardware.zig");
 const sameKey = @import("held_keys.zig").sameKey;
 const settings = @import("settings.zig");
 const Switches = @import("switches.zig").Switches;
@@ -160,10 +161,7 @@ pub const DeviceControls = struct {
 
     /// Finds what this computer has. The levels are those of the settings until `refresh`.
     pub fn init(io: std.Io, environment: *const std.process.Environ.Map, settings_path: ?[]const u8, values: *const Values) DeviceControls {
-        const is_emulated = for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "CARDPUTER_FB", "CARDPUTER_INPUT" }) |name| {
-            if (environment.get(name) != null) break true;
-        } else false;
-        const is_device = builtin.os.tag == .linux and !is_emulated;
+        const is_device = builtin.os.tag == .linux and hardware.mayUse(environment);
         return .{
             .io = io,
             .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null,

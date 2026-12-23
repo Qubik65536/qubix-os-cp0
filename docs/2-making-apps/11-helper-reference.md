@@ -27,6 +27,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 
 | Helper | What It Does |
 | --- | --- |
+| [`kit.hardware`](../../kit/hardware.zig) | `mayUse` says whether an app may touch the hardware and change the system: yes on the device, and no in the emulator, unless `QUBIX_HARDWARE=real` is set. |
 | [`kit.helper`](../../kit/helper.zig) | It runs the app's own program a second time for a change of the system that must be put back later, [as root if it needs it](../3-changing-qubix-os/3-system/08-password-prompt.md#a-step-that-needs-root). |
 | [`kit.Password`](../../kit/password.zig) | It is the sheet that asks for the user's password when such a step needs it. [Asking for the Password](../3-changing-qubix-os/3-system/08-password-prompt.md#asking-for-the-password) says what happens to the password. |
 | [`kit.apt`](../../kit/apt.zig) | It runs `apt-get` as root, reads its progress, and says in plain words why it failed. |
