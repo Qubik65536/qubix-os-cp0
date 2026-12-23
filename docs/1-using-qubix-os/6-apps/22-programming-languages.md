@@ -70,13 +70,22 @@ These four apps are for programming languages. You write a program on the device
 | Python | `~/python` | `python3` | Yes |
 | OCaml | `~/ocaml` | `ocaml` | No: `sudo apt install ocaml` |
 | Rust | `~/rust` | `rustc`, or `cargo` for a Project | No: `sudo apt install rustc cargo` |
-| Go | `~/golang` | `go`, and `yaegi` for the Prompt | No: `sudo apt install golang-go` |
+| Go | `~/golang` | `go`, and [`yaegi`](#the-prompt-of-go) for the Prompt | No: `sudo apt install golang-go` |
 
 - **The list** shows the newest 64 files. In Rust it also shows folders of `cargo`, Rust's tool for larger programs.
 - **File names:** A new file is called `untitled-1.py`, `untitled-2.py` and so on. Rename it in [Files](01-files.md).
 
-## Not Yet
+### The Prompt of Go
 
-`yaegi`, for the prompt of Go, comes with a release of Qubix OS, and there is none so far.
+It needs `yaegi`, a program that comes with the [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) of Qubix OS. In [Terminal](21-terminal.md), type:
+
+```sh
+curl -LO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.0/yaegi-linux-arm64.tar.gz
+tar -xzf yaegi-linux-arm64.tar.gz
+mkdir -p ~/.local/bin
+cp yaegi-linux-arm64/yaegi ~/.local/bin/
+```
+
+Then open Go again. The prompt was tried with this program on a CardputerZero on Dec 22, 2026.
 
 **Next:** [Tracker](23-tracker.md) · **Back:** [The Apps](README.md)

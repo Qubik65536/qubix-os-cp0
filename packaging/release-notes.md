@@ -21,7 +21,11 @@ Then open the **Qubix** tile in the stock launcher. The
 [install guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/1-install.md) explains each step, updates and how to remove
 it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/README.md) explains the apps.
 
+## Known Problems
+
+- An iPhone doesn't list the device when Keyboard is open. A Mac does.
+
 ## What Nobody Has Tried Yet
 
 - The apps for the caps and for a USB radio receiver ran only with simulated hardware.
-- The emulator was not tried by hand on Linux and Windows.
+- The emulator for Linux started on a simulated PC only. The one for Windows was built and tested automatically, but nobody has opened it.

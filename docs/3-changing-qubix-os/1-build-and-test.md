@@ -172,7 +172,7 @@ apps were tried, but not the emulator. A container has no display, so nobody saw
 
 ## Ready-made Programs
 
-**There is no release yet.** Every automatic build keeps its programs for 90 days. GitHub gives them only to people who are signed in:
+The [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) has them for everyone. Every automatic build of a later change also keeps its programs for 90 days. GitHub gives them only to people who are signed in:
 
 1. Open **Actions** on the page of this repository and choose **build** on the left.
 2. Choose a run with a green tick.
@@ -194,7 +194,7 @@ The [release workflow](../../.github/workflows/release.yml) builds the emulator 
 1. **Rehearse it.** Open **Actions**, choose **release**, and press **Run workflow**. It builds the downloads and keeps them with the run, and publishes nothing. Try them.
 2. **Look at the texts.** The page of the release shows [release-notes.md](../../packaging/release-notes.md), and each emulator download has [its own README](../../packaging/emulator-readme.txt).
 3. **Set the version** in `build.zig.zon`. The Debian package takes it from there, and the workflow stops when the tag says another one.
-4. **Change the pages that say that there is no release:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md), the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md) and this page.
+4. **Change the version in the pages that name it:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md) and the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md).
 5. **Push the tag,** such as `v0.1.0`. The workflow then publishes the release.
 
 [licences.py](../../scripts/licences.py) collects the licences of the libraries, fonts and words in an emulator download into its `LICENSES.txt`. The Debian package has those of its files in `/usr/share/doc/qubix-os/copyright`.

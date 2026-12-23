@@ -20,7 +20,7 @@ Rust or OCaml.
 - **`./qubix`** is one command to make apps and to put them and Qubix OS on the device.
 
 > [!IMPORTANT]
-> **Qubix OS is young, and there is no published release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
+> **Qubix OS is young. [Version 0.1.0](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) is its first release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
 > The apps for caps, tags and remotes have only run with simulated hardware. The page of each app says what was tried and what
 > doesn't work yet.
 
@@ -33,7 +33,10 @@ Rust or OCaml.
 
 ## Try It on Your Computer
 
-You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
+**Without building anything:** take the file for macOS, Linux or Windows from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), unpack it, and start
+`qubix-emulator`. The README in it helps if your system blocks it.
+
+**From the source:** You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 [rustup](https://rustup.rs). [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md) has the commands to install them, and
 the libraries that Linux needs. The first build takes a few minutes.
 
@@ -60,7 +63,13 @@ the [UI Kit Catalogue](docs/catalogue.html) with **Download raw file** on GitHub
 
 ## Put It on a Device
 
-You also need OCaml 5 with dune for `./qubix`, and `adb`: see [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md). Switch ADB on in the
+Download `qubix-os_0.1.0_arm64.deb` from the [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest), copy it to the device, and type this there:
+
+```sh
+sudo apt install ./qubix-os_0.1.0_arm64.deb
+```
+
+**From the source:** You also need OCaml 5 with dune for `./qubix`, and `adb`: see [Set Up Your Computer](docs/2-making-apps/01-set-up-your-computer.md). Switch ADB on in the
 Settings of the device, set the side switch to **Slave** and connect the right USB-C port. Then, on the computer:
 
 ```sh
@@ -117,8 +126,8 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `scripts/` | It has the `./qubix` command, in OCaml, and the scripts that make the font and the Pinyin dictionary. |
 
 Every change is built and tested on macOS, Linux and Windows, and the system is built for the
-device. No release has been published yet. Every automatic build keeps the emulator with Qubix OS and its
-apps, and the Debian package for the device, as downloads: see [ready-made programs](docs/3-changing-qubix-os/1-build-and-test.md#ready-made-programs).
+device. The [releases](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) have the emulator with Qubix OS and its apps, and the Debian package for the device. Every
+automatic build keeps them too: see [ready-made programs](docs/3-changing-qubix-os/1-build-and-test.md#ready-made-programs).
 
 ## Licence
 

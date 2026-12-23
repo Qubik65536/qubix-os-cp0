@@ -4,7 +4,7 @@ This page says how to put Qubix OS on your CardputerZero, open it, update it and
 the home screen that the device came with. Either one can start with the device.
 
 > [!IMPORTANT]
-> **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
+> **This is the first release, 0.1.0.** Its package was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
 > device started straight into Qubix OS. The [Hardware Tests](../3-changing-qubix-os/6-hardware-tests.md#15-the-installed-package) say
 > what is still open. To look at Qubix OS without installing it, use
 > [the emulator](../../README.md#try-it-on-your-computer).
@@ -17,51 +17,58 @@ the home screen that the device came with. Either one can start with the device.
     in the right USB-C port, the side switch on **Slave**, and ADB switched on in the Settings of the stock launcher.
     `adb devices` on the computer then lists the device.
   - **Wi-Fi, with SSH:** SSH gives you the command line of the device on your computer.
-- You need the package, the file that installs Qubix OS. **There is no release to download yet.** You have two ways:
-  - **Build it** on your computer, from this repository. [Set Up Your Computer](../2-making-apps/01-set-up-your-computer.md#what-you-need) says what to
-    install for that. It also needs `xz`.
-  - **Take one from an automatic build,** if you have a GitHub account:
-    [Ready-Made Programs](../3-changing-qubix-os/1-build-and-test.md#ready-made-programs) says where. Then follow
-    [Over Wi-Fi](#over-wi-fi) from step 2.
+- You need the package, the file that installs Qubix OS. Download `qubix-os_0.1.0_arm64.deb` from the
+  [newest release](https://github.com/Qubik65536/qubix-os-cp0/releases/latest). You can also [build it yourself](#build-the-package-yourself).
 
 ## Install
 
 ### Over USB
 
 1. Connect the device, as above. It also needs Wi-Fi, as it downloads what Qubix OS needs.
-2. In the folder of the repository on your computer, type:
+2. In the folder with the package on your computer, type:
 
    ```sh
-   ./qubix package --install
+   adb push qubix-os_0.1.0_arm64.deb /tmp/
+   adb shell apt-get update
+   adb shell apt-get install -y --reinstall /tmp/qubix-os_0.1.0_arm64.deb
    ```
 
-   This builds the package, copies it to the device and installs it. The first build takes some minutes.
-3. Wait for `Installed Qubix OS on the device.`
+3. Wait for `Setting up qubix-os (0.1.0) ...` and the end of the command.
 4. Restart the device once if you use Bluetooth. Wi-Fi reads its new settings only then.
 
 ### Over Wi-Fi
 
 Use the name of your user and the address of the device instead of `ada@192.0.2.7`.
 
-1. Build the package, in the folder of the repository:
+1. In the folder with the package on your computer, copy it to the device and install it:
 
    ```sh
-   ./qubix package
-   ```
-
-   It writes `zig-out/package/qubix-os_0.1.0_arm64.deb`.
-2. In the folder with that file, copy it to the device and install it:
-
-   ```sh
-   cd zig-out/package
    scp qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
    ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
    ```
 
-3. Restart the device once if you use Bluetooth.
+2. Restart the device once if you use Bluetooth.
+
+### On the Device Alone
+
+You can also do it without a computer. In a terminal on the device, type:
+
+```sh
+curl -LO https://github.com/Qubik65536/qubix-os-cp0/releases/download/v0.1.0/qubix-os_0.1.0_arm64.deb
+sudo apt install ./qubix-os_0.1.0_arm64.deb
+```
 
 **The device needs the internet for this.** `apt`, the program that installs packages, also installs what Qubix OS needs: Rime, for Chinese input, and
 programs that some apps use, such as `python3` for Python. To leave out the programs for apps, add `--no-install-recommends` after `apt install`.
+
+### Build the Package Yourself
+
+[Set Up Your Computer](../2-making-apps/01-set-up-your-computer.md#what-you-need) says what to install. It also needs `xz`. In the folder of the repository, type one of these:
+
+| Command | What It Does |
+| --- | --- |
+| `./qubix package --install` | It builds the package and installs it over USB in one step. |
+| `./qubix package` | It builds the package as `zig-out/package/qubix-os_0.1.0_arm64.deb`. Install it as above. |
 
 ## Open It
 
@@ -107,7 +114,7 @@ Next Boot  Qubix
 Install the newer package [in the same way](#install). Your apps, settings and files stay.
 
 - **Over Wi-Fi:** Add `--reinstall` after `apt install` if the version number is still the same, or `apt` keeps the old
-  one. Over USB this isn't needed.
+  one. The commands for USB have it already.
 - **A running Qubix OS** goes on with the version before, so nothing that you have open is lost. The new one starts with
   the device, or after `systemctl --user restart qubix.service`, which closes your apps.
 - **An update of the stock launcher** doesn't take the screen from Qubix OS.

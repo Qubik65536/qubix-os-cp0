@@ -51,10 +51,9 @@ The [README of the app](../../../apps/python/README.md) says how it works: the c
   ran on macOS, by hand.
 - **On the device, on Dec 21, 2026:** Python's prompt, `input()` and Ctrl+C were tested. The other languages say there which program is missing.
 - Yaegi is one static program, 43 MB on arm64. At the prompt it used about 70 MB of memory, measured on x86-64.
-- Whether `rustc` and `cargo` fit in its memory, and yaegi's prompt, **haven't been tried there**.
+- **On the device, on Dec 22, 2026:** Go's prompt was tested with the yaegi of a rehearsed release.
+- Whether `rustc` and `cargo` fit in its memory **hasn't been tried there**.
 
-## Ideas
-
-`yaegi` is to come with a release of Qubix OS, and there is no release so far.
+`yaegi` is a download of each release, since the device is too small to build it.
 
 **Next:** [Games and Demos](23-games.md) · **Back:** [The Design of the Apps](README.md)
