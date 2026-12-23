@@ -166,6 +166,15 @@
         margin: 0;
         cursor: default;
       }
+      /* The frame says that the screen has the keys, also after a click. */
+      #screen canvas:focus {
+        outline: 2px solid #ff9b5d;
+        outline-offset: 2px;
+      }
+      #leave {
+        font-size: 14px;
+        margin: 10px 0 0;
+      }
       #keys {
         gap: 6px;
         padding: 9px 0;
@@ -283,7 +292,17 @@
       </nav>
     </header>
     <main>
-      <article id="screen"><canvas aria-label="The Qubix catalogue app"></canvas></article>
+      <article id="screen"><canvas
+          tabindex="0"
+          role="application"
+          aria-label="The Qubix Catalogue App"
+          aria-describedby="leave"
+        ></canvas>
+        <p id="leave">
+          While the frame is orange, your keys go to the screen. Shift+Tab leaves it for the buttons above, and
+          Shift+F6 for the search below. Click the screen or press Tab to go back.
+        </p>
+      </article>
       <article>
         <div class="row"><small id="badge">ZIG CATALOGUE</small></div>
         <h2 id="status" aria-live="polite"></h2>

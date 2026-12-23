@@ -9,6 +9,8 @@ Source: [setup.js](../../../catalogue/setup.js), [tour.js](../../../catalogue/to
 1. Download the [saved page](../../walkthrough.html) and open it, or run `zig build catalogue` and open `zig-out/setup.html`.
 2. Click the screen, type `hi` and press Enter.
 3. Follow the highlighted keys. Use the buttons beside the screen for keys that your browser keeps, such as Fn+Tab. F1 stands for Fn+H.
+4. To use the page without a mouse, press **Shift+Tab** to leave the screen for the controls above, or **Shift+F6** for the buttons below. Tab alone is a key
+   of the device.
 
 **Nothing leaves the page.** Accounts, networks, the restart, recordings and photos are simulated, and the state is gone when you close it. Use made-up values.
 
@@ -41,6 +43,7 @@ Put one of these behind the address of the page:
 | Choice | Why |
 | --- | --- |
 | Setup is apart from the tour. | On an existing system the tour runs without it. |
+| The screen takes keys only while it has the focus, and has an orange frame then. | The buttons and lists of the page work from a keyboard too. |
 | The buttons for failures are beside the screen, not on it. | They belong to the preview, not to the device. |
 
 ## How It Works

@@ -1,5 +1,6 @@
 // Check the catalogue page in the browser: the index, its links, search, every entry and its
-// guide, a reset, a state picked in a guide, time, device events, both themes and the launcher.
+// guide, a reset, a state picked in a guide, time, device events, both themes, the launcher, and
+// who has the keys.
 function runChecks() {
   const check = (value, label) => {
     if (!value) throw Error(label)
@@ -110,9 +111,44 @@ function runChecks() {
   check(!same(frame(), full), 'the battery event shows')
   deliver('battery 82')
 
+  // The button, the text beside the screen and the screen change together, in both directions.
+  const panel = () => [$('live').getAttribute('aria-pressed'), $('status').textContent, $('reset').textContent].join(' / ')
+  open(slider)
   $('live').click()
   check(liveView && z.view() === 0, 'the live launcher shows Home')
+  check(panel() === 'true / Home as the Device Starts It / Reset Launcher', 'the panel of the launcher')
+  check(!document.querySelector('[data-id][aria-current=true]'), 'no demo is marked beside the launcher')
+  document.querySelector('[data-id="' + slider + '"]').click()
+  check(!liveView && panel() === 'false / Slider / Reset Demo', 'a demo ends the launcher')
   $('live').click()
+  $('live').click()
+  check(!liveView && panel() === 'false / Slider / Reset Demo', 'the button leads back to the demo')
+
+  // Keys belong to the screen only while it has the focus.
+  const key = (target, type, name, more = {}) =>
+    target.dispatchEvent(new KeyboardEvent(type, { key: name, code: name, bubbles: true, cancelable: true, ...more }))
+  z.appReset(slider)
+  draw()
+  const still = frame()
+  check(document.activeElement === screenCanvas, 'opening a demo gives the screen the keys')
+  for (const target of [document.body, $('live'), $('lookup')]) check(key(target, 'keydown', 'c'), 'the page keeps its keys')
+  check(same(frame(), still), 'keys outside the screen change nothing in it')
+  check(!key(screenCanvas, 'keydown', 'c') && !same(frame(), still), 'the screen takes its keys')
+  check(!key(screenCanvas, 'keydown', 'Tab'), 'Tab is a key of the device')
+  check(down.size === 2, 'two keys are down')
+  check(key(screenCanvas, 'keydown', 'Tab', { shiftKey: true }), 'Shift+Tab leaves the screen')
+  key(screenCanvas, 'keydown', 'F6', { shiftKey: true })
+  check(document.activeElement === $('lookup') && down.size === 0, 'Shift+F6 leads to the search, and the held keys come up')
+  $('lookup').value = 'Rating'
+  key($('lookup'), 'keydown', 'Enter')
+  check(showing().index === named('Rating') && document.activeElement === screenCanvas, 'Enter in the search opens a demo')
+  $('lookup').value = ''
+  // As from the keyboard: the focus stays on the button.
+  $('theme').focus()
+  $('theme').click()
+  $('theme').click()
+  check(document.activeElement === $('theme'), 'a button used from the keyboard keeps the focus')
+  focusScreen()
   z.appStart()
   history.replaceState(null, '', location.pathname + location.search)
   draw()

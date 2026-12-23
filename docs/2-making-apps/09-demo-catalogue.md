@@ -7,7 +7,8 @@ apps.)
 ## Open It
 
 - **In a browser, without building anything:** open the [UI kit catalogue](../catalogue.html). On GitHub,
-  take **Download raw file** and open the file.
+  take **Download raw file** and open the file. While the frame of the screen is orange, your keys go to it. Shift+Tab leaves it for
+  the buttons above, Shift+F6 for the search below, and a click or Tab goes back.
 - **As an app of your own:** make it in your language, and run it:
 
   ```sh

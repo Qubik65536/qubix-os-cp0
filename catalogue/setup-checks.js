@@ -813,6 +813,13 @@ async function checkSetup() {
   act(r, 'Enter')
   check(r.view === 'home', 'restart retry')
   resetAll()
+  // Only the screen takes keys, and Shift+F6 leaves it.
+  const outside = JSON.stringify(current().typed ?? current().trial)
+  check(document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true })), 'the page keeps its keys')
+  check(JSON.stringify(current().typed ?? current().trial) === outside, 'keys outside the screen do nothing')
+  $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', shiftKey: true, bubbles: true, cancelable: true }))
+  check(document.activeElement.tagName === 'BUTTON', 'Shift+F6 leads to the buttons')
+  $('lcd').focus({ preventScroll: true })
   $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
   check(current().letters === 'h', 'browser keyboard')
   $('pad').querySelector('button').click()

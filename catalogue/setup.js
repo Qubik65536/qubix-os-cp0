@@ -1332,9 +1332,17 @@ document.addEventListener('keyup', (e) => {
   release(start, key, key)
 })
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || ![$('lcd'), document.body].includes(e.target)) return
+  // The page keeps its own keys while the screen hasn't the focus.
+  if (e.metaKey || e.target !== $('lcd')) return
   const d = current()
   let k = e.key
+  // Tab is a key of the device. Shift+Tab goes back as in any page, and Shift+F6 goes on to the
+  // buttons. F6 alone is a key of the Terminal.
+  if (k === 'F6' && e.shiftKey) {
+    e.preventDefault()
+    document.querySelector('#pad button, #actions button, #tests button')?.focus()
+    return
+  }
   const id = d.view === 'demo' ? stopOf(d).id : null
   // Resolve combinations before the tap/hold handler. The browser may reserve
   // Ctrl+Tab or never expose Fn, so each combination also has a screen button.

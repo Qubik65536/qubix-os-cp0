@@ -110,10 +110,13 @@ WebAssembly, code that browsers run.
 
 - [bridge.zig](../../../catalogue/bridge.zig) runs the catalogue app itself. The page sends it keys, ticks and the state of the device, and draws its frames.
   So every demo is the one that the app runs.
+- The screen takes keys only while it has the focus, and its frame is orange then. Tab is a key of the device, so **Shift+Tab** leaves the screen backwards
+  and **Shift+F6** forwards, to the search or to the buttons below. A button used from the keyboard keeps the focus. After a click the screen has it again.
 - It also gives the page the list of demos: each one's kind, names, keys, expected result and source in Zig, C++, Rust and OCaml. In OCaml the demo of
   List is `list_screen.ml`.
 - [components.js](../../../catalogue/components.js) draws the panel beside the screen: links to the kit and to the example, a stable link such as
-  `#slider`, and a reset. The list below it uses the catalogue's own search.
+  `#slider`, and a reset. **Live Launcher** changes the panel, the button and the screen together, and any demo
+  in the list ends it. The list uses the catalogue's own search.
 - [bundle.py](../../../catalogue/bundle.py) puts code, font, themes and [licences](../1-build-and-test.md#make-a-release) into the HTML file. The licences are under **Licences** at the end of
   the page. Tab goes there, Enter opens them, and the arrow keys scroll. Everywhere else the page gives these keys to the simulated device.
 

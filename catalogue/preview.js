@@ -1,5 +1,7 @@
-// Run the Zig template's catalogue in the browser, demos and all, and keep the page in step.
-ctx = $('screen').querySelector('canvas').getContext('2d')
+// Run the Zig template's catalogue in the browser, demos and all, and keep the page in step. The
+// screen gets keys only while it has the focus, so the page itself works from a keyboard too.
+const screenCanvas = $('screen').querySelector('canvas')
+ctx = screenCanvas.getContext('2d')
 let zoom = 4
 let liveView = false
 let timer = null
@@ -47,9 +49,22 @@ function showing() {
   return value < 0 ? { index: -1, guide: false } : { index: value % 1000, guide: value >= 1000 }
 }
 
+// Puts the keys on the screen.
+function focusScreen() {
+  screenCanvas.focus({ preventScroll: true })
+}
+
+// After a click with the mouse the screen has the keys again. From the keyboard the focus stays
+// on the button.
+function afterClick(event) {
+  if (event.detail > 0) focusScreen()
+}
+
 function draw() {
   if (liveView) {
+    clearTimeout(timer)
     ctx.putImageData(raster(0, 0, [], zoom), 0, 0)
+    follow()
     return
   }
   ctx.putImageData(image(z.appPaint(zoom), zoom), 0, 0)
@@ -109,8 +124,16 @@ function keyName(event) {
   return (event.ctrlKey ? 'ctrl+' : '') + base
 }
 
-document.addEventListener('keydown', (event) => {
-  if (['INPUT', 'SELECT', 'BUTTON', 'A'].includes(event.target.tagName) || event.metaKey || event.altKey) return
+screenCanvas.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.altKey) return
+  // Tab is a key of the device, so two others leave the screen: Shift+Tab goes back as in any page,
+  // and Shift+F6 goes on to the search below.
+  if (event.key === 'Tab' && event.shiftKey) return
+  if (event.key === 'F6' && event.shiftKey) {
+    event.preventDefault()
+    $('lookup').focus()
+    return
+  }
   const name = keyName(event)
   if (!name) return
   event.preventDefault()
@@ -125,6 +148,13 @@ document.addEventListener('keyup', (event) => {
   deliver('key up ' + name)
   draw()
 })
+// A key that is down comes up elsewhere.
+screenCanvas.addEventListener('blur', () => {
+  if (!down.size) return
+  for (const name of down.values()) deliver('key up ' + name)
+  down.clear()
+  draw()
+})
 
 function open(index) {
   liveView = false
@@ -134,44 +164,40 @@ function open(index) {
 }
 
 function resize() {
-  const canvas = $('screen').querySelector('canvas')
-  canvas.width = 320 * zoom
-  canvas.height = 170 * zoom
+  screenCanvas.width = 320 * zoom
+  screenCanvas.height = 170 * zoom
 }
 
-$('scale').onclick = () => {
+$('scale').onclick = (event) => {
   zoom = 5 - zoom
   $('scale').textContent = zoom === 4 ? 'Device Pixels' : 'Monitor Pixels'
-  $('scale').blur()
   resize()
   draw()
+  afterClick(event)
 }
-$('theme').onclick = () => {
+$('theme').onclick = (event) => {
   orange = !orange
   $('theme').textContent = orange ? 'Default Theme' : 'Orange Theme'
-  $('theme').blur()
   appSend('theme ' + (orange ? 'orange' : 'default'))
   send('theme ' + (orange ? 'orange' : 'default'))
   draw()
+  afterClick(event)
 }
-$('live').onclick = () => {
+$('live').onclick = (event) => {
   liveView = !liveView
   if (liveView) startFrame()
-  $('live').setAttribute('aria-pressed', liveView)
-  $('live').blur()
   draw()
+  afterClick(event)
 }
-$('reset').onclick = () => {
-  $('reset').blur()
+$('reset').onclick = (event) => {
   const { index } = showing()
-  if (index >= 0) z.appReset(index)
+  if (liveView) startFrame()
+  else if (index >= 0) z.appReset(index)
   else z.appStart()
   draw()
+  afterClick(event)
 }
-$('language').onchange = () => {
-  $('language').blur()
-  follow(true)
-}
+$('language').onchange = () => follow(true)
 
 // The device state and theme that the launcher and the catalogue share.
 startFrame()
@@ -181,3 +207,4 @@ build()
 const linked = entries.find((entry) => '#' + entry.slug === location.hash)
 if (linked) open(linked.index)
 else draw()
+focusScreen()

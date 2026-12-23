@@ -46,7 +46,8 @@ function paragraph(label, text) {
 
 let shown = null
 
-// Shows the entry in front, or what the catalogue's own screens do. Only a change redraws it.
+// Shows the entry in front, what the catalogue's own screens do, or the launcher. Only a change
+// redraws it.
 function follow(again = false) {
   const { index, guide } = showing()
   const key = liveView ? 'live' : index + (guide ? 'g' : '')
@@ -54,8 +55,10 @@ function follow(again = false) {
   shown = key
   const about = $('about')
   about.replaceChildren()
+  $('live').setAttribute('aria-pressed', String(liveView))
+  $('reset').textContent = liveView ? 'Reset Launcher' : 'Reset Demo'
   for (const button of document.querySelectorAll('[data-id]'))
-    button.setAttribute('aria-current', String(Number(button.dataset.id) === index))
+    button.setAttribute('aria-current', String(!liveView && Number(button.dataset.id) === index))
   if (liveView) {
     $('badge').textContent = 'ZIG LAUNCHER'
     $('status').textContent = 'Home as the Device Starts It'
@@ -117,8 +120,8 @@ function build() {
         button.dataset.id = entry.index
         button.title = entry.kindLabel
         button.onclick = () => {
-          button.blur()
           open(entry.index)
+          focusScreen()
         }
         column.append(button)
       }
@@ -136,7 +139,11 @@ function build() {
   $('lookup').onkeydown = (event) => {
     if (event.key !== 'Enter') return
     const [first] = find($('lookup').value)
-    if (first !== undefined) open(first)
+    if (first === undefined) return
+    open(first)
+    // This Enter belongs to the search.
+    event.preventDefault()
+    focusScreen()
   }
   // Device events that the emulator's panel sends, here as buttons.
   const device = [
@@ -154,24 +161,25 @@ function build() {
     ['Ctrl+Space', 'ctrl+space'],
     ['Esc', 'esc'],
     ['Enter', 'enter'],
+    ['Tab', 'tab'],
   ]
   $('keys').replaceChildren()
   for (const [label, name] of keys) {
     const button = document.createElement('button')
     button.textContent = label
-    button.onclick = () => {
-      button.blur()
+    button.onclick = (event) => {
       press(name)
+      afterClick(event)
     }
     $('keys').append(button)
   }
   for (const [label, line] of device) {
     const button = document.createElement('button')
     button.textContent = label
-    button.onclick = () => {
-      button.blur()
+    button.onclick = (event) => {
       deliver(line)
       draw()
+      afterClick(event)
     }
     $('keys').append(button)
   }
