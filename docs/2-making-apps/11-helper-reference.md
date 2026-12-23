@@ -38,7 +38,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 | Helper | What It Does |
 | --- | --- |
 | [`kit.caps`](../../kit/caps.zig) | It turns on the power and the pins that a cap needs, and puts them back when the app has gone, also after a crash. |
-| [`kit.spi`](../../kit/spi.zig) | It sends and receives over SPI, the connection to the chips of the caps. It works only on Linux. |
+| [`kit.spi`](../../kit/spi.zig) | It sends and receives over SPI, the connection to the chips of the caps. It works only on Linux. One app at a time has a chip: for the next one, opening it fails. |
 | [`kit.rtl_sdr`](../../kit/rtl_sdr.zig) | It runs a program that uses a USB receiver with an RTL2832U. It starts the program again after a fault, and says what is missing. With `share`, apps [hand the receiver over](../3-changing-qubix-os/4-apps/20-radio.md#how-it-works). |
 | [`kit.place`](../../kit/place.zig) | It says where the user is: the last place that GPS kept, or one typed by hand. It also has [the screen that sets the place](../3-changing-qubix-os/4-apps/18-satellites.md#the-users-place). |
 | [`kit.geo`](../../kit/geo.zig) | It has the maths of places on the Earth: distance, direction and height in the sky, and reading a place from text. |

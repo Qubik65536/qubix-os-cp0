@@ -30,6 +30,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
 | [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
 | [17. Turn Off and Restart](#17-turn-off-and-restart) | It is open. | You need five minutes, and a watch. |
+| [18. The Tour with a Cap](#18-the-tour-with-a-cap) | It is open. | You need the CC1101 cap, and ten minutes. |
 
 ## Safety
 
@@ -38,7 +39,7 @@ Each test stands alone: do them in any order, and stop after any of them.
   which uses the same cap.
 - **Messages sends** over LoRa with up to 22 dBm, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only the antenna that came
   with the cap: [the calculation](../../apps/messages/README.md#regions) holds for that one alone, and nothing was measured. Choose the region where you are on **every**
-  device before you send: the frequencies of another one may be forbidden. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends in these tests, except NFC, whose field reaches a few centimetres.
+  device before you send: the frequencies of another one may be forbidden. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
   left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
@@ -681,5 +682,18 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 
 **If step 5 shows a light or a lit screen:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
 battery runs down.
+
+## 18. The Tour with a Cap
+
+**You need** the CC1101 cap, and ten minutes. The lessons work with samples, so the cap must do nothing. The tour was tried on a computer, but not yet with a cap.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Turn the device off, plug in the cap, and turn the device on. Write a line in Editor and save it. | Your file is there. | |
+| 2 | Press Space on Home, type `tour`, and press Enter. Press Tab for All Topics, and choose **Messages by Radio**. | The guide says that a made-up contact answers and that nothing is sent. | |
+| 3 | Press Enter, and follow the task. | Messages works with the contact, asks for no password, and lets you choose no region. The cap stays dark if it has a light. | |
+| 4 | Do **NFC Cards**, **Sub-GHz Listener** and **Infrared Remote** in the same way. | Each one shows samples. NFC doesn't notice a tag that you hold against the cap. | |
+| 5 | Do **Keyboard and Mouse**, with a computer beside you that is paired with Keyboard. | A made-up computer answers. The real one gets no key. | |
+| 6 | Leave the tour. Open Editor, and then Messages. | Your file is as before. Messages has your own channels and texts, and none of the made-up contact. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

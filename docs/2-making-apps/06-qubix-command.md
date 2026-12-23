@@ -406,7 +406,8 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `zig build device failed` | Read the error above it. If a target is missing for a Rust app, run `rustup target add aarch64-unknown-linux-gnu`. |
 
 **Home doesn't show an installed app.** Open any app and leave it with Esc. If the tile still isn't
-there, look for `left out the app in` in `./qubix log`.
+there, see [where the app went](#install-an-app): a test copy and the installed Qubix OS each have their own apps. Then look
+for `left out the app in` in `./qubix log`.
 
 **The device shows the stock launcher after a push.** The test copy has ended. `./qubix log` says
 why in its last lines, and ends with `qubix-system ended with status` and a number.

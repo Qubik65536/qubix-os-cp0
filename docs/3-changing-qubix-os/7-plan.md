@@ -11,18 +11,21 @@ A step is done when its tests pass, the documents match, and it was tried in the
 **We prepare the first release.** Every app has a first version, and Qubix OS installs on the device as a
 [Debian package](../1-using-qubix-os/1-install.md) beside the stock launcher. Before the release:
 
-1. Another agent reviews `main`. We fix what it finds.
-2. We rehearse the release once more, and try its downloads. The third rehearsal was good.
-3. We ask the owner for a yes to the version tag. The [install guide](../1-using-qubix-os/1-install.md) already links to the release, so those links only work after it.
+1. We rehearse the release once more, and try its downloads. The third rehearsal was good, but much has changed since the review.
+2. We ask the owner for a yes to the version tag. The [install guide](../1-using-qubix-os/1-install.md) already links to the release, so those links only work after it.
 
 Two tests of the owner are open:
 
 - **An iPhone and [Keyboard](4-apps/05-keyboard.md):** It connects now that it was paired with Keyboard first. The owner still tries Music after it, the last step in the [Hardware Tests](6-hardware-tests.md).
 - **Real caps:** The owner sends the first packets later, between two devices and with the official apps. This doesn't hold up the review.
 
-**How we decide** (set by the owner on Dec 22, 2026): The agent designs the screens, keeps the keys and patterns that
-Qubix OS already has, and records each choice with its reason on the page of the app or the part. Risky changes to the device and version tags need the
-owner's yes. Nothing is published to the official Store.
+**How we decide** (set by the owner on Dec 22, 2026):
+
+- **The agent decides alone** how a screen looks and works, as long as it keeps the keys and patterns that Qubix OS already has. It records each choice with its
+  reason on the page of the app or the part.
+- **The owner decides,** in a Design Round, about a new app, a new pattern or key for the whole system, and a change of something that the owner has chosen.
+- **The owner says yes first** to risky changes to the device, the first sending over a cap, and a version tag.
+- Nothing is published to the official Store.
 
 ## To Try on the Device
 
@@ -61,11 +64,9 @@ the middle.
 | Part | What It Will Do |
 | --- | --- |
 | Keyboard | A key deletes a macro. |
-| The Kit | An app that is too slow for its own clock still hears the keys. Radio got none on a simulated, very slow PC. |
 | Tracker | A key sets the tempo. |
 | Recorder | You can rename and delete a recording. |
 | Terminal | You can select and copy with the keyboard. |
-| Editor | It says when a file has changed on disk. |
 | Calculator | It understands `2pi` without a sign, `%` and factorial. |
 | Official Apps | The password prompt of Qubix OS appears when one needs `sudo`. |
 | External Keyboards | They can have layouts other than US. |
@@ -93,6 +94,12 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 
 - **Is the smoothed text sharp enough on the real display?** If not, we compare it with a pixel font.
 - **Which colour is a warning?** It must differ from orange.
+- **How strongly does Messages really send?** The [power for each region](../../apps/messages/README.md#regions) is calculated for the antennas that come with the caps. Someone with a
+  measuring receiver has to check the power and the width of the signal.
+- **May Public in Europe send on 433.92 MHz?** Now it only listens there, because its frequency lies across two bands. The official chat app also has 433.92 MHz, where the rules
+  allow 10 mW for a tenth of the time. The owner decides whether Public moves there.
+- **Are two licence texts right?** The library `rust-mac` names Apache-2.0 but has no text, so it gets the standard one. The text of SeaHash is from its former repository. Someone who knows
+  licences should look at both.
 
 ## Done
 
@@ -108,6 +115,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | Messages got private channels with a password, regions with their own airtime, and sending over the LoRa cap, which nobody has tried yet. Settings updates everything or one package. Shift and a number types a symbol. Music has a calmer minimal look and a song list with larger rows. Each app has a README about how its program works. |
 | Dec 22 | P on Home turns the device off or restarts it. Every open app saves and quits first, whoever stops Qubix OS. The titles of Messages name the radio, LoRa. |
 | Dec 22 | Messages uses the CC1101 cap too. Its public channel has the format, frequencies and settings of the official chat apps, so both can write to each other, and texts carry a name. Only simulated radios were tried. |
+| Dec 23 | Another agent reviewed `main` and reported 88 findings. We checked each one, and fixed those that were right. Apps don't overwrite or delete what they didn't make. A test, a lesson of the tour or the emulator uses no real hardware. Messages keeps a draft for each channel and sends with less power in North America and Australia. NFC shows every record. The licences of all parts come with each download. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

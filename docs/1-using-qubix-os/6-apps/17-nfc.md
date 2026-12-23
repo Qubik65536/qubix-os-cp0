@@ -60,6 +60,7 @@ If the tag has several records, NFC copies only the one you were looking at. **C
 | --- | --- |
 | You see a message to push the CC1101 cap on. | Turn the device off, push the cap on firmly, and start again. |
 | `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
+| `Another app uses the cap.` | The cap serves one app at a time. Quit the other one, such as Listener or Messages, in the App Switcher. Then open NFC again. |
 | `Another reader's field is here.` | Take phones and other NFC readers away. |
 | `The NFC chip doesn't answer.` | Quit NFC and open it again. If it stays, turn the device off and push the cap on firmly. |
 | `This tag already holds a message.` | It stays as it is. Take a blank tag. |
