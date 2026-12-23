@@ -74,11 +74,12 @@ the serial port or with I2C, so a Grove GPS and the LoRa cap's GPS can't be used
 
 | Cap | How Its Chips Are Reached |
 | --- | --- |
-| LoRa-1262 | The SX1262 sends with up to +22 dBm. An antenna switch is on when P0 of an I2C expander, a PI4IOE5V6408, is high. The GPS sends on the serial port at 115200 baud, 8N1. |
+| LoRa-1262 | The SX1262 sends with up to +22 dBm. The maker gives 3 dBi for the antenna that comes with it. An antenna switch is on when P0 of an I2C expander, a PI4IOE5V6408, is high. The GPS sends on the serial port at 115200 baud, 8N1. |
 | CC1101 | Pin 1 is POWER_EN. The CC1101 is on SPI select 1, and its GDO0 on pin 14. The antenna's path is chosen with RF_SW0, pin 12, and RF_SW1, the CC1101's GDO2. They are 0 and 1 for 315 MHz, 1 and 0 for 433 MHz, and 1 and 1 for 868 and 915 MHz. The ST25R3916's select is pin 5, and its interrupt pin 3. |
 
-**Turn the device off before you plug in or remove a cap. Never power the LoRa cap
-without its antenna, because it can break.**
+**Turn the device off before you plug in or remove a cap. Screw the antenna on the LoRa cap before
+you plug the cap in, because a cap that gets power without its antenna can break.** The CC1101 cap comes with
+three antennas: use the one for the frequency. The maker gives no number for how strong they are.
 
 The [CC1101 cap specifications](https://docs.m5stack.com/en/cap/Cap_CC1101)
 list NFC-A, NFC-B, NFC-F and NFC-V for reading and writing tags.
@@ -189,7 +190,7 @@ source or notes. Check it before relying on it.
 | CC1101 Cap, Official Chat | It sends 2-FSK with 2,400 bit/s, 25.4 kHz to each side, sync word 0x12AD and a CRC, at 315, 433.92, 868 or 915 MHz and with up to 10 dBm. Its receiver is deaf for about 0.2 s after it has sent. |
 | LoRa Cap, Official Chat | It sends with SF12, 125 kHz, coding rate 4/5, 20 symbols of preamble and sync word 0x34, at 912.5 MHz for `US`, 869.525 MHz for `EU_868` and 919.0 MHz for `ANZ`. Version 1.0.1 only has 868.0 MHz. |
 | CC1101 Cap NFC | The ST25R3916 is on `/dev/spidev0.2` with SPI mode 1. Its chip select is on GPIO22 through the overlay `spi0-spidev2-gpio22-overlay`, loaded with `dtoverlay`. While it is loaded, GPIO22 is taken, and the LoRa cap needs that pin for BUSY. |
-| CC1101 Cap Power | When GPIO26, POWER_EN, is low while the cap has 5 V, the display can freeze, as it shares the SPI bus. |
+| CC1101 Cap Power | When GPIO26, POWER_EN, is low while the cap has 5 V, the display can freeze, as it shares the SPI bus. So an app that ends leaves the pin on while something else keeps the 5 V on. |
 | Cap 5 V | It is switched with `/sys/class/leds/ext_5v_out/brightness`. Pins 1 and 3 are GPIO lines when `ext_usb_gpio_fun` is 0. |
 | Wi-Fi | The chip is a BCM43439, which is 2.4 GHz only. `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
 | USB Device Mode | It uses `dwc2` with `dtoverlay=dwc2`, and a GL852G hub is behind it. In Slave mode the hub and Ethernet drop. Back in Host mode they return in about 2 s. |
