@@ -170,6 +170,7 @@ pub fn main(init: std.process.Init) !void {
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
     messages.file = .{ .io = init.io, .path = kit.paths.config(environment, "messages.conf", &path_buffer) };
     messages.saved = messages.file.load();
+    messages.saved.useUserName(environment.get("USER") orelse environment.get("LOGNAME") orelse environment.get("USERNAME") orelse "");
     if (environment.get("QUBIX_LORA_REGION")) |name| {
         messages.saved.region = airtime.Region.parse(name) orelse blk: {
             std.log.info("QUBIX_LORA_REGION: expected north-america, europe or australia", .{});

@@ -129,7 +129,7 @@ pub const Pages = struct {
         }
         if (self.name_form.handleKey(event) != .ignored) return .none;
         if (!event.down or event.repeat or !event.is(.enter)) return .none;
-        saved.name.set(std.mem.trim(u8, self.name_form.value(.name), " "));
+        saved.chooseName(std.mem.trim(u8, self.name_form.value(.name), " "));
         self.page = .list;
         return .changed;
     }
@@ -205,7 +205,7 @@ pub const Pages = struct {
             item.* = if (row == all - 1)
                 .{ .label = "Region", .value = if (saved.region) |region| region.label() else "Not Chosen" }
             else if (row == all - 2)
-                .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "Not Set" }
+                .{ .label = "Your Name", .value = if (saved.name.get().len > 0) b.format("{s}", .{saved.name.get()}) else "None" }
             else if (row == all - 3)
                 .{ .label = "Add a Channel" }
             else if (row == 0)

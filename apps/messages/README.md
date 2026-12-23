@@ -224,7 +224,7 @@ The first lines of [main.zig](src/main.zig) show the values.
 | What | Limit | Why |
 | --- | --- | --- |
 | A Text | 120 Bytes in Private Channels, 116 in Public over LoRa, 56 with the Name over Sub-GHz | A short packet arrives more often. The official apps set the other two. |
-| Your Name | 10 Characters of ASCII | The official apps take no more. |
+| Your Name | 10 Characters of ASCII | The official apps take no more. A longer user name is cut, and one with other characters, or `root`, isn't used. |
 | A Turn | 6 s | Only one person can talk at a time. |
 | Kept Messages | 64 for All Channels | They are only in memory, until the app ends. |
 | Private Channels | 8 | Every key is tried for each packet. |

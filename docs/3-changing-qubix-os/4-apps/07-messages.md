@@ -95,7 +95,8 @@ The private channels are our own design, and no other app has them.
 | A private packet over Sub-GHz begins like a text with the number zero. | The official app drops it as damaged. Any other start would show as a text of strange letters. |
 | One app has both radios and finds the cap by itself. | You can only plug in one cap. The keys and channels are the same. |
 | Texts in Public over LoRa end with `Sent`, not `OK`. | The official app doesn't answer, so `OK` would be a guess. |
-| Names are optional, and also go into private channels. | The official apps have them. Without a name nobody learns who you are. |
+| Your name is that of the user on the device until you change it. It also goes into private channels. | Others see at once who writes, and there is nothing to set up. The owner chose this. |
+| A cleared name stays cleared. | Without a name nobody in Public learns who you are. |
 | In North America Public sends with -4 dBm over LoRa, and -6 dBm over Sub-GHz. | A signal narrower than 500 kHz may not be stronger there. [The README](../../../apps/messages/README.md#regions) has the rules. |
 
 **Channels and regions** (Dec 22, 2026):

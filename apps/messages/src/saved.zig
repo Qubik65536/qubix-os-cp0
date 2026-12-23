@@ -22,10 +22,25 @@ pub const Saved = struct {
     region: ?airtime.Region = null,
     /// What others see in front of a text. Empty for no name.
     name: kit.Text(public.max_name) = .{},
+    /// The user has set the name, or cleared it. Until then it is that of the user on this device.
+    has_chosen_name: bool = false,
     joined: [links.max_channels]channels.Channel = undefined,
     count: usize = 0,
     /// The channel in use.
     current: channels.Id = channels.open_id,
+
+    pub fn chooseName(self: *Saved, name: []const u8) void {
+        self.name.set(name);
+        self.has_chosen_name = true;
+    }
+
+    /// Takes the name of the user on this device while none was chosen. It is cut to what a packet has room
+    /// for. One with other characters than a packet may have is left out, and so is root, which names nobody.
+    pub fn useUserName(self: *Saved, user: []const u8) void {
+        const name = user[0..@min(user.len, public.max_name)];
+        if (self.has_chosen_name or !public.isName(name) or std.mem.eql(u8, name, "root")) return;
+        self.name.set(name);
+    }
 
     pub fn list(self: *const Saved) []const channels.Channel {
         return self.joined[0..self.count];
@@ -62,8 +77,8 @@ pub const Saved = struct {
         if (std.mem.eql(u8, line[0..space], "region")) {
             self.region = airtime.Region.parse(value) orelse return null;
         } else if (std.mem.eql(u8, line[0..space], "name")) {
-            if (!public.isName(value)) return null;
-            self.name.set(value);
+            if (value.len > 0 and !public.isName(value)) return null;
+            self.chooseName(value);
         } else if (std.mem.eql(u8, line[0..space], "use")) {
             self.current = std.fmt.parseInt(channels.Id, value, 10) catch return null;
         } else if (std.mem.eql(u8, line[0..space], "channel")) {
@@ -87,7 +102,7 @@ pub const Saved = struct {
     fn write(self: *const Saved, out: *std.Io.Writer) !void {
         try out.writeAll(header);
         if (self.region) |region| try out.print("region {s}\n", .{region.key()});
-        if (self.name.get().len > 0) try out.print("name {s}\n", .{self.name.get()});
+        if (self.has_chosen_name) try out.print("name {s}\n", .{self.name.get()});
         for (self.list()) |*joined| try out.print("channel {x} {s}\n", .{ &joined.key, joined.name.get() });
         if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
     }
@@ -126,6 +141,28 @@ pub fn example(name: []const u8, byte: u8) channels.Channel {
     return .{ .name = .init(name), .key = @splat(byte) };
 }
 
+test "the name is that of the user until another one is chosen, or none" {
+    var saved: Saved = .{};
+    var buffer: [max_file_size]u8 = undefined;
+    for ([_][2][]const u8{ .{ "ada", "ada" }, .{ "ada_lovelace", "ada_lovela" }, .{ "", "" }, .{ "root", "" }, .{ "zo\u{eb}", "" } }) |case| {
+        saved = .{};
+        saved.useUserName(case[0]);
+        try std.testing.expectEqualStrings(case[1], saved.name.get());
+        // It isn't written down, so it follows the user.
+        var out: std.Io.Writer = .fixed(&buffer);
+        try saved.write(&out);
+        try std.testing.expect(!Saved.parse(out.buffered()).has_chosen_name);
+    }
+    for ([_][]const u8{ "Grace", "" }) |chosen| {
+        saved.chooseName(chosen);
+        var out: std.Io.Writer = .fixed(&buffer);
+        try saved.write(&out);
+        var loaded: Saved = .parse(out.buffered());
+        loaded.useUserName("ada");
+        try std.testing.expectEqualStrings(chosen, loaded.name.get());
+    }
+}
+
 test "region, name and channels come back from the file, which only the user can read" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -136,7 +173,7 @@ test "region, name and channels come back from the file, which only the user can
     defer std.testing.allocator.free(path);
     const file: File = .{ .io = io, .path = path };
     try std.testing.expectEqual(0, file.load().count);
-    var saved: Saved = .{ .region = .europe, .name = .init("Ada 2") };
+    var saved: Saved = .{ .region = .europe, .name = .init("Ada 2"), .has_chosen_name = true };
     for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
     try std.testing.expect(!saved.add(example("One Too Many", 99)));
     try std.testing.expect(saved.add(saved.joined[3]));

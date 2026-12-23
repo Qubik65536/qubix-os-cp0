@@ -31,7 +31,8 @@ same cap. A **private channel** with a password is only for those who know it.
 2. Plug in the LoRa cap with its antenna, or the CC1101 cap for Sub-GHz.
 3. Turn the device on and open Messages. The title says which radio it uses: `LoRa` or `Sub-GHz`.
 4. Press **Esc** for Channels, and open **Region**. Choose where you are now: the rules for radios differ.
-5. Open **Your Name** if others should see who writes. It has up to 10 letters.
+5. Look at **Your Name**: others see it in front of your texts, also in Public. It is your user name until you change it, up to 10 letters.
+   To send without a name, clear it.
 
 > [!WARNING]
 > Never power the LoRa cap without its antenna: it can break.
