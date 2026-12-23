@@ -50,7 +50,13 @@ When RMC is not valid or GGA has the quality 0, there is no **fix**, which is a 
   its newest point is always there.
 - The file is **GPX 1.1**, an XML format that map programs read. Each stretch is a `trkseg`, and each point has latitude, longitude, altitude and the time in UTC.
 
-The track is written only when the recording stops. If the app is ended before that, the track is lost.
+The track is written when the recording stops, also when the app is closed or the system ends. The file has the mode `0600`, so other users of the device can't read it.
+
+A **draft** covers what goes wrong. It is the same file in the state folder of the app, written under another name first, so that there is always a whole one.
+
+- **While it records,** GPS writes the draft every 5 minutes. A crash or a power cut costs what came after the last one.
+- **When `~/tracks` can't be written,** GPS writes the draft at once. The track stays on the screen until it is saved or discarded.
+- **At the next start,** GPS moves its drafts to `~/tracks` and says so. A draft that can't go there stays.
 
 ### In the Background
 
@@ -62,8 +68,10 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 | Path or Variable | What It Is |
 | --- | --- |
 | `~/tracks/track-20261219-120000.gpx` | It is a track, named by the local time at which it started. A second one of the same second gets `-2`, and so on up to `-99`. |
+| `~/.local/state/qubix/gps/` | It has the drafts of tracks that aren't in `~/tracks` yet. |
 | `~/.local/state/qubix/last-fix` | It has the last fix. |
-| `QUBIX_GPS` | It names another port, or a file of sentences. A port keeps the speed that the system has set. A file is played one second at a time, and starts over at its end. |
+| `QUBIX_HARDWARE` | With `none`, as in the emulator, GPS neither switches power nor opens `/dev/serial0`, and `--check` says so. |
+| `QUBIX_GPS` | It names another port, or a file of sentences. It counts in the emulator too, as you chose it. GPS doesn't switch the power of such a port. A port keeps the speed that the system has set. A file is played one second at a time, and starts over at its end. |
 
 ## Limits
 
@@ -78,7 +86,9 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 
 - After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If nothing ever came, it says `The GPS says nothing.`
 - When the port cannot be opened, it says `There is no GPS.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`.
-- A track that cannot be saved gives a notification with the reason, such as `Not saved. ~/tracks is read-only.` A file that fails part way is removed.
+- A track that cannot be saved gives a notification with the reason, such as `Not saved. ~/tracks is read-only.` A file that fails part way is removed. The track stays, and Enter tries again.
+- When there is no room for a draft either, Esc asks before it leaves, as the track would be lost.
+- In the emulator without `QUBIX_GPS`, it says that real hardware is off.
 
 ## Run and Test
 

@@ -1,7 +1,12 @@
 //! GPX 1.1, the XML format that map and fitness programs read tracks from. A recorded track
 //! is one trk, with a trkseg for each stretch with a fix and each point's position, altitude
 //! and UTC time. Saved tracks go to ~/tracks, named by the local time the recording started.
+//! Only the user can read them, as they show where someone lives and goes.
+//!
+//! A draft is the same file in the state folder of the app, for a track that isn't in ~/tracks yet.
+//! What a crash, or a folder that couldn't be written, leaves there is moved by the next start.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const tracks = @import("track.zig");
@@ -9,6 +14,13 @@ const tracks = @import("track.zig");
 const Track = tracks.Track;
 
 pub const folder_name = "tracks";
+/// The user alone reads and writes a track.
+const private: std.Io.File.Permissions = if (builtin.os.tag == .windows) .default_file else .fromMode(0o600);
+/// The name of a track without the number of a second one.
+const name_length = "track-20261219-120000.gpx".len;
+const Name = [name_length]u8;
+/// The most drafts that one start moves. More than one is rare.
+const max_drafts = 8;
 
 /// Days from Jan 1, 1970 to a date, for the dates receivers send.
 fn daysFromCivil(year: i64, month: i64, day: i64) i64 {
@@ -54,24 +66,30 @@ pub fn write(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!vo
     );
 }
 
-const Content = fn (*std.Io.Writer, *const Track) std.Io.Writer.Error!void;
+/// The name of a track that started at this local time.
+fn nameAt(started: kit.time.DateTime) Name {
+    const t = started;
+    var name: Name = undefined;
+    _ = std.fmt.bufPrint(&name, "track-{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}.gpx", .{ t.year, t.month, t.day, t.hour, t.minute, t.second }) catch unreachable;
+    return name;
+}
 
-/// Writes the track with `content` to a new file in ~/tracks and returns its name. Two in the
-/// same second get a number.
-fn saveWith(comptime content: Content, io: std.Io, home: []const u8, started: kit.time.DateTime, track: *const Track, name_buffer: *[48]u8) ![]const u8 {
+/// Writes `subject` with `content` to a new file in ~/tracks and returns its name. A second one
+/// with the same name gets a number.
+fn saveWith(comptime content: anytype, io: std.Io, home: []const u8, wanted: *const Name, subject: anytype, name_buffer: *[48]u8) ![]const u8 {
     if (home.len == 0) return error.NoHomeFolder;
     var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
     defer home_folder.close(io);
     try home_folder.createDirPath(io, folder_name);
     var folder = try home_folder.openDir(io, folder_name, .{});
     defer folder.close(io);
-    const t = started;
+    const stem = wanted[0 .. wanted.len - ".gpx".len];
     for (1..100) |number| {
         const name = if (number == 1)
-            try std.fmt.bufPrint(name_buffer, "track-{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}.gpx", .{ t.year, t.month, t.day, t.hour, t.minute, t.second })
+            try std.fmt.bufPrint(name_buffer, "{s}", .{wanted})
         else
-            try std.fmt.bufPrint(name_buffer, "track-{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}-{d}.gpx", .{ t.year, t.month, t.day, t.hour, t.minute, t.second, number });
-        const file = folder.createFile(io, name, .{ .exclusive = true }) catch |err| switch (err) {
+            try std.fmt.bufPrint(name_buffer, "{s}-{d}.gpx", .{ stem, number });
+        const file = folder.createFile(io, name, .{ .exclusive = true, .permissions = private }) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
             else => return err,
         };
@@ -80,15 +98,81 @@ fn saveWith(comptime content: Content, io: std.Io, home: []const u8, started: ki
         defer file.close(io);
         var buffer: [4096]u8 = undefined;
         var writer = file.writer(io, &buffer);
-        content(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
+        content(&writer.interface, subject) catch return writer.err orelse error.WriteFailed;
         writer.interface.flush() catch return writer.err orelse error.WriteFailed;
+        // The draft goes after this, so the track has to be on the disk.
+        try file.sync(io);
         return name;
     }
     return error.PathAlreadyExists;
 }
 
 pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *const Track, name_buffer: *[48]u8) ![]const u8 {
-    return saveWith(write, io, home, started, track, name_buffer);
+    return saveWith(write, io, home, &nameAt(started), track, name_buffer);
+}
+
+/// Keeps a track in the folder of the drafts, in place of its last draft once the new one is whole.
+pub fn keepDraft(io: std.Io, drafts: []const u8, started: kit.time.DateTime, track: *const Track) !void {
+    var folder = try std.Io.Dir.cwd().createDirPathOpen(io, drafts, .{});
+    defer folder.close(io);
+    const name = nameAt(started);
+    var file = try folder.createFileAtomic(io, &name, .{ .permissions = private, .replace = true });
+    defer file.deinit(io);
+    var buffer: [4096]u8 = undefined;
+    var writer = file.file.writer(io, &buffer);
+    write(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
+    writer.interface.flush() catch return writer.err orelse error.WriteFailed;
+    try file.file.sync(io);
+    try file.replace(io);
+}
+
+/// Deletes the draft of a track that is saved or discarded.
+pub fn deleteDraft(io: std.Io, drafts: []const u8, started: kit.time.DateTime) void {
+    var folder = std.Io.Dir.cwd().openDir(io, drafts, .{}) catch return;
+    defer folder.close(io);
+    folder.deleteFile(io, &nameAt(started)) catch {};
+}
+
+fn copyBytes(writer: *std.Io.Writer, draft: *std.Io.Reader) std.Io.Writer.Error!void {
+    _ = draft.streamRemaining(writer) catch return error.WriteFailed;
+}
+
+/// What became of the drafts that an earlier run left.
+pub const Recovered = struct {
+    saved: usize = 0,
+    /// Why one of them is still a draft.
+    problem: ?anyerror = null,
+};
+
+/// Moves the drafts to ~/tracks. One that can't go there stays a draft. The name of the last one
+/// that was saved is at the start of the buffer.
+pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[48]u8) Recovered {
+    var result: Recovered = .{};
+    var folder = std.Io.Dir.cwd().openDir(io, drafts, .{ .iterate = true }) catch return result;
+    defer folder.close(io);
+    // Deleting while it looks could skip entries, so it collects them first.
+    var names: [max_drafts]Name = undefined;
+    var count: usize = 0;
+    var entries = folder.iterate();
+    while (entries.next(io) catch null) |entry| {
+        if (count == names.len or entry.name.len != name_length) continue;
+        if (!std.mem.startsWith(u8, entry.name, "track-") or !std.mem.endsWith(u8, entry.name, ".gpx")) continue;
+        names[count] = entry.name[0..name_length].*;
+        count += 1;
+    }
+    for (names[0..count]) |*name| {
+        const draft = folder.openFile(io, name, .{}) catch continue;
+        defer draft.close(io);
+        var buffer: [4096]u8 = undefined;
+        var reader = draft.reader(io, &buffer);
+        _ = saveWith(copyBytes, io, home, name, &reader.interface, name_buffer) catch |err| {
+            result.problem = err;
+            continue;
+        };
+        folder.deleteFile(io, name) catch {};
+        result.saved += 1;
+    }
+    return result;
 }
 
 /// Why a track wasn't saved, in plain words for the notification.
@@ -98,6 +182,7 @@ pub fn reason(err: anyerror) []const u8 {
         error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/tracks is read-only.",
         error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
         error.PathAlreadyExists => "All its names are taken.",
+        error.NotDir => "~/tracks is no folder.",
         else => "~/tracks can't be written.",
     };
 }
@@ -178,6 +263,42 @@ test "a track with a gap is saved as GPX with two segments, and reads back" {
     try std.testing.expectEqual(1, points[1].segment);
     try std.testing.expectEqual(2, points[2].segment);
     try std.testing.expectError(error.NoHomeFolder, save(io, "", started, &test_track, &name_buffer));
+    // Nobody else may read where the user went.
+    if (builtin.os.tag != .windows) try std.testing.expectEqual(0o600, (try home.dir.statFile(io, "tracks/track-20261219-130000.gpx", .{})).permissions.toMode() & 0o777);
+}
+
+test "a draft goes to the tracks at the next start, or stays a draft" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var drafts_buffer: [1100]u8 = undefined;
+    const drafts = try std.fmt.bufPrint(&drafts_buffer, "{s}/state/gps", .{home_path});
+    var name_buffer: [48]u8 = undefined;
+    try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+    const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
+    test_track = .{};
+    test_track.add(0.0001, 0.0001, 120, 5, 43_200, null);
+    try keepDraft(io, drafts, started, &test_track);
+    test_track.add(0.0002, 0.0001, 120, 5, 43_201, null);
+    try keepDraft(io, drafts, started, &test_track);
+    const draft_path = "state/gps/track-20261219-130000.gpx";
+    if (builtin.os.tag != .windows) try std.testing.expectEqual(0o600, (try home.dir.statFile(io, draft_path, .{})).permissions.toMode() & 0o777);
+    // A file has the name of the folder, so there is nowhere to put the track.
+    try home.dir.writeFile(io, .{ .sub_path = folder_name, .data = "mine" });
+    const failed = recover(io, drafts, home_path, &name_buffer);
+    try std.testing.expectEqual(0, failed.saved);
+    try std.testing.expectEqualStrings("~/tracks is no folder.", reason(failed.problem.?));
+    _ = try home.dir.statFile(io, draft_path, .{});
+    try home.dir.deleteFile(io, folder_name);
+    try std.testing.expectEqual(Recovered{ .saved = 1 }, recover(io, drafts, home_path, &name_buffer));
+    var points: [8]ReadPoint = undefined;
+    try std.testing.expectEqual(2, try readBack(try home.dir.readFile(io, "tracks/track-20261219-130000.gpx", &test_text), &points));
+    try std.testing.expectError(error.FileNotFound, home.dir.statFile(io, draft_path, .{}));
+    try keepDraft(io, drafts, started, &test_track);
+    deleteDraft(io, drafts, started);
+    try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
 }
 
 fn writeHalf(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!void {
@@ -197,7 +318,7 @@ test "a file that fails part way is removed, and the reasons are plain words" {
     test_track.add(0.0001, 0.0001, 120, 5, 43_200, null);
     var name_buffer: [48]u8 = undefined;
     const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
-    try std.testing.expectError(error.WriteFailed, saveWith(writeHalf, io, home_path, started, &test_track, &name_buffer));
+    try std.testing.expectError(error.WriteFailed, saveWith(writeHalf, io, home_path, &nameAt(started), &test_track, &name_buffer));
     try std.testing.expectError(error.FileNotFound, home.dir.access(io, "tracks/track-20261219-130000.gpx", .{}));
     try std.testing.expectEqualStrings("The disk is full.", reason(error.NoSpaceLeft));
     try std.testing.expectEqualStrings("~/tracks is read-only.", reason(error.AccessDenied));

@@ -30,6 +30,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_GPS", "src/walk.nmea");
+    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
     run.setStdIn(.{ .bytes = "key down enter\nkey down c\nkey down c\nkey down enter\nkey down esc\n" });
     run.expectExitCode(0);
     return run;

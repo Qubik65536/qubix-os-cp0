@@ -2,6 +2,9 @@
 //! three pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
 //! A recording that stops, by Enter or Esc, is saved as a GPX file in ~/tracks. Esc while
 //! recording stays on the screen, so its notification shows; the next Esc quits.
+//!
+//! A track that can't be saved stays: Enter tries again, and only D and a question discard it.
+//! Meanwhile, and every few minutes while it records, a draft keeps it for the next start.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -42,6 +45,10 @@ const max_reads = 64;
 
 /// How long the line about a saved track shows.
 const notice_ms = 3000;
+
+/// How often a recording is kept as a draft: seldom enough not to wear out the card, as a long
+/// track has half a megabyte.
+const draft_every_ms = 5 * 60 * 1000;
 
 /// The trail's tile: about half the width, as the readings need the rest.
 const trail_width = 152;
@@ -118,6 +125,18 @@ pub const Gps = struct {
     silent_ms: u32 = 0,
     /// The home folder, where tracks are saved.
     home: []const u8 = "",
+    /// Where drafts are kept, or "" to keep none.
+    drafts: []const u8 = "",
+    /// The recording has ended, and its track isn't saved.
+    unsaved: bool = false,
+    /// The draft has the whole track.
+    is_kept: bool = false,
+    /// Time since the running recording was last kept as a draft.
+    since_draft_ms: u64 = 0,
+    /// The question before the unsaved track is discarded, if it is open.
+    question: ?kit.Confirmation = null,
+    /// The question came from Esc, so that discarding also leaves.
+    leaves: bool = false,
     /// Keeps the last fix for other apps. Without a path it keeps nothing.
     fixes: kit.place.FixKeeper = .{},
     /// The time zone that names the tracks.
@@ -206,7 +225,7 @@ pub const Gps = struct {
 
     /// Nothing has come from the port since the app opened it, so there may be no receiver.
     fn hearsNothing(self: *const Gps) bool {
-        return self.port.len > 0 and self.isSilent() and !self.was_heard and !self.recording;
+        return self.port.len > 0 and self.isSilent() and !self.was_heard and !self.recording and !self.unsaved;
     }
 
     /// One tick of a device: what it sent, or the end of the fix once it has been silent.
@@ -227,36 +246,112 @@ pub const Gps = struct {
         self.notice_left_ms = notice_ms;
     }
 
-    /// Ends the recording and saves its track. A track without a point isn't saved.
-    fn stopRecording(self: *Gps) void {
-        self.recording = false;
-        if (self.track.count == 0) return self.say("There are no points to save.", .{});
+    /// Writes the track so far to its draft.
+    fn keepDraft(self: *Gps) void {
+        self.since_draft_ms = 0;
+        self.is_kept = false;
+        if (self.drafts.len == 0 or self.track.count == 0) return;
+        gpx.keepDraft(self.io, self.drafts, self.zone.local(self.started_s), &self.track) catch |err| return std.log.info("no draft of the track: {t}", .{err});
+        self.is_kept = true;
+    }
+
+    fn deleteDraft(self: *Gps) void {
+        if (self.drafts.len > 0) gpx.deleteDraft(self.io, self.drafts, self.zone.local(self.started_s));
+    }
+
+    /// Saves the track. One that can't be saved stays, here and in its draft.
+    fn save(self: *Gps) void {
         var name: [48]u8 = undefined;
         const saved = gpx.save(self.io, self.home, self.zone.local(self.started_s), &self.track, &name) catch |err| {
             std.log.info("track not saved: {t}", .{err});
+            self.unsaved = true;
+            if (!self.is_kept) self.keepDraft();
             return self.say("Not saved. {s}", .{gpx.reason(err)});
         };
+        self.unsaved = false;
+        self.deleteDraft();
         self.say("Saved {s}.", .{saved});
     }
 
+    /// Ends the recording and saves its track. A track without a point isn't saved.
+    fn stopRecording(self: *Gps) void {
+        self.recording = false;
+        self.is_kept = false;
+        if (self.track.count == 0) return self.say("There are no points to save.", .{});
+        self.save();
+    }
+
+    fn startRecording(self: *Gps) void {
+        self.track = .{};
+        self.elapsed_ms = 0;
+        self.since_draft_ms = 0;
+        self.started_s = self.now();
+        self.recording = true;
+    }
+
+    /// Asks before the unsaved track is discarded.
+    fn ask(self: *Gps, leaves: bool) void {
+        self.leaves = leaves;
+        self.question = .init(.{
+            .message = if (leaves) "This track can't be kept. Discard it and leave?" else "Discard this track?",
+            .confirm_label = "Discard",
+            .cancel_label = "Keep",
+            .default_choice = .cancel,
+        });
+    }
+
+    fn answer(self: *Gps, event: kit.KeyEvent) kit.Action {
+        switch (self.question.?.handleKey(event)) {
+            .pending => return .none,
+            .cancelled => self.question = null,
+            .confirmed => {
+                self.question = null;
+                self.unsaved = false;
+                self.deleteDraft();
+                self.track = .{};
+                self.elapsed_ms = 0;
+                self.say("The track is discarded.", .{});
+                if (self.leaves) return .quit;
+            },
+        }
+        return .none;
+    }
+
+    /// Moves what an earlier run couldn't save to ~/tracks, and says so.
+    pub fn recoverDrafts(self: *Gps) void {
+        if (self.drafts.len == 0) return;
+        var name: [48]u8 = undefined;
+        const recovered = gpx.recover(self.io, self.drafts, self.home, &name);
+        if (recovered.problem) |err| return self.say("A track waits. {s}", .{gpx.reason(err)});
+        if (recovered.saved == 1) self.say("A track cut short was saved.", .{});
+        if (recovered.saved > 1) self.say("{d} tracks cut short were saved.", .{recovered.saved});
+    }
+
+    /// Before the app ends, whoever ends it: a track that isn't saved is, or stays as a draft.
+    pub fn close(self: *Gps) void {
+        if (self.recording) self.stopRecording() else if (self.unsaved) self.save();
+    }
+
     pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
+        // The question has every key, its repeats and releases too.
+        if (self.question != null) return self.answer(event);
         if (!event.down) return .none;
         if (event.is(.esc)) {
-            if (!self.recording) return .quit;
-            self.stopRecording();
+            if (self.recording) {
+                self.stopRecording();
+                return .none;
+            }
+            // A held Esc stops the recording, and doesn't go on to leave an unsaved track.
+            if (self.unsaved and event.repeat) return .none;
+            if (!self.unsaved or self.is_kept) return .quit;
+            self.ask(true);
             return .none;
         }
         // Held, Enter would start and stop again and again, and save a file each time.
         if (event.is(.enter) and !event.repeat) {
-            if (self.recording) {
-                self.stopRecording();
-            } else {
-                self.track = .{};
-                self.elapsed_ms = 0;
-                self.started_s = self.now();
-                self.recording = true;
-            }
+            if (self.recording) self.stopRecording() else if (self.unsaved) self.save() else self.startRecording();
         }
+        if (self.unsaved and !event.repeat and event.key == .character and std.ascii.toLower(event.key.character) == 'd') self.ask(false);
         const left = event.is(.left) or (event.key == .character and event.key.character == 'z');
         const right = event.is(.right) or (event.key == .character and event.key.character == 'c');
         const pages = std.enums.values(Page).len;
@@ -267,14 +362,19 @@ pub const Gps = struct {
 
     pub fn tickInterval(self: *const Gps) ?u32 {
         return switch (self.source) {
-            .none => null,
+            // Only the notification about an earlier track passes.
+            .none => if (self.notice_left_ms > 0) 250 else null,
             .replay => 1000,
             .device => 250,
         };
     }
 
     pub fn tick(self: *Gps, elapsed_ms: u32) void {
-        if (self.recording) self.elapsed_ms += elapsed_ms;
+        if (self.recording) {
+            self.elapsed_ms += elapsed_ms;
+            self.since_draft_ms += elapsed_ms;
+            if (self.since_draft_ms >= draft_every_ms) self.keepDraft();
+        }
         self.notice_left_ms -|= elapsed_ms;
         switch (self.source) {
             .none => {},
@@ -293,8 +393,10 @@ pub const Gps = struct {
     fn statusRow(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
         const fix = self.reading.has_fix;
         const satellites = if (self.reading.inView()) |in_view| ui.print("Sat {d}/{d}", .{ self.reading.used orelse 0, in_view }) else "Sat --";
+        const state = if (self.recording) "Rec" else if (self.unsaved) "Unsaved" else "Ready";
+        const state_width = kit.mono.measure(if (self.unsaved) state else "Ready");
         return ui.row().gap(.large).paddingX(.small).children(.{
-            ui.text(if (self.recording) "Rec" else "Ready").width(kit.mono.measure("Ready")).color(if (self.recording) .highlight else .text),
+            ui.text(state).width(state_width).color(if (self.recording or self.unsaved) .highlight else .text),
             ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
             ui.text(if (fix) "Fix" else if (self.isSilent()) "No Data" else "No Fix").color(if (fix) .name else .highlight),
             ui.spacer(),
@@ -347,6 +449,7 @@ pub const Gps = struct {
 
     pub fn view(self: *const Gps, ui: *kit.Ui) void {
         ui.title(self.page.title());
+        if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
         if (self.source == .none) {
             ui.hint("Esc", "Back");
             return ui.add(ui.emptyState("There is no GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
@@ -355,11 +458,19 @@ pub const Gps = struct {
             ui.hint("Esc", "Back");
             return ui.add(ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing comes from {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) }));
         }
-        ui.hint("Ent", if (self.recording) "Stop" else "Record");
-        ui.hint("Z/C", "Page");
-        ui.hint("Esc", if (self.recording) "Stop" else "Back");
+        if (self.question) |*question| {
+            ui.confirmation(question);
+        } else if (self.unsaved) {
+            ui.hint("Ent", "Save");
+            ui.hint("D", "Discard");
+            ui.hint("Esc", "Back");
+            ui.help(&.{.{ .key = "Z/C", .action = "Page" }});
+        } else {
+            ui.hint("Ent", if (self.recording) "Stop" else "Record");
+            ui.hint("Z/C", "Page");
+            ui.hint("Esc", if (self.recording) "Stop" else "Back");
+        }
         ui.pages(std.enums.values(Page).len, @backingInt(self.page));
-        if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
         ui.add(.{
             self.statusRow(ui),
             ui.row().grow().gap(.medium).children(.{
@@ -575,7 +686,161 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     try std.testing.expect(!gps.recording);
     try std.testing.expect(gps.notice_left_ms > 0);
     try std.testing.expectEqualStrings("Not saved. There is no home folder.", gps.notice[0..gps.notice_len]);
+}
+
+fn noticeOf(gps: *const Gps) []const u8 {
+    return if (gps.notice_left_ms > 0) gps.notice[0..gps.notice_len] else "";
+}
+
+fn renderBoth(gps: *const Gps) void {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        gps.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+}
+
+/// GPS in a home folder where ~/tracks is a file, so that no track can be saved.
+const Blocked = struct {
+    directory: std.testing.TmpDir,
+    home: [1024]u8 = undefined,
+    drafts: [1100]u8 = undefined,
+
+    fn start(self: *Blocked) !*Gps {
+        const io = std.testing.io;
+        self.* = .{ .directory = std.testing.tmpDir(.{}) };
+        try self.directory.dir.writeFile(io, .{ .sub_path = gpx.folder_name, .data = "mine" });
+        const home = self.home[0..try self.directory.dir.realPathFile(io, ".", &self.home)];
+        test_gps = .{
+            .io = io,
+            .source = .{ .replay = .{ .text = sample } },
+            .fixed_now_s = gpx.utcSeconds(.{ 2026, 12, 19 }, .{ 12, 0, 0 }),
+            .home = home,
+            .drafts = try std.fmt.bufPrint(&self.drafts, "{s}/state/gps", .{home}),
+        };
+        return &test_gps;
+    }
+
+    fn unblock(self: *Blocked) !void {
+        try self.directory.dir.deleteFile(std.testing.io, gpx.folder_name);
+    }
+
+    /// The points of a track in a file of the home folder, or null when there is none.
+    fn pointsIn(self: *Blocked, path: []const u8) ?usize {
+        var text: [32 * 1024]u8 = undefined;
+        return std.mem.count(u8, self.directory.dir.readFile(std.testing.io, path, &text) catch return null, "<trkpt ");
+    }
+};
+
+const test_track_name = "track-20261219-120000.gpx";
+const test_draft = "state/gps/" ++ test_track_name;
+
+test "a track that can't be saved stays, and Enter saves it once it can be" {
+    var blocked: Blocked = undefined;
+    const gps = try blocked.start();
+    defer blocked.directory.cleanup();
+    press(gps, .{ .named = .enter });
+    for (0..20) |_| gps.tick(1000);
+    const count = gps.track.count;
+    const distance = gps.track.distance;
+    // Held, Esc stops the recording and nothing else.
+    press(gps, .{ .named = .esc });
+    try std.testing.expectEqualStrings("Not saved. ~/tracks is no folder.", noticeOf(gps));
+    for (0..3) |_| try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    renderBoth(gps);
+    // Time passes and pages turn, and the track is still the same.
+    for (0..10) |_| gps.tick(1000);
+    press(gps, .{ .character = 'c' });
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.unsaved and !gps.recording);
+    try std.testing.expectEqual(count, gps.track.count);
+    try std.testing.expectEqual(distance, gps.track.distance);
+    try std.testing.expectEqual(count, blocked.pointsIn(test_draft).?);
+    try blocked.unblock();
+    press(gps, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Saved " ++ test_track_name ++ ".", noticeOf(gps));
+    try std.testing.expectEqual(count, blocked.pointsIn("tracks/" ++ test_track_name).?);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
+    // Now Enter records again.
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.recording);
+}
+
+test "only D and the answer Discard lose an unsaved track" {
+    var blocked: Blocked = undefined;
+    const gps = try blocked.start();
+    defer blocked.directory.cleanup();
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    press(gps, .{ .named = .enter });
+    press(gps, .{ .character = 'd' });
+    renderBoth(gps);
+    // Keep is selected, and Esc keeps too.
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.unsaved and gps.question == null);
+    press(gps, .{ .character = 'd' });
+    press(gps, .{ .named = .esc });
+    try std.testing.expect(gps.unsaved and gps.question == null);
+    try std.testing.expect(blocked.pointsIn(test_draft) != null);
+    press(gps, .{ .character = 'd' });
+    press(gps, .{ .character = 'c' });
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(!gps.unsaved);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
     try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    gps.close();
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
+}
+
+test "leaving with an unsaved track keeps its draft, and asks where there is none" {
+    var blocked: Blocked = undefined;
+    const gps = try blocked.start();
+    defer blocked.directory.cleanup();
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    press(gps, .{ .named = .enter });
+    try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    gps.close();
+    try std.testing.expectEqual(1, blocked.pointsIn(test_draft).?);
+    // The next start can't save it either, and the one after that does.
+    gps.* = .{ .io = gps.io, .home = gps.home, .drafts = gps.drafts };
+    gps.recoverDrafts();
+    try std.testing.expectEqualStrings("A track waits. ~/tracks is no folder.", noticeOf(gps));
+    renderBoth(gps);
+    try std.testing.expectEqual(250, gps.tickInterval().?);
+    try blocked.unblock();
+    gps.recoverDrafts();
+    try std.testing.expectEqualStrings("A track cut short was saved.", noticeOf(gps));
+    try std.testing.expectEqual(1, blocked.pointsIn("tracks/" ++ test_track_name).?);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
+
+    // Without a draft Esc asks, and stays unless Discard is chosen.
+    gps.* = .{ .io = gps.io, .source = .{ .replay = .{ .text = sample } } };
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    press(gps, .{ .named = .enter });
+    press(gps, .{ .named = .esc });
+    renderBoth(gps);
+    try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expect(gps.unsaved);
+    press(gps, .{ .named = .esc });
+    press(gps, .{ .character = 'c' });
+    try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
+}
+
+test "a recording that the app ends with is saved, and one is kept as a draft while it runs" {
+    var blocked: Blocked = undefined;
+    const gps = try blocked.start();
+    defer blocked.directory.cleanup();
+    try blocked.unblock();
+    press(gps, .{ .named = .enter });
+    for (0..draft_every_ms / 1000 - 1) |_| gps.tick(1000);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
+    gps.tick(1000);
+    try std.testing.expect(blocked.pointsIn(test_draft).? > 0);
+    const count = gps.track.count;
+    gps.close();
+    try std.testing.expectEqual(count, blocked.pointsIn("tracks/" ++ test_track_name).?);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
 }
 
 test "a held Enter starts one recording" {

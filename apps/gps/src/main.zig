@@ -4,6 +4,9 @@
 //! QUBIX_GPS names another place that the sentences come from: a serial port, whose speed stays
 //! as the system has set it, or a file of NMEA sentences to play back, such as src/walk.nmea in
 //! the emulator. `qubix-gps --check` says line by line what it finds of the receiver.
+//!
+//! In the emulator, and with QUBIX_HARDWARE=none, GPS neither switches power nor opens the port by
+//! itself. Naming a port in QUBIX_GPS is a choice, so that one is opened. Its power stays as it is.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -26,11 +29,13 @@ const need: []const kit.caps.Item = &.{
     .{ .switched = .{ .name = "grove_5v_out", .optional = true } },
     .power,
 };
+const hardware_off = "Real hardware is off here. QUBIX_GPS can name a file to play.";
 const port_missing = "Put enable_uart=1 in /boot/firmware/config.txt and restart.";
 
 var power: kit.caps.Power = .{};
 var problem_buffer: [200]u8 = undefined;
 var fix_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
+var drafts_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
 /// The settings of a port that only listens. By default a serial port is set up for a person at
 /// a terminal: it echoes what arrives, so every sentence would go back to the receiver. The
@@ -94,8 +99,9 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
 }
 
 /// Reads for a few seconds. It says which sentences came, not where the device is.
-fn check(io: std.Io) void {
+fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
+    if (!kit.hardware.mayUse(environment)) return out.line("hardware", "off in the emulator and with QUBIX_HARDWARE=none", .{});
     out.node("port", default_port);
     var words: [1024]u8 = undefined;
     const kernel = std.Io.Dir.cwd().readFile(io, "/proc/cmdline", &words) catch "";
@@ -151,15 +157,20 @@ fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
 
 pub fn main(init: std.process.Init) !void {
     if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
-    if (try kit.caps.Check.isAsked(init)) return check(init.io);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, init.environ_map);
     defer power.off();
     gps = .{ .io = init.io, .home = kit.paths.home(init.environ_map) orelse "", .zone = .load(init.io, init.environ_map) };
     gps.fixes.path = kit.place.fixPath(init.environ_map, &fix_path) orelse "";
+    gps.drafts = kit.paths.state(init.environ_map, "gps", &drafts_path) orelse "";
+    gps.recoverDrafts();
+    defer gps.close();
     if (init.environ_map.get("QUBIX_GPS")) |path| {
         gps.source = openSource(init.io, path) catch |err| blk: {
             std.log.info("can't read {s}: {t}", .{ path, err });
             break :blk .none;
         };
+    } else if (!kit.hardware.mayUse(init.environ_map)) {
+        gps.problem = hardware_off;
     } else if (openPort(init.io)) |port| {
         gps.source = .{ .device = port };
         gps.port = default_port;
