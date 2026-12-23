@@ -76,6 +76,9 @@ pub const Control = enum {
     }
 };
 
+/// The radios of the device, which airplane mode turns off.
+pub const Radio = enum { wifi, bluetooth };
+
 pub const default_order = [_]Control{ .wifi, .bluetooth, .airplane, .mute, .brightness, .volume, .ext_power, .grove_power };
 
 /// A setting that Search finds and Settings opens directly. Quick Controls stands for its
@@ -287,7 +290,7 @@ pub const Values = struct {
     }
 
     /// Whether a radio is on, which airplane mode prevents.
-    pub fn isRadioOn(self: *const Values, comptime radio: enum { wifi, bluetooth }) bool {
+    pub fn isRadioOn(self: *const Values, comptime radio: Radio) bool {
         return !self.airplane and @field(self, @tagName(radio));
     }
 

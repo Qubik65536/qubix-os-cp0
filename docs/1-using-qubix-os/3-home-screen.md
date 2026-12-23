@@ -114,6 +114,8 @@ Home: **Tab** puts it there.
 
 - **Airplane** turns Wi-Fi and Bluetooth off. Turning one of them on ends Airplane Mode, and the other stays off.
   Turning Airplane Mode off brings back what was on before.
+- **Airplane doesn't stop anything else.** Caps, NFC and infrared can still send. [Messages](6-apps/15-messages.md) goes on behind Home, so
+  close it and take its cap off, too, where nothing may send.
 - **Volume:** Raising it ends mute.
 - **Other controls:** The group [Quick Controls](5-settings.md#quick-controls) in Settings chooses which six are here, and in which
   order.

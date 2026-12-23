@@ -453,6 +453,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "settings-display", .events = device ++ "key down enter\nkey down x\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
     .{ .name = "settings-wireless", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-airplane", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down x\nkey down c\n", .subject = .settings },
+    .{ .name = "settings-airplane-wifi", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down x\nkey down c\nkey down f\nkey down f\nkey down f\nkey down f\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-networks", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
     .{ .name = "settings-join", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down enter\nkey down s\nkey down e\nkey down s\nkey down a\nkey down m\nkey down e\nkey down 1\nkey down 2\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-network-menu", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down tab\n", .subject = .settings, .in_documents = false },

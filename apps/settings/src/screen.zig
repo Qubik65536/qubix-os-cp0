@@ -198,7 +198,9 @@ fn currentChoice(values: *const Values, row: Row) usize {
         .volume => values.volume / settings.percent_step,
         .screen_timeout => @backingInt(values.screen_timeout),
         .theme => @backingInt(values.theme),
-        inline .mute, .wifi, .bluetooth, .airplane, .key_repeat, .external_keyboards, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
+        // What the radio does, as in the row and on Home, and not what is saved for later.
+        inline .wifi, .bluetooth => |radio| @intFromBool(values.isRadioOn(@field(kit.settings.Radio, @tagName(radio)))),
+        inline .mute, .airplane, .key_repeat, .external_keyboards, .ext_power, .grove_power => |switch_row| @intFromBool(@field(values, @tagName(switch_row))),
         else => 0,
     };
 }
@@ -227,6 +229,21 @@ fn change(values: *Values, row: Row, raise: bool) void {
         .external_keyboards => values.external_keyboards = raise,
         else => unreachable,
     }
+}
+
+/// The line above the choices of a row: what it is for, or what its value doesn't say.
+fn noteOf(values: *const Values, row: Row) []const u8 {
+    return switch (row) {
+        .wifi => if (values.airplane and values.wifi) "It comes back after Airplane Mode." else "",
+        .bluetooth => if (values.airplane and values.bluetooth) "It comes back after Airplane Mode." else "",
+        // The name promises more than two radios, so its limits stand here.
+        .airplane => if (values.airplane) "Caps and infrared can still send." else "Only Wi-Fi and Bluetooth turn off.",
+        else => switch (row.kind()) {
+            .value, .linux => row.note(),
+            // The note takes the place of the choices.
+            .page, .action => "",
+        },
+    };
 }
 
 fn valueText(values: *const Values, row: Row, buffer: *[8]u8) []const u8 {
@@ -854,10 +871,11 @@ pub const Settings = struct {
         }).gap(.screen);
         if (group == .quick_controls) return self.quickRows(b);
         const row = group.rows()[self.selectedRow(group)];
+        const note = noteOf(&self.values, row);
         return b.column(.{
             self.groupRows(b, group),
             b.spacer(),
-            self.message(b) orelse if ((row.kind() == .linux or row.kind() == .value) and row.note().len > 0) b.text(row.note()).paddingLeft(.small) else null,
+            self.message(b) orelse if (note.len > 0) b.text(note).paddingLeft(.small) else null,
             self.choices(b, row),
         }).gap(.screen);
     }
@@ -979,6 +997,22 @@ test "a new theme shows at once" {
     _ = press(&screen, "\nxxc");
     try std.testing.expectEqual(kit.BuiltInTheme.orange, screen.values.theme);
     try std.testing.expectEqual(kit.BuiltInTheme.orange.load().main, screen.theme.?.main);
+}
+
+test "airplane mode shows both radios as off, and says what comes back" {
+    var screen: Settings = .{ .values = .{ .wifi = true, .bluetooth = false, .airplane = true } };
+    // The row and its choices say the same.
+    for ([_]Row{ .wifi, .bluetooth }) |row| {
+        var buffer: [8]u8 = undefined;
+        try std.testing.expectEqualStrings("Off", valueText(&screen.values, row, &buffer));
+        try std.testing.expectEqual(0, currentChoice(&screen.values, row));
+    }
+    // Only a radio that was on comes back by itself.
+    try std.testing.expectEqualStrings("It comes back after Airplane Mode.", noteOf(&screen.values, .wifi));
+    try std.testing.expectEqualStrings("", noteOf(&screen.values, .bluetooth));
+    screen.values.airplane = false;
+    try std.testing.expectEqual(1, currentChoice(&screen.values, .wifi));
+    try std.testing.expectEqualStrings("", noteOf(&screen.values, .wifi));
 }
 
 test "airplane mode keeps Wi-Fi and Bluetooth as they were" {

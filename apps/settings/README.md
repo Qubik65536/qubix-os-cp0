@@ -98,10 +98,12 @@ From the folder of the repository:
 ```sh
 zig build
 cd emulator
-QUBIX_SETTINGS=/tmp/settings.conf cargo run -- ../zig-out/bin/qubix-settings
+QUBIX_HOME=/tmp/qubix-home cargo run -- ../zig-out/bin/qubix-settings
 ```
 
-In the emulator the networks, devices, updates and facts are invented, and nothing on your computer changes.
+In the emulator the networks, devices, updates and facts are invented, and the radios, the clock and the packages of your computer stay as they are.
+What you choose is real, though: it is saved in `settings.conf`, such as the theme and the volume. `QUBIX_HOME` names a folder for it, so that a
+try stays apart from your own settings.
 
 ```sh
 ./qubix test settings

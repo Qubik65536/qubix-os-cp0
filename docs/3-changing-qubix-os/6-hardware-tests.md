@@ -460,7 +460,7 @@ work, so turn the same switch on again there. After a restart ADB comes back onl
 | --- | --- | --- | --- |
 | 1 | Open Wireless, press Z on Wi-Fi, wait, and press C. | It says `Off`, and the bars go. Then they come back within half a minute. | |
 | 2 | Press Z and C on Bluetooth, and then open Bluetooth Devices. | While Bluetooth is off, the list says so. Then it shows this device's name. | |
-| 3 | Press C on Airplane Mode, and then C on Bluetooth. | First both radios are off. Then Bluetooth is on, Wi-Fi stays off and Airplane Mode is off. | |
+| 3 | Press C on Airplane Mode, go to Wi-Fi, and then press C on Bluetooth. | First both radios are off, and their rows and choices say `Off`. At Wi-Fi a line says that it comes back. Then Bluetooth is on, Wi-Fi stays off and Airplane Mode is off. | |
 | 4 | Open Networks, press Enter on a network, and type a wrong password. | It says `The password doesn't fit.`, and the network isn't saved. | |
 | 5 | Do the same with the right password. | It says `Joined`. A test copy may ask for your account's password first, but Qubix OS doesn't. After a restart it joins by itself. | |
 | 6 | Press Tab on it and choose Forget. | It loses `Saved`. | |

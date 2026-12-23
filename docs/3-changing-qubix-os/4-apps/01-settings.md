@@ -29,7 +29,8 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
   caps, and changes none. A level between two steps, such as 34 %, shows as the nearest one and stays until you change it.
 - **Networks** shows the connected one first, then the saved ones in range, the others by signal, and the saved ones that are away.
 - **Bluetooth Devices** looks for new ones while the page is open. Devices without a name aren't listed.
-- **Airplane Mode** turns both radios off. Turning one of them on ends it, and the other stays off.
+- **Airplane Mode** turns Wi-Fi and Bluetooth off, and both show `Off` in the row and in the choices. A line at each says whether it comes back
+  later. Turning one of them on ends it, and the other stays off.
 - **Key Repeat** repeats a held key after 400 ms, 30 times a second. Esc, Tab and keys such as Shift never repeat.
 - A change that can't be saved says why, such as `The disk is full, so it isn't saved.`.
 
@@ -51,6 +52,8 @@ These are all from Dec 22, 2026.
 | A device that is forgotten in Settings leaves the list of Keyboard too. | Its line stayed, and looked as if pairing for Music had made it a keyboard (found by the owner). |
 | Forget All Devices keeps the name, and doesn't restart Bluetooth. | BlueZ deletes its files of each device by itself, so it needs no password. |
 | Turning Wi-Fi off doesn't ask. | One key in Quick Controls turns it on again. |
+| In Airplane Mode a radio shows what it does now, not what is saved. | The row said Off while the choice said On. |
+| Airplane Mode is only for Wi-Fi and Bluetooth, and its line says so. | The name promises more. Each app with a cap is in charge of its own radio, and no switch reaches all of them. |
 | Others see this device for three minutes at most, and only while the page is open. A device that wants to pair needs your yes. | Nobody pairs unseen. |
 | The first row of the updates is Update All, and Enter on a package updates that one. | A list with one key for everything looked as if it installed the selected package (asked for by the owner). |
 | Updates go on when Settings closes. | Half an update breaks a system. |

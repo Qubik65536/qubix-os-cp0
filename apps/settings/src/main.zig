@@ -25,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
     screen.controls = &controls;
     screen.readLevels();
     // In the emulator the device's own settings are invented.
-    if (builtin.os.tag == .linux and init.environ_map.get("QUBIX_FRAMEBUFFER") == null)
+    if (builtin.os.tag == .linux and kit.hardware.mayUse(init.environ_map))
         screen.begin(init.io, init.environ_map, kit.paths.state(init.environ_map, "settings", &state_buffer) orelse "");
     defer screen.close();
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());

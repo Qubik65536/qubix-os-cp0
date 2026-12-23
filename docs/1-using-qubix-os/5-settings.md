@@ -58,6 +58,19 @@ This is how to pair headphones, a speaker or a keyboard:
 
 For music from a phone, see [Music](6-apps/04-music.md). To type on another device, see [Keyboard](6-apps/09-keyboard.md).
 
+## Airplane Mode
+
+![Airplane Mode is on, Wi-Fi and Bluetooth are off, and a line says that caps and infrared can still send.](../pictures/settings-airplane.png)
+
+**Airplane Mode** turns Wi-Fi and Bluetooth off, and nothing else. Both then show `Off`. The line `It comes back after Airplane
+Mode.` stands at the ones that were on.
+
+- **What it doesn't stop:** Caps, NFC and infrared can still send. [Messages](6-apps/15-messages.md) goes on behind Home, and can
+  answer by itself.
+- **Where nothing may send:** Turn it on, close Messages, and take the cap off. Or [turn the device off](3-home-screen.md#turn-off-or-restart).
+
+Turning Wi-Fi or Bluetooth on ends Airplane Mode, and the other stays off.
+
 ## Set the Clock
 
 The clock comes from the network. To set it by hand:
@@ -115,7 +128,8 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 | | Screen Timeout | The screen turns off after 30 seconds, 1, 2 or 5 minutes, or never. It is 2 minutes at first. |
 | | Theme | It sets the colours: Default or Orange. |
 | **Sound** | Volume, Mute | The volume is 50% at first. |
-| **Wireless** | Wi-Fi, Bluetooth, Airplane Mode | They turn the radios on and off. Bluetooth is off at first. |
+| **Wireless** | Wi-Fi, Bluetooth | They turn the two radios on and off. Bluetooth is off at first. |
+| | Airplane Mode | See [Airplane Mode](#airplane-mode). |
 | | Networks, Bluetooth Devices | See [Join a Wi-Fi Network](#join-a-wi-fi-network) and [Pair a Bluetooth Device](#pair-a-bluetooth-device). |
 | **Wired** | Ethernet | It is the network over a cable. The side switch has to be on Host. |
 | | ADB | See [Use the Device from a Computer](#use-the-device-from-a-computer). |
