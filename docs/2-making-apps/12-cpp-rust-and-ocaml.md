@@ -1,8 +1,9 @@
 # C++, Rust and OCaml
 
 This page shows how to write an app in a language other than Zig. The [kit](../glossary.md#making-apps) has the same
-parts in each language, with names in the style of that language, such as `handle_key`. An app in
-any of them looks and works the same.
+parts for screens in each language, with names in the style of that language, such as `handle_key`.
+A screen in any of them looks and works the same. An app in Zig can do
+[a few more things](#what-each-language-has).
 
 | Language | Build for the Device |
 | --- | --- |
@@ -37,11 +38,31 @@ with a comment. A **binding** is the file that makes the kit usable from a langu
 | A Form | `kit.Form` | `qubix::Form` | `Form` | `Form` |
 | A Menu of Screens | `kit.MenuApp` | `qubix::MenuApp` | `MenuApp` | `Menu_app` |
 | A Tick That Can End the App | `tick` | `tick`, with an Optional `Action` | `tick`, with an `Action` | `~tick`, with the Model and an Action |
-| Leaving the Front and Coming Back | `focused` | `focused(bool)` | `Page::focused` | `~focused` |
+| Leaving the Front and Coming Back | `focused` | `focused(bool)` | `Page::focused` | `~focused`, with `Menu_app.focused` for a Menu |
 | More Keys for the Help | `b.help` | `help` | `help` | `help` |
 | Paths, Clipboard, Local Time | `kit.paths`, `kit.clipboard`, `kit.time` | `config_path`, `state_path`, `write_clipboard`, `read_clipboard`, `local_time` | The Same | The Same |
 
 The sliders, steppers, switches, checkboxes and choices are there too, with their own keys.
+
+## What Each Language Has
+
+The kit calls these functions of your app, and your app returns these actions.
+[How an App Works](07-how-an-app-works.md#more-functions-if-you-need-them) explains them.
+
+| Action or Function | Zig | C++, Rust and OCaml |
+| --- | --- | --- |
+| Stay, Back and Quit | Yes | Yes |
+| `open`, Which Runs Another Program | Yes | No |
+| `end`, Which Closes an Open Program | Yes | No |
+| The Ticks and Their Interval | Yes | Yes |
+| `focused`, for the App and the Pages of a Menu | Yes | Yes |
+| `start` | Yes | No. Prepare the first state where you make the model. |
+| `changed` | Yes | No. The kit draws a frame after each tick and compares it. |
+| `levelChanged`, `mediaKey` | Yes | No |
+| `modifiersChanged` | Yes | No. A key says which modifiers came with it. |
+| `resumed`, `failed` | Yes | No. They belong to `open`. |
+
+An app that needs one of the missing ones is written in Zig.
 
 ## Rust
 

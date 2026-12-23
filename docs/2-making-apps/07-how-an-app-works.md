@@ -109,6 +109,9 @@ pub fn tickInterval(self: *const App) ?u32      // milliseconds until the next t
 pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 ```
 
+A tick may come late, when the app was busy. Then it covers all the time that has passed: ticks never
+queue up. Keys that wait go before the next tick, so an app whose ticks take too long still hears Esc.
+
 After a tick the kit builds a frame, and shows it if it differs from the last one. `tick` may also
 return a `kit.Action`, such as `.quit` when the work is done. Return `null` from `tickInterval` when
 nothing moves.
@@ -120,7 +123,7 @@ The kit calls each one that your app has:
 | Function | When |
 | --- | --- |
 | `start(self) kit.Action` | The kit calls it once, before the first event. |
-| `focused(self, on: bool)` | The app has left the front, or is back. End here what a held key started: its release goes elsewhere. |
+| `focused(self, on: bool)` | The app has left the front, or is back. End here what a held key started. In a `kit.MenuApp` the open page hears it, and first gets the release of each key that it holds. |
 | `changed(self) bool` | The kit calls it after each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |
@@ -128,8 +131,9 @@ The kit calls each one that your app has:
 | `resumed(self, environment: *kit.Environment)` | A program that the app opened has quit or was paused. Files reads its folder again then. |
 | `failed(self, failure: kit.Failure)` | A program that the app opened couldn't start, or ended with an error at once. |
 
-These are the names in Zig. C++, Rust and OCaml have the ticks and `focused`. The comment at the top
-of [app.zig](../../kit/app.zig) says more about each.
+These are the names in Zig. C++, Rust and OCaml have the ticks and `focused`, and
+[a table](12-cpp-rust-and-ocaml.md#what-each-language-has) says what else. The comment at the top of
+[app.zig](../../kit/app.zig) says more about each.
 
 ## In Front and in the Background
 
@@ -141,6 +145,10 @@ One app has the screen. The user leaves it by holding Esc or Tab, or with Fn+Tab
 - **Up to eight apps stay open.** Opening one more ends the one that was used longest ago.
 - **When the user closes your app** in the App Switcher, `kit.run` returns, and you have a second to
   finish.
+
+**On Windows** nothing is paused or kept open. One program runs at a time, and holding Esc ends it: it
+gets the end of its input, as when it is closed in the App Switcher. So try the App Switcher, Fn+Tab
+and work in the background on macOS, Linux or the device.
 
 So [save each change as it happens](04-files-hardware-and-tests.md#save-settings-and-files). How the kit runs programs is
 in [child.zig](../../kit/child.zig).

@@ -26,6 +26,9 @@ Source: [kit](../../../kit). To write an app with it, read [Making Apps](../../2
 | The emulator enlarges by whole numbers only. | Any other factor would blur the frame. |
 | Text is anti-aliased, not hinted. | At this size hinting distorts the letters. |
 | The font is turned into pixels before the build. | The kit needs no font library at run time. |
+| Late ticks become one, with all the time that has passed. | Queued ticks would play an old animation while the user waits. |
+| Events that wait go before the next tick. | An app that never catches up with its ticks would else never hear a key, not even Esc. |
+| The open page of a menu gets the releases of its held keys, then `focused`. | A tone or a movement that a held key started would else go on in the background. The page needs no code of its own for the releases. |
 
 ## How It Works
 
