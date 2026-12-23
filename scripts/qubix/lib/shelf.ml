@@ -185,9 +185,17 @@ let block ~name ~conf ~icon ~package ~archive =
     @ (match icon_rows icon with Some rows -> [ "icon = " ^ icon_words rows ] | None -> [])
     @ [ "" ])
 
+(* What goes into a package besides the app: its own licence, and those of the kit and of what its language brings along. *)
+let licences ~root ~language ~name own =
+  let read path = Files.read (Filename.concat root path) in
+  Licences.titled name own ^ "\n\n" ^ Licences.text ~read [ "kit"; language ]
+
 (* Writes a store with this one app into [into]: an index and the package. *)
-let pack ~into ~name ~conf ~icon ~program =
-  let archive = Archive.tar [ File ("app.conf", conf, 0o644); File ("icon.txt", icon, 0o644); File ("app", program, 0o755) ] in
+let pack ~into ~name ~conf ~icon ~program ~licences =
+  let archive =
+    Archive.tar
+      [ File ("app.conf", conf, 0o644); File ("icon.txt", icon, 0o644); File ("app", program, 0o755); File ("LICENSES.txt", licences, 0o644) ]
+  in
   let version = Option.value (App.value conf "version") ~default:"" in
   let package = Printf.sprintf "packages/%s-%s.tar" name version in
   if String.length archive > max_package then
@@ -206,6 +214,7 @@ let by_hand =
   It reads well in both themes. Its colours come from the theme.
   Long names, an empty list and missing hardware show something sensible.
   It asks before it deletes or sends anything.
+  LICENSE names the code, fonts and pictures of others that you added. The package has the licences of the kit already.
   It ran on the device, with ./qubix install --device|}
 
 let check ~root ~cwd argument =
@@ -231,6 +240,6 @@ let check ~root ~cwd argument =
     let* () = if is_device_program program then Ok () else Error "The build for the device isn't a program for arm64 Linux." in
     let read name = Files.read (Filename.concat folder name) in
     let into = List.fold_left Filename.concat folder [ "zig-out"; "store" ] in
-    let* size = pack ~into ~name:conf.name ~conf:(read "app.conf") ~icon:(read conf.icon) ~program in
+    let* size = pack ~into ~name:conf.name ~conf:(read "app.conf") ~icon:(read conf.icon) ~program ~licences:(licences ~root ~language:conf.language ~name:conf.name (read "LICENSE")) in
     show [ Good (Printf.sprintf "It is built for the device, as a package of %d KB." ((size + 1023) / 1024)) ];
     Ok (Printf.sprintf "\n%s %s.\n\nThe package for the Store is in %s." by_hand argument into)

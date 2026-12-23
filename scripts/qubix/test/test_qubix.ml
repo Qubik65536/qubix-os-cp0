@@ -945,13 +945,32 @@ let shelf () =
   check "a key" (corrections "pixel-pet" = 2);
 
   let into = Filename.concat app "zig-out/store" in
-  check "packed" (Result.is_ok (Shelf.pack ~into ~name:"pixel-pet" ~conf ~icon ~program:"\x7fELF"));
+  check "packed" (Result.is_ok (Shelf.pack ~into ~name:"pixel-pet" ~conf ~icon ~program:"\x7fELF" ~licences:(Shelf.licences ~root ~language:"cpp" ~name:"pixel-pet" "Mine.\n")));
   let index = Files.read (Filename.concat into "index") in
   List.iter
     (fun text -> check ("the index has " ^ text) (Str_find.contains index text))
     [ "qubix-store 1\n"; "app pixel-pet\ntitle = Pixel Pet\nversion = 1.2.0\n"; "code = PIXELPET\n"; "package = packages/pixel-pet-1.2.0.tar\n" ];
-  check "the package is there" (Sys.file_exists (Filename.concat into "packages/pixel-pet-1.2.0.tar"));
+  let package = Files.read (Filename.concat into "packages/pixel-pet-1.2.0.tar") in
+  List.iter
+    (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
+    [ "LICENSES.txt"; "=== pixel-pet ===\n\nMine.\n"; "Reserved Font Name \"Monaspace\""; "Fusion Pixel Font"; "The Android Open Source Project";
+      "Copyright (c) Zig contributors"; "musl as a whole is licensed" ];
+  check "it has no licence of another language" (not (Str_find.contains package "The Rust Project"));
   Files.remove app
+
+(* The saved browser pages have the licences of what is inside them, as readable text. *)
+let browser_pages () =
+  let read path = Files.read (Filename.concat (repository ()) path) in
+  let escaped = Commands.replace_all [ ("&", "&amp;"); ("<", "&lt;"); (">", "&gt;"); ("\"", "&quot;"); ("'", "&#x27;") ] (Licences.text ~read [ "kit" ]) in
+  List.iter
+    (fun page ->
+      let text = read page in
+      match Str_find.index_from text 0 "<details id=\"licences\"" with
+      | None -> check (page ^ " has the licences") false
+      | Some start ->
+          let part = String.sub text start (min (String.length text - start) (String.length escaped + 1000)) in
+          check (page ^ " has all licences. zig build catalogue makes it again") (Str_find.contains part (String.trim escaped)))
+    [ "docs/catalogue.html"; "docs/walkthrough.html" ]
 
 (* The Debian package that ./qubix package makes, with a stand-in for the programs. *)
 let debian () =
@@ -959,7 +978,7 @@ let debian () =
   let read path = Files.read (Filename.concat root path) in
   check "the version" (Package.version_of (read "build.zig.zon") |> Result.is_ok);
   check "no version" (Result.is_error (Package.version_of ".name = .qubix,\n"));
-  let files = Package.files ~read ~licences:Package.licences ~programs:[ ("qubix-system", "\x7fELF") ] in
+  let files = Package.files ~read ~programs:[ ("qubix-system", "\x7fELF") ] in
   let there = List.map (fun (path, _, _) -> "/" ^ path) files in
   let text path = match List.find_opt (fun (name, _, _) -> name = path) files with Some (_, text, _) -> text | None -> "" in
   (* A path that is wrong in a service or the tile would show only on the device. *)
@@ -1054,6 +1073,16 @@ let sessions () =
       is "the one with the display" "-u user-1001" 0;
       program "80" "1000" "/dev/fb0";
       is "two with the display" "More than one user" 1)
+
+(* What the rule for polkit allows is a promise of the install guide, so a new action needs a look at both. *)
+let passwordless () =
+  let rule = Files.read (Filename.concat (repository ()) "packaging/60-qubix.rules") in
+  let actions = List.filter (String.starts_with ~prefix:"org.freedesktop.") (String.split_on_char '"' rule) in
+  let network = List.map (( ^ ) "org.freedesktop.NetworkManager.") [ "network-control"; "enable-disable-wifi"; "wifi.scan"; "settings.modify.system" ] in
+  check "the actions without a password"
+    (actions = network @ [ "org.freedesktop.login1.power-off"; "org.freedesktop.login1.reboot"; "org.freedesktop.systemd1.manage-units" ]);
+  check "only one service, and only to stop it"
+    (Str_find.contains rule "action.lookup(\"unit\") == \"fb_load.service\" && action.lookup(\"verb\") == \"stop\"")
 
 (* The settings of Wi-Fi's firmware, in a scratch folder in place of the system. *)
 let firmware () =
@@ -1226,6 +1255,8 @@ let () =
   emulator_apps ();
   shelf ();
   debian ();
+  browser_pages ();
+  passwordless ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
     device_apps ();

@@ -108,10 +108,15 @@ fn catalogue(b: *std.Build) void {
         bundle.addFileArg(wasm.getEmittedBin());
         for ([_][]const u8{
             "kit/assets/fonts/qubix-mono-8@4x.font",
-            "kit/assets/fonts/LICENSE.txt",
+            "packaging/licences/parts.txt",
             "kit/assets/themes/default.theme",
             "kit/assets/themes/orange.theme",
         }) |file| bundle.addFileArg(b.path(file));
+        // Each line of the list ends with the path of a licence, which the script reads.
+        var parts = std.mem.tokenizeScalar(u8, @embedFile("packaging/licences/parts.txt"), '\n');
+        while (parts.next()) |line| {
+            if (line[0] != '#') bundle.addFileInput(b.path(line[std.mem.lastIndexOfScalar(u8, line, ' ').? + 1 ..]));
+        }
         for (page.files) |file| bundle.addFileArg(b.path(file));
         if (std.mem.eql(u8, page.output, "setup.html")) {
             for (tour_screens) |screen| {

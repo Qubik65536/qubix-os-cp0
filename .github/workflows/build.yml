@@ -88,6 +88,10 @@ jobs:
         working-directory: emulator
         timeout-minutes: 25
         run: cargo test --locked
+      # It looks at the libraries of all three systems, so one is enough.
+      - name: Check that every library has the text of its licence
+        if: matrix.name == 'linux'
+        run: python3 scripts/test_licences.py
       - name: Test the Rust app template
         if: matrix.name != 'windows'
         working-directory: templates/rust

@@ -49,13 +49,18 @@ these words:
 - It keeps its files [where the kit says](04-files-hardware-and-tests.md#save-settings-and-files), and starts without
   them.
 - You tried it on the device, or the README says that you didn't.
-- The code, fonts and pictures of others are there with their licence.
+- `LICENSE` names the code, fonts and pictures of others that you added, with their licences. This includes the libraries of an app in Rust.
 
 ## Try the Package
 
 `check` puts the package into `zig-out/store` in the folder of the app. It is a small store with
 this one app: `index` has what the Store shows, and `packages` the app itself. The Store takes
-packages of up to 16 MB. Look at it as others would see it:
+packages of up to 16 MB.
+
+The package has `app.conf`, `icon.txt`, the program as `app`, and `LICENSES.txt`. This last file starts with your `LICENSE`. The licences of
+what every app holds follow, because their authors ask for it: the kit, its fonts, the Pinyin dictionary, and the libraries of your language.
+
+Look at it as others would see it:
 
 ```sh
 cd emulator

@@ -97,7 +97,8 @@ WebAssembly, code that browsers run.
   List is `list_screen.ml`.
 - [components.js](../../../catalogue/components.js) draws the panel beside the screen: links to the kit and to the example, a stable link such as
   `#slider`, and a reset. The list below it uses the catalogue's own search.
-- [bundle.py](../../../catalogue/bundle.py) puts code, font, licence and themes into the HTML file.
+- [bundle.py](../../../catalogue/bundle.py) puts code, font, themes and [licences](../1-build-and-test.md#make-a-release) into the HTML file. The licences are under **Licences** at the end of
+  the page. Tab goes there, Enter opens them, and the arrow keys scroll. Everywhere else the page gives these keys to the simulated device.
 
 ## Tested
 

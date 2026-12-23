@@ -141,6 +141,9 @@ automatic build keeps them too: see [ready-made programs](docs/3-changing-qubix-
 | Rime | It is [librime](https://github.com/rime/librime), by the Rime developers. It makes whole Chinese sentences. It isn't in the package of Qubix OS, which asks `apt` to install Debian's package of it. `qubix-pinyin` opens it while it runs. | BSD-3-Clause, or GPL-3 by Debian's Package |
 | Luna Pinyin, the Data for Rime | It is [rime-luna-pinyin](https://github.com/rime/rime-luna-pinyin), by the Rime developers. It also comes from Debian's package. | LGPL-3 |
 | Rime-ice, a Larger Dictionary for Rime | It is [rime-ice](https://github.com/iDvel/rime-ice), by iDvel and others. It is in no file of Qubix OS: `qubix rime-ice install` downloads it from its makers when you ask for it. | GPL-3 |
+| The Standard Library of Zig, in Every Program and in the Browser Pages | It is by the Zig contributors. | [MIT](packaging/licences/zig.txt) |
+| The Libraries of C++ and Rust, in Apps in These Languages | They are musl, the C++ library of LLVM, and the standard library of Rust. | [MIT and Others](packaging/licences/musl.txt), [Apache-2.0 with LLVM's Exception](packaging/licences/llvm.txt), [MIT](packaging/licences/rust.txt) |
+| The Rust Libraries in the Emulator | They are listed in [Cargo.lock](emulator/Cargo.lock). Their licences are in `LICENSES.txt` in the download. | MIT, Apache-2.0 and Others |
 | The Font of the Side Panel in `emulator/assets/fonts` | It is Monaspace Krypton, by GitHub. | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | The Key Legends in `emulator/assets` | They have glyphs of Montserrat, by the Montserrat project. | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 | `yaegi-linux-arm64.tar.gz` in the Release Downloads | It is Yaegi v2, an interpreter of Go, built unchanged. The language apps use it for Go's prompt. The archive holds its licences. | Apache-2.0, and More in Its `LICENSES` Folder |

@@ -43,7 +43,7 @@ let picture () =
       [ mean (fun (red, _, _) -> red); mean (fun (_, green, _) -> green); mean (fun (_, _, blue) -> blue); count * 255 / (fine * fine) ])
 
 (* The files of the package, each with its place on the device. [programs] are (name, contents). *)
-let files ~read ~licences ~programs =
+let files ~read ~programs =
   let packaged name = read ("packaging/" ^ name) in
   let unit_file name = ("usr/lib/systemd/user/" ^ name, packaged name, 0o644) in
   List.map (fun (name, contents) -> ("usr/lib/qubix/" ^ name, contents, 0o755)) programs
@@ -57,7 +57,7 @@ let files ~read ~licences ~programs =
       ("usr/share/polkit-1/rules.d/60-qubix.rules", packaged "60-qubix.rules", 0o644);
       ("usr/share/APPLaunch/applications/qubix.desktop", packaged "qubix.desktop", 0o644);
       ("usr/share/APPLaunch/share/images/qubix.png", picture (), 0o644);
-      ("usr/share/doc/qubix-os/copyright", String.concat "\n" (List.map (fun path -> Printf.sprintf "=== %s ===\n\n%s" path (read path)) licences), 0o644);
+      ("usr/share/doc/qubix-os/copyright", Licences.text ~read [ "kit"; "rust"; "christmas-tree" ], 0o644);
     ]
 
 (* Qubix is asked for at the start of every session. It opens only where the user chose it. *)
@@ -123,9 +123,6 @@ let assemble ~version ~scripts ~files ~compress =
   let* data = compress (Archive.tar entries) in
   Ok (Archive.ar [ ("debian-binary", "2.0\n"); ("control.tar", Archive.tar about); ("data.tar.xz", data) ])
 
-let licences =
-  [ "LICENSE"; "kit/assets/fonts/LICENSE.txt"; "kit/assets/fonts/LICENSE-fusion-pixel.txt"; "kit/assets/pinyin/LICENSE.txt"; "apps/christmas-tree/LICENSE" ]
-
 (* Makes the package and returns its path. *)
 let make ~root =
   let at path = Filename.concat root path in
@@ -137,7 +134,7 @@ let make ~root =
   let* () = Commands.run_in root [ "zig"; "build"; "-Dtarget=aarch64-linux"; "-Dmax-scale=1"; "-Dstrip"; "--prefix"; prefix ] in
   let programs = Sys.readdir programs_folder |> Array.to_list |> List.sort compare |> List.map (fun name -> (name, Files.read (Filename.concat programs_folder name))) in
   let scripts = List.map (fun name -> (name, read ("packaging/" ^ name))) scripts in
-  let* package = assemble ~version ~scripts ~files:(files ~read ~licences ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
+  let* package = assemble ~version ~scripts ~files:(files ~read ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
   let path = Filename.concat prefix (Printf.sprintf "%s_%s_%s.deb" name version architecture) in
   Files.write path package;
   Ok path

@@ -1,0 +1,14 @@
+# What is inside the programs of Qubix OS, and where its licence is. Who needs a part stands first: kit is in every
+# program and in the browser pages, cpp and rust are for apps in these languages, and emulator is for its download.
+# scripts/qubix/lib/licences.ml, scripts/licences.py and catalogue/bundle.py read this.
+kit | Qubix OS and Its Kit | LICENSE
+kit | The Font, with Glyphs of Monaspace Krypton | kit/assets/fonts/LICENSE.txt
+kit | The Chinese Font, with Glyphs of Fusion Pixel Font | kit/assets/fonts/LICENSE-fusion-pixel.txt
+kit | The Pinyin Dictionary, from the Android Open Source Project | kit/assets/pinyin/LICENSE.txt
+kit | The Standard Library of Zig | packaging/licences/zig.txt
+cpp | The C Library musl | packaging/licences/musl.txt
+cpp rust | The C++ Library of LLVM and Its Unwinder | packaging/licences/llvm.txt
+rust | The Standard Library of Rust | packaging/licences/rust.txt
+christmas-tree | The Christmas Tree | apps/christmas-tree/LICENSE
+emulator | The Font of the Side Panel, Monaspace Krypton | emulator/assets/fonts/LICENSE.txt
+emulator | The Key Legends, with Glyphs of Montserrat | emulator/assets/LICENSE-labels.txt

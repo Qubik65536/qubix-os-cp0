@@ -68,6 +68,7 @@ Start each line in the folder of the repository:
 zig build test                              # the kit, the system and the built-in apps
 zig build && cd emulator && cargo test      # the emulator, with the real system in it
 cd scripts/qubix && dune test               # the ./qubix command and these documents
+python3 scripts/test_licences.py            # the licences in the download of the emulator
 cd templates/zig && zig build test          # the catalogue in Zig; cpp, rust and ocaml are beside it
 cd templates/starter/rust && zig build test # one starter; the others are beside it
 ```
@@ -161,6 +162,7 @@ apps were tried, but not the emulator. A container has no display, so nobody saw
 - **The headless run** ([headless.zig](../../system/headless.zig)) starts the real system, sends it events and checks the frames, through both app interfaces, without a display. GPS records a walk for 15 seconds, 10 of them behind Editor,
   and must end on the same frame as a GPS that stayed in front. Then Editor is closed in the app switcher and must leave its draft. Last, a script that stands in for an official app draws over the display, and holding Esc
   must end it and bring Home back. Windows skips this.
+- **The test of the licences** checks for macOS, Linux and Windows that each library in the emulator has the text of its licence. It needs the network the first time, because cargo gets the libraries of all three.
 - **Tests of `./qubix`** make a new app in each language. For the device commands they put stand-ins for `adb` and `zig` first on the `PATH` and run the real device script on a temporary folder. They never reach a real device.
 - **Tests of the documents**, in the same `dune test`, look for links and anchors that lead nowhere, and for samples that don't match the code.
 - **Window tests** click keys and controls of the side panel in a headless window.
@@ -197,6 +199,17 @@ The [release workflow](../../.github/workflows/release.yml) builds the emulator 
 4. **Change the version in the pages that name it:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md) and the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md).
 5. **Push the tag,** such as `v0.1.0`. The workflow then publishes the release.
 
-[licences.py](../../scripts/licences.py) collects the licences of the libraries, fonts and words in an emulator download into its `LICENSES.txt`. The Debian package has those of its files in `/usr/share/doc/qubix-os/copyright`.
+**Licences.** [parts.txt](../../packaging/licences/parts.txt) lists what is inside the programs of Qubix OS, such as fonts, words and libraries, and where the licence of each part is. Whoever gets
+a program also gets these texts:
+
+| Download | Where the Licences Are |
+| --- | --- |
+| The Emulator | They are in `LICENSES.txt`, with those of the Rust libraries. [licences.py](../../scripts/licences.py) collects them. |
+| The Debian Package | They are in `/usr/share/doc/qubix-os/copyright`. |
+| The Two Browser Pages | They are at the end of the page, under **Licences**. |
+| An App from `./qubix check` | They are in `LICENSES.txt` in its package. |
+
+`licences.py` takes the libraries that are linked into the emulator on this system, and not those that only run during the build. **When a library has no text of its licence, it stops and names the library**, and so does the
+release. Look the text up in the repository of the library, put it into `packaging/licences` and add it to the list in the script.
 
 **Next:** [Design Principles](2-design-principles.md) · **Back:** [Changing Qubix OS](README.md)
