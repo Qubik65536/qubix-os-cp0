@@ -47,6 +47,8 @@ These are all from Dec 22, 2026.
 | The password of a network shows as stars, and Ctrl+P shows it. | Someone may look over your shoulder. It works like [every other password](../3-system/08-password-prompt.md). |
 | A new network that can't be joined is taken away again. | A typing mistake leaves nothing behind. |
 | Restart, Turn Off, Forget, and turning ADB off ask first, and the answer that changes nothing is selected. | You can't undo them from where you are. |
+| **Forget All Devices** stands above the devices, and its question says to forget this one on the others too. | It is for a pairing that is stuck, such as an iPhone that doesn't list Keyboard (asked for by the owner). A pairing has two sides, and it can only delete ours. |
+| Forget All Devices keeps the name, and doesn't restart Bluetooth. | BlueZ deletes its files of each device by itself, so it needs no password. |
 | Turning Wi-Fi off doesn't ask. | One key in Quick Controls turns it on again. |
 | Others see this device for three minutes at most, and only while the page is open. A device that wants to pair needs your yes. | Nobody pairs unseen. |
 | The first row of the updates is Update All, and Enter on a package updates that one. | A list with one key for everything looked as if it installed the selected package (asked for by the owner). |

@@ -20,8 +20,8 @@ const visible_ms = 180_000;
 const retry_ms = 5000;
 const message_ms = 5000;
 const max_devices = 48;
-/// The name and the visibility, before the devices.
-const own_rows = 2;
+/// The name, the visibility and Forget All, before the devices.
+const own_rows = 3;
 
 const agent_path = "/qubix/settings/agent";
 const adapter_interface = "org.bluez.Adapter1";
@@ -148,6 +148,8 @@ pub const Bluetooth = struct {
     menu: kit.TabsState = .{ .vertical = true, .wrap = false },
     field: kit.TextField = .init(32),
     forgetting: ?kit.Confirmation = null,
+    /// The question is about every saved device.
+    forgets_all: bool = false,
     text: kit.Text(96) = .{},
     asked: ?Question = null,
     /// The answer to a question with yes and no.
@@ -528,6 +530,12 @@ pub const Bluetooth = struct {
         return own_rows + self.shownCount();
     }
 
+    fn savedCount(self: *const Bluetooth) usize {
+        var count: usize = 0;
+        for (self.devices[0..self.device_count]) |*device| count += @intFromBool(device.is_paired);
+        return count;
+    }
+
     fn chosen(self: *const Bluetooth) ?*const Device {
         if (self.list.selected < own_rows or self.list.selected >= self.rowCount()) return null;
         return &self.devices[self.list.selected - own_rows];
@@ -610,6 +618,7 @@ pub const Bluetooth = struct {
         if (entry == .forget) {
             self.text.print("Forget {s}? It must pair again to connect.", .{device.name.get()});
             self.forgetting = .init(.{ .message = self.text.get(), .confirm_label = "Forget", .cancel_label = "Keep", .default_choice = .cancel });
+            self.forgets_all = false;
             return;
         }
         if (self.is_sample) {
@@ -631,6 +640,28 @@ pub const Bluetooth = struct {
             return self.arrange();
         }
         self.callWithPath(self.adapter.get(), adapter_interface, "RemoveDevice", self.target.get());
+    }
+
+    fn askAboutAll(self: *Bluetooth) void {
+        const count = self.savedCount();
+        if (count == 0) return self.say("No device is saved.", .{});
+        if (count == 1) self.text.set("Forget the saved device? Forget this one there too.") else self.text.print("Forget all {d} devices? Forget this one on each of them too.", .{count});
+        self.forgetting = .init(.{ .message = self.text.get(), .confirm_label = "Forget All", .cancel_label = "Keep", .default_choice = .cancel });
+        self.forgets_all = true;
+    }
+
+    /// Takes every pairing away. BlueZ deletes its files of each device, and says when one has gone.
+    fn forgetAll(self: *Bluetooth) void {
+        const count = self.savedCount();
+        for (self.devices[0..self.device_count]) |*device| {
+            if (!device.is_paired) continue;
+            if (self.is_sample) {
+                device.is_paired = false;
+                device.is_connected = false;
+            } else self.callWithPath(self.adapter.get(), adapter_interface, "RemoveDevice", device.path.get());
+        }
+        self.say("Forgot {d} device{s}.", .{ count, if (count == 1) "" else "s" });
+        if (self.is_sample) self.arrange();
     }
 
     fn offers(self: *const Bluetooth, buffer: *[2]Entry) []const Entry {
@@ -655,6 +686,7 @@ pub const Bluetooth = struct {
                 self.mode = .name;
             },
             1 => self.setVisible(self.visible_left_ms == null),
+            2 => self.askAboutAll(),
             else => {
                 const device = self.chosen() orelse return;
                 if (device.is_connected) self.openMenu() else self.act(.connect);
@@ -680,7 +712,7 @@ pub const Bluetooth = struct {
             switch (question.handleKey(event)) {
                 .pending => return .none,
                 .cancelled => {},
-                .confirmed => self.forget(),
+                .confirmed => if (self.forgets_all) self.forgetAll() else self.forget(),
             }
             self.forgetting = null;
             return .none;
@@ -777,6 +809,7 @@ pub const Bluetooth = struct {
                 .value = if (self.visible_left_ms) |left| b.format("{d}:{d:0>2}", .{ left / 60_000, left / 1000 % 60 }) else "Off",
                 .value_color = if (self.visible_left_ms != null) .highlight else null,
             },
+            2 => .{ .label = "Forget All Devices", .value = if (self.savedCount() == 0) "None Saved" else b.format("{d} Saved >", .{self.savedCount()}) },
             else => device: {
                 const device = &self.devices[row - own_rows];
                 break :device .{
@@ -856,6 +889,8 @@ pub const Bluetooth = struct {
                 &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Connect" }, .{ .key = "Tab", .action = "More" } }
             else if (self.list.selected == 1)
                 &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Z/C", .action = "Change" }, .{ .key = "Esc", .action = "Back" } }
+            else if (self.list.selected == 2)
+                &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Forget All" }, .{ .key = "Esc", .action = "Back" } }
             else
                 &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Rename" }, .{ .key = "Esc", .action = "Back" } }),
         };
@@ -1077,7 +1112,7 @@ test "a device that is chosen here pairs after its code is compared, and then co
     try std.testing.expectEqual(own_rows + 2, page.rowCount());
     try std.testing.expectEqualStrings("Sample  Headphones", page.devices[0].name.get());
 
-    press("xxx\n");
+    press("xxxx\n");
     try bluez.pass(0);
     try std.testing.expectEqual(.pairing, page.doing);
     try bluez.askAgent("RequestConfirmation", "ou", keyboard, 7042);
@@ -1113,7 +1148,7 @@ test "a code to type is shown until Esc ends the pairing, and one of the other d
     defer bluez.bus.deinit();
     const page = &test_bluetooth;
     defer page.close();
-    press("xxx\n");
+    press("xxxx\n");
     try bluez.pass(0);
     try bluez.askAgent("DisplayPasskey", "ouq", keyboard, 1234);
     try bluez.pass(0);
@@ -1171,16 +1206,39 @@ test "others can pair only while this device is visible, and only after a yes" {
     try std.testing.expect(!bluez.discoverable);
 }
 
+test "Forget All Devices asks first, and takes only the saved ones away" {
+    var bluez: FakeBluez = .{};
+    try bluez.begin();
+    defer bluez.bus.deinit();
+    const page = &test_bluetooth;
+    defer page.close();
+    try bluez.changed(keyboard, device_interface, "Paired", true);
+    try bluez.pass(0);
+    press("xx\n");
+    try std.testing.expectEqualStrings("Forget all 2 devices? Forget this one on each of them too.", page.text.get());
+    // Enter alone keeps them.
+    press("\n");
+    try bluez.pass(0);
+    try std.testing.expect(!bluez.told.contains(.RemoveDevice) and page.savedCount() == 2);
+    press("\nc\n");
+    try bluez.pass(0);
+    try expectSaid("Forgot 2 devices.");
+    try std.testing.expect(page.savedCount() == 0 and page.rowCount() == own_rows);
+    press("\n");
+    try expectSaid("No device is saved.");
+    try std.testing.expect(page.forgetting == null);
+}
+
 test "a failure is told in words, the name can be changed, and off says so" {
     var bluez: FakeBluez = .{ .refuses_connect = true };
     try bluez.begin();
     defer bluez.bus.deinit();
     const page = &test_bluetooth;
     defer page.close();
-    press("xx\n");
+    press("xxx\n");
     try bluez.pass(0);
     try expectSaid("It doesn't answer. Is it on?");
-    press("ff\n2\n");
+    press("fff\n2\n");
     try bluez.pass(0);
     try std.testing.expectEqualStrings("sample-device2", bluez.alias.get());
     try bluez.changed(adapter_path, adapter_interface, "Powered", false);

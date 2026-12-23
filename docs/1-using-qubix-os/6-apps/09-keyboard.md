@@ -95,7 +95,8 @@ An iPhone that has paired for Music knows this device already, and may leave the
 carry keys.
 
 1. On the iPhone, open Settings, Bluetooth. Tap the **i** beside this device and choose **Forget This Device**.
-2. Here, open Settings, Wireless, **Bluetooth Devices**. Press **Tab** on the iPhone and choose **Forget**.
+2. Here, open Settings, Wireless, **Bluetooth Devices**. Press **Tab** on the iPhone and choose **Forget**. If you want to start over with every
+   device, use **Forget All Devices** instead.
 3. Open Keyboard, choose **Bluetooth LE** and pair the iPhone.
 4. Then pair it in Music.
 

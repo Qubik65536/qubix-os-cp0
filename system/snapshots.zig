@@ -456,7 +456,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "settings-networks", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
     .{ .name = "settings-join", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down enter\nkey down s\nkey down e\nkey down s\nkey down a\nkey down m\nkey down e\nkey down 1\nkey down 2\n", .subject = .settings, .in_documents = false },
     .{ .name = "settings-network-menu", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down enter\nkey down x\nkey down tab\n", .subject = .settings, .in_documents = false },
-    .{ .name = "settings-devices", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-devices", .events = device ++ "key down x\nkey down x\nkey down enter\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\nkey down x\n", .subject = .settings },
     .{ .name = "settings-keys", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down x\n", .subject = .settings },
     .{ .name = "settings-power", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\n", .subject = .settings },
     .{ .name = "settings-battery", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down enter\n", .subject = .settings },

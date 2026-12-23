@@ -48,7 +48,7 @@ The password goes to the standard input of `nmcli`, never into its arguments, wh
 
 ### Bluetooth
 
-BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on which services take calls. The page registers an **agent**, which is the object that BlueZ asks when a code must be compared or typed. While the page is open it searches. Pairing is `Pair`, then `Trusted`, then `Connect`. When the page closes, the search, the visibility and the agent end.
+BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on which services take calls. The page registers an **agent**, which is the object that BlueZ asks when a code must be compared or typed. While the page is open it searches. Pairing is `Pair`, then `Trusted`, then `Connect`. Forget All Devices calls `RemoveDevice` for each paired device, and BlueZ deletes its files in `/var/lib/bluetooth`. When the page closes, the search, the visibility and the agent end.
 
 ### The Other Services
 

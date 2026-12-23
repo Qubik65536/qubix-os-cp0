@@ -40,7 +40,7 @@ Again.
 
 ## Pair a Bluetooth Device
 
-![Bluetooth Devices shows this device's name, whether others see it, and four devices.](../pictures/settings-devices.png)
+![Bluetooth Devices shows this device's name, whether others see it, Forget All Devices, and three devices.](../pictures/settings-devices.png)
 
 This is how to pair headphones, a speaker or a keyboard:
 
@@ -52,6 +52,8 @@ This is how to pair headphones, a speaker or a keyboard:
 - **Let a phone or computer find this device:** Press **C** on **Visible to Others**. It lasts three minutes and ends when
   you leave this page.
 - **Disconnect or forget one:** Select it and press **Tab**.
+- **Start over:** Press **Enter** on **Forget All Devices**, and choose it again in the question. Every pairing here is gone, for Music and
+  Keyboard too. Then forget this device on your phone or computer as well, or it can't pair again.
 - **Change the name that others see:** Press **Enter** on **This Device**.
 
 For music from a phone, see [Music](6-apps/04-music.md). To type on another device, see [Keyboard](6-apps/09-keyboard.md).
