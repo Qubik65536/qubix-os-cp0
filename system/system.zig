@@ -29,6 +29,7 @@ const walkthroughs = @import("walkthrough.zig");
 const Walkthrough = walkthroughs.Walkthrough;
 
 const App = apps.App;
+const Levels = @FieldType(kit.DeviceControls, "levels");
 const official_prefix = apps.official_prefix;
 const Switcher = switcher.Switcher;
 
@@ -115,7 +116,10 @@ const Message = struct {
     /// A name and what happened to it, whole.
     fn say(name: []const u8, happened: []const u8) Message {
         var message: Message = .{};
-        message.length = kit.fit(name, kit.widgets.message_room, .{ .suffix = happened }, &message.buffer).len;
+        const line = kit.fit(name, kit.widgets.message_room, .{ .suffix = happened }, &message.buffer);
+        // A name alone that fits isn't written into the buffer.
+        std.mem.copyForwards(u8, &message.buffer, line);
+        message.length = line.len;
         return message;
     }
 
@@ -192,8 +196,10 @@ pub const System = struct {
     network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
     /// The app in front of the system, by its key (see apps.zig), while it runs.
     front: ?[]const u8 = null,
-    /// Why an app failed, shown over Home.
+    /// Why an app failed, or a change in Quick Controls, shown over the screen.
     message: ?Message = null,
+    /// The change of the sound that Quick Controls asked for last, until the device has done it or not.
+    asked: ?struct { control: kit.settings.Control, before: Levels, wanted: Levels } = null,
     /// What happened to an app that left the front, for the tour to see once the settings
     /// are read again.
     pending: tours.Happened = .none,
@@ -292,6 +298,7 @@ pub const System = struct {
 
     /// An orange key has changed a level.
     pub fn levelChanged(self: *System, _: kit.Level) void {
+        self.asked = null;
         self.showLevels();
     }
 
@@ -306,13 +313,63 @@ pub const System = struct {
         if (self.controls) |controls| controls.levels.put(&self.values);
     }
 
-    /// Keeps a change of the settings. A failed save leaves the change on screen.
+    /// Keeps a change of the settings. A failed save leaves the change on screen, and says so.
     fn saveValues(self: *System) void {
         // The browser catalogue runs the system without files.
         if (builtin.os.tag == .freestanding) return;
         const saved = self.saved orelse return;
+        kit.settings.save(saved.io, saved.path, &self.values) catch |err| {
+            std.log.info("can't save {s}: {t}", .{ saved.path, err });
+            // Why the change itself failed says more.
+            if (self.message == null) self.message = .say("The change isn't saved.", "");
+            return;
+        };
         if (self.controls) |controls| controls.saved = .of(&self.values);
-        kit.settings.save(saved.io, saved.path, &self.values) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
+    }
+
+    /// Shows what the device has after a change that it refused, and keeps that.
+    fn refuse(self: *System, message: Message) void {
+        self.showLevels();
+        self.message = message;
+        self.saveValues();
+    }
+
+    /// Gives the device a change of Quick Controls. The light and the 5 V answer at once, the sound and
+    /// the radios with a later tick.
+    fn applyChange(self: *System, controls: *kit.DeviceControls, control: kit.settings.Control, before: *const kit.settings.Values) void {
+        const wanted: Levels = .of(&self.values);
+        controls.retries = 0;
+        controls.apply(before, &self.values);
+        self.asked = switch (control) {
+            .volume, .mute => .{ .control = control, .before = .of(before), .wanted = wanted },
+            else => null,
+        };
+        if (control == .ext_power or control == .grove_power) if (controls.switches.ports != null) {
+            const power = if (control == .ext_power) controls.switches.hasPower(.ext_power) else controls.switches.hasPower(.grove_power);
+            // A port that isn't there has nothing to show, so the value from before stays.
+            if (power == null) controls.levels = .of(before);
+        };
+        if (!std.meta.eql(wanted, controls.levels)) return self.refuse(.say(control.label(), " couldn't be changed."));
+        self.saveValues();
+    }
+
+    /// Says so when the sound or a radio didn't change.
+    fn followChange(self: *System, controls: *kit.DeviceControls) void {
+        if (controls.switches.problem) |problem| {
+            controls.switches.problem = null;
+            return self.refuse(.say(problem, ""));
+        }
+        const asked = self.asked orelse return;
+        // It looks what the volume is after a change that failed. Without an answer to that either,
+        // nothing has changed it.
+        const has_no_answer = controls.retries > 0;
+        if (has_no_answer) {
+            controls.levels.volume = asked.before.volume;
+            controls.levels.mute = asked.before.mute;
+        } else if (controls.pollInterval() != null) return;
+        self.asked = null;
+        if (has_no_answer or controls.levels.volume != asked.wanted.volume or controls.levels.mute != asked.wanted.mute)
+            self.refuse(.say(asked.control.label(), " couldn't be changed."));
     }
 
     /// A key in Quick Controls. A change acts on the device at once, where it is one: see
@@ -320,7 +377,7 @@ pub const System = struct {
     fn handleQuickKey(self: *System, quick: *Quick, event: kit.KeyEvent) void {
         const before = self.values;
         if (!quick.handleKey(event, &self.values)) return;
-        if (builtin.os.tag != .freestanding) if (self.controls) |controls| controls.apply(&before, &self.values);
+        if (builtin.os.tag != .freestanding) if (self.controls) |controls| return self.applyChange(controls, before.quick_controls[quick.selected], &before);
         self.saveValues();
     }
 
@@ -361,6 +418,7 @@ pub const System = struct {
         self.values = values;
         // An app may have changed the volume itself, as a command in Terminal can.
         const controls = self.controls orelse return;
+        self.asked = null;
         controls.takeSaved(&values);
         controls.refresh();
         self.showLevels();
@@ -803,6 +861,7 @@ pub const System = struct {
     pub fn tick(self: *System, elapsed_ms: u32) void {
         if (builtin.os.tag != .freestanding) if (self.controls) |controls| if (controls.pollInterval() != null) {
             controls.poll();
+            self.followChange(controls);
             self.showLevels();
         };
         if (self.message) |*message| {
@@ -1607,6 +1666,74 @@ test "Quick Controls and the orange keys act on the device, whose own levels sho
     try waitForLevels(&system);
     const saved = kit.settings.load(io, path);
     try std.testing.expect(saved.volume == 40 and saved.brightness == 50 and !saved.wifi);
+}
+
+/// Waits for what the screen says about a change that is on its way.
+fn expectAnswer(system: *System, text: []const u8) !void {
+    for (0..2000) |_| {
+        if (system.message) |*message| return std.testing.expectEqualStrings(text, message.text());
+        system.tick(0);
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    return error.NoMessage;
+}
+
+test "Quick Controls say when a change failed or isn't saved, and show what the device has" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var paths: [3][1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], "{s}/settings.conf", .{folder});
+    // Programs that refuse every change, and a wpctl that still says what the volume is.
+    try directory.dir.createDirPath(io, "radio");
+    for ([_][]const u8{ "radio/type", "radio/soft" }, [_][]const u8{ "wlan\n", "0\n" }) |name, data| try directory.dir.writeFile(io, .{ .sub_path = name, .data = data });
+    const executable: std.Io.Dir.CreateFileOptions = .{ .permissions = .executable_file };
+    try directory.dir.writeFile(io, .{ .sub_path = "nmcli", .data = "#!/bin/sh\nexit 4\n", .flags = executable });
+    try directory.dir.writeFile(io, .{ .sub_path = "wpctl", .data = "#!/bin/sh\n[ -e \"$(dirname \"$0\")/gone\" ] && exit 1\n[ $1 = get-volume ] && echo 'Volume: 0.20'\n", .flags = executable });
+    var controls: kit.DeviceControls = .{
+        .io = io,
+        .wpctl = try std.fmt.bufPrint(&paths[1], "{s}/wpctl", .{folder}),
+        .settings_path = path,
+        .switches = .{ .io = io, .radios = folder, .ports = folder, .nmcli = try std.fmt.bufPrint(&paths[2], "{s}/nmcli", .{folder}) },
+    };
+    var system: System = .{ .saved = .{ .io = io, .path = path }, .controls = &controls };
+    system.values.quick_controls[0..6].* = .{ .wifi, .volume, .ext_power, .brightness, .mute, .bluetooth };
+    controls.levels = .of(&system.values);
+    _ = press(&system, 'd');
+
+    // Wi-Fi is on, and stays on.
+    _ = press(&system, 'z');
+    try expectAnswer(&system, "Wi-Fi couldn't be switched.");
+    try std.testing.expect(system.values.wifi and kit.settings.load(io, path).wifi);
+    // Any key takes the message away.
+    _ = press(&system, 'x');
+    try std.testing.expectEqual(null, system.message);
+    // The device still has a volume of 20%, whatever was asked for.
+    _ = press(&system, 'c');
+    try expectAnswer(&system, "Volume couldn't be changed.");
+    try std.testing.expectEqual(20, system.values.volume);
+    try std.testing.expectEqual(20, kit.settings.load(io, path).volume);
+    // Without any answer the volume is what it was.
+    try directory.dir.writeFile(io, .{ .sub_path = "gone", .data = "" });
+    _ = press(&system, 'c');
+    try expectAnswer(&system, "Volume couldn't be changed.");
+    try std.testing.expectEqual(20, system.values.volume);
+    // There is no such port.
+    _ = press(&system, 'x');
+    _ = press(&system, 'c');
+    try std.testing.expectEqualStrings("EXT Power couldn't be changed.", system.message.?.text());
+    try std.testing.expect(!system.values.ext_power);
+
+    // A folder in place of the file: the change works, and isn't kept.
+    controls = .{ .io = io };
+    system = .{ .saved = .{ .io = io, .path = folder }, .controls = &controls };
+    _ = press(&system, 'd');
+    _ = press(&system, 'z');
+    try std.testing.expectEqualStrings("The change isn't saved.", system.message.?.text());
+    try std.testing.expect(!system.values.wifi);
 }
 
 test "a theme changed in Settings applies when the app quits" {

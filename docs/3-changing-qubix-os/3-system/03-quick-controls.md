@@ -33,6 +33,30 @@ without the panel.
 For example, `3` and then `7` puts EXT Power into the panel, and Airplane Mode to the spares. Esc before the second row cancels.
 Changing places leaves every value as it is.
 
+### When a Change Fails
+
+A message over the bottom of Home says it, and the row goes back to what the device really has.
+
+| Message | What Happened |
+| --- | --- |
+| `Wi-Fi couldn't be switched.` | The radio kept its old state. It is the same for Bluetooth, and Airplane Mode names the radio that didn't follow. |
+| `Volume couldn't be changed.` | The sound service refused, or didn't answer. It is the same for Mute, Brightness, EXT Power and Grove Power. |
+| `The change isn't saved.` | The change works until Qubix OS starts again. `settings.conf` couldn't be written, for example on a full disk. |
+
+## Decisions
+
+| Choice | Why |
+| --- | --- |
+| A row shows what the device has, not what was asked. | A switch that says off while the radio sends would be wrong at the worst moment. |
+| The message is short and goes by itself. | The panel stays usable, and trying again is one key. |
+
+## How It Works
+
+[system.zig](../../../system/system.zig) remembers what a key asked for, and compares it with what the device has once the change has ended. Settings on the
+disk count as saved only after they were written.
+
+**Its Limit:** A brightness that can neither be written nor read gives no message, as a computer without a backlight looks the same.
+
 ## Tested
 
 The panel was tested headless. The controls themselves, such as Wi-Fi, volume and 5 V, were tried on the device or not as
