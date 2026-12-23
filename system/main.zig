@@ -10,6 +10,7 @@ const layouts = @import("layout.zig");
 const max_prompt = @import("home.zig").max_prompt;
 const promptOf = @import("home.zig").promptOf;
 const Power = @import("power.zig").Power;
+const Practice = @import("practice.zig").Practice;
 const Removing = @import("removing.zig").Removing;
 const userOf = @import("home.zig").userOf;
 const System = @import("system.zig").System;
@@ -30,6 +31,8 @@ var walkthrough_path: [512]u8 = undefined;
 var simulation: Simulation = undefined;
 var database: Database = undefined;
 var zone_folder: [512]u8 = undefined;
+var practice: Practice = undefined;
+var practice_folder: [512]u8 = undefined;
 var scan_path: [512]u8 = undefined;
 var prompt: [max_prompt]u8 = undefined;
 // What reading the installed apps again needs, kept from the start.
@@ -120,6 +123,12 @@ pub fn main(init: std.process.Init) !void {
             .database = if (has_database) &database else null,
         });
     }
+    // The lessons of the tour work with samples, in a folder of their own.
+    if (kit.paths.state(init.environ_map, "practice", &practice_folder)) |place| {
+        practice = .{ .io = init.io, .folder = place, .settings_path = settings };
+        practice.clear();
+        system.practice = &practice;
+    }
     // An emulator has the keyboard of its computer.
     if (settings) |path| if (!kit.hardware.isEmulated(init.environ_map)) external_keyboards.start(init.io, kit.keyboard.devicePath(init.environ_map), path);
     defer external_keyboards.stop();
@@ -130,5 +139,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("strings.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("power.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("strings.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("power.zig"), @import("practice.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

@@ -227,8 +227,10 @@ const setup_to_network = setup_to_account ++ keys("sampleuser") ++ tab ++ keys("
 /// OS setup up to review: offline, with the clock set by hand.
 const setup_to_review = setup_to_network ++ "key down x\nkey down x\nkey down enter\n" ++ tab ++ keys("2026-12-19") ++ tab ++ keys("12:00") ++ tab ++
     "key down enter\nkey down c\n" ++ tab ++ "key down enter\n";
-/// Takes the tour that Home offers and skips its lessons.
-const take_tour = "key down enter\nkey down 0\n";
+/// Takes the tour that Home offers and skips its lessons, up to what the first example is about.
+const accept_tour = "key down enter\nkey down 0\n";
+/// The same, with the first example begun.
+const take_tour = accept_tour ++ "key down enter\n";
 /// The tour's lessons up to the Pinyin one, done with the keys as the device sends them.
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
@@ -640,6 +642,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "setup-connection-failed", .events = device ++ setup_to_network ++ "key down x\nkey down enter\nkey down enter\n", .walkthrough = .fresh_image_failing },
     .{ .name = "setup-restart-failed", .events = device ++ setup_to_review ++ "key down f\nkey down enter\nkey down enter\nkey down enter\n", .walkthrough = .fresh_image_failing, .in_documents = false },
     .{ .name = "tour-offer", .events = device, .walkthrough = .offer },
+    .{ .name = "tour-before", .events = device ++ accept_tour ++ repeated("key down c\n", 3), .walkthrough = .offer },
     .{ .name = "tour-example", .events = device ++ take_tour ++ "key down c\n", .walkthrough = .offer, .in_documents = false },
     .{ .name = "tour-guide", .events = device ++ take_tour ++ second_page, .walkthrough = .offer },
     .{ .name = "tour-topics", .events = device ++ take_tour ++ second_page ++ "key down tab\nkey up tab\n", .walkthrough = .offer, .in_documents = false },

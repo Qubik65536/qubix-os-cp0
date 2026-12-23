@@ -37,7 +37,7 @@
 //! kit.Leave, id: u32, open: []const kit.OpenProgram) void`. Holding Esc or Tab, or Fn+Tab,
 //! then pauses the program in front instead of ending it, and `left` says why and which
 //! programs are open. Opening the same program with the same argument brings it back, and
-//! `.{ .end = id }` closes one. See child.zig.
+//! `.{ .end = .{ .program = id } }` closes one. See child.zig.
 //!
 //! A program opened for an example of the tour (`Program.example`) may report the example
 //! done (see example.zig). An app that wants to know has `pub fn exampleDone(self: *App, id:
@@ -122,11 +122,18 @@ pub const Action = union(enum) {
     /// Runs another program in front of this app until it quits, such as an installed app. In
     /// an app that keeps programs open, one that is open already comes back.
     open: Program,
-    /// Ends an open program, by the id that `left` gave, in an app that keeps programs open.
-    /// A kit app quits as at the end of its input. One that takes longer than a second is
-    /// killed.
-    end: u32,
+    /// Ends open programs, in an app that keeps programs open. A kit app quits as at the end of
+    /// its input. One that takes longer than a second is killed.
+    end: union(enum) {
+        /// The id that `left` gave.
+        program: u32,
+        /// All that practise, as a lesson is over: see Program.practice.
+        practice,
+    },
 };
+
+/// A variable of a program's environment.
+pub const Variable = struct { name: []const u8, value: []const u8 };
 
 /// A program to run, and the one argument it may take, such as the file for Editor to open.
 pub const Program = struct {
@@ -154,6 +161,12 @@ pub const Program = struct {
     /// The example of the tour it is opened for, such as camera-zoom: it gets QUBIX_EXAMPLE,
     /// and its standard output is read for "example done".
     example: ?[]const u8 = null,
+    /// It practises, as in a lesson. It gets QUBIX_HARDWARE=none and these variables, such as a home
+    /// folder of its own and samples. The same app without practice may be open beside it.
+    practice: ?[]const Variable = null,
+    /// The lesson that goes on while it opens, if any. Open programs that practise for another one
+    /// end first.
+    lesson: ?u32 = null,
 };
 
 /// What an app needs to render, besides its own state.
@@ -247,7 +260,14 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
         .none => return false,
         // Back that reaches the runtime leaves the root: the app ends.
         .back, .quit => return true,
-        .end => |id| if (keeps_open and child.endProgram(io, id)) .{ .leave = .quit, .id = id } else return false,
+        .end => |which| ended: {
+            if (!keeps_open) return false;
+            const id = switch (which) {
+                .program => |id| if (child.endProgram(io, id)) id else return false,
+                .practice => child.endPractice(io, null) orelse return false,
+            };
+            break :ended .{ .leave = .quit, .id = id };
+        },
         .open => |program| child.open(io, host, environment, program, keeps_open, controlsOf(app)) catch |err| switch (err) {
             error.EndOfStream => return true,
             else => failed: {
@@ -1273,7 +1293,7 @@ test "ending a program that isn't open does nothing" {
     var host: Host = undefined;
     var environment: Environment = .init();
     var held: HeldKeys = .{};
-    try std.testing.expect(!try act(std.testing.io, &host, &environment, &held, &counter, .{ .end = 7 }));
+    try std.testing.expect(!try act(std.testing.io, &host, &environment, &held, &counter, .{ .end = .{ .program = 7 } }));
     try std.testing.expect(!child.endProgram(std.testing.io, 7));
 }
 

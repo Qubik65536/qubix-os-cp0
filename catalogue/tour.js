@@ -62,7 +62,7 @@ const stops = [
     'calc',
     'Calculator',
     'Tab opens tools. Press Enter twice.',
-    'The sample history already defines square(x). Insert the highlighted Plot Graph example, then run the expression.',
+    'Plot Graph is highlighted in the tools. Insert its example, then run it.',
     'Tab Enter Enter',
     'calc calc-tools expression graph',
   ],
@@ -241,7 +241,7 @@ const instructions = {
   ],
   calc: [
     'In Calculator press Tab. Plot Graph is already selected.',
-    'Press Enter to insert plot(square(x)) at the prompt.',
+    'Press Enter to insert plot(x^2) at the prompt.',
     'Press Enter again to draw the curve. At x = 2 the height is 4.',
   ],
   store: [
@@ -970,8 +970,15 @@ function drawDemo(d) {
   if (stop?.id === 'calc' && t.pos === 2) {
     bars('Calc / Expression', 'Ent|Run|Esc|Tools')
     text(10, 38, 'Plot Graph', name)
-    lineAt(69, 'plot(square(x))', '', true)
+    lineAt(69, 'plot(x^2)', '', true)
     text(10, 112, 'Enter draws the curve.', txt)
+    return
+  }
+  if (stop?.id === 'calc' && t.pos === 3) {
+    picture('graph')
+    // The picture has the curve of the calculator's guide, whose function is the same.
+    rect(4, 20, 84, 16, bg)
+    text(8, 24, 'x^2', name)
     return
   }
   if (stop?.id === 'messages' && (t.pos === 1 || t.talking)) {
@@ -1469,7 +1476,7 @@ const tasksToTry = {
   search: 'Find SSH from Home.',
   input: 'Rename Hello with a Chinese word.',
   editor: 'Copy a line, check notes, find square.',
-  calc: 'Plot the function square(x).',
+  calc: 'Plot the function x^2.',
   store: 'Find Field Notes by code N42.',
   pins: 'Give GPS key 7 and use it on page one.',
   switch: 'Close Settings, then resume GPS.',
@@ -1485,7 +1492,7 @@ const tasksToTry = {
   terminal: 'Compare 40 and 80 column views.',
   python: 'Check the output of convert.py.',
   sound: 'Record a note, then open Tracker.',
-  games: 'Explore all three games and demos.',
+  games: 'Explore all three games.',
 }
 function exerciseGoal(d) {
   const t = d.trial

@@ -10,6 +10,9 @@ the device: see [Install Qubix OS](1-install.md). To open it, choose the **Qubix
    goes on after each lesson.
 3. Home appears and asks `Take the launcher tour?` Press **Enter** for the tour or **Esc** for later. The tour has
    seven more lessons about the keys and 24 small tasks.
+4. Before each task the tour says what it changes on your device. **Enter** starts it, and **C** skips it. Most tasks change
+   nothing: their apps work with samples, so no radio sends and your files stay as they are. After the two tasks that change a
+   setting, **Z** puts it back.
 
 ![The greeting says: Say hi to Qubix. The letter h is typed, and i is next.](../pictures/walkthrough-greeting.png)
 

@@ -27,6 +27,8 @@ const switcher = @import("switcher.zig");
 const tours = @import("tour.zig");
 const walkthroughs = @import("walkthrough.zig");
 const Walkthrough = walkthroughs.Walkthrough;
+const Practice = @import("practice.zig").Practice;
+const practises = @import("practice.zig").practises;
 
 const App = apps.App;
 const Levels = @FieldType(kit.DeviceControls, "levels");
@@ -192,6 +194,10 @@ pub const System = struct {
     walkthrough: ?Walkthrough = null,
     /// Where the walkthrough's state file is.
     walkthrough_saved: ?Saved = null,
+    /// The samples for the apps of the tour. Without them these apps still use no hardware.
+    practice: ?*Practice = null,
+    /// Counts the examples of the tour as they begin, so that each has apps of its own.
+    example_count: u32 = 0,
     /// Reads the name of the Wi-Fi network, for the lock screen.
     network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
     /// The app in front of the system, by its key (see apps.zig), while it runs.
@@ -240,12 +246,34 @@ pub const System = struct {
         self.home.goToStart();
     }
 
+    /// The example of the tour that goes on, by its number, or null outside the tour.
+    fn currentLesson(self: *const System) ?u32 {
+        const walkthrough = if (self.walkthrough) |*shown| shown else return null;
+        return if (walkthrough.stage == .tour) self.example_count else null;
+    }
+
+    /// What an app gets that opens during the tour: samples, and no hardware. Null for one that opens
+    /// as usual.
+    fn practiceFor(self: *System, app: *const App) ?[]const kit.Variable {
+        if (self.currentLesson() == null or !practises(app)) return null;
+        if (builtin.os.tag == .freestanding) return &.{};
+        return if (self.practice) |practice| practice.variablesFor(app.name) else &.{};
+    }
+
+    /// Ends the apps of an example that is over.
+    fn endPractice(self: *const System) kit.Action {
+        for (self.open[0..self.open_count]) |*entry| if (entry.program.practice != null) return .{ .end = .practice };
+        return .none;
+    }
+
     /// Runs a program in front, and tells the tour. The tour knows apps by their key, so an official
     /// one with the name of a built-in app does no example.
     fn bringToFront(self: *System, key: []const u8, by: tours.By, page: usize, program: kit.Program) kit.Action {
         self.front = key;
+        var opened = program;
+        opened.lesson = self.currentLesson();
         self.watchWith(.{ .opened = .{ .app = key, .by = by, .page = page } });
-        return .{ .open = program };
+        return .{ .open = opened };
     }
 
     /// Shows the placeholder of an app that isn't built, as if it had opened.
@@ -278,6 +306,7 @@ pub const System = struct {
         const page = self.home.place.page;
         var program = app.launch() orelse return self.showPlaceholder(app, by, page);
         program.example = self.exampleFor(app.key());
+        program.practice = self.practiceFor(&app);
         // Home is behind the app, with its tile selected if it has one, when the app quits.
         self.screen = .home;
         self.home.cancel();
@@ -459,11 +488,12 @@ pub const System = struct {
                 .app = app,
                 .program = programOf(&app, program),
                 // An official app's argument is its whole command line.
-                .task = if (app.isOfficial()) "" else if (program.argument) |argument| std.fs.path.basename(argument) else "",
+                .task = if (program.practises) "Practice" else if (app.isOfficial()) "" else if (program.argument) |argument| std.fs.path.basename(argument) else "",
                 .preview = program.preview,
                 .memory_kib = program.memory_kib,
                 .running = program.background,
             };
+            if (program.practises) entry.program.practice = self.practiceFor(&entry.app) orelse &.{};
         }
         // The app that is to be removed has ended.
         if (self.removing) |removing| if (removing.stage == .ending and self.openId(removing.key.get()) == null) removing.go();
@@ -555,16 +585,32 @@ pub const System = struct {
             .begin => {
                 self.goHome();
                 const walkthrough = if (self.walkthrough) |*shown| shown else return .none;
-                if (walkthrough.stage == .tour) if (walkthrough.tour.startApp()) |name| return self.openByName(name);
+                if (walkthrough.stage != .tour) return .none;
+                self.example_count += 1;
+                if (builtin.os.tag != .freestanding) if (self.practice) |practice| practice.begin();
+                walkthrough.tour.before = self.values;
+                // The kit ends the apps of the example before when this one's opens.
+                if (walkthrough.tour.startApp()) |name| return self.openByName(name);
+                return self.endPractice();
+            },
+            .end_example => return self.endPractice(),
+            .put_back => {
+                const walkthrough = if (self.walkthrough) |*shown| shown else return .none;
+                walkthrough.tour.putBack(&self.values);
+                self.saveValues();
             },
             .open_app => {
                 const walkthrough = if (self.walkthrough) |*shown| shown else return .none;
                 return self.openByName(walkthrough.tour.appToOpen());
             },
-            .close => self.walkthrough = null,
+            .close => {
+                self.walkthrough = null;
+                return self.endPractice();
+            },
             .home => {
                 self.walkthrough = null;
                 self.goHome();
+                return self.endPractice();
             },
         }
         return .none;
@@ -669,7 +715,7 @@ pub const System = struct {
         switch (outcome) {
             .none => {},
             // `left` goes on once it has ended.
-            .end => |key| if (self.openId(key)) |id| return .{ .end = id } else removing.go(),
+            .end => |key| if (self.openId(key)) |id| return .{ .end = .{ .program = id } } else removing.go(),
             .removed => |name| {
                 self.reloadApps(removing.key.get());
                 self.message = .say(name, " is removed.");
@@ -768,7 +814,7 @@ pub const System = struct {
             const choice = shown.handleKey(event) orelse return .none;
             switch (choice) {
                 // The kit ends it, and `left` gives the strip without it.
-                .end => |id| return .{ .end = id },
+                .end => |id| return .{ .end = .{ .program = id } },
                 .open => |program| {
                     self.switcher = null;
                     return self.bringToFront(appOf(self.home.layout.apps, program.path, program.name).key(), .switcher, self.home.place.page, program);
@@ -1065,7 +1111,7 @@ test "a held Fn+Tab opens the switcher once, and a held Backspace closes one app
     held.repeat = true;
     _ = system.handleKey(held);
     try std.testing.expectEqual(1, system.switcher.?.selected);
-    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end);
+    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end.program);
     try std.testing.expect(system.handleKey(.{ .key = .{ .named = .backspace }, .down = true, .repeat = true }) == .none);
 }
 
@@ -1258,12 +1304,12 @@ test "backspace in the switcher closes an app, and closing the last leaves for H
     var system: System = .{};
     system.left(.switcher, 4, &open_programs);
     const backspace: kit.KeyEvent = .{ .key = .{ .named = .backspace }, .down = true };
-    try std.testing.expectEqual(4, system.handleKey(backspace).end);
+    try std.testing.expectEqual(4, system.handleKey(backspace).end.program);
     // The kit ends it, and says which programs are still open.
     system.left(.quit, 4, open_programs[0..1]);
     try std.testing.expectEqual(1, system.switcher.?.count);
     try std.testing.expectEqual(1, system.switcher.?.entries[0].id);
-    try std.testing.expectEqual(1, system.handleKey(backspace).end);
+    try std.testing.expectEqual(1, system.handleKey(backspace).end.program);
     system.left(.quit, 1, &.{});
     try std.testing.expect(system.switcher == null and system.screen == .home);
 }
@@ -1366,11 +1412,11 @@ test "random keys, holds, programs and time never break the system" {
                     const action = system.handleKey(event.?);
                     // As the kit does: end the program, then say which are open.
                     if (action == .end) for (programs[0..program_count], 0..) |program, index| {
-                        if (program.id != action.end) continue;
+                        if (program.id != action.end.program) continue;
                         std.mem.copyForwards(kit.OpenProgram, programs[index .. program_count - 1], programs[index + 1 .. program_count]);
                         program_count -= 1;
-                        system.left(.quit, action.end, programs[0..program_count]);
-                        for (system.open[0..system.open_count]) |entry| try std.testing.expect(entry.id != action.end);
+                        system.left(.quit, action.end.program, programs[0..program_count]);
+                        for (system.open[0..system.open_count]) |entry| try std.testing.expect(entry.id != action.end.program);
                         break;
                     };
                 },
@@ -1820,10 +1866,20 @@ test "first launch: the greeting, the five lessons with held keys kept inside, t
     try std.testing.expectEqual(1, system.home.place.slot);
 }
 
+/// Enter on the guide after an example, then Enter on what the next one is about.
+fn goOn(system: *System) void {
+    tap(system, .enter);
+    system.tick(tours.settle_ms);
+    tap(system, .enter);
+}
+
 test "the tour's examples run on the real Home, lock screen and Search" {
     var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, .{}) };
     tap(&system, .enter);
     _ = press(&system, '0');
+    // What the first example is about, then Enter.
+    try std.testing.expect(system.walkthrough.?.tour.screen == .intro);
+    tap(&system, .enter);
     // Turn the page: three times C on Home opens the guide, which ignores a quick Enter.
     for (0..2) |_| _ = press(&system, 'c');
     try std.testing.expect(!system.walkthrough.?.takesKeys());
@@ -1841,7 +1897,7 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     send(&system, .esc, true);
     send(&system, .esc, false);
     system.tick(tours.settle_ms);
-    tap(&system, .enter);
+    goOn(&system);
     try std.testing.expectEqual(0, system.home.place.page);
     // Lock and unlock.
     send(&system, .tab, true);
@@ -1852,7 +1908,7 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     tap(&system, .enter);
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
     system.tick(tours.settle_ms);
-    tap(&system, .enter);
+    goOn(&system);
     // Quick Controls: D, then Settings from Search. It shows a placeholder here, and the
     // settings file says that EXT power took row 3 when it quits.
     _ = press(&system, 'd');
@@ -1867,14 +1923,18 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
     try std.testing.expect(system.walkthrough.?.tour.complete);
     system.tick(tours.settle_ms);
+    // Z puts the order back as it was.
+    try std.testing.expectEqual(.ext_power, system.values.quick_controls[2]);
+    _ = press(&system, 'z');
+    try std.testing.expectEqual(.airplane, system.values.quick_controls[2]);
     // Settings starts in its app. Esc at its top without 5 min: the guide, paused.
-    tap(&system, .enter);
+    goOn(&system);
     try std.testing.expectEqualStrings("settings", system.screen.app.name);
     tap(&system, .esc);
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
     try std.testing.expect(!system.walkthrough.?.tour.complete);
     system.tick(tours.settle_ms);
-    tap(&system, .enter);
+    goOn(&system);
     // Find SSH.
     tap(&system, .space);
     typeAll(&system, "ssh");
@@ -1941,6 +2001,39 @@ test "an app opened for an example gets its name, and its report makes the examp
     try std.testing.expectEqual(null, system.openByName("camera").open.example);
 }
 
+test "the apps of an example practise, and end when it is over" {
+    var system: System = undefined;
+    const opened = inExample(&system, 16).open;
+    try std.testing.expect(opened.practice != null);
+    try std.testing.expectEqual(1, opened.lesson.?);
+    const gps: kit.OpenProgram = .{ .id = 1, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = null, .background = true, .practises = true };
+    leavesFront(&system, .home, 1, &.{gps});
+    // From its tile and from the switcher the same one comes back, and another app belongs to the
+    // example too.
+    const again = system.openByName("gps").open;
+    try std.testing.expect(again.practice != null and again.lesson.? == 1);
+    leavesFront(&system, .switcher, 1, &.{gps});
+    try std.testing.expectEqualStrings("Practice", system.open[0].task);
+    const resumed_gps = system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open;
+    try std.testing.expect(resumed_gps.practice != null and resumed_gps.lesson.? == 1);
+    leavesFront(&system, .home, 1, &.{gps});
+    try std.testing.expect(system.openByName("settings").open.practice == null);
+    try std.testing.expectEqual(1, system.openByName("settings").open.lesson.?);
+    leavesFront(&system, .home, 2, &.{gps});
+    // The guide, then what the next one is about: GPS ends.
+    tapShort(&system, .esc);
+    system.tick(tours.settle_ms);
+    try std.testing.expect(system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).end == .practice);
+    leavesFront(&system, .quit, 1, &.{});
+    system.tick(tours.settle_ms);
+    _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqual(2, system.currentLesson().?);
+    // After the tour everything opens as usual.
+    system.walkthrough = null;
+    const plain = system.openByName("gps").open;
+    try std.testing.expect(plain.practice == null and plain.lesson == null);
+}
+
 test "an example app that doesn't report brings the guide back as tried, as do other reports" {
     var system: System = undefined;
     _ = inExample(&system, 14);
@@ -1986,7 +2079,7 @@ test "the switcher closes Settings, then resumes GPS" {
     const gps: kit.OpenProgram = .{ .id = 6, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = null, .background = true };
     leavesFront(&system, .home, 4, &.{ settings, gps });
     _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = true, .function = true });
-    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end);
+    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end.program);
     leavesFront(&system, .quit, 4, &.{gps});
     try std.testing.expect(!system.walkthrough.?.tour.complete);
     try std.testing.expectEqualStrings("/bin/qubix-gps", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);

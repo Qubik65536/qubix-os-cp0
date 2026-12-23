@@ -98,7 +98,7 @@ calls `b.ownHelp()` and gets the key.
 | `.back` | The app leaves the screen. A menu shows its list again, and on the first screen the app ends. |
 | `.quit` | The whole app ends from any screen, so a parent passes it on. |
 | `.{ .open = .{ .path = program } }` | Another program runs in front until it quits. `.argument` gives it a file, as Files does for Editor. `.background = true` lets it work on behind others. |
-| `.{ .end = id }` | An open program closes, as in the App Switcher with Backspace. This is only for an app that keeps programs open, as Qubix OS does. |
+| `.{ .end = .{ .program = id } }` | An open program closes, as in the App Switcher with Backspace. This is only for an app that keeps programs open, as Qubix OS does. |
 
 ## Time
 

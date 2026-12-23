@@ -543,7 +543,7 @@ test "an official app goes after the question and the password, and its copy bri
     try chooseRemove(&system);
     tap(&system, .left);
     tap(&system, .right);
-    try testing.expectEqual(5, send(&system, .{ .named = .enter }).end);
+    try testing.expectEqual(5, send(&system, .{ .named = .enter }).end.program);
     try testing.expect(test_removing.stage == .ending);
     system.left(.quit, 5, &.{});
     try wait(&system);

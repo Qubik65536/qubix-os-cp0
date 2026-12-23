@@ -23,7 +23,7 @@ Source: [walkthrough.zig](../../../system/walkthrough.zig) leads through [greeti
 | Fresh Image | OS Setup runs. Then Home offers the tour. |
 | Any Other System | Home offers the tour. Account, network, clock, SSH and the [default launcher](20-launcher-and-package.md#switching-the-default-launcher) stay as they are. |
 
-**See it again.** In [Search](02-search.md) type `gui` for **Keyboard Guide**, with all twelve lessons, or `tour` for **Launcher Tour**. Neither changes Linux.
+**See it again.** In [Search](02-search.md) type `gui` for **Keyboard Guide**, with all twelve lessons, or `tour` for **Launcher Tour**. Before each example the tour says what it changes. The keyboard lessons change nothing.
 
 ### Practise the Keyboard
 
@@ -49,9 +49,11 @@ In lesson 5 these keys don't leave the lesson.
 
 ### Explore the Launcher
 
-| Home Offers the Tour | The Guide After an Example | An App Was Left Early | A List of Apps |
-| --- | --- | --- | --- |
-| ![The offer is over Home, with Tour and Later.](../../pictures/tour-offer.png) | ![The guide comes after Turn the Page, with the screen of the example.](../../pictures/tour-guide.png) | ![The guide comes after Camera, which is marked Tried.](../../pictures/tour-tried.png) | ![The list of games and demos shows that Trace was seen and two apps are still to try.](../../pictures/tour-list.png) |
+| Home Offers the Tour | Before an Example | The Guide After It | An App Was Left Early | A List of Apps |
+| --- | --- | --- | --- | --- |
+| ![The offer is over Home, with Tour and Later.](../../pictures/tour-offer.png) | ![The guide says what the Settings example is about, that it changes the Screen Timeout, and that you can put it back.](../../pictures/tour-before.png) | ![The guide comes after Turn the Page, with the screen of the example.](../../pictures/tour-guide.png) | ![The guide comes after Camera, which is marked Tried.](../../pictures/tour-tried.png) | ![The list of games and demos shows that Trace was seen and two apps are still to try.](../../pictures/tour-list.png) |
+
+**Before each example** the guide shows the task and says in one line what it changes, or that it only uses samples. **Enter** starts it, **C** skips it, and **Tab** opens All Topics.
 
 Each example runs on the real screen: Home, the Lock Screen, Search or an app. The hint bar shows the first key. In an app its own hints show, and the app has the keys.
 
@@ -64,7 +66,7 @@ Each example runs on the real screen: Home, the Lock Screen, Search or an app. T
 | Typing | The Qubix Prompt | Find SSH from Home. |
 | | One Field, Two Inputs | Rename Hello with a Chinese word. |
 | | Editor | Copy a line, look at notes, find `square`. |
-| | Calculator | Plot the function `square(x)`. |
+| | Calculator | Plot the function `x^2`. |
 | Apps | Find Apps in Store | Find Field Notes by the code `N42`. |
 | | Shortcuts and Favourites | Open apps with 2 on two pages, then with 7. |
 | | App Switcher | Close Settings, then resume GPS. |
@@ -82,13 +84,41 @@ Each example runs on the real screen: Home, the Lock Screen, Search or an app. T
 | | Recorder and Tracker | Record a note, then open Tracker. |
 | | Games and Demos | Open all three games. |
 
+### What the Tour Changes
+
+| Example | What It Changes |
+| --- | --- |
+| Quick Controls | It changes the order of the rows. |
+| Settings | It changes the screen timeout. |
+| All Others | They change nothing. |
+
+After the first two the guide offers **Z Put It Back**, which restores what was there before the example.
+
+**Apps practise during the tour.** They get samples and a home folder of their own, and never use a cap, a radio, USB, Bluetooth, the camera or the microphone. The App Switcher marks them with **Practice**. What you make there, such as a track or a photo, is
+deleted when the next example begins. An app of yours that is open stays as it is beside it. Only these run as usual: Settings, Terminal, Network, SSH and Tailscale, which show your own device, and apps that you installed.
+
+| Example | What Stands in |
+| --- | --- |
+| One Field, Two Inputs, Editor, Run a Script | A home folder with `Hello`, `notes.md` and `python/hello.py` |
+| Calculator | An Empty History |
+| Find Apps in Store | A list with Field Notes, and one with a single official app. |
+| Messages by Radio | A Made-up Contact Who Answers |
+| NFC Cards | A Tag with a Note, Which Lies on the Reader |
+| Camera | A Drawn Scene |
+| Keyboard and Mouse | A Made-up Computer |
+| GPS Track, App Switcher, Shortcuts and Favourites | A Recorded Walk |
+| Audio Scope, Recorder and Tracker | A Tone Instead of the Microphone |
+| Sub-GHz Listener | A Recording with a Few Bursts |
+| Infrared Remote | The App's Own Example Remotes |
+
 ### Returning to the Guide
 
 When an example is done, the guide opens once, with the result, what you learned and the next example.
 
 | Key in the Guide | What It Does |
 | --- | --- |
-| Enter | Go to the next example. For 0.3 seconds after the guide opens it does nothing, so a double press can't skip one. |
+| Enter | Go on to what the next example is about. For 0.3 seconds after the guide opens it does nothing, so a double press can't skip one. |
+| Z | Put the setting of the example back. It shows only when the example has changed one. |
 | Esc | Go back into the same example, to try more. It doesn't open the guide by itself again. |
 | Tab | Open **All Topics**, to choose an example. |
 | Fn+H | Open **How To**, with three steps for this example. |
@@ -112,6 +142,10 @@ two, Esc opens the summary, which leads to Home, All Topics or the Keyboard Guid
 | Five lessons come before setup, and seven after. | People switch on a new device to use it. Setup needs only letters, Shift, Sym and the arrows, so the device works after about 25 presses. The lessons about Home and Search make sense once Home is on the screen, and the tour runs with the right clock and network. |
 | There is no step to choose a language. | English and Pinyin are always there. The interface is in English. |
 | Guides are replayed through Search. | Home needs no tile for them. |
+| The guide says before an example what it changes. | Someone who only wants to look must not find their device changed, or a radio sending. |
+| The apps of the tour practise with samples. | Every example works without a cap and without a network, and shows the same to everyone. |
+| Settings and Quick Controls really change, and can be put back. | These two teach where the real settings are. |
+| The samples are in the program of the system. | They are small, about 45 KB, and can't be missing from an installation. |
 | A small key is filled while it is down, a modifier too. | You see that the device noticed the key, and what is still missing. |
 | A tapped Shift, Sym or Fn stays filled until the next key. Two taps fill two keys. | On the device a tapped modifier waits for the next key. |
 | The next key shows when the one before comes up. | Otherwise a key would change before you saw it light up. |
@@ -154,7 +188,7 @@ The system can't see inside an app. So there are two ways:
 | --- | --- | --- |
 | One Field, Two Inputs | `files-rename` | A folder is renamed to a name with a Chinese character. |
 | Editor | `editor-find` | A line was copied, and Ctrl+F then finds `square`. |
-| Calculator | `calculator-plot` | The graph of `plot(square(x))` is drawn. |
+| Calculator | `calculator-plot` | The graph of `plot(x^2)` or of `plot(square(x))` is drawn. |
 | Find Apps in Store | `store-code` | A search for `N42` shows Field Notes. |
 | Messages by Radio | `messages-radio` | Space was pressed on Talk, and Tab is back in Chat. |
 | NFC Cards | `nfc-share` | Share opens for the note of the tag. |
@@ -171,9 +205,19 @@ The system can't see inside an app. So there are two ways:
 - The names stay the same, so an app can compare them. A second report writes nothing, and one without an example does nothing.
 - Programs that the app opens don't get the name. Opened for an example while a copy without it is open, the app starts over.
 
+### How Apps Practise
+
+[practice.zig](../../../system/practice.zig) writes the samples of [samples](../../../system/samples) into `~/.local/state/qubix/practice`, in a new folder for each example, and names them in variables, such as `QUBIX_GPS`. `QUBIX_HOME` names the home folder there, so an
+app finds and keeps its files in it.
+
+- The system opens an app with `Program.practice`, which has these variables. The kit makes a copy of the environment for this one program and adds `QUBIX_HARDWARE=none` last, so `kit.hardware.mayUse` says no. Without an environment to change, the kit doesn't open the app
+  at all.
+- `Program.lesson` counts the examples. An app that practises ends when an app of another example opens, and with the action `.{ .end = .practice }` when an example is over.
+- When a sample can't be written, as on a full disk, its app has nothing to show. It still uses no hardware.
+
 ## Tested
 
-- **Headless:** All of it was tested with simulated keys and a clock that the test moves. All 24 examples come back as done.
+- **Headless:** All of it was tested with simulated keys and a clock that the test moves. All 24 examples come back as done. The samples were seen in the real apps on a computer.
 - **On the Device:** The lessons were tried. The tour and OS Setup weren't tried there.
 - **Still to Check on the Device:** A fresh image is untested there, and so is a talk without a radio, which leaves its example at `Tried`. See [the list](../5-hardware.md#to-check).
 

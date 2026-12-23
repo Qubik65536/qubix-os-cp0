@@ -68,6 +68,7 @@ const Event = events.Event;
 const KeyEvent = @import("event.zig").KeyEvent;
 const NamedKey = @import("event.zig").NamedKey;
 const Program = @import("app.zig").Program;
+const Variable = @import("app.zig").Variable;
 const example = @import("example.zig");
 const screenshot = @import("screenshot.zig");
 const Host = @import("host.zig").Host;
@@ -128,6 +129,8 @@ pub const OpenProgram = struct {
     /// See Program.name and Program.foreign.
     name: ?[]const u8 = null,
     foreign: bool = false,
+    /// See Program.practice.
+    practises: bool = false,
 };
 
 /// Why a program didn't work.
@@ -208,6 +211,9 @@ const Slot = struct {
     keeps_screen_on: bool = false,
     /// It isn't a kit app: see frontForeign.
     foreign: bool = false,
+    /// It practises, for this lesson.
+    practises: bool = false,
+    lesson: ?u32 = null,
     /// Its process, also after it has ended, for what is left of its group.
     pid: ?std.process.Child.Id = null,
     /// When it started, in milliseconds.
@@ -244,9 +250,9 @@ const Slot = struct {
     }
 
     /// Whether it runs the same file under the same name, whatever its argument. Only one of
-    /// these is open at a time.
+    /// these is open at a time, and one that practises.
     fn isSameApp(self: *const Slot, program: Program) bool {
-        return std.mem.eql(u8, self.pathText(), program.path) and isSameText(self.nameText(), program.name);
+        return self.practises == (program.practice != null) and std.mem.eql(u8, self.pathText(), program.path) and isSameText(self.nameText(), program.name);
     }
 
     /// Whether opening the program brings this one back: the same program and argument, and
@@ -570,12 +576,32 @@ fn environmentOf(host: *Host, program: Program) ?*const std.process.Environ.Map 
     return map;
 }
 
+/// The environment of a program that practises: a copy, as its variables stand in for the ones that
+/// other programs get.
+fn practiceEnvironment(allocator: std.mem.Allocator, from: *const std.process.Environ.Map, variables: []const Variable) !std.process.Environ.Map {
+    var map = try from.clone(allocator);
+    for (variables) |variable| try map.put(variable.name, variable.value);
+    // Last, so that nothing above allows more.
+    try map.put("QUBIX_HARDWARE", "none");
+    return map;
+}
+
 fn start(io: std.Io, host: *Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
+    // Without variables it would use the real hardware.
+    if (program.practice != null and environmentMap(host) == null) return error.NoPractice;
     const index = freeSlot(io);
     const own_group = can_pause and keeps_open;
     // On Linux the program reads the keyboard itself, and its input says only where it is.
     const gets_events = host.* == .emulator;
-    const child_environment = environmentOf(host, program);
+    const shared_environment = environmentOf(host, program);
+    defer if (environmentMap(host)) |map| clearOwn(map);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    var own: std.process.Environ.Map = undefined;
+    const child_environment = if (program.practice) |variables| own: {
+        own = try practiceEnvironment(arena.allocator(), shared_environment.?, variables);
+        break :own &own;
+    } else shared_environment;
     // Its report comes through its output, which only a program opened for an example needs,
     // and only one that gets QUBIX_EXAMPLE can make.
     const reports = program.example != null and child_environment != null;
@@ -599,6 +625,8 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .takes_volume = program.takes_volume,
         .keeps_screen_on = program.keeps_screen_on,
         .foreign = program.foreign,
+        .practises = program.practice != null,
+        .lesson = program.lesson,
         .started_ms = std.Io.Clock.awake.now(io).toMilliseconds(),
     };
     const slot = &slots[index].?;
@@ -622,7 +650,6 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .pgid = if (own_group) 0 else null,
         .environ_map = child_environment,
     });
-    if (environmentMap(host)) |map| clearOwn(map);
     slot.pid = slot.watch.child.id;
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
@@ -885,6 +912,17 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     return quit(io, slot);
 }
 
+/// Ends the programs that practise, except those of a lesson that goes on. Returns the last one ended.
+pub fn endPractice(io: std.Io, lesson: ?u32) ?u32 {
+    var ended: ?u32 = null;
+    for (&slots) |*entry| if (entry.*) |*slot| {
+        if (!slot.practises or (lesson != null and slot.lesson == lesson)) continue;
+        ended = slot.id;
+        end(io, slot);
+    };
+    return ended;
+}
+
 /// Brings a paused program back to the front.
 fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
     proceed(io, host, environment, slot);
@@ -897,6 +935,7 @@ fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, co
 /// any other one opens, before that one gets the keys. `controls` belong to an app that
 /// takes the keys for the volume and the brightness.
 pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
+    _ = endPractice(io, program.lesson);
     for (&slots) |*entry| if (entry.*) |*slot| {
         if (slot.foreign and !slot.isSameApp(program)) end(io, slot);
     };
@@ -932,6 +971,7 @@ pub fn list() []const OpenProgram {
             .background = slot.hidden,
             .name = slot.nameText(),
             .foreign = slot.foreign,
+            .practises = slot.practises,
         };
         last = slot.id;
         count += 1;
@@ -1333,6 +1373,56 @@ test "a named program is open beside another with the same path" {
     _ = try bench.run(.{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[1], "{s}/app.sh", .{bench.folder}), .name = "app" });
     try std.testing.expectEqual(1, list().len);
     try std.testing.expectEqual(shell.id, list()[0].id);
+}
+
+test "a program that practises has variables of its own, and ends with its lesson" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    // As someone who tries the real hardware in the emulator.
+    try map.put("QUBIX_HARDWARE", "real");
+    try map.put("QUBIX_HOME", "/home/ada");
+    bench.host.emulator.environment = &map;
+    const script = "cd \"$(dirname \"$0\")\" || exit 1\necho \"$QUBIX_HARDWARE $QUBIX_HOME $QUBIX_GPS\" >> said\nwhile read -r line; do :; done\n";
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "gps", .data = script });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/gps", .{bench.folder});
+    const plain: Program = .{ .path = "/bin/sh", .argument = path };
+    var practising = plain;
+    practising.practice = &.{ .{ .name = "QUBIX_HOME", .value = "/practice" }, .{ .name = "QUBIX_GPS", .value = "walk" }, .{ .name = "QUBIX_HARDWARE", .value = "real" } };
+    practising.lesson = 1;
+
+    const real = try bench.begin(plain, "said");
+    try bench.expectText("said", "real /home/ada \n");
+    try bench.directory.dir.deleteFile(io, "said");
+    const practice = try bench.begin(practising, "said");
+    try bench.expectText("said", "none /practice walk\n");
+    // The next program gets what it got before.
+    try std.testing.expectEqualStrings("real", map.get("QUBIX_HARDWARE").?);
+    try std.testing.expectEqualStrings("/home/ada", map.get("QUBIX_HOME").?);
+    try std.testing.expectEqual(null, map.get("QUBIX_GPS"));
+    // Both are open, and neither stands in for the other.
+    try std.testing.expect(practice.isProgram(practising) and !practice.isProgram(plain));
+    try std.testing.expect(real.isProgram(plain) and !real.isProgram(practising));
+    try std.testing.expect(!list()[0].practises and list()[1].practises);
+
+    // During its lesson another app opens beside it. The next lesson, and an app after all of them,
+    // end it.
+    try std.testing.expectEqual(null, endPractice(io, 1));
+    const id = practice.id;
+    try std.testing.expectEqual(id, endPractice(io, 2).?);
+    try std.testing.expectEqual(1, list().len);
+    _ = try bench.begin(practising, "said");
+    try std.testing.expect(endPractice(io, null) != null);
+    try std.testing.expectEqual(real.id, list()[0].id);
+
+    // Without an environment to change it can't practise, and never runs for real instead.
+    bench.host.emulator.environment = null;
+    try std.testing.expectError(error.NoPractice, bench.begin(practising, "said"));
 }
 
 test "on Linux a foreign program finds its picture again after the lock screen drew over it" {

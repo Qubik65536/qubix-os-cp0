@@ -102,6 +102,10 @@ pub const Command = enum {
     home,
     /// Open the app that the tour's list chose.
     open_app,
+    /// An example is over: its apps with samples end.
+    end_example,
+    /// Put the setting that the example changed back as it was.
+    put_back,
 };
 
 /// Where the lessons lead.
@@ -193,7 +197,7 @@ pub const Walkthrough = struct {
     fn beginTour(self: *Walkthrough) Command {
         self.tour = .start();
         self.stage = .tour;
-        return .begin;
+        return .none;
     }
 
     fn afterLessons(self: *Walkthrough, then: Then) Command {
@@ -254,9 +258,11 @@ pub const Walkthrough = struct {
             .none, .resume_example => .none,
             .begin => .begin,
             .open_app => .open_app,
+            .end_example => .end_example,
+            .put_back => .put_back,
             .halfway, .finale => {
                 self.stage = .{ .typing = .{ .beat = if (command == .halfway) .halfway else .finale, .leave = "End" } };
-                return .none;
+                return .end_example;
             },
             .leave => .home,
             .keyboard_guide => {
@@ -456,7 +462,9 @@ test "the offer leads to the seven other lessons, then the first example" {
     var walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, .{}).?;
     try std.testing.expectEqual(.none, press(&walkthrough, "\n"));
     try std.testing.expectEqual(lessons.essentials, walkthrough.stage.lessons.practice.lesson);
-    try std.testing.expectEqual(.begin, press(&walkthrough, "0"));
+    try std.testing.expectEqual(.none, press(&walkthrough, "0"));
+    try std.testing.expect(walkthrough.stage == .tour and walkthrough.takesKeys());
+    try std.testing.expectEqual(.begin, press(&walkthrough, "\n"));
     try std.testing.expect(walkthrough.showsSystem() and !walkthrough.takesKeys());
     try std.testing.expect(walkthrough.watch(.{ .page = 1 }));
     try std.testing.expect(walkthrough.takesKeys());

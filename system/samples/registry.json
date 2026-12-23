@@ -1,0 +1,24 @@
+{
+ "apps": [
+  {
+   "share_code": "DICE",
+   "title": "Pocket Dice",
+   "summary": "Rolls up to six dice, with a history of the last throws.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.2.0",
+   "categories": [
+    "Games"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-20T09:00:00+00:00",
+   "updated_at": "2026-12-20T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "pocket-dice",
+    "url": "https://example.org/pocket-dice_1.2.0_arm64.deb",
+    "size": 421888,
+    "sha256": "4ae95192592c92c7b07a7200777d4f6faf131ab96a226d287ab69c888c188e1d"
+   }
+  }
+ ]
+}

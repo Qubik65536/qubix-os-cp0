@@ -1,0 +1,12 @@
+qubix-store 1
+# The list that Store shows in a lesson of the tour, with an invented app.
+
+app field-notes
+title = Field Notes
+version = 1.0.0
+summary = Short notes with the time they were taken.
+size = 4608
+code = N42
+package = packages/field-notes-1.0.0.tar
+sha256 = c3954a4997fc63b204ce384204b6c599ac454bcbd658cabc2e3ed6d08bcd9cf1
+icon = 000000 000000 000000 000000 1fe000 1ff000 183000 1ffff8 1ffff8 180018 180018 1ffff8 180018 180018 180018 180018 180018 180018 1ffff8 1ffff8 000000 000000 000000 000000

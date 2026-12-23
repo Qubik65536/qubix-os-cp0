@@ -127,6 +127,8 @@ pub const Environment = app.Environment;
 /// Fields declared once, with the focus and the keys of a form. See ui/form.zig.
 pub const Form = ui.forms.Form;
 pub const Program = app.Program;
+/// A variable that a program which practises gets.
+pub const Variable = app.Variable;
 pub const Event = event.Event;
 pub const Modifiers = event.Modifiers;
 /// The hints of a screen, from bindings or written by hand.
