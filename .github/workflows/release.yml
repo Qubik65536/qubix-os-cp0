@@ -55,7 +55,8 @@ jobs:
           mkdir "$folder"
           cp zig-out/bin/qubix-* emulator/target/release/qubix-emulator* "$folder"/
           rm -f "$folder"/*.d "$folder"/*.pdb
-          cp README.md "$folder"/
+          cp packaging/emulator-readme.txt "$folder"/README.txt
+          python3 scripts/licences.py "$folder"/LICENSES.txt
           if [ "${{ matrix.name }}" = windows ]; then 7z a "$folder.zip" "$folder"; else zip -r "$folder.zip" "$folder"; fi
       - uses: actions/upload-artifact@v7
         with:
@@ -124,10 +125,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+      # The package has its version from build.zig.zon, so a tag with another one is a mistake.
+      - name: Compare the tag with the version
+        run: grep -qF ".version = \"${GITHUB_REF_NAME#v}\"" build.zig.zon
       - uses: actions/download-artifact@v7
         with:
           merge-multiple: true
       - name: Attach the downloads to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --generate-notes qubix-emulator-*.zip qubix-os_*.deb yaegi-linux-arm64.tar.gz
+        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "Qubix OS ${{ github.ref_name }}" --notes-file packaging/release-notes.md qubix-emulator-*.zip qubix-os_*.deb yaegi-linux-arm64.tar.gz

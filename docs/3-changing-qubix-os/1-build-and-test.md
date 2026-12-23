@@ -189,7 +189,14 @@ apps were tried, but not the emulator. A container has no display, so nobody saw
 
 ### Make a Release
 
-A version tag such as `v0.1.0` starts the [release workflow](../../.github/workflows/release.yml). It builds the emulator for three systems, the Debian package, and `yaegi` for the device, and attaches them to a GitHub release. Started by hand, it only
-builds them, to check a release before the tag.
+The [release workflow](../../.github/workflows/release.yml) builds the emulator for three systems, the Debian package, and `yaegi` for the device.
+
+1. **Rehearse it.** Open **Actions**, choose **release**, and press **Run workflow**. It builds the downloads and keeps them with the run, and publishes nothing. Try them.
+2. **Look at the texts.** The page of the release shows [release-notes.md](../../packaging/release-notes.md), and each emulator download has [its own README](../../packaging/emulator-readme.txt).
+3. **Set the version** in `build.zig.zon`. The Debian package takes it from there, and the workflow stops when the tag says another one.
+4. **Change the pages that say that there is no release:** the [main README](../../README.md), [Install Qubix OS](../1-using-qubix-os/1-install.md), the [programming languages](../1-using-qubix-os/6-apps/22-programming-languages.md) and this page.
+5. **Push the tag,** such as `v0.1.0`. The workflow then publishes the release.
+
+[licences.py](../../scripts/licences.py) collects the licences of the libraries, fonts and words in an emulator download into its `LICENSES.txt`. The Debian package has those of its files in `/usr/share/doc/qubix-os/copyright`.
 
 **Next:** [Design Principles](2-design-principles.md) · **Back:** [Changing Qubix OS](README.md)

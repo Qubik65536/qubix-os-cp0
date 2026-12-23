@@ -1,0 +1,27 @@
+Qubix OS is a home screen with apps for the M5Stack CardputerZero. It is installed beside the stock launcher, and
+you choose which one starts.
+
+## Which File Do You Need?
+
+| File | What It Is For |
+| --- | --- |
+| `qubix-os_…_arm64.deb` | It installs Qubix OS on your CardputerZero. |
+| `qubix-emulator-macos.zip`, `-linux.zip` or `-windows.zip` | It shows Qubix OS in a window on your computer. You need no device. |
+| `yaegi-linux-arm64.tar.gz` | It is Go's prompt for the Go app on the device. You need it only for that. |
+
+## Install It on the Device
+
+Copy the `.deb` file to the device, and type this in the folder with the file:
+
+```sh
+sudo apt install ./qubix-os_*_arm64.deb
+```
+
+Then open the **Qubix** tile in the stock launcher. The
+[install guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/1-install.md) explains each step, updates and how to remove
+it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1-using-qubix-os/README.md) explains the apps.
+
+## What Nobody Has Tried Yet
+
+- The apps for the caps and for a USB radio receiver ran only with simulated hardware.
+- The emulator was not tried by hand on Linux and Windows.
