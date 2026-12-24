@@ -1357,7 +1357,10 @@ pub const Nfc = struct {
                 ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. You can write to it or edit what it holds after that." }),
                 self.actions(ui, ""),
             }),
-            .simulated => ui.add(.{
+            .simulated => |simulator| if (simulator.problem()) |problem| ui.add(.{
+                ui.emptyState("There are no sample tags.", .{ .detail = ui.print("{s} QUBIX_NFC_SIM names the folder. New and Share work without tags.", .{problem}) }),
+                self.actions(ui, ""),
+            }) else ui.add(.{
                 ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. With the simulated reader, T taps the next sample tag." }),
                 self.actions(ui, ""),
             }),
@@ -1708,7 +1711,7 @@ pub const Nfc = struct {
                 &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (self.found == .tag)
                 &.{ .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
-            else if (self.reader == .simulated)
+            else if (self.reader == .simulated and self.reader.simulated.problem() == null)
                 &.{ .{ .key = "T", .action = "Tap" }, .{ .key = "Esc", .action = "Back" } }
             else
                 &.{.{ .key = "Esc", .action = "Back" }},
@@ -1740,7 +1743,8 @@ pub const Nfc = struct {
     /// The keys that the hint bar doesn't show, for the help.
     fn help(self: *const Nfc, ui: *kit.Ui) void {
         // A simulated tag comes on T, as the first hint says until one was read.
-        const taps = self.reader == .simulated and self.view_kind != .compose;
+        // Without sample tags it only does something for Share by Tap, where it is the phone.
+        const taps = self.reader == .simulated and self.view_kind != .compose and (self.view_kind == .tap or self.reader.simulated.problem() == null);
         if (taps and (self.view_kind != .read or self.found == .tag)) ui.help(&.{.{ .key = "T", .action = "Tap" }});
         switch (self.view_kind) {
             .read => {
@@ -2020,6 +2024,21 @@ fn writeTo(screen: *Nfc, target: []const u8) void {
     if (screen.step != .confirm) return;
     _ = pressNamed(screen, .enter);
     while (screen.step == .writing) screen.tick(40);
+}
+
+test "without sample tags NFC says why, doesn't offer T, and New and Share still work" {
+    const screen = startSamples();
+    try std.testing.expect(shows(screen, "Hold a tag near the cap."));
+    try std.testing.expectEqualStrings("Tap", screen.hints()[0].action);
+    test_simulator = .{ .state = .missing };
+    try std.testing.expect(shows(screen, "There are no sample tags."));
+    try std.testing.expect(!shows(screen, "Hold a tag near the cap."));
+    try std.testing.expectEqualStrings("Back", screen.hints()[0].action);
+    _ = pressCharacter(screen, 't');
+    try std.testing.expect(shows(screen, "There are no sample tags."));
+    renderBoth(screen);
+    _ = pressCharacter(screen, 'n');
+    try std.testing.expectEqual(.kinds, screen.view_kind);
 }
 
 test "long Chinese text wraps between characters, by the cells they take" {

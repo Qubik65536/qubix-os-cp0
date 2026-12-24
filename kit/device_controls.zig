@@ -34,6 +34,9 @@ const command_ms = 2000;
 const poll_ms = 50;
 /// How often to look whether the screen timeout has passed. Settings may have changed it since.
 const idle_ms = 1000;
+/// The screen stays on for so long after the count of Turn Off has gone, so that a message behind it can be seen. It is no longer
+/// than half of the shortest timeout.
+const after_count_ms = 15_000;
 /// How long the backlight is off for a screenshot.
 const blink_ms = 80;
 /// PipeWire may start after Qubix OS: a volume that can't be read is asked for again after this
@@ -235,9 +238,15 @@ pub const DeviceControls = struct {
         self.looked_at = now_ms;
         const values: Values = if (self.settings_path) |path| settings.load(self.io, path) else .{};
         const seconds = values.screen_timeout.seconds() orelse return false;
-        if (now_ms - used_at < @as(i64, seconds) * std.time.ms_per_s) return false;
-        // The count of Turn Off tells the user to wait for a dark screen, whatever has become of the request.
-        if (leaving.isCounting(self.io, self.processes)) return false;
+        const left_ms = used_at + @as(i64, seconds) * std.time.ms_per_s - now_ms;
+        if (left_ms > after_count_ms) return false;
+        // The count of Turn Off tells the user to wait for a dark screen, whatever has become of the request. So the time starts over
+        // while it runs. A count that has ended before this first look left the rest of the time to see what is there now.
+        if (leaving.isCounting(self.io, self.processes)) {
+            self.used_at = now_ms;
+            return false;
+        }
+        if (left_ms > 0) return false;
         self.setBacklight("0\n") catch |err| {
             std.log.info("can't turn the backlight off: {t}", .{err});
             self.used_at = now_ms;
@@ -749,7 +758,10 @@ test "the backlight goes off after the screen timeout, and the first key only tu
     try std.testing.expect(!controls.followIdle(300_000, false));
     try sample.expect("brightness", "100\n");
     try sample.directory.dir.deleteFile(Sample.io, "proc/7/cmdline");
-    try std.testing.expect(controls.followIdle(301_000, false));
+    // What was behind the count gets its own time.
+    try std.testing.expect(!controls.followIdle(301_000, false));
+    try std.testing.expect(!controls.followIdle(329_000, false));
+    try std.testing.expect(controls.followIdle(330_000, false));
     try sample.expect("brightness", "0\n");
     // Reading the levels meanwhile keeps the brightness that was chosen.
     controls.refresh();
@@ -771,6 +783,39 @@ test "the backlight goes off after the screen timeout, and the first key only tu
     // A program that ends leaves the screen on.
     controls.finish();
     try sample.expect("brightness", "100\n");
+}
+
+test "whenever the count of Turn Off ends, the screen stays on long enough to see what is behind it" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.50\n", "45\n");
+    try settings.save(Sample.io, controls.settings_path.?, &.{ .screen_timeout = .@"30s", .brightness = 45 });
+    const folder = &sample.directory.dir;
+    try folder.createDirPath(Sample.io, "proc/7");
+    var processes_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    controls.processes = processes_buffer[0..try folder.realPathFile(Sample.io, "proc", &processes_buffer)];
+    // The last key is at 0. The looks come at a time of their own, as the count does.
+    var ends_ms: i64 = 500;
+    while (ends_ms < 65_000) : (ends_ms += 1_310) {
+        errdefer std.debug.print("the count ended at {d} ms\n", .{ends_ms});
+        controls.used_at = null;
+        controls.looked_at = -idle_ms;
+        controls.is_dark = false;
+        try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+        var is_counting = true;
+        var now_ms: i64 = 0;
+        while (!controls.followIdle(now_ms, false)) : (now_ms += 100) {
+            if (is_counting and now_ms >= ends_ms) {
+                try folder.deleteFile(Sample.io, "proc/7/cmdline");
+                is_counting = false;
+            }
+            try std.testing.expect(now_ms < 200_000);
+        }
+        try std.testing.expect(!is_counting);
+        // It goes dark, neither too soon nor much later than after a key.
+        try std.testing.expect(now_ms - ends_ms >= after_count_ms - idle_ms and now_ms - ends_ms <= 31_000);
+    }
 }
 
 test "the emulator only stores the levels, unless a stand-in is named" {

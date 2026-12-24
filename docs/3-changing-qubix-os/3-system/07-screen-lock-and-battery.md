@@ -87,6 +87,8 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | No number says that the power may go. Only the dark screen does. | The count can't see the card. Linux waits up to 90 seconds for a service that doesn't end, and power that is cut then can damage files. |
 | After the 15 seconds the number counts up. | It says that the device takes longer than usual, and that it still works on it. |
 | The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
+| When the count has gone and the device is still on, the screen stays lit for at least 14 seconds, whatever the timeout. | A message behind the count, such as why Linux refused, has to be seen. Dark right after it would look like the sign. |
+| A new Turn Off or Restart waits until the count of the last one has gone. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting, and it doesn't depend on how the drivers behave after it. |
 | `The card is closing.` shows only in the last step of Linux. A count that is taken back leaves the screen as it was. | Every end of the count said it before, also after a refusal. On a device that still runs, the screen timeout would then have made it dark. |
@@ -112,7 +114,8 @@ it gives the network that it marks as associated.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
-   The screen timeout waits while the count runs, whoever started it.
+   Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, Home and Settings start no other and say `Wait. The last try is still ending.`
+   The screen timeout waits while the count runs, whoever started it, and starts over then. Qubix OS looks for a count in the last 15 seconds of the timeout, so whatever comes after one can be seen for 14 seconds or more.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
 3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and

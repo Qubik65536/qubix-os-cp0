@@ -44,7 +44,7 @@ pub fn parseImage(text: []const u8, out: []u8) ?usize {
 }
 
 pub const Image = struct {
-    name_buffer: [64]u8 = undefined,
+    name_buffer: [max_name]u8 = undefined,
     name_len: usize = 0,
     memory: [type2.max_bytes]u8 = undefined,
     /// 0 for a file that isn't a tag image: the tag answers but can't be read.
@@ -58,8 +58,16 @@ pub const Image = struct {
 pub const Change = st25r3916.Change;
 pub const CardEvent = st25r3916.CardEvent;
 
+/// How long the name of a tag image may be.
+const max_name = 64;
+
 /// The reader of the emulator and the tests.
 pub const Simulator = struct {
+    /// Whether the folder could be read.
+    state: enum { read, missing, no_folder, unreadable } = .read,
+    /// Images that were left out: their names are too long, or there were too many.
+    long_names: usize = 0,
+    too_many: usize = 0,
     images: [max_tags]Image = undefined,
     count: usize = 0,
     present: ?usize = null,
@@ -104,17 +112,49 @@ pub const Simulator = struct {
         return self.add(file_name, memory[0..length]);
     }
 
+    /// Why there is no tag to tap, and so what to change. Null when there is one.
+    pub fn problem(self: *const Simulator) ?[]const u8 {
+        if (self.count > 0) return null;
+        return switch (self.state) {
+            .missing => "The folder isn't there.",
+            .no_folder => "It is a file, not a folder.",
+            .unreadable => "The folder can't be read.",
+            .read => if (self.long_names > 0)
+                std.fmt.comptimePrint("The names are longer than {d} bytes.", .{max_name})
+            else
+                "The folder has no file that ends in .tag.",
+        };
+    }
+
     /// Loads the tag images of a folder, in the order of their names.
     pub fn load(self: *Simulator, io: std.Io, path: []const u8) void {
         self.folder = path;
-        var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
+        var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
+            self.state = switch (err) {
+                error.FileNotFound => .missing,
+                error.NotDir => .no_folder,
+                else => .unreadable,
+            };
+            return;
+        };
         defer folder.close(io);
-        var names: [max_tags][64]u8 = undefined;
+        var names: [max_tags][max_name]u8 = undefined;
         var lengths: [max_tags]usize = undefined;
         var count: usize = 0;
         var entries = folder.iterate();
-        while (entries.next(io) catch null) |entry| {
-            if (!std.mem.endsWith(u8, entry.name, ".tag") or entry.name.len > 64 or count == max_tags) continue;
+        while (entries.next(io) catch failed: {
+            self.state = .unreadable;
+            break :failed null;
+        }) |entry| {
+            if (!std.mem.endsWith(u8, entry.name, ".tag")) continue;
+            if (entry.name.len > max_name) {
+                self.long_names += 1;
+                continue;
+            }
+            if (count == max_tags) {
+                self.too_many += 1;
+                continue;
+            }
             @memcpy(names[count][0..entry.name.len], entry.name);
             lengths[count] = entry.name.len;
             count += 1;
@@ -123,7 +163,7 @@ pub const Simulator = struct {
         for (@min(1, count)..count) |end| {
             var index = end;
             while (index > 0 and std.mem.lessThan(u8, names[index][0..lengths[index]], names[index - 1][0..lengths[index - 1]])) : (index -= 1) {
-                std.mem.swap([64]u8, &names[index], &names[index - 1]);
+                std.mem.swap([max_name]u8, &names[index], &names[index - 1]);
                 std.mem.swap(usize, &lengths[index], &lengths[index - 1]);
             }
         }
@@ -307,6 +347,59 @@ test "tag images are read, with comments, and broken ones are refused" {
     try std.testing.expectEqual(null, parseImage("0 4", &out));
     try std.testing.expectEqual(null, parseImage("zz", &out));
     try std.testing.expectEqual(null, parseImage("00 00 00 00 00 00 00 00 00", &out));
+}
+
+// Too large for the stack.
+var test_folder: Simulator = .{};
+
+test "a folder without a tag to tap says what to change" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const image = "04 11 22 BF 33 44 55 66 44 00 00 00 E1 10 12 00";
+    const long_name = &@as([62]u8, @splat('a')) ++ ".tag";
+    for ([_][]const u8{ "empty", "long", "both", "many" }) |name| try directory.dir.createDirPath(io, name);
+    try directory.dir.writeFile(io, .{ .sub_path = "file", .data = image });
+    try directory.dir.writeFile(io, .{ .sub_path = "long/" ++ long_name, .data = image });
+    try directory.dir.writeFile(io, .{ .sub_path = "both/" ++ long_name, .data = image });
+    try directory.dir.writeFile(io, .{ .sub_path = "both/short.tag", .data = image });
+    for (0..max_tags + 2) |index| {
+        var name: [16]u8 = undefined;
+        try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "many/{d}.tag", .{index}), .data = image });
+    }
+    var home_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const home = home_buffer[0..try directory.dir.realPath(io, &home_buffer)];
+    for ([_]struct { []const u8, usize, usize, usize, ?[]const u8 }{
+        .{ "missing", 0, 0, 0, "The folder isn't there." },
+        .{ "file", 0, 0, 0, "It is a file, not a folder." },
+        .{ "empty", 0, 0, 0, "The folder has no file that ends in .tag." },
+        .{ "long", 0, 1, 0, "The names are longer than 64 bytes." },
+        .{ "both", 1, 1, 0, null },
+        .{ "many", max_tags, 0, 2, null },
+    }) |case| {
+        const name, const count, const long_names, const too_many, const problem = case;
+        errdefer std.debug.print("{s}\n", .{name});
+        var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        test_folder = .{};
+        test_folder.load(io, try std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ home, name }));
+        try std.testing.expectEqual(count, test_folder.count);
+        try std.testing.expectEqual(long_names, test_folder.long_names);
+        try std.testing.expectEqual(too_many, test_folder.too_many);
+        if (problem) |words| try std.testing.expectEqualStrings(words, test_folder.problem().?) else try std.testing.expect(test_folder.problem() == null);
+        test_folder.tapNext();
+        try std.testing.expectEqual(count > 0, test_folder.present != null);
+    }
+    // A tag that comes later through "field" ends the problem.
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    test_folder = .{};
+    test_folder.load(io, try std.fmt.bufPrint(&path_buffer, "{s}/empty", .{home}));
+    const reader: Reader = .{ .simulated = &test_folder };
+    try std.testing.expect(reader.update(io) == null);
+    try directory.dir.writeFile(io, .{ .sub_path = "empty/new.tag", .data = image });
+    try directory.dir.writeFile(io, .{ .sub_path = "empty/field", .data = "new.tag" });
+    try std.testing.expectEqual(Change.arrived, reader.update(io).?);
+    try std.testing.expect(test_folder.problem() == null);
 }
 
 test "taps and removals are reported once each" {

@@ -103,6 +103,8 @@ pub const Power = struct {
 
     fn choose(self: *Power) void {
         self.choice = @fromBackingInt(@as(@typeInfo(Choice).@"enum".tag_type, @intCast(self.menu.selected)));
+        // Two counts would take turns on the screen, and a systemd that is slow with the first is slow with the second too.
+        if (self.program != null and kit.leaving.isCounting(self.io, self.processes)) return self.fail(kit.leaving.still_ending);
         if (self.program == null or !kit.apt.isChanging(self.io, self.processes)) return self.go();
         self.question = .init(.{
             .message = "Packages are being installed. Stopping now can break the system.",
@@ -192,7 +194,7 @@ pub const Power = struct {
         if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
             .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? Leave the power switch on until the screen is dark." },
-            .failed => .{ self.problem.get(), "Settings can do it too, under Power.", "" },
+            .failed => .{ self.problem.get(), if (std.mem.eql(u8, self.problem.get(), kit.leaving.still_ending)) "It takes two minutes at most." else "Settings can do it too, under Power.", "" },
             .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
         return .{
@@ -286,6 +288,34 @@ test "the reason of a refusal shows, wherever Linux wrote it" {
             try std.testing.expectEqualStrings(case[1], power.problem.get());
         }
     }
+}
+
+test "a new try waits until the count of the last one has gone" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) exit 0;;");
+    defer systemctl.deinit();
+    const folder = &systemctl.directory.dir;
+    try folder.createDirPath(io, "proc/7");
+    try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var power: Power = .{ .io = io, .program = systemctl.program(), .processes = buffer[0..try folder.realPathFile(io, "proc", &buffer)] };
+    for (std.enums.values(Choice)) |choice| {
+        power.open(.default);
+        power.menu.selected = @backingInt(choice);
+        press(&power, .enter);
+        try std.testing.expect(power.stage == .failed and power.job == null);
+        try std.testing.expectEqualStrings(kit.leaving.still_ending, power.problem.get());
+        press(&power, .esc);
+        try std.testing.expect(!power.isOpen());
+    }
+    try std.testing.expectEqualStrings("", systemctl.asked());
+    // Then it goes on as always.
+    try folder.deleteFile(io, "proc/7/cmdline");
+    power.open(.default);
+    press(&power, .enter);
+    try settle(&power);
+    try std.testing.expect(power.stage == .leaving and power.job == null);
 }
 
 test "a refusal that comes too late ends the count too" {

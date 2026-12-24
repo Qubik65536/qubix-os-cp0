@@ -4,6 +4,7 @@
 //!
 //! It draws over whatever is there. When the request comes to nothing, it is ended too, and then Qubix OS still runs and believes
 //! that its own frame is on the display. So the count keeps the last frame of anybody else, and puts it back.
+//! That can't be the frame of another count, so only one of them has the display. It holds a lock on it.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -23,6 +24,9 @@ fn isLastStep(io: std.Io, path: []const u8) bool {
     const name = std.Io.Dir.cwd().readFile(io, path, &buffer) catch return false;
     return std.mem.eql(u8, std.mem.trimEnd(u8, name, "\n"), last_step);
 }
+
+/// How often to look whether another count has ended.
+const other_ms = 100;
 
 // Too large for the stack.
 var canvas: kit.Canvas = .{};
@@ -72,6 +76,18 @@ fn waitMs(waited_ms: u32) i32 {
     return @intCast(next);
 }
 
+/// Whether no other count has the display. Linux gives the lock back when its owner ends, however that happens.
+fn takeDisplay(io: std.Io, display: std.Io.File) bool {
+    // A display without locks is better with two counts than with none.
+    return display.tryLock(io, .exclusive) catch true;
+}
+
+/// Waits so long, or until Linux ends this program.
+fn wait(timeout_ms: i32) !void {
+    var polled = [_]std.posix.pollfd{.{ .fd = (kit.stopping.file() orelse return error.NoSignal).handle, .events = std.posix.POLL.IN, .revents = 0 }};
+    _ = try std.posix.poll(&polled, timeout_ms);
+}
+
 /// Shows the count until Linux ends this program, which is the last step before it closes the card. When the device stays on
 /// all the same, the display goes back to what was there.
 pub fn run(init: std.process.Init, text: []const u8) !void {
@@ -85,12 +101,16 @@ pub fn run(init: std.process.Init, text: []const u8) !void {
         .framebuffer = &framebuffer,
         .power = .{ .io = io, .program = null, .stage = .leaving, .choice = request.choice, .theme = request.theme },
     };
+    // The count of a request before this one can still be ending. It puts the frame of Qubix OS back first.
+    while (!takeDisplay(io, framebuffer.file)) {
+        try wait(other_ms);
+        if (kit.stopping.isAsked() or request.waitedMs(kit.leaving.Request.nowMs(io)) >= kit.leaving.patience_ms) return;
+    }
     while (!kit.stopping.isAsked()) {
         count.power.waited_ms = request.waitedMs(kit.leaving.Request.nowMs(io));
         if (count.power.waited_ms >= kit.leaving.patience_ms) return count.finish(false);
         try count.draw();
-        var polled = [_]std.posix.pollfd{.{ .fd = (kit.stopping.file() orelse return).handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        _ = try std.posix.poll(&polled, waitMs(count.power.waited_ms));
+        try wait(waitMs(count.power.waited_ms));
     }
     try count.finish(isLastStep(io, first_program));
 }
@@ -99,6 +119,22 @@ test "the count is drawn when the number changes" {
     try std.testing.expectEqual(1000, waitMs(0));
     try std.testing.expectEqual(1, waitMs(1999));
     try std.testing.expectEqual(1000, waitMs(15_000));
+}
+
+test "only one count has the display, and the next one gets it when that has ended" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "display", .data = "" });
+    // Each count opens the display for itself.
+    const first = try directory.dir.openFile(io, "display", .{ .mode = .read_write });
+    const second = try directory.dir.openFile(io, "display", .{ .mode = .read_write });
+    defer second.close(io);
+    try std.testing.expect(takeDisplay(io, first));
+    try std.testing.expect(!takeDisplay(io, second));
+    first.close(io);
+    try std.testing.expect(takeDisplay(io, second));
 }
 
 test "a count that is taken back leaves the display to the others, and only the last step says that the card is closing" {

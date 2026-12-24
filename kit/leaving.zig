@@ -52,6 +52,9 @@ pub const Choice = enum {
 /// The argument of the system's program that asks for the count. What it is about comes after it.
 pub const flag = "--leaving";
 
+/// What to say to a new request while the count of one before it is still on the screen. It fits one line.
+pub const still_ending = "Wait. The last try is still ending.";
+
 /// Whether the service counts now. A systemd that is slow can leave it on the screen for a while after Linux has refused, and a
 /// dark screen would then look like the sign that the power may go. `processes` is /proc, where Linux lists what runs.
 pub fn isCounting(io: std.Io, processes: []const u8) bool {

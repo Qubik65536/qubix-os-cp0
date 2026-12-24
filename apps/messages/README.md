@@ -100,7 +100,8 @@ What is quieter than −50 dBFS counts as a pause and changes the gain neither u
 and asks PipeWire again 0.5 s after the last question. So Bluetooth headphones that connect in the middle of a turn, or a stream that moves, are usually noticed after about 0.6 s. The gain then drops at once and not slowly.
 On a busy device the answer can be late. So an answer that it is the speaker only counts for 0.9 s from its question on, and then the place is unknown and quiet until the next answer.
 
-What is already on its way to the player was made for the speaker: usually up to 220 ms, and more when the player falls behind. So when the sound leaves the speaker, the app starts the player again, and what waited for it is dropped. That costs a part of a word.
+What is already on its way to the player was made for the speaker: usually up to 220 ms, and more when the player falls behind. So when the sound leaves the speaker, the app looks at what still waits for the player. If something does, it starts the player again and drops that, which costs a part of a word.
+If the player has taken everything, it goes on without a gap, and only the gain changes. So a gap isn't the sign that it is quiet now. Where Linux doesn't say how much waits, as on a Mac, the player always starts again.
 Three times are different here:
 
 | Time | How Long |

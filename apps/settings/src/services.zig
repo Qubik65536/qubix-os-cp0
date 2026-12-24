@@ -130,6 +130,8 @@ pub const Services = struct {
     /// What asks Linux to turn off, and how long it may take. The tests have others.
     leaver: []const u8 = "systemctl",
     answer_ms: u32 = kit.leaving.answer_ms,
+    /// Where Linux lists what runs.
+    processes: []const u8 = "/proc",
 
     /// Invented values for pictures.
     pub fn showSample(self: *Services) void {
@@ -197,6 +199,10 @@ pub const Services = struct {
             .starts_qubix => |on| self.state.starts_qubix = on,
             .stock_launcher, .restart, .power_off => self.problem.set("The emulator doesn't do that."),
         };
+        switch (wanted) {
+            .restart, .power_off => if (kit.leaving.isCounting(self.io, self.processes)) return self.problem.set(kit.leaving.still_ending),
+            else => {},
+        }
         var words: [6][]const u8 = undefined;
         var count: usize = 0;
         var service: [kit.leaving.Request.max_name]u8 = undefined;
@@ -278,6 +284,15 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
             }
             try std.testing.expectEqualStrings(words orelse choice.unanswered(), services.problem.get());
             try systemctl.waitForWord(".service\n");
+            // A new try waits for the count of this one.
+            const folder = &systemctl.directory.dir;
+            try folder.createDirPath(io, "proc/7");
+            try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+            var buffer: [std.fs.max_path_bytes]u8 = undefined;
+            services.processes = buffer[0..try folder.realPathFile(io, "proc", &buffer)];
+            services.set(wanted);
+            try std.testing.expect(!services.is_changing);
+            try std.testing.expectEqualStrings(kit.leaving.still_ending, services.problem.get());
         }
     }
 }

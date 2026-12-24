@@ -177,7 +177,7 @@ Only one person can talk at a time. While the other one talks, Talk says `Listen
 also while you are in Chat or in another app.
 
 **Volume:** Messages brings every voice to about the same loudness, so a quiet speaker is easy to follow too. Change it with the volume keys. On headphones, over Bluetooth and on a USB sound card it is much quieter than on the
-device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn, and a part of a word is missing then. Over Bluetooth it usually takes about a second, and nobody has measured it with real headphones yet. **So keep them away from your ears until it is quiet.**
+device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn, and a part of a word can be missing then. Over Bluetooth it usually takes about a second, and nobody has measured it with real headphones yet. **So keep them away from your ears until it is quiet.**
 
 ## If It Doesn't Work
 

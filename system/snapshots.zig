@@ -828,6 +828,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         },
         .nfc_nothing => {
             nfc_simulator = .{};
+            nfc_simulator.load(io, "apps/nfc/sample/tags");
             nfc = .{ .io = io, .reader = .{ .simulated = &nfc_simulator } };
             nfc.render(&canvas, context);
         },

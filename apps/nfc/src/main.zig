@@ -93,7 +93,10 @@ fn checkSamples(out: kit.caps.Check, folder: []const u8) void {
     simulator = .{};
     simulator.load(out.io, folder);
     out.line("samples", "{s}, not the chip", .{folder});
-    if (simulator.count == 0) out.line("tag", "none. The folder needs files that end in .tag", .{});
+    if (simulator.problem()) |problem| out.line("problem", "{s}", .{problem});
+    // With a problem these are the reason, and without one the other tags show.
+    if (simulator.long_names > 0) out.line("left out", "{d} with a name longer than 64 bytes", .{simulator.long_names});
+    if (simulator.too_many > 0) out.line("left out", "{d}, because only {d} fit", .{ simulator.too_many, readers.max_tags });
     for (simulator.images[0..simulator.count]) |*image| {
         const memory = image.memory[0..image.len];
         if (type2.read(memory)) |layout| out.line("tag", "{s}: {s}", .{ image.name(), layout.chip.name() }) else |err| out.line("tag", "{s}: {t}", .{ image.name(), err });
@@ -184,7 +187,9 @@ test "the check looks at the samples that are named, and then not at the chip" {
         // On the device, and also when the hardware is allowed on purpose.
         .{ samples, "", "01-note.tag: NTAG" },
         .{ samples, "real", "01-note.tag: NTAG" },
-        .{ home, "real", "none. The folder needs files" },
+        .{ home, "real", "The folder has no file that ends in .tag." },
+        // A wrong path never falls back to the chip.
+        .{ "no-such-folder", "real", "The folder isn't there." },
         .{ "", "none", "not used here" },
         // An empty name asks for the chip.
         .{ "", "real", null },
