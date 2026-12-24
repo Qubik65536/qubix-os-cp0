@@ -130,8 +130,8 @@ Home: **Tab** puts it there.
 2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
 3. After **Turn Off**, a number counts down from 15. **Wait until the screen is dark.** Then slide the **power switch** off.
 
-While the number counts, the apps behind it get no keys. Holding Esc still goes Home, and holding Tab locks. After a start in Settings, Esc can also
-[take back a question for your password](5-settings.md#restart-or-turn-off).
+While the number counts, the apps behind it get no keys. Holding Esc still goes Home, and holding Tab locks. In Settings a
+[question for your password](5-settings.md#restart-or-turn-off) can follow the number, and there you can still change your mind.
 
 ![Turning Off has a large 11, a bar, and says to wait until the screen is dark.](../pictures/power-turning-off.png)
 

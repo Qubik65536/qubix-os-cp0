@@ -116,7 +116,8 @@ it gives the network that it marks as associated.
    **While the count has the display, no app gets the press of a key,** or it would change what nobody sees, such as Grove Power. The [kit's main loop](../../../kit/app.zig)
    looks for the count's lock at each press. Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with [`coveredKey`](../../2-making-apps/07-how-an-app-works.md#keys-behind-the-count). Whoever takes a press gets its release. When the count never starts, the keys work as always.
    In Settings a user without that rule types a password. The count of the refused try can stay on the display a little longer, so the prompt opens when that has ended.
-   Until then only Esc does something, and cancels. After the password a new count starts, with a service of its own.
+   From that refusal until then only Esc does something, and cancels. Before it, Esc does nothing, as Linux may still agree, and the count looks the same both times.
+   So the user's guide only promises the Esc at the prompt. After the password a new count starts, with a service of its own.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
    Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, Home and Settings start no other and say `Wait. The last try is still ending.`
