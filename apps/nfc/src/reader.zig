@@ -120,7 +120,7 @@ pub const Simulator = struct {
             count += 1;
         }
         // Sorted by hand: few names, and no allocator.
-        for (1..count) |end| {
+        for (@min(1, count)..count) |end| {
             var index = end;
             while (index > 0 and std.mem.lessThan(u8, names[index][0..lengths[index]], names[index - 1][0..lengths[index - 1]])) : (index -= 1) {
                 std.mem.swap([64]u8, &names[index], &names[index - 1]);

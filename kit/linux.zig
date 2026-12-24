@@ -126,6 +126,21 @@ pub const Framebuffer = struct {
         return .{ .file = file, .stride = stride };
     }
 
+    /// What the display shows now, whoever drew it. What can't be read is black.
+    pub fn read(self: Framebuffer, io: std.Io, frame: []u8) !void {
+        @memset(frame, 0);
+        if (self.stride == row_size) {
+            _ = try self.file.readPositionalAll(io, frame, 0);
+            return;
+        }
+        var at: usize = 0;
+        var offset: usize = 0;
+        while (at + row_size <= frame.len) : (at += row_size) {
+            _ = try self.file.readPositionalAll(io, frame[at..][0..row_size], offset);
+            offset += self.stride;
+        }
+    }
+
     pub fn present(self: Framebuffer, io: std.Io, frame: []const u8) !void {
         if (self.stride == row_size) return self.file.writePositionalAll(io, frame, 0);
         var rows = std.mem.window(u8, frame, row_size, row_size);

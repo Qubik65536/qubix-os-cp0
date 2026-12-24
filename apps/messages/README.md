@@ -98,8 +98,18 @@ What is quieter than −50 dBFS counts as a pause and changes the gain neither u
 
 [audio_route.zig](../../kit/audio_route.zig) finds out where. It is the speaker only when PipeWire's chosen output and every stream are on the device's own sound chip, and Linux says that no plug is in the headphone jack. While a turn plays, it looks at the jack ten times a second,
 and asks PipeWire again 0.5 s after the last question. So Bluetooth headphones that connect in the middle of a turn, or a stream that moves, are usually noticed after about 0.6 s. The gain then drops at once and not slowly.
-On a busy device the answer can be late. So an answer that it is the speaker only counts for 0.9 s from its question on, and then the place is unknown and quiet until the next answer. With the 60 ms of sound that are already on their way,
-the loud values reach headphones for about 1 s at most. Bluetooth itself plays later than that, so what you hear is shifted, not longer. These times are from the code and from tests on a device without headphones.
+On a busy device the answer can be late. So an answer that it is the speaker only counts for 0.9 s from its question on, and then the place is unknown and quiet until the next answer.
+
+What is already on its way to the player was made for the speaker: usually up to 220 ms, and more when the player falls behind. So when the sound leaves the speaker, the app starts the player again, and what waited for it is dropped. That costs a part of a word.
+Three times are different here:
+
+| Time | How Long |
+| --- | --- |
+| Until the App Notices | It is usually 0.6 s, and 0.9 s at most. For the jack it is 0.1 s. |
+| What the App Can't Take Back | It is what the player and PipeWire have taken already. The app asks for 50 ms. |
+| What Bluetooth Adds | Each pair of headphones has a delay of its own. It moves the loud part to a later time. |
+
+The first two are from the code and from tests with stand-ins and on a device without headphones. The third wasn't measured, so nobody has heard yet how long the loud part really is.
 Without a clear answer, and for any other sound card, it takes the quiet values,
 because too quiet is a nuisance and too loud in an ear does harm. The volume keys work on top of this, and the app never changes the mixer.
 
@@ -381,7 +391,17 @@ holds one packet, so the app reads it before the next one can come.
 **Why 868.0 MHz stays out:** the first versions can only use this one frequency, for LoRa and for Sub-GHz. It is the only one that LoRa 1.0.2 has in common with them. The USA, Canada and Australia don't allow it, and in the EU it is the border of two bands. Messages could listen there and answer nothing, but then
 texts would go one way only, and people would stay on a frequency that they shouldn't use. The stock launcher updates its apps, so the way out is short.
 `--check` finds the official apps on the device and says whether their version fits, what to set there, and whether to write with them. The setting and the advice need the region of Messages, or `QUBIX_LORA_REGION`. Without a valid one it only says something about
-the version, because the setting of another region would be wrong. The empty Public says the same: it names a setting once the user has confirmed the region with Enter, or chosen with L to listen there. Before that, the radio listens in North America, and that is only a guess. A test in [limits.zig](src/limits.zig) compares the advice with the rules.
+the version, because the setting of another region would be wrong. The empty Public says the same: it names a setting once the user has confirmed the region with Enter, or chosen with L to listen there. Where the radio listens until then is only the best guess, so an empty Public names no setting for it:
+
+| What Messages Knows | Where a Real Radio Listens | Can It Send? |
+| --- | --- | --- |
+| Nothing | North America | No |
+| The Region of Last Time, from Before the Device Was Off | That One | No |
+| `QUBIX_LORA_REGION`, Whatever the Last One Was | That One | No |
+| **L** in Region | The One Chosen There | No |
+| **Enter** in Region | The One Chosen There | Yes |
+
+`--check` is a question about one region, so there the last one and `QUBIX_LORA_REGION` are enough for the setting. A test in [limits.zig](src/limits.zig) compares the advice with the rules.
 
 **Tried with their code:** The files with the formats were built on a computer, and packets went both ways. Theirs read 12,000 public packets of ours, and ours
 read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped all 13,433 parts of private packets as damaged.

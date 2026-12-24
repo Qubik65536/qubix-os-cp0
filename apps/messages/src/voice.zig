@@ -296,6 +296,19 @@ pub const Listener = struct {
         }
     }
 
+    /// Throws away what waits for the player. It was made for the speaker, and a player that has fallen behind would bring it to
+    /// headphones long after that. Some of a word is lost, which is better than a loud one in an ear.
+    fn dropQueue(self: *Listener) void {
+        const command = if (self.output.command) |*running| running else return;
+        if (command.unread()) |waiting| if (waiting == 0) return;
+        // A pipe can't be emptied from this end, so the player starts again.
+        self.output.open();
+        // As at the start: it lasts until the next packet, and some more.
+        const quiet: [(buffer_ms + lead_ms) * codec.rate / 1000]i16 = @splat(0);
+        const wait_ms: usize = @min(self.due_ms -| self.clock_ms, buffer_ms) + lead_ms;
+        self.play(quiet[0 .. wait_ms * codec.rate / 1000]);
+    }
+
     /// Whether the player hasn't taken everything yet. Known on Linux only.
     fn isBehind(self: *const Listener) bool {
         const command = if (self.output.command) |*running| running else return false;
@@ -305,8 +318,10 @@ pub const Listener = struct {
     pub fn tick(self: *Listener, elapsed_ms: u32) void {
         if (self.turn == null) return;
         self.route.tick(elapsed_ms);
-        self.leveler.place = self.route.place();
         self.clock_ms +|= elapsed_ms;
+        const place = self.route.place();
+        if (self.leveler.place == .speaker and place != .speaker) self.dropQueue();
+        self.leveler.place = place;
         if (self.left_ms) |*left| {
             if (self.behind_ms < catch_up_ms and self.isBehind()) {
                 self.behind_ms += elapsed_ms;
@@ -465,6 +480,9 @@ const Trip = struct {
     kind: codec.Kind = .imitation,
     /// Real programs need real time.
     pause_ms: u32 = 0,
+    /// Where the sound goes: to the speaker, and from this time on elsewhere.
+    leaves_speaker_ms: ?u32 = null,
+    then: kit.audio_route.Place = .unknown,
 
     const Result = struct { packets: usize, heard_ms: u32 };
 
@@ -494,6 +512,11 @@ const Trip = struct {
                 if (has_arrived.* or sent.at_ms > now) continue;
                 has_arrived.* = true;
                 to.heard(&.{ .sender = 7, .packet = sent.packet });
+            }
+            if (self.leaves_speaker_ms) |change_ms| {
+                to.listener.route.known_ms = 0;
+                to.listener.route.has_headphones = now >= change_ms and self.then == .ears;
+                to.listener.route.sink = if (now >= change_ms and self.then == .unknown) .unknown else .own;
             }
             to.listener.tick(20);
             if (to.listener.isPlaying()) heard_ms += 20 else if (from.talker == null and heard_ms > 0) break;
@@ -619,6 +642,45 @@ test "a packet waits for a clear channel until the next one is made" {
     // The channel never clears, so the turn gives up.
     for (0..finish_ms / 20) |_| _ = try talker.next(20);
     try std.testing.expect(talker.isDone());
+}
+
+test "what waits for a slow player is dropped when the sound leaves the speaker" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
+    // The first player takes nothing. One that comes after it writes down what it gets.
+    const script = "cd \"$0\"; if [ -e first ]; then echo >>second; exec cat >>heard; fi; : >first; exec sleep 60";
+    for ([_]?u32{ null, 900, 900 }, [_]kit.audio_route.Place{ .speaker, .unknown, .ears }) |change_ms, then| {
+        setUpTrip(.{ .kind = .imitation, .input = "tone:220" });
+        const listener = &test_sounds[1].listener;
+        listener.output.choice = .{ .player = .pacat };
+        listener.output.stand_in = &.{ "sh", "-c", script, folder };
+        _ = try (Trip{ .pause_ms = 3, .leaves_speaker_ms = change_ms orelse 100_000, .then = then }).run(1);
+        listener.stop();
+        try std.testing.expectEqual(10 * codec.packet_samples, listener.decoded);
+        var peak: u16 = 0;
+        var bytes: [40_000]u8 = undefined;
+        const heard = directory.dir.readFile(io, "heard", &bytes) catch "";
+        for (0..heard.len / 2) |index| peak = @max(peak, @abs(std.mem.readInt(i16, heard[2 * index ..][0..2], .little)));
+        errdefer std.debug.print("{?d} ms, {t}: {d} bytes, peak {d}\n", .{ change_ms, then, heard.len, peak });
+        if (change_ms == null) {
+            // On the speaker nothing is dropped, however slow the player is.
+            try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "second", .{}));
+        } else {
+            // The rest arrives, as quiet as for headphones: -9 dBFS at most.
+            try std.testing.expect(peak > 1000 and peak < 11_700);
+            // The turn with its silence is 1.8 s long, and 0.9 s of it were over.
+            try std.testing.expect(heard.len > 5 * 2 * codec.packet_samples and heard.len < 8 * 2 * codec.packet_samples);
+            // One restart is enough.
+            var count_buffer: [8]u8 = undefined;
+            try std.testing.expectEqualStrings("\n", try directory.dir.readFile(io, "second", &count_buffer));
+            for ([_][]const u8{ "second", "heard" }) |name| try directory.dir.deleteFile(io, name);
+        }
+        try directory.dir.deleteFile(io, "first");
+    }
 }
 
 test "what is missing for voice is said" {

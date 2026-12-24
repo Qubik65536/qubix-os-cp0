@@ -18,6 +18,7 @@ const std = @import("std");
 const Job = @import("command.zig").Job;
 const events = @import("event.zig");
 const hardware = @import("hardware.zig");
+const leaving = @import("leaving.zig");
 const sameKey = @import("held_keys.zig").sameKey;
 const settings = @import("settings.zig");
 const Switches = @import("switches.zig").Switches;
@@ -148,6 +149,8 @@ pub const DeviceControls = struct {
     output: [128]u8 = undefined,
     /// The repeats of the key that is held.
     repeats: u32 = 0,
+    /// Where Linux lists what runs.
+    processes: []const u8 = "/proc",
     /// Where the home is, for screenshots. Null in tests that take none.
     environment: ?*const std.process.Environ.Map = null,
     /// When a key was last used, in milliseconds. Null until the first look.
@@ -233,6 +236,8 @@ pub const DeviceControls = struct {
         const values: Values = if (self.settings_path) |path| settings.load(self.io, path) else .{};
         const seconds = values.screen_timeout.seconds() orelse return false;
         if (now_ms - used_at < @as(i64, seconds) * std.time.ms_per_s) return false;
+        // The count of Turn Off tells the user to wait for a dark screen, whatever has become of the request.
+        if (leaving.isCounting(self.io, self.processes)) return false;
         self.setBacklight("0\n") catch |err| {
             std.log.info("can't turn the backlight off: {t}", .{err});
             self.used_at = now_ms;
@@ -735,7 +740,16 @@ test "the backlight goes off after the screen timeout, and the first key only tu
     // An app that keeps the screen on starts the time over.
     try std.testing.expect(!controls.followIdle(41_000, true));
     try std.testing.expect(!controls.followIdle(70_000, false));
-    try std.testing.expect(controls.followIdle(71_000, false));
+    // While the seconds of Turn Off count, a dark screen would say that the power may go.
+    try sample.directory.dir.createDirPath(Sample.io, "proc/7");
+    try sample.directory.dir.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+    var processes_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    controls.processes = processes_buffer[0..try sample.directory.dir.realPathFile(Sample.io, "proc", &processes_buffer)];
+    try std.testing.expect(!controls.followIdle(71_000, false));
+    try std.testing.expect(!controls.followIdle(300_000, false));
+    try sample.expect("brightness", "100\n");
+    try sample.directory.dir.deleteFile(Sample.io, "proc/7/cmdline");
+    try std.testing.expect(controls.followIdle(301_000, false));
     try sample.expect("brightness", "0\n");
     // Reading the levels meanwhile keeps the brightness that was chosen.
     controls.refresh();

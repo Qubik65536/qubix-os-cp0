@@ -39,7 +39,36 @@ pub const Choice = enum {
             .restart => "reboot",
         };
     }
+
+    /// What to say when no answer came in time. The request is taken back, but Linux may have it already. It fits one line.
+    pub fn unanswered(self: Choice) []const u8 {
+        return switch (self) {
+            .turn_off => "No answer. It may still turn off.",
+            .restart => "No answer. It may still restart.",
+        };
+    }
 };
+
+/// The argument of the system's program that asks for the count. What it is about comes after it.
+pub const flag = "--leaving";
+
+/// Whether the service counts now. A systemd that is slow can leave it on the screen for a while after Linux has refused, and a
+/// dark screen would then look like the sign that the power may go. `processes` is /proc, where Linux lists what runs.
+pub fn isCounting(io: std.Io, processes: []const u8) bool {
+    var folder = std.Io.Dir.cwd().openDir(io, processes, .{ .iterate = true }) catch return false;
+    defer folder.close(io);
+    var entries = folder.iterate();
+    while (entries.next(io) catch null) |entry| {
+        if (!std.ascii.isDigit(entry.name[0])) continue;
+        var path_buffer: [32]u8 = undefined;
+        var words_buffer: [200]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buffer, "{s}/cmdline", .{entry.name}) catch continue;
+        var words = std.mem.splitScalar(u8, folder.readFile(io, path, &words_buffer) catch continue, 0);
+        if (!std.mem.endsWith(u8, words.first(), "/qubix-system")) continue;
+        if (std.mem.eql(u8, words.next() orelse "", flag)) return true;
+    }
+    return false;
+}
 
 /// Starts the count, asks Linux, and ends the count again when Linux refuses. $0 is systemctl.
 ///
@@ -123,6 +152,21 @@ test "the name of the service says everything that the count needs" {
     for ([_][]const u8{ "", "off", "off-default", "off-default-", "off-default-x", "off-default-1-2", "on-default-1", "off-blue-1", "off-default--1" }) |text| {
         try std.testing.expectEqual(null, Request.parse(text));
     }
+}
+
+test "a count is found among what runs, and the system itself is none" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = buffer[0..try directory.dir.realPath(io, &buffer)];
+    for ([_][]const u8{ "12", "340", "self" }) |name| try directory.dir.createDirPath(io, name);
+    try directory.dir.writeFile(io, .{ .sub_path = "12/cmdline", .data = "/usr/lib/qubix/qubix-system\x00" });
+    try directory.dir.writeFile(io, .{ .sub_path = "340/cmdline", .data = "grep\x00--leaving\x00" });
+    try std.testing.expect(!isCounting(io, path));
+    try directory.dir.writeFile(io, .{ .sub_path = "340/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+    try std.testing.expect(isCounting(io, path));
+    try std.testing.expect(!isCounting(io, "/no/such/folder"));
 }
 
 test "the count goes down by one each second and ends at 0" {

@@ -1,25 +1,70 @@
 //! The count on the screen while the device turns off or restarts, as a program of its own. qubix-leaving@.service of the
 //! package runs it: it goes on when Linux has ended Qubix OS already, and is among the last programs that Linux ends.
 //! See kit/leaving.zig.
+//!
+//! It draws over whatever is there. When the request comes to nothing, it is ended too, and then Qubix OS still runs and believes
+//! that its own frame is on the display. So the count keeps the last frame of anybody else, and puts it back.
 
 const std = @import("std");
 const kit = @import("kit");
 const Power = @import("power.zig").Power;
 
-/// The argument of the system's program that asks for the count. What it is about comes after it.
-pub const flag = "--leaving";
+/// The argument of the system's program that asks for the count.
+pub const flag = kit.leaving.flag;
+
+/// The name of the first program of Linux. When everything else has ended, systemd becomes systemd-shutdown, which ends what is
+/// left, such as this program, and closes the card. Linux keeps 15 letters of a name.
+const first_program = "/proc/1/comm";
+const last_step = "systemd-shutdow";
+
+/// Whether Linux has come to its last step. A service that is only stopped ends while systemd is still itself.
+fn isLastStep(io: std.Io, path: []const u8) bool {
+    var buffer: [32]u8 = undefined;
+    const name = std.Io.Dir.cwd().readFile(io, path, &buffer) catch return false;
+    return std.mem.eql(u8, std.mem.trimEnd(u8, name, "\n"), last_step);
+}
 
 // Too large for the stack.
 var canvas: kit.Canvas = .{};
-var frame: [kit.max_frame_size]u8 = undefined;
+var frames: [3][kit.max_frame_size]u8 = undefined;
 
-fn draw(io: std.Io, framebuffer: *const kit.Framebuffer, power: *const Power) !void {
-    const theme = power.theme.load();
-    kit.ui.draw(power, &canvas, .{ .theme = &theme, .status = .{} });
-    const size = canvas.frameSize();
-    canvas.encodeRgb565(frame[0..size]);
-    try framebuffer.present(io, frame[0..size]);
-}
+const Count = struct {
+    io: std.Io,
+    framebuffer: *const kit.Framebuffer,
+    power: Power,
+    /// What it has drawn last, and what somebody else had drawn before that. Null before the first.
+    own: ?[]u8 = null,
+    others: ?[]u8 = null,
+
+    /// Keeps what is on the display, if it isn't its own. Returns whether it is its own.
+    fn look(self: *Count) !bool {
+        const seen = frames[2][0..canvas.frameSize()];
+        try self.framebuffer.read(self.io, seen);
+        if (self.own) |own| if (std.mem.eql(u8, own, seen)) return true;
+        self.others = frames[1][0..seen.len];
+        @memcpy(self.others.?, seen);
+        return false;
+    }
+
+    fn draw(self: *Count) !void {
+        const theme = self.power.theme.load();
+        kit.ui.draw(&self.power, &canvas, .{ .theme = &theme, .status = .{} });
+        // Qubix OS or an app may have drawn a last frame in between.
+        _ = try self.look();
+        self.own = frames[0][0..canvas.frameSize()];
+        canvas.encodeRgb565(self.own.?);
+        try self.framebuffer.present(self.io, self.own.?);
+    }
+
+    /// Ends the count. Only in the last step of Linux is the card really closing.
+    fn finish(self: *Count, is_last_step: bool) !void {
+        if (is_last_step) {
+            self.power.is_last = true;
+            return self.draw();
+        }
+        if (try self.look()) try self.framebuffer.present(self.io, self.others orelse return);
+    }
+};
 
 /// Waits until the number changes, or until Linux ends this program.
 fn waitMs(waited_ms: u32) i32 {
@@ -28,28 +73,94 @@ fn waitMs(waited_ms: u32) i32 {
 }
 
 /// Shows the count until Linux ends this program, which is the last step before it closes the card. When the device stays on
-/// all the same, the screen goes back to whoever draws next.
+/// all the same, the display goes back to what was there.
 pub fn run(init: std.process.Init, text: []const u8) !void {
     const io = init.io;
     const request = kit.leaving.Request.parse(text) orelse return error.UnknownRequest;
     kit.stopping.listen();
     const framebuffer: kit.Framebuffer = try .open(io, init.environ_map);
     defer framebuffer.file.close(io);
-    var power: Power = .{ .io = io, .program = null, .stage = .leaving, .choice = request.choice, .theme = request.theme };
+    var count: Count = .{
+        .io = io,
+        .framebuffer = &framebuffer,
+        .power = .{ .io = io, .program = null, .stage = .leaving, .choice = request.choice, .theme = request.theme },
+    };
     while (!kit.stopping.isAsked()) {
-        power.waited_ms = request.waitedMs(kit.leaving.Request.nowMs(io));
-        if (power.waited_ms >= kit.leaving.patience_ms) return;
-        // Qubix OS or an app may have drawn a last frame in between.
-        try draw(io, &framebuffer, &power);
+        count.power.waited_ms = request.waitedMs(kit.leaving.Request.nowMs(io));
+        if (count.power.waited_ms >= kit.leaving.patience_ms) return count.finish(false);
+        try count.draw();
         var polled = [_]std.posix.pollfd{.{ .fd = (kit.stopping.file() orelse return).handle, .events = std.posix.POLL.IN, .revents = 0 }};
-        _ = try std.posix.poll(&polled, waitMs(power.waited_ms));
+        _ = try std.posix.poll(&polled, waitMs(count.power.waited_ms));
     }
-    power.is_last = true;
-    try draw(io, &framebuffer, &power);
+    try count.finish(isLastStep(io, first_program));
 }
 
 test "the count is drawn when the number changes" {
     try std.testing.expectEqual(1000, waitMs(0));
     try std.testing.expectEqual(1, waitMs(1999));
     try std.testing.expectEqual(1000, waitMs(15_000));
+}
+
+test "a count that is taken back leaves the display to the others, and only the last step says that the card is closing" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_]struct { []const u8, bool }{ .{ "systemd\n", false }, .{ "systemd-shutdow\n", true }, .{ "init\n", false } }) |case| {
+        try directory.dir.writeFile(io, .{ .sub_path = "comm", .data = case[0] });
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        try std.testing.expectEqual(case[1], isLastStep(io, buffer[0..try directory.dir.realPathFile(io, "comm", &buffer)]));
+    }
+    try std.testing.expect(!isLastStep(io, "/no/such/file"));
+
+    const Shown = struct {
+        var frame: [kit.max_frame_size]u8 = undefined;
+    };
+    // A display with rows as long as the picture, and one with more room in each.
+    for ([_]usize{ kit.width * 2, kit.width * 2 + 32 }) |stride| for (std.enums.values(kit.leaving.Choice)) |choice| {
+        const file = try directory.dir.createFile(io, "display", .{ .read = true });
+        defer file.close(io);
+        const framebuffer: kit.Framebuffer = .{ .file = file, .stride = stride };
+        const shown = Shown.frame[0..canvas.frameSize()];
+        const expectShown = struct {
+            fn run(display: *const kit.Framebuffer, value: u8) !void {
+                const seen = Shown.frame[0..canvas.frameSize()];
+                try display.read(std.testing.io, seen);
+                try std.testing.expect(std.mem.allEqual(u8, seen, value));
+            }
+        }.run;
+        const start: Count = .{ .io = io, .framebuffer = &framebuffer, .power = .{ .io = io, .program = null, .stage = .leaving, .choice = choice } };
+        // Nobody draws in between.
+        var count = start;
+        @memset(shown, 1);
+        try framebuffer.present(io, shown);
+        for (0..3) |second| {
+            count.power.waited_ms = @intCast(second * 1000);
+            try count.draw();
+        }
+        try count.finish(false);
+        try expectShown(&framebuffer, 1);
+        // Qubix OS says why it failed, and the count covers it once more before it ends.
+        count = start;
+        try count.draw();
+        @memset(shown, 2);
+        try framebuffer.present(io, shown);
+        count.power.waited_ms = 1000;
+        try count.draw();
+        try count.finish(false);
+        try expectShown(&framebuffer, 2);
+        // Or it says it after the last number.
+        count = start;
+        try count.draw();
+        @memset(shown, 3);
+        try framebuffer.present(io, shown);
+        try count.finish(false);
+        try expectShown(&framebuffer, 3);
+        // The device really goes off.
+        count = start;
+        try count.draw();
+        try count.finish(true);
+        try std.testing.expect(count.power.is_last);
+        try framebuffer.read(io, shown);
+        try std.testing.expectEqualSlices(u8, count.own.?, shown);
+    };
 }

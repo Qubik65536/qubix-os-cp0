@@ -119,6 +119,8 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | `The disk is full.` or `The disk is full, so it isn't saved.` | Delete files you don't need. Settings, Device, Storage shows the free space. |
 | `The read-only disk can't save this.` or `You may not save this.` | Settings can't write to `~/.config/qubix`. Your user has to be able to write there. |
 | `It took too long.` | Try again. |
+| `No answer. It may still turn off.` or `restart` | Wait two minutes before you write something new or try again. The device can still turn off or restart by itself. It isn't off yet, so leave the power switch on. |
+| `Linux refused, and didn't say why.` | The device stays on. Try again, or run `sudo poweroff` in Terminal. |
 | `The program for this is missing.` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |
 | EXT Power or Grove Power is off again. | They turn off with every restart. Turn them on in Settings, Power. |
 

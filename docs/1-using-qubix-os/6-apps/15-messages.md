@@ -177,7 +177,7 @@ Only one person can talk at a time. While the other one talks, Talk says `Listen
 also while you are in Chat or in another app.
 
 **Volume:** Messages brings every voice to about the same loudness, so a quiet speaker is easy to follow too. Change it with the volume keys. On headphones, over Bluetooth and on a USB sound card it is much quieter than on the
-device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn: over Bluetooth it can take a second, so don't have them in your ears yet.
+device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn, and a part of a word is missing then. Over Bluetooth it usually takes about a second, and nobody has measured it with real headphones yet. **So keep them away from your ears until it is quiet.**
 
 ## If It Doesn't Work
 
@@ -191,7 +191,7 @@ device's own speaker, to protect your ears. That also holds when you connect the
 | `Not Saved: Avoid the Antenna` | The same, and your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
 | `Region Unsaved: Asks Again` | Your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
 | `Unsaved: Old Region Returns` | Your new region counts now, but your settings can't be changed at all. You had confirmed the old one since the device started. **So when you open Messages again, it sends in the region that you had before.** Choose the right one again then, or restart the device before you open it. With the LoRa cap, also stay away from the antenna. |
-| `Choose Your Region to Send` | You haven't said where you are yet. Press **Enter** and choose. Until then Messages only listens, and it listens in North America. In Europe and Australia you may therefore hear nobody. |
+| `Choose Your Region to Send` | You haven't said where you are yet. Press **Enter** and choose. Until then Messages only listens, as if you were in North America. In Europe and Australia you may therefore hear nobody. |
 | `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers don't get an `OK` from you. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |

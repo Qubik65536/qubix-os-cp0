@@ -312,6 +312,8 @@ pub const Output = struct {
     /// The app makes no clips, so a player that reads only files is no use.
     stream_only: bool = false,
     choice: Choice = .auto,
+    /// The tests play samples to a program of their own.
+    stand_in: ?[]const []const u8 = null,
     /// Where a clip goes, for a player that reads only files.
     clip_path: []const u8 = "",
     running: ?Player = null,
@@ -359,6 +361,7 @@ pub const Output = struct {
 
     /// Starts a player: on the samples of its standard input, or on a file.
     fn start(self: *Output, player: Player, file: ?[]const u8) !Command {
+        if (self.stand_in) |argv| return .start(self.io, argv, .{ .input = true, .output = false });
         var rate_buffer: [16]u8 = undefined;
         const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
         var rate_option_buffer: [24]u8 = undefined;

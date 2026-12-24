@@ -309,7 +309,7 @@ echo 'name = voice-try' > $app/app.conf
 | 2 | Speak once close to the microphone and once from an arm's length away. | Both answers are about as loud. | |
 | 3 | Plug in wired headphones and try again. | It is clear and much quieter than on the speaker. | |
 | 4 | Plug them in in the middle of an answer, and pull them out in the next one. | It gets quiet within a fifth of a second, and loud again. Note a loud start in the headphones. | |
-| 5 | Try Bluetooth headphones. Then connect them in the middle of an answer, held away from your ears. | It is as quiet as with wired ones. Within about a second after the sound moves to them, it gets quiet. Bluetooth plays with a delay of its own, so note how long the loud part lasts and how loud it is, not when it starts. | |
+| 5 | Try Bluetooth headphones. Then connect them in the middle of an answer, held away from your ears. | It is as quiet as with wired ones. After the sound moves to them there can be a loud part, then a gap in a word, and then it is quiet. **Keep them away from your ears until then.** Note how long the loud part lasts and how loud it is. By the code it is about a second at most, and Bluetooth only plays it later. Longer is a fault. | |
 | 5A | If you have a USB headset or sound card, choose it as the output and try again. | It is as quiet as with wired headphones, although no plug is in the jack. | |
 
 **If it fails:** `PinTaken` means that the overlay of NFC is still loaded. When you see `RadioStuckBusy`, or `errors` other

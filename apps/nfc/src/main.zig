@@ -6,13 +6,14 @@
 //! finds it.
 //! QUBIX_OPENER names the program that opens web links, xdg-open by default.
 //! The emulator leaves a cap alone, unless QUBIX_HARDWARE is "real".
-//! `qubix-nfc --check` says line by line what it finds of the chip, without a screen. It
-//! leaves the field off.
+//! `qubix-nfc --check` says line by line what it finds, without a screen: of the chip, or of the sample tags when
+//! QUBIX_NFC_SIM names some. It leaves the field off.
 
 const std = @import("std");
 const kit = @import("kit");
 const readers = @import("reader.zig");
 const st25r3916 = @import("st25r3916.zig");
+const type2 = @import("type2.zig");
 const screen = @import("screen.zig");
 const Nfc = screen.Nfc;
 
@@ -87,10 +88,33 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     };
 }
 
+/// What the folder named by QUBIX_NFC_SIM has, so that nobody takes it for the chip.
+fn checkSamples(out: kit.caps.Check, folder: []const u8) void {
+    simulator = .{};
+    simulator.load(out.io, folder);
+    out.line("samples", "{s}, not the chip", .{folder});
+    if (simulator.count == 0) out.line("tag", "none. The folder needs files that end in .tag", .{});
+    for (simulator.images[0..simulator.count]) |*image| {
+        const memory = image.memory[0..image.len];
+        if (type2.read(memory)) |layout| out.line("tag", "{s}: {s}", .{ image.name(), layout.chip.name() }) else |err| out.line("tag", "{s}: {t}", .{ image.name(), err });
+    }
+    out.line("chip", "not looked for. An empty QUBIX_NFC_SIM looks for it", .{});
+}
+
+/// Says what the app would use in place of the chip. Returns false when that is the chip itself.
+fn checkSource(out: kit.caps.Check, source: Source) bool {
+    switch (source) {
+        .samples => |folder| checkSamples(out, folder),
+        .none => out.line("chip", "not used here. QUBIX_HARDWARE=real allows it", .{}),
+        .chip => return false,
+    }
+    return true;
+}
+
 fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
-    variables = environment;
     const out: kit.caps.Check = .init(io);
-    if (!kit.hardware.mayUse(environment)) return out.line("chip", "not used here. QUBIX_HARDWARE=real allows it", .{});
+    if (checkSource(out, sourceOf(environment))) return;
+    variables = environment;
     out.node("node", st25r3916.default_path);
     out.node("overlay", "/boot/firmware/overlays/" ++ st25r3916.overlay ++ ".dtbo");
     const opened = openChip(io);
@@ -147,6 +171,39 @@ pub fn main(init: std.process.Init) !void {
     }
     nfc.library = kit.paths.music(init.io, environment, &library_buffer) orelse "";
     try kit.run(init, &nfc);
+}
+
+test "the check looks at the samples that are named, and then not at the chip" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const home = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
+    const samples = if (std.Io.Dir.cwd().access(io, "sample/tags", .{})) "sample/tags" else |_| "apps/nfc/sample/tags";
+    for ([_]struct { []const u8, []const u8, ?[]const u8 }{
+        // On the device, and also when the hardware is allowed on purpose.
+        .{ samples, "", "01-note.tag: NTAG" },
+        .{ samples, "real", "01-note.tag: NTAG" },
+        .{ home, "real", "none. The folder needs files" },
+        .{ "", "none", "not used here" },
+        // An empty name asks for the chip.
+        .{ "", "real", null },
+    }) |case| {
+        const folder, const hardware, const words = case;
+        var environment: std.process.Environ.Map = .init(std.testing.allocator);
+        defer environment.deinit();
+        try environment.put("QUBIX_NFC_SIM", folder);
+        if (hardware.len > 0) try environment.put("QUBIX_HARDWARE", hardware);
+        const file = try directory.dir.createFile(io, "said", .{});
+        const is_done = checkSource(.{ .io = io, .out = file }, sourceOf(&environment));
+        file.close(io);
+        var buffer: [4096]u8 = undefined;
+        const said = try directory.dir.readFile(io, "said", &buffer);
+        errdefer std.debug.print("{s}\n", .{said});
+        // Only without these the check goes on to the power, the overlay, the chip and the record of the cap.
+        try std.testing.expectEqual(words != null, is_done);
+        try std.testing.expect(std.mem.indexOf(u8, said, words orelse "") != null);
+    }
 }
 
 test "only the device takes the chip by itself" {

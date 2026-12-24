@@ -104,11 +104,11 @@ After a question the app runs `xdg-open <address>` without a shell, for `http` a
 | --- | --- |
 | `cards.txt` in the Music Folder | It links tag IDs to album folders. The folder is `~/Music`, unless the system names another. |
 | `QUBIX_MUSIC` | It names another music folder. |
-| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. |
+| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. `--check` looks at the same folder, and then not at the chip. |
 | `QUBIX_OPENER` | It names a program in place of `xdg-open`. |
 | `QUBIX_HARDWARE` | `real` lets the app use a cap in the emulator, which leaves it alone otherwise. |
 
-The app writes one file: `~/.local/state/qubix/cap` has the cap that was found last, for the lock screen. NFC writes it when its chip answers, also with `--check`. An installed Qubix OS and a test copy share it, as
+The app writes one file: `~/.local/state/qubix/cap` has the cap that was found last, for the lock screen. NFC writes it when its chip answers, also with `--check`, and never with sample tags. An installed Qubix OS and a test copy share it, as
 [Where Files Go](../../docs/2-making-apps/06-qubix-command.md#where-files-go) says. A tag image is a text file `*.tag` with the bytes in hexadecimal, four on a line. Writing to it changes it only in memory.
 
 ## Limits
@@ -139,6 +139,7 @@ The app writes one file: `~/.local/state/qubix/cap` has the cap that was found l
 ./qubix test nfc       # The tests, and a run without a screen that reads, writes and shares.
 QUBIX_NFC_SIM=../apps/nfc/sample/tags QUBIX_MUSIC=../apps/nfc/sample/music ./qubix run nfc    # The emulator. The paths count from emulator/.
 qubix-nfc --check      # On the device: the power, the overlay and the chip. The field stays off.
+QUBIX_NFC_SIM= qubix-nfc --check    # The same when the variable names sample tags in your terminal.
 ```
 
 In the tests a stand-in for the chip has its registers, a tag and a simulated phone, so the real driver runs against it. With the cap only reading was tried. Writing a real tag and Share by Tap with a real phone are still to try.

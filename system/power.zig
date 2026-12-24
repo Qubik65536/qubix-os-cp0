@@ -11,9 +11,6 @@ const answer_ms = kit.leaving.answer_ms;
 /// When the device is still on so long after the answer, something is wrong.
 const patience_ms = kit.leaving.patience_ms;
 
-/// The request is taken back, but Linux may have it already. If it goes on, Qubix OS is asked to end and says so.
-const no_answer = "Linux didn't answer. It may still go on.";
-
 const Choice = kit.leaving.Choice;
 
 fn labelOf(choice: Choice) []const u8 {
@@ -88,9 +85,10 @@ pub const Power = struct {
         if (self.stage != .leaving) self.stage = .closing;
     }
 
+    /// The text may be in the job, so it is kept first.
     fn fail(self: *Power, problem: []const u8) void {
-        self.job = null;
         self.problem.set(problem);
+        self.job = null;
         self.stage = .failed;
     }
 
@@ -147,8 +145,10 @@ pub const Power = struct {
             if (!job.finished()) return;
             const is_agreed = job.outcome == .exited and job.code == 0;
             if (!is_agreed) {
+                // If it goes on after all, Qubix OS is asked to end and says so.
+                if (job.outcome == .timed_out) return self.fail(self.choice.unanswered());
                 const reason = job.reason();
-                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else no_answer);
+                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.");
             }
             self.job = null;
         }
@@ -264,6 +264,30 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
     try std.testing.expect(power.stage == .failed and power.job == null);
 }
 
+test "the reason of a refusal shows, wherever Linux wrote it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const cases = .{
+        .{ "echo 'Access denied' >&2; echo more >&2; exit 4", "Access denied" },
+        .{ "echo 'A program holds it.'; exit 1", "A program holds it." },
+        .{ "echo quiet; echo 'This counts.' >&2; exit 1", "This counts." },
+        .{ "exit 1", "Linux refused, and didn't say why." },
+    };
+    inline for (cases) |case| {
+        var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) " ++ case[0] ++ ";;");
+        defer systemctl.deinit();
+        for (std.enums.values(Choice)) |choice| {
+            var power: Power = .{ .io = std.testing.io, .program = systemctl.program(), .processes = "/nowhere" };
+            power.open(.default);
+            power.menu.selected = @backingInt(choice);
+            press(&power, .enter);
+            try settle(&power);
+            try std.testing.expect(power.stage == .failed);
+            try std.testing.expectEqual(choice, power.choice);
+            try std.testing.expectEqualStrings(case[1], power.problem.get());
+        }
+    }
+}
+
 test "a refusal that comes too late ends the count too" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var systemctl: kit.leaving.StandIn = try .init("  *poweroff) sleep 20; exit 1;;\n  is-system-running) sleep 2; echo running;;\n  *--no-block*) sleep 2;;");
@@ -282,7 +306,7 @@ test "a refusal that comes too late ends the count too" {
     }
     try std.testing.expect(longest < 1000);
     try std.testing.expect(power.stage == .failed);
-    try std.testing.expectEqualStrings(no_answer, power.problem.get());
+    try std.testing.expectEqualStrings("No answer. It may still turn off.", power.problem.get());
     try systemctl.waitForWord(".service\n");
     var name_buffer: [120]u8 = undefined;
     try systemctl.waitForWord(try std.fmt.bufPrint(&name_buffer, "stop {s}\n", .{std.mem.sliceTo(systemctl.asked()["start ".len..], '\n')}));

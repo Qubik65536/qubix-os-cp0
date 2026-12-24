@@ -41,6 +41,8 @@ pub const Change = struct {
         /// overwritten once the change has ended.
         input: []const u8 = "",
         limit_ms: u32 = 20_000,
+        /// What to say when it takes longer than that.
+        too_late: []const u8 = "It took too long.",
         /// Never allowed as the user, so the first try is skipped.
         needs_root: bool = false,
     };
@@ -59,6 +61,7 @@ pub const Change = struct {
     input_length: usize = 0,
     purpose: kit.Text(80) = .{},
     limit_ms: u32 = 0,
+    too_late: kit.Text(80) = .{},
     /// It runs as root now.
     is_root: bool = false,
     problem: kit.Text(120) = .{},
@@ -103,6 +106,7 @@ pub const Change = struct {
         @memcpy(self.input[0..options.input.len], options.input);
         self.purpose.set(options.purpose);
         self.limit_ms = options.limit_ms;
+        self.too_late.set(options.too_late);
         self.problem.length = 0;
         self.is_root = options.needs_root;
         self.run();
@@ -128,7 +132,7 @@ pub const Change = struct {
         self.said_length = job.length;
         switch (job.outcome) {
             .missing => return self.end(.failed, if (self.is_root) "There is no sudo here." else "The program for this is missing."),
-            .timed_out => return self.end(.failed, "It took too long."),
+            .timed_out => return self.end(.failed, self.too_late.get()),
             .failed => return self.end(.failed, "It couldn't be started."),
             .exited => {},
         }

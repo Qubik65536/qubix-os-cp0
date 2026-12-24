@@ -127,6 +127,9 @@ pub const Services = struct {
     is_leaving: bool = false,
     /// Why the last change failed.
     problem: kit.Text(120) = .{},
+    /// What asks Linux to turn off, and how long it may take. The tests have others.
+    leaver: []const u8 = "systemctl",
+    answer_ms: u32 = kit.leaving.answer_ms,
 
     /// Invented values for pictures.
     pub fn showSample(self: *Services) void {
@@ -202,7 +205,7 @@ pub const Services = struct {
             .power_off => |theme| .init(self.io, .turn_off, theme),
             else => .{ .choice = .turn_off },
         };
-        const leave = request.arguments("systemctl", &service);
+        const leave = request.arguments(self.leaver, &service);
         const parts: []const []const u8 = switch (wanted) {
             .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
             .ethernet => |on| &.{ "nmcli", "device", if (on) "connect" else "disconnect", self.state.ethernet_name.get() },
@@ -223,10 +226,10 @@ pub const Services = struct {
             .stock_launcher, .restart, .power_off => true,
             else => false,
         };
-        self.change.start(self.io, words[0..count], .{ .purpose = wanted.purpose(), .limit_ms = switch (wanted) {
-            .restart, .power_off => kit.leaving.answer_ms,
-            else => 40_000,
-        } });
+        self.change.start(self.io, words[0..count], switch (wanted) {
+            .restart, .power_off => .{ .purpose = wanted.purpose(), .limit_ms = self.answer_ms, .too_late = request.choice.unanswered() },
+            else => .{ .purpose = wanted.purpose(), .limit_ms = 40_000 },
+        });
     }
 
     pub fn tickInterval(self: *const Services) ?u32 {
@@ -257,6 +260,27 @@ pub const Services = struct {
         self.change.close();
     }
 };
+
+test "a Linux that doesn't answer may still turn off, and one that refuses says why" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .default } }, [_]kit.leaving.Choice{ .turn_off, .restart }) |wanted, choice| {
+        inline for (.{ "exec sleep 20", "echo 'A program holds it.' >&2; exit 1" }, [_]?[]const u8{ null, "A program holds it." }) |answer, words| {
+            var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) " ++ answer ++ ";;");
+            defer systemctl.deinit();
+            var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 500 };
+            defer services.close();
+            services.set(wanted);
+            for (0..2000) |_| {
+                try std.testing.expect(!services.tick(5));
+                if (!services.is_changing) break;
+                try io.sleep(.fromMilliseconds(5), .awake);
+            }
+            try std.testing.expectEqualStrings(words orelse choice.unanswered(), services.problem.get());
+            try systemctl.waitForWord(".service\n");
+        }
+    }
+}
 
 test "the clock, the cable network and ADB are read from what the programs print" {
     var state: State = .{};

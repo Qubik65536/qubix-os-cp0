@@ -89,6 +89,7 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting, and it doesn't depend on how the drivers behave after it. |
+| `The card is closing.` shows only in the last step of Linux. A count that is taken back leaves the screen as it was. | Every end of the count said it before, also after a refusal. On a device that still runs, the screen timeout would then have made it dark. |
 | Nothing takes Turn Off back once Linux has agreed. | Linux has no way to stop it halfway, with half of its services gone. Esc leaves the menu before. |
 | Without the program for it, as in the emulator, nothing is turned off. | It must not turn your computer off. |
 
@@ -109,14 +110,16 @@ it gives the network that it marks as associated.
    allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again. The same holds when Linux doesn't answer
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
-   The screen says `Linux didn't answer. It may still go on.`, as nobody knows whether the request arrived.
+   Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
+   The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
+   The screen timeout waits while the count runs, whoever started it.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
 3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and
    quits as it always does. An official app gets `SIGTERM`. After 5 seconds the rest is killed.
 4. systemd stops the other services. The leaving service goes on, as it has no `Conflicts=shutdown.target`: it draws the same screen once a second.
    Its name has the choice, the theme and the time of the request, so the number doesn't jump.
-5. When only it is left, systemd ends it too. It draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
+5. When only it is left, systemd becomes `systemd-shutdown` and ends it too. The count sees this in the name of the first process. Only then it draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
 6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it sets the backlight to 0. Then the kernel stops its drivers and turns off.
 
 Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
@@ -144,6 +147,7 @@ the power. No app is asked.
   its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).
 - **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
   stop. The number went on through these seconds, the last text came, and then the light was 0. After Restart it stayed on. A user without root could start
-  this service, and no other (Dec 23, 2026). On a device it is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
+  this service, and no other (Dec 23, 2026). A count that was stopped put back the frame from before, for both choices, and only a real end of
+  the container showed `The card is closing.` (Dec 24, 2026). On a device it is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 
 **Next:** [Password Prompt](08-password-prompt.md) · **Back:** [Changing Qubix OS](../README.md)
