@@ -2,6 +2,10 @@
 //! and lock bytes in pages 0 to 2, the capability container (CC) in page 3, then the data area
 //! from page 4. The data area holds TLV blocks (type, length, value); the NDEF message is in
 //! the block of type 3.
+//!
+//! A tag may keep lock bytes and reserved bytes in the middle of its data area. Control blocks say
+//! where, and the data goes on behind them (sections 2.2 and 2.3 of the Type 2 Tag specification 1.1
+//! of the NFC Forum). Such a tag is read, but never written.
 
 const std = @import("std");
 
@@ -10,6 +14,8 @@ pub const page_size = 4;
 pub const max_pages = 231;
 pub const max_bytes = max_pages * page_size;
 const data_start = 4 * page_size;
+/// Lock bytes and reserved bytes are never before page 16.
+const control_start = 16 * page_size;
 const cc_magic = 0xE1;
 
 const tlv_null = 0x00;
@@ -57,17 +63,119 @@ pub fn chipOf(data_size: usize) Chip {
     };
 }
 
-/// How many pages a reader needs of a tag, from its first four: up to the end of the data area,
-/// and the page of the lock bits after it. Only the first four of a tag that isn't formatted.
-pub fn usedPages(first: *const [16]u8) usize {
-    if (first[12] != cc_magic) return 4;
-    const data_size = @as(usize, first[14]) * 8;
-    if (chipOf(data_size).dynamicLock()) |lock| return lock.page + 1;
-    return @min((data_start + data_size) / page_size, max_pages);
+/// One bit for each byte of the memory.
+const Bytes = std.bit_set.Static(max_bytes);
+
+/// Memory that a control block keeps from the data.
+const Area = struct {
+    start: usize,
+    length: usize,
+
+    /// Reads the value of a control block: a position, a size, and how many bytes the position
+    /// counts in. Null for one that the specification doesn't allow.
+    fn parse(kind: u8, value: [3]u8) ?Area {
+        const bytes_per_page = value[2] & 0x0F;
+        if (bytes_per_page == 0) return null;
+        // Of a lock block the other half says how much each bit locks.
+        if (kind == tlv_lock_control and value[2] >> 4 == 0) return null;
+        const start = (@as(usize, value[0] >> 4) << @intCast(bytes_per_page)) + (value[0] & 0x0F);
+        if (start < control_start) return null;
+        const size: usize = if (value[1] == 0) 256 else value[1];
+        return .{ .start = start, .length = if (kind == tlv_lock_control) (size + 7) / 8 else size };
+    }
+};
+
+/// The bytes of the data area one after another, without those that a control block keeps.
+const Walk = struct {
+    memory: []const u8,
+    skipped: *const Bytes,
+    at: usize = data_start,
+    /// How much of the data area is still to come.
+    left: usize,
+
+    fn next(self: *Walk) ?u8 {
+        while (self.at < self.memory.len and self.skipped.isSet(self.at)) self.at += 1;
+        if (self.left == 0 or self.at >= self.memory.len) return null;
+        defer self.at += 1;
+        self.left -= 1;
+        return self.memory[self.at];
+    }
+
+    /// The length of a block, behind its type.
+    fn length(self: *Walk) ?usize {
+        const short = self.next() orelse return null;
+        if (short != 0xFF) return short;
+        const high = self.next() orelse return null;
+        return @as(usize, high) << 8 | (self.next() orelse return null);
+    }
+};
+
+/// Which bytes of the memory hold no data.
+const Map = struct {
+    skipped: Bytes = .empty,
+    /// Every control block says something that the specification allows.
+    is_sure: bool = true,
+
+    /// Reads the control blocks. They come before the message.
+    fn read(memory: []const u8, data_size: usize) Map {
+        var map: Map = .{};
+        var walk: Walk = .{ .memory = memory, .skipped = &map.skipped, .left = data_size };
+        var is_behind = false;
+        while (walk.next()) |kind| {
+            if (kind == tlv_null) continue;
+            const is_control = kind == tlv_lock_control or kind == tlv_memory_control;
+            if (kind == tlv_terminator or (is_behind and !is_control)) break;
+            const length = walk.length() orelse break;
+            var value: [3]u8 = @splat(0);
+            for (0..length) |index| {
+                const byte = walk.next() orelse break;
+                if (index < value.len) value[index] = byte;
+            }
+            if (kind == tlv_ndef) is_behind = true;
+            if (!is_control) continue;
+            const area = if (length == value.len) Area.parse(kind, value) else null;
+            // Behind the message it may also be what is left of an older one.
+            if (is_behind and area == null) break;
+            if (is_behind or area == null or area.?.start < walk.at) {
+                map.is_sure = false;
+                continue;
+            }
+            const area_end = @min(area.?.start + area.?.length, max_bytes);
+            if (area.?.start < area_end) map.skipped.setRangeValue(.{ .start = area.?.start, .end = area_end }, true);
+        }
+        return map;
+    }
+
+    /// Where the data area ends in the memory. The size in the CC doesn't count the kept bytes.
+    fn end(self: *const Map, data_size: usize) usize {
+        var at: usize = data_start;
+        var left = data_size;
+        while (left > 0 and at < max_bytes) : (at += 1) {
+            if (!self.skipped.isSet(at)) left -= 1;
+        }
+        return at;
+    }
+
+    /// Whether kept bytes lie between the first and the last one of the data area.
+    fn hasGap(self: *const Map, data_size: usize) bool {
+        for (data_start..self.end(data_size)) |at| if (self.skipped.isSet(at)) return true;
+        return false;
+    }
+};
+
+/// How many pages a reader needs of a tag, from those it has read so far, at least four: up to the
+/// end of the data area, and the page of the lock bits after it. Only the first four of a tag
+/// that isn't formatted.
+pub fn usedPages(memory: []const u8) usize {
+    if (memory[12] != cc_magic) return 4;
+    const data_size = @as(usize, memory[14]) * 8;
+    const map: Map = .read(memory, data_size);
+    const pages = @min((map.end(data_size) + page_size - 1) / page_size, max_pages);
+    return if (chipOf(data_size).dynamicLock()) |lock| @max(pages, lock.page + 1) else pages;
 }
 
 pub const Ndef = struct {
-    /// Where the TLV block starts, from the start of the data area.
+    /// Where the TLV block starts, from the start of the data area. Kept bytes don't count.
     tlv: usize,
     /// Two bytes for a length under 255, four for a longer one.
     header: usize,
@@ -80,6 +188,11 @@ pub const Layout = struct {
     /// The bytes of the data area, from the CC, but no more than the image holds.
     data_size: usize,
     read_only: bool,
+    /// The data area has lock bytes or reserved bytes in it, or a control block that makes no
+    /// sense. Writing could change what must stay, so the tag is only read.
+    is_reserved: bool = false,
+    /// The lock bytes and reserved bytes.
+    skipped: Bytes = .empty,
     ndef: ?Ndef,
     /// Where a new NDEF block goes: after any control blocks before it.
     free_from: usize,
@@ -113,6 +226,14 @@ fn pageLocked(memory: []const u8, chip: Chip, page: usize) bool {
     return memory[at + bit / 8] >> @intCast(bit % 8) & 1 == 1;
 }
 
+/// The data area in one piece, without the bytes that control blocks keep.
+fn gather(memory: []const u8, skipped: *const Bytes, data_size: usize, out: *[max_bytes]u8) []const u8 {
+    var walk: Walk = .{ .memory = memory, .skipped = skipped, .left = data_size };
+    var length: usize = 0;
+    while (walk.next()) |byte| : (length += 1) out[length] = byte;
+    return out[0..length];
+}
+
 /// Reads the layout of a tag's memory: its ID, its size, whether it can be written, and where
 /// its NDEF message is.
 pub fn read(memory: []const u8) Error!Layout {
@@ -121,21 +242,25 @@ pub fn read(memory: []const u8) Error!Layout {
     if (cc[0] != cc_magic) return error.NotFormatted;
     // Version 1.x. A reader must refuse a newer major version.
     if (cc[1] >> 4 != 1) return error.BadVersion;
-    const data_size = @min(@as(usize, cc[2]) * 8, memory.len - data_start);
-    const chip = chipOf(@as(usize, cc[2]) * 8);
+    const stated_size = @as(usize, cc[2]) * 8;
+    const chip = chipOf(stated_size);
+    const map: Map = .read(memory, stated_size);
+    var data_buffer: [max_bytes]u8 = undefined;
+    const data = gather(memory, &map.skipped, stated_size, &data_buffer);
     var layout: Layout = .{
         .uid = .{ memory[0], memory[1], memory[2], memory[4], memory[5], memory[6], memory[7] },
         .chip = chip,
-        .data_size = data_size,
+        .data_size = data.len,
         .read_only = cc[3] & 0x0F != 0,
+        .is_reserved = !map.is_sure or map.hasGap(stated_size),
+        .skipped = map.skipped,
         .ndef = null,
         .free_from = 0,
     };
     var page: usize = 4;
-    while (page < 4 + data_size / page_size) : (page += 1) {
+    while (page < 4 + data.len / page_size) : (page += 1) {
         if (pageLocked(memory, chip, page)) layout.read_only = true;
     }
-    const data = memory[data_start..][0..data_size];
     var at: usize = 0;
     while (at < data.len) {
         const kind = data[at];
@@ -172,10 +297,11 @@ pub fn read(memory: []const u8) Error!Layout {
     return layout;
 }
 
-/// The NDEF message of a tag, or nothing for a blank one.
-pub fn message(memory: []const u8, layout: Layout) []const u8 {
+/// The NDEF message of a tag, or nothing for a blank one. It goes to `out`, as other bytes may lie
+/// between its parts.
+pub fn message(memory: []const u8, layout: Layout, out: *[max_bytes]u8) []const u8 {
     const ndef = layout.ndef orelse return "";
-    return memory[data_start + ndef.tlv + ndef.header ..][0..ndef.length];
+    return gather(memory, &layout.skipped, layout.data_size, out)[ndef.tlv + ndef.header ..][0..ndef.length];
 }
 
 /// The longest message that fits in `space` bytes, with its TLV header.
@@ -223,25 +349,31 @@ pub const Plan = struct {
         return .{ .page = page, .bytes = if (is_length) self.clearing orelse pageOf(before, page) else pageOf(before, page) };
     }
 
-    /// Whether a memory holds nothing but what it had before and pages of this plan.
-    pub fn isPartOf(self: *const Plan, memory: []const u8, before: []const u8) bool {
-        if (memory.len != before.len or memory.len != self.length) return false;
-        for (0..memory.len / page_size) |page| {
-            const found = pageOf(memory, page);
-            if (std.mem.eql(u8, &found, &pageOf(before, page)) or std.mem.eql(u8, &found, &pageOf(&self.image, page))) continue;
-            const clearing = self.clearing orelse return false;
-            if (page != self.pages[0] or !std.mem.eql(u8, &found, &clearing)) return false;
+    /// Whether a memory is exactly what the first `count` writes make of the one before.
+    pub fn isAfter(self: *const Plan, memory: []const u8, before: []const u8, count: usize) bool {
+        if (memory.len != before.len or memory.len != self.length or count > self.count) return false;
+        var expected: [max_bytes]u8 = undefined;
+        @memcpy(expected[0..before.len], before);
+        for (0..count) |index| {
+            const next = self.write(index);
+            expected[next.page * page_size ..][0..page_size].* = next.bytes;
         }
-        return true;
+        return std.mem.eql(u8, memory, expected[0..before.len]);
+    }
+
+    /// Whether a memory is all that this plan makes, byte for byte.
+    pub fn isDone(self: *const Plan, memory: []const u8) bool {
+        return std.mem.eql(u8, memory, self.image[0..self.length]);
     }
 };
 
-pub const PlanError = error{ ReadOnly, TooLarge };
+pub const PlanError = error{ ReadOnly, Reserved, TooLarge };
 
-/// Plans writing a message to a tag that isn't read-only. It takes the place of a message that is
+/// Plans writing a message to a tag that isn't read-only and keeps no bytes in its data area. It takes the place of a message that is
 /// there and covers what is behind it: unless the layout isBlank, ask first.
 pub fn plan(memory: []const u8, layout: Layout, bytes: []const u8, result: *Plan) PlanError!void {
     if (layout.read_only) return error.ReadOnly;
+    if (layout.is_reserved) return error.Reserved;
     if (layout.data_size - layout.free_from < 2 or bytes.len > room(layout)) return error.TooLarge;
     result.length = memory.len;
     @memcpy(result.image[0..memory.len], memory);
@@ -321,6 +453,7 @@ pub fn blank(chip: Chip, uid: [7]u8, out: []u8) []u8 {
 const test_uid = [7]u8{ 0x04, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC };
 var test_memory: [max_bytes]u8 = undefined;
 var test_plan: Plan = .{};
+var test_message: [max_bytes]u8 = undefined;
 
 fn put(memory: []u8, write: Plan.Write) void {
     memory[write.page * page_size ..][0..page_size].* = write.bytes;
@@ -338,7 +471,7 @@ test "blank tags of every size have their capacity" {
         try std.testing.expectEqual(case[1], layout.data_size);
         try std.testing.expect(layout.isBlank() and !layout.read_only);
         try std.testing.expectEqualSlices(u8, &test_uid, &layout.uid);
-        try std.testing.expectEqual(0, message(memory, layout).len);
+        try std.testing.expectEqual(0, message(memory, layout, &test_message).len);
     }
     try std.testing.expectEqual(142, room(try read(blank(.ntag213, test_uid, &test_memory))));
     try std.testing.expectEqual(868, room(try read(blank(.ntag216, test_uid, &test_memory))));
@@ -353,7 +486,7 @@ test "a message is written, short and long, and read back" {
         applyPages(memory, &test_plan, test_plan.count);
         try std.testing.expectEqualSlices(u8, test_plan.image[0..memory.len], memory);
         const layout = try read(memory);
-        try std.testing.expectEqualSlices(u8, bytes[0..size], message(memory, layout));
+        try std.testing.expectEqualSlices(u8, bytes[0..size], message(memory, layout, &test_message));
         try std.testing.expect(!layout.isBlank());
         // Never the ID, lock bytes or CC.
         for (test_plan.pages[0..test_plan.count]) |page| try std.testing.expect(page >= 4);
@@ -402,20 +535,22 @@ test "a write cut short leaves an empty message, never half of one, and can be t
         for (1..test_plan.count + 1) |written| {
             @memcpy(memory, before);
             applyPages(memory, &test_plan, written);
-            try std.testing.expect(test_plan.isPartOf(memory, before));
+            // It is this step of the write and no other.
+            for (0..test_plan.count + 1) |count| try std.testing.expectEqual(count == written, test_plan.isAfter(memory, before, count));
+            try std.testing.expectEqual(written == test_plan.count, test_plan.isDone(memory));
             const is_whole = written == test_plan.count;
-            try std.testing.expectEqualStrings(if (is_whole) bytes[0..size] else "", message(memory, try read(memory)));
+            try std.testing.expectEqualStrings(if (is_whole) bytes[0..size] else "", message(memory, try read(memory), &test_message));
             // Taken back, the last page first, it is empty until it is as it was.
             var left = written;
             while (left > 0) {
                 left -= 1;
                 put(memory, test_plan.undo(left, before));
-                if (left > 0) try std.testing.expectEqual(0, message(memory, try read(memory)).len);
+                if (left > 0) try std.testing.expectEqual(0, message(memory, try read(memory), &test_message).len);
             }
             try std.testing.expectEqualSlices(u8, before, memory);
         }
-        memory[16 + shift + 2] ^= 0xFF;
-        try std.testing.expect(!test_plan.isPartOf(memory, before));
+        memory[500] ^= 0xFF;
+        for (0..test_plan.count + 1) |count| try std.testing.expect(!test_plan.isAfter(memory, before, count));
     };
 }
 
@@ -426,7 +561,7 @@ test "a message takes the place of another, and nothing of the old one stays" {
     try plan(memory, try read(memory), "hi", &test_plan);
     applyPages(memory, &test_plan, test_plan.count);
     const layout = try read(memory);
-    try std.testing.expectEqualStrings("hi", message(memory, layout));
+    try std.testing.expectEqualStrings("hi", message(memory, layout, &test_message));
     try std.testing.expect(!layout.has_other_data);
     try std.testing.expectEqual(null, std.mem.indexOf(u8, memory, "code"));
 }
@@ -458,7 +593,7 @@ test "control blocks before the message are kept, and broken memory is refused" 
     try plan(memory, layout, "hi", &test_plan);
     applyPages(memory, &test_plan, test_plan.count);
     try std.testing.expectEqualSlices(u8, &.{ 0x01, 0x03, 0xA0, 0x10, 0x44 }, memory[16..21]);
-    try std.testing.expectEqualStrings("hi", message(memory, try read(memory)));
+    try std.testing.expectEqualStrings("hi", message(memory, try read(memory), &test_message));
 
     try std.testing.expectError(error.TooSmall, read(memory[0..12]));
     memory[12] = 0;
@@ -469,6 +604,75 @@ test "control blocks before the message are kept, and broken memory is refused" 
     memory[13] = 0x10;
     @memcpy(memory[16..20], &[_]u8{ 0x03, 0xFF, 0x01, 0x00 });
     try std.testing.expectError(error.Truncated, read(memory));
+}
+
+/// For the tests: a tag of 120 bytes with 96 for data, a lock byte at 119 and seven reserved bytes
+/// from 80 on.
+pub fn reservedTag(out: []u8) []u8 {
+    const memory = out[0..120];
+    @memset(memory, 0);
+    @memcpy(memory[0..8], &[_]u8{ 0x04, 0x12, 0x34, 0x88 ^ 0x04 ^ 0x12 ^ 0x34, 0x56, 0x78, 0x9A, 0xBC });
+    @memcpy(memory[12..16], &[_]u8{ cc_magic, 0x10, 0x0C, 0x00 });
+    @memcpy(memory[16..29], &[_]u8{ 0x01, 0x03, 0xE7, 0x06, 0x33, 0x02, 0x03, 0xA0, 0x07, 0x03, 0x03, 0x00, 0xFE });
+    @memcpy(memory[80..87], &[_]u8{ 0xC0, 0x01, 0xD0, 0x0D, 0x11, 0x22, 0x33 });
+    return memory;
+}
+
+test "reserved bytes in the data area are read around, and never written" {
+    const memory = reservedTag(&test_memory);
+    var layout = try read(memory);
+    try std.testing.expect(layout.is_reserved and layout.isBlank() and !layout.read_only);
+    try std.testing.expectEqual(96, layout.data_size);
+    // Both control blocks are before the message, and the size of the area doesn't count the gap.
+    try std.testing.expectEqual(84, room(layout));
+    try std.testing.expectEqual(120 / page_size, usedPages(memory));
+    // The first pages alone say how far to read, as they have the control blocks.
+    try std.testing.expectEqual(120 / page_size, usedPages(memory[0..32]));
+    try std.testing.expectError(error.Reserved, plan(memory, layout, "hello", &test_plan));
+
+    // A message as another device writes it, on both sides of the reserved bytes.
+    var text: [71]u8 = undefined;
+    for (&text, 0..) |*byte, index| byte.* = @intCast('0' + index);
+    memory[27] = text.len;
+    @memcpy(memory[28..80], text[0..52]);
+    @memcpy(memory[87..106], text[52..]);
+    memory[106] = tlv_terminator;
+    layout = try read(memory);
+    try std.testing.expectEqualStrings(&text, message(memory, layout, &test_message));
+    try std.testing.expect(!layout.has_other_data);
+    try std.testing.expectError(error.Reserved, plan(memory, layout, "hello", &test_plan));
+}
+
+test "a control block behind the data area is fine, and one that makes no sense stops a write" {
+    for ([_]struct { []const u8, bool }{
+        // As the maker ships an NTAG213: 12 lock bits right behind the data area, at byte 160.
+        .{ &.{ 0x01, 0x03, 0xA0, 0x0C, 0x34, 0x03, 0x00, 0xFE }, false },
+        // Reserved bytes behind it, and 256 of them where the size is 0.
+        .{ &.{ 0x02, 0x03, 0xA2, 0x05, 0x04, 0x03, 0x00, 0xFE }, false },
+        .{ &.{ 0x02, 0x03, 0xA0, 0x00, 0x04, 0x03, 0x00, 0xFE }, false },
+        // The last byte of the data area.
+        .{ &.{ 0x01, 0x03, 0x9F, 0x01, 0x34, 0x03, 0x00, 0xFE }, true },
+        .{ &.{ 0x02, 0x03, 0x90, 0x00, 0x04, 0x03, 0x00, 0xFE }, true },
+        // No page size, no size of what a bit locks, and memory where none can be.
+        .{ &.{ 0x02, 0x03, 0xA0, 0x07, 0x00, 0x03, 0x00, 0xFE }, true },
+        .{ &.{ 0x01, 0x03, 0xA0, 0x0C, 0x04, 0x03, 0x00, 0xFE }, true },
+        .{ &.{ 0x02, 0x03, 0x30, 0x04, 0x04, 0x03, 0x00, 0xFE }, true },
+        // A block of the wrong length, and one behind the message, where it doesn't belong.
+        .{ &.{ 0x01, 0x02, 0xA0, 0x0C, 0x03, 0x00, 0xFE }, true },
+        .{ &.{ 0x03, 0x00, 0x02, 0x03, 0x50, 0x07, 0x04, 0xFE }, true },
+        // Other data that only starts like one.
+        .{ &.{ 0x03, 0x00, 0x01, 0x2C, 0xD1, 0x01 }, false },
+    }) |case| {
+        const memory = blank(.ntag213, test_uid, &test_memory);
+        @memset(memory[16..24], 0);
+        @memcpy(memory[16..][0..case[0].len], case[0]);
+        const layout = try read(memory);
+        try std.testing.expectEqual(case[1], layout.is_reserved);
+        if (case[1]) {
+            try std.testing.expectError(error.Reserved, plan(memory, layout, "hi", &test_plan));
+        } else try plan(memory, layout, "hi", &test_plan);
+        try std.testing.expect(usedPages(memory) >= 41);
+    }
 }
 
 test "random memory is read or refused, never a crash" {
@@ -488,7 +692,8 @@ test "random memory is read or refused, never a crash" {
         }
         const layout = read(memory) catch continue;
         read_count += 1;
-        _ = message(memory, layout);
+        _ = message(memory, layout, &test_message);
+        _ = usedPages(memory);
         plan(memory, layout, "hello", &test_plan) catch continue;
     }
     try std.testing.expect(read_count > 1000);

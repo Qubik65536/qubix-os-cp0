@@ -15,7 +15,7 @@ const events = @import("event.zig");
 const hardware = @import("hardware.zig");
 const paths = @import("paths.zig");
 
-const Cap = events.Cap;
+pub const Cap = events.Cap;
 const Map = std.process.Environ.Map;
 
 pub const Seen = struct {

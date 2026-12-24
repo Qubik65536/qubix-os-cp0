@@ -163,20 +163,23 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 6 | Press `N`, choose Text, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
-| 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2/2`, and Share says `Whole Tag`. | |
+| 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2/2`. Share says `Whole Tag` and `2 Records`, and names both kinds. | |
 | 10 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
-| 11 | Write a long text on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
+| 11 | Write a long text on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped` and what that means for the tag, or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
 | 12 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
 | 13 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
-| 14 | Take the tag of step 6. Press `E`, add a few words, press Enter and write it to the same tag. | It says what is on the tag. `Cancel` is selected. After `Overwrite` it says `Written and verified.`, and the phone shows the new text. | |
+| 14 | Take the tag of step 6. Press `E`, add a few words, press Enter and write it to the same tag. | It says what is on the tag. `Cancel` is selected. After `Overwrite` it says `Written and verified.`. Back in Read you see the new text without `Edited`, and the phone shows it too. | |
 | 15 | Write another text to that tag. Keep Enter held when the question comes. Then choose `Overwrite`, swap in the other tag, and press Enter. | The held key does nothing. The other tag gets a question of its own, and nothing is written before you answer it. | |
 | 16 | Make one of each kind with `N` and write it to the larger tag: Web Link, Contact, Place, Event, and a Custom Record `text/plain` with `hello`. Read each with the phone. | The phone offers what fits: the browser, the contact, the map and the calendar. Note what your phone does with each one. | |
 | 17 | Press `N`, make a text, and choose Share by Tap. Hold the unlocked phone against the cap. | The phone shows the text. NFC says `Read once. The card has ended.` | |
 | 18 | Do the same with a long text of about 800 letters, and with a contact. | Both arrive whole. | |
-| 19 | Share by Tap again, and take the phone away as soon as it reacts. Hold it there again. | It says `The phone left too soon. Hold it again.`, and the second try works. | |
+| 19 | Share by Tap again, and take the phone away as soon as it reacts. Hold it there again. | It says `The phone left too soon. Hold it again.`, and the second try works. If it says `The phone may have it. Check there.`, note whether the phone has the message. | |
 | 20 | Share by Tap without a phone and wait. Then once with Esc, and once with Home. | It ends after 30 seconds, and at once with the keys. A tag is read right after that. | |
 | 21 | Look at the ID in an NFC reader app on the phone, during two shares. | It starts with `08`, differs each time, and is never that of a tag that you read. | |
-| 22 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
+| 22 | Write a long text over a tag with a note, and press Esc in the middle. Then read the tag with the phone. | It says `Cancelled. The tag is unchanged.`, and the phone shows the old note. | |
+| 23 | Share by Tap five times, and leave the phone on the cap until NFC says something. | It says `Read once. The card has ended.` each time. Note how often it says `The phone may have it. Check there.` instead. | |
+| 24 | In the evening or early in the morning, press `N` and choose Event. | The date is today's date in your time zone. | |
+| 25 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
 
 **If Share by Tap fails:** Note the phone and its system, where you held it, whether it reacted at all, and the lines of the log with `nfc:`. Try another phone. When none reacts, the settings of the antenna as a tag
 are the first thing to look at.
@@ -243,8 +246,8 @@ writes decides whether to send it. On a computer this direction was compared wit
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Update the official app in the stock launcher, in its settings under **Update apps**. Run `/usr/lib/qubix/qubix-messages --check` on that device. | The line `official` says that it can write with Public, and names the setting. With version 1.0.1 it says that it can't. | |
-| 2 | Over LoRa, open Public in Messages and send a text. | While Public is empty, it names the version and the region that the other side needs. The official app shows the text with your name. | |
+| 1 | Update the official app in the stock launcher, in its settings under **Update apps**. Run `QUBIX_LORA_REGION=north-america /usr/lib/qubix/qubix-messages --check` on that device, with your own region. | The line `official` says that the version is new enough, what to set, and whether to write there or only to read. An older version has no setting that fits. Without a region it names no setting. | |
+| 2 | Over LoRa, open Public in Messages and send a text. | While Public is empty, it names the version and the setting that the other side needs, and whether they should only read. The official app shows the text with your name. | |
 | 3 | Write in the official LoRa app. | Messages shows the text, and the name that is set there. | |
 | 4 | Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
 | 5 | Send a text from Messages in a private channel. | The official app shows nothing. | |
@@ -305,8 +308,9 @@ echo 'name = voice-try' > $app/app.conf
 | 1 | Let the peer say something back over the speaker, at 50% and at 100%. | You understand it from an arm's length away. Note crackling, and at which volume. | |
 | 2 | Speak once close to the microphone and once from an arm's length away. | Both answers are about as loud. | |
 | 3 | Plug in wired headphones and try again. | It is clear and much quieter than on the speaker. | |
-| 4 | Plug them in in the middle of an answer, and pull them out in the next one. | It gets quiet within a second, and loud again. Note a loud start in the headphones. | |
-| 5 | Try Bluetooth headphones. | It is as quiet as with wired ones. | |
+| 4 | Plug them in in the middle of an answer, and pull them out in the next one. | It gets quiet within a fifth of a second, and loud again. Note a loud start in the headphones. | |
+| 5 | Try Bluetooth headphones. Then connect them in the middle of an answer, held away from your ears. | It is as quiet as with wired ones. After connecting, it gets quiet within about a second. Note how loud it is until then. | |
+| 5A | If you have a USB headset or sound card, choose it as the output and try again. | It is as quiet as with wired headphones, although no plug is in the jack. | |
 
 **If it fails:** `PinTaken` means that the overlay of NFC is still loaded. When you see `RadioStuckBusy`, or `errors` other
 than 0, note the number.
@@ -714,7 +718,7 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 | 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | |
 | 3 | Open Editor. | It offers your text as a draft. | |
 | 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark, or if it stays lit. | |
-| 5 | Wait until 15 seconds are over. Press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. | |
+| 5 | **Leave the switch on until the screen is dark.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
 | 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
 | 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
@@ -723,7 +727,7 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 
 **If the screen went dark and is lit again:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
 
-**If the screen never goes dark:** Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
+**If the screen never goes dark:** Wait three minutes, and then slide the switch off. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
 
 **If step 5 shows another light:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
 battery runs down.

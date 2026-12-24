@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-const Stage = enum { activate, select_application, select_capabilities, read_capabilities, select_message, read_length, read_message, end, done, failed };
+const Stage = enum { activate, select_application, select_capabilities, read_capabilities, select_message, read_length, read_message, end, quiet, done, failed };
 
 pub const Phone = struct {
     // What the phone is like.
@@ -20,6 +20,9 @@ pub const Phone = struct {
     repeats_blocks: bool = false,
     /// It leaves after so many answers.
     leaves_after: ?usize = null,
+    /// What it does with the message: it ends the exchange, looks whether the card is still here,
+    /// reads the message again, or stays without a word.
+    ending: enum { deselect, check, again, silence } = .deselect,
 
     // How far it is.
 
@@ -37,6 +40,8 @@ pub const Phone = struct {
     message: [2048]u8 = undefined,
     message_len: usize = 0,
     size: usize = 0,
+    /// How often it got the whole message.
+    reads: usize = 0,
     file: [2]u8 = undefined,
     longest_read: usize = 0,
     answers: usize = 0,
@@ -100,14 +105,17 @@ pub const Phone = struct {
             .select_message => self.begin(.read_length, &.{ 0x00, 0xB0, 0x00, 0x00, 0x02 }),
             .read_length => {
                 self.size = std.mem.readInt(u16, data[0..2], .big);
+                self.message_len = 0;
                 self.readMore();
             },
             .read_message => {
                 @memcpy(self.message[self.message_len..][0..data.len], data);
                 self.message_len += data.len;
                 if (self.message_len < self.size) return self.readMore();
-                self.stage = .end;
-                self.put(0xC2, "");
+                self.reads += 1;
+                if (self.ending == .again and self.reads == 1) return self.begin(.read_length, &.{ 0x00, 0xB0, 0x00, 0x00, 0x02 });
+                self.stage = if (self.ending == .silence) .quiet else .end;
+                if (self.ending == .check) self.put(0xB2 | @as(u8, self.number), "") else self.put(0xC2, "");
             },
             else => self.stage = .failed,
         }
@@ -116,7 +124,7 @@ pub const Phone = struct {
     /// The frame to send now, or nothing once it is done. It is lost on its way when `mute_every`
     /// says so: then nobody hears it, and there is no answer.
     pub fn send(self: *Phone) ?[]const u8 {
-        if (self.hasLeft()) return null;
+        if (self.hasLeft() or self.stage == .quiet) return null;
         if (self.stage == .activate) self.put(0xE0, &.{self.frame_code << 4});
         self.frames += 1;
         return self.frame[0..self.frame_len];
@@ -152,7 +160,7 @@ pub const Phone = struct {
         const first = heard[0];
         if (self.stage == .activate) return self.begin(.select_application, &.{ 0x00, 0xA4, 0x04, 0x00, 0x07, 0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01, 0x00 });
         if (self.stage == .end) {
-            self.stage = if (heard.len == 1 and first == 0xC2) .done else .failed;
+            self.stage = if (heard.len == 1 and (first == 0xC2 or first & 0xF6 == 0xA2)) .done else .failed;
             return;
         }
         const is_current = (first & 1) == self.number;

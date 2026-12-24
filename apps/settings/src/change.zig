@@ -53,7 +53,7 @@ pub const Change = struct {
     output: [output_size]u8 = undefined,
     said_length: usize = 0,
     /// The program and its arguments, one after the other, each with a zero byte at its end.
-    words: [1024]u8 = undefined,
+    words: [2048]u8 = undefined,
     words_length: usize = 0,
     input: [256]u8 = @splat(0),
     input_length: usize = 0,

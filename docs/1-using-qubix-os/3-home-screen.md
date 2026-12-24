@@ -128,9 +128,13 @@ Home: **Tab** puts it there.
 
 1. Press **P** on Home or in All Apps.
 2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
-3. After **Turn Off**, a number counts down from 15. Wait until the screen is dark, or until the number is 0. Then slide the **power switch** off.
+3. After **Turn Off**, a number counts down from 15. **Wait until the screen is dark.** Then slide the **power switch** off.
 
 ![Turning Off has a large 11, a bar, and says to wait until the screen is dark.](../pictures/power-turning-off.png)
+
+When it takes longer, the number counts up:
+
+![Turning Off has a plus sign, a large 12 and a full bar, and says to leave the power switch on until the screen is dark.](../pictures/power-taking-longer.png)
 
 > [!IMPORTANT]
 > **Don't start with the power switch.** It cuts your apps off, and what they haven't saved is lost. The memory card is only
@@ -139,7 +143,10 @@ Home: **Tab** puts it there.
 - **To start again,** slide the power switch off, and then on.
 - **Editor** keeps unsaved text as a draft. A command that runs in Terminal ends.
 - **To change your mind,** press **Esc** in the menu. Once the number counts, it can't be stopped.
-- **The screen usually goes dark before 0.** The number leaves time for a slow memory card.
+- **The number is only an estimate.** The screen usually goes dark before 0. If it doesn't, the number counts up, as `+1` and `+2`. A program or the memory card
+  needs longer then, so leave the switch on. Linux itself gives a program up to 90 seconds.
+- **If the screen is still lit after three minutes,** and `The device is still on.` doesn't show, something hangs. Slide the switch off then. That is the last resort: what wasn't saved is lost,
+  and the card may have an unfinished file.
 - `Packages are being installed.` means that you should wait. Stopping halfway can break the system.
 
 ## Lock the Screen

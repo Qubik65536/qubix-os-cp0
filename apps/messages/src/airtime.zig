@@ -237,10 +237,36 @@ pub const Region = enum {
                 .australia => "ANZ",
             },
             .sub_ghz => switch (self) {
-                .north_america => "915.000 MHz",
-                .europe, .australia => "433.920 MHz",
+                .north_america => "915.000 MHz and -10 dBm",
+                .europe => "433.920 MHz and 5 dBm",
+                .australia => "433.920 MHz and 7 dBm",
             },
         };
+    }
+
+    /// The power of the official app with that setting. LoRa has one for all three regions, and SubG Chat has a list. limits.zig
+    /// compares it with the rules.
+    pub fn officialPower(self: Region, kind: Kind) i8 {
+        return switch (kind) {
+            .lora => 22,
+            .sub_ghz => switch (self) {
+                .north_america => -10,
+                .europe => 5,
+                .australia => 7,
+            },
+        };
+    }
+
+    /// Whether we advise to write with the official app, and not only to read. Its signal over LoRa is narrow, and 22 dBm are
+    /// more than we calculate for that in two regions. Nobody has measured it. The radios hear each other all the same.
+    pub fn mayOfficialWrite(self: Region, kind: Kind) bool {
+        return kind == .sub_ghz or self == .europe;
+    }
+
+    /// What the other person has to know before they use the official app here. The guide of Messages has the steps.
+    pub fn officialAdvice(self: Region, kind: Kind) []const u8 {
+        if (kind == .sub_ghz) return "It answers by itself, so set it before the cap is on: see the guide.";
+        return if (self.mayOfficialWrite(kind)) "Both of you can write." else "They should only read: by our estimate its 22 dBm are too strong here.";
     }
 
     /// Whether the public channel and the private ones have the same settings, so that a radio hears both at once.
@@ -275,7 +301,7 @@ pub const Region = enum {
 pub const Official = struct {
     name: []const u8,
     package: []const u8,
-    /// The first version that can choose the frequency. Those before only have 868.0 MHz, which no region of ours may use.
+    /// The first version with a setting that fits. Those before have 868.0 MHz, which no region of ours may use, or a list without ours.
     first_version: []const u8,
 
     pub fn of(kind: Kind) Official {
@@ -511,7 +537,9 @@ test "what the CC1101 sends in Europe stays below 360 s an hour at the speed tha
 test "the public channel has the frequency that the official app shows for the region" {
     for (std.enums.values(Region)) |region| {
         const setting = region.officialSetting(.sub_ghz);
-        const mhz = try std.fmt.parseFloat(f64, setting[0 .. setting.len - " MHz".len]);
+        const mhz = try std.fmt.parseFloat(f64, setting[0..std.mem.indexOf(u8, setting, " MHz").?]);
+        var power: [20]u8 = undefined;
+        try std.testing.expect(std.mem.endsWith(u8, setting, try std.fmt.bufPrint(&power, " and {d} dBm", .{region.officialPower(.sub_ghz)})));
         try std.testing.expectApproxEqAbs(mhz * 1e6, @as(f64, @floatFromInt(region.plan(.sub_ghz, .public).frequency_hz)), 0.5);
         // The app LoRa 1.0.5 sends in the middle of each region: 902 to 923, 869.525, and 915 to 923 MHz.
         const middle: u32 = if (std.mem.eql(u8, region.officialSetting(.lora), "US")) 912_500_000 else if (region == .europe) 869_525_000 else 919_000_000;

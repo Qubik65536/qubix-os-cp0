@@ -71,7 +71,7 @@ const Snapshot = struct {
     /// An example of the tour, begun before the events.
     example: ?u8 = null,
     /// Tide Table was removed, and Dice Cup can be. The screen that shows for it.
-    power: enum { none, menu, turning_off } = .none,
+    power: enum { none, menu, turning_off, taking_longer } = .none,
     removing: enum { none, offered, listed, question, copying, password, failed, copy_menu, copy_question } = .none,
     in_documents: bool = true,
     /// The help over the screen, scrolled down this many rows.
@@ -95,6 +95,7 @@ const Picture = enum {
     messages_add_channel,
     messages_region,
     messages_public,
+    messages_public_empty,
     messages_sub_ghz,
     messages_name,
     ssh,
@@ -442,6 +443,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "all-apps-removed", .events = device ++ "key down a\n" ++ repeated("key down x\n", 17), .apps = .before, .removing = .listed },
     .{ .name = "power", .events = device, .power = .menu },
     .{ .name = "power-turning-off", .events = device, .power = .turning_off },
+    .{ .name = "power-taking-longer", .events = device, .power = .taking_longer },
     .{ .name = "remove-question", .events = device ++ all_apps, .apps = .before, .removing = .question },
     .{ .name = "remove-copying", .events = device ++ all_apps, .apps = .before, .removing = .copying },
     .{ .name = "remove-password", .events = device ++ all_apps, .apps = .before, .removing = .password, .in_documents = false },
@@ -513,6 +515,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "messages-add-channel", .events = device, .picture = .messages_add_channel },
     .{ .name = "messages-region", .events = device, .picture = .messages_region },
     .{ .name = "messages-public", .events = device, .picture = .messages_public },
+    .{ .name = "messages-public-empty", .events = device, .picture = .messages_public_empty },
     .{ .name = "messages-sub-ghz", .events = device, .picture = .messages_sub_ghz },
     .{ .name = "messages-name", .events = device, .picture = .messages_name },
     .{ .name = "ssh", .events = device, .picture = .ssh },
@@ -740,7 +743,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region, .messages_public, .messages_sub_ghz, .messages_name => {
+        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec, .messages_channels, .messages_add_channel, .messages_region, .messages_public, .messages_public_empty, .messages_sub_ghz, .messages_name => {
             messages.showExample(switch (picture) {
                 .messages => .chat,
                 .messages_radio => .talking,
@@ -750,6 +753,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 .messages_add_channel => .add_channel,
                 .messages_region => .region,
                 .messages_public => .public,
+                .messages_public_empty => .public_empty,
                 .messages_sub_ghz => .sub_ghz,
                 .messages_name => .name,
                 else => .incoming,
@@ -1151,10 +1155,10 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     if (snapshot.power != .none) {
         system.power = &power;
         power.open(.default);
-        // Four seconds after the choice.
-        if (snapshot.power == .turning_off) {
+        if (snapshot.power != .menu) {
             power.stage = .leaving;
-            power.waited_ms = 4000;
+            // Since the choice.
+            power.waited_ms = if (snapshot.power == .turning_off) 4_000 else 26_000;
         }
     }
     switch (snapshot.removing) {

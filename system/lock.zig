@@ -39,33 +39,35 @@ fn printUptime(buffer: []u8, minutes: u32) []const u8 {
         std.fmt.bufPrint(buffer, "{d}h {d}m", .{ hours, minutes % 60 })) catch unreachable;
 }
 
-/// What is known about the cap while nobody has found one since the device started.
-pub const CapNote = union(enum) {
-    /// It is known that there is none, as in the emulator, whose panel has the cap.
-    none,
-    /// No app has looked.
-    unchecked,
-    /// An app has found it before the last start.
-    before: kit.cap_record.Seen,
+/// How often the cap is looked up again while the screen is locked. An app that works in the background can find it then.
+const cap_ms = 1000;
 
-    pub fn of(seen: ?kit.cap_record.Seen) CapNote {
-        const found = seen orelse return .unchecked;
-        if (found.is_now) return .none;
-        // Someone may have plugged one in since.
-        return if (found.cap == .none) .unchecked else .{ .before = found };
-    }
+/// What is known about the cap.
+pub const CapNote = union(enum) {
+    /// The status has it, as in the emulator, whose panel has the cap.
+    status,
+    /// What the apps have written down: which one, and whether that was since the last start. Both come from one look, or they could
+    /// contradict each other. Null when no app has looked.
+    record: ?kit.cap_record.Seen,
 };
 
-fn describeCap(buffer: *[value_room]u8, cap: @FieldType(kit.widgets.DeviceStatus, "cap"), note: CapNote) []const u8 {
+fn nameOf(cap: kit.cap_record.Cap) []const u8 {
     return switch (cap) {
+        .none => "None",
         .lora => "LoRa + GPS",
         .cc1101 => "Radio + NFC",
-        .none => switch (note) {
-            .none => "None",
-            .unchecked => "Not Checked",
-            .before => |seen| std.fmt.bufPrint(buffer, "Was {s}", .{describeCap(buffer, seen.cap, .none)}) catch unreachable,
-        },
     };
+}
+
+fn describeCap(buffer: *[value_room]u8, cap: kit.cap_record.Cap, note: CapNote) []const u8 {
+    const seen = switch (note) {
+        .status => return nameOf(cap),
+        .record => |record| record orelse return "Not Checked",
+    };
+    if (seen.is_now) return nameOf(seen.cap);
+    // Someone may have plugged one in since.
+    if (seen.cap == .none) return "Not Checked";
+    return std.fmt.bufPrint(buffer, "Was {s}", .{nameOf(seen.cap)}) catch unreachable;
 }
 
 /// The room for a value beside its label, in characters of the mono font.
@@ -98,7 +100,8 @@ pub const Lock = struct {
     /// The name of the Wi-Fi network, when the system knows it.
     network_buffer: [32]u8 = undefined,
     network_len: usize = 0,
-    cap: CapNote = .none,
+    cap: CapNote = .status,
+    cap_age_ms: u32 = 0,
     /// How long the screen stays lit without a key. Null for never.
     timeout_ms: ?u32 = null,
     /// Time since the last key.
@@ -141,6 +144,14 @@ pub const Lock = struct {
         self.cube.tick(elapsed_ms);
         self.idle_ms +|= elapsed_ms;
         if (self.timeout_ms) |timeout| self.dark = self.idle_ms >= timeout;
+    }
+
+    /// Whether to look up the cap again. What was found while the screen was dark counts as soon as it is lit.
+    pub fn wantsCap(self: *Lock, elapsed_ms: u32) bool {
+        self.cap_age_ms +|= elapsed_ms;
+        if (self.dark or self.cap_age_ms < cap_ms) return false;
+        self.cap_age_ms = 0;
+        return true;
     }
 
     /// The cube's next frame, or the moment the screen goes dark. Nothing once it is dark.
@@ -219,16 +230,21 @@ test "the screen goes dark after the timeout, and the first key only wakes it" {
 
 test "the cap is the one that an app has found, and says when that isn't known for this start" {
     var buffer: [value_room]u8 = undefined;
-    const Case = struct { cap: @FieldType(kit.widgets.DeviceStatus, "cap") = .none, seen: ?kit.cap_record.Seen, text: []const u8 };
+    const Case = struct { ?kit.cap_record.Seen, []const u8 };
     for ([_]Case{
-        .{ .cap = .cc1101, .seen = null, .text = "Radio + NFC" },
-        .{ .cap = .lora, .seen = .{ .cap = .cc1101, .is_now = false }, .text = "LoRa + GPS" },
-        .{ .seen = .{ .cap = .none, .is_now = true }, .text = "None" },
-        .{ .seen = null, .text = "Not Checked" },
-        .{ .seen = .{ .cap = .none, .is_now = false }, .text = "Not Checked" },
-        .{ .seen = .{ .cap = .cc1101, .is_now = false }, .text = "Was Radio + NFC" },
-        .{ .seen = .{ .cap = .lora, .is_now = false }, .text = "Was LoRa + GPS" },
-    }) |case| try std.testing.expectEqualStrings(case.text, describeCap(&buffer, case.cap, .of(case.seen)));
+        .{ null, "Not Checked" },
+        .{ .{ .cap = .lora, .is_now = true }, "LoRa + GPS" },
+        .{ .{ .cap = .cc1101, .is_now = true }, "Radio + NFC" },
+        .{ .{ .cap = .none, .is_now = true }, "None" },
+        .{ .{ .cap = .none, .is_now = false }, "Not Checked" },
+        .{ .{ .cap = .cc1101, .is_now = false }, "Was Radio + NFC" },
+        .{ .{ .cap = .lora, .is_now = false }, "Was LoRa + GPS" },
+    }) |case| for (std.enums.values(kit.cap_record.Cap)) |status| {
+        // The status is read at another time, and never mixes in.
+        try std.testing.expectEqualStrings(case[1], describeCap(&buffer, status, .{ .record = case[0] }));
+    };
+    try std.testing.expectEqualStrings("Radio + NFC", describeCap(&buffer, .cc1101, .status));
+    try std.testing.expectEqualStrings("None", describeCap(&buffer, .none, .status));
 }
 
 test "a long network name is cut to fit" {

@@ -6,6 +6,10 @@
 //! Block numbers of 0 and 1 in turn tell a repeated block from a new one. The commands select the
 //! NDEF application, then its files: the capability container, which says how to read the tag,
 //! and the message. The tag can't be written.
+//!
+//! An answer that went out may be lost on its way. The phone changes the block number only once it
+//! has the answer, so its next new block shows that. The message counts as read from then on, and
+//! isn't given again.
 
 const std = @import("std");
 
@@ -15,6 +19,8 @@ pub const max_frame = 256;
 const block_overhead = 3;
 /// The longest message a card holds.
 pub const max_message = 1024;
+/// A phone gives up after it asked this often for the same block.
+const max_repeats = 2;
 
 const rats = 0xE0;
 const deselect = 0xC2;
@@ -85,10 +91,16 @@ pub const Card = struct {
     block_len: usize = 0,
     /// The answer to a phone that asks whether the card is still here.
     present: [1]u8 = undefined,
-    /// The bytes of the message file, from its start, that went to the phone.
+    /// The bytes of the message file, from its start, that were sent to the phone.
     given: usize = 0,
     /// The same once the response being sent has gone whole.
     given_next: usize = 0,
+    /// Those of them that the phone has for certain.
+    taken: usize = 0,
+    /// How often the last block went again.
+    repeats: usize = 0,
+    /// The whole message was sent, now or before the phone started over.
+    was_given: bool = false,
 
     pub fn init(message: []const u8) error{TooLarge}!Card {
         var card: Card = .{};
@@ -107,11 +119,24 @@ pub const Card = struct {
         self.selected = .nothing;
         self.given = 0;
         self.given_next = 0;
+        self.taken = 0;
+        self.repeats = 0;
     }
 
-    /// The whole message went to the phone.
-    pub fn isRead(self: *const Card) bool {
+    /// The whole message was sent. The phone may still ask for the end again.
+    pub fn isGiven(self: *const Card) bool {
         return self.given == self.file_len;
+    }
+
+    /// The phone has the whole message.
+    pub fn isRead(self: *const Card) bool {
+        return self.taken == self.file_len;
+    }
+
+    /// The phone showed that it has every block sent so far.
+    fn confirm(self: *Card) void {
+        self.taken = self.given;
+        self.repeats = 0;
     }
 
     /// A phone found the message, whether it read it or not.
@@ -205,10 +230,12 @@ pub const Card = struct {
         self.sent += count;
         const has_more = count < rest.len;
         if (!has_more) self.given = self.given_next;
+        if (self.isGiven()) self.was_given = true;
         return self.keep(if (has_more) 0x02 | chained else 0x02, rest[0..count]);
     }
 
-    fn repeat(self: *const Card) Answer {
+    fn repeat(self: *Card) Answer {
+        self.repeats += 1;
         return if (self.block_len == 0) .none else .{ .frame = self.block[0..self.block_len] };
     }
 
@@ -216,6 +243,9 @@ pub const Card = struct {
         const number: u1 = @truncate(frame[0]);
         // The same block again: the phone didn't hear the answer. It isn't run twice.
         if (number == self.number) return self.repeat();
+        self.confirm();
+        // Nobody reads the message a second time.
+        if (self.isRead()) return .none;
         self.number = number;
         if (!self.is_unfinished) self.command_len = 0;
         self.is_unfinished = frame[0] & chained != 0;
@@ -231,6 +261,8 @@ pub const Card = struct {
     fn receipt(self: *Card, first: u8) Answer {
         const number: u1 = @truncate(first);
         if (number == self.number) return self.repeat();
+        self.confirm();
+        if (self.isRead()) return .none;
         if (first & 0x10 != 0) {
             // The phone's last block never came here. This makes it send that one again.
             self.present[0] = 0xA2 | @as(u8, self.number);
@@ -273,6 +305,9 @@ pub const Card = struct {
         }
         if (first & 0xE6 == 0xA2 and frame.len == 1) return self.receipt(first);
         if (first == deselect and frame.len == 1) {
+            // It has no block number. After the end of the message it means that all went well, unless
+            // the phone asked for that end until it gave up.
+            if (self.repeats < max_repeats) self.confirm();
             self.is_active = false;
             self.present[0] = deselect;
             return .{ .last = &self.present };
@@ -334,10 +369,54 @@ test "a phone that leaves early has not read the message" {
     for (1..9) |answers| {
         var phone: Phone = .{ .leaves_after = answers };
         exchange(&test_card, &phone);
-        try std.testing.expect(!test_card.isRead());
+        try std.testing.expect(!test_card.isRead() and !test_card.was_given);
         // One answer activates the card, and the next one selects the application.
         try std.testing.expectEqual(answers > 1, test_card.isTouched());
     }
+}
+
+/// A card that has sent the whole of "abc" in block 1, and the frame that read it.
+fn giveAll() !void {
+    test_card = try .init("abc");
+    test_card.reset();
+    _ = test_card.receive(&.{ 0xE0, 0x80 });
+    _ = test_card.receive(&([_]u8{ 0x02, 0x00, 0xA4, 0x04, 0x00, 0x07 } ++ application_id ++ [_]u8{0x00}));
+    _ = test_card.receive(&.{ 0x03, 0x00, 0xA4, 0x00, 0x0C, 0x02, 0xE1, 0x04 });
+    _ = test_card.receive(&.{ 0x02, 0x00, 0xB0, 0x00, 0x00, 0x02 });
+    try std.testing.expect(!test_card.isGiven());
+    _ = test_card.receive(&read_all);
+}
+
+/// A length of 0 asks for as much as there is.
+const read_all = [_]u8{ 0x03, 0x00, 0xB0, 0x00, 0x00, 0x00 };
+const all = [_]u8{ 0x03, 0x00, 0x03, 'a', 'b', 'c', 0x90, 0x00 };
+
+test "the message counts as read once the phone shows that the end arrived, and isn't given again" {
+    // Another command, another part, a look whether the card is here, and the end.
+    for ([_][]const u8{ &.{ 0x02, 0x00, 0xB0, 0x00, 0x00, 0x05 }, &.{ 0x02, 0x00, 0xB0, 0x00, 0x00, 0x02 }, &.{0x02}, &.{0xA2}, &.{0xB2}, &.{0xC2} }) |frame| {
+        try giveAll();
+        try std.testing.expect(test_card.isGiven() and !test_card.isRead());
+        // It asks for the last block again, in both ways, and gets it.
+        try expectAnswer(&all, test_card.receive(&.{0xB3}));
+        try std.testing.expect(!test_card.isRead());
+        const answer = test_card.receive(frame);
+        try std.testing.expect(test_card.isRead());
+        if (frame[0] == deselect) try std.testing.expectEqualSlices(u8, &.{0xC2}, answer.last) else try std.testing.expectEqual(.none, std.meta.activeTag(answer));
+        try std.testing.expectEqual(.none, std.meta.activeTag(test_card.receive(&.{ 0x02, 0x00, 0xB0, 0x00, 0x00, 0x05 })));
+    }
+    // A phone that asks until it gives up may not have it.
+    try giveAll();
+    try expectAnswer(&all, test_card.receive(&read_all));
+    try expectAnswer(&all, test_card.receive(&.{0xB3}));
+    _ = test_card.receive(&.{0xC2});
+    try std.testing.expect(!test_card.isRead() and test_card.was_given);
+    // It starts over, and reads all of it.
+    test_card.reset();
+    try std.testing.expect(!test_card.isGiven() and test_card.was_given);
+    var phone: Phone = .{};
+    exchange(&test_card, &phone);
+    try std.testing.expect(test_card.isRead());
+    try std.testing.expectEqualStrings("abc", phone.text());
 }
 
 test "the answers, byte for byte" {
@@ -361,7 +440,8 @@ test "the answers, byte for byte" {
     try expectAnswer(&.{ 0x02, 0x90, 0x00 }, test_card.receive(&.{ 0x02, 0x00, 0xA4, 0x00, 0x0C, 0x02, 0xE1, 0x03 }));
     try expectAnswer(&.{ 0x03, 0x00, 0x0F, 0x20, 0x00, 0xFB, 0x00, 0x34, 0x04, 0x06, 0xE1, 0x04, 0x00, 0x05, 0x00, 0xFF, 0x90, 0x00 }, test_card.receive(&.{ 0x03, 0x00, 0xB0, 0x00, 0x00, 0x0F }));
     try expectAnswer(&.{ 0x02, 0x90, 0x00 }, test_card.receive(&.{ 0x02, 0x00, 0xA4, 0x00, 0x0C, 0x02, 0xE1, 0x04 }));
-    try expectAnswer(&.{ 0x03, 0x00, 0x03, 'a', 'b', 'c', 0x90, 0x00 }, test_card.receive(&.{ 0x03, 0x00, 0xB0, 0x00, 0x00, 0x00 }));
+    // All but the last byte, as a phone that has the whole message gets no more answers.
+    try expectAnswer(&.{ 0x03, 0x00, 0x03, 'a', 'b', 0x90, 0x00 }, test_card.receive(&.{ 0x03, 0x00, 0xB0, 0x00, 0x00, 0x04 }));
     try expectAnswer(&.{ 0x02, 0x6B, 0x00 }, test_card.receive(&.{ 0x02, 0x00, 0xB0, 0x00, 0x05, 0x01 }));
     // Writing doesn't exist, and changes nothing.
     try expectAnswer(&.{ 0x03, 0x6D, 0x00 }, test_card.receive(&.{ 0x03, 0x00, 0xD6, 0x00, 0x00, 0x01, 0xFF }));

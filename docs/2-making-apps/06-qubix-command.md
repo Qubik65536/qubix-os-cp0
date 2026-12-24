@@ -15,7 +15,7 @@ This page has every command, with what it prints. To learn how to use the device
 | **Try a Change to Qubix OS Itself** | `./qubix push`, then `./qubix stop` | A test copy is there until you stop it. |
 
 **A test copy** is a second Qubix OS on the device, in the folder `~/qubix-dev`. It has its own
-apps, settings and files, and leaves the installed Qubix OS alone. Only the [airtime of Messages](#where-files-go) is shared. If you only write apps, you never
+apps, settings and files, and leaves the installed Qubix OS alone. Only [two facts about the radio and the cap](#where-files-go) are shared. If you only write apps, you never
 need it. Only one of the two has the screen at a time.
 
 ## What It Needs
@@ -262,7 +262,7 @@ the test copy crashes, and after a restart of the device.
 - It leaves an installed Qubix OS and its files alone, and also the files of the stock launcher, the
   default launcher, the settings of the system and its packages.
 - Apps can do more once you use them: Files deletes what you tell it to, Terminal runs any
-  command, and Messages writes its [airtime](#where-files-go) outside of this folder.
+  command. Messages writes its [airtime](#where-files-go) outside of this folder, and Messages, Listener and NFC [the cap that they find](#where-files-go).
 
 **To take your files along,** such as recordings from the test copy, copy them into your own home folder first. A file that is
 there already stays as it is:
@@ -337,8 +337,11 @@ nothing when all went well.
 | `setup-done.conf` | `push <app>` writes it, to skip the greeting. |
 | `incoming.…/` | It has an app while it is copied. One that was left by a pulled cable goes after an hour. |
 
-**One thing is shared with the installed Qubix OS:** how long Messages has sent in the last hour, in `~/.local/state/qubix/messages-airtime-lora` and `messages-airtime-sub-ghz`. The law
+**Two things are shared with the installed Qubix OS,** because there is one radio and one cap for both. The first is how long Messages has sent in the last hour, in `~/.local/state/qubix/messages-airtime-lora` and `messages-airtime-sub-ghz`. The law
 limits the radio and not the program, so both count together. These two files stay when you remove the test copy. If you delete them, the count of the hour is lost: wait an hour before you send again.
+
+The second is the cap that an app has found last, for the lock screen, in `~/.local/state/qubix/cap`. The file has two lines: the ID that Linux gives to this start of the device, and `lora`, `cc1101` or `none`. Messages, Listener and NFC write it
+when a chip answers, also with `--check`. It stays when you remove the test copy, and also when you remove Qubix OS. You can delete it at any time: the lock screen then says `Not Checked` until an app looks again.
 
 Commands that you type in Terminal still see the user's own home folder in `$HOME`.
 

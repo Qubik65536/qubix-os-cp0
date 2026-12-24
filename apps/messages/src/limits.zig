@@ -172,6 +172,22 @@ test "no plan is weaker than it has to be" {
     };
 }
 
+test "the official apps are advised to write where their power fits, and with the highest that does" {
+    // The powers that SubG Chat 1.0.3 offers.
+    const powers = [_]f64{ -30, -20, -15, -10, 0, 5, 7, 10 };
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| {
+        const plan = region.plan(kind, .public);
+        const rule = ruleOf(region, kind, .public);
+        const power: f64 = @floatFromInt(region.officialPower(kind));
+        errdefer std.debug.print("{s}, {s}\n", .{ region.label(), kind.label() });
+        try std.testing.expectEqual(region.mayOfficialWrite(kind), isWeakEnough(plan, rule, power));
+        try std.testing.expectEqual(!region.mayOfficialWrite(kind), std.mem.indexOf(u8, region.officialAdvice(kind), "only read") != null);
+        if (kind == .lora) continue;
+        const index = std.mem.indexOfScalar(f64, &powers, power).?;
+        try std.testing.expect(!isWeakEnough(plan, rule, powers[index + 1]));
+    };
+}
+
 test "868.0 MHz, the only frequency of the first official apps, lies in no single band in Europe" {
     var plan = airtime.Region.europe.plan(.sub_ghz, .public);
     plan.frequency_hz = 868_000_000;

@@ -184,10 +184,21 @@ pub fn languageOf(text: []const u8) []const u8 {
     return "en";
 }
 
+/// The language for a changed text. The one that the tag gave stays, as long as the new text can be
+/// in it.
+fn languageFor(text: []const u8, old: ?ndef.Text) []const u8 {
+    const language = languageOf(text);
+    const before = old orelse return language;
+    return if (std.mem.eql(u8, languageOf(before.text), language)) before.language else language;
+}
+
 /// What is wrong with an address, or nothing.
 fn addressProblem(address: []const u8) ?[]const u8 {
     if (address.len == 0 or std.mem.eql(u8, address, new_address)) return "Type an address first.";
-    for (address) |byte| if (byte <= ' ' or byte == 0x7F) return "An address has no spaces.";
+    for (address) |byte| {
+        if (byte <= ' ' or byte == 0x7F) return "An address has no spaces.";
+        if (byte == '\\') return "An address has no backslash.";
+    }
     const colon = std.mem.indexOfScalar(u8, address, ':') orelse return "Begin with https://, tel: or mailto:.";
     for (address[0..colon], 0..) |byte, index| {
         const is_fine = std.ascii.isAlphabetic(byte) or (index > 0 and (std.ascii.isDigit(byte) or byte == '+' or byte == '-' or byte == '.'));
@@ -309,14 +320,13 @@ fn groupValue(group: []const u8, space: *Space) error{NoSpace}![]const u8 {
 /// The family name and the given ones, as the parts of a vCard's N, from a whole name.
 fn nameParts(name: []const u8, space: *Space) error{NoSpace}![]const u8 {
     const last = std.mem.lastIndexOfScalar(u8, name, ' ');
-    var writer: contentline.Writer = .{ .out = space.rest() };
+    // The folds belong to the whole line, which is written later.
+    var writer: contentline.Writer = .{ .out = space.rest(), .folds = false };
     if (last) |at| writer.text(name[at + 1 ..]);
     writer.raw(";");
     writer.text(std.mem.trim(u8, name[0 .. last orelse name.len], " "));
     writer.raw(";;;");
-    // Folds belong to the whole line, so none may be in here: such a name is too long anyway.
     const written = try writer.result();
-    if (std.mem.indexOfScalar(u8, written, '\n') != null) return ";;;;";
     space.used += written.len;
     return written;
 }
@@ -434,8 +444,9 @@ pub const Draft = struct {
         self.editors[0].enter(.english);
     }
 
-    /// Starts a new record. An event needs an ID that no other has, and the time it was written.
-    pub fn begin(self: *Draft, kind: Kind, now: DateTime, random: [8]u8) void {
+    /// Starts a new record. An event needs an ID that no other has, and the time it was written, in
+    /// UTC. The date that it proposes is `today` where the user is.
+    pub fn begin(self: *Draft, kind: Kind, now: DateTime, today: kit.Date, random: [8]u8) void {
         self.clear(kind);
         self.is_new = true;
         self.store(.{ .tnf = .empty });
@@ -447,7 +458,7 @@ pub const Draft = struct {
                 var text: [256]u8 = undefined;
                 self.store(.{ .tnf = .media, .type = "text/calendar", .payload = std.fmt.bufPrint(&text, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Qubix OS//NFC//EN\r\nBEGIN:VEVENT\r\nUID:{x}\r\nDTSTAMP:{s}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", .{ random, icalendar.writeDateTime(now, &stamp) }) catch unreachable });
                 var date: [16]u8 = undefined;
-                self.set(event_fields.date, std.fmt.bufPrint(&date, "{d:0>4}-{d:0>2}-{d:0>2}", .{ now.year, now.month, now.day }) catch unreachable);
+                self.set(event_fields.date, std.fmt.bufPrint(&date, "{d:0>4}-{d:0>2}-{d:0>2}", .{ today.year, today.month, today.day }) catch unreachable);
             },
             .text, .place, .custom => {},
         }
@@ -548,12 +559,8 @@ pub const Draft = struct {
     fn encodeText(self: *const Draft, space: *Space) error{NoSpace}!Result {
         const text = try self.get(0, space);
         if (text.len == 0) return wrong(0, "Type a text first.");
-        var language = languageOf(text);
-        // The language that the tag gave stays, as long as the new text can be in it.
-        if (!self.is_new) if (ndef.parseText(self.payload())) |old| {
-            if (std.mem.eql(u8, languageOf(old.text), language)) language = old.language;
-        } else |_| {};
-        const written = ndef.textPayload(language, text, &space.payload) catch return error.NoSpace;
+        const old: ?ndef.Text = if (self.is_new) null else ndef.parseText(self.payload()) catch null;
+        const written = ndef.textPayload(languageFor(text, old), text, &space.payload) catch return error.NoSpace;
         return .{ .record = .{ .tnf = .well_known, .type = "T", .id = self.id(), .payload = written } };
     }
 
@@ -564,12 +571,11 @@ pub const Draft = struct {
         var parts: ndef.Message = .{};
         const is_poster = !self.is_new and std.mem.eql(u8, self.typeName(), "Sp");
         if (is_poster) parts = ndef.parse(self.payload()) catch .{};
-        var link: ?usize = null;
-        var name: ?usize = null;
-        for (parts.slice(), 0..) |part, index| {
-            if (part.isWellKnown("U") and link == null) link = index;
-            if (part.isWellKnown("T") and name == null) name = index;
-        }
+        const link: ?usize = for (parts.slice(), 0..) |part, index| {
+            if (part.isWellKnown("U")) break index;
+        } else null;
+        // Of several titles only the one in the form changes.
+        const name = content.titleOf(parts);
         var uri: ndef.Record = .{ .tnf = .well_known, .type = "U" };
         if (self.is_new or self.hasChanged(link_fields.address)) {
             uri.payload = try ndef.uriPayload(address, space.rest());
@@ -589,20 +595,33 @@ pub const Draft = struct {
         }
         if (self.is_new or self.hasChanged(link_fields.title)) {
             if (title.len > 0) {
-                const written = ndef.textPayload(languageOf(title), title, space.rest()) catch return error.NoSpace;
-                space.used += written.len;
-                const at = name orelse parts.count;
+                const at = if (name) |found| found.index else parts.count;
                 if (at == ndef.max_records) return wrong(link_fields.title, "It has too many parts for a title.");
-                const old_id = if (name) |index| parts.records[index].id else "";
+                const language = languageFor(title, if (name) |found| found.text else null);
+                // Each title needs a language of its own, or a reader can't choose between them.
+                if (name == null or !std.mem.eql(u8, language, name.?.text.language)) for (parts.slice(), 0..) |part, index| {
+                    if (index != at and part.isWellKnown("T") and std.ascii.eqlIgnoreCase(ndef.textLanguage(part.payload), language)) return wrong(link_fields.title, "Another title has this language.");
+                };
+                const written = ndef.textPayload(language, title, space.rest()) catch return error.NoSpace;
+                space.used += written.len;
+                const old_id = if (name) |found| parts.records[found.index].id else "";
                 parts.records[at] = .{ .tnf = .well_known, .type = "T", .id = old_id, .payload = written };
                 parts.count = @max(parts.count, at + 1);
-            } else if (name) |index| {
-                @memmove(parts.records[index .. parts.count - 1], parts.records[index + 1 .. parts.count]);
+            } else if (name) |found| {
+                @memmove(parts.records[found.index .. parts.count - 1], parts.records[found.index + 1 .. parts.count]);
                 parts.count -= 1;
             }
         }
         const inner = ndef.write(parts.slice(), &space.payload) catch return error.NoSpace;
         return .{ .record = .{ .tnf = .well_known, .type = "Sp", .id = self.id(), .payload = inner } };
+    }
+
+    /// The form shows a semicolon in the name of a group like one between two units, so a change
+    /// would split the name.
+    fn hasGroupWithSemicolon(self: *const Draft) bool {
+        var buffer: content.Buffer = undefined;
+        const contact = vcard.parse(self.payload(), &buffer) catch return false;
+        return std.mem.indexOf(u8, contact.organisation, "\\;") != null;
     }
 
     fn encodeContact(self: *const Draft, space: *Space) error{NoSpace}!Result {
@@ -623,7 +642,10 @@ pub const Draft = struct {
             if (!self.hasChanged(line[1])) continue;
             const value = try self.get(line[1], space);
             const is_group = line[1] == contact_fields.group;
-            changes[count] = .{ .name = line[0], .value = if (is_group) try groupValue(value, space) else value, .is_text = !is_group };
+            if (is_group and value.len > 0 and self.hasGroupWithSemicolon()) return wrong(line[1], "NFC can't change a group like this.");
+            const is_uri = line[1] == contact_fields.web or contentline.takesUri(self.payload(), "VCARD", line[0]);
+            if (is_uri and value.len > 0) if (addressProblem(value)) |text| return wrong(line[1], text);
+            changes[count] = .{ .name = line[0], .value = if (is_group) try groupValue(value, space) else value, .is_text = !is_group and !is_uri };
             count += 1;
         }
         return .{ .record = .{ .tnf = .media, .type = self.typeName(), .id = self.id(), .payload = try contentline.rewrite(self.payload(), "VCARD", changes[0..count], &space.payload) } };
@@ -703,7 +725,9 @@ pub const Draft = struct {
             };
             var value: [16]u8 = undefined;
             const at = minutes orelse 0;
-            const start: DateTime = .{ .year = date.year, .month = date.month, .day = date.day, .hour = @intCast(at / 60), .minute = @intCast(at % 60), .form = form };
+            // The form shows no seconds. They stay with a time that isn't changed.
+            const second = if (old != null and !is_whole_day and !self.hasChanged(event_text.time)) old.?.start.second else 0;
+            const start: DateTime = .{ .year = date.year, .month = date.month, .day = date.day, .hour = @intCast(at / 60), .minute = @intCast(at % 60), .second = second, .form = form };
             changes[count] = .{
                 .name = "DTSTART",
                 .value = try space.print("{s}", .{icalendar.writeDateTime(start, &value)}),
@@ -869,10 +893,12 @@ var test_draft: Draft = .{};
 var test_space: Space = .{};
 var test_buffer: content.Buffer = undefined;
 
-const test_now: DateTime = .{ .year = 2026, .month = 12, .day = 1, .hour = 12 };
+/// It is already the next day in UTC.
+const test_now: DateTime = .{ .year = 2026, .month = 12, .day = 2, .hour = 4 };
+const test_today: kit.Date = .{ .year = 2026, .month = 12, .day = 1 };
 
 fn begin(kind: Kind) void {
-    test_draft.begin(kind, test_now, .{ 1, 2, 3, 4, 5, 6, 7, 8 });
+    test_draft.begin(kind, test_now, test_today, .{ 1, 2, 3, 4, 5, 6, 7, 8 });
 }
 
 /// The record of the draft, written into a message and read again.
@@ -935,7 +961,9 @@ test "each kind is filled in, written and read back" {
     try std.testing.expectEqualStrings("geo:48.2010,-16.3695", try ndef.expandUri((try encoded(&out)).payload, &uri));
 
     begin(.event);
+    // The date is the local one, and the stamp is in UTC.
     try std.testing.expectEqualStrings("2026-12-01", test_draft.editors[event_fields.date].text());
+    try std.testing.expect(std.mem.indexOf(u8, test_draft.payload(), "DTSTAMP:20261202T040000Z\r\n") != null);
     for ([_][]const u8{ "Open workshop", "2026-12-19", "18:30", "1 h 30 min" }, 0..) |value, index| test_draft.set(index, value);
     test_draft.set(event_fields.place, "Main hall, ground floor");
     var event = content.fromRecord(try encoded(&out), &test_buffer).event;
@@ -975,6 +1003,8 @@ test "what is wrong with a field is said, and which field it is" {
         .{ .link, &.{"https://example.org/a b"}, 0 },
         .{ .link, &.{"tel:"}, 0 },
         .{ .contact, &.{ "", "+10000000000" }, 0 },
+        .{ .contact, &.{ "Ada", "", "", "example.org" }, 3 },
+        .{ .contact, &.{ "Ada", "", "", "https://example.org/a\\b" }, 3 },
         .{ .place, &.{ "91", "0" }, 0 },
         .{ .place, &.{ "0", "east" }, 1 },
         .{ .place, &.{ "0", "0", "high" }, 2 },
@@ -1070,6 +1100,85 @@ test "an edit changes its field, and keeps what the form doesn't show" {
     try std.testing.expectEqual(2, parts.count);
     try std.testing.expectEqualStrings("act", parts.records[0].type);
     try std.testing.expectEqualStrings("\x04example.org/new", parts.records[1].payload);
+}
+
+/// Opens a smart poster with these records in it, and gives the parts of the one that comes out.
+fn changedPoster(records: []const ndef.Record, title: []const u8, out: []u8) !ndef.Message {
+    var inner: [256]u8 = undefined;
+    test_draft.open(.{ .tnf = .well_known, .type = "Sp", .payload = try ndef.write(records, &inner) });
+    test_draft.set(link_fields.title, title);
+    return ndef.parse((try encoded(out)).payload);
+}
+
+test "of several titles of a link only the one in the form changes" {
+    var out: [512]u8 = undefined;
+    // The English title is in UTF-16, which the form can't show. The French one shows.
+    const records = [_]ndef.Record{
+        .{ .tnf = .well_known, .type = "U", .payload = "\x04example.org" },
+        .{ .tnf = .well_known, .type = "T", .id = "a", .payload = "\x82en\xFE\xFF\x00H\x00i" },
+        .{ .tnf = .well_known, .type = "T", .id = "b", .payload = "\x02frSalut" },
+        .{ .tnf = .well_known, .type = "T", .id = "c", .payload = "\x02deHallo" },
+    };
+    var parts = try changedPoster(&records, "Salut!", &out);
+    try std.testing.expectEqual(2, test_draft.kept);
+    try std.testing.expectEqual(4, parts.count);
+    for ([_]usize{ 0, 1, 3 }) |index| try expectSameRecord(records[index], parts.records[index]);
+    try expectSameRecord(.{ .tnf = .well_known, .type = "T", .id = "b", .payload = "\x02frSalut!" }, parts.records[2]);
+    // Taken out, the others stay in their order.
+    parts = try changedPoster(&records, "", &out);
+    try std.testing.expectEqual(3, parts.count);
+    for ([_]usize{ 0, 1, 3 }, 0..) |index, at| try expectSameRecord(records[index], parts.records[at]);
+    // A new title can't take the language of one that the form doesn't show.
+    _ = try changedPoster(records[0..2], "", &out);
+    test_draft.set(link_fields.title, "Hello");
+    try expectProblem(link_fields.title);
+    parts = try changedPoster(records[0..2], "\u{4f60}\u{597d}", &out);
+    try expectSameRecord(records[1], parts.records[1]);
+    try std.testing.expectEqualStrings("zh", ndef.textLanguage(parts.records[2].payload));
+}
+
+test "a phone number that is a URI stays one, and a web address has no escapes" {
+    var out: [2048]u8 = undefined;
+    test_draft.open(.{ .tnf = .media, .type = "text/vcard", .payload = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada\r\nTEL;VALUE=uri;TYPE=work:tel:+1-555-555-5555;ext=11\r\nEND:VCARD\r\n" });
+    test_draft.set(contact_fields.phone, "tel:+1-555-555-5555;ext=12");
+    test_draft.set(contact_fields.web, "https://example.org/a,b;c");
+    test_draft.set(contact_fields.note, "a, b");
+    try std.testing.expectEqualStrings("BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada\r\nTEL;VALUE=uri;TYPE=work:tel:+1-555-555-5555;ext=12\r\nURL:https://example.org/a,b;c\r\nNOTE:a\\, b\r\nEND:VCARD\r\n", (try encoded(&out)).payload);
+    // Without its scheme it would be no URI.
+    test_draft.set(contact_fields.phone, "+1-555-555-5555");
+    try expectProblem(contact_fields.phone);
+
+    // A semicolon in the name of a group looks like one between units.
+    test_draft.open(.{ .tnf = .media, .type = "text/vcard", .payload = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada\r\nORG:Bits\\; Bolts;Hall\r\nEND:VCARD\r\n" });
+    test_draft.set(contact_fields.group, "Bits; Bolts;Yard");
+    try expectProblem(contact_fields.group);
+}
+
+test "a long name has its parts too, and each line is folded once" {
+    var out: [2048]u8 = undefined;
+    begin(.contact);
+    const name = "North Entrance Community Electronics and Computer Engineering Workshop Group";
+    test_draft.set(contact_fields.name, name);
+    const record = try encoded(&out);
+    var lines = std.mem.splitSequence(u8, record.payload, "\r\n");
+    while (lines.next()) |line| try std.testing.expect(line.len <= 75);
+    const contact = content.fromRecord(record, &test_buffer).contact;
+    try std.testing.expectEqualStrings(name, contact.name);
+    try std.testing.expectEqualStrings("Group;North Entrance Community Electronics and Computer Engineering Workshop;;;", contact.parts);
+}
+
+test "the seconds of an event stay until its time is changed" {
+    var out: [2048]u8 = undefined;
+    const old: ndef.Record = .{ .tnf = .media, .type = "text/calendar", .payload = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Talk\r\nDTSTART:20261219T183045Z\r\nDTEND:20261219T193050Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" };
+    for ([_]struct { []const u8, []const u8, u8 }{ .{ "2026-12-20", "18:30", 45 }, .{ "2026-12-20", "18:31", 0 } }) |case| {
+        test_draft.open(old);
+        test_draft.set(event_fields.date, case[0]);
+        test_draft.set(event_fields.time, case[1]);
+        const event = content.fromRecord(try encoded(&out), &test_buffer).event;
+        try std.testing.expectEqual(20, event.start.day);
+        try std.testing.expectEqual(case[2], event.start.second);
+        try std.testing.expectEqual(3605, event.duration_seconds.?);
+    }
 }
 
 fn press(key: @FieldType(kit.KeyEvent, "key")) kit.TextField.Outcome {

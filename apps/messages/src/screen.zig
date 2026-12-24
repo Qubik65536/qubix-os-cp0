@@ -208,7 +208,7 @@ fn drawTimeLeft(time: TimeLeft, canvas: *kit.Canvas, rect: kit.Rect, theme: *con
 }
 
 /// The states of the design sketches, for showExample.
-pub const Example = enum { chat, public, sub_ghz, name, talking, incoming, listening, no_codec, channels, add_channel, region };
+pub const Example = enum { chat, public, public_empty, sub_ghz, name, talking, incoming, listening, no_codec, channels, add_channel, region };
 
 var example_air: sim.Air = .{};
 var example_radio: sim.Sim = undefined;
@@ -876,11 +876,12 @@ pub const Messages = struct {
             if (self.link == null) return ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap or the CC1101 cap." }).grow();
             _ = column.child(ui.text("There are no texts yet."));
             if (self.channel() != channels.open_id) return column.child(ui.text("Only members can read this channel."));
-            _ = column.child(ui.text("Anyone nearby can read this channel,"));
             // An older one is on another frequency, and nothing else would tell why it stays silent.
-            const app: airtime.Official = .of(self.link.?.kind);
-            _ = column.child(ui.textf("also with the official app {s},", .{app.name}));
-            return column.child(ui.textf("{s} or newer, set to {s}.", .{ app.first_version, self.link.?.regionInUse().officialSetting(self.link.?.kind) }));
+            const cap = self.link.?.kind;
+            const app: airtime.Official = .of(cap);
+            const place = self.link.?.regionInUse();
+            _ = column.child(ui.textf("Anyone nearby can read this, also with the official app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, place.officialSetting(cap) }).wrap());
+            return column.child(ui.text(place.officialAdvice(cap)).wrap().color(.highlight));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);
@@ -1072,11 +1073,11 @@ pub const Messages = struct {
         example_air = .{};
         example_radio = .init(.{ .memory = .{ .air = &example_air, .side = 0 } }, .{}, 1);
         // Europe has a limit for the airtime, so it shows more. Over Sub-GHz it can't write in Public.
-        const place: airtime.Region = if (example == .sub_ghz) .north_america else .europe;
+        const place: airtime.Region = if (example == .sub_ghz or example == .public_empty) .north_america else .europe;
         const options: links.Options = .{ .kind = if (example == .sub_ghz) .sub_ghz else .lora, .region = place, .seed = 1 };
         self.* = .{ .link = .init(.{ .simulated = &example_radio }, 0xA11C, options, 60_000), .now_ms = 60_000, .saved = .{ .region = place, .name = .init("Grace") } };
         for ([_][]const u8{ "Friends", "Family" }, 1..) |name, byte| _ = self.saved.add(saved_file.example(name, @intCast(byte)));
-        if (example != .public and example != .sub_ghz) self.saved.current = self.saved.joined[0].id();
+        if (example != .public and example != .public_empty and example != .sub_ghz) self.saved.current = self.saved.joined[0].id();
         self.joinAll();
         for ([_][]const u8{ "Are you there?", "Waiting at the gate.", "Bring the spare battery." }, 1..) |text, sequence| {
             var received: Message = .{ .channel = self.channel(), .mine = false, .sender = 0x5A44, .name = .init("Ada"), .sequence = @intCast(sequence), .status = .received, .bytes = undefined, .len = text.len };
@@ -1086,6 +1087,10 @@ pub const Messages = struct {
         self.draft.setText("Got it");
         switch (example) {
             .chat => {},
+            .public_empty => {
+                self.total = 0;
+                self.draft.setText("");
+            },
             .public, .sub_ghz => {
                 // One without a name, and an answer.
                 self.history[1].name = .{};
@@ -2175,6 +2180,19 @@ test "lines break at spaces, and long words where they must" {
     // Characters, not bytes: each of these is three bytes.
     try std.testing.expectEqual(6, lineEnd("\u{4f60}\u{597d}", 0, 28));
     try std.testing.expectEqual(3, lineEnd("\u{4f60}\u{597d}", 0, 1));
+}
+
+test "an empty Public says everything about the official app, in every region" {
+    const app = &test_apps[0];
+    for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Region)) |region| {
+        app.showExample(.public_empty);
+        app.link.?.kind = kind;
+        app.link.?.region = region;
+        const theme = kit.BuiltInTheme.default.load();
+        app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        // The kit marks this corner when something doesn't fit.
+        try std.testing.expect(!std.meta.eql(theme.highlight, test_canvas.pixels[2 * kit.width + 317]));
+    };
 }
 
 test "in Public over LoRa a text is marked sent, Talk says what voice needs, and private channels pause" {

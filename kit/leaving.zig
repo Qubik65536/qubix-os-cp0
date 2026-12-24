@@ -10,12 +10,16 @@
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
 
-/// How long the count is. The log of a device ended about 5 s after the choice, three times. The rest is for writing to a
-/// slow card and for the last step of Linux, which no log shows.
+/// How long it usually takes at most. The log of a device ended about 5 s after the choice, three times. The rest is for writing
+/// to a slow card and for the last step of Linux, which no log shows. It is an estimate: nothing here can see when the card is
+/// closed. So the end of the count never says that the power may go. Only the dark screen does, see packaging/dark-when-off.
 pub const count_ms = 15_000;
 
-/// The service gives up when the device is still on then.
-pub const patience_ms = 60_000;
+/// When the device is still on then, something is wrong. Linux itself gives each service 90 s to end.
+pub const patience_ms = 120_000;
+
+/// How long Linux may take to agree or to refuse. It answers at once when all is well.
+pub const answer_ms = 10_000;
 
 pub const Choice = enum {
     turn_off,
@@ -38,11 +42,24 @@ pub const Choice = enum {
 };
 
 /// Starts the count, asks Linux, and ends the count again when Linux refuses. $0 is systemctl.
+///
+/// Whoever runs this stops it with SIGTERM when no answer comes in time. Then the request is taken back and the count
+/// ends too, or it would go on over a screen that works. The shell only hears the signal while it waits, not while a program runs in
+/// front of it, so both run behind it. When Linux has agreed after all, it sends the same signal to everything that Qubix OS has
+/// started, and the count has to go on.
 const script =
-    \\"$0" --no-ask-password start "$1" 2>/dev/null
-    \\"$0" --no-ask-password "$2" && exit
+    \\end_count() {
+    \\    [ "$("$0" is-system-running 2>/dev/null)" = stopping ] || "$0" --no-ask-password --no-block stop "$1" 2>/dev/null
+    \\}
+    \\trap 'kill "$asked" 2>/dev/null; end_count "$1"; exit 1' TERM
+    \\"$0" --no-ask-password start "$1" 2>/dev/null &
+    \\asked=$!
+    \\wait "$asked"
+    \\"$0" --no-ask-password "$2" &
+    \\asked=$!
+    \\wait "$asked" && exit
     \\status=$?
-    \\"$0" --no-ask-password stop "$1" 2>/dev/null
+    \\end_count "$1"
     \\exit $status
 ;
 
@@ -86,7 +103,7 @@ pub const Request = struct {
     }
 };
 
-/// The seconds that are left, rounded up, so that the count starts with 15 and 0 means that the time is over.
+/// The seconds that are left, rounded up, so that the count starts with 15 and 0 means that it takes longer than usual.
 pub fn secondsLeft(waited_ms: u32) u32 {
     return std.math.divCeil(u32, count_ms -| waited_ms, 1000) catch unreachable;
 }
@@ -116,37 +133,94 @@ test "the count goes down by one each second and ends at 0" {
     try std.testing.expectEqual(2500, request.waitedMs(7500));
 }
 
+/// Stands in for systemctl in the tests, and for its answers. It writes down what it is asked.
+pub const StandIn = struct {
+    directory: std.testing.TmpDir,
+    path_buffer: [std.fs.max_path_bytes]u8 = undefined,
+    path_length: usize = 0,
+    said: [600]u8 = undefined,
+
+    /// What it does for a word, as cases of a shell.
+    pub fn init(comptime cases: []const u8) !StandIn {
+        const io = std.testing.io;
+        var self: StandIn = .{ .directory = std.testing.tmpDir(.{}) };
+        errdefer self.directory.cleanup();
+        try self.directory.dir.writeFile(io, .{
+            .sub_path = "systemctl",
+            .flags = .{ .permissions = .fromMode(0o755) },
+            .data = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nfor last; do :; done\n[ \"$1\" = is-system-running ] || echo \"$*\" >>said\ncase \"$*\" in\n" ++ cases ++ "\nesac\n",
+        });
+        self.path_length = try self.directory.dir.realPathFile(io, "systemctl", &self.path_buffer);
+        return self;
+    }
+
+    pub fn deinit(self: *StandIn) void {
+        self.directory.cleanup();
+    }
+
+    pub fn program(self: *const StandIn) []const u8 {
+        return self.path_buffer[0..self.path_length];
+    }
+
+    /// What it was asked, line by line, without the option that every line has.
+    pub fn asked(self: *StandIn) []const u8 {
+        var buffer: [800]u8 = undefined;
+        const text = self.directory.dir.readFile(std.testing.io, "said", &buffer) catch return "";
+        const option = "--no-ask-password ";
+        const count = std.mem.replace(u8, text, option, "", &self.said);
+        return self.said[0 .. text.len - count * option.len];
+    }
+};
+
+test "a request without an answer is taken back, and the count ends" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Command = @import("command.zig").Command;
+    // Slow to refuse, slow to start the count, and one that has agreed: Linux stops everything then.
+    for ([_][]const u8{ "poweroff", "start", "stopping" }) |slow| {
+        var systemctl: StandIn = try .init(
+            \\  *start*) [ ! -e start ] || exec sleep 20;;
+            \\  *poweroff) exec sleep 20;;
+            \\  is-system-running) if [ -e stopping ]; then echo stopping; else echo running; fi;;
+        );
+        defer systemctl.deinit();
+        try systemctl.directory.dir.writeFile(io, .{ .sub_path = slow, .data = "" });
+        var buffer: [Request.max_name]u8 = undefined;
+        const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
+        var command: Command = try .start(io, &words, .{ .errors = true });
+        const last = if (std.mem.eql(u8, slow, "start")) "service\n" else "poweroff\n";
+        for (0..1000) |_| {
+            if (std.mem.endsWith(u8, systemctl.asked(), last)) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        const before = std.Io.Clock.awake.now(io).toMilliseconds();
+        command.stop();
+        // It doesn't wait for the program that is slow.
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 5000);
+        const is_stopped = std.mem.endsWith(u8, systemctl.asked(), "--no-block stop qubix-leaving@off-default-7.service\n");
+        try std.testing.expectEqual(!std.mem.eql(u8, slow, "stopping"), is_stopped);
+    }
+}
+
 test "the count starts before Linux is asked, and ends when Linux refuses" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
-    var directory = std.testing.tmpDir(.{});
-    defer directory.cleanup();
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = path_buffer[0..try directory.dir.realPathFile(io, ".", &path_buffer)];
-    try directory.dir.writeFile(io, .{ .sub_path = "systemctl", .flags = .{ .permissions = .fromMode(0o755) }, .data =
-        \\#!/bin/sh
-        \\cd "$(dirname "$0")"
-        \\echo "$2 $3" >>said
-        \\[ "$2" != reboot ]
-        \\
-    });
-    var program_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const program = try std.fmt.bufPrint(&program_buffer, "{s}/systemctl", .{path});
+    var systemctl: StandIn = try .init("  *reboot) exit 1;;");
+    defer systemctl.deinit();
     var buffer: [Request.max_name]u8 = undefined;
     for ([_]Choice{ .turn_off, .restart }, [_]bool{ true, false }) |choice, agrees| {
-        const words = (Request{ .choice = choice, .at_ms = 7 }).arguments(program, &buffer);
+        const words = (Request{ .choice = choice, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
         const result = try std.process.run(std.testing.allocator, io, .{ .argv = &words });
         defer std.testing.allocator.free(result.stdout);
         defer std.testing.allocator.free(result.stderr);
         try std.testing.expectEqual(agrees, result.term.success());
     }
-    var said: [400]u8 = undefined;
     try std.testing.expectEqualStrings(
         \\start qubix-leaving@off-default-7.service
-        \\poweroff 
+        \\poweroff
         \\start qubix-leaving@restart-default-7.service
-        \\reboot 
-        \\stop qubix-leaving@restart-default-7.service
+        \\reboot
+        \\--no-block stop qubix-leaving@restart-default-7.service
         \\
-    , try directory.dir.readFile(io, "said", &said));
+    , systemctl.asked());
 }

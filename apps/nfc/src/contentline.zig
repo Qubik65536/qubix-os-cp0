@@ -93,6 +93,8 @@ pub const Writer = struct {
     length: usize = 0,
     /// Octets on the line being written, to know where to fold.
     column: usize = 0,
+    /// Off for a part of a line, which is folded once the line is whole.
+    folds: bool = true,
     failed: bool = false,
 
     fn put(self: *Writer, bytes: []const u8) void {
@@ -108,7 +110,7 @@ pub const Writer = struct {
     /// One octet of a line, folded before it when the line is full. A fold never splits the
     /// bytes of one UTF-8 character: continuation bytes start with the bits 10.
     fn octet(self: *Writer, byte: u8) void {
-        if (self.column >= fold_at and byte & 0xC0 != 0x80) {
+        if (self.folds and self.column >= fold_at and byte & 0xC0 != 0x80) {
             self.put("\r\n ");
             self.column = 1;
         }
@@ -204,11 +206,16 @@ const Walker = struct {
     }
 };
 
+/// Whether the parameters say that the value is a URI, as in TEL;VALUE=uri. A URI has no escapes.
+fn saysUri(params: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(param(params, "VALUE") orelse return false, "uri");
+}
+
 /// A new value for a line, by its name. An empty one takes the line out.
 pub const Change = struct {
     name: []const u8,
     value: []const u8,
-    /// Text is escaped. Anything else is written as it is.
+    /// Text is escaped, unless the line says that it is a URI. Anything else is written as it is.
     is_text: bool = true,
     /// Parameters, such as ";VALUE=DATE", in place of those that the line has.
     params: ?[]const u8 = null,
@@ -217,29 +224,61 @@ pub const Change = struct {
         writer.raw(head);
         writer.raw(self.params orelse "");
         writer.raw(":");
-        if (self.is_text) writer.text(self.value) else writer.raw(self.value);
+        if (self.is_text and !saysUri(self.params orelse "")) writer.text(self.value) else writer.raw(self.value);
         writer.end();
     }
 };
 
 pub const max_changes = 12;
 
-/// Copies a card or a calendar with some lines of its first component changed: the first line of
-/// each name, or a new one at the end. Every other line stays as it is, byte for byte, also the
+/// The line of the first component that shows for a name.
+const Shown = struct {
+    /// How many lines of this name come before it.
+    before: usize,
+    is_uri: bool,
+};
+
+/// Finds the line that shows for a name: the first with a value, or else the first.
+fn findShown(text: []const u8, component: []const u8, name: []const u8) ?Shown {
+    var walker: Walker = .{ .text = text, .component = component };
+    var first: ?Shown = null;
+    var before: usize = 0;
+    while (walker.next()) |step| {
+        const line = step.line orelse continue;
+        if (step.place != .inside or !line.is(name)) continue;
+        // With an encoding of its own the line loses its parameters when it is changed.
+        const shown: Shown = .{ .before = before, .is_uri = param(line.params, "ENCODING") == null and saysUri(line.params) };
+        if (line.value.len > 0) return shown;
+        if (first == null) first = shown;
+        before += 1;
+    }
+    return first;
+}
+
+/// Whether a new value of this line has to be a URI.
+pub fn takesUri(text: []const u8, component: []const u8, name: []const u8) bool {
+    return (findShown(text, component, name) orelse return false).is_uri;
+}
+
+/// Copies a card or a calendar with some lines of its first component changed: the line that shows
+/// for each name, or a new one at the end. Every other line stays as it is, byte for byte, also the
 /// ones that NFC doesn't know.
 pub fn rewrite(text: []const u8, component: []const u8, changes: []const Change, out: []u8) error{NoSpace}![]u8 {
     var writer: Writer = .{ .out = out };
-    var is_written: [max_changes]bool = @splat(false);
+    var shown: [max_changes]?Shown = @splat(null);
+    for (changes, shown[0..changes.len]) |change, *place| place.* = findShown(text, component, change.name);
+    var seen: [max_changes]usize = @splat(0);
     var walker: Walker = .{ .text = text, .component = component };
     while (walker.next()) |step| {
-        if (step.place == .end) for (changes, is_written[0..changes.len]) |change, written| {
-            if (!written and change.value.len > 0) change.write(&writer, change.name);
+        if (step.place == .end) for (changes, shown[0..changes.len]) |change, place| {
+            if (place == null and change.value.len > 0) change.write(&writer, change.name);
         };
         const index = if (step.place == .inside and step.line != null) for (changes, 0..) |change, index| {
-            if (!is_written[index] and step.line.?.is(change.name)) break index;
+            if (!step.line.?.is(change.name)) continue;
+            seen[index] += 1;
+            if (seen[index] == shown[index].?.before + 1) break index;
         } else null else null;
         if (index) |found| {
-            is_written[found] = true;
             var change = changes[found];
             if (change.value.len == 0) continue;
             const line = step.line.?;
@@ -295,6 +334,15 @@ test "one line is changed, taken out or added, and every other stays byte for by
     const event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nDESCRIPTION:ring\r\nEND:VALARM\r\nDESCRIPTION;ENCODING=QUOTED-PRINTABLE:a=20b\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     try std.testing.expectEqualStrings("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nDESCRIPTION:ring\r\nEND:VALARM\r\nDESCRIPTION:hall\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", try rewrite(event, "VEVENT", &.{.{ .name = "DESCRIPTION", .value = "hall" }}, &out));
     try std.testing.expectEqual(1, countOthers(event, "VEVENT", &.{ "BEGIN", "END", "DESCRIPTION" }));
+}
+
+test "the line that shows is the one that changes, and a URI has no escapes" {
+    var out: [512]u8 = undefined;
+    const text = "BEGIN:VCARD\nTEL:\nTEL;VALUE=\"URI\":tel:+1;ext=2\nTEL:+3\nEND:VCARD\n";
+    try std.testing.expect(takesUri(text, "VCARD", "TEL") and !takesUri(text, "VCARD", "NOTE"));
+    try std.testing.expectEqualStrings("BEGIN:VCARD\nTEL:\nTEL;VALUE=\"URI\":tel:+1;ext=4,5\r\nTEL:+3\nEND:VCARD\n", try rewrite(text, "VCARD", &.{.{ .name = "TEL", .value = "tel:+1;ext=4,5" }}, &out));
+    // Only empty lines: the first one is filled in.
+    try std.testing.expectEqualStrings("BEGIN:VCARD\nTEL:+4\r\nTEL:\nEND:VCARD\n", try rewrite("BEGIN:VCARD\nTEL:\nTEL:\nEND:VCARD\n", "VCARD", &.{.{ .name = "TEL", .value = "+4" }}, &out));
 }
 
 test "folded lines are joined, and a fold never splits a character" {

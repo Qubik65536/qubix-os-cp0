@@ -219,23 +219,29 @@ fn installedVersion(status: []const u8, package: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Whether an official app can write with Public, and what it needs for that.
-fn describeOfficial(buffer: []u8, kind: airtime.Kind, version: []const u8, region: airtime.Region) []const u8 {
+/// Whether an official app and Public can hear each other, and what it needs for that. Its setting depends on the region, so
+/// without one there is only the version.
+fn describeOfficial(buffer: []u8, kind: airtime.Kind, version: []const u8, region: ?airtime.Region) []const u8 {
     const app: airtime.Official = .of(kind);
-    const setting = region.officialSetting(kind);
-    return (if (kit.debian.order(version, app.first_version) == .lt)
-        std.fmt.bufPrint(buffer, "{s} {s} only has 868.0 MHz, so it and Public can't hear each other. Update it to {s} or newer and set it to {s}", .{ app.name, version, app.first_version, setting })
+    var writer: std.Io.Writer = .fixed(buffer);
+    if (kit.debian.order(version, app.first_version) == .lt)
+        writer.print("{s} {s} has no setting that fits Public, so they can't hear each other. Update it to {s} or newer.", .{ app.name, version, app.first_version }) catch {}
     else
-        std.fmt.bufPrint(buffer, "{s} {s} can write with Public when it is set to {s}", .{ app.name, version, setting })) catch "";
+        writer.print("{s} {s} is new enough for Public.", .{ app.name, version }) catch {};
+    if (region) |known|
+        writer.print(" In {s} set it to {s}. {s}", .{ known.label(), known.officialSetting(kind), known.officialAdvice(kind) }) catch {}
+    else
+        writer.writeAll(" What to set there depends on the region: choose yours in Messages first.") catch {};
+    return writer.buffered();
 }
 
 /// The official apps on this device. What the other device has decides, but it often has the same ones.
-fn checkOfficial(io: std.Io, out: kit.caps.Check, region: airtime.Region) void {
+fn checkOfficial(io: std.Io, out: kit.caps.Check, region: ?airtime.Region) void {
     const allocator = std.heap.page_allocator;
     const status = std.Io.Dir.cwd().readFileAlloc(io, "/var/lib/dpkg/status", allocator, .limited(32 * 1024 * 1024)) catch return;
     defer allocator.free(status);
     for (std.enums.values(airtime.Kind)) |kind| {
-        var buffer: [300]u8 = undefined;
+        var buffer: [400]u8 = undefined;
         const version = installedVersion(status, airtime.Official.of(kind).package) orelse continue;
         out.line("official", "{s}", .{describeOfficial(&buffer, kind, version, region)});
     }
@@ -251,7 +257,8 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]cons
     // This only receives, so it needs no answer.
     const region = chosen orelse airtime.Region.default;
     out.line("codec", "{s}", .{if (codec.isInstalled(io, programs)) "codec2 is there, for voice" else "missing, for voice: sudo apt install codec2"});
-    checkOfficial(io, out, region);
+    // A setting for the wrong region would be bad advice.
+    checkOfficial(io, out, chosen);
     const wanted = radioFor(environment) catch return out.line("radio", "{s}", .{unknown_radio});
     if (environment.get("QUBIX_LORA_SIM") != null) return out.line("radio", "simulated, so no cap is looked for", .{});
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "not used in an emulator, or with QUBIX_HARDWARE=none", .{});
@@ -376,7 +383,7 @@ test "a radio of the environment that isn't known is an error, and no radio is l
     }
 }
 
-test "the check says whether an official app can write with Public" {
+test "the check says whether an official app fits Public, and what it may do there" {
     const status =
         \\Package: m5cardputerzero-cap-lora-1262
         \\Status: install ok installed
@@ -390,9 +397,19 @@ test "the check says whether an official app can write with Public" {
     const version = installedVersion(status, airtime.Official.of(.lora).package).?;
     try std.testing.expectEqualStrings("1.0.1-m5stack1", version);
     try std.testing.expectEqual(null, installedVersion(status, airtime.Official.of(.sub_ghz).package));
-    var buffer: [300]u8 = undefined;
-    try std.testing.expect(std.mem.endsWith(u8, describeOfficial(&buffer, .lora, version, .north_america), "Update it to 1.0.3 or newer and set it to US"));
-    try std.testing.expectEqualStrings("SubG Chat 1.0.2-m5stack1 can write with Public when it is set to 433.920 MHz", describeOfficial(&buffer, .sub_ghz, "1.0.2-m5stack1", .europe));
+    var buffer: [400]u8 = undefined;
+    for ([_][]const u8{ version, "1.0.2-m5stack1", "1.0.2~rc1" }) |old| {
+        const words = describeOfficial(&buffer, .lora, old, .north_america);
+        try std.testing.expect(std.mem.indexOf(u8, words, "has no setting that fits Public, so they can't hear each other. Update it to 1.0.3 or newer. In North America set it to US. They should only read") != null);
+    }
+    try std.testing.expectEqualStrings("LoRa 1.0.5 is new enough for Public. In Europe set it to EU_868. Both of you can write.", describeOfficial(&buffer, .lora, "1.0.5", .europe));
+    try std.testing.expectEqualStrings("SubG Chat 1.0.2-m5stack1 is new enough for Public. In Europe set it to 433.920 MHz and 5 dBm. It answers by itself, so set it before the cap is on: see the guide.", describeOfficial(&buffer, .sub_ghz, "1.0.2-m5stack1", .europe));
+    // Without a region no setting is named.
+    for (std.enums.values(airtime.Kind)) |kind| for ([_][]const u8{ "1.0.1", "1.0.5" }) |each| {
+        const words = describeOfficial(&buffer, kind, each, null);
+        try std.testing.expect(std.mem.endsWith(u8, words, "choose yours in Messages first."));
+        for (std.enums.values(airtime.Region)) |region| try std.testing.expect(std.mem.indexOf(u8, words, region.officialSetting(kind)) == null);
+    };
 }
 
 test "a real radio sends only where the user has confirmed to be, whatever the environment says" {

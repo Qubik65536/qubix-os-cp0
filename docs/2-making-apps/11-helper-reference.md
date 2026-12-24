@@ -19,7 +19,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 | --- | --- |
 | [`kit.Job`](../../kit/command.zig) | It runs a command to its end within a time limit and keeps its output, such as `iw dev wlan0 scan`. `finished` says once that it has ended. |
 | [`kit.Command`](../../kit/command.zig) | It runs a program beside the app, such as `arecord`. Read and write a little on each tick. `stop` ends it. `room` says whether a write would wait, for a player that takes sound at its own speed. |
-| [`kit.audio_route`](../../kit/audio_route.zig) | It says whether the sound comes from the speaker or goes to headphones, so that your app can play more quietly there. When it doesn't know, treat it like headphones. |
+| [`kit.audio_route`](../../kit/audio_route.zig) | It says whether the sound comes from the device's own speaker or goes to headphones, so that your app can play more quietly there. Call `tick` while you play, as it can change. When it doesn't know, as with a USB sound card, treat it like headphones. |
 | [`kit.audio`](../../kit/audio.zig) | `Input` reads the microphone, and `Output` plays samples or a WAV file. Both use a program of the system: `parec` or `arecord`, and `pacat` or `aplay` on the device. `QUBIX_AUDIO_IN` and `QUBIX_AUDIO_OUT` choose another source or player, [for tries and tests](06-qubix-command.md#sample-hardware). |
 | [`kit.wav`](../../kit/wav.zig) | It reads and writes WAV files (16-bit PCM). |
 | [`kit.dbus`](../../kit/dbus.zig) | It speaks over D-Bus with the services of Linux, such as Bluetooth. It also answers calls to the app. [Music](../../apps/music/README.md#music-from-another-device) and [Keyboard](../../apps/keyboard/README.md#bluetooth-le) use it. |

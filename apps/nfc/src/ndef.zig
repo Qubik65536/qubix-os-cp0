@@ -171,6 +171,12 @@ pub fn parseText(payload: []const u8) error{ Truncated, Utf16, NotUtf8 }!Text {
     return .{ .language = payload[1..][0..language_length], .text = text };
 }
 
+/// The language of a Text record, also of one whose text can't be read here.
+pub fn textLanguage(payload: []const u8) []const u8 {
+    if (payload.len == 0) return "";
+    return payload[1..][0..@min(payload[0] & 0x3F, payload.len - 1)];
+}
+
 pub fn textPayload(language: []const u8, text: []const u8, out: []u8) error{ NoSpace, TooLong }![]u8 {
     if (language.len > 0x3F) return error.TooLong;
     if (1 + language.len + text.len > out.len) return error.NoSpace;
@@ -267,6 +273,9 @@ test "broken messages are refused" {
     // A payload length of four billion.
     try std.testing.expectError(error.Truncated, parse(&.{ 0xC1, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 'T' }));
     try std.testing.expectError(error.Utf16, parseText(&.{ 0x82, 'e', 'n' }));
+    try std.testing.expectEqualStrings("en", textLanguage(&.{ 0x82, 'e', 'n', 0 }));
+    try std.testing.expectEqualStrings("e", textLanguage(&.{ 0x05, 'e' }));
+    try std.testing.expectEqualStrings("", textLanguage(""));
     try std.testing.expectError(error.Truncated, parseText(&.{ 0x05, 'e', 'n' }));
     try std.testing.expectError(error.NotUtf8, parseText(&.{ 0x00, 0xFF }));
 }

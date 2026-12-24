@@ -74,8 +74,8 @@ pub fn displayName(contact: Contact, out: []u8) []const u8 {
     return joined;
 }
 
-/// Writes a card. N and ORG are written as they are, since their semicolons separate parts;
-/// every other field is escaped text. Version 3.0 needs N, so an empty one is written.
+/// Writes a card. N and ORG are written as they are, since their semicolons separate parts, and
+/// URL too, as a URI has no escapes. Every other field is escaped text. Version 3.0 needs N, so an empty one is written.
 pub fn write(contact: Contact, out: []u8) error{NoSpace}![]u8 {
     var writer: contentline.Writer = .{ .out = out };
     writer.line("BEGIN", "VCARD");
@@ -87,7 +87,8 @@ pub fn write(contact: Contact, out: []u8) error{NoSpace}![]u8 {
         .{ "TITLE", contact.title }, .{ "ROLE", contact.role }, .{ "TEL", contact.phone },
         .{ "EMAIL", contact.email }, .{ "URL", contact.url },   .{ "NOTE", contact.note },
     }) |field| {
-        if (field[1].len > 0) writer.textLine(field[0], field[1]);
+        if (field[1].len == 0) continue;
+        if (std.mem.eql(u8, field[0], "URL")) writer.line(field[0], field[1]) else writer.textLine(field[0], field[1]);
     }
     writer.line("END", "VCARD");
     return writer.result();

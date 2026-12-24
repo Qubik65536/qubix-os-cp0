@@ -45,6 +45,9 @@ The app looks for a tag every 250 ms: it wakes all tags, finds the ID of one, an
 has pages of 4 bytes. Pages 0 to 2 have the ID and the locks, page 3 says how large the tag is, and the content starts at page 4. The app reads only the pages in use, four at a time. A
 tag is gone after three looks without an answer.
 
+A **control block** at the start of the data area can say that some bytes are lock bytes or reserved. `type2.gather` leaves them out of the message, and the data area ends later by as many. The tags above
+have such a block too, but their lock bytes lie behind the data area.
+
 ### What Is on It
 
 The content is an **NDEF message**, the standard format for tags, made of records. The first record of a known kind is shown first, and Z and C
@@ -59,19 +62,23 @@ go through the others.
 
 ### Writing a Tag
 
-Only an unlocked tag with enough room is written. It is **blank** when its data area holds only control blocks, an empty message and zeros. For anything else a question says what is on it. The answer belongs to
+Only an unlocked tag with enough room is written, and none with reserved bytes inside its data area or with a control block that makes no sense. A tag is **blank** when its data area holds only control blocks, an empty message and zeros. For anything else a question says what is on it. The answer belongs to
 the bytes that were read: right before the first page, `startWriting` in `screen.zig` reads the tag again and compares them all.
 
-`type2.plan` first sets the old length to zero, then writes the content, clears what is left of the old message, and writes the new length last. Data behind the message stays. The app writes 4 pages every 40 ms. So a tag that is
-taken away too early has an empty message, not half of one. Then the app reads everything back and compares it. If the last page or this check
-gets no answer, the result is unknown until the same tag is read again. Esc in between puts back the pages that were there. What a cut-off write left needs no second question.
+`type2.plan` first sets the old length to zero, then writes the content, clears what is left of the old message, and writes the new length last. A longer message covers what follows the old one. Only what lies behind the end of the new message stays. The app writes 4 pages every 40 ms. So a tag that is
+taken away too early has an empty message, not half of one. Then the app reads everything back and compares every byte with the plan. If the last page or this check
+gets no answer, the result is unknown until the same tag is read again. Esc in between puts back the pages that were there, and reads the tag to see that it is as before.
+
+The app counts the pages that the tag has confirmed. A cut-off write needs no second question only if the tag has exactly those pages, or one more whose answer was lost, and is the same byte for byte otherwise. After a
+finished write to the tag that shows, `finishWrite` takes the memory that was read back as the new content of that tag.
 
 Share passes on the record that shows, as a message of its own. The only record of a tag and a whole tag keep their bytes as they were read.
 
 ### Making and Editing
 
 `Draft` has the fields of the six kinds. It remembers each field as it was filled in. On Enter, a field that didn't change leaves its part of the record as it was, byte for byte: `contentline.rewrite` replaces only the
-changed lines of a contact or an event. A record that can't be shown in its form without a loss opens as a Custom Record. The edited message lies beside the memory of the tag, never in it.
+changed lines of a contact or an event. A line that says `VALUE=uri` and a web address are written without escapes, as a URI has none. Of several titles of a link only the one in the form changes. A record that can't be shown in its form without a loss opens as a Custom Record. The edited message lies beside the memory of the tag, never in it. `unsent` says which of its records
+have a change that no tag and no phone has yet.
 
 ### Sharing by Tap
 
@@ -80,7 +87,9 @@ drawing the screen can take longer. The answer to the first command asks the pho
 
 1. `type4.zig` answers with the blocks of **ISO 14443-4**. It repeats an answer that was lost, and cuts long ones into parts.
 2. The phone selects the NDEF application, reads the capability container `E103` and then the message in file `E104`. Every command that would change something is refused.
-3. The card ends when every byte of the message was read, after 30 seconds, on Esc, or when another app comes to the front. Then the chip is a reader again.
+3. An answer that was sent may still be lost. The message counts as read when the phone goes on after its end: with a new block number, or with `DESELECT`, the block that ends the exchange. If the phone goes away
+   or stays silent for half a second instead, the result is `read_unconfirmed`.
+4. The card ends after the message was sent in one of these two ways, after 30 seconds, on Esc, or when another app comes to the front. Then the chip is a reader again.
 
 The device's own field is off all the time. The phone's field carries both directions. `st25r3916.zig` names the table or section of the datasheet for the settings of the chip.
 
@@ -99,7 +108,8 @@ After a question the app runs `xdg-open <address>` without a shell, for `http` a
 | `QUBIX_OPENER` | It names a program in place of `xdg-open`. |
 | `QUBIX_HARDWARE` | `real` lets the app use a cap in the emulator, which leaves it alone otherwise. |
 
-The app writes no files. A tag image is a text file `*.tag` with the bytes in hexadecimal, four on a line. Writing to it changes it only in memory.
+The app writes one file: `~/.local/state/qubix/cap` has the cap that was found last, for the lock screen. NFC writes it when its chip answers, also with `--check`. An installed Qubix OS and a test copy share it, as
+[Where Files Go](../../docs/2-making-apps/06-qubix-command.md#where-files-go) says. A tag image is a text file `*.tag` with the bytes in hexadecimal, four on a line. Writing to it changes it only in memory.
 
 ## Limits
 
@@ -117,7 +127,9 @@ The app writes no files. A tag image is a text file `*.tag` with the bytes in he
 - Without the chip the screen says what is missing, for example that the chip gives the wrong identity, or that the overlay needs a password.
 - A tag that is not of type 2, or is damaged, gives `This tag can't be read.`
 - If another reader is near, the app says so and leaves its own field off.
-- If the phone leaves too soon, the screen says so, and the next one can read. If the chip fails as a tag, Share says so.
+- A tag with reserved memory in its data area is read, but never written. Info says `Not Writable`.
+- If a write is cut off, the screen says whether nothing was changed, the message is empty, or it isn't known.
+- If the phone leaves too soon, the screen says so, and the next one can read. If it leaves right after the end, Share says `The phone may have it. Check there.`, and an edit still counts as not shared. If the chip fails as a tag, Share says so.
 - Behind other apps NFC is paused. `focused` in `screen.zig` turns the field and the chip off before that, and starts them again on return. If that fails, it tries again at
   every look for a tag. At the end the field and the power go off, also after a crash.
 

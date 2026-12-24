@@ -223,7 +223,10 @@ pub const Services = struct {
             .stock_launcher, .restart, .power_off => true,
             else => false,
         };
-        self.change.start(self.io, words[0..count], .{ .purpose = wanted.purpose(), .limit_ms = 40_000 });
+        self.change.start(self.io, words[0..count], .{ .purpose = wanted.purpose(), .limit_ms = switch (wanted) {
+            .restart, .power_off => kit.leaving.answer_ms,
+            else => 40_000,
+        } });
     }
 
     pub fn tickInterval(self: *const Services) ?u32 {

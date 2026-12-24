@@ -148,9 +148,9 @@ pub const Simulator = struct {
         if (next < self.count) self.tap(next);
     }
 
-    /// A phone reads the card that is presented, to its end or not.
-    pub fn phoneRead(self: *Simulator, complete: bool) void {
-        if (self.card_len != null) self.card_event = if (complete) .read_complete else .read_partial;
+    /// A phone reads the card that is presented, with this result.
+    pub fn phoneRead(self: *Simulator, event: CardEvent) void {
+        if (self.card_len != null) self.card_event = event;
     }
 
     pub fn card(self: *const Simulator) ?[]const u8 {
@@ -250,7 +250,7 @@ pub const Reader = union(enum) {
                 const image = &simulator.images[simulator.present orelse return error.TagLost];
                 if ((page + 1) * type2.page_size > image.len) return error.OutOfRange;
                 @memcpy(image.memory[page * type2.page_size ..][0..type2.page_size], &bytes);
-                if (simulator.garble_writes) image.memory[page * type2.page_size] ^= 0xFF;
+                if (simulator.garble_writes) image.memory[page * type2.page_size + 3] ^= 0xFF;
                 simulator.pages_written += 1;
             },
         }
@@ -336,11 +336,11 @@ test "taps and removals are reported once each" {
 test "a card is presented until it is stopped, and a phone's read is reported once" {
     var simulator: Simulator = .{};
     const reader: Reader = .{ .simulated = &simulator };
-    simulator.phoneRead(true); // nothing presented: nothing to read
+    simulator.phoneRead(.read_complete); // nothing presented: nothing to read
     try std.testing.expectEqual(null, reader.cardEvent());
     try reader.startCard(std.testing.io, "hello");
     try std.testing.expectEqualStrings("hello", simulator.card().?);
-    simulator.phoneRead(false);
+    simulator.phoneRead(.read_partial);
     try std.testing.expectEqual(CardEvent.read_partial, reader.cardEvent().?);
     try std.testing.expectEqual(null, reader.cardEvent());
     reader.stopCard();

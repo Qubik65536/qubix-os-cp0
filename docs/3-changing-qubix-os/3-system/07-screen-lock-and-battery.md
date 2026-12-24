@@ -42,7 +42,8 @@ cube stops, and the system asks for no more frames.
 
 **Nothing tells the device that a cap is there.** The connector has no pin for it, and the caps have no memory with a name. A chip on a cap answers only when the cap has 5 V, and for one of them another pin has to be
 high too. So whoever wants to know has to power a cap that may be anything. An app does that when you open it, and writes down what it has found
-([cap_record.zig](../../../kit/cap_record.zig)). The system reads this file with the state of the battery, and apps get the same answer in their status.
+([cap_record.zig](../../../kit/cap_record.zig)). The lock screen reads this file when it opens, and once a second while it is lit. The name and whether it is from this start always come from the same look. Apps get the cap of this start in their status,
+which is read every 5 seconds.
 
 ### Low Battery
 
@@ -56,7 +57,7 @@ again.
 
 | The Menu | After Turn Off |
 | --- | --- |
-| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off has a large 11 and a bar, and says to wait until the screen is dark or the number is 0.](../../pictures/power-turning-off.png) |
+| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off has a large 11 and a bar, and says to leave the power switch on until the screen is dark.](../../pictures/power-turning-off.png) |
 
 **P** on Home and in All Apps opens it. Settings has the same two under Power. Open apps save and quit first, then Linux stops, writes everything to
 the memory card and unmounts it. While `apt` or `dpkg` installs packages, a question comes first, and **Wait** is selected.
@@ -83,6 +84,9 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | The apps are asked to quit before Linux stops. | Linux would end them all at once with a signal, and Editor could lose the last seconds. |
 | All of them together have 5 seconds. | They save at the same time. One that hangs must not keep the device on. |
 | The seconds count down from 15, with a bar. | A sentence that stands still looks like a device that hangs. A stop took about 5 seconds, and the rest is for a slow card. |
+| No number says that the power may go. Only the dark screen does. | The count can't see the card. Linux waits up to 90 seconds for a service that doesn't end, and power that is cut then can damage files. |
+| After the 15 seconds the number counts up. | It says that the device takes longer than usual, and that it still works on it. |
+| The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting, and it doesn't depend on how the drivers behave after it. |
 | Nothing takes Turn Off back once Linux has agreed. | Linux has no way to stop it halfway, with half of its services gone. Esc leaves the menu before. |
@@ -102,17 +106,20 @@ it gives the network that it marks as associated.
 ### From Turn Off to No Power
 
 1. The menu, or Settings, starts `qubix-leaving@.service` and then runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package)
-   allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again.
+   allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again. The same holds when Linux doesn't answer
+   within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
 3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and
    quits as it always does. An official app gets `SIGTERM`. After 5 seconds the rest is killed.
 4. systemd stops the other services. The leaving service goes on, as it has no `Conflicts=shutdown.target`: it draws the same screen once a second.
    Its name has the choice, the theme and the time of the request, so the number doesn't jump.
-5. When only it is left, systemd ends it too. It draws `The card is being closed.` and ends. systemd writes everything to the card and unmounts it.
+5. When only it is left, systemd ends it too. It draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
 6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it sets the backlight to 0. Then the kernel stops its drivers and turns off.
 
 Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
+
+**When it takes long:** The service gives up after 120 seconds, and so does Qubix OS if it still runs. Then Linux has stopped something that hangs, or it never will.
 
 **The test copy** has neither the service nor `qubix-dark`, unless the package is installed too. Its number stops when Linux ends it.
 

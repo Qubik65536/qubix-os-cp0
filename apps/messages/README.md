@@ -89,14 +89,16 @@ The app runs its programs `c2enc 1300` and `c2dec 1300` of the Debian package `c
 #### How Loud It Is
 
 Codec 2 keeps the level of the microphone, and speech from an arm's length away is quiet. So [leveler.zig](src/leveler.zig) follows how loud the speech is, raises it, and holds back the peaks so that nothing clips.
-Below −50 dBFS it raises nothing, or a pause would become noise. dBFS is the level below the loudest that a sample can be.
+What is quieter than −50 dBFS counts as a pause and changes the gain neither up nor down. So noise alone isn't raised, but after quiet speech its gain stays, and noise in the pauses of that turn is raised with it. Each turn begins without gain. dBFS is the level below the loudest that a sample can be.
 
 | Where It Plays | Speech Is Brought To | Highest Peak | Most Gain |
 | --- | --- | --- | --- |
 | Speaker | −10 dBFS | −1 dBFS | 24 dB |
 | Headphones, or not known | −20 dBFS | −9 dBFS | 12 dB |
 
-[audio_route.zig](../../kit/audio_route.zig) finds out where: it asks PipeWire for the output in use, and Linux whether a plug is in the headphone jack. It looks again every 0.5 s. When it can't tell, it takes the quiet values,
+[audio_route.zig](../../kit/audio_route.zig) finds out where. It is the speaker only when PipeWire's chosen output and every stream are on the device's own sound chip, and Linux says that no plug is in the headphone jack. While a turn plays, it looks at the jack ten times a second,
+and asks PipeWire again 0.5 s after the last question. So Bluetooth headphones that connect in the middle of a turn, or a stream that moves, are noticed after about 0.6 s, and 60 ms of sound more are already on their way. The gain then drops at once and not slowly.
+Without a clear answer, and for any other sound card, it takes the quiet values,
 because too quiet is a nuisance and too loud in an ear does harm. The volume keys work on top of this, and the app never changes the mixer.
 
 Measured on a computer with `c2enc` and `c2dec`, from files of synthesized speech:
@@ -357,6 +359,7 @@ holds one packet, so the app reads it before the next one can come.
 | SubG Chat: 56 Bytes for a Text and 10 for a Name | [chat_protocol.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.hpp#L12-L13) |
 | SubG Chat: 240 ms before an Answer, and Five Attempts | [radio_worker.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_worker.cpp#L23-L27) |
 | LoRa: 22 dBm in `US`, `EU_868` and `ANZ` | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L67-L95) |
+| LoRa: It Counts Its Airtime and Keeps to a Tenth of the Hour in `EU_868`, from 1.0.3 On. Nothing Like It Is in SubG Chat. | [lora_duty_cycle.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_duty_cycle.hpp) |
 | SubG Chat: The Powers to Choose From | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L11) |
 | SubG Chat: The Four Frequencies | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L10) |
 | SubG Chat: Speed, Deviation and Filter | [cc1101.h](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.h#L20-L27) |
@@ -367,14 +370,16 @@ holds one packet, so the app reads it before the next one can come.
 | Fact | Where It Is |
 | --- | --- |
 | LoRa 1.0.1 only has 868.0 MHz. | [cap_lora_1262.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.1/src/lora/cap_lora_1262.hpp#L46) |
+| LoRa 1.0.2 has 19 frequencies, from 868.0 to 922.5 MHz. None of them is that of a region here: 912.5, 869.525 and 919 MHz. | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.2/src/lora/lora_radio_settings.hpp#L9-L15) |
 | LoRa 1.0.3 is the first with regions. Its format and radio settings are those of 1.0.5. | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.3/src/lora/lora_radio_settings.hpp#L9-L61) |
 | SubG Chat 1.0.1 only has 868.0 MHz. | [cc1101_chat_types.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.1/src/core/cc1101_chat_types.hpp#L62) |
 | SubG Chat 1.0.2 is the first with four frequencies. Its format is that of 1.0.3. | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.2/src/radio/radio_settings.hpp#L10) |
 | The stock launcher had a LoRa page at 868.0 MHz. It has been off since version 0.6.90, and its code moved to the app LoRa. | [The change that turned it off](https://github.com/CardputerZero/launcher/commit/91876df), and [the one that removed it](https://github.com/CardputerZero/launcher/commit/9bbef1d) |
 
-**Why 868.0 MHz stays out:** the first versions can only use this one frequency, for LoRa and for Sub-GHz. The USA, Canada and Australia don't allow it, and in the EU it is the border of two bands. Messages could listen there and answer nothing, but then
+**Why 868.0 MHz stays out:** the first versions can only use this one frequency, for LoRa and for Sub-GHz. It is the only one that LoRa 1.0.2 has in common with them. The USA, Canada and Australia don't allow it, and in the EU it is the border of two bands. Messages could listen there and answer nothing, but then
 texts would go one way only, and people would stay on a frequency that they shouldn't use. The stock launcher updates its apps, so the way out is short.
-`--check` finds the official apps on the device and says whether their version fits.
+`--check` finds the official apps on the device and says whether their version fits, what to set there, and whether to write with them. The setting and the advice need the region of Messages, or `QUBIX_LORA_REGION`. Without a valid one it only says something about
+the version, because the setting of another region would be wrong. The empty Public says the same. A test in [limits.zig](src/limits.zig) compares the advice with the rules.
 
 **Tried with their code:** The files with the formats were built on a computer, and packets went both ways. Theirs read 12,000 public packets of ours, and ours
 read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped all 13,433 parts of private packets as damaged.
@@ -390,8 +395,9 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 | `~/.config/qubix/messages.conf` | It has the region, the start of the system in which it was confirmed, your name, the channel in use, and the name and key of each private channel. Only the user can read it. The passwords aren't kept, and neither are texts and drafts. |
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
 | `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. No release had these files in another place, so nothing is moved from there. |
+| `~/.local/state/qubix/cap` | It has the cap that was found last, for the lock screen. Messages writes it when it opens the radio, also with `--check`, and shares it like the files before. [Where Files Go](../../docs/2-making-apps/06-qubix-command.md#where-files-go) says what is in it. |
 | `QUBIX_HARDWARE` | In an emulator no real radio is used unless it is `real`. With `none` the app on the device doesn't use it either. |
-| `QUBIX_MESSAGES_RADIO` | It says which radio to use, `lora` or `sub-ghz`, also for the simulation. Capitals and `sub_ghz` are fine. With the other cap the app has no radio. With any other word it says so and looks for none. |
+| `QUBIX_MESSAGES_RADIO` | It says which radio to use, `lora` or `sub-ghz`, also for the simulation. `sub_ghz` and `subghz` mean the same, and capitals don't matter. With the other cap the app has no radio. With any other word it says so and looks for none. |
 | `QUBIX_LORA_SIM`, `QUBIX_LORA_FAULTS` | They choose the simulated radio and its trouble. |
 | `QUBIX_LORA_REGION` | It gives the region for one run: `north-america`, `europe` or `australia`. A real radio only listens there until the user confirms it on the screen, which also saves it. A simulation doesn't ask. With any other word nothing is sent. |
 | `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | They give the settings of private channels in the simulation, and the SPI device. |

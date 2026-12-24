@@ -53,10 +53,10 @@ pub const View = enum { read, info, music, share, write, tap, kinds, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
 
-pub const Step = enum { waiting, same, read_only, too_small, unreadable, confirm, overwrite, writing, done, failed, removed, unknown };
+pub const Step = enum { waiting, same, read_only, reserved, too_small, unreadable, confirm, overwrite, writing, done, failed, removed, unknown };
 
 /// The line at the bottom of Share, after a method has ended.
-pub const Note = enum { choose, no_reader, written, write_cancelled, write_unfinished, write_unknown, card_read, card_timeout, card_cancelled, card_failed };
+pub const Note = enum { choose, no_reader, written, write_cancelled, write_unfinished, write_unknown, write_failed, card_read, card_unconfirmed, card_timeout, card_cancelled, card_failed };
 
 const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -237,6 +237,11 @@ fn messageLines(shown: content.Content, lines: *Lines) void {
     }
 }
 
+/// Whether NFC can write to a tag, in a word.
+fn accessOf(layout: type2.Layout) []const u8 {
+    return if (layout.read_only) "Read Only" else if (layout.is_reserved) "Not Writable" else "Writable";
+}
+
 /// A short summary of a message for the top line of Share.
 fn summary(shown: content.Content, buffer: []u8) []const u8 {
     return switch (shown) {
@@ -326,12 +331,17 @@ pub const Nfc = struct {
     problem: ?[]const u8 = null,
     /// The music library's folder.
     library: []const u8 = "",
+    /// Where the user is, for the date of a new event.
+    zone: kit.time.Zone = .utc,
     view_kind: View = .read,
     /// Where Share and the tag information return to.
     back_to: View = .read,
     found: Found = .nothing,
     memory: [type2.max_bytes]u8 = undefined,
     memory_len: usize = 0,
+    /// The message of that tag, in one piece.
+    source: [type2.max_bytes]u8 = undefined,
+    source_len: usize = 0,
     card: ?music.Card = null,
     scroll: usize = 0,
     /// The record of the message that shows.
@@ -348,10 +358,10 @@ pub const Nfc = struct {
     target: [type2.max_bytes]u8 = undefined,
     target_len: usize = 0,
     plan: type2.Plan = .{},
-    /// Pages of the plan written so far.
+    /// Pages of the plan that the tag has for certain.
     written: usize = 0,
-    /// The plan was begun and not finished, so a tag may hold a part of it.
-    is_unfinished: bool = false,
+    /// The page after those was sent without an answer. The tag may have it.
+    is_unanswered: bool = false,
     card_left_ms: u32 = 0,
     /// The tag holds what a write that was cut off left there, and nothing else.
     is_rest: bool = false,
@@ -370,8 +380,10 @@ pub const Nfc = struct {
     /// The message of the tag with the edits, while there are any. The tag's own stays in `memory`.
     edited: [max_message]u8 = undefined,
     edited_len: ?usize = null,
-    /// What was typed went to a tag or a phone, so leaving it loses nothing.
-    is_sent: bool = false,
+    /// The records of the edited message with a change that no tag and no phone has yet.
+    unsent: [ndef.max_records]bool = @splat(false),
+    /// The new record that was typed went to a tag or a phone, so leaving it loses nothing.
+    is_draft_sent: bool = false,
     /// The question before typed work is dropped.
     asking_drop: bool = false,
     /// The program that opens web links.
@@ -410,7 +422,7 @@ pub const Nfc = struct {
 
     /// The message of the tag as it was read, or nothing.
     fn tagMessage(self: *const Nfc) []const u8 {
-        return type2.message(self.memory[0..self.memory_len], self.layout() orelse return "");
+        return if (self.found == .tag) self.source[0..self.source_len] else "";
     }
 
     /// The message that shows: that of the tag, with the edits.
@@ -433,8 +445,29 @@ pub const Nfc = struct {
         return self.share[0..self.share_len];
     }
 
+    /// Whether an edit would be lost with the edited message.
+    fn hasUnsent(self: *const Nfc) bool {
+        return self.edited_len != null and std.mem.indexOfScalar(bool, &self.unsent, true) != null;
+    }
+
+    fn dropEdits(self: *Nfc) void {
+        self.edited_len = null;
+        self.unsent = @splat(false);
+        self.scroll = 0;
+        self.record = @min(self.record, self.recordCount() -| 1);
+    }
+
+    /// Keeps the message of the memory that was just read.
+    fn takeSource(self: *Nfc, read_layout: type2.Layout) void {
+        var buffer: [type2.max_bytes]u8 = undefined;
+        const bytes = type2.message(self.memory[0..self.memory_len], read_layout, &buffer);
+        @memcpy(self.source[0..bytes.len], bytes);
+        self.source_len = bytes.len;
+    }
+
     fn readTag(self: *Nfc) void {
         self.edited_len = null;
+        self.unsent = @splat(false);
         self.scroll = 0;
         self.asking_open = false;
         self.card = null;
@@ -449,6 +482,7 @@ pub const Nfc = struct {
             return;
         };
         self.found = .tag;
+        self.takeSource(read_layout);
         self.record = if (ndef.parse(self.message())) |parsed| content.firstShown(parsed) else |_| 0;
         self.card = music.lookUp(self.io, self.library, read_layout.uid);
         if (self.card != null) self.view_kind = .music;
@@ -458,7 +492,8 @@ pub const Nfc = struct {
     fn askOverwrite(self: *Nfc, memory: []const u8, target_layout: type2.Layout) void {
         self.step = .overwrite;
         var writer: std.Io.Writer = .fixed(&self.question_text);
-        self.writeQuestion(&writer, type2.message(memory, target_layout), target_layout.has_other_data) catch {};
+        var buffer: [type2.max_bytes]u8 = undefined;
+        self.writeQuestion(&writer, type2.message(memory, target_layout, &buffer), target_layout.has_other_data) catch {};
         self.question = .init(.{ .message = writer.buffered(), .confirm_label = "Overwrite", .cancel_label = "Cancel", .default_choice = .cancel });
     }
 
@@ -475,6 +510,63 @@ pub const Nfc = struct {
         try writer.writeAll(". It will be replaced and can't be brought back.");
     }
 
+    /// Forgets what a write may have left on a tag, as another message is shared now.
+    fn forgetWrite(self: *Nfc) void {
+        self.target_len = 0;
+        self.written = 0;
+        self.is_unanswered = false;
+        self.is_rest = false;
+    }
+
+    /// Whether a memory is exactly what the write that was cut off can have left. It has an empty
+    /// message then. The ID is a part of the memory, so it is the same tag.
+    fn isRest(self: *const Nfc, memory: []const u8) bool {
+        const before = self.target[0..self.target_len];
+        for (self.written..self.written + 1 + @intFromBool(self.is_unanswered)) |count| {
+            // Without a single page it is as before, which may be the rest of a write itself. With all
+            // of them it is no rest any more.
+            if (self.plan.isAfter(memory, before, count)) return if (count == 0) self.is_rest else count < self.plan.count;
+        }
+        return false;
+    }
+
+    /// What the write that was cut off left on the tag, as far as it is known.
+    fn leftOnTag(self: *const Nfc) enum { unchanged, empty, unknown } {
+        if (self.written == 0) {
+            if (!self.is_unanswered) return if (self.is_rest) .empty else .unchanged;
+            const before = type2.read(self.target[0..self.target_len]) catch return .unknown;
+            // The first page makes the message empty.
+            if (!before.isEmpty()) return .unknown;
+        }
+        return .empty;
+    }
+
+    /// The shared message is somewhere else now. What it holds of an edit isn't lost any more.
+    fn markSent(self: *Nfc) void {
+        switch (self.back_to) {
+            .read => if (self.takes_all) {
+                self.unsent = @splat(false);
+            } else {
+                self.unsent[@min(self.record, self.recordCount() -| 1)] = false;
+            },
+            .compose => self.is_draft_sent = true,
+            else => {},
+        }
+    }
+
+    /// The tag with this memory holds the shared message. If it is the tag that shows, NFC shows what
+    /// is on it now. Edits that weren't sent stay beside it.
+    fn finishWrite(self: *Nfc, memory: []const u8) void {
+        self.markSent();
+        const shown = self.layout() orelse return;
+        const now = type2.read(memory) catch return;
+        if (!std.mem.eql(u8, &shown.uid, &now.uid)) return;
+        @memcpy(self.memory[0..memory.len], memory);
+        self.memory_len = memory.len;
+        self.takeSource(now);
+        if (!self.hasUnsent()) self.dropEdits();
+    }
+
     /// Checks the tag on the reader as a destination: writable and large enough. One that holds
     /// something needs a question first.
     fn checkTarget(self: *Nfc) void {
@@ -489,17 +581,20 @@ pub const Nfc = struct {
             return;
         };
         // What an unfinished write left there may be covered without a question.
-        self.is_rest = self.is_unfinished and self.plan.isPartOf(memory, self.target[0..self.target_len]);
-        self.is_unfinished = self.is_rest;
+        self.is_rest = self.isRest(memory);
+        self.written = 0;
+        self.is_unanswered = false;
         @memcpy(self.target[0..memory.len], memory);
         self.target_len = memory.len;
-        if (std.mem.eql(u8, type2.message(memory, target_layout), self.shareMessage())) {
+        var message_buffer: [type2.max_bytes]u8 = undefined;
+        if (std.mem.eql(u8, type2.message(memory, target_layout, &message_buffer), self.shareMessage())) {
             self.step = .same;
-            return;
+            return self.finishWrite(memory);
         }
         type2.plan(memory, target_layout, self.shareMessage(), &self.plan) catch |err| {
             self.step = switch (err) {
                 error.ReadOnly => .read_only,
+                error.Reserved => .reserved,
                 error.TooLarge => .too_small,
             };
             return;
@@ -516,9 +611,10 @@ pub const Nfc = struct {
         return std.mem.eql(u8, again, self.memory[0..self.memory_len]);
     }
 
-    fn finishWrite(self: *Nfc) void {
-        self.is_unfinished = false;
-        self.is_sent = true;
+    /// Compares the whole memory of the tag with what the plan makes of it.
+    fn settle(self: *Nfc, memory: []const u8) void {
+        self.step = if (self.plan.isDone(memory)) .done else .failed;
+        if (self.step == .done) self.finishWrite(memory);
     }
 
     /// Reads the tag of an unknown result again, and says what is on it. Another tag settles nothing.
@@ -528,8 +624,15 @@ pub const Nfc = struct {
         const found_layout = type2.read(memory) catch return;
         const wanted = type2.read(self.target[0..self.target_len]) catch return;
         if (!std.mem.eql(u8, &found_layout.uid, &wanted.uid)) return;
-        self.step = if (std.mem.eql(u8, type2.message(memory, found_layout), self.shareMessage())) .done else if (found_layout.isEmpty()) .removed else .failed;
-        if (self.step == .done) self.finishWrite();
+        if (self.plan.isAfter(memory, self.target[0..self.target_len], self.written)) {
+            // The tag didn't take the last page.
+            self.is_unanswered = false;
+            if (self.written < self.plan.count) {
+                self.step = .removed;
+                return;
+            }
+        }
+        self.settle(memory);
     }
 
     fn say(self: *Nfc, comptime format: []const u8, arguments: anytype) void {
@@ -575,19 +678,13 @@ pub const Nfc = struct {
         if (self.reader.update(self.io)) |change| self.handleChange(change);
     }
 
-    /// Reads the tag back and compares its message with the one written.
+    /// Reads the tag back and compares it with what was written.
     fn verify(self: *Nfc) void {
         var memory: [type2.max_bytes]u8 = undefined;
-        const read_back = self.reader.read(&memory) catch {
+        self.settle(self.reader.read(&memory) catch {
             self.step = .unknown;
             return;
-        };
-        const read_layout = type2.read(read_back) catch {
-            self.step = .failed;
-            return;
-        };
-        self.step = if (std.mem.eql(u8, type2.message(read_back, read_layout), self.shareMessage())) .done else .failed;
-        if (self.step == .done) self.finishWrite();
+        });
     }
 
     fn writeSome(self: *Nfc) void {
@@ -595,6 +692,7 @@ pub const Nfc = struct {
             if (self.written == self.plan.count) return self.verify();
             const next = self.plan.write(self.written);
             self.reader.writePage(next.page, next.bytes) catch {
+                self.is_unanswered = true;
                 // The last page makes the message count, and the tag may have taken it without an answer.
                 self.step = if (self.written + 1 == self.plan.count) .unknown else .removed;
                 return;
@@ -604,25 +702,42 @@ pub const Nfc = struct {
         if (self.written == self.plan.count) self.verify();
     }
 
-    /// Puts back the pages written so far. The tag reads as empty until the last of them, which
-    /// makes it the same, byte for byte, as before. False when the tag has gone.
-    fn undoWrite(self: *Nfc) bool {
-        var index = self.written;
-        while (index > 0) {
-            index -= 1;
-            const next = self.plan.undo(index, self.target[0..self.target_len]);
-            self.reader.writePage(next.page, next.bytes) catch return false;
+    /// Puts back the pages written so far, and reads the tag to see that it is as before. The message
+    /// is empty until the last of them. Gives what to say about the tag.
+    fn undoWrite(self: *Nfc) Note {
+        const before = self.target[0..self.target_len];
+        const was_touched = self.written > 0;
+        while (self.written > 0) {
+            const next = self.plan.undo(self.written - 1, before);
+            // Lost on its way or done, the tag is one page further back at most.
+            self.written -= 1;
+            self.reader.writePage(next.page, next.bytes) catch {
+                self.is_unanswered = true;
+                return self.noteOfRest();
+            };
         }
-        self.written = 0;
-        self.is_unfinished = false;
-        return true;
+        if (was_touched) {
+            var buffer: [type2.max_bytes]u8 = undefined;
+            const memory = self.reader.read(&buffer) catch return .write_unknown;
+            if (!std.mem.eql(u8, memory, before)) return .write_failed;
+        }
+        return self.noteOfRest();
+    }
+
+    /// The line for a write that was given up: what it left on the tag.
+    fn noteOfRest(self: *const Nfc) Note {
+        return switch (self.leftOnTag()) {
+            .unchanged => .write_cancelled,
+            .empty => .write_unfinished,
+            .unknown => .write_unknown,
+        };
     }
 
     /// Ends the card, and makes the chip a reader again unless another app has the screen.
     fn endCard(self: *Nfc, note: Note) void {
         self.reader.stopCard();
         if (!self.is_away) self.turnFieldOn();
-        if (note == .card_read) self.is_sent = true;
+        if (note == .card_read) self.markSent();
         self.view_kind = .share;
         self.note = note;
     }
@@ -631,6 +746,7 @@ pub const Nfc = struct {
     fn checkCard(self: *Nfc) void {
         switch (self.reader.cardEvent() orelse return) {
             .read_complete => self.endCard(.card_read),
+            .read_unconfirmed => self.endCard(.card_unconfirmed),
             .read_partial => self.left_early = true,
             .failed => self.endCard(.card_failed),
         }
@@ -663,7 +779,7 @@ pub const Nfc = struct {
     /// Opens Share for what shows. Without a message, New makes one.
     fn startShare(self: *Nfc) void {
         if (self.view_kind == .read and self.recordCount() == 0) return self.openKinds(true);
-        self.is_unfinished = false;
+        self.forgetWrite();
         self.takes_all = false;
         if (self.view_kind == .music) {
             const card = self.card orelse return;
@@ -680,17 +796,18 @@ pub const Nfc = struct {
     /// Starts a record of a kind, or takes the one that shows into the form.
     fn openDraft(self: *Nfc, kind: ?drafts.Kind) void {
         if (kind) |new| {
-            const now = kit.time.DateTime.fromSeconds(std.Io.Clock.real.now(self.io).toSeconds());
+            const seconds = std.Io.Clock.real.now(self.io).toSeconds();
+            const now = kit.time.DateTime.fromSeconds(seconds);
             var random: [8]u8 = undefined;
             self.io.random(&random);
-            self.draft.begin(new, .{ .year = now.year, .month = now.month, .day = now.day, .hour = now.hour, .minute = now.minute, .second = now.second }, random);
+            self.draft.begin(new, .{ .year = now.year, .month = now.month, .day = now.day, .hour = now.hour, .minute = now.minute, .second = now.second }, self.zone.local(seconds).date(), random);
         } else {
             const parsed = ndef.parse(self.message()) catch return;
             self.record = @min(self.record, parsed.count - 1);
             self.draft.open(parsed.records[self.record]);
         }
         self.draft_problem = .none;
-        self.is_sent = false;
+        self.is_draft_sent = false;
         self.view_kind = .compose;
     }
 
@@ -737,16 +854,21 @@ pub const Nfc = struct {
             },
         };
         if (!self.draft.is_new) {
-            @memcpy(self.edited[0..bytes.len], bytes);
-            // Back at what the tag says, nothing is edited.
-            self.edited_len = if (std.mem.eql(u8, bytes, self.tagMessage())) null else bytes.len;
+            // Without a change it is still sent, or not.
+            if (!std.mem.eql(u8, bytes, self.message())) {
+                @memcpy(self.edited[0..bytes.len], bytes);
+                self.edited_len = bytes.len;
+                self.unsent[self.record] = true;
+                // Back at what the tag says, nothing is edited.
+                if (std.mem.eql(u8, bytes, self.tagMessage())) self.dropEdits();
+            }
             self.scroll = 0;
             self.view_kind = .read;
             return self.startShare();
         }
         @memcpy(self.share[0..bytes.len], bytes);
         self.share_len = bytes.len;
-        self.is_unfinished = false;
+        self.forgetWrite();
         self.takes_all = false;
         self.back_to = .compose;
         self.view_kind = .share;
@@ -768,10 +890,7 @@ pub const Nfc = struct {
         switch (self.question.handleKey(event)) {
             .pending => return,
             .cancelled => {},
-            .confirmed => if (self.view_kind == .read) {
-                self.edited_len = null;
-                self.scroll = 0;
-            } else self.leaveDraft(),
+            .confirmed => if (self.view_kind == .read) self.dropEdits() else self.leaveDraft(),
         }
         self.asking_drop = false;
     }
@@ -782,7 +901,7 @@ pub const Nfc = struct {
         switch (self.draft.handleKey(event)) {
             .changed => {
                 self.draft_problem = .none;
-                self.is_sent = false;
+                self.is_draft_sent = false;
                 return;
             },
             .used => {
@@ -793,7 +912,7 @@ pub const Nfc = struct {
         }
         if (event.phase() != .press) return;
         if (event.is(.enter)) self.finishDraft();
-        if (event.is(.esc)) if (self.draft.isChanged() and !self.is_sent) self.askDrop() else self.leaveDraft();
+        if (event.is(.esc)) if (self.draft.isChanged() and !self.is_draft_sent) self.askDrop() else self.leaveDraft();
     }
 
     fn kindsKey(self: *Nfc, event: kit.KeyEvent) void {
@@ -816,8 +935,6 @@ pub const Nfc = struct {
             .write => {
                 self.view_kind = .write;
                 self.step = .waiting;
-                self.written = 0;
-                self.plan.count = 0;
                 // The tag that was read may still be here, to write an edit back to it.
                 if (self.field_problem == null and self.reader.isPresent()) self.checkTarget();
             },
@@ -840,8 +957,6 @@ pub const Nfc = struct {
         const memory = self.reader.read(&buffer) catch return self.checkTarget();
         if (!std.mem.eql(u8, memory, self.target[0..self.target_len])) return self.checkTarget();
         self.step = .writing;
-        self.written = 0;
-        self.is_unfinished = true;
     }
 
     fn handleOverwriteKey(self: *Nfc, event: kit.KeyEvent) void {
@@ -859,11 +974,16 @@ pub const Nfc = struct {
         if (event.is(.esc)) {
             // A tag that was swapped meanwhile must not get the old tag's pages.
             self.poll();
-            const was_writing = self.step == .writing;
-            const is_back = !was_writing or self.undoWrite();
+            self.note = switch (self.step) {
+                .writing => self.undoWrite(),
+                .confirm, .removed => self.noteOfRest(),
+                .unknown => .write_unknown,
+                .failed => .write_failed,
+                .done => .written,
+                // No tag took part, or it stayed as it was. A write before may have left something.
+                else => if (self.noteOfRest() == .write_cancelled) .choose else self.noteOfRest(),
+            };
             self.view_kind = .share;
-            // The rest of a write that was cut off has lost what the tag had before.
-            self.note = if (self.step == .unknown) .write_unknown else if (!is_back or self.is_rest) .write_unfinished else if (was_writing or self.step == .confirm) .write_cancelled else .choose;
             return;
         }
         if (!event.is(.enter)) return;
@@ -1072,7 +1192,7 @@ pub const Nfc = struct {
             // The simulator's tap: a phone reads the card, or the next sample tag arrives.
             const simulator = self.reader.simulated;
             if (self.view_kind == .tap) {
-                simulator.phoneRead(true);
+                simulator.phoneRead(.read_complete);
                 self.checkCard();
             } else simulator.tapNext();
             self.poll();
@@ -1084,7 +1204,7 @@ pub const Nfc = struct {
                 // Held, it closed the prompt and does nothing more.
                 if (event.is(.esc) and !event.repeat) {
                     if (self.edited_len == null) return .quit;
-                    if (self.is_sent) self.edited_len = null else self.askDrop();
+                    if (self.hasUnsent()) self.askDrop() else self.dropEdits();
                     self.scroll = 0;
                     return .none;
                 }
@@ -1127,7 +1247,7 @@ pub const Nfc = struct {
                 if (down) self.method = .tap;
                 if ((back or next) and self.hasShareChoice()) {
                     self.takes_all = next;
-                    self.is_unfinished = false;
+                    self.forgetWrite();
                     // The same message was taken when Share opened.
                     self.takeFromTag() catch {};
                 }
@@ -1210,7 +1330,7 @@ pub const Nfc = struct {
 
     /// Whether an edit is only here so far.
     fn editState(self: *const Nfc) []const u8 {
-        return if (self.is_sent) "Shared" else "Not Shared";
+        return if (self.hasUnsent()) "Not Shared" else "Shared";
     }
 
     fn read(self: *const Nfc, ui: *kit.Ui) void {
@@ -1257,7 +1377,7 @@ pub const Nfc = struct {
             _ = fields.child(if (each.label.len == 0) line(ui, each.value, .name).paddingLeft(.px(kit.ui.Space.small.pixels() + 2 * kit.mono.advance)) else field(ui, each.label, each.value, .name));
         }
         // An edit is about the message, so it takes the place of what the tag allows.
-        const access = if (read_layout.read_only) "Read Only" else "Writable";
+        const access = accessOf(read_layout);
         const about = ui.print("{s}, {s}", .{ if (is_edited) "Edited" else if (records > 1) place else "NFC-A", if (!is_edited) access else if (records > 1) place else self.editState() });
         ui.add(.{
             divided(ui, ui.row().paddingX(.small).children(.{ ui.text(about).color(if (is_edited) .highlight else .text), ui.spacer(), ui.text(kind).color(.highlight) })),
@@ -1275,7 +1395,7 @@ pub const Nfc = struct {
                 field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
                 field(ui, "Chip", read_layout.chip.name(), .name),
                 field(ui, "Message", ui.print("{d} of {d} bytes", .{ self.tagMessage().len, read_layout.data_size }), .name),
-                field(ui, "Access", if (read_layout.read_only) "Read Only" else "Writable", .name),
+                field(ui, "Access", accessOf(read_layout), .name),
             }),
             footer(ui, "The tag ID stays on this device.", .text),
         });
@@ -1297,22 +1417,79 @@ pub const Nfc = struct {
         });
     }
 
-    /// The kinds of the records that Share takes, such as "NDEF Text, HTTPS Link".
-    fn recordKinds(ui: *kit.Ui, parsed: ndef.Message) []const u8 {
-        var text: [160]u8 = undefined;
-        var writer: std.Io.Writer = .fixed(&text);
-        for (parsed.slice(), 0..) |record, index| {
-            var buffer: content.Buffer = undefined;
-            writer.print("{s}{s}", .{ if (index > 0) ", " else "", content.fromRecord(record, &buffer).label() }) catch break;
+    /// The lines that name every kind of record in the shared message, such as
+    /// "NDEF Text (2), HTTPS Link". A kind that is cut off could be one that nobody wanted to share.
+    const Kinds = struct {
+        const max_lines = 4;
+
+        items: [ndef.max_records]struct { label: []const u8, count: usize, line: usize } = undefined,
+        count: usize = 0,
+        used: [max_lines]usize = @splat(0),
+
+        fn of(parsed: ndef.Message) Kinds {
+            var self: Kinds = .{};
+            for (parsed.slice()) |record| {
+                var buffer: content.Buffer = undefined;
+                const label = content.fromRecord(record, &buffer).label();
+                const known = for (self.items[0..self.count]) |*item| {
+                    if (std.mem.eql(u8, item.label, label)) break item;
+                } else null;
+                if (known) |item| {
+                    item.count += 1;
+                    continue;
+                }
+                self.items[self.count] = .{ .label = label, .count = 1, .line = 0 };
+                self.count += 1;
+            }
+            // Each goes into the first line with room, so that eight kinds need three lines at most.
+            for (self.items[0..self.count]) |*item| {
+                const width = item.label.len + @as(usize, if (item.count > 1) ", (8)".len + 1 else ", ".len);
+                item.line = for (self.used, 0..) |used, index| {
+                    // The last space of a line doesn't show.
+                    if (used + width <= line_chars + 1) break index;
+                } else max_lines - 1;
+                self.used[item.line] += width;
+            }
+            return self;
         }
-        return ui.keepBytes(writer.buffered());
+
+        fn lines(self: *const Kinds) usize {
+            return std.mem.indexOfScalar(usize, &self.used, 0) orelse max_lines;
+        }
+
+        fn view(self: *const Kinds, ui: *kit.Ui) *kit.ui.Element {
+            const rows = ui.column();
+            var left = self.count;
+            for (0..self.lines()) |index| {
+                var text: []const u8 = "";
+                for (self.items[0..self.count]) |item| {
+                    if (item.line != index) continue;
+                    left -= 1;
+                    const comma = if (left > 0) "," else "";
+                    const space = if (text.len > 0) " " else "";
+                    text = if (item.count > 1) ui.print("{s}{s}{s} ({d}){s}", .{ text, space, item.label, item.count, comma }) else ui.print("{s}{s}{s}{s}", .{ text, space, item.label, comma });
+                }
+                _ = rows.child(line(ui, text, .name));
+            }
+            return rows;
+        }
+    };
+
+    /// How many lines the kinds of the shared records take on the screen.
+    fn kindLines(self: *const Nfc) usize {
+        const parsed = ndef.parse(self.shareMessage()) catch return 0;
+        return if (parsed.count > 1) Kinds.of(parsed).lines() else 0;
     }
 
-    /// The top line of Share, Write and the card: the format and what the message says.
+    /// The top of Share, Write and the card: the format and what the message says, or how many
+    /// records there are and of which kinds.
     fn shareHeader(self: *const Nfc, ui: *kit.Ui) ?*kit.ui.Element {
         const parsed = ndef.parse(self.shareMessage()) catch return null;
         const is_edited = self.back_to == .read and self.edited_len != null;
-        if (parsed.count > 1) return divided(ui, field(ui, if (is_edited) "Edited Tag" else "Whole Tag", recordKinds(ui, parsed), .name));
+        if (parsed.count > 1) return divided(ui, ui.column().gap(.small).children(.{
+            field(ui, if (is_edited) "Edited Tag" else "Whole Tag", ui.print("{d} Records", .{parsed.count}), .name),
+            Kinds.of(parsed).view(ui),
+        }));
         var buffer: content.Buffer = undefined;
         const shown = content.classify(parsed, &buffer);
         var summary_buffer: [256]u8 = undefined;
@@ -1331,14 +1508,16 @@ pub const Nfc = struct {
             .no_reader => "This needs the CC1101 cap for NFC.",
             .written => "Written and verified.",
             .write_cancelled => "Cancelled. The tag is unchanged.",
-            .write_unfinished => "The tag left too soon. Write it again.",
-            .write_unknown => "The tag may hold it. Read it to see.",
+            .write_unfinished => "Its message is empty. Write it again.",
+            .write_unknown => "Read the tag to see what it holds.",
+            .write_failed => "The tag has something else on it.",
             .card_read => "Read once. The card has ended.",
+            .card_unconfirmed => "The phone may have it. Check there.",
             .card_timeout => "30 seconds passed. The card ended.",
             .card_cancelled => "Cancelled. The card has ended.",
             .card_failed => "The chip doesn't work as a card now.",
         };
-        ui.add(.{ self.shareHeader(ui), ui.list(&.{ .selected = @backingInt(self.method) }, &options, .{}), footer(ui, note, .highlight) });
+        ui.add(.{ self.shareHeader(ui), ui.list(&.{ .selected = @backingInt(self.method) }, &options, .{ .compact = self.kindLines() > 2 }), footer(ui, note, .highlight) });
     }
 
     fn writeTag(self: *const Nfc, ui: *kit.Ui) void {
@@ -1350,6 +1529,7 @@ pub const Nfc = struct {
             .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else .{ "Hold a tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
             .same => .{ "This tag already holds this message.", "Hold another one to write it there.", "Nothing to Write" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
+            .reserved => .{ "NFC can't write to this tag safely.", "Some of its memory may be reserved.", "Not Written" },
             .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
             .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
             .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), if (self.is_rest) "It has the start of this message." else ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },
@@ -1357,7 +1537,11 @@ pub const Nfc = struct {
             .writing => .{ "Keep the tag still while it writes.", "", ui.print("{d} of {d} Pages", .{ self.written, self.plan.count }) },
             .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter finishes." },
             .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not Verified" },
-            .removed => .{ "Writing stopped before the end.", "Its message is empty. Try again.", "Not Written" },
+            .removed => switch (self.leftOnTag()) {
+                .unchanged => .{ "Writing stopped before it began.", "Nothing on the tag has changed.", "Not Written" },
+                .empty => .{ "Writing stopped before the end.", "Its message is empty. Try again.", "Not Written" },
+                .unknown => .{ "Writing stopped at the first page.", "Its message may be empty now.", "Not Verified" },
+            },
             .unknown => .{ "The result is unknown.", "Hold the same tag again to read it.", "Not Verified" },
         };
         const percent: u8 = if (self.plan.count == 0) 0 else @intCast(self.written * 100 / self.plan.count);
@@ -1373,10 +1557,12 @@ pub const Nfc = struct {
 
     fn tapCard(self: *const Nfc, ui: *kit.Ui) void {
         const left_s = (self.card_left_ms + 999) / 1000;
+        // Under several lines of kinds the seconds go beside the first line, in small figures.
+        const is_tight = self.kindLines() > 1;
         ui.add(.{
             self.shareHeader(ui),
-            line(ui, "Hold a phone near the cap.", .name),
-            ui.row().gap(.medium).alignment(.end).paddingX(.small).children(.{
+            if (is_tight) field(ui, "Hold a phone near the cap.", ui.print("{d:0>2} s", .{left_s}), .highlight) else line(ui, "Hold a phone near the cap.", .name),
+            if (is_tight) null else ui.row().gap(.medium).alignment(.end).paddingX(.small).children(.{
                 ui.textf("{d:0>2}", .{left_s}).font(.clock).color(.highlight),
                 ui.text("Seconds Left").paddingBottom(.tiny),
             }),
@@ -1637,6 +1823,7 @@ var test_screen: Nfc = undefined;
 var test_leaving: Nfc = undefined;
 var test_canvas: kit.Canvas = .{};
 var test_plan: type2.Plan = .{};
+var test_message: [type2.max_bytes]u8 = undefined;
 var test_paths: [2][1024]u8 = undefined;
 
 /// The sample folder, from the app's folder or from the repository's.
@@ -1691,7 +1878,7 @@ fn imageOf(name: []const u8) *readers.Image {
 
 fn messageOf(image: *const readers.Image) []const u8 {
     const memory = image.memory[0..image.len];
-    return type2.message(memory, type2.read(memory) catch return "");
+    return type2.message(memory, type2.read(memory) catch return "", &test_message);
 }
 
 /// Why the largest tag can't take the message to share, or nothing.
@@ -1732,6 +1919,37 @@ fn expectHelp(subject: anytype, key: []const u8) !void {
         if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
     };
     try std.testing.expect(found);
+}
+
+/// Lays out a frame and checks that every text shows whole and every part has its place.
+fn expectWhole(screen: *const Nfc) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    screen.view(&ui);
+    ui.end();
+    try std.testing.expectEqual(null, ui.problem);
+    for (0..ui.count) |index| {
+        const element = ui.element(@intCast(index));
+        if (element.content != .text) continue;
+        // The header has only the start of a message, as Read shows it whole.
+        if (std.mem.indexOf(u8, screen.shareMessage(), element.content.text[@min(element.content.text.len, 12)..]) != null) continue;
+        if (element.resolved.font.face().measure(element.content.text) <= element.rect.w or element.style.wrap) continue;
+        std.debug.print("cut: {s}\n", .{element.content.text});
+        return error.Cut;
+    }
+}
+
+/// Whether a frame has a text with this in it.
+fn shows(screen: *const Nfc, text: []const u8) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    screen.view(&ui);
+    ui.end();
+    for (0..ui.count) |index| {
+        const element = ui.element(@intCast(index));
+        if (element.content == .text and std.mem.indexOf(u8, element.content.text, text) != null) return true;
+    }
+    return false;
 }
 
 /// Starts a new text with the keys, as far as Share.
@@ -1821,7 +2039,7 @@ test "every kind is read, then shared by writing and by tap, record for record" 
         try std.testing.expectEqual(View.tap, screen.view_kind);
         try std.testing.expectEqualSlices(u8, original, test_simulator.card().?);
         renderBoth(screen);
-        test_simulator.phoneRead(true);
+        test_simulator.phoneRead(.read_complete);
         screen.tick(100);
         try std.testing.expectEqual(Note.card_read, screen.note);
         try std.testing.expectEqual(null, test_simulator.card());
@@ -2301,7 +2519,7 @@ test "a temporary card ends after one complete read, 30 seconds, or Esc" {
         _ = pressNamed(screen, .enter);
         try std.testing.expect(test_simulator.card() != null);
         // A phone that leaves before the end of the message doesn't end the card.
-        test_simulator.phoneRead(false);
+        test_simulator.phoneRead(.read_partial);
         screen.tick(100);
         try std.testing.expectEqual(View.tap, screen.view_kind);
         switch (ending) {
@@ -2624,6 +2842,384 @@ test "a tag with a message is overwritten only after its own question" {
     try std.testing.expectEqualSlices(u8, messageOf(imageOf("02-link.tag")), messageOf(imageOf("01-note.tag")));
 }
 
+/// Shares the link over the note, as far as the first look for a page to write.
+fn startOverwrite(screen: *Nfc) !*readers.Image {
+    tapSample(screen, "02-link.tag");
+    _ = pressCharacter(screen, 's');
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, "01-note.tag");
+    try std.testing.expectEqual(Step.overwrite, screen.step);
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.writing, screen.step);
+    return imageOf("01-note.tag");
+}
+
+test "a tag with reserved memory is read, but never written" {
+    const screen = startSamples();
+    var buffer: [type2.max_bytes]u8 = undefined;
+    const index = test_simulator.add("reserved.tag", type2.reservedTag(&buffer)).?;
+    const before = test_simulator.images[index];
+    tapSample(screen, "reserved.tag");
+    try std.testing.expect(shows(screen, "Not Writable"));
+    try expectWhole(screen);
+    tapSample(screen, "01-note.tag");
+    writeTo(screen, "reserved.tag");
+    try std.testing.expectEqual(Step.reserved, screen.step);
+    try expectWhole(screen);
+    _ = pressNamed(screen, .enter);
+    screen.tick(40);
+    try std.testing.expectEqual(0, test_simulator.pages_written);
+    try std.testing.expectEqualSlices(u8, before.memory[0..before.len], test_simulator.images[index].memory[0..before.len]);
+}
+
+test "a write that took no page changed nothing, and the tag gets its question again" {
+    const screen = startSamples();
+    const image = try startOverwrite(screen);
+    const before = image.*;
+    test_simulator.remove();
+    screen.tick(40);
+    try std.testing.expectEqual(Step.removed, screen.step);
+    try std.testing.expect(shows(screen, "Nothing on the tag has changed."));
+    try expectWhole(screen);
+    test_leaving = screen.*;
+    _ = pressNamed(&test_leaving, .esc);
+    try std.testing.expectEqual(Note.write_cancelled, test_leaving.note);
+    tapSample(screen, "01-note.tag");
+    try std.testing.expectEqual(Step.overwrite, screen.step);
+    try std.testing.expectEqual(.cancel, screen.question.selected);
+    try std.testing.expectEqual(0, test_simulator.pages_written);
+    try std.testing.expectEqualSlices(u8, before.memory[0..before.len], image.memory[0..image.len]);
+}
+
+test "only the exact rest of a write is covered without the question" {
+    const screen = startSamples();
+    var image = try startOverwrite(screen);
+    // One page of the write is there, but not the first ones, so something else put it there.
+    test_simulator.remove();
+    screen.tick(40);
+    const third = screen.plan.write(2);
+    image.memory[third.page * 4 ..][0..4].* = third.bytes;
+    tapSample(screen, "01-note.tag");
+    try std.testing.expectEqual(Step.overwrite, screen.step);
+
+    // The rest with one more byte changed by somebody else.
+    test_simulator = test_originals;
+    screen.view_kind = .read;
+    image = try startOverwrite(screen);
+    screen.tick(40);
+    test_simulator.remove();
+    screen.tick(40);
+    try std.testing.expect(shows(screen, "Its message is empty. Try again."));
+    image.memory[100] = 0xAB;
+    tapSample(screen, "01-note.tag");
+    try std.testing.expectEqual(Step.overwrite, screen.step);
+    image.memory[100] = 0;
+    tapSample(screen, "01-note.tag");
+    // It was forgotten when the question came, so this one is asked about as well.
+    try std.testing.expectEqual(Step.overwrite, screen.step);
+
+    // The exact rest stays one, also after it was looked at.
+    test_simulator = test_originals;
+    screen.view_kind = .read;
+    image = try startOverwrite(screen);
+    screen.tick(40);
+    test_simulator.remove();
+    screen.tick(40);
+    for (0..2) |_| {
+        tapSample(screen, "01-note.tag");
+        try std.testing.expectEqual(Step.confirm, screen.step);
+        try std.testing.expect(screen.is_rest);
+        test_simulator.remove();
+        screen.poll();
+    }
+    // Written whole, it is no rest any more.
+    tapSample(screen, "01-note.tag");
+    _ = pressNamed(screen, .enter);
+    while (screen.step == .writing) screen.tick(40);
+    try std.testing.expectEqual(Step.done, screen.step);
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.same, screen.step);
+    try std.testing.expect(!screen.is_rest);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(Note.choose, screen.note);
+}
+
+test "a first page without an answer says that it isn't known, and the tag settles it" {
+    const chips = @import("st25r3916.zig");
+    // The page was lost, or only its answer.
+    for ([_]bool{ false, true }) |is_taken| {
+        _ = startSamples();
+        const image = imageOf("01-note.tag");
+        var chip: chips.FakeChip = .{ .uid = .{ 0x04, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC } };
+        var device = try chips.startFake(&chip);
+        chip.memory = image.memory[0..image.len];
+        test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+        const screen = &test_screen;
+        screen.poll();
+        shareNote(screen, "Hi");
+        _ = pressNamed(screen, .enter);
+        try std.testing.expectEqual(Step.overwrite, screen.step);
+        _ = pressCharacter(screen, 'c');
+        _ = pressNamed(screen, .enter);
+        try std.testing.expectEqual(Step.writing, screen.step);
+        // As if the tag left between the look for it and the first page.
+        chip.writes_left = 0;
+        screen.writeSome();
+        try std.testing.expectEqual(Step.removed, screen.step);
+        try std.testing.expect(shows(screen, "Its message may be empty now."));
+        try expectWhole(screen);
+        test_leaving = screen.*;
+        _ = pressNamed(&test_leaving, .esc);
+        try std.testing.expectEqual(Note.write_unknown, test_leaving.note);
+        try expectWhole(&test_leaving);
+        const first = screen.plan.write(0);
+        if (is_taken) image.memory[first.page * 4 ..][0..4].* = first.bytes;
+        for (0..5) |_| screen.tick(250);
+        chip.writes_left = null;
+        for (0..5) |_| screen.tick(250);
+        try std.testing.expectEqual(if (is_taken) Step.confirm else Step.overwrite, screen.step);
+    }
+}
+
+test "after Esc and after a write every byte of the tag is checked" {
+    const screen = startSamples();
+    // The tag keeps the old pages wrong when they come back.
+    var image = try startOverwrite(screen);
+    const before = image.*;
+    screen.tick(40);
+    test_simulator.garble_writes = true;
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(!std.mem.eql(u8, before.memory[0..before.len], image.memory[0..image.len]));
+    try std.testing.expectEqual(Note.write_failed, screen.note);
+    try expectWhole(screen);
+
+    // A byte behind the message isn't what the write made of it.
+    test_simulator = test_originals;
+    screen.view_kind = .read;
+    image = try startOverwrite(screen);
+    screen.tick(40);
+    image.memory[100] = 0xDB;
+    while (screen.step == .writing) screen.tick(40);
+    try std.testing.expectEqualStrings(screen.shareMessage(), messageOf(image));
+    try std.testing.expectEqual(Step.failed, screen.step);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(Note.write_failed, screen.note);
+}
+
+test "a tag that leaves while its pages come back isn't said to be unchanged" {
+    const chips = @import("st25r3916.zig");
+    // How many pages come back before it goes, of the four that were written.
+    for ([_]struct { usize, Note }{ .{ 1, .write_unfinished }, .{ 3, .write_unknown }, .{ 4, .write_unknown } }) |case| {
+        _ = startSamples();
+        const image = imageOf("01-note.tag");
+        var chip: chips.FakeChip = .{ .uid = .{ 0x04, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC } };
+        var device = try chips.startFake(&chip);
+        chip.memory = image.memory[0..image.len];
+        test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+        const screen = &test_screen;
+        screen.poll();
+        shareNote(screen, "The hall is closed on Monday");
+        _ = pressNamed(screen, .enter);
+        _ = pressCharacter(screen, 'c');
+        _ = pressNamed(screen, .enter);
+        screen.tick(40);
+        try std.testing.expectEqual(Step.writing, screen.step);
+        try std.testing.expectEqual(4, screen.written);
+        chip.writes_left = case[0];
+        try std.testing.expectEqual(case[1], screen.undoWrite());
+    }
+}
+
+test "an edit that wasn't in the shared message is dropped only after a question" {
+    const screen = startSamples();
+    tapSample(screen, "13-three-records.tag");
+    _ = pressCharacter(screen, 'e');
+    typeKeys(screen, " new");
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .esc);
+    // Only the link goes to a phone.
+    _ = pressCharacter(screen, 'c');
+    const shareToPhone = struct {
+        fn run(nfc: *Nfc, event: readers.CardEvent) void {
+            _ = pressCharacter(nfc, 's');
+            _ = pressCharacter(nfc, 'x');
+            _ = pressNamed(nfc, .enter);
+            test_simulator.phoneRead(event);
+            nfc.tick(100);
+            _ = pressNamed(nfc, .esc);
+        }
+    }.run;
+    shareToPhone(screen, .read_complete);
+    try std.testing.expectEqual(Note.card_read, screen.note);
+    try std.testing.expect(screen.hasUnsent());
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(screen.asking_drop);
+    _ = pressNamed(screen, .enter);
+    // So does a new text, which has nothing to do with the edit.
+    shareNote(screen, "Hi");
+    screen.method = .tap;
+    _ = pressNamed(screen, .enter);
+    test_simulator.phoneRead(.read_complete);
+    screen.tick(100);
+    for (0..3) |_| _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(View.read, screen.view_kind);
+    try std.testing.expect(screen.hasUnsent());
+    // A phone that may not have it doesn't count.
+    _ = pressCharacter(screen, 'z');
+    shareToPhone(screen, .read_unconfirmed);
+    try std.testing.expectEqual(Note.card_unconfirmed, screen.note);
+    try std.testing.expect(screen.hasUnsent());
+    // With two edits both have to go, one by one or together.
+    _ = pressCharacter(screen, 'c');
+    _ = pressCharacter(screen, 'e');
+    typeKeys(screen, "/new");
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .esc);
+    _ = pressCharacter(screen, 'z');
+    shareToPhone(screen, .read_complete);
+    try std.testing.expect(screen.hasUnsent());
+    _ = pressCharacter(screen, 'c');
+    shareToPhone(screen, .read_complete);
+    try std.testing.expect(!screen.hasUnsent() and screen.edited_len != null);
+    // Opened again without a change it is still shared, and with one it isn't.
+    _ = pressCharacter(screen, 'e');
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(!screen.hasUnsent());
+    _ = pressNamed(screen, .esc);
+    _ = pressCharacter(screen, 'e');
+    typeKeys(screen, "er");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.hasUnsent());
+    // The whole tag has every edit in it.
+    _ = pressCharacter(screen, 'c');
+    screen.method = .tap;
+    _ = pressNamed(screen, .enter);
+    test_simulator.phoneRead(.read_complete);
+    screen.tick(100);
+    _ = pressNamed(screen, .esc);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(!screen.asking_drop);
+    try std.testing.expectEqual(null, screen.edited_len);
+}
+
+test "after a write to the tag that shows, Read and Share have what is on it now" {
+    const screen = startSamples();
+    const name = "13-three-records.tag";
+    const Case = struct { other_edit: bool, target: []const u8 };
+    for ([_]Case{
+        .{ .other_edit = false, .target = name },
+        .{ .other_edit = true, .target = name },
+        .{ .other_edit = true, .target = "09-blank-ntag216.tag" },
+    }) |case| {
+        test_simulator = test_originals;
+        screen.view_kind = .read;
+        screen.dropEdits();
+        tapSample(screen, name);
+        const old = imageOf(name).*;
+        if (case.other_edit) {
+            _ = pressCharacter(screen, 'e');
+            typeKeys(screen, " new");
+            _ = pressNamed(screen, .enter);
+            _ = pressNamed(screen, .esc);
+        }
+        _ = pressCharacter(screen, 'c');
+        _ = pressCharacter(screen, 'e');
+        typeKeys(screen, "/new");
+        _ = pressNamed(screen, .enter);
+        // Only the link goes to the tag, in the place of all three records.
+        if (std.mem.eql(u8, case.target, name)) {
+            _ = pressNamed(screen, .enter);
+            _ = pressCharacter(screen, 'c');
+        } else {
+            _ = pressNamed(screen, .enter);
+            tapSample(screen, case.target);
+        }
+        _ = pressNamed(screen, .enter);
+        while (screen.step == .writing) screen.tick(40);
+        try std.testing.expectEqual(Step.done, screen.step);
+        const is_same = std.mem.eql(u8, case.target, name);
+        try std.testing.expectEqualStrings(if (is_same) messageOf(imageOf(name)) else messageOf(&old), screen.tagMessage());
+        _ = pressNamed(screen, .enter);
+        _ = pressNamed(screen, .esc);
+        try std.testing.expectEqual(View.read, screen.view_kind);
+        // An edit that wasn't sent stays, with the records around it.
+        try std.testing.expectEqual(case.other_edit, screen.edited_len != null);
+        try std.testing.expectEqual(case.other_edit, screen.hasUnsent());
+        try std.testing.expectEqual(@as(usize, if (case.other_edit) 3 else 1), screen.recordCount());
+        renderBoth(screen);
+        _ = pressCharacter(screen, 's');
+        if (!case.other_edit) try std.testing.expectEqualStrings(messageOf(imageOf(name)), screen.shareMessage());
+        _ = pressNamed(screen, .esc);
+    }
+}
+
+test "a new event has the date of where the user is" {
+    const screen = startSamples();
+    // Together they are 26 hours apart, so one of them has another date than UTC.
+    for ([_][]const u8{ "ABC12", "ABC-14" }) |rule| {
+        screen.* = .{ .io = std.testing.io, .zone = .{ .rule = try .parse(rule) } };
+        const before = screen.zone.local(std.Io.Clock.real.now(std.testing.io).toSeconds()).date();
+        screen.showDraft(.event, 1);
+        const after = screen.zone.local(std.Io.Clock.real.now(std.testing.io).toSeconds()).date();
+        const proposed = try kit.Date.parse(screen.draft.editors[1].text());
+        try std.testing.expect(std.meta.eql(proposed, before) or std.meta.eql(proposed, after));
+    }
+}
+
+test "before a whole tag is shared, every kind of record in it shows" {
+    const screen = startSamples();
+    tapSample(screen, "13-three-records.tag");
+    _ = pressCharacter(screen, 's');
+    _ = pressCharacter(screen, 'c');
+    try std.testing.expect(shows(screen, "3 Records"));
+    try std.testing.expect(shows(screen, "NDEF Text (2), HTTPS Link"));
+    try expectWhole(screen);
+
+    // Eight records with the longest names, and with none twice.
+    const uri = struct {
+        fn of(comptime text: []const u8) ndef.Record {
+            return .{ .tnf = .well_known, .type = "U", .payload = "\x00" ++ text };
+        }
+    }.of;
+    const records = [_]ndef.Record{
+        .{ .tnf = .external, .type = "example.org:thing", .payload = "x" }, .{ .tnf = .media, .type = "text/vcard", .payload = "x" },
+        uri("https://a"),                                                   uri("mailto:a"),
+        uri("tel:1"),                                                       uri("http://a"),
+        .{ .tnf = .well_known, .type = "T", .payload = "\x02enHi" },        uri("sms:1"),
+    };
+    var bytes: [256]u8 = undefined;
+    const whole = try ndef.write(&records, &bytes);
+    @memcpy(screen.share[0..whole.len], whole);
+    screen.share_len = whole.len;
+    // In any order they need three lines at most.
+    var orders: std.Random.DefaultPrng = .init(7);
+    for (0..100) |_| {
+        var mixed = records;
+        orders.random().shuffle(ndef.Record, &mixed);
+        var mixed_bytes: [256]u8 = undefined;
+        const kinds_found: Nfc.Kinds = .of(try ndef.parse(try ndef.write(&mixed, &mixed_bytes)));
+        try std.testing.expect(kinds_found.lines() <= 3);
+        for (kinds_found.used) |used| try std.testing.expect(used <= line_chars + 1);
+    }
+    for ([_]View{ .share, .write, .tap }) |view| {
+        screen.view_kind = view;
+        for (std.enums.values(Step)) |step| {
+            if (view != .write or step == .overwrite) continue;
+            screen.step = step;
+            try expectWhole(screen);
+        }
+        screen.step = .waiting;
+        for (std.enums.values(Note)) |note| {
+            screen.note = note;
+            if (view == .share) try expectWhole(screen);
+        }
+        try expectWhole(screen);
+        for ([_][]const u8{ "Other Record", "Broken Record", "HTTPS Link", "Email Link", "Phone Link", "HTTP Link", "NDEF Text", "SMS Link" }) |kind| try std.testing.expect(shows(screen, kind));
+    }
+}
+
 test "the question fits whatever the tag has" {
     const screen = startSamples();
     var text: [400]u8 = @splat('w');
@@ -2715,7 +3311,7 @@ test "a note in Pinyin is shared by tap" {
     const shared = try noteOf(test_simulator.card().?, &buffer);
     try std.testing.expectEqualStrings("\u{4f60}\u{597d}", shared.text);
     try std.testing.expectEqualStrings("zh", shared.language);
-    test_simulator.phoneRead(true);
+    test_simulator.phoneRead(.read_complete);
     screen.tick(100);
     try std.testing.expectEqual(Note.card_read, screen.note);
 }
@@ -2887,7 +3483,7 @@ test "the field goes off when NFC leaves the front, and comes back with it" {
     screen.focused(false);
     try std.testing.expect(!chip.hasField());
     try std.testing.expectEqual(Step.removed, screen.step);
-    try std.testing.expectEqual(0, type2.message(chip.memory.?, try type2.read(chip.memory.?)).len);
+    try std.testing.expectEqual(0, type2.message(chip.memory.?, try type2.read(chip.memory.?), &test_message).len);
 
     // Another reader is near on the return: the field stays off until it has gone.
     chip.has_other_field = true;
@@ -2998,7 +3594,7 @@ test "random keys, taps and reads keep every rule" {
         } else switch (choice - keys.len) {
             0, 1 => test_simulator.tapNext(),
             2 => test_simulator.remove(),
-            3 => test_simulator.phoneRead(random.boolean()),
+            3 => test_simulator.phoneRead(random.enumValue(readers.CardEvent)),
             4 => {
                 screen.focused(false);
                 screen.tick(20);

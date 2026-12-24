@@ -7,7 +7,7 @@ const kit = @import("kit");
 /// How often to look whether Linux has agreed.
 const step_ms = 100;
 /// Linux answers at once, and stops the device by itself after that.
-const answer_ms = 10_000;
+const answer_ms = kit.leaving.answer_ms;
 /// When the device is still on so long after the answer, something is wrong.
 const patience_ms = kit.leaving.patience_ms;
 
@@ -51,6 +51,8 @@ pub const Power = struct {
     theme: kit.BuiltInTheme = .default,
     /// The service that counts on has the screen for good: it is the last program that Linux ends.
     is_last: bool = false,
+    /// How long Linux may take to answer. The tests are shorter.
+    answer_ms: u32 = kit.leaving.answer_ms,
     service: [kit.leaving.Request.max_name]u8 = undefined,
     job: ?kit.Job = null,
     output: [256]u8 = undefined,
@@ -95,7 +97,7 @@ pub const Power = struct {
         self.waited_ms = 0;
         self.job = .init(self.io, &self.output);
         const request: kit.leaving.Request = .init(self.io, self.choice, self.theme);
-        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, answer_ms);
+        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, self.answer_ms);
     }
 
     fn choose(self: *Power) void {
@@ -150,33 +152,43 @@ pub const Power = struct {
         if (self.waited_ms >= patience_ms) self.fail("The device is still on.");
     }
 
-    /// The seconds that are left, large, with what to do. The bar moves too, so that nobody takes the device for frozen.
-    fn viewCount(self: *const Power, b: kit.Builder) kit.Screen {
-        const seconds = if (self.is_last) 0 else kit.leaving.secondsLeft(self.waited_ms);
-        const most = kit.leaving.secondsLeft(0);
+    fn advice(self: *const Power) []const u8 {
         const is_off = self.choice == .turn_off;
-        const advice: []const u8 = if (self.is_last)
-            (if (is_off) "The card is being closed. Slide the power switch off once the screen is dark." else "The card is being closed. The device starts again by itself.")
-        else if (seconds > 0)
-            (if (is_off) "Wait until the screen is dark, or until 0. Then slide the power switch off." else "The device starts again by itself. Leave the power switch on.")
-        else
-            (if (is_off) "Now slide the power switch off." else "It takes a little longer. Leave the power switch on.");
+        if (self.is_last) return if (is_off) "The card is closing. Leave the power switch on until the screen is dark." else "The card is closing. The device starts again by itself.";
+        if (self.waited_ms >= kit.leaving.count_ms) return if (is_off) "It takes longer. Leave the power switch on until the screen is dark." else "It takes longer than usual. Leave the power switch on.";
+        return if (is_off) "Leave the power switch on until the screen is dark." else "The device starts again by itself. Leave the power switch on.";
+    }
+
+    /// The seconds that are left, large, with what to do. The bar moves too, so that nobody takes the device for frozen. When they are
+    /// over, the seconds since then count up. No number says that the card is closed: only the dark screen does.
+    fn viewCount(self: *const Power, b: kit.Builder) kit.Screen {
+        const seconds = kit.leaving.secondsLeft(self.waited_ms);
+        const most = kit.leaving.secondsLeft(0);
+        const over = (self.waited_ms -| kit.leaving.count_ms) / 1000 + 1;
+        const is_off = self.choice == .turn_off;
         // Without a title bar: the service that counts on doesn't know the battery or Wi-Fi.
-        return .{ .body = b.column(.{
-            b.text(if (is_off) "Turning Off" else "Restarting").color(.highlight),
-            b.text("Apps save and close, and everything is written to the card.").wrap().color(.name),
-            b.row(.{
-                b.textf("{d}", .{seconds}).font(.clock).color(.highlight).width(40),
-                b.progress(@intCast((most - seconds) * 100 / most), .{}).grow(),
-            }).alignment(.center).gap(.medium),
-            b.text(advice).wrap(),
-        }).gap(.medium).padding(.large).justify(.center).grow() };
+        return .{
+            .body = b.column(.{
+                b.text(if (is_off) "Turning Off" else "Restarting").color(.highlight),
+                b.text("Apps save and close, and everything is written to the card.").wrap().color(.name),
+                b.row(.{
+                    // Whoever draws last can't count on, and a number that stands still looks like a device that hangs.
+                    if (self.is_last) null else if (seconds > 0) b.textf("{d}", .{seconds}).font(.clock).color(.highlight).width(40) else b.row(.{
+                        // The font of the clock only has digits.
+                        b.text("+").color(.highlight),
+                        b.textf("{d}", .{over}).font(.clock).color(.highlight),
+                    }).alignment(.center).gap(.small),
+                    b.progress(if (self.is_last) 100 else @intCast((most - seconds) * 100 / most), .{}).grow(),
+                }).alignment(.center).gap(.medium),
+                b.text(self.advice()).wrap(),
+            }).gap(.medium).padding(.large).justify(.center).grow(),
+        };
     }
 
     pub fn view(self: *const Power, b: kit.Builder) kit.Screen {
         if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
-            .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? Wait 15 seconds before you slide the power switch." },
+            .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? Leave the power switch on until the screen is dark." },
             .failed => .{ self.problem.get(), "Settings can do it too, under Power.", "" },
             .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
@@ -249,6 +261,35 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
     try std.testing.expect(power.stage == .failed and power.job == null);
 }
 
+test "a refusal that comes too late ends the count too" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var systemctl: kit.leaving.StandIn = try .init("  *poweroff) sleep 20; exit 1;;");
+    defer systemctl.deinit();
+    var power: Power = .{ .io = std.testing.io, .program = systemctl.program(), .processes = "/nowhere", .answer_ms = 1000 };
+    power.open(.default);
+    press(&power, .enter);
+    try settle(&power);
+    try std.testing.expect(power.stage == .failed);
+    try std.testing.expectEqualStrings("Linux didn't answer.", power.problem.get());
+    const asked = systemctl.asked();
+    const start = std.mem.indexOf(u8, asked, "start ").?;
+    const stop = std.mem.indexOf(u8, asked, "stop ").?;
+    try std.testing.expect(start < std.mem.indexOf(u8, asked, "poweroff\n").? and std.mem.indexOf(u8, asked, "poweroff\n").? < stop);
+    // It is the same count.
+    try std.testing.expectEqualStrings(std.mem.sliceTo(asked[start + "start ".len ..], '\n'), std.mem.sliceTo(asked[stop + "stop ".len ..], '\n'));
+}
+
+test "at no time does the count say that the power may go, only the dark screen does" {
+    var power: Power = .{ .io = std.testing.io, .stage = .leaving, .choice = .turn_off };
+    for ([_]bool{ false, true }) |is_last| {
+        power.is_last = is_last;
+        for (0..patience_ms / 1000 + 1) |second| {
+            power.waited_ms = @intCast(second * 1000);
+            try std.testing.expect(std.mem.endsWith(u8, power.advice(), "the screen is dark."));
+        }
+    }
+}
+
 test "the screen changes with every second, and not in between" {
     const Frame = struct {
         var canvas: kit.Canvas = .{};
@@ -268,7 +309,8 @@ test "the screen changes with every second, and not in between" {
         var power: Power = .{ .io = std.testing.io, .stage = .leaving, .choice = choice };
         _ = Frame.changes(&power);
         var second: u32 = 0;
-        while (second < kit.leaving.count_ms / 1000) : (second += 1) {
+        // It goes on when the device takes longer than usual.
+        while (second < 2 * kit.leaving.count_ms / 1000) : (second += 1) {
             for (1..10) |_| {
                 power.tick(step_ms);
                 try std.testing.expect(!Frame.changes(&power));

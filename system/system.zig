@@ -237,7 +237,7 @@ pub const System = struct {
         var buffer: [32]u8 = undefined;
         const name = if (self.network_name) |read| read(&buffer) else "";
         var lock: Lock = .init(self.values.screen_timeout, name);
-        if (self.cap_seen) |read| lock.cap = .of(read());
+        if (self.cap_seen) |read| lock.cap = .{ .record = read() };
         return lock;
     }
 
@@ -923,8 +923,19 @@ pub const System = struct {
             _ = self.followRemoval(removing, removing.tick(elapsed_ms));
             if (!could and removing.canRemove()) self.home.setRemovable(true);
         }
-        if (self.power) |power| power.tick(elapsed_ms);
-        if (self.lock) |*lock| lock.tick(elapsed_ms);
+        if (self.power) |power| {
+            power.tick(elapsed_ms);
+            // A dark screen means that the power may go, so the screen timeout has to wait.
+            if (builtin.os.tag != .freestanding) if (power.isEnding()) if (self.controls) |controls| {
+                controls.used_at = null;
+            };
+        }
+        if (self.lock) |*lock| {
+            lock.tick(elapsed_ms);
+            if (self.cap_seen) |read| if (lock.wantsCap(elapsed_ms)) {
+                lock.cap = .{ .record = read() };
+            };
+        }
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         switch (self.inFront()) {
             .home => self.home.tick(elapsed_ms),
@@ -1130,6 +1141,56 @@ test "the tab that locks doesn't unlock" {
     tap(&system, .tab);
     tap(&system, .enter);
     try std.testing.expect(system.lock == null);
+}
+
+/// Stands in for what the apps have written down.
+var test_seen: ?kit.cap_record.Seen = null;
+
+fn readTestSeen() ?kit.cap_record.Seen {
+    return test_seen;
+}
+
+test "the lock screen follows the cap that an app finds while it is locked" {
+    test_seen = .{ .cap = .lora, .is_now = false };
+    var system: System = .{ .cap_seen = readTestSeen };
+    send(&system, .tab, true);
+    system.tick(hold_ms);
+    send(&system, .tab, false);
+    try std.testing.expectEqual(test_seen, system.lock.?.cap.record);
+    // Another one is found, nobody has looked, and none is there. The label never has a part of the one before.
+    for ([_]?kit.cap_record.Seen{ .{ .cap = .cc1101, .is_now = true }, null, .{ .cap = .none, .is_now = true }, .{ .cap = .lora, .is_now = true } }) |seen| {
+        const before = system.lock.?.cap.record;
+        test_seen = seen;
+        system.tick(500);
+        try std.testing.expectEqual(before, system.lock.?.cap.record);
+        system.tick(500);
+        try std.testing.expectEqual(seen, system.lock.?.cap.record);
+    }
+    // Dark, it doesn't look. It does as soon as a key lights it.
+    system.lock.?.dark = true;
+    test_seen = null;
+    system.tick(5000);
+    try std.testing.expect(system.lock.?.cap.record != null);
+    system.lock.?.wake();
+    system.tick(20);
+    try std.testing.expectEqual(null, system.lock.?.cap.record);
+}
+
+test "a count to the end of the power keeps the screen lit" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HARDWARE", "none");
+    const values: kit.settings.Values = .{};
+    var controls: kit.DeviceControls = .init(std.testing.io, &environment, null, &values);
+    controls.used_at = 1;
+    var power: Power = .{ .io = std.testing.io, .stage = .leaving, .choice = .turn_off };
+    var system: System = .{ .power = &power, .controls = &controls };
+    system.tick(20);
+    try std.testing.expectEqual(null, controls.used_at);
+    controls.used_at = 1;
+    power.stage = .menu;
+    system.tick(20);
+    try std.testing.expectEqual(1, controls.used_at);
 }
 
 test "what was open is still there after unlocking" {

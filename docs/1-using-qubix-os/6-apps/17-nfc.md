@@ -71,7 +71,7 @@ hexadecimal bytes such as `01 A0 FF`. When you change it, NFC converts what is t
 3. Change it and press **Enter**. Share opens for this record. If the tag has several, **C** takes the whole tag, with your change in it.
 
 The tag itself doesn't change until you write to it. Until then the top line says `Edited`. If the record holds parts that the form can't show, the top line says how many,
-such as `2 other parts stay.`, and they are kept. **Esc** goes back to what the tag says, and asks before it drops your change.
+such as `2 other parts stay.`, and they are kept. **Esc** goes back to what the tag says, and asks before it drops a change that you haven't shared.
 
 | The Form | Back at the Tag |
 | --- | --- |
@@ -86,18 +86,18 @@ Take a tag that you keep for writing, and never a bank, travel or door card.
 3. Hold the tag against the cap. If it still lies there, NFC looks at it at once.
 4. If the tag is blank, NFC says how much room it has. Press **Enter**.
 5. If something is on the tag, NFC says what. **It will be replaced and can't be brought back.** `Cancel` is selected. To go on, choose `Overwrite` with **C** and press **Enter**.
-6. Keep the tag still until you see `Written and verified.` Enter finishes.
+6. Keep the tag still until you see `Written and verified.` Enter finishes. If it is the tag that you read before, Read then shows its new content.
 
 ![NFC says that the tag has the text Open 9 to 6 and 2 more records, and asks before it overwrites it.](../../pictures/nfc-overwrite.png)
 
 If you put another tag there, NFC asks again. A tag can also hold data that isn't a message, such as that of another app. NFC asks then too, but it can't recognise every use of a tag.
 
-To copy a tag, read it, press **S** and go on with step 2. If the tag has several records, NFC copies only the one you were looking at. **C** in Share takes them all, and the
-top line then says `Whole Tag`. Look at each record before you copy the whole tag, because others can read everything on it.
+To copy a tag, read it, press **S** and go on with step 2. If the tag has several records, NFC copies only the one you were looking at. **C** in Share takes them all. The
+top then says `Whole Tag` and lists every kind of record, such as `NDEF Text (2), HTTPS Link`. Look at each record before you copy the whole tag, because others can read everything on it.
 
 | Each Record | The Whole Tag |
 | --- | --- |
-| ![The second of three records is a link to example.org.](../../pictures/nfc-records.png) | ![Share takes the whole tag with all 3 records, and Z takes only one.](../../pictures/nfc-share-all.png) |
+| ![The second of three records is a link to example.org.](../../pictures/nfc-records.png) | ![Share takes the whole tag with all 3 records, two texts and a link, and Z takes only one.](../../pictures/nfc-share-all.png) |
 
 ### Share by Tap
 
@@ -123,13 +123,20 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 | `It will be replaced and can't be brought back.` | The tag isn't blank. Choose `Cancel`, unless you know that nobody needs what is on it. |
 | `It is 300 bytes, NTAG213 holds 142.` | Take a larger tag, or press Enter to share by tap. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
+| `NFC can't write to this tag safely.` | Some of its memory is reserved, and NFC could damage it. You can still read it. Take another tag, such as an NTAG215. |
 | `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
 | `The result is unknown.` | The tag moved away at the very end. Hold the same tag again: NFC reads it and says whether the message is there. |
-| `Writing stopped before the end.` | The tag moved away, or you left NFC. Hold the tag against the cap again, and press Enter. |
+| `Writing stopped before it began.` | The tag moved away in time, and nothing on it has changed. Hold it there again. |
+| `Writing stopped at the first page.` | The tag moved away at the very start, and its message may be empty now. Hold it there again: NFC looks at it and asks if something is still on it. |
+| `Writing stopped before the end.` | The tag moved away, or you left NFC. Its message is empty now. Hold the tag against the cap again, and press Enter. |
+| `The tag reads back something else.` or `The tag has something else on it.` | The tag didn't keep what was written. Try once more, and take another tag if it stays. |
 | `The phone left too soon. Hold it again.` | Hold the phone still against the cap until it shows the message. |
+| `The phone may have it. Check there.` | The phone left right after the end, and NFC can't tell whether the last part arrived. Look at the phone. If the message isn't there, share it again. |
 | The phone does nothing in Share by Tap. | Turn NFC on in the phone and unlock it. Move its back slowly over the cap: its antenna is often near the top. |
 | `The chip doesn't work as a card now.` | Quit NFC and open it again. If it stays, write a tag instead. |
 | `This is edited. Esc drops it first.` | Another tag would take the place of your change. Share it, or press Esc to drop it. |
+| `NFC can't change a group like this.` | The name of the group has a semicolon in it. Leave the field as it was, or empty it. |
+| `Another title has this language.` | The link has another title in the same language, which NFC can't show. Leave the title as it was. |
 | `It has 900 bytes. A tag holds 868.` | Shorten the message. No tag that NFC works with has more room. |
 
 `/usr/lib/qubix/qubix-nfc --check` in Terminal says what it finds.

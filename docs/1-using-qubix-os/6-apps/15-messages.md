@@ -81,8 +81,8 @@ The two can't hear each other, so everyone needs the same kind of cap.
 
 ![Public shows a text from Ada, one from someone without a name, and yours, marked Sent.](../../pictures/messages-public.png)
 
-Each cap has one official chat app, made by M5Stack. **It has to be new enough.** Version 1.0.1, which comes with many devices, only knows the frequency 868.0 MHz. No place that Messages
-is made for allows it, so the two can't hear each other: nothing arrives, in either direction, and neither app says why. Public is made to work with these versions. They were compared by their code, and not tried over the air yet:
+Each cap has one official chat app, made by M5Stack. **It has to be new enough.** Version 1.0.1, which comes with many devices, only knows the frequency 868.0 MHz, which no place that Messages
+is made for allows. LoRa 1.0.2 has 19 frequencies, and none of them fits. So the two can't hear each other: nothing arrives, in either direction, and neither app says why. Public is made to work with these versions. They were compared by their code, and not tried over the air yet:
 
 | Your Cap | Its Official App | Compared Versions | Package | Source Code |
 | --- | --- | --- | --- | --- |
@@ -90,12 +90,14 @@ is made for allows it, so the two can't hear each other: nothing arrives, in eit
 | CC1101 | **SubG Chat** | 1.0.2 and 1.0.3 | `m5cardputerzero-cap-cc1101-subg-chat` | [Cap-CC1101-SubG-Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat) |
 
 1. The other person updates the app. In the stock launcher they open its settings and choose **Update apps**. The device needs a network for this. The makers also have the packages, for [LoRa](https://github.com/CardputerZero/Cap-LoRa-1262/releases) and for [SubG Chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases).
-2. They look up the version. In a terminal on their device, `dpkg -l 'm5cardputerzero-cap-*'` lists it. With Qubix OS on it, `/usr/lib/qubix/qubix-messages --check` says whether it fits.
+2. They look up the version. In a terminal on their device, `dpkg -l 'm5cardputerzero-cap-*'` lists it. With Qubix OS on it, `/usr/lib/qubix/qubix-messages --check` says whether it fits. It also says what to set there, once a region is chosen in Messages on that device.
 3. Look at the table below. It has what they choose, and **in some places we advise that they only read.**
 4. **For SubG Chat, they first set the app without a cap,** as [below](#set-subg-chat-without-the-cap).
 5. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
 6. In LoRa, they choose the region of the table before they write. You choose the same place in **Region**.
-7. You open **Public** and write. While it is empty, it shows what the other person needs.
+7. You open **Public** and write. While it is empty, it shows what the other person needs, and whether they should only read.
+
+![An empty Public in North America names the app LoRa 1.0.3 or newer and the region US, and says that they should only read.](../../pictures/messages-public-empty.png)
 
 | Your Region | In LoRa | In SubG Chat |
 | --- | --- | --- |
@@ -125,6 +127,10 @@ plug the cap in.** We read these steps in the source code of the app, and haven'
 The radios hear each other in both directions, so your Messages shows it when they write. But Messages lowers its power where the rules ask for it, and the app LoRa sends with 22 dBm in all three regions. As we read the rules, that is
 far too strong for its narrow signal in North America, and may be in Australia. Nobody has measured it, and its makers may know more. Whoever sends has to decide.
 With the CC1101 cap both can write everywhere, as SubG Chat lets them choose the power.
+
+**In Europe the time counts too:** each device may send for 6 minutes in an hour. Messages and the app LoRa from 1.0.3 on count it by themselves. We found nothing in SubG Chat that does, and it also sends its answers. So
+write only now and then there.
+
 [Where This Comes From](../../../apps/messages/README.md#where-this-comes-from) shows how we know what these apps send.
 
 ### Write and Talk in Private
@@ -170,7 +176,8 @@ Each channel keeps its own draft. What you wrote for one never moves to another 
 Only one person can talk at a time. While the other one talks, Talk says `Listening`. You hear it about half a second late,
 also while you are in Chat or in another app.
 
-**Volume:** Messages brings every voice to about the same loudness, so a quiet speaker is easy to follow too. Change it with the volume keys. On headphones it is much quieter than on the speaker, to protect your ears.
+**Volume:** Messages brings every voice to about the same loudness, so a quiet speaker is easy to follow too. Change it with the volume keys. On headphones, over Bluetooth and on a USB sound card it is much quieter than on the
+device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn: over Bluetooth it can take a second.
 
 ## If It Doesn't Work
 

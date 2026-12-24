@@ -129,7 +129,7 @@ pub fn main(init: std.process.Init) !void {
     defer if (nfc.reader == .device) st25r3916.close(&device);
     const environment = init.environ_map;
     variables = environment;
-    nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
+    nfc = .{ .io = init.io, .zone = .load(init.io, environment), .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
     switch (sourceOf(environment)) {
         .samples => |folder| {
             simulator.load(init.io, folder);

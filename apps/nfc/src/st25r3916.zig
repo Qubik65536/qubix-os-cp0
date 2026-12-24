@@ -157,7 +157,8 @@ const misses_allowed = 2;
 /// its first call, and after the call it wants its first answer within 5 ms.
 const look_alone_us = 2000;
 const look_near_us = 100;
-/// How long the tag stays after its message has gone, for a phone that asks for the end again.
+/// How long the tag stays after its message was sent, for a phone that asks for the end again or
+/// shows that it has it.
 const read_grace_us = 500_000;
 
 /// The first byte of a register read: the mode bits 01, then the address.
@@ -203,15 +204,17 @@ const Tag = struct {
 };
 
 pub const Change = enum { arrived, left };
-/// What became of the message that is shared by tap.
-pub const CardEvent = enum(u8) { read_complete, read_partial, failed };
+/// What became of the message that is shared by tap: the phone has it, may have it or left before
+/// its end, or the chip failed.
+pub const CardEvent = enum(u8) { read_complete, read_unconfirmed, read_partial, failed };
 
 /// The device as a tag. A thread has all of it, and the bus, until it is stopped.
 const Listener = struct {
     card: type4.Card = .{},
     is_on: bool = false,
     phase: enum { alone, near, selected, asleep, done } = .alone,
-    read_us: u32 = 0,
+    /// How long ago the whole message was sent.
+    given_us: u32 = 0,
     thread: ?std.Thread = null,
     is_stopping: std.atomic.Value(bool) = .init(false),
     /// 0, or one more than the number of a CardEvent.
@@ -473,13 +476,13 @@ fn DeviceOn(comptime Bus: type) type {
                 if (!std.mem.eql(u8, again.uid.slice(), tag.uid.slice())) return error.TagLost;
             }
             var pages: [16]u8 = undefined;
-            try self.readPages(0, &pages);
-            const total = @min(type2.usedPages(&pages) * type2.page_size, out.len);
+            var total: usize = pages.len;
             var at: usize = 0;
             while (at < total) : (at += pages.len) {
-                if (at > 0) try self.readPages(@intCast(at / type2.page_size), &pages);
-                const count = @min(pages.len, total - at);
-                @memcpy(out[at..][0..count], pages[0..count]);
+                try self.readPages(@intCast(at / type2.page_size), &pages);
+                @memcpy(out[at..][0..@min(pages.len, out.len - at)], pages[0..@min(pages.len, out.len - at)]);
+                // Reserved bytes in the data area move its end back, and the first pages tell.
+                total = @min(type2.usedPages(out[0..@min(at + pages.len, out.len)]) * type2.page_size, out.len);
             }
             return out[0..total];
         }
@@ -548,12 +551,12 @@ fn DeviceOn(comptime Bus: type) type {
             try self.command(.unmask_receiver);
         }
 
-        /// The message has gone whole. The chip answers nobody any more.
-        fn finishCard(self: *Self) !void {
+        /// The whole message was sent. The chip answers nobody any more.
+        fn finishCard(self: *Self, event: CardEvent) !void {
             self.listener.phase = .done;
             try self.command(.stop_all);
             try self.writeRegisters(.operation_control, &.{operation.oscillator});
-            self.listener.say(.read_complete);
+            self.listener.say(event);
         }
 
         /// Takes a frame of the phone from the FIFO, and answers it.
@@ -584,10 +587,15 @@ fn DeviceOn(comptime Bus: type) type {
         /// Looks at the chip once, and does what the phone asks.
         fn serve(self: *Self) !void {
             const listener = &self.listener;
-            const seen = try self.interrupts();
+            var seen = try self.interrupts();
             if (seen & interrupt.left != 0) {
                 std.log.info("nfc: the phone's field went, as a tag the chip was {t}", .{listener.phase});
-                if (listener.card.isRead()) return self.finishCard();
+                // The last word of the phone may have come since the look before.
+                if (seen & interrupt.receive_end != 0 and seen & interrupt.spoiled == 0 and listener.phase == .selected) try self.takeFrame();
+                seen &= ~interrupt.receive_end;
+                if (listener.card.isRead()) return self.finishCard(.read_complete);
+                // It left without a word after the end, so the end may have been lost.
+                if (listener.card.was_given) return self.finishCard(.read_unconfirmed);
                 if (listener.card.isTouched()) listener.say(.read_partial);
                 listener.card.reset();
                 listener.phase = .alone;
@@ -601,6 +609,7 @@ fn DeviceOn(comptime Bus: type) type {
             }
             if (seen & interrupt.selected != 0) {
                 listener.card.reset();
+                listener.given_us = 0;
                 listener.phase = .selected;
                 try self.writeRegisters(.passive_target, &.{passive_target_selected});
             }
@@ -611,14 +620,15 @@ fn DeviceOn(comptime Bus: type) type {
                     try self.command(.unmask_receiver);
                 } else try self.takeFrame();
             }
-            if (listener.card.isRead() and (listener.phase == .asleep or listener.read_us >= read_grace_us)) try self.finishCard();
+            if (listener.card.isRead()) return self.finishCard(.read_complete);
+            if (listener.given_us >= read_grace_us) try self.finishCard(.read_unconfirmed);
         }
 
         /// One look at the chip, and the pause after it.
         fn tend(self: *Self) !void {
             try self.serve();
             const pause: u32 = if (self.listener.phase == .alone) look_alone_us else look_near_us;
-            if (self.listener.card.isRead()) self.listener.read_us += pause;
+            if (self.listener.card.isGiven()) self.listener.given_us += pause;
             self.bus.sleep(pause);
         }
 
@@ -634,7 +644,7 @@ fn DeviceOn(comptime Bus: type) type {
             self.turnOff();
             errdefer self.turnOff();
             self.listener.card = try .init(message);
-            self.listener.read_us = 0;
+            self.listener.given_us = 0;
             self.listener.is_stopping.store(false, .release);
             self.listener.event.store(0, .release);
             try self.listen(id);
@@ -945,6 +955,20 @@ test "a tag is found, read whole, written and lost" {
     try std.testing.expectError(error.TagLost, device.read(&out));
 }
 
+test "a tag with reserved bytes in its data area is read to its end" {
+    var chip: FakeChip = .{};
+    var device = try startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    const tag = type2.reservedTag(&buffer);
+    @memcpy(tag[0..3], chip.uid[0..3]);
+    @memcpy(tag[4..8], chip.uid[3..7]);
+    chip.memory = tag;
+    try std.testing.expectEqual(Change.arrived, device.update().?);
+    var out: [type2.max_bytes]u8 = undefined;
+    // The size in its CC alone would end eight bytes before.
+    try std.testing.expectEqualSlices(u8, tag, try device.read(&out));
+}
+
 test "a tag that takes the place of another gets nothing meant for it" {
     var chip: FakeChip = .{};
     var device = try startFake(&chip);
@@ -1044,6 +1068,53 @@ test "a phone that leaves too soon is said, and the next one reads the message" 
     phone = .{};
     try std.testing.expectEqual(CardEvent.read_complete, device.cardEvent().?);
     try std.testing.expectEqualStrings("Doors open at 6", phone.text());
+}
+
+test "a message whose end may be lost isn't said to be read, and one that arrived isn't given twice" {
+    var phone: Phone = .{ .deaf_every = 7, .leaves_after = 7 };
+    var chip: FakeChip = .{ .phone = &phone };
+    // The seventh answer is the whole message. The phone doesn't hear it and leaves.
+    var device = try startFake(&chip);
+    try device.startCard("Hi there", test_card_id);
+    try std.testing.expectEqual(CardEvent.read_unconfirmed, device.cardEvent().?);
+    try std.testing.expectEqualStrings("", phone.text());
+    try std.testing.expect(!chip.isTag());
+
+    // It got the message and says no more: with its field on, and gone at once.
+    for ([_]Phone{ .{ .ending = .silence }, .{ .leaves_after = 7 } }) |kind| {
+        phone = kind;
+        chip = .{ .phone = &phone };
+        device = try startFake(&chip);
+        try device.startCard("Hi there", test_card_id);
+        const event = for (0..100) |_| {
+            if (device.cardEvent()) |event| break event;
+        } else null;
+        try std.testing.expectEqual(CardEvent.read_unconfirmed, event.?);
+        try std.testing.expectEqualStrings("Hi there", phone.text());
+    }
+
+    // It misses the end, asks again, and then ends the exchange. Or it goes on after the end.
+    for ([_]Phone{ .{ .deaf_every = 7 }, .{ .deaf_every = 7, .repeats_blocks = true }, .{ .ending = .check }, .{ .ending = .again } }) |kind| {
+        phone = kind;
+        chip = .{ .phone = &phone };
+        device = try startFake(&chip);
+        try device.startCard("Hi there", test_card_id);
+        try std.testing.expectEqual(CardEvent.read_complete, device.cardEvent().?);
+        for (0..10) |_| try std.testing.expectEqual(null, device.cardEvent());
+        try std.testing.expectEqual(1, phone.reads);
+        try std.testing.expectEqualStrings("Hi there", phone.text());
+    }
+
+    // Its last word and the end of its field come between two looks at the chip.
+    phone = .{ .ending = .silence };
+    chip = .{ .phone = &phone };
+    device = try startFake(&chip);
+    try device.startCard("Hi there", test_card_id);
+    while (!device.listener.card.isGiven()) try device.tend();
+    @memcpy(chip.fifo[0..3], &[_]u8{ 0xC2, 0xAA, 0x55 });
+    chip.fifo_len = 3;
+    chip.seen |= interrupt.receive_end | interrupt.left;
+    try std.testing.expectEqual(CardEvent.read_complete, device.cardEvent().?);
 }
 
 test "a chip that stops answering is said, and a message that is too long is refused" {

@@ -39,7 +39,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **Region** decides the frequency, the power and the airtime. The app allows 360 seconds in any hour for Europe. It has no
   such limit in North America and Australia, but it records the airtime there too, and that counts after a change to Europe. The first text or turn asks for the region, and Enter alone chooses none.
 - **After a start of the device, and after L in Region,** it only listens until the user presses Enter there. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
-- **Public without texts** names the official app of the cap, the version that it needs and what to choose there.
+- **Public without texts** names the official app of the cap, the version that it needs and what to choose there. It also says whether they may write with it or should only read, or that SubG Chat has to be set before its cap is on.
 
 | Listening | Without the Codec |
 | --- | --- |
@@ -121,6 +121,8 @@ The private channels are our own design, and no other app has them.
 | A text that waits belongs to the region where it was written. After a change of the region it fails. | It would go out by another place's rules, or never reach the one it was for. |
 | Over Sub-GHz in Europe everything is on 433.92 MHz. | Public has to work in both directions with the official app. Its other frequency, 868.000 MHz, is where two bands meet, and a channel has to lie completely inside one (EN 300 220-2, clause 4.2.3), so there Messages could only listen. At 433.92 MHz the EU allows 10 mW for a tenth of the time. The chip sends with less than the 10 dBm of before, but the signal loses 6 dB less on the way, and the hour has ten times the room. |
 | Messages doesn't use 868.0 MHz for the first versions of the official apps. | No region allows it. Listening alone would work one way, which looks like a fault. An empty Public says which version and which setting the other side needs, and `--check` looks at the version on this device. |
+| The advice that they should only read stands on the screen, not just in the guide. | Whoever helps a friend to set up the official app reads the screen first. Without it, the screen would lead them to send with 22 dBm where we think that is too much. |
+| `--check` names no setting as long as no region is chosen. | A setting for the wrong region would send people to a frequency that they may not use. |
 | A word in `QUBIX_MESSAGES_RADIO` that isn't a radio stops the app from using any. | It was taken as if nothing had been asked for. Whoever writes it wants one radio, and the other one could be switched on. |
 | The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
 | The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
@@ -182,6 +184,7 @@ The private channels are our own design, and no other app has them.
 | A turn sounds wherever Messages runs, also behind another app, and isn't kept. Space silences it. | It is like a two-way radio on a desk. |
 | Texts wait while someone talks. | A text takes most of the pause between two packets. |
 | The receiver makes speech louder, not the sender (Dec 23, 2026). | On the speaker it was too quiet. The receiver knows whether it plays on a speaker or in an ear, and voices from older versions get louder too. |
+| Speech is only as loud as for the speaker when nothing speaks against it. An unknown output counts as headphones, and so does a USB sound card. | Too quiet is a nuisance. Too loud in an ear does harm. PipeWire is asked again every half a second, as headphones can connect in the middle of a turn. |
 | Headphones get about 10 dB less, and so does an output that isn't known. | Too loud in an ear does harm. |
 | The mixer of the device stays as it is. | It belongs to every app, and louder settings there would also make Music louder. |
 | The bars show how loud the turn is, 200 ms each. | A row of low bars means that the microphone hears nothing. |

@@ -1,7 +1,8 @@
 //! Makes speech that arrives equally loud, whoever speaks and however far they are from the microphone.
 //!
 //! A person who holds the device in front of them is quiet: nothing on the way from their microphone to our speaker makes them louder.
-//! So this measures how loud the speech is and turns it up or down. In a pause it changes nothing, or it would turn up the noise.
+//! So this measures how loud the speech is and turns it up or down. Sound that is too quiet for speech changes nothing: the gain stays what
+//! it was, so noise alone isn't turned up, but noise in the pauses of a quiet speaker is, together with their voice.
 //! At the end it holds back single peaks, so that nothing is cut off, which would crackle.
 
 const std = @import("std");
@@ -56,6 +57,8 @@ pub const Leveler = struct {
     gain: f32 = 1,
     /// What holds back a peak, 1 for nothing.
     hold: f32 = 1,
+    /// The place that the gain was made for.
+    gained_for: Place = .unknown,
 
     fn measure(self: *Leveler, value: f32) void {
         self.now += (value * value - self.now) * comptime step(0.025);
@@ -71,6 +74,11 @@ pub const Leveler = struct {
         const wanted = power(aim.speech);
         const most = amplitude(aim.gain);
         const peak = amplitude(aim.peak);
+        if (self.gained_for != self.place) {
+            self.gained_for = self.place;
+            // The gain of the speaker must not fade out in someone's ears.
+            if (self.speech) |speech| self.gain = @min(self.gain, most, @sqrt(wanted / speech));
+        }
         for (samples) |*sample| {
             const value = @as(f32, @floatFromInt(sample.*)) / 32768;
             self.measure(value);
@@ -132,7 +140,7 @@ test "quiet and loud speech come out equally loud, louder on the speaker than at
     };
 }
 
-test "a pause and the noise in it aren't turned up" {
+test "noise alone isn't turned up, and a pause changes nothing" {
     var samples: [4 * codec.rate]i16 = undefined;
     var random: std.Random.DefaultPrng = .init(5);
     var leveler: Leveler = .{ .place = .speaker };
@@ -150,6 +158,10 @@ test "a pause and the noise in it aren't turned up" {
     leveler.apply(&samples);
     try std.testing.expectApproxEqAbs(gain, leveler.gain, gain * 0.02);
     try std.testing.expectEqual(0, std.mem.max(i16, &samples));
+    // So noise in a pause gets the gain of the speech before it.
+    for (&samples) |*sample| sample.* = random.random().intRangeAtMost(i16, -32, 32);
+    leveler.apply(&samples);
+    try std.testing.expectApproxEqAbs(noise + 20 * std.math.log10(gain), loudnessOf(&samples).mean, 0.5);
 }
 
 test "a loud peer after a quiet one is held back from the first sample" {
@@ -169,9 +181,19 @@ test "headphones that are plugged in while someone talks get less at once" {
     var leveler: Leveler = .{ .place = .speaker };
     speak(&samples, 0, -20);
     leveler.apply(&samples);
-    leveler.place = .ears;
-    speak(&samples, 0, -20);
-    leveler.apply(&samples);
-    const after = loudnessOf(samples[codec.rate / 20 ..]);
-    try std.testing.expect(after.mean < -19 and after.peak <= -8.9);
+    const gain = leveler.gain;
+    for ([_]Place{ .ears, .unknown }) |place| {
+        leveler.place = .speaker;
+        leveler.gained_for = .speaker;
+        leveler.gain = gain;
+        leveler.place = place;
+        // From the first sample on, 10 dB less than on the speaker.
+        var first = [1]i16{512};
+        leveler.apply(&first);
+        try std.testing.expect(@as(f32, @floatFromInt(first[0])) <= 512 * gain * amplitude(-9.5));
+        speak(&samples, 0, -20);
+        leveler.apply(&samples);
+        const after = loudnessOf(&samples);
+        try std.testing.expect(after.mean < -19 and after.peak <= -8.9);
+    }
 }

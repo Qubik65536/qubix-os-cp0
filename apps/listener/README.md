@@ -57,6 +57,7 @@ from the start at its end.
 | Path or Variable | What It Is |
 | --- | --- |
 | `~/sub-ghz/reading-20261219-140730.txt` | It is what Enter saved from the view, as text. The name has the local time and the content UTC. A second one of the same second gets `-2`, and so on up to `-99`. |
+| `~/.local/state/qubix/cap` | It has the cap that was found last, for the lock screen. The app writes it when the chip answers, also with `--check`. [Where Files Go](../../docs/2-making-apps/06-qubix-command.md#where-files-go) says what is in it. |
 | `QUBIX_RADIO` | It names a recording. Without it, or with `cc1101`, the app uses the chip. |
 | `QUBIX_HARDWARE` | `real` lets the app use the chip in the emulator on a Linux computer, and `none` keeps it away from the chip on the device. |
 

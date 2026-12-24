@@ -63,6 +63,25 @@ pub fn linkLabel(uri: []const u8) []const u8 {
 /// and iCalendar lines.
 pub const Buffer = [4096]u8;
 
+pub const Title = struct {
+    /// Its place among the records of the smart poster.
+    index: usize,
+    text: ndef.Text,
+};
+
+/// The title of a smart poster, which may have one for each language: the first with letters in it
+/// that can be read here, or else an empty one.
+pub fn titleOf(parts: ndef.Message) ?Title {
+    var empty: ?Title = null;
+    for (parts.slice(), 0..) |part, index| {
+        if (!part.isWellKnown("T")) continue;
+        const title: Title = .{ .index = index, .text = ndef.parseText(part.payload) catch continue };
+        if (title.text.text.len > 0) return title;
+        if (empty == null) empty = title;
+    }
+    return empty;
+}
+
 /// What one record shows.
 pub fn fromRecord(record: ndef.Record, buffer: *Buffer) Content {
     if (record.isWellKnown("T")) {
@@ -79,15 +98,13 @@ pub fn fromRecord(record: ndef.Record, buffer: *Buffer) Content {
         // A smart poster holds a message of its own: a URI record and an optional title.
         const inner = ndef.parse(record.payload) catch |err| return .{ .other = .{ .record = record, .problem = err } };
         var link: ?Link = null;
-        var title: []const u8 = "";
         for (inner.slice()) |part| {
             if (part.isWellKnown("U") and link == null) {
                 link = .{ .uri = ndef.expandUri(part.payload, buffer) catch |err| return .{ .other = .{ .record = record, .problem = err } } };
             }
-            if (part.isWellKnown("T") and title.len == 0) title = (ndef.parseText(part.payload) catch continue).text;
         }
         var found = link orelse return .{ .other = .{ .record = record, .problem = error.NoUri } };
-        found.title = title;
+        if (titleOf(inner)) |title| found.title = title.text.text;
         return .{ .link = found };
     }
     if (record.isMedia("text/vcard") or record.isMedia("text/x-vcard")) {

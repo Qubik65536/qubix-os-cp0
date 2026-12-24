@@ -1,8 +1,10 @@
-//! Where the sound of the device comes out: from its speaker, or at someone's ears. An app that makes sound louder has to
+//! Where the sound of an app comes out: from the device's own speaker, or at someone's ears. An app that makes sound louder has to
 //! know, as what is right for the small speaker is far too loud in headphones.
 //!
-//! `pactl get-default-sink` names the output that PipeWire uses, and the plug of the headphones is a switch of an input device.
-//! Nothing here changes a setting. Whatever isn't sure is unknown, and an app takes that like headphones.
+//! PipeWire plays on the output that is chosen, but single streams can be on another one. An app can't tell easily which stream is
+//! its own. So the speaker counts only when the chosen output and every stream are on the device's own sound chip, and no plug
+//! is in it. The plug is a switch of an input device. Nothing here changes a setting. Whatever isn't sure is unknown, and an app takes
+//! that like headphones: also a USB sound card, which can be a headset.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -16,21 +18,52 @@ pub const Place = enum {
     ears,
 };
 
-/// How often to look whether headphones were plugged in or pulled out.
-const jack_ms = 500;
-/// pactl answers within 100 ms on the device.
+/// How often to look whether a plug was put in or pulled out. It takes less than a millisecond.
+const jack_ms = 100;
+/// How often to ask PipeWire again while something plays. Someone can connect headphones in the middle of it. On the device the
+/// answer comes after 110 ms, half of which is work for one of its four cores.
+const ask_ms = 500;
+/// Without an answer for so long the place is unknown.
 const answer_ms = 2000;
+
+/// How PipeWire names the output of the device's own sound chip, which has the speaker and the plug. HDMI is on another chip.
+const own_output = "alsa_output.platform-sound.";
+/// The number of an output for a stream that isn't connected to one yet.
+const no_output = "4294967295";
+/// The chosen output, all outputs, and all streams, with a line between them.
+const question = "pactl get-default-sink && echo - && pactl list short sinks && echo - && pactl list short sink-inputs";
 
 const Sink = enum {
     unknown,
-    /// The device's own sound chip, with the speaker and the plug.
     own,
     bluetooth,
 
     fn parse(name: []const u8) Sink {
         if (std.mem.startsWith(u8, name, "bluez_output.")) return .bluetooth;
-        const is_own = std.mem.startsWith(u8, name, "alsa_output.") and std.mem.indexOf(u8, name, "hdmi") == null;
-        return if (is_own) .own else .unknown;
+        return if (std.mem.startsWith(u8, name, own_output)) .own else .unknown;
+    }
+
+    /// Where the sound goes by the answer to the question.
+    fn of(answer: []const u8) Sink {
+        var parts = std.mem.splitSequence(u8, answer, "\n-\n");
+        const chosen: Sink = .parse(parts.first());
+        if (chosen != .own) return chosen;
+        // An output has its number, its name and more, with tabs in between.
+        var outputs = std.mem.tokenizeScalar(u8, parts.next() orelse return .unknown, '\n');
+        const own = while (outputs.next()) |line| {
+            var words = std.mem.splitScalar(u8, line, '\t');
+            const number = words.first();
+            if (parse(words.next() orelse return .unknown) == .own) break number;
+        } else return .unknown;
+        // A stream has its number and that of its output.
+        var streams = std.mem.tokenizeScalar(u8, parts.next() orelse return .unknown, '\n');
+        while (streams.next()) |line| {
+            var words = std.mem.splitScalar(u8, line, '\t');
+            _ = words.first();
+            const output = words.next() orelse return .unknown;
+            if (!std.mem.eql(u8, output, own) and !std.mem.eql(u8, output, no_output)) return .unknown;
+        }
+        return .own;
     }
 };
 
@@ -71,12 +104,15 @@ pub const Route = struct {
     io: std.Io,
     /// False in an emulator, which has another speaker.
     may_look: bool = false,
+    /// The question, as the arguments of sh. The tests ask something else.
+    question: []const u8 = question,
     sink: Sink = .unknown,
     has_headphones: ?bool = null,
     asking: ?Command = null,
+    /// Since the last question.
     asked_ms: u32 = 0,
     jack_age_ms: u32 = 0,
-    name: [128]u8 = undefined,
+    answer: [4096]u8 = undefined,
     length: usize = 0,
 
     pub fn place(self: *const Route) Place {
@@ -87,35 +123,49 @@ pub const Route = struct {
         };
     }
 
-    /// Looks again, as before something plays. The answer comes over the next ticks, and until then the place is unknown.
+    fn ask(self: *Route) void {
+        self.asked_ms = 0;
+        self.length = 0;
+        self.asking = Command.start(self.io, &.{ "sh", "-c", self.question }, .{}) catch null;
+        if (self.asking == null) self.sink = .unknown;
+    }
+
+    fn giveUp(self: *Route) void {
+        if (self.asking) |*command| command.stop();
+        self.asking = null;
+        self.sink = .unknown;
+    }
+
+    /// Looks for the place, as before something plays. The answer comes over the next ticks, and until then it is unknown. After
+    /// that every tick follows it, until close.
     pub fn look(self: *Route) void {
         self.close();
         if (!self.may_look) return;
         self.has_headphones = hasHeadphones(self.io);
-        self.jack_age_ms = 0;
-        self.asking = Command.start(self.io, &.{ "pactl", "get-default-sink" }, .{}) catch null;
+        self.ask();
     }
 
-    /// Takes what pactl has said so far.
-    fn listen(self: *Route, elapsed_ms: u32) void {
+    /// Takes what the programs have said so far. What was true before stays until they are done.
+    fn listen(self: *Route) void {
         const command = if (self.asking) |*running| running else return;
-        self.asked_ms +|= elapsed_ms;
-        while (true) {
-            const count = command.read(self.name[self.length..]) catch {
+        while (self.length < self.answer.len) {
+            const count = command.read(self.answer[self.length..]) catch {
                 const code = command.wait();
                 self.asking = null;
-                if (code == 0) self.sink = .parse(std.mem.trimEnd(u8, self.name[0..self.length], "\n"));
+                self.sink = if (code == 0) .of(self.answer[0..self.length]) else .unknown;
                 return;
             };
-            self.length += count;
             if (count == 0) break;
+            self.length += count;
         }
-        if (self.asked_ms >= answer_ms or self.length == self.name.len) self.close();
+        if (self.asked_ms >= answer_ms or self.length == self.answer.len) self.giveUp();
     }
 
     pub fn tick(self: *Route, elapsed_ms: u32) void {
-        self.listen(elapsed_ms);
-        if (self.sink != .own) return;
+        if (!self.may_look) return;
+        self.asked_ms +|= elapsed_ms;
+        self.listen();
+        if (self.asking == null and self.asked_ms >= ask_ms) self.ask();
         self.jack_age_ms +|= elapsed_ms;
         if (self.jack_age_ms < jack_ms) return;
         self.jack_age_ms = 0;
@@ -125,15 +175,17 @@ pub const Route = struct {
     /// Forgets the place.
     pub fn close(self: *Route) void {
         if (self.asking) |*command| command.stop();
-        self.* = .{ .io = self.io, .may_look = self.may_look };
+        self.* = .{ .io = self.io, .may_look = self.may_look, .question = self.question };
     }
 };
 
 test "only the device's own output without headphones is the speaker" {
     try std.testing.expectEqual(Sink.own, Sink.parse("alsa_output.platform-sound.stereo-fallback"));
-    try std.testing.expectEqual(Sink.unknown, Sink.parse("alsa_output.platform-3f902000.hdmi.hdmi-stereo"));
+    // Another sound card can be a headset.
+    for ([_][]const u8{ "", "alsa_output.platform-3f902000.hdmi.hdmi-stereo", "alsa_output.usb-Generic_USB_Audio-00.analog-stereo", "alsa_output.platform-sound-2.stereo-fallback" }) |name| {
+        try std.testing.expectEqual(Sink.unknown, Sink.parse(name));
+    }
     try std.testing.expectEqual(Sink.bluetooth, Sink.parse("bluez_output.02_00_00_00_00_01.1"));
-    try std.testing.expectEqual(Sink.unknown, Sink.parse(""));
     var route: Route = .{ .io = std.testing.io };
     try std.testing.expectEqual(Place.unknown, route.place());
     route.sink = .own;
@@ -169,17 +221,66 @@ test "the plug is found by its name" {
     try std.testing.expectEqual(null, findJack(io, "/no/such/folder", &buffer));
 }
 
-test "the answer of a program is read to its end" {
+test "one stream on another output is enough to be unsure" {
+    const outputs = "57\talsa_output.platform-sound.stereo-fallback\tPipeWire\ts32le 2ch 48000Hz\tRUNNING\n80\tbluez_output.02_00_00_00_00_01.1\tPipeWire\ts16le 2ch 48000Hz\tRUNNING\n";
+    const own = "alsa_output.platform-sound.stereo-fallback\n-\n" ++ outputs ++ "-\n";
+    for ([_]struct { []const u8, Sink }{
+        .{ own, .own },
+        .{ own ++ "90\t57\t89\tPipeWire\ts16le 1ch 8000Hz\n", .own },
+        .{ own ++ "90\t57\t89\tPipeWire\ts16le 1ch 8000Hz\n91\t4294967295\t90\tPipeWire\ts16le 1ch 8000Hz\n", .own },
+        .{ own ++ "90\t57\t89\tPipeWire\ts16le 1ch 8000Hz\n91\t80\t90\tPipeWire\ts16le 1ch 8000Hz\n", .unknown },
+        .{ own ++ "90\n", .unknown },
+        .{ "bluez_output.02_00_00_00_00_01.1\n-\n" ++ outputs ++ "-\n90\t57\t89\n", .bluetooth },
+        .{ "alsa_output.usb-Generic_USB_Audio-00.analog-stereo\n-\n" ++ outputs ++ "-\n", .unknown },
+        // Cut short, or no such output.
+        .{ "alsa_output.platform-sound.stereo-fallback\n", .unknown },
+        .{ "alsa_output.platform-sound.stereo-fallback\n-\n" ++ outputs, .unknown },
+        .{ "alsa_output.platform-sound.stereo-fallback\n-\n-\n", .unknown },
+        .{ "", .unknown },
+    }) |case| try std.testing.expectEqual(case[1], Sink.of(case[0]));
+}
+
+/// Ticks until the output is the expected one.
+fn follow(route: *Route, expected: Sink) !void {
+    for (0..400) |_| {
+        if (route.sink == expected) return;
+        route.tick(20);
+        try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    return error.NotFollowed;
+}
+
+test "an output that changes while something plays is noticed, and so is an answer that fails" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
-    for ([_]struct { []const u8, Sink }{ .{ "echo alsa_output.platform-sound.stereo-fallback", .own }, .{ "echo alsa_output.own; exit 1", .unknown }, .{ "exec sleep 9", .unknown } }) |case| {
-        var route: Route = .{ .io = io, .asking = try .start(io, &.{ "sh", "-c", case[0] }, .{}) };
-        for (0..400) |_| {
-            if (route.asking == null) break;
-            route.tick(20);
-            io.sleep(.fromMilliseconds(2), .awake) catch {};
-        }
-        try std.testing.expect(route.asking == null);
-        try std.testing.expectEqual(case[1], route.sink);
-    }
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try directory.dir.realPathFile(io, ".", &path_buffer)];
+    var words: [std.fs.max_path_bytes + 20]u8 = undefined;
+    var route: Route = .{ .io = io, .may_look = true, .question = try std.fmt.bufPrint(&words, "cat '{s}/answer'", .{path}) };
+    defer route.close();
+    const own = "alsa_output.platform-sound.stereo-fallback\n-\n57\talsa_output.platform-sound.stereo-fallback\n-\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "answer", .data = own });
+    route.look();
+    try std.testing.expectEqual(Sink.unknown, route.sink);
+    try follow(&route, .own);
+    // Only the stream moves, and the chosen output stays.
+    try directory.dir.writeFile(io, .{ .sub_path = "answer", .data = own ++ "90\t80\t89\n" });
+    try follow(&route, .unknown);
+    try directory.dir.writeFile(io, .{ .sub_path = "answer", .data = own });
+    try follow(&route, .own);
+    try directory.dir.writeFile(io, .{ .sub_path = "answer", .data = "bluez_output.02_00_00_00_00_01.1\n-\n-\n" });
+    try follow(&route, .bluetooth);
+    try directory.dir.writeFile(io, .{ .sub_path = "answer", .data = own });
+    try follow(&route, .own);
+    try directory.dir.deleteFile(io, "answer");
+    try follow(&route, .unknown);
+    // One that never answers.
+    route.sink = .own;
+    route.giveUp();
+    route.question = "exec sleep 9";
+    route.ask();
+    route.sink = .own;
+    try follow(&route, .unknown);
 }
