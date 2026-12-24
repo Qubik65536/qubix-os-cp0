@@ -78,7 +78,9 @@
 //! While the device turns off or restarts, the count has the screen, and no app gets the press of a key: nobody
 //! would see what it does. An app with a key that has to act then all the same, such as the Lock Screen's, has
 //! `pub fn coveredKey(self: *App, event: kit.KeyEvent) ?kit.Action`, which gets these presses instead. It
-//! returns null for a key that it doesn't want.
+//! returns null for a key that it doesn't want. The repeats and the release of a press that it took come there too, also after
+//! the count. A key that was down before the count stays with handleKey: behind the count its repeats are dropped, and its
+//! release still comes.
 //!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
@@ -511,16 +513,21 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             ticked_at = at;
             if (at > before and try tickApp(io, host, environment, &held, app, @intCast(at - before))) return;
         };
-        // The release of a key that was dropped is dropped too, as the app hasn't seen its press.
-        if (event == .key and event.key.down and host.isCovered(io)) {
-            if (@hasDecl(App, "coveredKey")) if (held.filter(event.key)) |key| {
-                if (app.coveredKey(key)) |action| {
-                    if (try act(io, host, environment, &held, app, action)) return;
-                    needs_frame = true;
-                } else held.drop(key.key);
-            };
+        const is_press = event == .key and event.key.phase() == .press;
+        const is_covered = event == .key and event.key.down and host.isCovered(io);
+        // Whoever took the press gets the rest of the key, or a tap would look like a hold: its release can come after the count,
+        // or while the help is open.
+        if (@hasDecl(App, "coveredKey")) if (event == .key and if (is_press) is_covered else held.isCovered(event.key.key)) {
+            const action = app.coveredKey(event.key);
+            if (!is_press or action != null) held.cover(event.key);
+            if (action) |wanted| {
+                if (try act(io, host, environment, &held, app, wanted)) return;
+                needs_frame = true;
+            }
             continue;
-        }
+        };
+        // The app hasn't seen this press, so its release is dropped later. One that it saw before is still down for it.
+        if (is_covered) continue;
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (advice.is_open) {
@@ -1127,48 +1134,101 @@ test "Fn+J saves the screen of the app in front, and the first key in the dark o
     try std.testing.expectEqual(null, try entries.next(io));
 }
 
-/// A Listener that uses one key behind the count.
-const Covered = struct {
-    listener: Listener = .{},
+/// Listeners for the tests of the count, which a tick starts and the next one ends. It takes Esc and Tab behind the count.
+const Counted = struct {
+    /// The display, as the count has it open.
+    display: std.Io.File,
+    is_counting: bool = false,
+    seen: Listener = .{},
+    behind: Listener = .{},
 
-    pub fn handleKey(self: *Covered, event: events.KeyEvent) Action {
-        return self.listener.handleKey(event);
+    pub fn handleKey(self: *Counted, event: events.KeyEvent) Action {
+        return self.seen.handleKey(event);
     }
 
-    pub fn coveredKey(self: *Covered, event: events.KeyEvent) ?Action {
-        return if (event.is(.esc)) self.listener.handleKey(event) else null;
+    pub fn coveredKey(self: *Counted, event: events.KeyEvent) ?Action {
+        if (!event.is(.esc) and !event.is(.tab)) return null;
+        return self.behind.handleKey(event);
     }
 
-    pub fn render(_: *const Covered, _: *canvases.Canvas, _: Context) void {}
+    pub fn view(_: *const Counted, ui: *Ui) void {
+        ui.title("Counted");
+        ui.hint("Esc", "Back");
+    }
+
+    pub fn tickInterval(_: *const Counted) ?u32 {
+        return 1000;
+    }
+
+    pub fn tick(self: *Counted, _: u32) void {
+        const io = std.testing.io;
+        if (self.is_counting) self.display.unlock(io) else std.debug.assert(self.display.tryLock(io, .exclusive) catch false);
+        self.is_counting = !self.is_counting;
+    }
 };
 
-test "while the count has the display, a key does nothing but what the app wants of it" {
+/// The same without a key of its own behind the count, as most apps are.
+const Deaf = struct {
+    counted: Counted,
+
+    pub fn handleKey(self: *Deaf, event: events.KeyEvent) Action {
+        return self.counted.handleKey(event);
+    }
+
+    pub fn view(self: *const Deaf, ui: *Ui) void {
+        self.counted.view(ui);
+    }
+
+    pub fn tickInterval(self: *const Deaf) ?u32 {
+        return self.counted.tickInterval();
+    }
+
+    pub fn tick(self: *Deaf, elapsed_ms: u32) void {
+        self.counted.tick(elapsed_ms);
+    }
+};
+
+test "behind the count a key does nothing but what the app wants of it, and whoever took the press gets the release" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
-    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = "key down c\nkey repeat c\nkey up c\nkey down esc\nkey up esc\n" });
     try directory.dir.writeFile(io, .{ .sub_path = "frame", .data = "" });
-    for ([_]bool{ true, false }) |is_counting| {
-        // Each program opens the display for itself.
-        const count = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
-        defer count.close(io);
-        if (is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
-        const display = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
-        defer display.close(io);
-        var listener: Listener = .{};
-        var covered: Covered = .{};
-        inline for (.{ &listener, &covered }) |app| {
+    // The keys, what handleKey gets, and what coveredKey gets. A tick starts and ends the count.
+    for ([_][3][]const u8{
+        .{ "key down c\nkey repeat c\nkey up c\nkey down esc\nkey up esc\n", "c+c=c-e+e-", "" },
+        .{ "tick 1\nkey down c\nkey repeat c\nkey up c\nkey down esc\nkey repeat esc\nkey up esc\ntick 1\nkey down c\n", "c+", "e+e=e-" },
+        // It went down before the count: the repeats wait, and the release comes.
+        .{ "key down f\ntick 1\nkey repeat f\nkey up f\ntick 1\n", "f+f-", "" },
+        .{ "key down f\ntick 1\nkey repeat f\ntick 1\nkey repeat f\nkey up f\n", "f+f=f-", "" },
+        .{ "key down esc\ntick 1\nkey repeat esc\nkey up esc\ntick 1\n", "e+e-", "" },
+        // It went down behind the count and comes up after it.
+        .{ "tick 1\nkey down c\nkey down tab\ntick 1\nkey repeat c\nkey up c\nkey repeat tab\nkey up tab\n", "", "t+t=t-" },
+        // The help lies over the app, or opens and closes while the key is down.
+        .{ "key down help\nkey up help\ntick 1\nkey down tab\nkey up tab\ntick 1\nkey down x\n", "", "t+t-" },
+        .{ "tick 1\nkey down tab\ntick 1\nkey down help\nkey up help\nkey down esc\nkey up esc\nkey up tab\n", "", "t+t-" },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = case[0] });
+        inline for (.{ true, false }) |takes_keys| {
+            // Each program opens the display for itself.
+            const count = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+            defer count.close(io);
+            const display = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+            defer display.close(io);
             const keys = try directory.dir.openFile(io, "keys", .{});
             defer keys.close(io);
             var host: Host = .{ .emulator = .{ .framebuffer = display, .input = .{ .file = keys } } };
             var environment: Environment = .init();
-            try loop(io, &host, &environment, app, true);
+            var counted: Counted = .{ .display = count };
+            var deaf: Deaf = .{ .counted = .{ .display = count } };
+            if (takes_keys) try loop(io, &host, &environment, &counted, true) else try loop(io, &host, &environment, &deaf, true);
+            const heard = if (takes_keys) &counted else &deaf.counted;
+            try std.testing.expectEqualStrings(case[1], heard.seen.heard[0..heard.seen.count]);
+            try std.testing.expectEqualStrings(if (takes_keys) case[2] else "", heard.behind.heard[0..heard.behind.count]);
+            // The look at the display doesn't keep it from the next count.
+            if (!heard.is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
         }
-        try std.testing.expectEqualStrings(if (is_counting) "" else "c+c=c-e+e-", listener.heard[0..listener.count]);
-        try std.testing.expectEqualStrings(if (is_counting) "e+e-" else "c+c=c-e+e-", covered.listener.heard[0..covered.listener.count]);
-        // The look doesn't keep the display from the next count.
-        if (!is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
     }
 }
 

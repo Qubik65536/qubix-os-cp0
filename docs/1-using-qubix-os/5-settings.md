@@ -89,6 +89,9 @@ For the time zone, open **Time Zone**, type a city and press **Enter**.
 1. Open **Power** and press **Enter** on **Restart** or **Turn Off**.
 2. Choose it again in the question. **Cancel** is selected at first. Your apps save and close first, and a number counts down.
 
+Some users need their password for this, such as a second one that you added. The number can show for a moment then, before Settings asks. **Esc** takes the request back,
+at the question and also while that first number counts. Then nothing asks, and the device stays on. After the password a new number counts, and Esc can't stop that one.
+
 ## Update the System
 
 ![Updates lists seven updates, with Update All in the first row.](../pictures/settings-updates.png)

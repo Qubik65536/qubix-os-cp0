@@ -127,7 +127,7 @@ The kit calls each one that your app has:
 | `changed(self) bool` | The kit calls it after each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |
-| `coveredKey(self, event: kit.KeyEvent)` | A key was pressed while the count of Turn Off or Restart covers your app. Return null for a key that you don't use. Without this function your app gets no presses then. |
+| `coveredKey(self, event: kit.KeyEvent) ?kit.Action` | A key was pressed while the count of Turn Off or Restart covers your app. See [below](#keys-behind-the-count). |
 | `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up. A menu doesn't pass it on to its screens. |
 | `resumed(self, environment: *kit.Environment)` | A program that the app opened has quit or was paused. Files reads its folder again then. |
 | `failed(self, failure: kit.Failure)` | A program that the app opened couldn't start, or ended with an error at once. |
@@ -135,6 +135,17 @@ The kit calls each one that your app has:
 These are the names in Zig. C++, Rust and OCaml have the ticks and `focused`, and
 [a table](12-cpp-rust-and-ocaml.md#what-each-language-has) says what else. The comment at the top of
 [app.zig](../../kit/app.zig) says more about each.
+
+### Keys Behind the Count
+
+When the device turns off or restarts, a number counts down over your app. Nobody sees what a key does there, so your app gets no presses.
+Without `coveredKey` you have nothing to do. With it, in Zig, your app can still take a key, as Settings does with Esc:
+
+| Key | Where It Goes |
+| --- | --- |
+| Pressed Behind the Count | It goes to `coveredKey`. Return `null` if you don't use it, and your app gets nothing more of it. Any action, also `.none`, takes it. |
+| The Repeats and the Release of a Key That You Took | They go to `coveredKey` too, also after the count. |
+| Down Before the Count | `handleKey` still gets its release. Its repeats stop until the count has gone. |
 
 ## In Front and in the Background
 

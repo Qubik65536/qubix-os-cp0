@@ -45,6 +45,8 @@ pub const HeldKeys = struct {
         press: KeyEvent,
         /// It went down on a screen that has gone, so its repeats and release are dropped.
         handed_over: bool = false,
+        /// It went down while the count of Turn Off covered the app, which took it with `coveredKey`. See app.zig.
+        covered: bool = false,
         order: u32 = 0,
     };
 
@@ -69,9 +71,18 @@ pub const HeldKeys = struct {
         return oldest;
     }
 
-    /// Takes back a press that nothing came of, so that its repeats and its release are dropped.
-    pub fn drop(self: *HeldKeys, key: Key) void {
-        if (self.find(key)) |slot| slot.* = null;
+    /// Whether a key went down behind the count, and its repeats and its release go where its press went.
+    pub fn isCovered(self: *HeldKeys, key: Key) bool {
+        const slot = self.find(key) orelse return false;
+        return slot.*.?.covered;
+    }
+
+    /// Follows a key that the app took behind the count.
+    pub fn cover(self: *HeldKeys, event: KeyEvent) void {
+        _ = self.filter(event);
+        if (event.phase() == .press) if (self.find(event.key)) |slot| {
+            slot.*.?.covered = true;
+        };
     }
 
     /// The event, or null when it is a repeat or a release that doesn't belong here.
@@ -102,10 +113,11 @@ pub const HeldKeys = struct {
     }
 
     /// Hands the keys that are down to the next screen: their repeats and their release are
-    /// dropped. Returns their releases, for the screen that had them if it is still there.
+    /// dropped. Returns their releases, for the screen that had them if it is still there. No screen had
+    /// a key that went down behind the count, so that one stays as it is.
     pub fn handOver(self: *HeldKeys) Releases {
         var releases: Releases = .{};
-        for (&self.held) |*slot| if (slot.*) |*held| if (!held.handed_over) {
+        for (&self.held) |*slot| if (slot.*) |*held| if (!held.handed_over and !held.covered) {
             held.handed_over = true;
             var release = held.press;
             release.down = false;
@@ -154,6 +166,22 @@ test "a key held across a change of screen is dropped until it comes up" {
     try std.testing.expectEqual(0, held.handOver().all().len);
     try std.testing.expect(held.filter(pressed(.enter, .press)) != null);
     try std.testing.expect(held.filter(pressed(.enter, .repeat)) != null);
+}
+
+test "a key taken behind the count stays with who took it, also across a change of screen" {
+    var held: HeldKeys = .{};
+    _ = held.filter(pressed(.space, .press));
+    held.cover(pressed(.tab, .press));
+    try std.testing.expect(held.isCovered(.{ .named = .tab }) and !held.isCovered(.{ .named = .space }));
+    try std.testing.expectEqual(1, held.handOver().all().len);
+    held.cover(pressed(.tab, .repeat));
+    try std.testing.expect(held.isCovered(.{ .named = .tab }));
+    held.cover(pressed(.tab, .release));
+    try std.testing.expect(!held.isCovered(.{ .named = .tab }));
+    // The next press is an ordinary one.
+    held.cover(pressed(.tab, .press));
+    _ = held.filter(pressed(.tab, .press));
+    try std.testing.expect(!held.isCovered(.{ .named = .tab }));
 }
 
 test "a fresh press goes through even when the release of the last one never came" {

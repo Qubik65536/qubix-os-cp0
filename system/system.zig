@@ -189,13 +189,7 @@ pub const System = struct {
     /// The input language of the last search, which the next one starts in.
     input_language: kit.InputLanguage = .english,
     /// Esc or Tab, as long as it is down.
-    held: ?struct {
-        key: kit.NamedKey,
-        time_ms: u32 = 0,
-        is_done: bool = false,
-        /// It went down behind the count of Turn Off, so it is no tap.
-        is_covered: bool = false,
-    } = null,
+    held: ?struct { key: kit.NamedKey, time_ms: u32 = 0, is_done: bool = false } = null,
     /// The first launch, the tour that Home offers, or a guide opened from search.
     walkthrough: ?Walkthrough = null,
     /// Where the walkthrough's state file is.
@@ -679,7 +673,7 @@ pub const System = struct {
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
-        const was_held = if (self.held) |held| held.is_done or held.is_covered or held.time_ms >= tap_ms else false;
+        const was_held = if (self.held) |held| held.is_done or held.time_ms >= tap_ms else false;
         const is_tap = if (self.held) |held| !event.down and event.is(held.key) and !was_held else false;
         if (self.trackHold(event)) return .none;
         // The key still does what it does.
@@ -704,12 +698,12 @@ pub const System = struct {
     }
 
     /// A key while the count of Turn Off or Restart covers the screen. Holding Tab still locks, holding Esc goes Home, and the lock
-    /// screen opens. Nobody would see what the others do.
+    /// screen opens. Nobody would see what the others do. The release comes here too, and a tap does nothing.
     pub fn coveredKey(self: *System, event: kit.KeyEvent) ?kit.Action {
         if (self.lock != null) return self.handleKey(event);
-        if (kit.holdKey(event) == null) return null;
+        // A modifier may have gone down before the release.
+        if (event.down and kit.holdKey(event) == null) return null;
         _ = self.trackHold(event);
-        if (self.held) |*held| held.is_covered = true;
         return .none;
     }
 
@@ -1159,20 +1153,23 @@ test "behind the count of Turn Off only a held Esc or Tab and the lock screen ac
     var system: System = .{};
     for ("apd3") |character| try std.testing.expectEqual(null, system.coveredKey(.{ .key = .{ .character = character }, .down = true }));
     for ([_]kit.NamedKey{ .enter, .space, .home }) |named| try std.testing.expectEqual(null, system.coveredKey(.{ .key = .{ .named = named }, .down = true }));
-    // A tap of Tab opens no menu, also when the count has gone before it comes up.
+    // A tap of Tab opens no menu, and isn't taken for a hold later.
     const tab: kit.KeyEvent = .{ .key = .{ .named = .tab }, .down = true };
     var release = tab;
     release.down = false;
     try std.testing.expectEqual(kit.Action.none, system.coveredKey(tab).?);
-    _ = system.handleKey(release);
+    release.shift = true;
+    _ = system.coveredKey(release);
+    release.shift = false;
+    system.tick(hold_ms);
     try std.testing.expect(system.home.mode == .tiles and system.screen == .home and system.lock == null);
     // Held, it locks, and the lock screen opens with its two keys.
     _ = system.coveredKey(tab);
     system.tick(hold_ms);
-    _ = system.handleKey(release);
+    _ = system.coveredKey(release);
     try std.testing.expect(system.lock != null);
     _ = system.coveredKey(tab);
-    _ = system.handleKey(release);
+    _ = system.coveredKey(release);
     _ = system.coveredKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expect(system.lock == null);
 }
