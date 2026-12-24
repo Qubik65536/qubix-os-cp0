@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
 **Qubix keeps some keys.** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks, Fn+Tab
 opens the App Switcher, Alt+F4 ends the app, Fn+J saves a screenshot, and the orange keys set the sound and the light.
 Tapped, Esc and Tab reach your app. The key that turns the screen on again after the Screen Timeout
-doesn't.
+doesn't. While the device counts down to turn off or restart, your app gets no presses, as nobody sees it.
 
 **Other keyboards** over USB or Bluetooth type in your app too, and it does nothing for it. On the
 device, only a simulated one has been tried.

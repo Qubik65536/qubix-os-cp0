@@ -263,7 +263,7 @@ pub const Change = struct {
 /// Stands in for sudo in the tests: it takes the password "open" and writes down what it runs.
 pub const fake_sudo =
     \\#!/bin/sh
-    \\cd "$(dirname "$0")"
+    \\cd "$(dirname "$0")" || exit
     \\case "$1" in
     \\  -S) read -r word; [ "$word" = open ] || { echo 'Sorry, try again.' >&2; exit 1; }; touch allowed;;
     \\  -n) [ -e allowed ] || { echo 'sudo: a password is required' >&2; exit 1; }

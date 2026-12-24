@@ -127,6 +127,7 @@ The kit calls each one that your app has:
 | `changed(self) bool` | The kit calls it after each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |
+| `coveredKey(self, event: kit.KeyEvent)` | A key was pressed while the count of Turn Off or Restart covers your app. Return null for a key that you don't use. Without this function your app gets no presses then. |
 | `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up. A menu doesn't pass it on to its screens. |
 | `resumed(self, environment: *kit.Environment)` | A program that the app opened has quit or was paused. Files reads its folder again then. |
 | `failed(self, failure: kit.Failure)` | A program that the app opened couldn't start, or ended with an error at once. |

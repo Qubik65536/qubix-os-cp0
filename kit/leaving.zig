@@ -207,7 +207,7 @@ pub const StandIn = struct {
     path_length: usize = 0,
     said: [600]u8 = undefined,
 
-    /// What it does for a word, as cases of a shell.
+    /// What it does for a word, as cases of a shell. A stop can come after the test has ended and its folder is gone. It then writes nothing.
     pub fn init(comptime cases: []const u8) !StandIn {
         const io = std.testing.io;
         var self: StandIn = .{ .directory = std.testing.tmpDir(.{}) };
@@ -215,7 +215,7 @@ pub const StandIn = struct {
         try self.directory.dir.writeFile(io, .{
             .sub_path = "systemctl",
             .flags = .{ .permissions = .fromMode(0o755) },
-            .data = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nfor last; do :; done\n[ \"$1\" = is-system-running ] || echo \"$*\" >>said\ncase \"$*\" in\n" ++ cases ++ "\nesac\n",
+            .data = "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit\nfor last; do :; done\n[ \"$1\" = is-system-running ] || echo \"$*\" >>said\ncase \"$*\" in\n" ++ cases ++ "\nesac\n",
         });
         self.path_length = try self.directory.dir.realPathFile(io, "systemctl", &self.path_buffer);
         return self;

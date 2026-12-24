@@ -701,6 +701,14 @@ pub const Settings = struct {
         }
     }
 
+    /// While the count covers the screen, only the Esc for a password that is still to come does something. See change.zig.
+    pub fn coveredKey(_: *Settings, event: kit.KeyEvent) ?kit.Action {
+        const change_of_linux = &the_pages.services.change;
+        if (!change_of_linux.is_covered or !event.is(.esc)) return null;
+        _ = change_of_linux.handleKey(event);
+        return .none;
+    }
+
     pub fn handleKey(self: *Settings, event: kit.KeyEvent) kit.Action {
         // The password of a change comes first, then a question, and a page has its keys as they are.
         if (the_pages.services.change.handleKey(event)) return .none;

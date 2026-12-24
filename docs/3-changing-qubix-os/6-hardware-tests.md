@@ -722,7 +722,7 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 | 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
 | 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
-| 9 | Turn off from Settings, under Power. | The same number counts down. | |
+| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. | |
 | 10 | Open the stock launcher, choose Qubix there, and turn off with P. | The same as in step 4. | |
 
 **If the screen went dark and is lit again:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.

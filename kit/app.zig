@@ -75,6 +75,11 @@
 //! One that shows something while its programs quit, because Linux asked it to end, has
 //! `pub fn stopping(self: *App) void`.
 //!
+//! While the device turns off or restarts, the count has the screen, and no app gets the press of a key: nobody
+//! would see what it does. An app with a key that has to act then all the same, such as the Lock Screen's, has
+//! `pub fn coveredKey(self: *App, event: kit.KeyEvent) ?kit.Action`, which gets these presses instead. It
+//! returns null for a key that it doesn't want.
+//!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
 //!
@@ -506,6 +511,16 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             ticked_at = at;
             if (at > before and try tickApp(io, host, environment, &held, app, @intCast(at - before))) return;
         };
+        // The release of a key that was dropped is dropped too, as the app hasn't seen its press.
+        if (event == .key and event.key.down and host.isCovered(io)) {
+            if (@hasDecl(App, "coveredKey")) if (held.filter(event.key)) |key| {
+                if (app.coveredKey(key)) |action| {
+                    if (try act(io, host, environment, &held, app, action)) return;
+                    needs_frame = true;
+                } else held.drop(key.key);
+            };
+            continue;
+        }
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (advice.is_open) {
@@ -1110,6 +1125,51 @@ test "Fn+J saves the screen of the app in front, and the first key in the dark o
     var entries = shots.iterate();
     try std.testing.expect(std.mem.endsWith(u8, (try entries.next(io)).?.name, ".png"));
     try std.testing.expectEqual(null, try entries.next(io));
+}
+
+/// A Listener that uses one key behind the count.
+const Covered = struct {
+    listener: Listener = .{},
+
+    pub fn handleKey(self: *Covered, event: events.KeyEvent) Action {
+        return self.listener.handleKey(event);
+    }
+
+    pub fn coveredKey(self: *Covered, event: events.KeyEvent) ?Action {
+        return if (event.is(.esc)) self.listener.handleKey(event) else null;
+    }
+
+    pub fn render(_: *const Covered, _: *canvases.Canvas, _: Context) void {}
+};
+
+test "while the count has the display, a key does nothing but what the app wants of it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = "key down c\nkey repeat c\nkey up c\nkey down esc\nkey up esc\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "frame", .data = "" });
+    for ([_]bool{ true, false }) |is_counting| {
+        // Each program opens the display for itself.
+        const count = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+        defer count.close(io);
+        if (is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
+        const display = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+        defer display.close(io);
+        var listener: Listener = .{};
+        var covered: Covered = .{};
+        inline for (.{ &listener, &covered }) |app| {
+            const keys = try directory.dir.openFile(io, "keys", .{});
+            defer keys.close(io);
+            var host: Host = .{ .emulator = .{ .framebuffer = display, .input = .{ .file = keys } } };
+            var environment: Environment = .init();
+            try loop(io, &host, &environment, app, true);
+        }
+        try std.testing.expectEqualStrings(if (is_counting) "" else "c+c=c-e+e-", listener.heard[0..listener.count]);
+        try std.testing.expectEqualStrings(if (is_counting) "e+e-" else "c+c=c-e+e-", covered.listener.heard[0..covered.listener.count]);
+        // The look doesn't keep the display from the next count.
+        if (!is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
+    }
 }
 
 /// A Listener with a screen of the Ui, for the tests of the help. O shows a screen with a help of its own.

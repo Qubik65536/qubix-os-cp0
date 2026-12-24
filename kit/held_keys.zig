@@ -69,6 +69,11 @@ pub const HeldKeys = struct {
         return oldest;
     }
 
+    /// Takes back a press that nothing came of, so that its repeats and its release are dropped.
+    pub fn drop(self: *HeldKeys, key: Key) void {
+        if (self.find(key)) |slot| slot.* = null;
+    }
+
     /// The event, or null when it is a repeat or a release that doesn't belong here.
     pub fn filter(self: *HeldKeys, event: KeyEvent) ?KeyEvent {
         switch (event.phase()) {

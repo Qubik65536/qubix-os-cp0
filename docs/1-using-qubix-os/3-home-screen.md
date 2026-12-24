@@ -130,6 +130,8 @@ Home: **Tab** puts it there.
 2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
 3. After **Turn Off**, a number counts down from 15. **Wait until the screen is dark.** Then slide the **power switch** off.
 
+While the number counts, the apps behind it get no keys.
+
 ![Turning Off has a large 11, a bar, and says to wait until the screen is dark.](../pictures/power-turning-off.png)
 
 When it takes longer, the number counts up:

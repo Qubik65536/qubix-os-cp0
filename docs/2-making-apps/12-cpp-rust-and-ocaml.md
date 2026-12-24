@@ -60,6 +60,7 @@ The kit calls these functions of your app, and your app returns these actions.
 | `changed` | Yes | No. The kit draws a frame after each tick and compares it. |
 | `levelChanged`, `mediaKey` | Yes | No |
 | `modifiersChanged` | Yes | No. A key says which modifiers came with it. |
+| `coveredKey` | Yes | No. Your app gets no presses behind the count of Turn Off. |
 | `resumed`, `failed` | Yes | No. They belong to `open`. |
 
 An app that needs one of the missing ones is written in Zig.

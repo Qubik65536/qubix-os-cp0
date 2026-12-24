@@ -2,6 +2,7 @@
 //!
 //! Our emulator sets QUBIX_FRAMEBUFFER. Without it the host is Linux, as on the device.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const events = @import("event.zig");
 const Input = @import("input.zig").Input;
@@ -83,6 +84,21 @@ pub const Host = union(enum) {
         switch (self.*) {
             inline else => |*host| try host.present(io, frame),
         }
+    }
+
+    /// Whether the count of Turn Off or Restart has the display, which it locks for itself (see system/leaving.zig). Then nobody sees
+    /// this app, and a key would change something behind the count.
+    pub fn isCovered(self: *const Host, io: std.Io) bool {
+        // There is no count, and a lock would keep the emulator from reading the frame.
+        if (builtin.os.tag == .windows) return false;
+        const display = switch (self.*) {
+            .emulator => |*emulator| emulator.framebuffer,
+            .linux => |*linux| linux.framebuffer.file,
+        };
+        // Apps share the lock, and only for this moment. A display without locks is never covered.
+        if (!(display.tryLock(io, .shared) catch return false)) return true;
+        display.unlock(io);
+        return false;
     }
 
     /// Whether `next` would return at once.

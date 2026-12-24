@@ -113,6 +113,8 @@ it gives the network that it marks as associated.
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
    The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
+   **While the count has the display, no app gets the press of a key,** or it would change what nobody sees, such as Grove Power. The [kit's main loop](../../../kit/app.zig)
+   looks for the count's lock at each press. Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with `coveredKey`. When the count never starts, the keys work as always.
    In Settings a user without that rule types a password. The count of the refused try can stay on the display a little longer, so the prompt opens when that has ended.
    Until then only Esc does something, and cancels. After the password a new count starts, with a service of its own.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
@@ -152,6 +154,8 @@ the power. No app is asked.
 
 - **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
   its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).
+- **The keys behind the count** ran in the same container, with files in place of the two 5 V ports: with a refused, a slow and an accepted request, behind the Lock Screen
+  and on Home, no port changed. Without a count, and after it, the ports switched (Dec 24, 2026).
 - **The password before turning off** ran with stand-ins for `systemctl` and sudo in a container, with one file as the display of Qubix OS and the count: with a slow end of
   the first count, with Esc, and with 125 seconds at the prompt (Dec 24, 2026). It is still to try with a second user on a device.
 - **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
