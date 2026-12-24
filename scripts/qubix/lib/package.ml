@@ -54,6 +54,9 @@ let files ~read ~programs =
       unit_file "qubix-launcher.service";
       unit_file "qubix-return.service";
       ("usr/lib/systemd/user/APPLaunch.service.d/50-qubix.conf", packaged "stock-launcher.conf", 0o644);
+      (* These two belong to the whole system, not to a session: they are there when Qubix OS has ended already. *)
+      ("usr/lib/systemd/system/qubix-leaving@.service", packaged "qubix-leaving@.service", 0o644);
+      ("usr/lib/systemd/system-shutdown/qubix-dark", packaged "dark-when-off", 0o755);
       ("usr/share/polkit-1/rules.d/60-qubix.rules", packaged "60-qubix.rules", 0o644);
       ("usr/share/APPLaunch/applications/qubix.desktop", packaged "qubix.desktop", 0o644);
       ("usr/share/APPLaunch/share/images/qubix.png", picture (), 0o644);

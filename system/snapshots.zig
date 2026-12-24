@@ -132,6 +132,12 @@ const Picture = enum {
     nfc_open_long,
     nfc_contact,
     nfc_pin,
+    nfc_nothing,
+    nfc_new,
+    nfc_custom,
+    nfc_edit,
+    nfc_edited,
+    nfc_overwrite,
     listener,
     listener_scope,
     listener_bursts,
@@ -545,6 +551,12 @@ const snapshots = [_]Snapshot{
     .{ .name = "nfc-open-long", .events = device, .picture = .nfc_open_long },
     .{ .name = "nfc-contact", .events = device, .picture = .nfc_contact },
     .{ .name = "nfc-pin", .events = device, .picture = .nfc_pin },
+    .{ .name = "nfc-nothing", .events = device, .picture = .nfc_nothing },
+    .{ .name = "nfc-new", .events = device, .picture = .nfc_new },
+    .{ .name = "nfc-custom", .events = device, .picture = .nfc_custom },
+    .{ .name = "nfc-edit", .events = device, .picture = .nfc_edit },
+    .{ .name = "nfc-edited", .events = device, .picture = .nfc_edited },
+    .{ .name = "nfc-overwrite", .events = device, .picture = .nfc_overwrite },
     .{ .name = "listener", .events = device, .picture = .listener },
     .{ .name = "listener-scope", .events = device, .picture = .listener_scope },
     .{ .name = "listener-bursts", .events = device, .picture = .listener_bursts },
@@ -810,7 +822,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             keyboard.render(&canvas, context);
         },
-        .nfc, .nfc_share, .nfc_records, .nfc_share_all, .nfc_other_data, .nfc_music, .nfc_write, .nfc_tap, .nfc_note, .nfc_link, .nfc_open, .nfc_open_long, .nfc_contact, .nfc_pin => {
+        .nfc_nothing => {
+            nfc_simulator = .{};
+            nfc = .{ .io = io, .reader = .{ .simulated = &nfc_simulator } };
+            nfc.render(&canvas, context);
+        },
+        .nfc, .nfc_new, .nfc_custom, .nfc_edit, .nfc_edited, .nfc_overwrite, .nfc_share, .nfc_records, .nfc_share_all, .nfc_other_data, .nfc_music, .nfc_write, .nfc_tap, .nfc_note, .nfc_link, .nfc_open, .nfc_open_long, .nfc_contact, .nfc_pin => {
             tapSampleTag(io, switch (picture) {
                 .nfc_music => "06-music-card.tag",
                 .nfc_link, .nfc_open => "02-link.tag",
@@ -818,19 +835,36 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 .nfc_contact => "03-contact.tag",
                 .nfc_pin => "04-pin.tag",
                 .nfc_records, .nfc_share_all => "13-three-records.tag",
-                .nfc_other_data => "01-note.tag",
+                .nfc_other_data, .nfc_edited, .nfc_overwrite => "01-note.tag",
                 else => "05-event.tag",
             });
             nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", switch (picture) {
-                .nfc, .nfc_records, .nfc_link, .nfc_open, .nfc_open_long, .nfc_contact, .nfc_pin => .read,
+                .nfc_new => .kinds,
+                .nfc, .nfc_custom, .nfc_edit, .nfc_edited, .nfc_records, .nfc_link, .nfc_open, .nfc_open_long, .nfc_contact, .nfc_pin => .read,
                 .nfc_music => .music,
-                .nfc_write, .nfc_other_data => .write,
+                .nfc_write, .nfc_other_data, .nfc_overwrite => .write,
                 .nfc_tap => .tap,
                 .nfc_note => .compose,
                 else => .share,
             });
             if (picture == .nfc_write) nfc.showConfirm("09-blank-ntag216.tag");
             if (picture == .nfc_other_data) nfc.showConfirm("12-other-data.tag");
+            if (picture == .nfc_overwrite) nfc.showConfirm("13-three-records.tag");
+            if (picture == .nfc_custom) {
+                nfc.showDraft(.custom, 0);
+                _ = nfc.handleKey(.{ .key = .{ .character = 'c' }, .down = true });
+                nfc.draft.moveTo(1);
+                nfc.typeText("example.org:thing");
+                nfc.draft.moveTo(3);
+                nfc.typeText("hello");
+                nfc.draft.moveTo(2);
+            }
+            if (picture == .nfc_edit) nfc.showDraft(null, 1);
+            if (picture == .nfc_edited) {
+                nfc.showDraft(null, 0);
+                nfc.typeText(". Bring a friend.");
+                for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .enter }, .{ .named = .esc } }) |key| _ = nfc.handleKey(.{ .key = key, .down = true });
+            }
             if (picture == .nfc_records or picture == .nfc_share_all) _ = nfc.handleKey(.{ .key = .{ .character = 'c' }, .down = true });
             if (picture == .nfc_open or picture == .nfc_open_long) nfc.showOpenQuestion();
             nfc.render(&canvas, context);
@@ -1116,8 +1150,12 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     power = .{ .io = io };
     if (snapshot.power != .none) {
         system.power = &power;
-        power.open();
-        if (snapshot.power == .turning_off) power.stage = .leaving;
+        power.open(.default);
+        // Four seconds after the choice.
+        if (snapshot.power == .turning_off) {
+            power.stage = .leaving;
+            power.waited_ms = 4000;
+        }
     }
     switch (snapshot.removing) {
         .none, .listed => {},

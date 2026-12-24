@@ -91,8 +91,9 @@ pub const Wanted = union(enum) {
     time: []const u8,
     starts_qubix: bool,
     stock_launcher,
-    restart,
-    power_off,
+    /// With the theme that the count of the seconds goes on with.
+    restart: kit.BuiltInTheme,
+    power_off: kit.BuiltInTheme,
 
     fn purpose(self: Wanted) []const u8 {
         return switch (self) {
@@ -195,6 +196,13 @@ pub const Services = struct {
         };
         var words: [6][]const u8 = undefined;
         var count: usize = 0;
+        var service: [kit.leaving.Request.max_name]u8 = undefined;
+        const request: kit.leaving.Request = switch (wanted) {
+            .restart => |theme| .init(self.io, .restart, theme),
+            .power_off => |theme| .init(self.io, .turn_off, theme),
+            else => .{ .choice = .turn_off },
+        };
+        const leave = request.arguments("systemctl", &service);
         const parts: []const []const u8 = switch (wanted) {
             .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
             .ethernet => |on| &.{ "nmcli", "device", if (on) "connect" else "disconnect", self.state.ethernet_name.get() },
@@ -204,8 +212,7 @@ pub const Services = struct {
             .time => |time| &.{ "timedatectl", "set-time", time },
             .starts_qubix => |on| &.{ "qubix", "launcher", "set", if (on) "qubix" else "stock" },
             .stock_launcher => &.{ "qubix", "launcher", "open", "stock" },
-            .restart => &.{ "systemctl", "reboot" },
-            .power_off => &.{ "systemctl", "poweroff" },
+            .restart, .power_off => &leave,
         };
         for (parts) |part| if (part.len > 0) {
             words[count] = part;

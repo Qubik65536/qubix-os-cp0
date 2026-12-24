@@ -4,7 +4,7 @@
 //! user has chosen. The environment can choose another radio or other settings:
 //!
 //!     QUBIX_MESSAGES_RADIO=sub-ghz    the radio of the CC1101 cap, or lora for that of the LoRa cap; without it
-//!                                the app looks for both, and simulates LoRa
+//!                                the app looks for both, and simulates LoRa. With any other word it uses none
 //!     QUBIX_LORA_SIM=peer        a simulated peer in this process, which texts and talks
 //!     QUBIX_LORA_SIM=<folder>    copies of the app that share the folder hear each other
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
@@ -53,7 +53,14 @@ var lora_found: sx1262.Found = .{};
 var sub_ghz_found: cc1101.Found = .{};
 var problem_buffer: [200]u8 = undefined;
 
+const unknown_radio = "QUBIX_MESSAGES_RADIO is lora or sub-ghz. With another word no radio is used.";
 const unknown_region = "QUBIX_LORA_REGION is north-america, europe or australia. With another word nothing is sent.";
+
+/// The radio that the environment asks for, or null when it leaves the choice to the app. A word that isn't a radio is an error:
+/// whoever writes one wants one radio, and the app could switch the power of the other one on.
+fn radioFor(environment: *const std.process.Environ.Map) error{UnknownRadio}!?airtime.Kind {
+    return airtime.Kind.parse(environment.get("QUBIX_MESSAGES_RADIO") orelse return null) orelse error.UnknownRadio;
+}
 
 /// The region for this run: that of the environment, or else the saved one. It stays apart from the saved settings, so that
 /// it ends with the run. A word that isn't a region is an error: with the saved region the radio would do something else
@@ -161,7 +168,17 @@ fn openRadio(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]
     // Each driver sets its own speed.
     const spi = try kit.spi.Device.open(path, 0, 1_000_000);
     errdefer spi.close();
-    return findRadio(Slot{ .io = io, .spi = spi, .region = region }, wanted);
+    const radio = findRadio(Slot{ .io = io, .spi = spi, .region = region }, wanted) catch |err| {
+        switch (err) {
+            error.OtherCap => kit.cap_record.note(io, environment, .cc1101),
+            // Both were looked for, unless only the CC1101 was wanted.
+            error.NoRadio => if (wanted != .sub_ghz) kit.cap_record.note(io, environment, .none),
+            else => {},
+        }
+        return err;
+    };
+    kit.cap_record.note(io, environment, if (radio == .sub_ghz) .cc1101 else .lora);
+    return radio;
 }
 
 fn closeRadio(radio: Radio) void {
@@ -195,7 +212,36 @@ fn steadyClock(io: std.Io) u64 {
     return @intCast(@max(0, std.Io.Clock.awake.now(io).toMilliseconds()));
 }
 
-fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, wanted: ?airtime.Kind, kept: ?airtime.Region) void {
+/// The version of a package in the list that dpkg keeps, or null when it isn't installed.
+fn installedVersion(status: []const u8, package: []const u8) ?[]const u8 {
+    var installed: kit.debian.InstalledPackages = .init(status);
+    while (installed.next()) |found| if (std.mem.eql(u8, found.name, package)) return found.version;
+    return null;
+}
+
+/// Whether an official app can write with Public, and what it needs for that.
+fn describeOfficial(buffer: []u8, kind: airtime.Kind, version: []const u8, region: airtime.Region) []const u8 {
+    const app: airtime.Official = .of(kind);
+    const setting = region.officialSetting(kind);
+    return (if (kit.debian.order(version, app.first_version) == .lt)
+        std.fmt.bufPrint(buffer, "{s} {s} only has 868.0 MHz, so it and Public can't hear each other. Update it to {s} or newer and set it to {s}", .{ app.name, version, app.first_version, setting })
+    else
+        std.fmt.bufPrint(buffer, "{s} {s} can write with Public when it is set to {s}", .{ app.name, version, setting })) catch "";
+}
+
+/// The official apps on this device. What the other device has decides, but it often has the same ones.
+fn checkOfficial(io: std.Io, out: kit.caps.Check, region: airtime.Region) void {
+    const allocator = std.heap.page_allocator;
+    const status = std.Io.Dir.cwd().readFileAlloc(io, "/var/lib/dpkg/status", allocator, .limited(32 * 1024 * 1024)) catch return;
+    defer allocator.free(status);
+    for (std.enums.values(airtime.Kind)) |kind| {
+        var buffer: [300]u8 = undefined;
+        const version = installedVersion(status, airtime.Official.of(kind).package) orelse continue;
+        out.line("official", "{s}", .{describeOfficial(&buffer, kind, version, region)});
+    }
+}
+
+fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, kept: ?airtime.Region) void {
     const out: kit.caps.Check = .init(io);
     const programs = environment.get("PATH") orelse "";
     const chosen = regionFor(environment, kept) catch blk: {
@@ -205,6 +251,8 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]cons
     // This only receives, so it needs no answer.
     const region = chosen orelse airtime.Region.default;
     out.line("codec", "{s}", .{if (codec.isInstalled(io, programs)) "codec2 is there, for voice" else "missing, for voice: sudo apt install codec2"});
+    checkOfficial(io, out, region);
+    const wanted = radioFor(environment) catch return out.line("radio", "{s}", .{unknown_radio});
     if (environment.get("QUBIX_LORA_SIM") != null) return out.line("radio", "simulated, so no cap is looked for", .{});
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "not used in an emulator, or with QUBIX_HARDWARE=none", .{});
     out.node("node", path);
@@ -254,13 +302,10 @@ pub fn main(init: std.process.Init) !void {
     messages.saved = messages.file.load();
     messages.saved.useUserName(environment.get("USER") orelse environment.get("LOGNAME") orelse environment.get("USERNAME") orelse "");
 
-    var wanted: ?airtime.Kind = null;
-    if (environment.get("QUBIX_MESSAGES_RADIO")) |name| {
-        wanted = airtime.Kind.parse(name);
-        if (wanted == null) std.log.info("QUBIX_MESSAGES_RADIO: expected lora or sub-ghz", .{});
-    }
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
-    if (try kit.caps.Check.isAsked(init)) return check(init.io, environment, path, wanted, messages.saved.region);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, environment, path, messages.saved.region);
+    const wanted = radioFor(environment) catch null;
+    if (std.meta.isError(radioFor(environment))) messages.problem = unknown_radio;
 
     // After the radio is asleep.
     defer power.off();
@@ -275,7 +320,7 @@ pub fn main(init: std.process.Init) !void {
         options.listens_in = regions.listens_in;
         options.region = regions.sends_in;
         messages.asked_region = regionFor(environment, null) catch null;
-    } else |_| messages.problem = unknown_region;
+    } else |_| messages.problem = messages.problem orelse unknown_region;
     if (messages.problem != null) {
         // Without a link nothing can be sent.
     } else if (simulation) |place| {
@@ -317,6 +362,37 @@ test "a region of the environment is for one run, and one that isn't known is an
         try environment.put("QUBIX_LORA_REGION", name);
         try std.testing.expectError(error.UnknownRegion, regionFor(&environment, .europe));
     }
+}
+
+test "a radio of the environment that isn't known is an error, and no radio is looked for" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqual(null, try radioFor(&environment));
+    try environment.put("QUBIX_MESSAGES_RADIO", "Sub-GHz");
+    try std.testing.expectEqual(.sub_ghz, (try radioFor(&environment)).?);
+    for ([_][]const u8{ "", "loraa", "cc1101" }) |name| {
+        try environment.put("QUBIX_MESSAGES_RADIO", name);
+        try std.testing.expectError(error.UnknownRadio, radioFor(&environment));
+    }
+}
+
+test "the check says whether an official app can write with Public" {
+    const status =
+        \\Package: m5cardputerzero-cap-lora-1262
+        \\Status: install ok installed
+        \\Version: 1.0.1-m5stack1
+        \\
+        \\Package: m5cardputerzero-cap-cc1101-subg-chat
+        \\Status: deinstall ok config-files
+        \\Version: 1.0.3
+        \\
+    ;
+    const version = installedVersion(status, airtime.Official.of(.lora).package).?;
+    try std.testing.expectEqualStrings("1.0.1-m5stack1", version);
+    try std.testing.expectEqual(null, installedVersion(status, airtime.Official.of(.sub_ghz).package));
+    var buffer: [300]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, describeOfficial(&buffer, .lora, version, .north_america), "Update it to 1.0.3 or newer and set it to US"));
+    try std.testing.expectEqualStrings("SubG Chat 1.0.2-m5stack1 can write with Public when it is set to 433.920 MHz", describeOfficial(&buffer, .sub_ghz, "1.0.2-m5stack1", .europe));
 }
 
 test "a real radio sends only where the user has confirmed to be, whatever the environment says" {
@@ -400,6 +476,7 @@ test {
     _ = @import("codec.zig");
     _ = @import("frame.zig");
     _ = @import("ledger.zig");
+    _ = @import("leveler.zig");
     _ = @import("limits.zig");
     _ = @import("link.zig");
     _ = @import("pages.zig");

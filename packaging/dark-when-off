@@ -1,0 +1,11 @@
+#!/bin/sh
+# Turns the light of the display off as the last step before the device is off. systemd runs what is in this folder when
+# every program has ended and the card is closed, and says what comes next. So a dark screen means that the power
+# switch may be used, whatever the driver of the light does after this. For a restart the light stays on.
+case "$1" in
+  poweroff | halt)
+    for light in "${QUBIX_LIGHTS:-/sys/class/backlight}"/*/brightness; do
+      if [ -w "$light" ]; then echo 0 >"$light"; fi
+    done
+    ;;
+esac

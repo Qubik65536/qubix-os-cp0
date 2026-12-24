@@ -91,12 +91,12 @@ fn frequencyWord(hz: u32) u24 {
 /// A step of the chip's power: its value for the power table, and what TI measured with that.
 const Step = struct { value: u8, dbm: f64 };
 
-/// The strongest step that a region allows, from TI's design note DN013 (tables 2, 3 and 4). It advises against 0x61 to 0x6F.
+/// The strongest step that a region allows, from TI's design note DN013 (tables 2 and 4). It advises against 0x61 to 0x6F.
 /// limits.zig checks them. A power that isn't there gets the weakest of them.
 fn stepOf(power_dbm: i8) Step {
     return switch (power_dbm) {
         8 => .{ .value = 0xC6, .dbm = 7.8 }, // At 433 MHz.
-        10 => .{ .value = 0xC2, .dbm = 10.0 }, // At 868 MHz.
+        6 => .{ .value = 0xCB, .dbm = 6.1 }, // At 433 MHz.
         else => .{ .value = 0x36, .dbm = -7.9 }, // At 915 MHz.
     };
 }
@@ -478,7 +478,7 @@ test "the airtime counts with the speed that the registers give" {
 test "each region has its frequency, filter and power" {
     for ([_]struct { airtime.Region, [3]u8, u8, u8 }{
         .{ .north_america, .{ 0x23, 0x31, 0x3B }, 0x6F, 0x36 },
-        .{ .europe, .{ 0x21, 0x65, 0x6A }, 0x6F, 0xC2 },
+        .{ .europe, .{ 0x10, 0xB0, 0x71 }, 0x2F, 0xCB },
         .{ .australia, .{ 0x10, 0xB0, 0x71 }, 0x2F, 0xC6 },
     }) |case| {
         var chip: FakeChip = .{};

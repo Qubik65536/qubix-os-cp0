@@ -68,6 +68,9 @@ These are the 14 pins of the cap connector, as printed in the official pin map:
 | 11 | GPIO9, SPI Data In | 12 | GPIO14, Serial Out |
 | 13 | GPIO7, SPI Select 1 | 14 | GPIO15, Serial In |
 
+**No pin says that a cap is there,** and neither cap has a memory with its name. A chip answers only when the cap has 5 V, and the CC1101 also needs pin 1 high.
+[The Lock Screen](3-system/07-screen-lock-and-battery.md#the-cap) says what an app has found.
+
 Pins 1 and 3 are either these GPIO lines or a port of the USB hub. The 5 V of the connector
 and of the Grove port is off until software turns it on. The Grove port shares its two lines with
 the serial port or with I2C, so a Grove GPS and the LoRa cap's GPS can't be used at once.
@@ -159,6 +162,8 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Chinese Input | `librime1t64` 1.13.1 and `rime-data-luna-pinyin` come from Debian. The first start takes 0.5 s, a key 11 to 60 ms, and `qubix-pinyin` has 13 MB resident when it starts and 24 MB after 30 sentences. With Rime-ice the first start takes 1.7 s, the slowest key of a sentence 15 to 100 ms, and it has 44 MB and then 76 MB resident, of which 30 MB can't be read from the card again. Downloading and trying Rime-ice took 76 s over Wi-Fi. |
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not. |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click. |
+| Loudness of the Sound | The codec's gains for playing and for recording are at 0 dB, and its amplifier for the microphone at 24 dB. PipeWire's only output is `alsa_output.platform-sound.stereo-fallback`. So nothing made quiet speech louder on its way. Read, not listened to (Dec 23, 2026). |
+| Headphone Jack | It is an input device of its own, whose name ends with `Headphones`. The switch `SW_HEADPHONE_INSERT` says whether a plug is in, and a user in the group `input` can read it. Read without a plug. With one it is to check, with the [Hardware Tests](6-hardware-tests.md#5-messages) (Dec 23, 2026). |
 | Camera | It is an IMX219, mounted upside down, and `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor. |
 | Battery Gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles. |
 | ADB | It runs as `adbd.service`, and `cardputer-adb-hotplug.service` starts it again when the cable comes back. |
@@ -167,6 +172,7 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Picture at the Start | `fb_load.service`, a system service, shows the maker's logo through `/dev/dri/card1` and stays its DRM master, the one program that decides what the display shows. It ends when `/proc` has the stock launcher's program, by its full path. Until then `/dev/fb0` can be drawn on and read back, but the display keeps the logo. `/sys/kernel/debug/dri/1/state` tells who has it: `allocated by = fb_load` or `[fbcon]` (Dec 22, 2026). |
 | Power Switch | The maker's driver `powerfail_suo` watches GPIO6. By its own description and messages it does an emergency stop with Linux's SysRq: it writes what waits (S), makes the file systems read-only (U) and turns off (O). It waits 500 ms first, and also darkens the screen. Programs hear nothing of it. Three stops before were restarts by command, and their logs end with all file systems unmounted (Dec 22, 2026). |
 | Turning Off by Command | `systemctl poweroff` is Linux's full sequence. One source says that it cuts the power, and another that the processor halts with the power still on. To check, with the [Hardware Tests](6-hardware-tests.md#17-turn-off-and-restart). |
+| Backlight While Turning Off | Linux's drivers only turn it off at the very end, after the last message in the log. On one of two devices it stayed on. A write of 0 to `/sys/class/backlight/*/brightness` turned it off and 75 or 100 on again, tried while Linux ran. The package does this as the last step before the end (Dec 23, 2026). |
 | Brightness at the Start | It is 75 from the hardware. The stock launcher sets its saved one, or 100. `systemd-backlight` is masked, so nothing else keeps it (Dec 22, 2026). |
 | Start | It takes about 30 s until the user's services start, and ADB is back after 50 s (Dec 22, 2026). |
 | Sleeping Display | With the backlight at 0, the panel switched off through `/sys/class/graphics/fb0/blank` and the governor `powersave`, as a sleeping stock launcher can leave them, Qubix OS started with a dark screen. Now it switches the panel and the backlight on. Only root may write the governor here; newer packages of the stock launcher open it to the group `gpio` (Dec 22, 2026). |

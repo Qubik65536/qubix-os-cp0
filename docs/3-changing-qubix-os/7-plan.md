@@ -17,7 +17,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 Two tests of the owner are open:
 
 - **An iPhone and [Keyboard](4-apps/05-keyboard.md):** It connects now that it was paired with Keyboard first. The owner still tries Music after it, the last step in the [Hardware Tests](6-hardware-tests.md).
-- **Real caps:** The owner sends the first packets later, between two devices and with the official apps. This doesn't hold up the review.
+- **Real caps:** The owner tried Public with the official apps, and no text arrived, because their old version only knows another frequency. It is to try again after their update, and between two devices.
 
 **How we decide** (set by the owner on Dec 22, 2026):
 
@@ -39,8 +39,10 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
 | [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a USB receiver. |
-| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they only ran with simulated hardware. |
+| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. Messages and an updated official app haven't talked yet. |
 | [Turn Off and Restart](6-hardware-tests.md#17-turn-off-and-restart) from Home | Someone has to look at the device and slide the power switch. |
+| How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
+| [The Cap on the Lock Screen](6-hardware-tests.md#19-the-cap-on-the-lock-screen) | It needs a cap. |
 | The [Warning of a Low Battery](3-system/07-screen-lock-and-battery.md#low-battery) | The battery has to run down. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
@@ -78,7 +80,6 @@ These ideas are kept, but not decided.
 - **Run the build for the device in the emulator,** in a container or a virtual machine. It would find bugs that the build for the computer hides.
 - **Support a mouse and a desktop over HDMI.**
 - **Messages:** It sends a position when you ask for it. Over LoRa it listens to Public and the private channels in turn.
-- **NFC:** You share by touching a phone.
 
 These ideas are for the [CC1101 cap](5-hardware.md#caps):
 
@@ -99,9 +100,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 - **May private channels send more strongly over LoRa in North America and Australia?** They send with 11 and 14 dBm, which was [estimated from a laboratory's report](../../apps/messages/README.md#the-power-in-3-khz)
   on the owner's decision to use the most that we can defend. A measurement of the peak in 3 kHz with our settings, SF8 and 500 kHz, could allow about 3 dB more. It could also show that less is needed.
 - **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions). Its
-  makers may have measured it. Until we know, the guide says that it only reads there.
-- **May Public in Europe send on 433.92 MHz?** Now it only listens there, because its frequency lies across two bands. The official chat app also has 433.92 MHz, where the rules
-  allow 10 mW for a tenth of the time. The owner decides whether Public moves there.
+  makers may have measured it. Until we know, the guide advises that it only reads there.
 - **Are two licence texts right?** The library `rust-mac` names Apache-2.0 but has no text, so it gets the standard one. The text of SeaHash is from its former repository. Someone who knows
   licences should look at both.
 
@@ -120,6 +119,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | P on Home turns the device off or restarts it. Every open app saves and quits first, whoever stops Qubix OS. The titles of Messages name the radio, LoRa. |
 | Dec 22 | Messages uses the CC1101 cap too. Its public channel has the format, frequencies and settings of the official chat apps, so both can write to each other, and texts carry a name. Only simulated radios were tried. |
 | Dec 23 | Another agent reviewed `main` and reported 88 findings. We checked each one, and fixed those that were right. Apps don't overwrite or delete what they didn't make. A test, a lesson of the tour or the emulator uses no real hardware. Messages keeps a draft for each channel and sends with less power in North America and Australia. NFC shows every record. The licences of all parts come with each download. |
+| Dec 23 | From tests on two devices: turning off and restarting count down every second and end with a dark screen. Messages names the version of the official apps that shares its public channel, and makes voices louder on the speaker. The Lock Screen shows the cap that an app has found. NFC makes and edits messages, overwrites a tag after a question, and lets a phone read them from the device. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

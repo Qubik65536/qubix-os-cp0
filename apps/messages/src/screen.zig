@@ -74,7 +74,6 @@ const no_radio = "This needs a radio cap.";
 const radio_failed = "The radio doesn't answer.";
 const radio_works = "The radio works again.";
 const radio_still_fails = "The radio still fails.";
-const listen_only = "Public only listens here.";
 const confirm_region = "Confirm Your Region to Send";
 const region_changed = "Region Changed: Not Sent";
 const only_listens = "Messages only listens now.";
@@ -329,12 +328,6 @@ pub const Messages = struct {
         return if (self.link) |*link| link.is_stopped else false;
     }
 
-    /// Whether the rules of the region keep the radio from sending in the channel in use.
-    fn onlyListens(self: *const Messages) bool {
-        const link = if (self.link) |*link| link else return false;
-        return link.region != null and !link.maySend(self.channel());
-    }
-
     /// The radio, if there is one.
     fn kind(self: *const Messages) ?airtime.Kind {
         return if (self.link) |*link| link.kind else null;
@@ -489,10 +482,11 @@ pub const Messages = struct {
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
         self.saved.confirmed = if (self.link != null) self.start else null;
         const is_kept = self.leaveRegion() or self.isPermitted(chosen);
-        // The region of before would count again when the app opens.
+        // The region of before would count again when the app opens, if it was confirmed since the device started. An older
+        // confirmation doesn't count any more, so the app asks then as it does without one.
         if (!is_kept) self.file.withdraw() catch |err| {
             std.log.info("permission not withdrawn: {t}", .{err});
-            return self.say(old_region_stays, .{});
+            if (self.file.load().regionSince(self.start) != null) return self.say(old_region_stays, .{});
         };
         const is_lora = if (self.link) |*link| link.kind == .lora else false;
         if (is_lora) self.say("{s}", .{if (is_kept) keep_away else keep_away_unsaved}) else if (!is_kept) self.say(region_unsaved, .{});
@@ -512,10 +506,10 @@ pub const Messages = struct {
         // The user has just said something else.
         self.asked_region = null;
         const is_kept = self.leaveRegion();
-        // An old permission in the file would count again when the app opens.
+        // A permission in the file from this start of the device would count again when the app opens.
         if (!is_kept) self.file.withdraw() catch |err| {
             std.log.info("permission not withdrawn: {t}", .{err});
-            return self.say(listens_once, .{});
+            if (self.file.load().regionSince(self.start) != null) return self.say(listens_once, .{});
         };
         if (self.link == null) return;
         self.say("{s}", .{if (!is_tuned) radio_failed else if (is_kept) only_listens else listens_unsaved});
@@ -577,7 +571,6 @@ pub const Messages = struct {
         const sequence = link.sendText(self.channel(), draft, self.now_ms) catch |err| return switch (err) {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(self.channel(), draft.len)),
             error.NoRegion => self.askRegion(),
-            error.ListenOnly => self.say(listen_only, .{}),
             error.RadioFailed => self.say(radio_failed, .{}),
             error.Full => self.say(outbox_full, .{}),
             error.TooLong => self.say(too_long, .{}),
@@ -884,8 +877,10 @@ pub const Messages = struct {
             _ = column.child(ui.text("There are no texts yet."));
             if (self.channel() != channels.open_id) return column.child(ui.text("Only members can read this channel."));
             _ = column.child(ui.text("Anyone nearby can read this channel,"));
-            _ = column.child(ui.text("also with the official chat app."));
-            return if (self.onlyListens()) column.child(ui.textf("In {s} it only listens here.", .{self.region().?.label()})) else column;
+            // An older one is on another frequency, and nothing else would tell why it stays silent.
+            const app: airtime.Official = .of(self.link.?.kind);
+            _ = column.child(ui.textf("also with the official app {s},", .{app.name}));
+            return column.child(ui.textf("{s} or newer, set to {s}.", .{ app.first_version, self.link.?.regionInUse().officialSetting(self.link.?.kind) }));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);
@@ -930,7 +925,6 @@ pub const Messages = struct {
         if (self.isPeerTalking()) return ui.print("{s} is talking.", .{self.nameOf(self.peer_talking)});
         if (self.scroll > 0) return "Older Texts";
         if (self.unconfirmed() != null) return confirm_region;
-        if (self.onlyListens()) return listen_only;
         // The name goes out with the text, so it is on the screen before the first one.
         const name = self.saved.name.get();
         return if (self.channel() == channels.open_id and name.len > 0) ui.print("You Write as {s}", .{name}) else "Text Entry";
@@ -1018,7 +1012,7 @@ pub const Messages = struct {
         const next_us = if (self.link) |*link| (if (has_voice) link.voiceAirtimeUs(self.channel()) else link.textAirtimeUs(self.channel(), 1)) else 0;
         const budget: []const u8 = if (self.link) |*link| text: {
             const place = link.region orelse break :text if (self.unconfirmed() == null) "Region Not Chosen" else "Region Not Confirmed";
-            if (!place.hasLimit(link.kind)) break :text "No App Limit";
+            if (!place.hasLimit()) break :text "No App Limit";
             const left = link.budget.remaining(self.now_ms);
             if (left < next_us) break :text "Spent";
             break :text formatTenths(&buffers[1], left / 100_000, "s Left");
@@ -1271,7 +1265,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, listen_only, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1798,6 +1792,13 @@ test "a region that can't be saved doesn't leave the permission for the one befo
         } else {
             try std.testing.expectEqualStrings(old_region_stays, noticeOf(app));
             try std.testing.expectEqual(.europe, kept.?);
+            // The device has started again since. The file still has the region, but its permission is over: the app asks.
+            app.start = @splat('c');
+            app.chooseRegion(.north_america);
+            try std.testing.expectEqualStrings(if (kind == .lora) keep_away_unsaved else region_unsaved, noticeOf(app));
+            app.listenIn(.north_america);
+            try std.testing.expectEqualStrings(listens_unsaved, noticeOf(app));
+            app.start = @splat('b');
         }
         try directory.dir.setPermissions(io, .fromMode(0o755));
         // With room again the choice is kept.
@@ -2204,33 +2205,32 @@ test "in Public over LoRa a text is marked sent, Talk says what voice needs, and
 }
 
 test "a channel is called paused only when the radio has left it" {
-    for ([_]airtime.Kind{ .lora, .sub_ghz }) |radio_kind| {
-        setUpPairWith(radio_kind, null, .{ .busy_percent = 100 }, 0x9b1d);
-        const app = &test_apps[0];
-        const private = app.channel();
-        runPair(100);
-        typeText(app, "Hi");
-        _ = press(app, .{ .named = .enter });
-        app.openChannel(channels.open_id);
-        // The text can't go out. The notice comes back for as long as the radio waits with it.
-        for (0..5) |_| {
-            runPair(notice_ms + 100);
-            try std.testing.expectEqual(airtime.Use.private, app.link.?.tuned.?);
-            try std.testing.expectEqualStrings(public_waits, noticeOf(app));
-        }
-        renderBoth(app);
-        test_radios[0].faults.busy_percent = 0;
-        while (app.link.?.pending() > 0) runPair(20);
-        runPair(40);
-        try std.testing.expectEqual(airtime.Use.public, app.link.?.tuned.?);
-        try std.testing.expectEqualStrings(private_paused, noticeOf(app));
-        // Going there and back before the radio has changed pauses nothing.
-        runPair(notice_ms);
-        app.openChannel(private);
-        app.openChannel(channels.open_id);
-        runPair(100);
-        try std.testing.expectEqual(null, app.notice);
+    // Over Sub-GHz it hears all of them at once.
+    setUpPairWith(.lora, null, .{ .busy_percent = 100 }, 0x9b1d);
+    const app = &test_apps[0];
+    const private = app.channel();
+    runPair(100);
+    typeText(app, "Hi");
+    _ = press(app, .{ .named = .enter });
+    app.openChannel(channels.open_id);
+    // The text can't go out. The notice comes back for as long as the radio waits with it.
+    for (0..5) |_| {
+        runPair(notice_ms + 100);
+        try std.testing.expectEqual(airtime.Use.private, app.link.?.tuned.?);
+        try std.testing.expectEqualStrings(public_waits, noticeOf(app));
     }
+    renderBoth(app);
+    test_radios[0].faults.busy_percent = 0;
+    while (app.link.?.pending() > 0) runPair(20);
+    runPair(40);
+    try std.testing.expectEqual(airtime.Use.public, app.link.?.tuned.?);
+    try std.testing.expectEqualStrings(private_paused, noticeOf(app));
+    // Going there and back before the radio has changed pauses nothing.
+    runPair(notice_ms);
+    app.openChannel(private);
+    app.openChannel(channels.open_id);
+    runPair(100);
+    try std.testing.expectEqual(null, app.notice);
 }
 
 test "a held Enter confirms the region or opens a channel, and only a new press sends the draft" {
@@ -2442,19 +2442,4 @@ test "a radio that stopped says so, and Enter or Space sets it up again without 
     try std.testing.expectEqualStrings(radio_failed, noticeOf(app));
     try std.testing.expectEqual(null, app.saved.region);
     try std.testing.expect(app.isStopped());
-}
-
-test "Public over Sub-GHz in Europe says that it only listens" {
-    setUpPairWith(.sub_ghz, null, .{}, 0x86e8);
-    const app = &test_apps[0];
-    app.openChannel(channels.open_id);
-    runPair(20);
-    app.notice = null;
-    renderBoth(app);
-    typeText(app, "Hello");
-    _ = press(app, .{ .named = .enter });
-    runPair(1000);
-    try std.testing.expectEqualStrings(listen_only, noticeOf(app));
-    try std.testing.expectEqualStrings("Hello", app.draftText());
-    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
 }

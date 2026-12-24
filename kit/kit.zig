@@ -36,6 +36,10 @@ pub const stopping = @import("stopping.zig");
 pub const apt = @import("apt.zig");
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
+/// Whether sound comes from the speaker or goes to headphones. See audio_route.zig.
+pub const audio_route = @import("audio_route.zig");
+/// Which cap an app has found: for the lock screen. See cap_record.zig.
+pub const cap_record = @import("cap_record.zig");
 /// The power, pins and overlay that a cap needs while its app runs, and the lines of `--check`.
 pub const caps = @import("caps.zig");
 /// The text that apps copy and paste, shared by all of them.
@@ -55,6 +59,8 @@ pub const hardware = @import("hardware.zig");
 /// A second run of the app's own program, with root if it needs it, for a change of the system
 /// that is put back when the app ends.
 pub const helper = @import("helper.zig");
+/// Turning the device off, and the seconds that count down meanwhile. See leaving.zig.
+pub const leaving = @import("leaving.zig");
 /// The key codes of Linux, and what the keyboard of the device sends.
 pub const keyboard = @import("keyboard.zig");
 /// Where apps keep their files: the home folder, settings and state.
@@ -124,6 +130,8 @@ pub const Density = ui.screens.Density;
 /// A handle to an element of the frame being built.
 pub const Element = ui.screens.Element;
 pub const Environment = app.Environment;
+/// The display alone, for a program without keys.
+pub const Framebuffer = linux.Framebuffer;
 /// Fields declared once, with the focus and the keys of a form. See ui/form.zig.
 pub const Form = ui.forms.Form;
 pub const Program = app.Program;
@@ -357,5 +365,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_route, canvas, cap_record, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

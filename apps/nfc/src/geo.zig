@@ -18,7 +18,7 @@ pub const Pin = struct {
 pub const Error = error{ NotGeo, BadNumber, OutOfRange, UnsupportedCrs };
 
 /// A number as the RFC writes it: an optional minus, digits, and optional decimals.
-fn number(text: []const u8) Error!f64 {
+pub fn number(text: []const u8) Error!f64 {
     const digits = if (std.mem.startsWith(u8, text, "-")) text[1..] else text;
     const dot = std.mem.indexOfScalar(u8, digits, '.') orelse digits.len;
     if (dot == 0 or dot == digits.len - 1) return error.BadNumber;

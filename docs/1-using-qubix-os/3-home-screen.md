@@ -128,7 +128,9 @@ Home: **Tab** puts it there.
 
 1. Press **P** on Home or in All Apps.
 2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
-3. After **Turn Off**, wait 15 seconds. Then slide the **power switch** off.
+3. After **Turn Off**, a number counts down from 15. Wait until the screen is dark, or until the number is 0. Then slide the **power switch** off.
+
+![Turning Off has a large 11, a bar, and says to wait until the screen is dark.](../pictures/power-turning-off.png)
 
 > [!IMPORTANT]
 > **Don't start with the power switch.** It cuts your apps off, and what they haven't saved is lost. The memory card is only
@@ -136,6 +138,8 @@ Home: **Tab** puts it there.
 
 - **To start again,** slide the power switch off, and then on.
 - **Editor** keeps unsaved text as a draft. A command that runs in Terminal ends.
+- **To change your mind,** press **Esc** in the menu. Once the number counts, it can't be stopped.
+- **The screen usually goes dark before 0.** The number leaves time for a slow memory card.
 - `Packages are being installed.` means that you should wait. Stopping halfway can break the system.
 
 ## Lock the Screen
@@ -145,6 +149,8 @@ Home: **Tab** puts it there.
 - **Lock:** Hold **Tab** for 3 seconds, anywhere.
 - **Unlock:** Tap **Tab**, then press **Enter**. You come back to where you were. If the screen is off, the first key
   only turns it on.
+
+**Cap** is the cap that Messages, Listener or NFC has found since the device started. The device can't notice one by itself, so it says `Not Checked` until you open one of these apps, and `Was Radio + NFC` when that was before the last start.
 
 It takes two keys so that a pocket can't do it. The Lock Screen has no password: it stops accidental presses, not
 people.

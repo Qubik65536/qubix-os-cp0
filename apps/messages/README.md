@@ -19,6 +19,7 @@ Messages sends short texts and voice between devices, over the LoRa cap or the C
 | [limits.zig](src/limits.zig) | It has what the rules of each region allow, with their sources, and checks airtime.zig against them. |
 | [ledger.zig](src/ledger.zig) | It keeps the used airtime in a file, so that a restart doesn't start the hour again. |
 | [voice.zig](src/voice.zig), [codec.zig](src/codec.zig) | They turn speech into packets and back. |
+| [leveler.zig](src/leveler.zig) | It makes received speech loud enough for the speaker, and quieter for headphones. |
 | [sx1262.zig](src/sx1262.zig) | It is the driver of the radio chip on the LoRa cap. |
 | [cc1101.zig](src/cc1101.zig), [parts.zig](src/parts.zig) | They are the driver of the radio chip on the CC1101 cap, and split long packets for it. |
 | [radio.zig](src/radio.zig) | It is one of the two chips or the simulated radio, for the link. |
@@ -30,7 +31,7 @@ Messages sends short texts and voice between devices, over the LoRa cap or the C
 private text  -> link.zig -> frame.zig -> channel.zig -> radio
 public text   -> link.zig -> public.zig ---------------> radio
 voice         -> parec -> c2enc -> 4 codec frames a packet -> frame.zig -> channel.zig -> radio
-radio         -> channel.zig, or public.zig -> link.zig -> Chat, or c2dec -> pacat
+radio         -> channel.zig, or public.zig -> link.zig -> Chat, or c2dec -> leveler.zig -> pacat
 ```
 
 The app looks at the radio every 50 ms, every 20 ms during speech or while a packet comes in over Sub-GHz, and every 5 ms while one goes out. All of it runs in one thread.
@@ -62,8 +63,9 @@ would see it twice. A private one waits, because its receivers know a second cop
 permission also has to leave the settings file, or it would count again when the app opens. When the file can't be written anew, one byte turns its line into a comment
 (`File.withdraw`). If that fails too, the screen says `Not Saved: Press L Next Time`. To confirm the region that holds already changes nothing, so it cuts nothing off.
 
-**Enter in Region does the same with the permission of before.** When the new region can't be saved, the old one leaves the file, so that Messages asks when it opens again. If that fails too, the screen says `Unsaved: Old Region Returns`: until
-the device restarts, Messages would send in the old region again when it opens.
+**Enter in Region does the same with the permission of before.** When the new region can't be saved, the old one leaves the file, so that Messages asks when it opens again. If that fails too, the file is read once more. With a
+permission from this start of the device the screen says `Unsaved: Old Region Returns`: until the device restarts, Messages would send in the old region again when it opens. With one from an earlier start it asks then anyway, so the
+screen says the same as when the file had lost it. **L** makes the same difference.
 
 In Public, over Sub-GHz the acknowledgement comes after 260 to 380 ms, because the official app is deaf for a moment after it has sent. Over LoRa a text
 goes out once and isn't acknowledged.
@@ -82,6 +84,31 @@ The app runs its programs `c2enc 1300` and `c2dec 1300` of the Debian package `c
   packet may be 160 ms late, and 60 ms of sound are always left.
 - **Gaps:** Instead of a missing packet the last 40 ms fade out, and then it is silent. If newer packets come late, the rest of the turn moves back.
 - **The end:** The last packet has a mark. Without it a turn ends 0.6 s after the last packet.
+- **Loudness:** The receiver brings speech to one level before it plays it. The next part says how.
+
+#### How Loud It Is
+
+Codec 2 keeps the level of the microphone, and speech from an arm's length away is quiet. So [leveler.zig](src/leveler.zig) follows how loud the speech is, raises it, and holds back the peaks so that nothing clips.
+Below −50 dBFS it raises nothing, or a pause would become noise. dBFS is the level below the loudest that a sample can be.
+
+| Where It Plays | Speech Is Brought To | Highest Peak | Most Gain |
+| --- | --- | --- | --- |
+| Speaker | −10 dBFS | −1 dBFS | 24 dB |
+| Headphones, or not known | −20 dBFS | −9 dBFS | 12 dB |
+
+[audio_route.zig](../../kit/audio_route.zig) finds out where: it asks PipeWire for the output in use, and Linux whether a plug is in the headphone jack. It looks again every 0.5 s. When it can't tell, it takes the quiet values,
+because too quiet is a nuisance and too loud in an ear does harm. The volume keys work on top of this, and the app never changes the mixer.
+
+Measured on a computer with `c2enc` and `c2dec`, from files of synthesized speech:
+
+| Speech Before | On the Speaker | On Headphones |
+| --- | --- | --- |
+| −15.6 dBFS | −13.6 dBFS | −22.8 dBFS |
+| −25.2 dBFS | −13.8 dBFS | −22.9 dBFS |
+| −34.7 dBFS | −14.3 dBFS | −23.5 dBFS |
+| −43.7 dBFS | −22.0 dBFS | −32.7 dBFS |
+
+These are averages over the whole file with its pauses, so they lie below the aim. **Nobody has listened to it on the device yet.**
 
 ### The Packets
 
@@ -146,8 +173,8 @@ acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenI
 
 | Region | Antenna of the LoRa Cap | Antenna of the CC1101 Cap |
 | --- | --- | --- |
-| North America, Europe | Its Own, 3.54 dBi | 868 MHz, Also for 915 MHz |
-| Australia | Its Own, 3.54 dBi | 433 MHz |
+| North America | Its Own, 3.54 dBi | 868 MHz, Also for 915 MHz |
+| Europe, Australia | Its Own, 3.54 dBi | 433 MHz |
 
 | Region | Use | Frequency | Settings | Power of the Chip | Limit |
 | --- | --- | --- | --- | --- | --- |
@@ -156,8 +183,7 @@ acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenI
 | | Sub-GHz | 915.0 MHz | 2-FSK | -7.9 dBm | None |
 | Europe | Public, LoRa | 869.525 MHz | 125 kHz, SF12 | 22 dBm | 360 s an Hour |
 | | Private, LoRa | 869.525 MHz | 125 kHz, SF6 | 22 dBm | 360 s an Hour |
-| | Public, Sub-GHz | 868.0 MHz | 2-FSK | It Only Listens | |
-| | Private, Sub-GHz | 868.3 MHz | 2-FSK | 10 dBm | 36 s an Hour |
+| | Sub-GHz | 433.92 MHz | 2-FSK | 6.1 dBm | 360 s an Hour |
 | Australia | Public, LoRa | 919.0 MHz | 125 kHz, SF12 | -2 dBm | None |
 | | Private, LoRa | 921.5 MHz | 500 kHz, SF8 | 14 dBm | None |
 | | Sub-GHz | 433.92 MHz | 2-FSK | 7.8 dBm | None |
@@ -166,8 +192,8 @@ acknowledgement. **L** in Region chooses exactly that at any time (`Link.listenI
 the app stops nothing there. It writes the airtime down everywhere, because it counts after a change to Europe.
 
 **The power** that leaves the antenna is that of the chip, plus the gain of the antenna, plus a margin of 3 dB. The antenna of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in the
-certificate for the EU, so the larger number counts. For those of the CC1101 cap there is no number, and 3 dBi are assumed. **The margin is our own choice,** and no limit of the tolerance that a maker promises. The SX1262 is typically up to 2 dB off, and its
-datasheet names no maximum (table 3-9, TXACC). The CC1101 changes by about 1 dB with temperature and voltage in the examples of its datasheet, which are typical values too, at 868 and 915 MHz only (tables 11 and 12). The rest is for what
+certificate for the EU, so the larger number counts. For those of the CC1101 cap there is no number, and 3 dBi are assumed. **The margin is our own choice,** and no limit of the tolerance that a maker promises. **How far the SX1262 is from the power that is set, nobody says.** Its
+datasheet only has the accuracy of a step: from one setting to another the power changes by what it should, typically within 2 dB (table 3-9, TXACC, "RF output power step accuracy"). The CC1101 changes by about 1 dB with temperature and voltage in the examples of its datasheet, which are typical values too, at 868 and 915 MHz only (tables 11 and 12). The rest is for what
 nobody has measured: the antenna on this cap, and the step from a laboratory's signal to ours. A chip further off than that could send more than the table says. **EIRP** is the power against an antenna that sends in all directions alike.
 
 | Region | Use | EIRP with the Margin | Allowed EIRP | In Any 3 kHz | Allowed There |
@@ -176,7 +202,7 @@ nobody has measured: the antenna on this cap, and the step from a laboratory's s
 | | Private, LoRa | 17.5 dBm | 36 dBm, and 30 dBm before the Antenna | 7.4 dBm before the Antenna, Estimated | 8 dBm |
 | | Sub-GHz | -1.9 dBm | -1.2 dBm | | |
 | Europe | LoRa | 28.5 dBm | 29.1 dBm | | |
-| | Private, Sub-GHz | 16 dBm | 16.1 dBm | | |
+| | Sub-GHz | 12.1 dBm | 12.15 dBm | | |
 | Australia | Public, LoRa | 4.5 dBm | 4.8 dBm | | |
 | | Private, LoRa | 20.5 dBm | 30 dBm | 13.94 dBm, Estimated | 13.98 dBm |
 | | Sub-GHz | 13.8 dBm | 14 dBm | | |
@@ -190,7 +216,8 @@ nobody has measured: the antenna on this cap, and the step from a laboratory's s
 | USA | [47 CFR 15.249](https://www.ecfr.gov/current/title-47/section-15.249) (a) | Any signal from 902 to 928 MHz may have 50 mV/m at 3 m, which is an EIRP of -1.2 dBm. |
 | Canada | RSS-247 Issue 4, 6.3, and RSS-210 Issue 11, B.10 | They are the same two limits. |
 | EU | [Decision (EU) 2025/105](http://data.europa.eu/eli/dec_impl/2025/105/oj), entry 54 | 869.40 to 869.65 MHz: 500 mW, for 10 % of an hour. The power counts against a dipole (ERP), which is an EIRP 2.15 dB higher. |
-| EU | The Same, Entries 47 and 48 | 865 to 868 MHz, and 868 to 868.6 MHz: 25 mW ERP, for 1 % of an hour. |
+| EU | The Same, Entry 44b | 433.05 to 434.79 MHz: 10 mW ERP, for 10 % of an hour. |
+| EU | The Same, Entries 47 and 48 | 865 to 868 MHz, and 868 to 868.6 MHz: 25 mW ERP, for 1 % of an hour. Messages doesn't use them. |
 | EU | ETSI EN 300 220-2 V3.3.1, Clause 4.2.3 and Table 4 | A channel lies completely inside one band. |
 | Australia | [LIPD Class Licence 2025](https://www.legislation.gov.au/F2025L01047/asmade/2025-09-05/text/original/pdf), items 6, 19 and 20, and clause 43 | 915 to 928 MHz: 1 W for a transmitter with digital modulation, with 25 mW at most in any 3 kHz, and 3 mW for any other. 433.05 to 434.79 MHz: 25 mW. |
 
@@ -262,7 +289,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 | North America | Private, LoRa | Whether the signal is at least 500 kHz wide where it has dropped by 6 dB. The chip is set to 500 kHz, which leaves nothing to spare. Also [the most power in any 3 kHz](#the-power-in-3-khz) with SF8, which could allow about 3 dB more. |
 | | Public, LoRa, and Sub-GHz | The field at 3 m, with the antenna of the cap. A lower one than calculated would allow more power. |
 | Europe | LoRa | The power with the antenna, and whether the signal stays inside the 250 kHz of its band. |
-| | Private, Sub-GHz | The power with the antenna. The maker gives no gain for it, and beyond the margin only 0.1 dB is left. |
+| | Sub-GHz | The power with the antenna. The maker gives no gain for it, and beyond the margin only 0.05 dB is left. A gain below the 3 dBi that we assume would allow more. |
 | Australia | Private, LoRa | The most power in any 3 kHz, with the antenna. It could allow about 3 dB more too. |
 | | Public, LoRa, and Sub-GHz | The power with the antenna. |
 
@@ -272,16 +299,16 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 
 - The frequencies of Public are those that the official apps use for the regions `US`, `EU_868` and `ANZ`. Of the four frequencies of the official Sub-GHz chat, each region
   has one.
-- **868.0 MHz in Europe** lies on the border of two bands, and a channel has to lie completely inside one. So Public over Sub-GHz only listens there, and doesn't acknowledge
-  either. That breaks writing with the official app. Private channels use 868.3 MHz, the middle of the upper band.
+- **868.0 MHz in Europe** lies on the border of two bands, and a channel has to lie completely inside one. So Messages uses 433.92 MHz there, which the official app offers too. A signal loses 6 dB less on the way than at 868 MHz,
+  which makes up for the lower power, and it may take ten times as long. Private channels are on the same frequency, so the radio hears everything at once and one antenna is enough.
 - Public over LoRa in Australia counts as "any other" transmitter, though LoRa is a digital modulation. That is the stricter reading.
 - A private channel over LoRa counts as a digital signal at least 500 kHz wide in the USA. The rule means the width where the power has dropped by 6 dB. **With our settings it wasn't measured.**
 - **The official apps** follow their own table. The app LoRa sends its signal of 125 kHz with 22 dBm in `US`, `EU_868` and `ANZ`. By the table above that fits only in Europe. In Australia
-  its whole power would fit too if it counts as a digital modulation. But then it also may have only 25 mW in any 3 kHz, and nobody has measured that for this narrow signal. SubG Chat lets the user choose the power, also -10 and 7 dBm, but its frequency for Europe lies on the border of two bands. So the
+  its whole power would fit too if it counts as a digital modulation. But then it also may have only 25 mW in any 3 kHz, and nobody has measured that for this narrow signal. SubG Chat lets the user choose the power. By our calculation -10 dBm fit in North America, 5 dBm in Europe and 7 dBm in Australia. So the
   [hardware tests](../../docs/3-changing-qubix-os/6-hardware-tests.md#5-messages) only let an official app send where the values fit. SubG Chat [listens and answers](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/models/chat_model.cpp#L294-L329) with its saved values as
   soon as it opens, so the guide has them set before the cap is plugged in. The app LoRa sends nothing by itself.
 - **The CC1101** can't send with exactly 2,400 bit/s. Its registers give 2,398.97, and its crystal may be 40 ppm slow. The airtime counts with 100 ppm less than that speed, and with every byte around the
-  packet, so 36 s are never more on the air.
+  packet, so 360 s are never more on the air.
 - **The hour** is counted by the minute, until the whole minute is an hour old. A transmission counts before it starts, in the minute in which it ends. A change of the region
   keeps the count, and so does a restart: see [Files and Settings](#files-and-settings).
 - The region Europe is made for the EU. Other countries of Europe have tables of their own, which weren't read. New Zealand's rules couldn't be read either, so it has no region.
@@ -290,7 +317,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 ### The Radio Chips
 
 Both caps have their radio at the same place. The app looks for the CC1101 first, and then for the SX1262: the reset pin of the LoRa chip is the power pin of the
-other cap, and a CC1101 cap without that pin can stop the display. That order holds with `QUBIX_MESSAGES_RADIO=lora` too. When a CC1101 answers then, the app puts it to sleep, turns the power off and says that it is the other cap.
+other cap, and a CC1101 cap without that pin can stop the display. That order holds with `QUBIX_MESSAGES_RADIO=lora` too, and with a word that it doesn't know no radio is touched. When a CC1101 answers then, the app puts it to sleep, turns the power off and says that it is the other cap.
 
 Only one program can have a radio: the app locks the SPI device before it switches the power or resets a chip. When another one has it, the app says so and changes nothing.
 GPS doesn't use SPI, so it works beside Messages.
@@ -345,10 +372,14 @@ holds one packet, so the app reads it before the next one can come.
 | SubG Chat 1.0.2 is the first with four frequencies. Its format is that of 1.0.3. | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.2/src/radio/radio_settings.hpp#L10) |
 | The stock launcher had a LoRa page at 868.0 MHz. It has been off since version 0.6.90, and its code moved to the app LoRa. | [The change that turned it off](https://github.com/CardputerZero/launcher/commit/91876df), and [the one that removed it](https://github.com/CardputerZero/launcher/commit/9bbef1d) |
 
+**Why 868.0 MHz stays out:** the first versions can only use this one frequency, for LoRa and for Sub-GHz. The USA, Canada and Australia don't allow it, and in the EU it is the border of two bands. Messages could listen there and answer nothing, but then
+texts would go one way only, and people would stay on a frequency that they shouldn't use. The stock launcher updates its apps, so the way out is short.
+`--check` finds the official apps on the device and says whether their version fits.
+
 **Tried with their code:** The files with the formats were built on a computer, and packets went both ways. Theirs read 12,000 public packets of ours, and ours
 read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped all 13,433 parts of private packets as damaged.
 
-**Not known yet:** No text has gone over the air between Messages and an official app. That the radios hear each other follows from equal settings, and is not tried.
+**Not known yet:** No text has gone over the air between Messages and an official app. That the radios hear each other follows from equal settings, and is not tried. With version 1.0.1 on the other side it was tried, and neither heard the other: that is what 868.0 MHz leads to.
 
 **Our own:** the private channels, their packets, the voice, and their radio settings. The limits of power and time come from [the law](#regions), not from the official apps.
 
@@ -360,7 +391,7 @@ read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped
 | `~/.config/qubix/messages-simulated.conf` | It is the same for the simulation, so that nothing that was tried there counts for a real radio. |
 | `~/.local/state/qubix/messages-airtime-lora`, `messages-airtime-sub-ghz` | They have the airtime of the last hour, for each radio. The installed Qubix OS and a test copy share them, so they are always in the user's own home, whatever `QUBIX_HOME` and `XDG_STATE_HOME` say. Each user of the device has files of their own. A simulated radio has none. The minutes are those since the system started, so a new date doesn't matter. After a restart everything before counts as sent at the start. A damaged file counts as a full hour. No release had these files in another place, so nothing is moved from there. |
 | `QUBIX_HARDWARE` | In an emulator no real radio is used unless it is `real`. With `none` the app on the device doesn't use it either. |
-| `QUBIX_MESSAGES_RADIO` | It says which radio to use, `lora` or `sub-ghz`, also for the simulation. With the other cap the app has no radio. |
+| `QUBIX_MESSAGES_RADIO` | It says which radio to use, `lora` or `sub-ghz`, also for the simulation. Capitals and `sub_ghz` are fine. With the other cap the app has no radio. With any other word it says so and looks for none. |
 | `QUBIX_LORA_SIM`, `QUBIX_LORA_FAULTS` | They choose the simulated radio and its trouble. |
 | `QUBIX_LORA_REGION` | It gives the region for one run: `north-america`, `europe` or `australia`. A real radio only listens there until the user confirms it on the screen, which also saves it. A simulation doesn't ask. With any other word nothing is sent. |
 | `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | They give the settings of private channels in the simulation, and the SPI device. |

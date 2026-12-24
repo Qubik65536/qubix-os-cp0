@@ -262,14 +262,14 @@ pub const Pages = struct {
         }).gap(.medium).padding(.medium);
     }
 
-    fn regionBody(self: *const Pages, b: kit.Builder, kind: airtime.Kind) kit.Element {
+    fn regionBody(self: *const Pages, b: kit.Builder) kit.Element {
         const all = comptime std.enums.values(airtime.Region);
         var buffer: [all.len + 1]kit.ui.ListItem = undefined;
         buffer[0] = .{ .label = "Region", .value = "Not Chosen" };
         // The limit is what this app allows itself. Whether a rule has one for something else isn't said here.
         for (buffer[1..], all) |*item, region| item.* = .{
             .label = region.label(),
-            .value = if (region.hasLimit(kind)) b.format("App Limit: {d} s/h", .{airtime.hour_ms / 1000 * region.dutyPercent(kind) / 100}) else "No App Limit",
+            .value = if (region.hasLimit()) b.format("App Limit: {d} s/h", .{airtime.hour_ms / 1000 * region.dutyPercent() / 100}) else "No App Limit",
         };
         const items = buffer[@intFromBool(self.region != null)..];
         return b.column(.{
@@ -320,7 +320,7 @@ pub const Pages = struct {
             },
             .region => .{
                 .title = b.format("{s} / Region", .{app}),
-                .body = self.regionBody(b, kind orelse .lora),
+                .body = self.regionBody(b),
                 .notification = notice,
                 .hints = .of(&.{ .{ .key = "Ent", .action = "Choose" }, .{ .key = "L", .action = "Only Listen" }, .{ .key = "Esc", .action = "Back" } }),
             },

@@ -19,6 +19,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 | --- | --- |
 | [`kit.Job`](../../kit/command.zig) | It runs a command to its end within a time limit and keeps its output, such as `iw dev wlan0 scan`. `finished` says once that it has ended. |
 | [`kit.Command`](../../kit/command.zig) | It runs a program beside the app, such as `arecord`. Read and write a little on each tick. `stop` ends it. `room` says whether a write would wait, for a player that takes sound at its own speed. |
+| [`kit.audio_route`](../../kit/audio_route.zig) | It says whether the sound comes from the speaker or goes to headphones, so that your app can play more quietly there. When it doesn't know, treat it like headphones. |
 | [`kit.audio`](../../kit/audio.zig) | `Input` reads the microphone, and `Output` plays samples or a WAV file. Both use a program of the system: `parec` or `arecord`, and `pacat` or `aplay` on the device. `QUBIX_AUDIO_IN` and `QUBIX_AUDIO_OUT` choose another source or player, [for tries and tests](06-qubix-command.md#sample-hardware). |
 | [`kit.wav`](../../kit/wav.zig) | It reads and writes WAV files (16-bit PCM). |
 | [`kit.dbus`](../../kit/dbus.zig) | It speaks over D-Bus with the services of Linux, such as Bluetooth. It also answers calls to the app. [Music](../../apps/music/README.md#music-from-another-device) and [Keyboard](../../apps/keyboard/README.md#bluetooth-le) use it. |
@@ -37,6 +38,7 @@ names are those of Zig. Each links to its source, which starts with an explanati
 
 | Helper | What It Does |
 | --- | --- |
+| [`kit.cap_record`](../../kit/cap_record.zig) | `note` writes down which cap your app has found, and `read` says which one was found last. The Lock Screen shows it. |
 | [`kit.caps`](../../kit/caps.zig) | It turns on the power and the pins that a cap needs, and puts them back when the app has gone, also after a crash. |
 | [`kit.spi`](../../kit/spi.zig) | It sends and receives over SPI, the connection to the chips of the caps. It works only on Linux. One app at a time has a chip: for the next one, opening it fails. |
 | [`kit.rtl_sdr`](../../kit/rtl_sdr.zig) | It runs a program that uses a USB receiver with an RTL2832U. It starts the program again after a fault, and says what is missing. With `share`, apps [hand the receiver over](../3-changing-qubix-os/4-apps/20-radio.md#how-it-works). |

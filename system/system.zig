@@ -200,6 +200,8 @@ pub const System = struct {
     example_count: u32 = 0,
     /// Reads the name of the Wi-Fi network, for the lock screen.
     network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
+    /// Reads which cap an app has found last, for the lock screen. Null where nobody looks, as in the emulator.
+    cap_seen: ?*const fn () ?kit.cap_record.Seen = null,
     /// The app in front of the system, by its key (see apps.zig), while it runs.
     front: ?[]const u8 = null,
     /// Why an app failed, or a change in Quick Controls, shown over the screen.
@@ -230,11 +232,13 @@ pub const System = struct {
         return false;
     }
 
-    /// The lock screen, with the screen timeout of the settings and the name of the network.
+    /// The lock screen, with the screen timeout of the settings, the name of the network and what is known about the cap.
     fn lockScreen(self: *const System) Lock {
         var buffer: [32]u8 = undefined;
         const name = if (self.network_name) |read| read(&buffer) else "";
-        return .init(self.values.screen_timeout, name);
+        var lock: Lock = .init(self.values.screen_timeout, name);
+        if (self.cap_seen) |read| lock.cap = .of(read());
+        return lock;
     }
 
     fn goHome(self: *System) void {
@@ -772,7 +776,7 @@ pub const System = struct {
         } else if (isLetter(event, 'd')) {
             self.quick = .{};
         } else if (isLetter(event, 'p')) {
-            if (self.power) |power| power.open();
+            if (self.power) |power| power.open(self.values.theme);
         } else switch (self.all.handleKey(event, &self.home.layout)) {
             .none => {},
             .back => self.screen = .home,
@@ -843,7 +847,7 @@ pub const System = struct {
             } else if (isLetter(event, 'd')) {
                 self.quick = .{};
             } else if (isLetter(event, 'p')) {
-                if (self.power) |power| power.open();
+                if (self.power) |power| power.open(self.values.theme);
             } else if (isLetter(event, 'a')) {
                 self.all.goToStart();
                 self.screen = .all;

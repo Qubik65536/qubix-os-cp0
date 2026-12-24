@@ -9,26 +9,16 @@ const step_ms = 100;
 /// Linux answers at once, and stops the device by itself after that.
 const answer_ms = 10_000;
 /// When the device is still on so long after the answer, something is wrong.
-const patience_ms = 60_000;
+const patience_ms = kit.leaving.patience_ms;
 
-const Choice = enum {
-    turn_off,
-    restart,
+const Choice = kit.leaving.Choice;
 
-    fn label(self: Choice) []const u8 {
-        return switch (self) {
-            .turn_off => "Turn Off",
-            .restart => "Restart",
-        };
-    }
-
-    fn command(self: Choice) []const u8 {
-        return switch (self) {
-            .turn_off => "poweroff",
-            .restart => "reboot",
-        };
-    }
-};
+fn labelOf(choice: Choice) []const u8 {
+    return switch (choice) {
+        .turn_off => "Turn Off",
+        .restart => "Restart",
+    };
+}
 
 const menu_hints = [_]kit.widgets.Hint{
     .{ .key = "F/X", .action = "Move" },
@@ -57,6 +47,11 @@ pub const Power = struct {
     menu: kit.TabsState = .{ .vertical = true },
     question: kit.Confirmation = undefined,
     choice: Choice = .turn_off,
+    /// The theme of the screen, which the count goes on with.
+    theme: kit.BuiltInTheme = .default,
+    /// The service that counts on has the screen for good: it is the last program that Linux ends.
+    is_last: bool = false,
+    service: [kit.leaving.Request.max_name]u8 = undefined,
     job: ?kit.Job = null,
     output: [256]u8 = undefined,
     waited_ms: u32 = 0,
@@ -72,8 +67,9 @@ pub const Power = struct {
         return self.stage == .leaving or self.stage == .closing;
     }
 
-    pub fn open(self: *Power) void {
+    pub fn open(self: *Power, theme: kit.BuiltInTheme) void {
         self.menu.selected = 0;
+        self.theme = theme;
         self.stage = .menu;
     }
 
@@ -98,7 +94,8 @@ pub const Power = struct {
         self.stage = .leaving;
         self.waited_ms = 0;
         self.job = .init(self.io, &self.output);
-        _ = self.job.?.startWith(&.{ program, "--no-ask-password", self.choice.command() }, null, answer_ms);
+        const request: kit.leaving.Request = .init(self.io, self.choice, self.theme);
+        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, answer_ms);
     }
 
     fn choose(self: *Power) void {
@@ -106,7 +103,7 @@ pub const Power = struct {
         if (self.program == null or !kit.apt.isChanging(self.io, self.processes)) return self.go();
         self.question = .init(.{
             .message = "Packages are being installed. Stopping now can break the system.",
-            .confirm_label = self.choice.label(),
+            .confirm_label = labelOf(self.choice),
             .cancel_label = "Wait",
             .default_choice = .cancel,
         });
@@ -153,21 +150,41 @@ pub const Power = struct {
         if (self.waited_ms >= patience_ms) self.fail("The device is still on.");
     }
 
+    /// The seconds that are left, large, with what to do. The bar moves too, so that nobody takes the device for frozen.
+    fn viewCount(self: *const Power, b: kit.Builder) kit.Screen {
+        const seconds = if (self.is_last) 0 else kit.leaving.secondsLeft(self.waited_ms);
+        const most = kit.leaving.secondsLeft(0);
+        const is_off = self.choice == .turn_off;
+        const advice: []const u8 = if (self.is_last)
+            (if (is_off) "The card is being closed. Slide the power switch off once the screen is dark." else "The card is being closed. The device starts again by itself.")
+        else if (seconds > 0)
+            (if (is_off) "Wait until the screen is dark, or until 0. Then slide the power switch off." else "The device starts again by itself. Leave the power switch on.")
+        else
+            (if (is_off) "Now slide the power switch off." else "It takes a little longer. Leave the power switch on.");
+        // Without a title bar: the service that counts on doesn't know the battery or Wi-Fi.
+        return .{ .body = b.column(.{
+            b.text(if (is_off) "Turning Off" else "Restarting").color(.highlight),
+            b.text("Apps save and close, and everything is written to the card.").wrap().color(.name),
+            b.row(.{
+                b.textf("{d}", .{seconds}).font(.clock).color(.highlight).width(40),
+                b.progress(@intCast((most - seconds) * 100 / most), .{}).grow(),
+            }).alignment(.center).gap(.medium),
+            b.text(advice).wrap(),
+        }).gap(.medium).padding(.large).justify(.center).grow() };
+    }
+
     pub fn view(self: *const Power, b: kit.Builder) kit.Screen {
+        if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
-            .leaving => switch (self.choice) {
-                .turn_off => .{ "Turning Off", "Apps save and close, and everything is written to the card.", "Wait 15 seconds. Then slide the power switch off." },
-                .restart => .{ "Restarting", "Apps save and close, and everything is written to the card.", "Leave the power switch on." },
-            },
             .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? Wait 15 seconds before you slide the power switch." },
             .failed => .{ self.problem.get(), "Settings can do it too, under Power.", "" },
-            .closed, .menu, .asking => .{ "", "", "" },
+            .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
         return .{
             .title = "Power",
             .body = switch (self.stage) {
                 .closed, .menu, .asking => b.column(.{
-                    b.menu(&self.menu, &.{ Choice.turn_off.label(), Choice.restart.label() }).fillWidth(),
+                    b.menu(&self.menu, &.{ labelOf(.turn_off), labelOf(.restart) }).fillWidth(),
                     b.text("Apps save and close first. Do this before you slide the power switch off.").wrap().paddingX(.small),
                 }).gap(.medium),
                 else => b.column(.{
@@ -203,7 +220,7 @@ fn settle(power: *Power) !void {
 test "the menu turns off or restarts, says why it can't, and gives up waiting" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var power: Power = .{ .io = std.testing.io, .program = "true", .processes = "/nowhere" };
-    power.open();
+    power.open(.default);
     press(&power, .down);
     press(&power, .enter);
     try std.testing.expectEqual(Choice.restart, power.choice);
@@ -218,7 +235,7 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
     try std.testing.expect(!power.isOpen());
 
     power.program = "false";
-    power.open();
+    power.open(.default);
     press(&power, .enter);
     try std.testing.expectEqual(Choice.turn_off, power.choice);
     try settle(&power);
@@ -227,9 +244,42 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
     // The emulator never touches the computer.
     power.stage = .closed;
     power.program = null;
-    power.open();
+    power.open(.default);
     press(&power, .enter);
     try std.testing.expect(power.stage == .failed and power.job == null);
+}
+
+test "the screen changes with every second, and not in between" {
+    const Frame = struct {
+        var canvas: kit.Canvas = .{};
+        var now: [kit.max_frame_size]u8 = undefined;
+        var before: [kit.max_frame_size]u8 = undefined;
+
+        fn changes(power: *const Power) bool {
+            const theme = power.theme.load();
+            kit.ui.draw(power, &canvas, .{ .theme = &theme, .status = .{} });
+            const size = canvas.frameSize();
+            @memcpy(before[0..size], now[0..size]);
+            canvas.encodeRgb565(now[0..size]);
+            return !std.mem.eql(u8, now[0..size], before[0..size]);
+        }
+    };
+    for ([_]Choice{ .turn_off, .restart }) |choice| {
+        var power: Power = .{ .io = std.testing.io, .stage = .leaving, .choice = choice };
+        _ = Frame.changes(&power);
+        var second: u32 = 0;
+        while (second < kit.leaving.count_ms / 1000) : (second += 1) {
+            for (1..10) |_| {
+                power.tick(step_ms);
+                try std.testing.expect(!Frame.changes(&power));
+            }
+            power.tick(step_ms);
+            try std.testing.expect(Frame.changes(&power));
+        }
+        // The program that draws last says something else.
+        power.is_last = true;
+        try std.testing.expect(Frame.changes(&power));
+    }
 }
 
 test "packages that are being installed are asked about, and Wait is selected" {
@@ -242,7 +292,7 @@ test "packages that are being installed are asked about, and Wait is selected" {
     try processes.dir.createDirPath(io, "72");
     try processes.dir.writeFile(io, .{ .sub_path = "72/comm", .data = "dpkg\n" });
     var power: Power = .{ .io = io, .program = "true", .processes = path };
-    power.open();
+    power.open(.default);
     press(&power, .enter);
     try std.testing.expect(power.stage == .asking);
     press(&power, .enter);

@@ -32,11 +32,12 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_NFC_SIM", "sample/tags");
     run.setEnvironmentVariable("QUBIX_MUSIC", "sample/music");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    // Read the note, look at its tag, share it by writing: tap past the used and read-only
-    // tags to the blank one, write and finish. Then share by tap until a phone reads it, back
-    // out, and read the music card and play it.
+    // Read the note, look at its tag and share it by writing: tap past the read-only tags, keep
+    // the music card when it asks to overwrite that, and write to the blank tag. Then share by tap
+    // until a phone reads it, back out, and read the next tag.
     run.setStdIn(.{ .bytes = "key down t\nkey down tab\nkey down esc\nkey down s\nkey down enter\n" ++
-        "key down t\nkey down t\nkey down t\nkey down t\nkey down t\nkey down t\nkey down t\nkey down enter\n" ++
+        "key down t\nkey down t\nkey down t\nkey down t\nkey down t\nkey down esc\n" ++
+        "key down t\nkey down t\nkey down enter\nkey down enter\n" ++
         "tick 2000\nkey down enter\nkey down x\nkey down enter\nkey down t\nkey down esc\nkey down esc\n" ++
         "key down t\nkey down enter\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);

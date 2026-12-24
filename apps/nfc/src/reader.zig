@@ -56,7 +56,7 @@ pub const Image = struct {
 };
 
 pub const Change = st25r3916.Change;
-pub const CardEvent = enum { read_complete, read_partial };
+pub const CardEvent = st25r3916.CardEvent;
 
 /// The reader of the emulator and the tests.
 pub const Simulator = struct {
@@ -256,11 +256,16 @@ pub const Reader = union(enum) {
         }
     }
 
-    /// Presents a message as a card that a phone can read, until stopCard.
-    pub fn startCard(self: Reader, message: []const u8) !void {
+    /// Presents a message as a card that a phone can read, until stopCard. The field is off. The
+    /// card's ID is new each time: 08 says that it is a random one, and never the ID of a tag.
+    pub fn startCard(self: Reader, io: std.Io, message: []const u8) !void {
         switch (self) {
             .none => return error.NoReader,
-            .device => return error.NotBuilt,
+            .device => |device| {
+                var id = [4]u8{ 0x08, 0, 0, 0 };
+                io.random(id[1..]);
+                try device.startCard(message, id);
+            },
             .simulated => |simulator| {
                 if (message.len > max_card) return error.TooLarge;
                 @memcpy(simulator.card_buffer[0..message.len], message);
@@ -272,21 +277,24 @@ pub const Reader = union(enum) {
 
     pub fn cardEvent(self: Reader) ?CardEvent {
         switch (self) {
+            .device => |device| return device.cardEvent(),
             .simulated => |simulator| {
                 defer simulator.card_event = null;
                 return simulator.card_event;
             },
-            else => return null,
+            .none => return null,
         }
     }
 
+    /// Ends the card. The reader's field stays off until turnOn.
     pub fn stopCard(self: Reader) void {
         switch (self) {
+            .device => |device| device.turnOff(),
             .simulated => |simulator| {
                 simulator.card_len = null;
                 simulator.card_event = null;
             },
-            else => {},
+            .none => {},
         }
     }
 };
@@ -330,7 +338,7 @@ test "a card is presented until it is stopped, and a phone's read is reported on
     const reader: Reader = .{ .simulated = &simulator };
     simulator.phoneRead(true); // nothing presented: nothing to read
     try std.testing.expectEqual(null, reader.cardEvent());
-    try reader.startCard("hello");
+    try reader.startCard(std.testing.io, "hello");
     try std.testing.expectEqualStrings("hello", simulator.card().?);
     simulator.phoneRead(false);
     try std.testing.expectEqual(CardEvent.read_partial, reader.cardEvent().?);

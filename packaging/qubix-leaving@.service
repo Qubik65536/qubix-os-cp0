@@ -1,0 +1,17 @@
+# Counts the seconds on the screen while the device turns off or restarts. Qubix OS starts it, and Linux ends it last.
+# The name has the choice, the theme and the time, such as qubix-leaving@off-default-1234567: see kit/leaving.zig.
+[Unit]
+Description=Seconds until the Device Is Off
+# Without this Linux would end it at once, together with Qubix OS.
+DefaultDependencies=no
+
+[Service]
+ExecStart=/usr/lib/qubix/qubix-system --leaving %i
+# A service with a name like this gets a group of its own otherwise, and that one ends at once too.
+Slice=system.slice
+# It belongs to root, which may use the display. It needs no other right.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+# The log is among the first that Linux ends.
+StandardOutput=null
+StandardError=null

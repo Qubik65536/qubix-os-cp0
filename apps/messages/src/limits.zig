@@ -8,9 +8,10 @@ const std = @import("std");
 const airtime = @import("airtime.zig");
 const cc1101 = @import("cc1101.zig");
 
-/// Our own allowance for what the chip and the antenna send beyond their numbers. No datasheet gives a maximum: the SX1262 is
-/// typically up to 2 dB off (table 3-9, TXACC), and the CC1101 typically changes by 1 dB with temperature and voltage (tables 11
-/// and 12, at 868 and 915 MHz). So the tests check this calculation, and not a real cap.
+/// Our own allowance for what the chip and the antenna send beyond their numbers. No datasheet says how far the power can be from
+/// the one that is set. That of the SX1262 only says how even its steps are: from one setting to another the power is typically
+/// up to 2 dB off (table 3-9, TXACC, "RF output power step accuracy"). The CC1101 typically changes by 1 dB with temperature and
+/// voltage (tables 11 and 12, at 868 and 915 MHz). So the tests check this calculation, and not a real cap.
 const margin_db = 3.0;
 /// How much stronger the antenna makes the signal. That of the LoRa cap has 3 dBi on its maker's page and 3.54 dBi in its
 /// certificate for the EU, so the larger number counts. For those of the CC1101 cap there is none, and 3 dBi are assumed.
@@ -77,12 +78,11 @@ fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
             .eirp = dbm(500) + dipole_db,
             .percent = 10,
         } else .{
-            // Clause 4.2.3: the channel lies entirely within the band. 865 to 868 MHz is another band.
-            .source = "ETSI EN 300 220-2 V3.3.1, table 4, band M, and Decision (EU) 2025/105, entry 48",
-            .low_hz = 868.0e6,
-            .high_hz = 868.6e6,
-            .eirp = dbm(25) + dipole_db,
-            .percent = 1,
+            .source = "Decision (EU) 2025/105, entry 44b",
+            .low_hz = 433.05e6,
+            .high_hz = 434.79e6,
+            .eirp = dbm(10) + dipole_db,
+            .percent = 10,
         },
         .australia => if (kind == .sub_ghz) .{
             .source = "LIPD Class Licence 2025, schedule 1, item 19 of any transmitter",
@@ -143,16 +143,15 @@ test "a field of 50 mV/m at 3 m is -1.2 dBm" {
     try std.testing.expectApproxEqAbs(-1.25, ofField(50, 3), 0.02);
 }
 
-test "every plan that sends keeps to the frequencies, the power, the density and the time of a rule" {
+test "every plan keeps to the frequencies, the power, the density and the time of a rule" {
     for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
         const plan = region.plan(kind, use);
-        if (!plan.may_send) continue;
         const rule = ruleOf(region, kind, use);
         errdefer std.debug.print("{s}, {s}, {t}: {s}\n", .{ region.label(), kind.label(), use, rule.source });
         const width = widthOf(plan).signal;
         try std.testing.expect(isInside(plan, rule));
         try std.testing.expect(width >= rule.least_width_hz);
-        try std.testing.expect(region.dutyPercent(kind) <= rule.percent);
+        try std.testing.expect(region.dutyPercent() <= rule.percent);
         // The peak was measured at that width.
         if (rule.conducted_in_3khz != null or rule.eirp_in_3khz != null) try std.testing.expectEqual(500e3, width);
         try std.testing.expect(isWeakEnough(plan, rule, powerOf(plan)));
@@ -162,30 +161,22 @@ test "every plan that sends keeps to the frequencies, the power, the density and
 test "no plan is weaker than it has to be" {
     for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
         const plan = region.plan(kind, use);
-        if (!plan.may_send) continue;
         errdefer std.debug.print("{s}, {s}, {t}\n", .{ region.label(), kind.label(), use });
-        // The next step of the SX1262 is 1 dB more. Those of the CC1101 are in DN013, at 915, 868 and 434 MHz.
+        // The next step of the SX1262 is 1 dB more. Those of the CC1101 are in DN013, at 915 and 434 MHz.
         const next: f64 = if (kind == .lora) powerOf(plan) + 1 else switch (region) {
             .north_america => -7.2,
-            .europe => 10.3,
+            .europe => 6.3,
             .australia => 8.1,
         };
         try std.testing.expect(next > lora_max_dbm or !isWeakEnough(plan, ruleOf(region, kind, use), next));
     };
 }
 
-test "the public Sub-GHz channel in Europe lies in no single band, so it only listens" {
-    const plan = airtime.Region.europe.plan(.sub_ghz, .public);
-    try std.testing.expect(!plan.may_send);
-    const upper = ruleOf(.europe, .sub_ghz, .public);
-    var lower = upper;
-    lower.low_hz = 865e6;
-    lower.high_hz = 868e6;
-    try std.testing.expect(!isInside(plan, upper) and !isInside(plan, lower));
-    // It is the only plan that doesn't send.
-    var count: usize = 0;
-    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Use)) |use| {
-        count += @intFromBool(!region.plan(kind, use).may_send);
-    };
-    try std.testing.expectEqual(1, count);
+test "868.0 MHz, the only frequency of the first official apps, lies in no single band in Europe" {
+    var plan = airtime.Region.europe.plan(.sub_ghz, .public);
+    plan.frequency_hz = 868_000_000;
+    // Decision (EU) 2025/105, entries 47 and 48. A channel lies entirely within one band: ETSI EN 300 220-2 V3.3.1, clause 4.2.3.
+    for ([_][2]f64{ .{ 865e6, 868e6 }, .{ 868e6, 868.6e6 } }) |band| {
+        try std.testing.expect(!isInside(plan, .{ .source = "", .low_hz = band[0], .high_hz = band[1] }));
+    }
 }

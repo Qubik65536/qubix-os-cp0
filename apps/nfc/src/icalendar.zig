@@ -25,7 +25,7 @@ pub const DateTime = struct {
     form: Form = .utc,
 
     /// Days since Jan 1, 1970, by the proleptic Gregorian calendar.
-    fn days(self: DateTime) i64 {
+    pub fn days(self: DateTime) i64 {
         const year: i64 = @as(i64, self.year) - @intFromBool(self.month <= 2);
         const era = @divFloor(year, 400);
         const year_of_era = year - era * 400;
@@ -218,18 +218,31 @@ pub fn parse(text: []const u8, buffer: []u8) Error!Event {
     return event;
 }
 
-fn writeDateTime(value: DateTime, buffer: *[16]u8) []const u8 {
+pub fn writeDateTime(value: DateTime, buffer: *[16]u8) []const u8 {
     if (value.form == .date) return std.fmt.bufPrint(buffer, "{d:0>4}{d:0>2}{d:0>2}", .{ value.year, value.month, value.day }) catch unreachable;
     return std.fmt.bufPrint(buffer, "{d:0>4}{d:0>2}{d:0>2}T{d:0>2}{d:0>2}{d:0>2}{s}", .{
         value.year, value.month, value.day, value.hour, value.minute, value.second, if (value.form == .utc) "Z" else "",
     }) catch unreachable;
 }
 
-fn writeDuration(total: i64, buffer: *[32]u8) []const u8 {
+pub fn writeDuration(total: i64, buffer: *[32]u8) []const u8 {
     const sign = if (total < 0) "-" else "";
     const value: u64 = @abs(total);
     if (value % 86_400 == 0 and value > 0) return std.fmt.bufPrint(buffer, "{s}P{d}D", .{ sign, value / 86_400 }) catch unreachable;
     return std.fmt.bufPrint(buffer, "{s}P{d}DT{d}H{d}M{d}S", .{ sign, value / 86_400, value / 3600 % 24, value / 60 % 60, value % 60 }) catch unreachable;
+}
+
+/// A length as people write it, such as 90 min, 2 h, 1 h 30 min or 2 days.
+pub fn printLength(seconds: i64, out: []u8) []const u8 {
+    if (seconds <= 0) return "None";
+    if (@mod(seconds, 86_400) == 0) {
+        const days = @divTrunc(seconds, 86_400);
+        return std.fmt.bufPrint(out, "{d} day{s}", .{ days, if (days == 1) "" else "s" }) catch "";
+    }
+    const minutes = @divTrunc(seconds, 60);
+    if (minutes < 120) return std.fmt.bufPrint(out, "{d} min", .{minutes}) catch "";
+    if (@mod(minutes, 60) == 0) return std.fmt.bufPrint(out, "{d} h", .{@divTrunc(minutes, 60)}) catch "";
+    return std.fmt.bufPrint(out, "{d} h {d} min", .{ @divTrunc(minutes, 60), @mod(minutes, 60) }) catch "";
 }
 
 fn writeOffset(minutes: i32, buffer: *[8]u8) []const u8 {

@@ -36,7 +36,9 @@ fn openRadio(io: std.Io, environment: *const std.process.Environ.Map) anyerror!c
     errdefer spi.close();
     power.on(io, cc1101.need);
     if (power.problem() != null) return error.NoPower;
-    return .start(spi, &version);
+    const opened: cc1101.Radio = try .start(spi, &version);
+    kit.cap_record.note(io, environment, .cc1101);
+    return opened;
 }
 
 /// Why the radio didn't open, and what to do.

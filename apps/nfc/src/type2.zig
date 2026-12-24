@@ -190,59 +190,103 @@ pub fn room(layout: Layout) usize {
     return capacity(layout.data_size - layout.free_from);
 }
 
-/// Pages to write, and in which order. The pages with the block's header come last, so that a
-/// write cut short leaves the length at 0: an empty message instead of half of one.
+/// The room for a message on each tag with its data area in full: NTAG216 has the most.
+pub const max_message = capacity(872);
+
+/// Pages to write, and in which order. The page with the length comes last, and a message that is
+/// there is made empty first. So a write cut short leaves an empty message, never half of one.
 pub const Plan = struct {
+    pub const Write = struct { page: usize, bytes: [page_size]u8 };
+
+    /// The memory once everything is written.
     image: [max_bytes]u8 = undefined,
     length: usize = 0,
-    pages: [max_pages]u8 = undefined,
+    pages: [max_pages + 1]u8 = undefined,
     count: usize = 0,
+    /// The first page to write, when it only makes the message empty.
+    clearing: ?[page_size]u8 = null,
+
+    fn pageOf(memory: []const u8, page: usize) [page_size]u8 {
+        return memory[page * page_size ..][0..page_size].*;
+    }
+
+    pub fn write(self: *const Plan, index: usize) Write {
+        const page: usize = self.pages[index];
+        return .{ .page = page, .bytes = if (index == 0) self.clearing orelse pageOf(&self.image, page) else pageOf(&self.image, page) };
+    }
+
+    /// Takes a write back, the last one first. `before` is the memory as it was. The message
+    /// stays empty until the first page has its old length again.
+    pub fn undo(self: *const Plan, index: usize, before: []const u8) Write {
+        const page: usize = self.pages[index];
+        const is_length = index > 0 and index + 1 == self.count;
+        return .{ .page = page, .bytes = if (is_length) self.clearing orelse pageOf(before, page) else pageOf(before, page) };
+    }
+
+    /// Whether a memory holds nothing but what it had before and pages of this plan.
+    pub fn isPartOf(self: *const Plan, memory: []const u8, before: []const u8) bool {
+        if (memory.len != before.len or memory.len != self.length) return false;
+        for (0..memory.len / page_size) |page| {
+            const found = pageOf(memory, page);
+            if (std.mem.eql(u8, &found, &pageOf(before, page)) or std.mem.eql(u8, &found, &pageOf(&self.image, page))) continue;
+            const clearing = self.clearing orelse return false;
+            if (page != self.pages[0] or !std.mem.eql(u8, &found, &clearing)) return false;
+        }
+        return true;
+    }
 };
 
-pub const PlanError = error{ ReadOnly, Used, TooLarge };
+pub const PlanError = error{ ReadOnly, TooLarge };
 
-/// Plans writing a message to a writable tag without one. A used or read-only tag is refused, so
-/// that it stays as it was. The message covers what is behind an empty one: when the layout
-/// has_other_data, ask first.
+/// Plans writing a message to a tag that isn't read-only. It takes the place of a message that is
+/// there and covers what is behind it: unless the layout isBlank, ask first.
 pub fn plan(memory: []const u8, layout: Layout, bytes: []const u8, result: *Plan) PlanError!void {
     if (layout.read_only) return error.ReadOnly;
-    if (!layout.isEmpty()) return error.Used;
-    if (bytes.len > room(layout)) return error.TooLarge;
+    if (layout.data_size - layout.free_from < 2 or bytes.len > room(layout)) return error.TooLarge;
     result.length = memory.len;
     @memcpy(result.image[0..memory.len], memory);
     const data = result.image[data_start..][0..layout.data_size];
-    var at = layout.free_from;
+    const start = layout.free_from;
     const header: usize = if (bytes.len < 0xFF) 2 else 4;
-    data[at] = tlv_ndef;
+    data[start] = tlv_ndef;
     if (header == 2) {
-        data[at + 1] = @intCast(bytes.len);
+        data[start + 1] = @intCast(bytes.len);
     } else {
-        data[at + 1] = 0xFF;
-        std.mem.writeInt(u16, data[at + 2 ..][0..2], @intCast(bytes.len), .big);
+        data[start + 1] = 0xFF;
+        std.mem.writeInt(u16, data[start + 2 ..][0..2], @intCast(bytes.len), .big);
     }
-    at += header;
-    @memcpy(data[at..][0..bytes.len], bytes);
-    at += bytes.len;
-    if (at < data.len) data[at] = tlv_terminator;
-    // The rest of the data area stays as it was.
-    const first_header_page = 4 + layout.free_from / page_size;
-    const last_header_page = 4 + (layout.free_from + header - 1) / page_size;
+    @memcpy(data[start + header ..][0..bytes.len], bytes);
+    var end = start + header + bytes.len;
+    if (end < data.len) {
+        data[end] = tlv_terminator;
+        end += 1;
+    }
+    // Nothing of the old message stays behind the new one. What is behind the old one does.
+    if (layout.ndef) |old| {
+        var old_end = old.tlv + old.header + old.length;
+        if (old_end < data.len and memory[data_start + old_end] == tlv_terminator) old_end += 1;
+        if (old_end > end) @memset(data[end..old_end], 0);
+    }
+
+    const length_page = 4 + (start + 1) / page_size;
     result.count = 0;
-    var page: usize = 4;
-    while (page < 4 + layout.data_size / page_size) : (page += 1) {
-        if (page >= first_header_page and page <= last_header_page) continue;
-        if (!std.mem.eql(u8, result.image[page * page_size ..][0..page_size], memory[page * page_size ..][0..page_size])) {
-            result.pages[result.count] = @intCast(page);
-            result.count += 1;
-        }
+    result.clearing = null;
+    // A length that is there, or other data in its place, would count before the message is whole.
+    if (memory[data_start + start + 1] != 0) {
+        var cleared = Plan.pageOf(memory, length_page);
+        cleared[(start + 1) % page_size] = 0;
+        result.clearing = cleared;
+        result.pages[0] = @intCast(length_page);
+        result.count = 1;
     }
-    // The header pages last, the one with the type and first length byte at the very end.
-    page = last_header_page + 1;
-    while (page > first_header_page) {
-        page -= 1;
+    for (4..4 + layout.data_size / page_size) |page| {
+        if (page == length_page) continue;
+        if (std.mem.eql(u8, &Plan.pageOf(&result.image, page), &Plan.pageOf(memory, page))) continue;
         result.pages[result.count] = @intCast(page);
         result.count += 1;
     }
+    result.pages[result.count] = @intCast(length_page);
+    result.count += 1;
 }
 
 /// A blank NTAG of each size, as it leaves the factory: CC set, an empty NDEF block.
@@ -278,10 +322,12 @@ const test_uid = [7]u8{ 0x04, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC };
 var test_memory: [max_bytes]u8 = undefined;
 var test_plan: Plan = .{};
 
+fn put(memory: []u8, write: Plan.Write) void {
+    memory[write.page * page_size ..][0..page_size].* = write.bytes;
+}
+
 fn applyPages(memory: []u8, result: *const Plan, count: usize) void {
-    for (result.pages[0..count]) |page| {
-        @memcpy(memory[@as(usize, page) * page_size ..][0..page_size], result.image[@as(usize, page) * page_size ..][0..page_size]);
-    }
+    for (0..count) |index| put(memory, result.write(index));
 }
 
 test "blank tags of every size have their capacity" {
@@ -336,26 +382,57 @@ test "only a data area that is known to be empty counts as blank" {
     }
 }
 
-test "a write cut short leaves an empty message, never half of one" {
-    const memory = blank(.ntag215, test_uid, &test_memory);
-    var bytes: [300]u8 = undefined;
-    @memset(&bytes, 'x');
-    try plan(memory, try read(memory), &bytes, &test_plan);
-    for (0..test_plan.count) |written| {
-        const copy = blank(.ntag215, test_uid, test_memory[0..]);
-        applyPages(copy, &test_plan, written);
-        const layout = try read(copy);
-        try std.testing.expect(layout.isEmpty());
-    }
+test "a write cut short leaves an empty message, never half of one, and can be taken back" {
+    // An NDEF block at each place in a page, then data behind it.
+    for (0..4) |shift| for ([_][]const u8{ "", "An older message, which is a little longer", &@as([300]u8, @splat('x')) }) |old| for ([_]usize{ 1, 20, 254, 300 }) |size| {
+        var before_buffer: [max_bytes]u8 = undefined;
+        const before = blank(.ntag215, test_uid, &before_buffer);
+        @memset(before[16..24], 0);
+        before[16 + shift] = tlv_ndef;
+        if (old.len > 0) {
+            try plan(before, try read(before), old, &test_plan);
+            applyPages(before, &test_plan, test_plan.count);
+        }
+        before[500] = 0xAB;
+        var bytes: [300]u8 = undefined;
+        @memset(&bytes, 'y');
+        try plan(before, try read(before), bytes[0..size], &test_plan);
+        try std.testing.expectEqual(old.len > 0, test_plan.clearing != null);
+        const memory = test_memory[0..before.len];
+        for (1..test_plan.count + 1) |written| {
+            @memcpy(memory, before);
+            applyPages(memory, &test_plan, written);
+            try std.testing.expect(test_plan.isPartOf(memory, before));
+            const is_whole = written == test_plan.count;
+            try std.testing.expectEqualStrings(if (is_whole) bytes[0..size] else "", message(memory, try read(memory)));
+            // Taken back, the last page first, it is empty until it is as it was.
+            var left = written;
+            while (left > 0) {
+                left -= 1;
+                put(memory, test_plan.undo(left, before));
+                if (left > 0) try std.testing.expectEqual(0, message(memory, try read(memory)).len);
+            }
+            try std.testing.expectEqualSlices(u8, before, memory);
+        }
+        memory[16 + shift + 2] ^= 0xFF;
+        try std.testing.expect(!test_plan.isPartOf(memory, before));
+    };
 }
 
-test "used, read-only and too small tags are refused and stay unchanged" {
-    var memory = blank(.ntag213, test_uid, &test_memory);
-    try plan(memory, try read(memory), "hello", &test_plan);
+test "a message takes the place of another, and nothing of the old one stays" {
+    const memory = blank(.ntag213, test_uid, &test_memory);
+    try plan(memory, try read(memory), "the door code is example", &test_plan);
     applyPages(memory, &test_plan, test_plan.count);
-    try std.testing.expectError(error.Used, plan(memory, try read(memory), "again", &test_plan));
+    try plan(memory, try read(memory), "hi", &test_plan);
+    applyPages(memory, &test_plan, test_plan.count);
+    const layout = try read(memory);
+    try std.testing.expectEqualStrings("hi", message(memory, layout));
+    try std.testing.expect(!layout.has_other_data);
+    try std.testing.expectEqual(null, std.mem.indexOf(u8, memory, "code"));
+}
 
-    memory = blank(.ntag213, test_uid, &test_memory);
+test "read-only and too small tags are refused and stay unchanged" {
+    var memory = blank(.ntag213, test_uid, &test_memory);
     var too_long: [143]u8 = undefined;
     try std.testing.expectError(error.TooLarge, plan(memory, try read(memory), &too_long, &test_plan));
 

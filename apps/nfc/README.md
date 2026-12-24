@@ -1,6 +1,6 @@
 # NFC
 
-NFC reads tags with the NFC chip of the CC1101 cap, shows what is on them, and writes it to other tags.
+NFC reads tags with the NFC chip of the CC1101 cap, makes and edits messages, writes them to tags, and gives them to a phone by acting as a tag.
 [How to Use It](../../docs/1-using-qubix-os/6-apps/17-nfc.md) · [Its Design](../../docs/3-changing-qubix-os/4-apps/09-nfc.md)
 
 ## Parts
@@ -8,13 +8,17 @@ NFC reads tags with the NFC chip of the CC1101 cap, shows what is on them, and w
 | File | What It Does |
 | --- | --- |
 | [main.zig](src/main.zig) | It loads the settings, sets the cap up and runs `--check`. |
-| [screen.zig](src/screen.zig) | It has the screens Read, Share and Note, and the steps of a write. |
+| [screen.zig](src/screen.zig) | It has the screens Read, New, Edit and Share, and the steps of a write. |
+| [draft.zig](src/draft.zig) | It has the forms, checks what was typed, and turns a record into fields and back. |
+| [editor.zig](src/editor.zig) | It is a text field for long texts and for any bytes. |
 | [reader.zig](src/reader.zig) | It says where tags come from: the chip or a folder of tag images. |
 | [st25r3916.zig](src/st25r3916.zig) | It is the driver of the chip. |
-| [type2.zig](src/type2.zig) | It knows the memory of a tag of type 2. |
+| [type2.zig](src/type2.zig) | It knows the memory of a tag of type 2, and plans a write. |
+| [type4.zig](src/type4.zig) | It answers a phone as a tag of type 4. |
+| [phone.zig](src/phone.zig) | It is the simulated phone of the tests. |
 | [ndef.zig](src/ndef.zig) | It reads and writes the records of a message. |
 | [content.zig](src/content.zig) | It turns a message into what the screen shows. |
-| [contentline.zig](src/contentline.zig), [vcard.zig](src/vcard.zig), [icalendar.zig](src/icalendar.zig), [geo.zig](src/geo.zig) | They read contacts, events and places. |
+| [contentline.zig](src/contentline.zig), [vcard.zig](src/vcard.zig), [icalendar.zig](src/icalendar.zig), [geo.zig](src/geo.zig) | They read contacts, events and places. The first one also changes single lines and keeps the others. |
 | [music.zig](src/music.zig) | It links a card to an album. Its first lines describe `cards.txt`. |
 | `sample/` | It has sample tags and a sample music folder. |
 
@@ -55,12 +59,30 @@ go through the others.
 
 ### Writing a Tag
 
-Only an unlocked tag without a message and with enough room is written. It is **blank** when its data area holds only control blocks, an empty message and zeros. Anything else is
-`has_other_data` in `type2.zig`, and the app asks before it writes over it. The app writes 4 pages every 40 ms, and the page with the length of the message comes last. So a tag that is
-taken away too early has an empty message, not half of one. Then the app reads everything back and compares it. If the last page or this check
-gets no answer, the result is unknown until the same tag is read again. Esc in between puts back the pages that were there.
+Only an unlocked tag with enough room is written. It is **blank** when its data area holds only control blocks, an empty message and zeros. For anything else a question says what is on it. The answer belongs to
+the bytes that were read: right before the first page, `startWriting` in `screen.zig` reads the tag again and compares them all.
 
-Share passes on the record that shows, as a message of its own. The only record of a tag and a whole tag keep their bytes as they were read. A note becomes one text record, with the language `zh` if it has a Chinese character and `en` otherwise.
+`type2.plan` first sets the old length to zero, then writes the content, clears what is left of the old message, and writes the new length last. Data behind the message stays. The app writes 4 pages every 40 ms. So a tag that is
+taken away too early has an empty message, not half of one. Then the app reads everything back and compares it. If the last page or this check
+gets no answer, the result is unknown until the same tag is read again. Esc in between puts back the pages that were there. What a cut-off write left needs no second question.
+
+Share passes on the record that shows, as a message of its own. The only record of a tag and a whole tag keep their bytes as they were read.
+
+### Making and Editing
+
+`Draft` has the fields of the six kinds. It remembers each field as it was filled in. On Enter, a field that didn't change leaves its part of the record as it was, byte for byte: `contentline.rewrite` replaces only the
+changed lines of a contact or an event. A record that can't be shown in its form without a loss opens as a Custom Record. The edited message lies beside the memory of the tag, never in it.
+
+### Sharing by Tap
+
+The device acts as an **NFC Forum Type 4 Tag**. The chip answers the first calls of a phone by itself, from a memory with a random ID. Then a thread takes over, because a phone waits only a short time for an answer, and
+drawing the screen can take longer. The answer to the first command asks the phone to wait up to 77 ms each time.
+
+1. `type4.zig` answers with the blocks of **ISO 14443-4**. It repeats an answer that was lost, and cuts long ones into parts.
+2. The phone selects the NDEF application, reads the capability container `E103` and then the message in file `E104`. Every command that would change something is refused.
+3. The card ends when every byte of the message was read, after 30 seconds, on Esc, or when another app comes to the front. Then the chip is a reader again.
+
+The device's own field is off all the time. The phone's field carries both directions. `st25r3916.zig` names the table or section of the datasheet for the settings of the chip.
 
 ### Links and Music Cards
 
@@ -85,7 +107,7 @@ The app writes no files. A tag image is a text file `*.tag` with the bytes in he
 | --- | --- | --- |
 | Pages of a Tag | 231 | That is an NTAG216, the largest of the three. |
 | Records | 8 | They have a fixed place in memory. |
-| A Note | 252 Bytes | It fits in one short record. |
+| A Message | 868 Bytes | An NTAG216 has no more room. |
 | A Link That Opens | 150 Bytes | The question shows the whole address. |
 | Waiting for the Browser | 10 s | One that hangs is stopped. |
 | `cards.txt` | 8 KiB | It is read as a whole. |
@@ -95,7 +117,7 @@ The app writes no files. A tag image is a text file `*.tag` with the bytes in he
 - Without the chip the screen says what is missing, for example that the chip gives the wrong identity, or that the overlay needs a password.
 - A tag that is not of type 2, or is damaged, gives `This tag can't be read.`
 - If another reader is near, the app says so and leaves its own field off.
-- Sharing by tap works only with tag images. With the cap the screen says `Tap isn't built for this cap yet.`
+- If the phone leaves too soon, the screen says so, and the next one can read. If the chip fails as a tag, Share says so.
 - Behind other apps NFC is paused. `focused` in `screen.zig` turns the field and the chip off before that, and starts them again on return. If that fails, it tries again at
   every look for a tag. At the end the field and the power go off, also after a crash.
 
@@ -107,4 +129,4 @@ QUBIX_NFC_SIM=../apps/nfc/sample/tags QUBIX_MUSIC=../apps/nfc/sample/music ./qub
 qubix-nfc --check      # On the device: the power, the overlay and the chip. The field stays off.
 ```
 
-In the tests a stand-in for the chip has its registers and a tag, so the real driver runs against it. No cap has been tried yet.
+In the tests a stand-in for the chip has its registers, a tag and a simulated phone, so the real driver runs against it. With the cap only reading was tried. Writing a real tag and Share by Tap with a real phone are still to try.

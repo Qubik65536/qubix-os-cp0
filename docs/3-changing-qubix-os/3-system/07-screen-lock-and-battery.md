@@ -25,11 +25,24 @@ Hold Tab for 3 seconds to lock. Tab and then Enter unlock.
 | Time and Date | They show the time, and a date such as `Dec 18, 2026`. Dates look like this everywhere. |
 | **Bat** | It shows the charge of the battery. |
 | **Net** | It shows the name of the Wi-Fi network, cut with `~` when it is long. It says `Wi-Fi` when there is no name that is text, or `Off`. |
-| **Cap** | It says `None`, `LoRa + GPS` or `Radio + NFC`. |
+| **Cap** | It says `LoRa + GPS` or `Radio + NFC` when an app has found that cap since the device started. See [The Cap](#the-cap). |
 | **Up** | It shows the time since the start. |
 
 The cube scrambles and solves itself, in the colours of the theme. After the Screen Timeout the screen shows only its background, the
 cube stops, and the system asks for no more frames.
+
+### The Cap
+
+| It Says | What It Means |
+| --- | --- |
+| `LoRa + GPS`, `Radio + NFC` | Messages, Listener or NFC has found the cap since the device started. |
+| `Was LoRa + GPS`, `Was Radio + NFC` | It was found before the last start. It is probably still there. |
+| `Not Checked` | No app has looked for a cap yet. |
+| `None` | Messages has looked for both caps since the start, and no chip answered. |
+
+**Nothing tells the device that a cap is there.** The connector has no pin for it, and the caps have no memory with a name. A chip on a cap answers only when the cap has 5 V, and for one of them another pin has to be
+high too. So whoever wants to know has to power a cap that may be anything. An app does that when you open it, and writes down what it has found
+([cap_record.zig](../../../kit/cap_record.zig)). The system reads this file with the state of the battery, and apps get the same answer in their status.
 
 ### Low Battery
 
@@ -43,7 +56,7 @@ again.
 
 | The Menu | After Turn Off |
 | --- | --- |
-| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off says that apps save and close, and to wait 15 seconds before the power switch.](../../pictures/power-turning-off.png) |
+| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off has a large 11 and a bar, and says to wait until the screen is dark or the number is 0.](../../pictures/power-turning-off.png) |
 
 **P** on Home and in All Apps opens it. Settings has the same two under Power. Open apps save and quit first, then Linux stops, writes everything to
 the memory card and unmounts it. While `apt` or `dpkg` installs packages, a question comes first, and **Wait** is selected.
@@ -57,6 +70,8 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | The timeout doesn't lock. | Locking stays on held Tab. The timeout saves power. |
 | Camera keeps the screen on. | Its picture is looked at without keys. |
 | Only the backlight goes off, not the panel. | It uses the most, and it comes back at once. |
+| The cap comes from the last app that found it, and the system never looks itself. | To look, it would have to put 5 V on something that it doesn't know, at each start or each lock, and take the bus from an app. A maker's own cap may not like that. |
+| `Was Radio + NFC` and `Not Checked` are said apart from `None`. | A cap is changed while the device is off. After a start nobody knows, and `None` beside a cap that is plugged in looks like a fault. |
 | Two keys unlock. | A pocket can't press them by accident. There is no password: the lock stops presses, not people. |
 | Opposite sides of the cube have the same colour. | You never see both, so three colours of the theme are enough. |
 | The battery notice comes at 10% and takes no key. | There is time to finish and to find the charger, and it never gets in the way of typing. |
@@ -67,7 +82,10 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | The menu asks nothing more, but Settings does. | P and Enter are two presses on purpose. In Settings the row stands among switches that one changes quickly. |
 | The apps are asked to quit before Linux stops. | Linux would end them all at once with a signal, and Editor could lose the last seconds. |
 | All of them together have 5 seconds. | They save at the same time. One that hangs must not keep the device on. |
-| The screen says to wait 15 seconds. | Nobody has measured yet when the power is off, and whether the screen shows it. A stop took under 5 seconds. |
+| The seconds count down from 15, with a bar. | A sentence that stands still looks like a device that hangs. A stop took about 5 seconds, and the rest is for a slow card. |
+| The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
+| The screen goes dark when the card is closed. | It is a sign that needs no counting, and it doesn't depend on how the drivers behave after it. |
+| Nothing takes Turn Off back once Linux has agreed. | Linux has no way to stop it halfway, with half of its services gone. Esc leaves the menu before. |
 | Without the program for it, as in the emulator, nothing is turned off. | It must not turn your computer off. |
 
 
@@ -83,14 +101,24 @@ it gives the network that it marks as associated.
 
 ### From Turn Off to No Power
 
-1. The menu runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package) allows both without a password.
+1. The menu, or Settings, starts `qubix-leaving@.service` and then runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package)
+   allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
 3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and
    quits as it always does. An official app gets `SIGTERM`. After 5 seconds the rest is killed.
-4. systemd stops the other services, writes everything to the card, unmounts it, and lets the hardware turn off.
+4. systemd stops the other services. The leaving service goes on, as it has no `Conflicts=shutdown.target`: it draws the same screen once a second.
+   Its name has the choice, the theme and the time of the request, so the number doesn't jump.
+5. When only it is left, systemd ends it too. It draws `The card is being closed.` and ends. systemd writes everything to the card and unmounts it.
+6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it sets the backlight to 0. Then the kernel stops its drivers and turns off.
 
-Steps 2 to 4 are the same for `sudo poweroff` in Terminal, for a command over ADB or SSH, and for the change to the stock launcher.
+Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
+
+**The test copy** has neither the service nor `qubix-dark`, unless the package is installed too. Its number stops when Linux ends it.
+
+**Why the step 6:** On one device the screen went dark after Turn Off, and on another it stayed lit, with the same version. Until then only the kernel's drivers
+turned the light off, after everything else. Whatever holds the kernel up before that, or gives the light power again after it, leaves the screen lit. The log ends
+before this point, so it can't say which one it was.
 
 **The power switch** alone is an emergency stop. The device's [driver for it](../5-hardware.md#checked-on-a-device) only writes what waits, makes the card read-only and cuts
 the power. No app is asked.
@@ -100,10 +128,13 @@ the power. No app is asked.
 - **The timeout** was tested on the device, on Home, in Files, in Camera and in an official app. When Qubix OS is stopped while it is dark, the
   stock launcher comes back lit. In the emulator only the Lock Screen goes dark, as there is no backlight.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves.
+- **The cap** has tests for the record and for every text. It is still to try with a real one: see the [Hardware Tests](../6-hardware-tests.md#19-the-cap-on-the-lock-screen).
 - **Low battery** was tested headless. It is still to try on the device, with a battery that runs down.
 
 - **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
   its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).
-  Turn Off is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
+- **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
+  stop. The number went on through these seconds, the last text came, and then the light was 0. After Restart it stayed on. A user without root could start
+  this service, and no other (Dec 23, 2026). On a device it is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 
 **Next:** [Password Prompt](08-password-prompt.md) · **Back:** [Changing Qubix OS](../README.md)

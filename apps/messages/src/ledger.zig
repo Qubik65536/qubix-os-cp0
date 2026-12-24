@@ -156,22 +156,22 @@ test "airtime counts after the app starts again, and frees after its hour" {
     var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
     defer folder.directory.cleanup();
     const start = 500 * minute_ms;
-    var first: Budget = .init(.europe, .lora);
+    var first: Budget = .init(.europe);
     var ledger = try folder.ledger('a');
     ledger.load(&first, start);
     try std.testing.expectEqual(0, first.used(start));
     first.spend(start, 3_000_000);
     try ledger.keep(&first, start);
     // Without the end of the app, such as after a crash, the file is ahead.
-    var second: Budget = .init(.europe, .lora);
+    var second: Budget = .init(.europe);
     var again = try folder.ledger('a');
     again.load(&second, start + 1000);
     try std.testing.expectEqual(4_000_000, second.used(start + 1000));
     ledger.finish(&first, start);
-    second = .init(.europe, .lora);
+    second = .init(.europe);
     again.load(&second, start + 1000);
     try std.testing.expectEqual(3_000_000, second.used(start + 1000));
-    second = .init(.europe, .lora);
+    second = .init(.europe);
     again.load(&second, start + 61 * minute_ms);
     try std.testing.expectEqual(0, second.used(start + 61 * minute_ms));
 }
@@ -191,7 +191,7 @@ test "a test copy with a home of its own goes on with the same hour" {
     for (std.enums.values(airtime.Kind)) |kind| {
         _ = environment.swapRemove("QUBIX_HOME");
         _ = environment.swapRemove("XDG_STATE_HOME");
-        var budget: Budget = .init(.europe, kind);
+        var budget: Budget = .init(.europe);
         var installed: Ledger = .{ .io = std.testing.io, .path = Ledger.pathOf(&environment, kind, &buffer).?, .boot = @splat('a') };
         installed.load(&budget, now);
         try std.testing.expectEqual(budget.limit_us, budget.remaining(now));
@@ -202,7 +202,7 @@ test "a test copy with a home of its own goes on with the same hour" {
         try environment.put("XDG_STATE_HOME", "/home/ada/elsewhere");
         var other_buffer: [std.fs.max_path_bytes]u8 = undefined;
         var copy: Ledger = .{ .io = std.testing.io, .path = Ledger.pathOf(&environment, kind, &other_buffer).?, .boot = @splat('a') };
-        var again: Budget = .init(.europe, kind);
+        var again: Budget = .init(.europe);
         copy.load(&again, now);
         try std.testing.expectEqual(0, again.remaining(now));
         try std.testing.expect(!again.allows(now, 1));
@@ -212,7 +212,7 @@ test "a test copy with a home of its own goes on with the same hour" {
 test "small packets don't write the file each time, and it is never behind" {
     var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
     defer folder.directory.cleanup();
-    var budget: Budget = .init(.europe, .lora);
+    var budget: Budget = .init(.europe);
     var ledger = try folder.ledger('a');
     var writes: usize = 0;
     var now: u64 = 100 * minute_ms + 55_000;
@@ -221,7 +221,7 @@ test "small packets don't write the file each time, and it is never behind" {
         budget.spend(now, 72_000);
         try ledger.keep(&budget, now);
         writes += @intFromBool(!std.meta.eql(before, ledger.kept));
-        var other: Budget = .init(.europe, .lora);
+        var other: Budget = .init(.europe);
         var reader = try folder.ledger('a');
         reader.load(&other, now);
         try std.testing.expect(other.used(now) >= budget.used(now));
@@ -233,18 +233,18 @@ test "small packets don't write the file each time, and it is never behind" {
 test "after a restart of the system everything counts from the start" {
     var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
     defer folder.directory.cleanup();
-    var budget: Budget = .init(.europe, .lora);
+    var budget: Budget = .init(.europe);
     var ledger = try folder.ledger('a');
     budget.put(700, 5_000_000);
     budget.put(730, 6_000_000);
     ledger.finish(&budget, 731 * minute_ms);
-    var after: Budget = .init(.europe, .lora);
+    var after: Budget = .init(.europe);
     var restarted = try folder.ledger('b');
     restarted.load(&after, 2 * minute_ms);
     try std.testing.expectEqual(11_000_000, after.used(2 * minute_ms));
     try std.testing.expectEqual(0, after.used(61 * minute_ms));
     // When nobody knows whether it was restarted, it counts from now.
-    after = .init(.europe, .lora);
+    after = .init(.europe);
     restarted = try folder.ledger(null);
     restarted.load(&after, 900 * minute_ms);
     try std.testing.expectEqual(11_000_000, after.used(900 * minute_ms));
@@ -257,7 +257,7 @@ test "a damaged record counts as an hour that is used up, until it has passed" {
     const boot = "boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
     for ([_][]const u8{ "", "end\n", boot, boot ++ "used 5 1\n", boot ++ "used 5\nend\n", boot ++ "used -5 1\nend\n", "used 5 1\n" ++ boot ++ "end\n", boot ++ "used 5 1\nend\nused 6 1\n", boot ++ "used 900 1\nend\n", "boot b\nend\n", "\x00\x00\x00" }) |text| {
         try folder.put(text);
-        var budget: Budget = .init(.europe, .lora);
+        var budget: Budget = .init(.europe);
         var ledger = try folder.ledger('a');
         ledger.load(&budget, 100 * minute_ms);
         try std.testing.expectEqual(0, budget.remaining(100 * minute_ms));
@@ -265,7 +265,7 @@ test "a damaged record counts as an hour that is used up, until it has passed" {
         // It is a good file again after the next transmission.
         budget.spend(161 * minute_ms, 1);
         try ledger.keep(&budget, 161 * minute_ms);
-        var next: Budget = .init(.europe, .lora);
+        var next: Budget = .init(.europe);
         ledger.load(&next, 161 * minute_ms);
         try std.testing.expect(next.used(161 * minute_ms) > 0 and next.remaining(161 * minute_ms) > 0);
     }
@@ -276,7 +276,7 @@ test "a record that can't be written says so" {
     defer folder.directory.cleanup();
     // A file stands where the folder should be.
     try folder.directory.dir.writeFile(std.testing.io, .{ .sub_path = "qubix", .data = "" });
-    var budget: Budget = .init(.europe, .lora);
+    var budget: Budget = .init(.europe);
     var ledger = try folder.ledger('a');
     budget.spend(0, 1);
     if (ledger.keep(&budget, 0)) |_| return error.TestUnexpectedResult else |_| {}

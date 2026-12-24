@@ -1005,6 +1005,7 @@ let debian () =
       ("usr/lib/systemd/user/qubix.service", "/usr/lib/qubix/qubix-system");
       ("usr/lib/systemd/user/qubix-launcher.service", "/usr/bin/qubix");
       ("usr/lib/systemd/user/qubix-return.service", "/usr/bin/qubix");
+      ("usr/lib/systemd/system/qubix-leaving@.service", "/usr/lib/qubix/qubix-system");
       ("usr/share/APPLaunch/applications/qubix.desktop", "/usr/bin/qubix");
       ("usr/bin/qubix", "/usr/lib/qubix/rime-ice");
     ];
@@ -1015,7 +1016,7 @@ let debian () =
     (fun name ->
       let status = Sys.command (Filename.quote_command "sh" [ "-n"; Filename.concat root ("packaging/" ^ name) ]) in
       check (name ^ " is a shell script") (Sys.win32 || status = 0))
-    [ "qubix"; "rime-ice"; "postinst"; "prerm"; "postrm" ];
+    [ "qubix"; "rime-ice"; "postinst"; "prerm"; "postrm"; "dark-when-off" ];
   let package = Package.assemble ~version:"1.2.3" ~scripts:[ ("postinst", "#!/bin/sh\n") ] ~files ~compress:Result.ok |> Result.get_ok in
   check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
   List.iter
@@ -1095,9 +1096,27 @@ let passwordless () =
   let actions = List.filter (String.starts_with ~prefix:"org.freedesktop.") (String.split_on_char '"' rule) in
   let network = List.map (( ^ ) "org.freedesktop.NetworkManager.") [ "network-control"; "enable-disable-wifi"; "wifi.scan"; "settings.modify.system" ] in
   check "the actions without a password"
-    (actions = network @ [ "org.freedesktop.login1.power-off"; "org.freedesktop.login1.reboot"; "org.freedesktop.systemd1.manage-units" ]);
-  check "only one service, and only to stop it"
-    (Str_find.contains rule "action.lookup(\"unit\") == \"fb_load.service\" && action.lookup(\"verb\") == \"stop\"")
+    (actions = network @ [ "org.freedesktop.login1.power-off"; "org.freedesktop.login1.reboot"; "org.freedesktop.systemd1.manage-units"; "org.freedesktop.systemd1.manage-units" ]);
+  check "the picture at the start may only be stopped"
+    (Str_find.contains rule "action.lookup(\"unit\") == \"fb_load.service\" && action.lookup(\"verb\") == \"stop\"");
+  check "besides it, only the count of the seconds may be started and stopped"
+    (Str_find.contains rule {|/^qubix-leaving@(off|restart)-[a-z]+-[0-9]+\.service$/.test(action.lookup("unit")) && /^(start|stop)$/.test(action.lookup("verb"))|})
+
+(* The light of the display goes off before the device does, and stays on for a restart. *)
+let dark_when_off () =
+  with_stand_ins "dark" [] (fun ~at ~put ~run ->
+      Unix.putenv "QUBIX_LIGHTS" (at [ "lights" ]);
+      let script = Filename.concat (repository ()) "packaging/dark-when-off" in
+      let after verb =
+        put [ "lights"; "backlight"; "brightness" ] "75\n";
+        let said, status = run script [ verb ] in
+        check (verb ^ " says nothing") (said = "" && status = 0);
+        Files.read (at [ "lights"; "backlight"; "brightness" ])
+      in
+      check "turning off is dark" (after "poweroff" = "0\n" && after "halt" = "0\n");
+      check "a restart stays lit" (after "reboot" = "75\n" && after "kexec" = "75\n");
+      Files.remove (at [ "lights" ]);
+      check "a device without a light" (run script [ "poweroff" ] = ("", 0)))
 
 (* The settings of Wi-Fi's firmware, in a scratch folder in place of the system. *)
 let firmware () =
@@ -1272,6 +1291,7 @@ let () =
   debian ();
   browser_pages ();
   passwordless ();
+  if not Sys.win32 then dark_when_off ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
     device_apps ();

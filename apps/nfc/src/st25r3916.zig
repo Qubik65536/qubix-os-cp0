@@ -1,17 +1,22 @@
-//! The ST25R3916 NFC chip of the CC1101 cap, as a reader of NFC-A tags of type 2, such as NTAG213.
-//! Untested with a cap: the tests stand in for the chip and a tag. Card emulation isn't built.
+//! The ST25R3916 NFC chip of the CC1101 cap, as a reader of NFC-A tags of type 2, such as NTAG213,
+//! and as a tag of type 4 that a phone reads. The reader was tried with a cap. The tag was not yet:
+//! the tests stand in for the chip and the phone.
 //!
 //! The chip is on SPI0 with chip select 2, GPIO22, which needs an overlay (see `need`), in SPI
 //! mode 1. It frames the bits, adds and checks the CRC and keeps the times. The driver puts a
 //! frame into its FIFO, says how to send it, and looks at its interrupt registers for the end.
-//! Its interrupt pin isn't used: a tag answers within milliseconds.
+//! Its interrupt pin isn't used: a tag answers within milliseconds. As a tag the device has to
+//! answer within milliseconds too, so a thread of its own looks at the chip then.
 //!
-//! The settings are from the chip's datasheet and from software that works with this cap.
+//! The settings are from the chip's datasheet, DS12484, and from software that works with this cap.
+//! Those of the tag name their table or section of the datasheet.
 
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const type2 = @import("type2.zig");
+const type4 = @import("type4.zig");
+const Phone = @import("phone.zig").Phone;
 
 pub const default_path = "/dev/spidev0.2";
 const speed_hz = 1_000_000;
@@ -32,6 +37,8 @@ pub const need: []const kit.caps.Item = &.{
 /// them, the FIFO and commands.
 const read_register = 0x40;
 const load_fifo = 0x80;
+/// Before the 15 bytes of what the chip answers by itself to a phone that looks for tags (Table 11).
+const load_identity = 0xA0;
 const read_fifo = 0x9F;
 /// Before the byte for the second bank of registers.
 const second_bank = 0xFB;
@@ -45,8 +52,13 @@ const Command = enum(u8) {
     transmit_without_crc = 0xC5,
     /// WUPA, which wakes every tag in the field, also one that was put to sleep.
     transmit_wupa = 0xC7,
+    /// As a tag: wait for a phone, or sleep until one wakes every tag (Table 13).
+    sense = 0xCD,
+    sleep = 0xCE,
     /// Turns the field on, unless another reader's is there.
     field_on = 0xC8,
+    /// Take the next frame, after one that got no answer (section 4.4.6).
+    unmask_receiver = 0xD1,
     reset_gain = 0xD5,
     adjust_regulators = 0xD6,
     clear_fifo = 0xDB,
@@ -59,9 +71,12 @@ const Register = enum(u6) {
     mode = 0x03,
     bit_rate = 0x04,
     iso14443a = 0x05,
+    passive_target = 0x08,
     auxiliary = 0x0A,
     receiver = 0x0B,
+    receiver_mask_timer = 0x0F,
     no_response_timer = 0x10,
+    timer_control = 0x12,
     interrupt_mask = 0x16,
     interrupts = 0x1A,
     fifo_status = 0x1E,
@@ -69,6 +84,7 @@ const Register = enum(u6) {
     supply = 0x25,
     antenna_tuning = 0x26,
     transmitter = 0x28,
+    passive_modulation = 0x29,
     field_thresholds = 0x2A,
     auxiliary_display = 0x31,
     identity = 0x3F,
@@ -80,7 +96,26 @@ const operation = struct {
     const transmitter = 0x08;
     /// Look for another reader's field first.
     const detect_field = 0x01;
+    /// Watch for another reader's field all the time, as a tag has to (Table 21).
+    const watch_field = 0x03;
 };
+
+/// In `mode`: a tag of ISO 14443A at 106 kbit/s (Tables 22 and 24).
+const mode_target = 0x88;
+/// In `passive_target` (Table 32): answer calls for NFC-A tags alone. The chip then sends its ID
+/// by itself. The delay in the upper four bits is the default of the chip maker's own library.
+const passive_target_calls = 0x5C;
+/// The same, and leave the frames to the driver, as one of them could look like a call.
+const passive_target_selected = passive_target_calls | 0x01;
+/// In `passive_modulation`: how strongly the antenna is loaded to send as a tag, 17.1 ohms or not
+/// at all (Tables 80 and 81). The value is the default of the chip maker's own library.
+const passive_load = 0x5F;
+/// In `auxiliary_display`: another reader's field is here.
+const other_field_near = 0x40;
+
+/// The chip's first answers as a tag: it speaks ISO 14443-4 and has one level of ID (Table 7).
+const answer_to_request = [2]u8{ 0x04, 0x00 };
+const select_acknowledge = 0x20;
 
 /// In `iso14443a`: a bit-wise anticollision frame.
 const anticollision = 0x01;
@@ -94,11 +129,19 @@ const oscillator_ok = 0x10;
 /// The four interrupt registers as one number, the main one first.
 const interrupt = struct {
     const receive_end: u32 = 0x1000_0000;
+    const transmit_end: u32 = 0x0800_0000;
     const collision: u32 = 0x0400_0000;
     const no_response: u32 = 0x0040_0000;
+    /// Another reader's field came or went.
+    const near: u32 = 0x0010_0000;
+    const left: u32 = 0x0008_0000;
     const other_field: u32 = 0x0004_0000;
     const field_ready: u32 = 0x0002_0000;
     const receive_errors: u32 = 0x0000_F000;
+    /// Of those, the ones that spoil a frame: its CRC, a parity bit or its framing.
+    const spoiled: u32 = 0x0000_D000;
+    /// As a tag: a phone selected it, after a call or after its sleep.
+    const selected: u32 = 0x0000_0003;
 };
 
 /// ic_type in bits 7 to 3 of the identity register.
@@ -109,6 +152,13 @@ const timer_steps_per_ms = 212;
 const acknowledge = 0x0A;
 /// Looks without the tag before it counts as gone, as a hand moves it.
 const misses_allowed = 2;
+
+/// How often the driver looks at the chip while it is a tag. A phone turns its field on 5 ms before
+/// its first call, and after the call it wants its first answer within 5 ms.
+const look_alone_us = 2000;
+const look_near_us = 100;
+/// How long the tag stays after its message has gone, for a phone that asks for the end again.
+const read_grace_us = 500_000;
 
 /// The first byte of a register read: the mode bits 01, then the address.
 fn readCommand(address: u6) u8 {
@@ -121,6 +171,8 @@ fn isSt25r3916(identity: u8) bool {
 
 /// Linux's spidev, and time.
 const SpiBus = struct {
+    const has_thread = true;
+
     spi: kit.spi.Device,
 
     fn exchange(self: SpiBus, bytes: []u8) !void {
@@ -151,6 +203,24 @@ const Tag = struct {
 };
 
 pub const Change = enum { arrived, left };
+/// What became of the message that is shared by tap.
+pub const CardEvent = enum(u8) { read_complete, read_partial, failed };
+
+/// The device as a tag. A thread has all of it, and the bus, until it is stopped.
+const Listener = struct {
+    card: type4.Card = .{},
+    is_on: bool = false,
+    phase: enum { alone, near, selected, asleep, done } = .alone,
+    read_us: u32 = 0,
+    thread: ?std.Thread = null,
+    is_stopping: std.atomic.Value(bool) = .init(false),
+    /// 0, or one more than the number of a CardEvent.
+    event: std.atomic.Value(u8) = .init(0),
+
+    fn say(self: *Listener, event: CardEvent) void {
+        self.event.store(@backingInt(event) + 1, .release);
+    }
+};
 
 /// The chip on a bus: spidev, or the tests' chip and tag.
 fn DeviceOn(comptime Bus: type) type {
@@ -162,6 +232,7 @@ fn DeviceOn(comptime Bus: type) type {
         supply: u8 = 0,
         tag: ?Tag = null,
         misses: u8 = 0,
+        listener: Listener = .{},
 
         fn readRegisters(self: *Self, first: Register, out: []u8) !void {
             var bytes: [8]u8 = @splat(0);
@@ -360,8 +431,9 @@ fn DeviceOn(comptime Bus: type) type {
             return std.mem.eql(u8, pages[0..3], tag.uid.bytes[0..3]) and std.mem.eql(u8, pages[4..8], tag.uid.bytes[3..7]);
         }
 
-        /// A tag that arrived or left since the last call.
+        /// A tag that arrived or left since the last call. None while the device is a tag itself.
         pub fn update(self: *Self) ?Change {
+            if (self.listener.is_on) return null;
             if (self.tag) |*tag| {
                 if (self.isStillThere(tag)) {
                     self.misses = 0;
@@ -421,8 +493,172 @@ fn DeviceOn(comptime Bus: type) type {
             if ((got orelse return error.TagLost)[0] & 0x0F != acknowledge) return error.Refused;
         }
 
-        /// Turns the field and the chip off. A tag that was here has to be found again.
+        /// Makes the chip a tag, with its own field off. `id` is the ID that phones see.
+        fn listen(self: *Self, id: [4]u8) !void {
+            try self.start();
+            // The antenna as a tag's, and no shaping of a field that isn't there. These are the
+            // chip maker's own values for a tag.
+            try self.writeRegisters(.antenna_tuning, &.{ 0x00, 0xFF });
+            for ([_]u8{ 0x30, 0x31, 0x32, 0x33 }) |address| try self.writeSecond(address, 0x00);
+            // Before the mode, which turns the load on.
+            try self.writeRegisters(.passive_modulation, &.{passive_load});
+            // Begin a frame only after a clean start, so that noise isn't one (Table 38).
+            try self.writeSecond(0x05, 0x40);
+            // The ID, of which four bytes count, then the first answers. The chip adds the check byte.
+            var identity: [16]u8 = @splat(0);
+            identity[0] = load_identity;
+            identity[1..5].* = id;
+            identity[11..13].* = answer_to_request;
+            @memset(identity[13..16], select_acknowledge);
+            try self.bus.exchange(&identity);
+            try self.writeRegisters(.passive_target, &.{passive_target_calls});
+            // About 100 us without the receiver after each answer, in steps of 512 carrier periods.
+            try self.writeRegisters(.receiver_mask_timer, &.{0x02});
+            try self.writeRegisters(.timer_control, &.{0x08});
+            try self.writeRegisters(.iso14443a, &.{0x00});
+            // An ID of four bytes, and each frame's CRC is checked.
+            try self.writeRegisters(.auxiliary, &.{0x00});
+            try self.writeRegisters(.mode, &.{mode_target});
+            try self.command(.stop_all);
+            try self.writeRegisters(.operation_control, &.{operation.oscillator | operation.receiver | operation.watch_field});
+            _ = try self.interrupts();
+            // A field that is there already gives no interrupt.
+            self.listener.phase = if (try self.read1(.auxiliary_display) & other_field_near != 0) .near else .alone;
+            try self.command(.sense);
+        }
+
+        /// Sends an answer as a tag. The chip loads its antenna to do so.
+        fn sendAnswer(self: *Self, frame: []const u8) !void {
+            try self.command(.clear_fifo);
+            var bytes: [1 + type4.max_frame]u8 = undefined;
+            bytes[0] = load_fifo;
+            @memcpy(bytes[1..][0..frame.len], frame);
+            try self.bus.exchange(bytes[0 .. frame.len + 1]);
+            var length: [2]u8 = undefined;
+            std.mem.writeInt(u16, &length, @intCast(frame.len << 3), .big);
+            try self.writeRegisters(.transmit_length, &length);
+            try self.command(.transmit_with_crc);
+        }
+
+        /// The phone put the tag to sleep. The chip answers the call that wakes every tag.
+        fn fallAsleep(self: *Self) !void {
+            self.listener.phase = .asleep;
+            try self.writeRegisters(.passive_target, &.{passive_target_calls});
+            try self.command(.sleep);
+            try self.command(.unmask_receiver);
+        }
+
+        /// The message has gone whole. The chip answers nobody any more.
+        fn finishCard(self: *Self) !void {
+            self.listener.phase = .done;
+            try self.command(.stop_all);
+            try self.writeRegisters(.operation_control, &.{operation.oscillator});
+            self.listener.say(.read_complete);
+        }
+
+        /// Takes a frame of the phone from the FIFO, and answers it.
+        fn takeFrame(self: *Self) !void {
+            var status: [2]u8 = undefined;
+            try self.readRegisters(.fifo_status, &status);
+            const count = @as(usize, status[0]) | @as(usize, status[1] & 0xC0) << 2;
+            // The last two bytes are the CRC, which the chip has checked.
+            if (count <= 2 or count > type4.max_frame) {
+                try self.command(.clear_fifo);
+                return self.command(.unmask_receiver);
+            }
+            var bytes: [1 + type4.max_frame]u8 = @splat(0);
+            bytes[0] = read_fifo;
+            try self.bus.exchange(bytes[0 .. count + 1]);
+            switch (self.listener.card.receive(bytes[1..][0 .. count - 2])) {
+                .none => try self.command(.unmask_receiver),
+                .frame => |frame| try self.sendAnswer(frame),
+                .last => |frame| {
+                    try self.sendAnswer(frame);
+                    _ = try self.waitFor(interrupt.transmit_end, 3);
+                    try self.fallAsleep();
+                },
+                .halt => try self.fallAsleep(),
+            }
+        }
+
+        /// Looks at the chip once, and does what the phone asks.
+        fn serve(self: *Self) !void {
+            const listener = &self.listener;
+            const seen = try self.interrupts();
+            if (seen & interrupt.left != 0) {
+                std.log.info("nfc: the phone's field went, as a tag the chip was {t}", .{listener.phase});
+                if (listener.card.isRead()) return self.finishCard();
+                if (listener.card.isTouched()) listener.say(.read_partial);
+                listener.card.reset();
+                listener.phase = .alone;
+                try self.command(.stop_all);
+                try self.writeRegisters(.passive_target, &.{passive_target_calls});
+                try self.command(.sense);
+            }
+            if (seen & interrupt.near != 0) {
+                listener.phase = .near;
+                std.log.info("nfc: a phone's field is here", .{});
+            }
+            if (seen & interrupt.selected != 0) {
+                listener.card.reset();
+                listener.phase = .selected;
+                try self.writeRegisters(.passive_target, &.{passive_target_selected});
+            }
+            if (seen & interrupt.receive_end != 0 and listener.phase == .selected) {
+                if (seen & interrupt.spoiled != 0) {
+                    // The phone sends it again.
+                    try self.command(.clear_fifo);
+                    try self.command(.unmask_receiver);
+                } else try self.takeFrame();
+            }
+            if (listener.card.isRead() and (listener.phase == .asleep or listener.read_us >= read_grace_us)) try self.finishCard();
+        }
+
+        /// One look at the chip, and the pause after it.
+        fn tend(self: *Self) !void {
+            try self.serve();
+            const pause: u32 = if (self.listener.phase == .alone) look_alone_us else look_near_us;
+            if (self.listener.card.isRead()) self.listener.read_us += pause;
+            self.bus.sleep(pause);
+        }
+
+        /// The thread of a tag, until its message was read or it is stopped.
+        fn keepCard(self: *Self) void {
+            while (!self.listener.is_stopping.load(.acquire) and self.listener.phase != .done) {
+                self.tend() catch return self.listener.say(.failed);
+            }
+        }
+
+        /// Makes the device a tag with this message, until turnOff. Its own field is off meanwhile.
+        pub fn startCard(self: *Self, message: []const u8, id: [4]u8) !void {
+            self.turnOff();
+            errdefer self.turnOff();
+            self.listener.card = try .init(message);
+            self.listener.read_us = 0;
+            self.listener.is_stopping.store(false, .release);
+            self.listener.event.store(0, .release);
+            try self.listen(id);
+            self.listener.is_on = true;
+            if (Bus.has_thread) self.listener.thread = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, keepCard, .{self});
+        }
+
+        /// What became of the message since the last call.
+        pub fn cardEvent(self: *Self) ?CardEvent {
+            // Without a thread, as in most tests, the looks happen here.
+            if (!Bus.has_thread and self.listener.is_on) for (0..100) |_| {
+                if (self.listener.phase == .done or self.listener.event.load(.acquire) != 0) break;
+                self.tend() catch self.listener.say(.failed);
+            };
+            const event = self.listener.event.swap(0, .acq_rel);
+            return if (event == 0) null else @fromBackingInt(event - 1);
+        }
+
+        /// Turns the field and the chip off, also as a tag. A tag that was here has to be found again.
         pub fn turnOff(self: *Self) void {
+            self.listener.is_stopping.store(true, .release);
+            if (self.listener.thread) |thread| thread.join();
+            self.listener.thread = null;
+            self.listener.is_on = false;
             self.command(.stop_all) catch {};
             self.writeRegisters(.operation_control, &.{0}) catch {};
             self.tag = null;
@@ -454,11 +690,11 @@ pub fn close(device: *Device) void {
 }
 
 /// Stands in for the chip with a tag of type 2 near it: registers, FIFO, commands, and what
-/// the tag answers to each frame.
+/// the tag answers to each frame. As a tag itself it has a phone near it.
 pub const FakeChip = struct {
     registers: [64]u8 = @splat(0),
     second: [64]u8 = @splat(0),
-    fifo: [32]u8 = undefined,
+    fifo: [512]u8 = undefined,
     fifo_len: usize = 0,
     seen: u32 = 0,
     memory: ?[]u8 = null,
@@ -470,6 +706,17 @@ pub const FakeChip = struct {
     has_other_field: bool = false,
     /// How many writes the tag takes until it has moved away.
     writes_left: ?usize = null,
+    /// What the chip says of itself as a tag.
+    identity: [15]u8 = @splat(0),
+    phone: ?*Phone = null,
+    phone_state: enum { away, near, selected, asleep } = .away,
+    /// The chip answers calls for tags.
+    is_sensing: bool = false,
+    /// The receiver takes the next frame.
+    is_open: bool = false,
+    /// The phone has sent a frame and waits.
+    is_asked: bool = false,
+    is_broken: bool = false,
 
     fn register(self: *FakeChip, which: Register) *u8 {
         return &self.registers[@backingInt(which)];
@@ -480,6 +727,61 @@ pub const FakeChip = struct {
         @memcpy(self.fifo[0..bytes.len], bytes);
         self.fifo_len = bytes.len + @as(usize, if (has_crc) 2 else 0);
         self.seen |= if (checks_crc and !has_crc) 0x8000 else interrupt.receive_end;
+    }
+
+    /// The chip is a tag, and its own field is off.
+    fn isTag(self: *FakeChip) bool {
+        return self.register(.mode).* == mode_target and self.register(.operation_control).* == 0xC3;
+    }
+
+    /// What the phone does between two looks at the chip.
+    fn movePhone(self: *FakeChip) void {
+        const phone = self.phone orelse return;
+        if (!self.isTag()) return;
+        if (phone.hasLeft()) {
+            if (self.phone_state != .away) self.seen |= interrupt.left;
+            self.phone_state = .away;
+            return;
+        }
+        switch (self.phone_state) {
+            .away => {
+                self.seen |= interrupt.near;
+                self.phone_state = .near;
+            },
+            .near => if (self.is_sensing and self.register(.passive_target).* & 0x01 == 0) {
+                self.seen |= 0x01;
+                self.phone_state = .selected;
+                self.is_open = true;
+                self.is_asked = false;
+            },
+            .asleep => {},
+            .selected => {
+                if (self.is_asked) {
+                    self.is_asked = false;
+                    return phone.hear(null);
+                }
+                const frame = phone.send() orelse return;
+                self.is_asked = true;
+                // The chip would take a frame for a call, or miss it.
+                if (self.register(.passive_target).* & 0x01 == 0 or !self.is_open) return;
+                self.is_open = false;
+                @memcpy(self.fifo[0..frame.len], frame);
+                @memcpy(self.fifo[frame.len..][0..2], &[_]u8{ 0xAA, 0x55 });
+                self.fifo_len = frame.len + 2;
+                self.seen |= interrupt.receive_end | @as(u32, if (phone.isMute()) 0x8000 else 0);
+            },
+        }
+    }
+
+    /// The tag's answer goes to the phone, as long as the FIFO and the length say the same.
+    fn answerPhone(self: *FakeChip) void {
+        const length = std.mem.readInt(u16, self.registers[@backingInt(Register.transmit_length)..][0..2], .big);
+        self.seen |= interrupt.transmit_end;
+        self.is_open = true;
+        if (!self.is_asked or length != self.fifo_len * 8) return;
+        self.is_asked = false;
+        self.phone.?.hear(self.fifo[0..self.fifo_len]);
+        self.fifo_len = 0;
     }
 
     fn silence(self: *FakeChip) void {
@@ -532,7 +834,13 @@ pub const FakeChip = struct {
 
     fn run(self: *FakeChip, which: Command) void {
         switch (which) {
-            .set_default => self.registers = @splat(0),
+            .set_default => {
+                self.registers = @splat(0);
+                self.is_sensing = false;
+            },
+            .sense => self.is_sensing = true,
+            .sleep => self.phone_state = .asleep,
+            .unmask_receiver => self.is_open = true,
             .clear_fifo => self.fifo_len = 0,
             .field_on => if (self.has_other_field) {
                 self.seen |= interrupt.other_field;
@@ -540,7 +848,7 @@ pub const FakeChip = struct {
                 self.register(.operation_control).* |= operation.transmitter;
                 self.seen |= interrupt.field_ready;
             },
-            .transmit_wupa, .transmit_with_crc, .transmit_without_crc => self.transmit(which),
+            .transmit_wupa, .transmit_with_crc, .transmit_without_crc => if (self.isTag()) self.answerPhone() else self.transmit(which),
             else => {},
         }
     }
@@ -548,7 +856,8 @@ pub const FakeChip = struct {
     fn readAt(self: *FakeChip, address: usize) u8 {
         return switch (address) {
             @backingInt(Register.identity) => 0x2A,
-            @backingInt(Register.fifo_status) => @intCast(self.fifo_len),
+            @backingInt(Register.fifo_status) => @truncate(self.fifo_len),
+            @backingInt(Register.fifo_status) + 1 => @intCast(self.fifo_len >> 8 << 6),
             @backingInt(Register.auxiliary_display) => if (self.register(.operation_control).* & operation.oscillator != 0) oscillator_ok else 0,
             0x1A...0x1D => {
                 const shift: u5 = @intCast((0x1D - address) * 8);
@@ -560,6 +869,8 @@ pub const FakeChip = struct {
     }
 
     const Bus = struct {
+        const has_thread = false;
+
         chip: *FakeChip,
 
         fn sleep(_: Bus, _: u32) void {}
@@ -568,7 +879,11 @@ pub const FakeChip = struct {
             const chip = self.chip;
             const first = bytes[0];
             const rest = bytes[1..];
-            if (first == second_bank) {
+            if (chip.is_broken) return error.Broken;
+            if (first == readCommand(@backingInt(Register.interrupts))) chip.movePhone();
+            if (first == load_identity) {
+                chip.identity = rest[0..15].*;
+            } else if (first == second_bank) {
                 chip.second[bytes[1]] = bytes[2];
             } else if (first == test_access) {
                 return;
@@ -661,4 +976,104 @@ test "a tag of another type arrives but can't be read, and another field is resp
     try std.testing.expectEqual(0, chip.register(.operation_control).*);
     chip = .{ .has_other_field = true };
     try std.testing.expectError(error.OtherField, startFake(&chip));
+}
+
+/// A bus with a thread of its own for the tag, as on the device, and the stand-in for the chip.
+const ThreadBus = struct {
+    const has_thread = true;
+
+    inner: FakeChip.Bus,
+
+    fn exchange(self: ThreadBus, bytes: []u8) !void {
+        try self.inner.exchange(bytes);
+    }
+
+    fn sleep(_: ThreadBus, _: u32) void {}
+};
+
+const test_card_id = [4]u8{ 0x08, 0x11, 0x22, 0x33 };
+
+test "a phone reads the message from the chip, also with lost and repeated frames" {
+    var message: [868]u8 = undefined;
+    for (&message, 0..) |*byte, index| byte.* = @truncate(index * 13);
+    for ([_]Phone{
+        .{},
+        .{ .frame_code = 2, .part = 5 },
+        .{ .deaf_every = 4 },
+        .{ .mute_every = 3 },
+        .{ .deaf_every = 3, .repeats_blocks = true, .frame_code = 5 },
+    }) |kind| {
+        var phone = kind;
+        var chip: FakeChip = .{ .phone = &phone };
+        var device = try startFake(&chip);
+        // As a reader the chip doesn't notice the phone.
+        try std.testing.expectEqual(null, device.cardEvent());
+        try std.testing.expect(chip.hasField());
+        try device.startCard(&message, test_card_id);
+        try std.testing.expect(!chip.hasField());
+        // The ID, then the first answers as the chip keeps them.
+        try std.testing.expectEqualSlices(u8, &test_card_id, chip.identity[0..4]);
+        try std.testing.expectEqualSlices(u8, &.{ 0x04, 0x00, 0x20, 0x20, 0x20 }, chip.identity[10..15]);
+        try std.testing.expectEqual(null, device.update());
+        const event = for (0..50) |_| {
+            try std.testing.expect(!chip.hasField());
+            if (device.cardEvent()) |event| break event;
+        } else null;
+        try std.testing.expectEqual(CardEvent.read_complete, event.?);
+        try std.testing.expectEqualSlices(u8, &message, phone.text());
+        // Read once, it answers nobody any more.
+        try std.testing.expect(!chip.isTag());
+        try std.testing.expectEqual(null, device.cardEvent());
+        // The reader is as it was, and finds a tag.
+        device.turnOff();
+        try device.turnOn();
+        try std.testing.expect(chip.hasField());
+        var buffer: [type2.max_bytes]u8 = undefined;
+        chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+        try std.testing.expectEqual(Change.arrived, device.update().?);
+    }
+}
+
+test "a phone that leaves too soon is said, and the next one reads the message" {
+    var phone: Phone = .{ .leaves_after = 6 };
+    var chip: FakeChip = .{ .phone = &phone };
+    var device = try startFake(&chip);
+    try device.startCard("Doors open at 6", test_card_id);
+    try std.testing.expectEqual(CardEvent.read_partial, device.cardEvent().?);
+    try std.testing.expectEqual(null, device.cardEvent());
+    phone = .{};
+    try std.testing.expectEqual(CardEvent.read_complete, device.cardEvent().?);
+    try std.testing.expectEqualStrings("Doors open at 6", phone.text());
+}
+
+test "a chip that stops answering is said, and a message that is too long is refused" {
+    var chip: FakeChip = .{};
+    var device = try startFake(&chip);
+    try std.testing.expectError(error.TooLarge, device.startCard(&@as([type4.max_message + 1]u8, @splat(0)), test_card_id));
+    try std.testing.expect(!chip.hasField());
+    try device.startCard("hello", test_card_id);
+    chip.is_broken = true;
+    try std.testing.expectEqual(CardEvent.failed, device.cardEvent().?);
+}
+
+test "the thread serves a phone, and stops when it is told to" {
+    const io = std.testing.io;
+    var phone: Phone = .{ .deaf_every = 5 };
+    var chip: FakeChip = .{ .phone = &phone };
+    var seen: u8 = 0;
+    var device = try DeviceOn(ThreadBus).probe(.{ .inner = .{ .chip = &chip } }, &seen);
+    try device.startCard("Doors open at 6", test_card_id);
+    const event = for (0..2000) |_| {
+        if (device.cardEvent()) |event| break event;
+        try io.sleep(.fromMilliseconds(1), .awake);
+    } else null;
+    try std.testing.expectEqual(CardEvent.read_complete, event.?);
+    device.turnOff();
+    try std.testing.expectEqualStrings("Doors open at 6", phone.text());
+    // Nobody comes, and it is stopped.
+    chip.phone = null;
+    try device.startCard("hello", test_card_id);
+    device.turnOff();
+    try std.testing.expectEqual(null, device.cardEvent());
+    try std.testing.expectEqual(0, chip.register(.operation_control).*);
 }

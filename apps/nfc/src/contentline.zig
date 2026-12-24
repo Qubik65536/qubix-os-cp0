@@ -157,6 +157,146 @@ pub const Writer = struct {
     }
 };
 
+/// The lines of the first component of a kind, such as VEVENT, one by one with what is around it.
+const Walker = struct {
+    const Place = enum { outside, inside, nested, end };
+    const Step = struct {
+        /// The line as it is in the text, with its folds and its end.
+        raw: []const u8,
+        line: ?Line,
+        place: Place,
+    };
+
+    text: []const u8,
+    component: []const u8,
+    at: usize = 0,
+    depth: usize = 0,
+    is_done: bool = false,
+    /// The line, unfolded. A longer one, such as a picture, isn't looked at.
+    buffer: [1024]u8 = undefined,
+
+    fn next(self: *Walker) ?Step {
+        if (self.at >= self.text.len) return null;
+        const start = self.at;
+        while (true) {
+            self.at = if (std.mem.indexOfScalarPos(u8, self.text, self.at, '\n')) |end| end + 1 else self.text.len;
+            if (self.at >= self.text.len or (self.text[self.at] != ' ' and self.text[self.at] != '\t')) break;
+        }
+        var step: Step = .{ .raw = self.text[start..self.at], .line = null, .place = switch (self.depth) {
+            0 => .outside,
+            1 => .inside,
+            else => .nested,
+        } };
+        const unfolded = unfold(step.raw, &self.buffer) catch return step;
+        const line = parseLine(std.mem.trimEnd(u8, unfolded, "\n")) orelse return step;
+        step.line = line;
+        if (line.is("BEGIN") and (self.depth > 0 or (!self.is_done and std.ascii.eqlIgnoreCase(line.value, self.component)))) {
+            if (self.depth > 0) step.place = .nested;
+            self.depth += 1;
+        } else if (line.is("END") and self.depth > 0) {
+            self.depth -= 1;
+            if (self.depth == 0) {
+                self.is_done = true;
+                step.place = .end;
+            }
+        }
+        return step;
+    }
+};
+
+/// A new value for a line, by its name. An empty one takes the line out.
+pub const Change = struct {
+    name: []const u8,
+    value: []const u8,
+    /// Text is escaped. Anything else is written as it is.
+    is_text: bool = true,
+    /// Parameters, such as ";VALUE=DATE", in place of those that the line has.
+    params: ?[]const u8 = null,
+
+    fn write(self: Change, writer: *Writer, head: []const u8) void {
+        writer.raw(head);
+        writer.raw(self.params orelse "");
+        writer.raw(":");
+        if (self.is_text) writer.text(self.value) else writer.raw(self.value);
+        writer.end();
+    }
+};
+
+pub const max_changes = 12;
+
+/// Copies a card or a calendar with some lines of its first component changed: the first line of
+/// each name, or a new one at the end. Every other line stays as it is, byte for byte, also the
+/// ones that NFC doesn't know.
+pub fn rewrite(text: []const u8, component: []const u8, changes: []const Change, out: []u8) error{NoSpace}![]u8 {
+    var writer: Writer = .{ .out = out };
+    var is_written: [max_changes]bool = @splat(false);
+    var walker: Walker = .{ .text = text, .component = component };
+    while (walker.next()) |step| {
+        if (step.place == .end) for (changes, is_written[0..changes.len]) |change, written| {
+            if (!written and change.value.len > 0) change.write(&writer, change.name);
+        };
+        const index = if (step.place == .inside and step.line != null) for (changes, 0..) |change, index| {
+            if (!is_written[index] and step.line.?.is(change.name)) break index;
+        } else null else null;
+        if (index) |found| {
+            is_written[found] = true;
+            var change = changes[found];
+            if (change.value.len == 0) continue;
+            const line = step.line.?;
+            // With an encoding of its own the line couldn't hold plain text.
+            if (change.params == null and param(line.params, "ENCODING") == null) change.params = line.params;
+            // The name with its group, as in item1.TEL.
+            const unfolded_len = @intFromPtr(line.name.ptr) + line.name.len - @intFromPtr(&walker.buffer);
+            change.write(&writer, walker.buffer[0..unfolded_len]);
+        } else {
+            writer.put(step.raw);
+            if (step.raw[step.raw.len - 1] != '\n') writer.put("\r\n");
+        }
+    }
+    return writer.result();
+}
+
+/// How many lines the first component has besides the first of each of these names.
+pub fn countOthers(text: []const u8, component: []const u8, names: []const []const u8) usize {
+    var is_seen: [32]bool = @splat(false);
+    var walker: Walker = .{ .text = text, .component = component };
+    var count: usize = 0;
+    while (walker.next()) |step| {
+        if (step.place != .inside) {
+            // A part with lines of its own, such as a reminder, counts once.
+            if (step.place == .nested and walker.depth == 2 and step.line != null and step.line.?.is("BEGIN")) count += 1;
+            continue;
+        }
+        const is_known = step.line != null and for (names, 0..) |name, index| {
+            if (step.line.?.is(name) and !is_seen[index]) {
+                is_seen[index] = true;
+                break true;
+            }
+        } else false;
+        if (!is_known) count += 1;
+    }
+    return count;
+}
+
+test "one line is changed, taken out or added, and every other stays byte for byte" {
+    const text = "BEGIN:VCARD\nVERSION:3.0\nitem1.TEL;TYPE=cell:+1000\n 0000000\nTEL:+2\nX-A:kept\r\n  folded\nEMAIL:a@example.org\nEND:VCARD\nBEGIN:VCARD\nTEL:+3\nEND:VCARD";
+    var out: [512]u8 = undefined;
+    const changed = try rewrite(text, "VCARD", &.{
+        .{ .name = "TEL", .value = "+4" },
+        .{ .name = "EMAIL", .value = "" },
+        .{ .name = "NOTE", .value = "a, b" },
+        .{ .name = "URL", .value = "" },
+    }, &out);
+    try std.testing.expectEqualStrings("BEGIN:VCARD\nVERSION:3.0\nitem1.TEL;TYPE=cell:+4\r\nTEL:+2\nX-A:kept\r\n  folded\nNOTE:a\\, b\r\nEND:VCARD\nBEGIN:VCARD\nTEL:+3\nEND:VCARD\r\n", changed);
+    try std.testing.expectEqual(3, countOthers(text, "VCARD", &.{ "BEGIN", "END", "TEL", "EMAIL" }));
+    try std.testing.expectError(error.NoSpace, rewrite(text, "VCARD", &.{}, out[0..20]));
+
+    // A reminder in an event has lines of the same names.
+    const event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nDESCRIPTION:ring\r\nEND:VALARM\r\nDESCRIPTION;ENCODING=QUOTED-PRINTABLE:a=20b\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    try std.testing.expectEqualStrings("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nDESCRIPTION:ring\r\nEND:VALARM\r\nDESCRIPTION:hall\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", try rewrite(event, "VEVENT", &.{.{ .name = "DESCRIPTION", .value = "hall" }}, &out));
+    try std.testing.expectEqual(1, countOthers(event, "VEVENT", &.{ "BEGIN", "END", "DESCRIPTION" }));
+}
+
 test "folded lines are joined, and a fold never splits a character" {
     var buffer: [256]u8 = undefined;
     var writer: Writer = .{ .out = &buffer };

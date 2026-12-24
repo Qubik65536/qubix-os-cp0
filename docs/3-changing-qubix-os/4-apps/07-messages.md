@@ -15,7 +15,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 | --- | --- | --- |
 | ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region starts with Not Chosen, and lists North America, Europe and Australia with the limits of the app.](../../pictures/messages-region.png) |
 
-**Nobody has sent with a real cap yet.** Both drivers can do it, and were tested with made-up chips. Everything below works with a simulated radio.
+**With real caps only Public was tried, and no text arrived:** the official apps on the other side had an old version, which only knows another frequency. Both drivers were tested with made-up chips. Everything below works with a simulated radio.
 
 ## What It Does Now
 
@@ -36,10 +36,10 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
   hear it or send in it. Speech plays only in the channel in use, and a text of another one is counted in the list.
 - **Your Name** stands in front of your texts for everyone else. It is optional. In Public the line above the draft shows it: `You Write as Grace`.
 - **Voice** works in private channels over LoRa. Elsewhere Talk says what it needs.
-- **Region** decides the frequency, the power and the airtime. The app allows 360 seconds in any hour for Europe over LoRa, and 36 over Sub-GHz. It has no
+- **Region** decides the frequency, the power and the airtime. The app allows 360 seconds in any hour for Europe. It has no
   such limit in North America and Australia, but it records the airtime there too, and that counts after a change to Europe. The first text or turn asks for the region, and Enter alone chooses none.
 - **After a start of the device, and after L in Region,** it only listens until the user presses Enter there. Chat says `Confirm Your Region to Send`, and Channels `Europe, Not Confirmed`.
-- **Over Sub-GHz in Europe** Public only listens.
+- **Public without texts** names the official app of the cap, the version that it needs and what to choose there.
 
 | Listening | Without the Codec |
 | --- | --- |
@@ -80,9 +80,9 @@ with Messages tries its own keys on each packet. If none fits, it drops the pack
 | Messages, in the Channel | It shows the text. | It shows the text. |
 | Messages, not in the Channel | It shows the text. | It shows nothing. |
 | The Official App, Set to the Same Region or Frequency | It shows the text and the name. | It shows nothing. |
-| The Official App in Version 1.0.1, and the Old LoRa Page of the Stock Launcher | They only know 868.0 MHz. That fits SubG Chat in Europe, and nothing else. | They show nothing. |
+| The Official App in Version 1.0.1, and the Old LoRa Page of the Stock Launcher | They show nothing, and Messages shows nothing of theirs. They only know 868.0 MHz. | They show nothing. |
 
-**In the channel** means that the device has its key. Over LoRa, and over Sub-GHz in Europe, the radio must also be set to that kind of channel at the moment: the kind that is open, or
+**In the channel** means that the device has its key. Over LoRa the radio must also be set to that kind of channel at the moment: the kind that is open, or
 that of a text which is still going out.
 
 LoRa needs version 1.0.3 for its regions, and SubG Chat 1.0.2 for its list of frequencies.
@@ -101,7 +101,7 @@ The private channels are our own design, and no other app has them.
 | Private channels over LoRa keep their fast settings. | They carry live speech, and official apps hear nothing at all of them. |
 | Over LoRa the radio hears either Public or the private channels: those of the channel in use. A notice says what is paused. | The chip can only have one set of settings. Looking at both in turn would lose the start of speech. |
 | A text on its way keeps the radio until it is done, also when the user has changed the channel. | It would never get its answer otherwise. Until then a notice says `Public waits for your text.`, and only afterwards what is paused. |
-| Over Sub-GHz everything has the same settings, except in Europe. | All channels are then heard at once, and the slow signal has no room for speech anyway. Europe needs another frequency for what is sent. |
+| Over Sub-GHz everything has the same settings. | All channels are then heard at once, and the slow signal has no room for speech anyway. |
 | A private packet over Sub-GHz begins like a text with the number zero. | The official app drops it as damaged. Any other start would show as a text of strange letters. |
 | One app has both radios and finds the cap by itself. | You can only plug in one cap. The keys and channels are the same. |
 | Texts in Public over LoRa end with `Sent`, not `OK`. | The official app doesn't answer, so `OK` would be a guess. |
@@ -119,7 +119,9 @@ The private channels are our own design, and no other app has them.
 | The marks are `Wait`, `Sending`, `Sent`, `OK`, `No Reply`, `Cut Off` and `Fail`. | Each says what the device knows. `Sent` only comes when the chip says that it has sent. Without an answer a text may still have arrived, so that isn't a failure. The same holds for one that a change of the region cut off, also when the radio failed at that change: `Fail` would invite the user to send it twice. For the same reason the app itself doesn't repeat it in Public over LoRa. |
 | After a failed setup, a failed transmission or a failed signal reading, the radio stops. Only the whole setup, from the reset on, starts it again, when the user presses a key. | Nobody knows which frequency and power it has. A signal that can't be read isn't a free channel. |
 | A text that waits belongs to the region where it was written. After a change of the region it fails. | It would go out by another place's rules, or never reach the one it was for. |
-| Over Sub-GHz in Europe, Public only listens, and doesn't acknowledge. Private channels use 868.3 MHz. | The official app uses 868.000 MHz there, where two bands meet. A channel has to lie completely inside one band (EN 300 220-2, clause 4.2.3). This breaks writing with the official app over Sub-GHz in Europe. |
+| Over Sub-GHz in Europe everything is on 433.92 MHz. | Public has to work in both directions with the official app. Its other frequency, 868.000 MHz, is where two bands meet, and a channel has to lie completely inside one (EN 300 220-2, clause 4.2.3), so there Messages could only listen. At 433.92 MHz the EU allows 10 mW for a tenth of the time. The chip sends with less than the 10 dBm of before, but the signal loses 6 dB less on the way, and the hour has ten times the room. |
+| Messages doesn't use 868.0 MHz for the first versions of the official apps. | No region allows it. Listening alone would work one way, which looks like a fault. An empty Public says which version and which setting the other side needs, and `--check` looks at the version on this device. |
+| A word in `QUBIX_MESSAGES_RADIO` that isn't a radio stops the app from using any. | It was taken as if nothing had been asked for. Whoever writes it wants one radio, and the other one could be switched on. |
 | The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
 | The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
 | When the record can't be written, the app sends nothing in a region with a limit. | The next start couldn't know what was used. |
@@ -179,6 +181,9 @@ The private channels are our own design, and no other app has them.
 | A gap keeps its length: the last sound fades out, then it is silent. If everything is late from then on, the rest moves back. | Nothing is lost only because the other side stalled. |
 | A turn sounds wherever Messages runs, also behind another app, and isn't kept. Space silences it. | It is like a two-way radio on a desk. |
 | Texts wait while someone talks. | A text takes most of the pause between two packets. |
+| The receiver makes speech louder, not the sender (Dec 23, 2026). | On the speaker it was too quiet. The receiver knows whether it plays on a speaker or in an ear, and voices from older versions get louder too. |
+| Headphones get about 10 dB less, and so does an output that isn't known. | Too loud in an ear does harm. |
+| The mixer of the device stays as it is. | It belongs to every app, and louder settings there would also make Music louder. |
 | The bars show how loud the turn is, 200 ms each. | A row of low bars means that the microphone hears nothing. |
 
 ## How It Works

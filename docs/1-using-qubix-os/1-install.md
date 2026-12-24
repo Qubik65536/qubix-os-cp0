@@ -149,6 +149,7 @@ The package takes 3 MB to download and 55 MB of storage.
 | Rime and Its Dictionary, from Debian | They find [whole Chinese sentences](4-typing.md#whole-sentences). They take 47 MB more. |
 | A **Qubix** Tile in the Stock Launcher | It opens Qubix OS. |
 | Three User Services, and a Small Addition to That of the Stock Launcher | They make sure that only one launcher uses the screen at a time. |
+| A Service and a Script of the System, `qubix-leaving@.service` and `qubix-dark` | They count down the seconds while the device turns off, and make the screen dark when it is safe to use the power switch. The dark screen counts for the stock launcher and for commands too. |
 | One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. When an update brings new settings for Wi-Fi, this file is made again from them. If you change it yourself, it stays as you left it. |
 | A Rule in `/usr/share/polkit-1/rules.d/60-qubix.rules` | It lets [some things happen without a password](#what-programs-may-do-without-a-password). |
 
@@ -165,6 +166,7 @@ things without one:
 - It may add, change and remove saved networks, and **read their passwords**.
 - It may restart and turn off the device, unless somebody else is logged in too.
 - It may end the logo that the device shows at the start.
+- It may show the number that counts down while the device turns off.
 
 The rule counts for users in the groups `netdev` and `sudo`, as the first user of the device is. Linux can't limit it to Qubix OS alone. So install only programs that you trust.
 

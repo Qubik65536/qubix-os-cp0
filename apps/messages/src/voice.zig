@@ -10,6 +10,7 @@ const std = @import("std");
 const kit = @import("kit");
 const codec = @import("codec.zig");
 const frame = @import("frame.zig");
+const Leveler = @import("leveler.zig").Leveler;
 const links = @import("link.zig");
 
 const VoicePacket = frame.VoicePacket;
@@ -163,7 +164,10 @@ pub const Listener = struct {
     gains: [slots]Gain = undefined,
     given: usize = 0,
     decoded: usize = 0,
+    /// How loud the peer spoke, before it is turned up.
     loudness: Loudness = .{},
+    route: kit.audio_route.Route,
+    leveler: Leveler = .{},
     /// Everything is written, and the player needs this long to play it.
     left_ms: ?u32 = null,
     /// How long the player has been behind at the end.
@@ -178,6 +182,7 @@ pub const Listener = struct {
         if (self.decoder) |*decoder| decoder.close();
         self.decoder = null;
         self.output.close();
+        self.route.close();
         if (self.turn) |turn| self.ended = turn;
         self.turn = null;
     }
@@ -190,7 +195,9 @@ pub const Listener = struct {
 
     fn begin(self: *Listener, turn: Turn, sequence: u16) !void {
         self.stop();
-        self.* = .{ .io = self.io, .output = self.output, .kind = self.kind, .ended = self.ended };
+        self.* = .{ .io = self.io, .output = self.output, .kind = self.kind, .ended = self.ended, .route = self.route };
+        // The answer comes while the silence below plays.
+        self.route.look();
         self.decoder = try .start(self.io, self.kind);
         self.turn = turn;
         self.next = sequence;
@@ -284,6 +291,7 @@ pub const Listener = struct {
                 self.decoded += 1;
             }
             self.loudness.add(samples);
+            self.leveler.apply(samples);
             self.play(samples);
         }
     }
@@ -296,6 +304,8 @@ pub const Listener = struct {
 
     pub fn tick(self: *Listener, elapsed_ms: u32) void {
         if (self.turn == null) return;
+        self.route.tick(elapsed_ms);
+        self.leveler.place = self.route.place();
         self.clock_ms +|= elapsed_ms;
         if (self.left_ms) |*left| {
             if (self.behind_ms < catch_up_ms and self.isBehind()) {
@@ -341,7 +351,7 @@ pub const Sound = struct {
         self.microphone = null;
         self.click_left = 0;
         self.talker = null;
-        self.listener = .{ .io = io, .output = output, .kind = options.kind };
+        self.listener = .{ .io = io, .output = output, .kind = options.kind, .route = .{ .io = io } };
         self.look();
     }
 
@@ -353,6 +363,7 @@ pub const Sound = struct {
         }, .init(io, environment, codec.rate, ""));
         // Speech comes a packet at a time, which a player of files can't play.
         self.listener.output.stream_only = true;
+        self.listener.route.may_look = kit.hardware.mayUse(environment);
     }
 
     /// Looks for the codec, which may have been installed meanwhile.

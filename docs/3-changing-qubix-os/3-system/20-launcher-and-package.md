@@ -77,6 +77,8 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
 | `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. |
+| [`qubix-leaving@.service`](../../../packaging/qubix-leaving@.service) | It counts down the seconds while the device [turns off or restarts](07-screen-lock-and-battery.md#from-turn-off-to-no-power), as `qubix-system --leaving`. It is a service of the system, as those of the user end first. |
+| [`dark-when-off`](../../../packaging/dark-when-off) | As `/usr/lib/systemd/system-shutdown/qubix-dark` it turns the light of the display off once the card is closed. It is the last step before the device is off. |
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
 | `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest, which tells whether someone changed it. |
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
@@ -104,7 +106,8 @@ It answers yes for a user who is in the groups `netdev` and `sudo`, as the user 
 | Switch Wi-Fi on and off, look for networks, and connect or disconnect any connection | Network and Settings do this. |
 | Add, change and remove saved networks for all users. This includes **reading their passwords**. | Joining a network saves it. NetworkManager has one permission for all of this. |
 | Restart and turn off the device, unless another user is logged in | Settings and Home do this. |
-| Stop `fb_load.service`, and no other service | Its picture would keep the display at the start. |
+| Stop `fb_load.service` | Its picture would keep the display at the start. |
+| Start and stop `qubix-leaving@.service`, and no other service | It counts the seconds until the device is off. Its name must say `off` or `restart`, a theme and a number. |
 
 **Every program of that user may do these things without a password,** not only Qubix OS: polkit sees the user, and not which of their programs asks.
 Three narrower rules were looked at and don't work:

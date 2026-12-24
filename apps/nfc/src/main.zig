@@ -1,5 +1,5 @@
-//! NFC: read tags, share what they hold, and write music cards, with the NFC chip of the CC1101
-//! cap.
+//! NFC: read tags, make and edit messages, and share them by writing a tag or by standing in for
+//! one, with the NFC chip of the CC1101 cap.
 //!
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
 //! QUBIX_MUSIC names the music library: by default the user's Music folder, as kit.paths.music
@@ -23,6 +23,8 @@ var device: st25r3916.Device = undefined;
 var library_buffer: [1024]u8 = undefined;
 var power: kit.caps.Power = .{};
 var problem_buffer: [200]u8 = undefined;
+/// For the record of the cap.
+var variables: ?*const std.process.Environ.Map = null;
 /// What answered in place of the chip's identity.
 var identity: u8 = 0;
 
@@ -42,6 +44,8 @@ fn startChip(io: std.Io) !st25r3916.Device {
         };
     } else return error.CantOpen;
     errdefer st25r3916.close(&opened);
+    // It answered, whether it starts or not.
+    if (variables) |environment| kit.cap_record.note(io, environment, .cc1101);
     try opened.start();
     return opened;
 }
@@ -84,6 +88,7 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
 }
 
 fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
+    variables = environment;
     const out: kit.caps.Check = .init(io);
     if (!kit.hardware.mayUse(environment)) return out.line("chip", "not used here. QUBIX_HARDWARE=real allows it", .{});
     out.node("node", st25r3916.default_path);
@@ -123,6 +128,7 @@ pub fn main(init: std.process.Init) !void {
     defer nfc.password.close();
     defer if (nfc.reader == .device) st25r3916.close(&device);
     const environment = init.environ_map;
+    variables = environment;
     nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
     switch (sourceOf(environment)) {
         .samples => |folder| {
@@ -159,13 +165,17 @@ test "only the device takes the chip by itself" {
 test {
     _ = @import("contentline.zig");
     _ = @import("content.zig");
+    _ = @import("draft.zig");
+    _ = @import("editor.zig");
     _ = @import("geo.zig");
     _ = @import("icalendar.zig");
     _ = @import("music.zig");
     _ = @import("ndef.zig");
+    _ = @import("phone.zig");
     _ = @import("reader.zig");
     _ = @import("screen.zig");
     _ = @import("st25r3916.zig");
     _ = @import("type2.zig");
+    _ = @import("type4.zig");
     _ = @import("vcard.zig");
 }

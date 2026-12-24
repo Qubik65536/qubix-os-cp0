@@ -1,6 +1,7 @@
 // Qubix OS runs as a service of the user, which polkit doesn't count as a session at the device. So what whoever sits
 // at a computer may do anyway needs this rule: join and leave Wi-Fi networks, restart and turn it off. And Qubix OS ends
-// the picture that the device shows while it starts, see qubix.service.
+// the picture that the device shows while it starts, see qubix.service. It also starts the count of the seconds until the
+// device is off, and ends it when Linux refuses, see qubix-leaving@.service.
 //
 // polkit can't tell Qubix OS from the other programs of the user, so all of them may do these things without a password.
 // NetworkManager and logind say nothing more about a request, so it can't be narrowed further.
@@ -17,5 +18,6 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.login1.reboot"
     ];
     var ends_splash = action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("unit") == "fb_load.service" && action.lookup("verb") == "stop";
-    if ((ends_splash || allowed.indexOf(action.id) >= 0) && subject.isInGroup("netdev") && subject.isInGroup("sudo")) return polkit.Result.YES;
+    var counts = action.id == "org.freedesktop.systemd1.manage-units" && /^qubix-leaving@(off|restart)-[a-z]+-[0-9]+\.service$/.test(action.lookup("unit")) && /^(start|stop)$/.test(action.lookup("verb"));
+    if ((ends_splash || counts || allowed.indexOf(action.id) >= 0) && subject.isInGroup("netdev") && subject.isInGroup("sudo")) return polkit.Result.YES;
 });

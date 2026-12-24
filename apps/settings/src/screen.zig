@@ -598,8 +598,8 @@ pub const Settings = struct {
             .pending => return,
             .cancelled => {},
             .confirmed => the_pages.services.set(switch (self.asked) {
-                .restart => .restart,
-                .power_off => .power_off,
+                .restart => .{ .restart = self.values.theme },
+                .power_off => .{ .power_off = self.values.theme },
                 .stock_launcher => .stock_launcher,
                 else => .{ .adb = false },
             }),

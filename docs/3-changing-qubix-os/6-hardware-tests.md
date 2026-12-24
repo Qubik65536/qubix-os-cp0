@@ -6,7 +6,7 @@ right after it is built.
 
 Each test stands alone: do them in any order, and stop after any of them.
 
-**No test with a cap has been done yet.** So far simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
+**Hardly any test with a cap has been done yet.** The owner has read a tag with NFC, and tried the public channel of Messages with the official apps. No text arrived on either side, because [their old version](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) only knows another frequency. In the rest, simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
 
 ## What Is Still Open
 
@@ -15,7 +15,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [1. Infrared](#1-infrared) | It is open. | You need a remote control and its appliance. |
 | [2. GPS](#2-gps) | It is open. | You need the LoRa cap with its antenna, or a GPS unit for the Grove port, and open sky. |
 | [3. Listener](#3-listener) | It is open. | You need the CC1101 cap, and something that sends at 433.92 MHz. |
-| [4. NFC](#4-nfc) | It is open. | You need the CC1101 cap, a blank NTAG tag, and a phone that reads tags. |
+| [4. NFC](#4-nfc) | It is partly done. Reading a tag was tried. Writing, and sharing by tap with a phone, are open. | You need the CC1101 cap, two NTAG tags that you may overwrite, and a phone that reads tags. |
 | [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
 | [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone connects if it pairs with Keyboard before Music. | You need a laptop and a phone. |
@@ -31,13 +31,14 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
 | [17. Turn Off and Restart](#17-turn-off-and-restart) | It is open. | You need five minutes, and a watch. |
 | [18. The Tour with a Cap](#18-the-tour-with-a-cap) | It is open. | You need the CC1101 cap, and ten minutes. |
+| [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is open. | You need a cap, better both, and five minutes. |
 
 ## Safety
 
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- **Messages sends** over LoRa with up to 22 dBm in Europe, 14 dBm in Australia and 11 dBm in North America, and over the CC1101 cap with up to 10 dBm, plus the gain of the antenna. Use only an antenna that came
+- **Messages sends** over LoRa with up to 22 dBm in Europe, 14 dBm in Australia and 11 dBm in North America, and over the CC1101 cap with up to 8 dBm, plus the gain of the antenna. Use only an antenna that came
   with the cap, and the one [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap): [the calculation](../../apps/messages/README.md#regions) holds for no other, and nothing was measured. Choose the region where you are on **every**
   device before you send: the frequencies of another one may be forbidden. An official app sends too, by its own rules: do only the steps that the table names for your region. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
@@ -139,7 +140,7 @@ distance.
 
 ## 4. NFC
 
-**You need** the CC1101 cap, two blank NTAG213, 215 or 216 tags that you may overwrite, a spare test card
+**You need** the CC1101 cap, two blank NTAG213, 215 or 216 tags that you may overwrite, one of them an NTAG215 or 216 if you can, a spare test card
 of another type, such as an empty MIFARE Classic card, and a phone that reads NFC tags.
 
 **Prepare:** Turn the device off, plug in the cap, and turn it on. The chip needs an overlay, which
@@ -159,25 +160,34 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 3 | Load the overlay by hand and run `./qubix-nfc --check`. | You see `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), and `supply` near 5000 mV. | |
 | 4 | Open NFC. | It says `Hold a tag near the cap.` | |
 | 5 | Hold the blank tag flat on the cap. | You see its type and ID within a second. When you take it away, its details stay until you hold another tag there. | |
-| 6 | Press `N`, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
+| 6 | Press `N`, choose Text, type `Doors open at 6`, and press Enter. Choose the tag, confirm, and hold the tag still. | It says `Written and verified.` | |
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
-| 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2 of 2`, and Share says `Whole Tag`. | |
+| 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2/2`, and Share says `Whole Tag`. | |
 | 10 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
-| 11 | Write a long note on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
+| 11 | Write a long text on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped before the end.` or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
 | 12 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
 | 13 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
-| 14 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
+| 14 | Take the tag of step 6. Press `E`, add a few words, press Enter and write it to the same tag. | It says what is on the tag. `Cancel` is selected. After `Overwrite` it says `Written and verified.`, and the phone shows the new text. | |
+| 15 | Write another text to that tag. Keep Enter held when the question comes. Then choose `Overwrite`, swap in the other tag, and press Enter. | The held key does nothing. The other tag gets a question of its own, and nothing is written before you answer it. | |
+| 16 | Make one of each kind with `N` and write it to the larger tag: Web Link, Contact, Place, Event, and a Custom Record `text/plain` with `hello`. Read each with the phone. | The phone offers what fits: the browser, the contact, the map and the calendar. Note what your phone does with each one. | |
+| 17 | Press `N`, make a text, and choose Share by Tap. Hold the unlocked phone against the cap. | The phone shows the text. NFC says `Read once. The card has ended.` | |
+| 18 | Do the same with a long text of about 800 letters, and with a contact. | Both arrive whole. | |
+| 19 | Share by Tap again, and take the phone away as soon as it reacts. Hold it there again. | It says `The phone left too soon. Hold it again.`, and the second try works. | |
+| 20 | Share by Tap without a phone and wait. Then once with Esc, and once with Home. | It ends after 30 seconds, and at once with the keys. A tag is read right after that. | |
+| 21 | Look at the ID in an NFC reader app on the phone, during two shares. | It starts with `08`, differs each time, and is never that of a tag that you read. | |
+| 22 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
 
-Sharing by tap isn't built for the cap, so `Tap isn't built for this cap yet.` is right.
+**If Share by Tap fails:** Note the phone and its system, where you held it, whether it reacted at all, and the lines of the log with `nfc:`. Try another phone. When none reacts, the settings of the antenna as a tag
+are the first thing to look at.
 
 **If it fails:** When the chip answers but no tag is seen, try all places of the cap, and a second tag.
 Note the supply, and the lines of the log with `nfc:`.
 
 ## 5. Messages
 
-**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **These are the first packets that
-Qubix OS sends over a real radio.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
+**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **As far as we know, no other radio has
+received a packet of Qubix OS yet.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
 
 **What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. In North America and Australia
 they send with [as much power as an estimate allows](../../apps/messages/README.md#the-power-in-3-khz). If a calculation isn't enough for you, stop before step 5 over LoRa, where the first packet goes out: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
@@ -187,7 +197,7 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 1. Check that you are in the USA, Canada, the EU or Australia. **Anywhere else, do only steps 1 to 3 over LoRa, and 1 and 2 over Sub-GHz.** They send nothing, because
    Messages only listens until you press Enter in Region. Don't press it there.
 2. Turn the device off.
-3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA, Canada and the EU, and the one for 433 MHz in Australia.
+3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA and Canada, and the one for 433 MHz in the EU and Australia.
 4. Turn the device on. If you loaded the overlay of NFC since the last restart, remove it as above.
 5. Confirm the region on both devices when a step says so. Both need the same one: the place where you are.
 
@@ -224,19 +234,21 @@ column.
 
 | Your Region | LoRa App | Sub-GHz Chat |
 | --- | --- | --- |
-| North America | Region `US`. Do steps 1 and 4. **Never write in the official app.** | 915.000 MHz and -10 dBm. Do step 5. |
-| Europe | Region `EU_868`. Do steps 1 to 4. | **Do none of these steps.** |
-| Australia | Region `ANZ`. Do steps 1 and 4. **Never write in the official app.** | 433.920 MHz and 7 dBm. Do step 5. |
+| North America | Region `US`. Do steps 1, 2 and 5. | 915.000 MHz and -10 dBm. Do steps 1 and 6. |
+| Europe | Region `EU_868`. Do steps 1 to 5. | 433.920 MHz and 5 dBm. Do steps 1 and 6. |
+| Australia | Region `ANZ`. Do steps 1, 2 and 5. | 433.920 MHz and 7 dBm. Do steps 1 and 6. |
 
-The other direction was compared on a computer, with [packets that their code made](../../apps/messages/README.md#where-this-comes-from).
+**Steps 3 and 4 outside of Europe:** the official LoRa app sends with 22 dBm there, which is more than we calculate for its narrow signal. The radios hear each other in that direction too, so Messages has to show the text. Whoever
+writes decides whether to send it. On a computer this direction was compared with [packets that their code made](../../apps/messages/README.md#where-this-comes-from).
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Over LoRa, send a text from Messages in Public. | The official app shows it with your name. | |
-| 2 | **Only in Europe:** Write in the official LoRa app. | Messages shows the text, and the name that is set there. | |
-| 3 | **Only in Europe:** Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
-| 4 | Send a text from Messages in a private channel. | The official app shows nothing. | |
-| 5 | **Not in Europe:** With two CC1101 caps and the Sub-GHz chat, send a text each way in Public, and one from Messages in a private channel. | Those in Public arrive, and yours shows `OK`. Neither side shows a text twice. The official app shows nothing of the private one. | |
+| 1 | Update the official app in the stock launcher, in its settings under **Update apps**. Run `/usr/lib/qubix/qubix-messages --check` on that device. | The line `official` says that it can write with Public, and names the setting. With version 1.0.1 it says that it can't. | |
+| 2 | Over LoRa, open Public in Messages and send a text. | While Public is empty, it names the version and the region that the other side needs. The official app shows the text with your name. | |
+| 3 | Write in the official LoRa app. | Messages shows the text, and the name that is set there. | |
+| 4 | Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
+| 5 | Send a text from Messages in a private channel. | The official app shows nothing. | |
+| 6 | With two CC1101 caps and the Sub-GHz chat, send a text each way in Public, and one from Messages in a private channel. | Those in Public arrive, and yours shows `OK`. Neither side shows a text twice. The official app shows nothing of the private one. | |
 
 **Over Sub-GHz with Two CC1101 Caps**
 
@@ -244,8 +256,8 @@ The other direction was compared on a computer, with [packets that their code ma
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-messages --check`. | You see `chip CC1101, version 0x14` or `0x04`, and five `signal` lines. The display goes on changing. | |
 | 2 | Open Messages. | The title says `Sub-GHz / Open`. | |
-| 3 | Choose or confirm the same region on both. Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. In Europe Public says `Public only listens here.` and sends nothing. | |
-| 4 | Stay in Public while the other device writes in the private channel. | A notice names the channel of the new text. In Europe Public and the private channels take turns, as over LoRa, so nothing comes. | |
+| 3 | Choose or confirm the same region on both. Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. | |
+| 4 | Stay in Public while the other device writes in the private channel. | A notice names the channel of the new text. | |
 | 5 | Press Tab. | Talk says `Voice needs the LoRa cap.` | |
 | 6 | Open Listener while Messages is open. | Listener says that another app uses the cap, and Messages goes on. | |
 | 7 | Quit both, and open Listener. | Listener works as before. | |
@@ -285,6 +297,16 @@ echo 'name = voice-try' > $app/app.conf
 | 7 | Run `top` during a turn. | Note CPU and RES of `qubix-messages`, `c2enc`, `c2dec`, `parec` and `pacat`. | |
 | 8 | Leave Talk, and run `pgrep parec`. | It prints nothing, because the microphone is off. | |
 | 9 | Run `rm -r $app`. | The app voice-try is gone from Home after a restart of Qubix. | |
+
+**How loud it is.** Leave the volume at 50% first. Put headphones on only after you have heard that they are quiet, held away from your ears.
+
+| # | Step | What You Should Hear | Result |
+| --- | --- | --- | --- |
+| 1 | Let the peer say something back over the speaker, at 50% and at 100%. | You understand it from an arm's length away. Note crackling, and at which volume. | |
+| 2 | Speak once close to the microphone and once from an arm's length away. | Both answers are about as loud. | |
+| 3 | Plug in wired headphones and try again. | It is clear and much quieter than on the speaker. | |
+| 4 | Plug them in in the middle of an answer, and pull them out in the next one. | It gets quiet within a second, and loud again. Note a loud start in the headphones. | |
+| 5 | Try Bluetooth headphones. | It is as quiet as with wired ones. | |
 
 **If it fails:** `PinTaken` means that the overlay of NFC is still loaded. When you see `RadioStuckBusy`, or `errors` other
 than 0, note the number.
@@ -682,21 +704,28 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 
 ## 17. Turn Off and Restart
 
-**You need** five minutes, a watch, and no cable at first. Nobody knows yet whether **Turn Off** really cuts the power, or only stops the processor. **What can go
+**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. Nobody
+knows yet whether the power is really off then, or only the processor stops. **What can go
 wrong:** The device doesn't start. Then slide the power switch off, wait 10 seconds, and slide it on.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
-| 2 | Choose Restart. | It says `Restarting`. The device is back in Qubix OS after about a minute. | |
+| 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | |
 | 3 | Open Editor. | It offers your text as a draft. | |
-| 4 | Press P and choose Turn Off. Look at the watch. | It says `Turning Off`. Note after how many seconds the screen goes dark, or if it stays lit. | |
-| 5 | Wait 15 seconds. Press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. | |
+| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark, or if it stays lit. | |
+| 5 | Wait until 15 seconds are over. Press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. | |
 | 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
-| 8 | Turn off with P again, with the charger connected. | Note whether the device stays off, and whether it charges. | |
+| 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
+| 9 | Turn off from Settings, under Power. | The same number counts down. | |
+| 10 | Open the stock launcher, choose Qubix there, and turn off with P. | The same as in step 4. | |
 
-**If step 5 shows a light or a lit screen:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
+**If the screen went dark and is lit again:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
+
+**If the screen never goes dark:** Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
+
+**If step 5 shows another light:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
 battery runs down.
 
 ## 18. The Tour with a Cap
@@ -711,5 +740,17 @@ battery runs down.
 | 4 | Do **NFC Cards**, **Sub-GHz Listener** and **Infrared Remote** in the same way. | Each one shows samples. NFC doesn't notice a tag that you hold against the cap. | |
 | 5 | Do **Keyboard and Mouse**, with a computer beside you that is paired with Keyboard. | A made-up computer answers. The real one gets no key. | |
 | 6 | Leave the tour. Open Editor, and then Messages. | Your file is as before. Messages has your own channels and texts, and none of the made-up contact. | |
+
+## 19. The Cap on the Lock Screen
+
+**You need** a cap, better both, and five minutes. Only change caps while the device is off. The LoRa cap needs its antenna before it gets power.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Plug in the CC1101 cap while the device is off, turn it on, and hold Tab for 3 seconds. | Beside **Cap** it says `Not Checked`, or `Was` and the last cap. | |
+| 2 | Unlock, open Listener until it shows signals, leave it, and lock again. | It says `Radio + NFC`. | |
+| 3 | Do the same with NFC after a restart. | It says `Was Radio + NFC` before NFC was open, and `Radio + NFC` after it. | |
+| 4 | Turn the device off, change to the LoRa cap, turn it on, open Messages, and lock. | It says `LoRa + GPS`. | |
+| 5 | Turn the device off, take the cap away, turn it on, open Messages, and lock. | Messages says that it needs a cap, and the Lock Screen says `None`. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

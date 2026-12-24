@@ -15,6 +15,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
+const cap_record = @import("cap_record.zig");
 const events = @import("event.zig");
 const child = @import("child.zig");
 const keyboard = @import("keyboard.zig");
@@ -86,14 +87,15 @@ fn wakeDisplay(io: std.Io, display: std.Io.File) void {
         std.log.info("the processor stays at its lowest speed: {t}", .{err});
 }
 
-const Framebuffer = struct {
+/// The display. A program that only draws, without keys, needs no more than this.
+pub const Framebuffer = struct {
     file: std.Io.File,
     /// Bytes from one row to the next.
     stride: usize,
 
     const row_size = canvases.width * 2;
 
-    fn open(io: std.Io, environment: *const std.process.Environ.Map) !Framebuffer {
+    pub fn open(io: std.Io, environment: *const std.process.Environ.Map) !Framebuffer {
         const cwd = Dir.cwd();
         const given = environment.get("CARDPUTER_FB") orelse environment.get("LV_LINUX_FBDEV_DEVICE");
         const file = if (given) |path|
@@ -124,7 +126,7 @@ const Framebuffer = struct {
         return .{ .file = file, .stride = stride };
     }
 
-    fn present(self: Framebuffer, io: std.Io, frame: []const u8) !void {
+    pub fn present(self: Framebuffer, io: std.Io, frame: []const u8) !void {
         if (self.stride == row_size) return self.file.writePositionalAll(io, frame, 0);
         var rows = std.mem.window(u8, frame, row_size, row_size);
         var offset: usize = 0;
@@ -138,6 +140,7 @@ const State = struct {
     charging: bool = false,
     plugged: bool = false,
     wifi: u3 = 0,
+    cap: events.Cap = .none,
     clock: [2]u8 = .{ 0, 0 },
     date: Date = .{},
     uptime: u32 = 0,
@@ -423,6 +426,10 @@ pub const Linux = struct {
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
         self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
+        if (self.environment) |environment| {
+            const seen = cap_record.read(io, environment);
+            self.current.cap = if (seen) |found| (if (found.is_now) found.cap else .none) else .none;
+        }
         const minute = @divTrunc(now_ms, 60_000);
         if (self.environment) |environment| if (minute != self.zone_minute) {
             self.zone = .load(io, environment);

@@ -95,7 +95,7 @@ pub const Event = union(enum) {
     voice: Voice,
 };
 
-pub const SendError = error{ NoChannel, Empty, TooLong, NotUtf8, Full, AirtimeSpent, NoRegion, ListenOnly, RadioFailed };
+pub const SendError = error{ NoChannel, Empty, TooLong, NotUtf8, Full, AirtimeSpent, NoRegion, RadioFailed };
 pub const VoiceError = error{ NoChannel, NoVoice, Busy, AirtimeSpent, NoRegion, RadioFailed, NoRecord };
 
 const Outgoing = struct {
@@ -186,7 +186,7 @@ pub const Link = struct {
             .id = id,
             .kind = options.kind,
             .settings = options.settings,
-            .budget = .init(options.region orelse options.listens_in, options.kind),
+            .budget = .init(options.region orelse options.listens_in),
             .ledger = options.ledger,
             .region = options.region,
             .listens_in = options.listens_in,
@@ -229,11 +229,11 @@ pub const Link = struct {
     }
 
     /// The region whose frequencies the radio uses. Whether it may send there says `region`.
-    fn regionInUse(self: *const Link) airtime.Region {
+    pub fn regionInUse(self: *const Link) airtime.Region {
         return self.region orelse self.listens_in;
     }
 
-    /// Which settings of the radio a channel needs. Over Sub-GHz most regions have only one.
+    /// Which settings of the radio a channel needs. Over Sub-GHz there is only one.
     fn useOf(self: *const Link, id: channels.Id) airtime.Use {
         return if (id == channels.open_id or self.regionInUse().sharesPlan(self.kind)) .public else .private;
     }
@@ -253,11 +253,6 @@ pub const Link = struct {
 
     pub fn modemOf(self: *const Link, id: channels.Id) airtime.Modem {
         return self.planOf(self.useOf(id)).modem;
-    }
-
-    /// Whether the rules of the region allow to send in the channel.
-    pub fn maySend(self: *const Link, id: channels.Id) bool {
-        return self.planOf(self.useOf(id)).may_send;
     }
 
     /// The longest text that the channel takes from this device.
@@ -346,7 +341,7 @@ pub const Link = struct {
         self.is_stopped = false;
         self.tuned = use;
         self.acks = @splat(null);
-        self.budget.change(self.listens_in, self.kind);
+        self.budget.change(self.listens_in);
     }
 
     /// From now on it sends, and it also answers by itself. After an error everything is as before, and the link has stopped.
@@ -372,7 +367,7 @@ pub const Link = struct {
         self.acks = @splat(null);
         self.dropTexts();
         self.follow() catch {
-            self.budget.change(region, self.kind);
+            self.budget.change(region);
             self.stop();
             return error.RadioFailed;
         };
@@ -385,7 +380,7 @@ pub const Link = struct {
         ledger.keep(&self.budget, now_ms) catch |err| {
             std.log.info("the airtime can't be kept: {t}", .{err});
             // Without a limit it matters only if the user changes the region later.
-            if (self.regionInUse().hasLimit(self.kind)) return error.NoRecord;
+            if (self.regionInUse().hasLimit()) return error.NoRecord;
         };
     }
 
@@ -404,7 +399,6 @@ pub const Link = struct {
         if (!std.unicode.utf8ValidateSlice(text)) return error.NotUtf8;
         if (id != channels.open_id and self.keyOf(id) == null) return error.NoChannel;
         const region = self.region orelse return error.NoRegion;
-        if (!self.maySend(id)) return error.ListenOnly;
         if (self.is_stopped) return error.RadioFailed;
         const cost = self.textAirtimeUs(id, text.len);
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
@@ -555,8 +549,8 @@ pub const Link = struct {
     fn sendAck(self: *Link, now_ms: u64) bool {
         for (&self.acks) |*slot| {
             const ack = slot.* orelse continue;
-            // The radio has changed meanwhile, so the sender couldn't hear it. Or it may only listen there.
-            if (self.useOf(ack.channel) != self.tuned or !self.maySend(ack.channel)) {
+            // The radio has changed meanwhile, so the sender couldn't hear it.
+            if (self.useOf(ack.channel) != self.tuned) {
                 slot.* = null;
                 continue;
             }
@@ -1091,8 +1085,6 @@ test "a link that only listens drops what waits, and sends and answers nothing u
         const link = &test_pair.links[1];
         for (&test_pair.links) |*each| try each.setRegion(region);
         test_pair.use(id);
-        // Nobody there can write in it.
-        if (!link.maySend(id)) continue;
         const waiting = try link.sendText(id, "Late", test_pair.now);
         try link.listenIn(region);
         try expectEvents(link, &.{.{ .failed = .{ .sequence = waiting, .failure = .changed, .was_sent = false } }});
@@ -1165,29 +1157,32 @@ test "a change of the region cuts off a text once, and the same region again lea
     };
 }
 
-test "over Sub-GHz in Europe Public only listens, also for a text that asks for an answer" {
-    test_pair = .{};
-    test_pair.setUpWith(.sub_ghz, .{}, 18);
-    const link = &test_pair.links[0];
-    try std.testing.expect(!link.hearsAll() and link.maySend(home) and !link.maySend(open));
-    const sequence = try link.sendText(home, "Hello", test_pair.now);
-    test_pair.run(5000);
-    try expectEvents(link, &.{ .{ .sending = sequence }, .{ .sent = sequence }, .{ .delivered = sequence } });
-    const used = link.budget.used(test_pair.now);
-    link.current = open;
-    test_pair.run(20);
-    try std.testing.expectError(error.ListenOnly, link.sendText(open, "Hello", test_pair.now));
-    // The official app, which sends there.
-    try test_pair.radios[1].tune(airtime.Region.europe.plan(.sub_ghz, .public));
-    var text: [public.max_packet]u8 = undefined;
-    try test_pair.radios[1].send(public.encodeText(.sub_ghz, 7, .{ .name = "Ada", .text = "Hello" }, &text), test_pair.now);
-    for (0..300) |_| {
-        test_pair.now += 10;
-        link.update(test_pair.now);
+test "over Sub-GHz Public hears the official app and is heard by it, in every region" {
+    for (std.enums.values(airtime.Region)) |region| {
+        test_pair = .{};
+        test_pair.setUpWith(.sub_ghz, .{}, 18);
+        try test_pair.setRegion(region);
+        const link = &test_pair.links[0];
+        link.current = open;
+        test_pair.run(20);
+        const official = &test_pair.radios[1];
+        try official.tune(region.plan(.sub_ghz, .public));
+        var text: [public.max_packet]u8 = undefined;
+        var heard: [frame.max_packet]u8 = undefined;
+        _ = try link.sendText(open, "Hello", test_pair.now);
+        try official.send(public.encodeText(.sub_ghz, 7, .{ .name = "Ada", .text = "Hi" }, &text), test_pair.now);
+        var texts: usize = 0;
+        for (0..300) |_| {
+            test_pair.now += 10;
+            link.update(test_pair.now);
+            if (official.receive(test_pair.now, &heard)) |bytes| switch (public.decode(.sub_ghz, bytes).?) {
+                .text => texts += 1,
+                .answer => {},
+            };
+        }
+        try std.testing.expect(texts > 0);
+        try std.testing.expectEqual(1, TestPair.count(link, .received));
     }
-    try std.testing.expectEqualStrings("Hello", link.nextEvent().?.received.text());
-    try std.testing.expectEqual(null, link.nextEvent());
-    try std.testing.expectEqual(used, link.budget.used(test_pair.now));
 }
 
 test "a radio that fails while it changes sends nothing until it is set up again" {

@@ -39,23 +39,49 @@ fn printUptime(buffer: []u8, minutes: u32) []const u8 {
         std.fmt.bufPrint(buffer, "{d}h {d}m", .{ hours, minutes % 60 })) catch unreachable;
 }
 
+/// What is known about the cap while nobody has found one since the device started.
+pub const CapNote = union(enum) {
+    /// It is known that there is none, as in the emulator, whose panel has the cap.
+    none,
+    /// No app has looked.
+    unchecked,
+    /// An app has found it before the last start.
+    before: kit.cap_record.Seen,
+
+    pub fn of(seen: ?kit.cap_record.Seen) CapNote {
+        const found = seen orelse return .unchecked;
+        if (found.is_now) return .none;
+        // Someone may have plugged one in since.
+        return if (found.cap == .none) .unchecked else .{ .before = found };
+    }
+};
+
+fn describeCap(buffer: *[value_room]u8, cap: @FieldType(kit.widgets.DeviceStatus, "cap"), note: CapNote) []const u8 {
+    return switch (cap) {
+        .lora => "LoRa + GPS",
+        .cc1101 => "Radio + NFC",
+        .none => switch (note) {
+            .none => "None",
+            .unchecked => "Not Checked",
+            .before => |seen| std.fmt.bufPrint(buffer, "Was {s}", .{describeCap(buffer, seen.cap, .none)}) catch unreachable,
+        },
+    };
+}
+
 /// The room for a value beside its label, in characters of the mono font.
 const value_room = @divTrunc(panel.x + panel.w - 8 - (left + 36), kit.mono.advance);
 
-fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) void {
+fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8, note: CapNote) void {
     const status = context.status;
     var network_buffer: [value_room]u8 = undefined;
     var battery_buffer: [16]u8 = undefined;
     const charging = if (status.charging) " Charging" else if (status.plugged) " Plugged In" else "";
+    var cap_buffer: [value_room]u8 = undefined;
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
         .{ "Bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
         .{ "Net", if (status.wifi == 0) "Off" else if (network.len > 0) kit.fit(network, value_room, .{}, &network_buffer) else "Wi-Fi" },
-        .{ "Cap", switch (status.cap) {
-            .none => "None",
-            .lora => "LoRa + GPS",
-            .cc1101 => "Radio + NFC",
-        } },
+        .{ "Cap", describeCap(&cap_buffer, status.cap, note) },
         .{ "Up", printUptime(&uptime_buffer, status.uptime) },
     };
     for (lines, 0..) |line, index| {
@@ -72,6 +98,7 @@ pub const Lock = struct {
     /// The name of the Wi-Fi network, when the system knows it.
     network_buffer: [32]u8 = undefined,
     network_len: usize = 0,
+    cap: CapNote = .none,
     /// How long the screen stays lit without a key. Null for never.
     timeout_ms: ?u32 = null,
     /// Time since the last key.
@@ -129,7 +156,7 @@ pub const Lock = struct {
         canvas.fill(panel, theme.tile);
         canvas.strokeCorners(panel, 4, theme.main);
         drawTime(canvas, context);
-        drawStatus(canvas, context, self.network());
+        drawStatus(canvas, context, self.network(), self.cap);
         const prompt_top = panel.y + panel.h - 18;
         kit.mono.draw(canvas, left, prompt_top, "$", theme.highlight);
         kit.mono.draw(canvas, left + 16, prompt_top, if (self.is_ready) "Now Enter" else "Tab, Then Enter", theme.name);
@@ -188,6 +215,20 @@ test "the screen goes dark after the timeout, and the first key only wakes it" {
     var lit: Lock = .init(.never, "");
     lit.tick(24 * 3600 * 1000);
     try std.testing.expect(!lit.dark and lit.tickInterval() != null);
+}
+
+test "the cap is the one that an app has found, and says when that isn't known for this start" {
+    var buffer: [value_room]u8 = undefined;
+    const Case = struct { cap: @FieldType(kit.widgets.DeviceStatus, "cap") = .none, seen: ?kit.cap_record.Seen, text: []const u8 };
+    for ([_]Case{
+        .{ .cap = .cc1101, .seen = null, .text = "Radio + NFC" },
+        .{ .cap = .lora, .seen = .{ .cap = .cc1101, .is_now = false }, .text = "LoRa + GPS" },
+        .{ .seen = .{ .cap = .none, .is_now = true }, .text = "None" },
+        .{ .seen = null, .text = "Not Checked" },
+        .{ .seen = .{ .cap = .none, .is_now = false }, .text = "Not Checked" },
+        .{ .seen = .{ .cap = .cc1101, .is_now = false }, .text = "Was Radio + NFC" },
+        .{ .seen = .{ .cap = .lora, .is_now = false }, .text = "Was LoRa + GPS" },
+    }) |case| try std.testing.expectEqualStrings(case.text, describeCap(&buffer, case.cap, .of(case.seen)));
 }
 
 test "a long network name is cut to fit" {
