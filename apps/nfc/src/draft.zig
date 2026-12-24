@@ -212,7 +212,7 @@ fn addressProblem(address: []const u8) ?[]const u8 {
 
 const new_address = "https://";
 
-/// Reads a length such as 90 min, 1 h 30 min or 2 days, in seconds. A bare number is minutes.
+/// Reads a length such as 90 min, 1 h 30 min, 45 s or 2 days, in seconds. A bare number is minutes.
 fn parseLength(text: []const u8) ?i64 {
     var total: i64 = 0;
     var at: usize = 0;
@@ -231,7 +231,8 @@ fn parseLength(text: []const u8) ?i64 {
         const unit = text[unit_start..at];
         const units = [_]struct { []const u8, i64 }{
             .{ "", 60 },      .{ "m", 60 },       .{ "min", 60 },      .{ "h", 3600 },
-            .{ "d", 86_400 }, .{ "day", 86_400 }, .{ "days", 86_400 },
+            .{ "d", 86_400 }, .{ "day", 86_400 }, .{ "days", 86_400 }, .{ "s", 1 },
+            .{ "sec", 1 },
         };
         total += amount * for (units) |known| {
             if (std.ascii.eqlIgnoreCase(known[0], unit)) break known[1];
@@ -697,14 +698,11 @@ pub const Draft = struct {
         const minutes = parseTime(time_text);
         if (minutes == null and time_text.len > 0) return wrong(event_text.time, "A time is like 18:30.");
         const length_text = try self.getTrimmed(event_text.length, space);
-        var length = parseLength(length_text);
-        if (length == null and length_text.len > 0) return wrong(event_text.length, "Write it like 90 min, 2 h or 1 day.");
-
         var buffer: content.Buffer = undefined;
         const old: ?icalendar.Event = if (self.is_new) null else icalendar.parse(self.payload(), &buffer) catch null;
-        if (old) |event| if (!self.hasChanged(event_text.length)) {
-            length = event.duration_seconds;
-        };
+        // What nobody has changed stays, whatever it is.
+        const length = if (old != null and !self.hasChanged(event_text.length)) old.?.duration_seconds else parseLength(length_text) orelse
+            if (length_text.len > 0) return wrong(event_text.length, "Write it like 90 min, 2 h or 1 day.") else null;
         const is_whole_day = minutes == null;
         if (is_whole_day and length != null and @rem(length.?, 86_400) != 0) return wrong(event_text.length, "A whole day event lasts whole days.");
 
@@ -1179,6 +1177,42 @@ test "the seconds of an event stay until its time is changed" {
         try std.testing.expectEqual(case[2], event.start.second);
         try std.testing.expectEqual(3605, event.duration_seconds.?);
     }
+}
+
+test "an event of any length opens in the form and keeps it, to the second" {
+    var out: [2048]u8 = undefined;
+    const lengths = [_]struct { i64, []const u8, []const u8 }{
+        .{ 0, "", "183000" },
+        .{ 30, "30 s", "183030" },
+        .{ 60, "1 min", "183100" },
+        .{ 90, "1 min 30 s", "183130" },
+        .{ 3599, "59 min 59 s", "192959" },
+        .{ 3600, "60 min", "193000" },
+        .{ 3603, "60 min 3 s", "193003" },
+        .{ 7201, "2 h 1 s", "203001" },
+    };
+    for (lengths) |case| for ([_]bool{ false, true }) |has_end| {
+        const seconds, const shown, const end = case;
+        errdefer std.debug.print("{d} s, end: {}\n", .{ seconds, has_end });
+        var length_buffer: [40]u8 = undefined;
+        const length = if (has_end) try std.fmt.bufPrint(&length_buffer, "DTEND:20261219T{s}Z", .{end}) else try std.fmt.bufPrint(&length_buffer, "DURATION:PT{d}S", .{seconds});
+        var payload: [300]u8 = undefined;
+        const old: ndef.Record = .{ .tnf = .media, .type = "text/calendar", .payload = try std.fmt.bufPrint(&payload, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Talk\r\nDTSTART:20261219T183000Z\r\n{s}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", .{length}) };
+        // Only the title changes, and nothing is wrong with the rest.
+        test_draft.open(old);
+        try std.testing.expectEqualStrings(shown, test_draft.editors[event_fields.length].text());
+        test_draft.set(event_fields.title, "Long Talk");
+        const event = content.fromRecord(try encoded(&out), &test_buffer).event;
+        try std.testing.expectEqualStrings("Long Talk", event.summary);
+        try std.testing.expectEqual(seconds, event.duration_seconds orelse 0);
+        // What the form shows it also takes, when it is typed.
+        if (seconds > 0) try std.testing.expectEqual(seconds, parseLength(shown).?);
+    };
+    // A new length counts, and a wrong one is refused.
+    test_draft.set(event_fields.length, "45 s");
+    try std.testing.expectEqual(45, content.fromRecord(try encoded(&out), &test_buffer).event.duration_seconds.?);
+    test_draft.set(event_fields.length, "0 min");
+    try std.testing.expect(std.meta.isError(encoded(&out)));
 }
 
 fn press(key: @FieldType(kit.KeyEvent, "key")) kit.TextField.Outcome {

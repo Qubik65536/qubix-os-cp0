@@ -48,13 +48,14 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
 | A record without a form of its own, or a damaged one, opens as a Custom Record with its bytes. | Everything on a tag can be edited, and nothing is guessed. |
 | A field that you don't change keeps its part of the record byte for byte. The form counts the parts that it doesn't show, and they stay. | Nothing may get lost silently. |
 | A new name in a contact also replaces the parts of the name. The new length of an event replaces its end. | Otherwise the two would contradict each other. |
-| An edit is a copy beside what was read. The top line says `Edited`, and Info still tells about the tag. | You always know what is on the tag and what isn't. |
+| An edit is a copy beside what was read. The top line says `Edited`, and Info still tells about the tag. With several records, Read and Share say it only for a record that differs from the tag. | You always know what is on the tag and what isn't. |
 | While something is edited, another tag isn't read. Esc asks before it drops typed work, with **Keep** selected, unless it was shared. | A tag that comes near must not throw away your work. |
-| Each record of an edited tag remembers by itself whether its change was shared. | You can share one of two edits, and the other one would be lost without a question. |
+| Each record of an edited tag remembers by itself whether its change was shared. | You can share one of two edits, and the other one would be lost without a question. The question names the record, as another one may be on the screen. |
 | Of several titles of a link, the form shows the first one that NFC can read, and changes only that. It refuses a second title in the same language. | Each title is for another language, and a reader picks one by it. |
 | A phone number that the card keeps as a URI has to stay one, such as `tel:+10000000000`. | Another reader would not understand it otherwise. |
 | NFC refuses to change a group whose name has a semicolon in it. | In the form it looks like the one between two units, so the name would be split. |
 | A new event proposes the date of your time zone. The seconds of an event stay until you change its time. | In the evening the date in UTC can be tomorrow's. The form shows no seconds. |
+| The length of an event shows its seconds, and the form reads them. A length that you don't change is never checked. | An event of 30 seconds showed `0 min`, and the form then refused it when only the title had changed. |
 | A line break is typed as `\n`, and any other byte as `\x00`. | Enter already means Share, and a payload can hold any byte. |
 | The language of a new text is `zh` when it has a Chinese character, else `en`. An edited one keeps its language unless its script changes. | A text record names its language. |
 | Share by Tap acts as a read-only NFC Forum Type 4 Tag. | Phones read it without an app, and the chip answers the first calls by itself. It can't do that for the memory of a Type 2 Tag. |

@@ -95,7 +95,7 @@ is made for allows. LoRa 1.0.2 has 19 frequencies, and none of them fits. So the
 4. **For SubG Chat, they first set the app without a cap,** as [below](#set-subg-chat-without-the-cap).
 5. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
 6. In LoRa, they choose the region of the table before they write. You choose the same place in **Region**.
-7. You open **Public** and write. While it is empty, it shows what the other person needs, and whether they should only read.
+7. You open **Public** and write. While it is empty, it shows what the other person needs, and whether they should only read. The setting shows as soon as you have confirmed your region, because it is different in each one.
 
 ![An empty Public in North America names the app LoRa 1.0.3 or newer and the region US, and says that they should only read.](../../pictures/messages-public-empty.png)
 
@@ -177,7 +177,7 @@ Only one person can talk at a time. While the other one talks, Talk says `Listen
 also while you are in Chat or in another app.
 
 **Volume:** Messages brings every voice to about the same loudness, so a quiet speaker is easy to follow too. Change it with the volume keys. On headphones, over Bluetooth and on a USB sound card it is much quieter than on the
-device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn: over Bluetooth it can take a second.
+device's own speaker, to protect your ears. That also holds when you connect them in the middle of a turn: over Bluetooth it can take a second, so don't have them in your ears yet.
 
 ## If It Doesn't Work
 
@@ -191,6 +191,7 @@ device's own speaker, to protect your ears. That also holds when you connect the
 | `Not Saved: Avoid the Antenna` | The same, and your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
 | `Region Unsaved: Asks Again` | Your region can't be saved. It counts until you close Messages, which then asks again. Free some space on the device. |
 | `Unsaved: Old Region Returns` | Your new region counts now, but your settings can't be changed at all. You had confirmed the old one since the device started. **So when you open Messages again, it sends in the region that you had before.** Choose the right one again then, or restart the device before you open it. With the LoRa cap, also stay away from the antenna. |
+| `Choose Your Region to Send` | You haven't said where you are yet. Press **Enter** and choose. Until then Messages only listens, and it listens in North America. In Europe and Australia you may therefore hear nobody. |
 | `Confirm Your Region to Send` | The device was off since you chose the region, or you chose to only listen. Press **Enter**. If you are still there, press **Enter** again. Until then Messages only listens. It shows texts but answers nobody, so their writers don't get an `OK` from you. |
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |

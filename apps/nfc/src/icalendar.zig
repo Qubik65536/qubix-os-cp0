@@ -232,17 +232,22 @@ pub fn writeDuration(total: i64, buffer: *[32]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{s}P{d}DT{d}H{d}M{d}S", .{ sign, value / 86_400, value / 3600 % 24, value / 60 % 60, value % 60 }) catch unreachable;
 }
 
-/// A length as people write it, such as 90 min, 2 h, 1 h 30 min or 2 days.
+/// A length as people write it, such as 90 min, 2 h, 1 h 30 min, 45 s or 2 days. Nothing is left out: the form of an event reads
+/// it back.
 pub fn printLength(seconds: i64, out: []u8) []const u8 {
     if (seconds <= 0) return "None";
     if (@mod(seconds, 86_400) == 0) {
         const days = @divTrunc(seconds, 86_400);
         return std.fmt.bufPrint(out, "{d} day{s}", .{ days, if (days == 1) "" else "s" }) catch "";
     }
+    var writer: std.Io.Writer = .fixed(out);
     const minutes = @divTrunc(seconds, 60);
-    if (minutes < 120) return std.fmt.bufPrint(out, "{d} min", .{minutes}) catch "";
-    if (@mod(minutes, 60) == 0) return std.fmt.bufPrint(out, "{d} h", .{@divTrunc(minutes, 60)}) catch "";
-    return std.fmt.bufPrint(out, "{d} h {d} min", .{ @divTrunc(minutes, 60), @mod(minutes, 60) }) catch "";
+    // People say 90 min.
+    const hours = if (minutes < 120) 0 else @divTrunc(minutes, 60);
+    for ([_]i64{ hours, minutes - hours * 60, @mod(seconds, 60) }, [_][]const u8{ "h", "min", "s" }) |amount, unit| {
+        if (amount > 0) writer.print("{s}{d} {s}", .{ if (writer.end > 0) " " else "", amount, unit }) catch return "";
+    }
+    return writer.buffered();
 }
 
 fn writeOffset(minutes: i32, buffer: *[8]u8) []const u8 {

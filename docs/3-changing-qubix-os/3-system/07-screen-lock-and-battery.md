@@ -108,6 +108,8 @@ it gives the network that it marks as associated.
 1. The menu, or Settings, starts `qubix-leaving@.service` and then runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package)
    allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again. The same holds when Linux doesn't answer
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
+   A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
+   The screen says `Linux didn't answer. It may still go on.`, as nobody knows whether the request arrived.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
 3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and

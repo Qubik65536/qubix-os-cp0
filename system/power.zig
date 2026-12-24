@@ -11,6 +11,9 @@ const answer_ms = kit.leaving.answer_ms;
 /// When the device is still on so long after the answer, something is wrong.
 const patience_ms = kit.leaving.patience_ms;
 
+/// The request is taken back, but Linux may have it already. If it goes on, Qubix OS is asked to end and says so.
+const no_answer = "Linux didn't answer. It may still go on.";
+
 const Choice = kit.leaving.Choice;
 
 fn labelOf(choice: Choice) []const u8 {
@@ -145,7 +148,7 @@ pub const Power = struct {
             const is_agreed = job.outcome == .exited and job.code == 0;
             if (!is_agreed) {
                 const reason = job.reason();
-                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux didn't answer.");
+                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else no_answer);
             }
             self.job = null;
         }
@@ -263,14 +266,26 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
 
 test "a refusal that comes too late ends the count too" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
-    var systemctl: kit.leaving.StandIn = try .init("  *poweroff) sleep 20; exit 1;;");
+    var systemctl: kit.leaving.StandIn = try .init("  *poweroff) sleep 20; exit 1;;\n  is-system-running) sleep 2; echo running;;\n  *--no-block*) sleep 2;;");
     defer systemctl.deinit();
     var power: Power = .{ .io = std.testing.io, .program = systemctl.program(), .processes = "/nowhere", .answer_ms = 1000 };
     power.open(.default);
     press(&power, .enter);
-    try settle(&power);
+    // Nor does the screen stand still for a systemd that is slow all the time.
+    var longest: i64 = 0;
+    for (0..1000) |_| {
+        if (power.stage != .leaving) break;
+        const before = std.Io.Clock.awake.now(std.testing.io).toMilliseconds();
+        power.tick(5);
+        longest = @max(longest, std.Io.Clock.awake.now(std.testing.io).toMilliseconds() - before);
+        try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    try std.testing.expect(longest < 1000);
     try std.testing.expect(power.stage == .failed);
-    try std.testing.expectEqualStrings("Linux didn't answer.", power.problem.get());
+    try std.testing.expectEqualStrings(no_answer, power.problem.get());
+    try systemctl.waitForWord(".service\n");
+    var name_buffer: [120]u8 = undefined;
+    try systemctl.waitForWord(try std.fmt.bufPrint(&name_buffer, "stop {s}\n", .{std.mem.sliceTo(systemctl.asked()["start ".len..], '\n')}));
     const asked = systemctl.asked();
     const start = std.mem.indexOf(u8, asked, "start ").?;
     const stop = std.mem.indexOf(u8, asked, "stop ").?;

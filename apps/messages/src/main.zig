@@ -247,18 +247,18 @@ fn checkOfficial(io: std.Io, out: kit.caps.Check, region: ?airtime.Region) void 
     }
 }
 
-fn check(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]const u8, kept: ?airtime.Region) void {
-    const out: kit.caps.Check = .init(io);
+fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Environ.Map, path: [:0]const u8, kept: ?airtime.Region) void {
     const programs = environment.get("PATH") orelse "";
-    const chosen = regionFor(environment, kept) catch blk: {
-        out.line("region", "{s}", .{unknown_region});
-        break :blk null;
-    };
-    // This only receives, so it needs no answer.
+    const asked = regionFor(environment, kept);
+    if (std.meta.isError(asked)) out.line("region", "{s}", .{unknown_region});
+    const chosen = asked catch null;
+    // This only receives, so without a region it listens somewhere.
     const region = chosen orelse airtime.Region.default;
     out.line("codec", "{s}", .{if (codec.isInstalled(io, programs)) "codec2 is there, for voice" else "missing, for voice: sudo apt install codec2"});
     // A setting for the wrong region would be bad advice.
     checkOfficial(io, out, chosen);
+    // A word that isn't known is a mistake, and then no cap is touched, as when the app opens.
+    if (std.meta.isError(asked)) return out.line("radio", "not looked for, because the region isn't known", .{});
     const wanted = radioFor(environment) catch return out.line("radio", "{s}", .{unknown_radio});
     if (environment.get("QUBIX_LORA_SIM") != null) return out.line("radio", "simulated, so no cap is looked for", .{});
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "not used in an emulator, or with QUBIX_HARDWARE=none", .{});
@@ -310,7 +310,7 @@ pub fn main(init: std.process.Init) !void {
     messages.saved.useUserName(environment.get("USER") orelse environment.get("LOGNAME") orelse environment.get("USERNAME") orelse "");
 
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
-    if (try kit.caps.Check.isAsked(init)) return check(init.io, environment, path, messages.saved.region);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, .init(init.io), environment, path, messages.saved.region);
     const wanted = radioFor(environment) catch null;
     if (std.meta.isError(radioFor(environment))) messages.problem = unknown_radio;
 
@@ -410,6 +410,34 @@ test "the check says whether an official app fits Public, and what it may do the
         try std.testing.expect(std.mem.endsWith(u8, words, "choose yours in Messages first."));
         for (std.enums.values(airtime.Region)) |region| try std.testing.expect(std.mem.indexOf(u8, words, region.officialSetting(kind)) == null);
     };
+}
+
+test "the check looks for a cap without a region, but not with a word that it doesn't know" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_]struct { ?[]const u8, ?[]const u8, bool }{
+        .{ null, null, true },
+        .{ "europe", null, true },
+        .{ "moon", null, false },
+        .{ "", null, false },
+        .{ null, "lora1262", false },
+        .{ "moon", "lora1262", false },
+    }) |case| {
+        var environment: std.process.Environ.Map = .init(std.testing.allocator);
+        defer environment.deinit();
+        try environment.put("QUBIX_HARDWARE", "real");
+        if (case[0]) |region| try environment.put("QUBIX_LORA_REGION", region);
+        if (case[1]) |radio| try environment.put("QUBIX_MESSAGES_RADIO", radio);
+        const out = try directory.dir.createFile(io, "said", .{});
+        check(io, .{ .io = io, .out = out }, &environment, "/no/such/spi", null);
+        out.close(io);
+        var buffer: [4096]u8 = undefined;
+        const said = try directory.dir.readFile(io, "said", &buffer);
+        try std.testing.expectEqual(case[2], std.mem.indexOf(u8, said, "/no/such/spi is missing") != null);
+        try std.testing.expectEqual(case[2], std.mem.indexOf(u8, said, "\nchip ") != null);
+    }
 }
 
 test "a real radio sends only where the user has confirmed to be, whatever the environment says" {

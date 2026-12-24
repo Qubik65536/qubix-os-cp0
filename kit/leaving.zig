@@ -47,9 +47,12 @@ pub const Choice = enum {
 /// ends too, or it would go on over a screen that works. The shell only hears the signal while it waits, not while a program runs in
 /// front of it, so both run behind it. When Linux has agreed after all, it sends the same signal to everything that Qubix OS has
 /// started, and the count has to go on.
+///
+/// The count ends in a process of its own. A systemd that doesn't answer the request may not answer that either, and whoever runs this
+/// would wait for it, with a screen that stands still. If it never answers, the count ends by itself after patience_ms.
 const script =
     \\end_count() {
-    \\    [ "$("$0" is-system-running 2>/dev/null)" = stopping ] || "$0" --no-ask-password --no-block stop "$1" 2>/dev/null
+    \\    { [ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"; } </dev/null >/dev/null 2>&1 &
     \\}
     \\trap 'kill "$asked" 2>/dev/null; end_count "$1"; exit 1' TERM
     \\"$0" --no-ask-password start "$1" 2>/dev/null &
@@ -170,36 +173,81 @@ pub const StandIn = struct {
         const count = std.mem.replace(u8, text, option, "", &self.said);
         return self.said[0 .. text.len - count * option.len];
     }
+
+    /// The count ends in a process of its own, so it may take a moment until it has asked for that.
+    pub fn waitForWord(self: *StandIn, last: []const u8) !void {
+        for (0..2000) |_| {
+            if (std.mem.endsWith(u8, self.asked(), last)) return;
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        return error.NotAsked;
+    }
+
+    /// A file that one of its cases makes.
+    pub fn waitForFile(self: *StandIn, name: []const u8) !void {
+        for (0..2000) |_| {
+            if (self.directory.dir.access(std.testing.io, name, .{})) return else |_| {}
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        return error.NoFile;
+    }
 };
 
-test "a request without an answer is taken back, and the count ends" {
+test "a request without an answer is taken back at once, and the count ends as soon as systemd answers" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     const Command = @import("command.zig").Command;
-    // Slow to refuse, slow to start the count, and one that has agreed: Linux stops everything then.
-    for ([_][]const u8{ "poweroff", "start", "stopping" }) |slow| {
+    // What is slow: to agree, to start the count, to say how the system is, and to end the count. The last one has agreed after all.
+    for ([_][]const u8{ "poweroff", "start", "state", "stop", "stopping" }) |slow| {
         var systemctl: StandIn = try .init(
+            \\  *--no-block*) [ ! -e stop ] || sleep 2; : >ended;;
             \\  *start*) [ ! -e start ] || exec sleep 20;;
             \\  *poweroff) exec sleep 20;;
-            \\  is-system-running) if [ -e stopping ]; then echo stopping; else echo running; fi;;
+            \\  is-system-running) [ ! -e state ] || sleep 2; if [ -e stopping ]; then echo stopping; else echo running; fi; : >looked;;
         );
         defer systemctl.deinit();
+        errdefer std.debug.print("slow: {s}\n", .{slow});
         try systemctl.directory.dir.writeFile(io, .{ .sub_path = slow, .data = "" });
         var buffer: [Request.max_name]u8 = undefined;
         const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
         var command: Command = try .start(io, &words, .{ .errors = true });
-        const last = if (std.mem.eql(u8, slow, "start")) "service\n" else "poweroff\n";
-        for (0..1000) |_| {
-            if (std.mem.endsWith(u8, systemctl.asked(), last)) break;
-            try io.sleep(.fromMilliseconds(5), .awake);
-        }
+        try systemctl.waitForWord(if (std.mem.eql(u8, slow, "start")) "service\n" else "poweroff\n");
         const before = std.Io.Clock.awake.now(io).toMilliseconds();
         command.stop();
-        // It doesn't wait for the program that is slow.
-        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 5000);
-        const is_stopped = std.mem.endsWith(u8, systemctl.asked(), "--no-block stop qubix-leaving@off-default-7.service\n");
-        try std.testing.expectEqual(!std.mem.eql(u8, slow, "stopping"), is_stopped);
+        // The screen that runs this stands still for so long.
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 1000);
+        try systemctl.waitForFile("looked");
+        const stop = "--no-block stop qubix-leaving@off-default-7.service\n";
+        if (std.mem.eql(u8, slow, "stopping")) {
+            try io.sleep(.fromMilliseconds(200), .awake);
+            try std.testing.expect(!std.mem.endsWith(u8, systemctl.asked(), stop));
+        } else {
+            try systemctl.waitForWord(stop);
+            try systemctl.waitForFile("ended");
+        }
     }
+}
+
+test "a refusal is reported at once, also when systemd is slow to end the count" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var systemctl: StandIn = try .init(
+        \\  *--no-block*) : >ended;;
+        \\  *poweroff) echo Refused >&2; exit 4;;
+        \\  is-system-running) sleep 2; echo running;;
+    );
+    defer systemctl.deinit();
+    var buffer: [Request.max_name]u8 = undefined;
+    const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
+    var output: [100]u8 = undefined;
+    var job: @import("command.zig").Job = .init(io, &output);
+    try std.testing.expect(job.start(&words, 20_000));
+    const before = std.Io.Clock.awake.now(io).toMilliseconds();
+    while (!job.finished()) try io.sleep(.fromMilliseconds(5), .awake);
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 1500);
+    try std.testing.expectEqual(4, job.code);
+    try std.testing.expectEqualStrings("Refused", job.reason());
+    try systemctl.waitForFile("ended");
 }
 
 test "the count starts before Linux is asked, and ends when Linux refuses" {
@@ -215,6 +263,7 @@ test "the count starts before Linux is asked, and ends when Linux refuses" {
         defer std.testing.allocator.free(result.stderr);
         try std.testing.expectEqual(agrees, result.term.success());
     }
+    try systemctl.waitForWord("--no-block stop qubix-leaving@restart-default-7.service\n");
     try std.testing.expectEqualStrings(
         \\start qubix-leaving@off-default-7.service
         \\poweroff

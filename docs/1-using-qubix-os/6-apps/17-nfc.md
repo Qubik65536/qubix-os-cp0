@@ -70,8 +70,8 @@ hexadecimal bytes such as `01 A0 FF`. When you change it, NFC converts what is t
 2. Press **E**. The form opens, filled in. A record that has no form of its own opens as a Custom Record with its bytes.
 3. Change it and press **Enter**. Share opens for this record. If the tag has several, **C** takes the whole tag, with your change in it.
 
-The tag itself doesn't change until you write to it. Until then the top line says `Edited`. If the record holds parts that the form can't show, the top line says how many,
-such as `2 other parts stay.`, and they are kept. **Esc** goes back to what the tag says, and asks before it drops a change that you haven't shared.
+The tag itself doesn't change until you write to it. Until then the top line says `Edited`, and whether you have shared the edit. With several records each one speaks for itself: one that you haven't changed says `Not Edited`, or `Another Record` for a text. If the record holds parts that the form can't show, the top line says how many,
+such as `2 other parts stay.`, and they are kept. **Esc** goes back to what the tag says, and asks before it drops a change that you haven't shared. With several records it says which one that is.
 
 | The Form | Back at the Tag |
 | --- | --- |

@@ -382,6 +382,8 @@ pub const Nfc = struct {
     edited_len: ?usize = null,
     /// The records of the edited message with a change that no tag and no phone has yet.
     unsent: [ndef.max_records]bool = @splat(false),
+    /// Which of them have an edit at all: they aren't what the tag had.
+    edited_records: [ndef.max_records]bool = @splat(false),
     /// The new record that was typed went to a tag or a phone, so leaving it loses nothing.
     is_draft_sent: bool = false,
     /// The question before typed work is dropped.
@@ -450,9 +452,30 @@ pub const Nfc = struct {
         return self.edited_len != null and std.mem.indexOfScalar(bool, &self.unsent, true) != null;
     }
 
-    fn dropEdits(self: *Nfc) void {
+    /// Whether the record that shows is edited. Another one can be, too.
+    fn isRecordEdited(self: *const Nfc) bool {
+        return self.edited_len != null and self.edited_records[self.record];
+    }
+
+    /// Whether a record of this message is still the one that the tag has in its place.
+    fn isAsOnTag(self: *const Nfc, bytes: []const u8, index: usize) bool {
+        const new = ndef.parse(bytes) catch return false;
+        const old = ndef.parse(self.tagMessage()) catch return false;
+        // One of the records may be all that the tag has since it was written.
+        if (old.count != new.count) return false;
+        const now = new.records[index];
+        const before = old.records[index];
+        return now.tnf == before.tnf and std.mem.eql(u8, now.type, before.type) and std.mem.eql(u8, now.id, before.id) and std.mem.eql(u8, now.payload, before.payload);
+    }
+
+    fn forgetEdits(self: *Nfc) void {
         self.edited_len = null;
         self.unsent = @splat(false);
+        self.edited_records = @splat(false);
+    }
+
+    fn dropEdits(self: *Nfc) void {
+        self.forgetEdits();
         self.scroll = 0;
         self.record = @min(self.record, self.recordCount() -| 1);
     }
@@ -466,8 +489,7 @@ pub const Nfc = struct {
     }
 
     fn readTag(self: *Nfc) void {
-        self.edited_len = null;
-        self.unsent = @splat(false);
+        self.forgetEdits();
         self.scroll = 0;
         self.asking_open = false;
         self.card = null;
@@ -858,9 +880,11 @@ pub const Nfc = struct {
             if (!std.mem.eql(u8, bytes, self.message())) {
                 @memcpy(self.edited[0..bytes.len], bytes);
                 self.edited_len = bytes.len;
-                self.unsent[self.record] = true;
+                const is_edited = !self.isAsOnTag(bytes, self.record);
+                self.edited_records[self.record] = is_edited;
+                self.unsent[self.record] = is_edited;
                 // Back at what the tag says, nothing is edited.
-                if (std.mem.eql(u8, bytes, self.tagMessage())) self.dropEdits();
+                if (std.mem.indexOfScalar(bool, &self.edited_records, true) == null) self.dropEdits();
             }
             self.scroll = 0;
             self.view_kind = .read;
@@ -876,9 +900,21 @@ pub const Nfc = struct {
         self.note = .choose;
     }
 
+    /// Says which edits would be lost: the record that shows may be another one.
+    fn dropQuestion(self: *Nfc) []const u8 {
+        const count = std.mem.count(bool, &self.unsent, &.{true});
+        const again = "The tag's own message shows again.";
+        return (if (count > 1)
+            std.fmt.bufPrint(&self.question_text, "Drop {d} edits? {s}", .{ count, again })
+        else if (self.recordCount() > 1)
+            std.fmt.bufPrint(&self.question_text, "Drop the edit of record {d}? {s}", .{ std.mem.indexOfScalar(bool, &self.unsent, true).? + 1, again })
+        else
+            std.fmt.bufPrint(&self.question_text, "Drop the edit? {s}", .{again})) catch unreachable;
+    }
+
     fn askDrop(self: *Nfc) void {
         self.asking_drop = true;
-        self.question = .init(.{ .message = if (self.view_kind == .read) "Drop the edit? The tag's own message shows again." else "Drop what you typed?", .confirm_label = "Drop", .cancel_label = "Keep", .default_choice = .cancel, .escape = .confirm });
+        self.question = .init(.{ .message = if (self.view_kind == .read) self.dropQuestion() else "Drop what you typed?", .confirm_label = "Drop", .cancel_label = "Keep", .default_choice = .cancel, .escape = .confirm });
     }
 
     /// Leaves the form: to the kinds, or to the tag.
@@ -1328,9 +1364,24 @@ pub const Nfc = struct {
         }
     }
 
-    /// Whether an edit is only here so far.
+    /// Whether the edit of the record that shows is only here so far.
     fn editState(self: *const Nfc) []const u8 {
-        return if (self.hasUnsent()) "Not Shared" else "Shared";
+        return if (self.unsent[self.record]) "Not Shared" else "Shared";
+    }
+
+    /// The first line of Read for a text: about the edit of this record, about that of another one, or about the tag.
+    fn textState(self: *const Nfc, ui: *kit.Ui) *kit.ui.Element {
+        if (self.isRecordEdited()) return field(ui, "Edited", self.editState(), .highlight);
+        if (self.edited_len != null) return field(ui, "Another Record", if (self.hasUnsent()) "Edited, Not Shared" else "Edited, Shared", .name);
+        return field(ui, "Tag Type", "NFC-A", .name);
+    }
+
+    /// The same for the other kinds, in half a line.
+    fn recordState(self: *const Nfc, ui: *kit.Ui, records: usize, access: []const u8) []const u8 {
+        const number = self.record + 1;
+        if (records < 2) return if (self.isRecordEdited()) ui.print("Edited, {s}", .{self.editState()}) else ui.print("NFC-A, {s}", .{access});
+        if (self.isRecordEdited()) return ui.print("Edited {d}/{d}, {s}", .{ number, records, self.editState() });
+        return ui.print("Record {d}/{d}, {s}", .{ number, records, if (self.edited_len != null) "Not Edited" else access });
     }
 
     fn read(self: *const Nfc, ui: *kit.Ui) void {
@@ -1351,7 +1402,6 @@ pub const Nfc = struct {
         const shown = self.shownContent(&classify_buffer);
         const records = self.recordCount();
         const place = if (records > 1) ui.print("Record {d}/{d}", .{ self.record + 1, records }) else "";
-        const is_edited = self.edited_len != null;
         const visible = self.visibleLines();
         const first = @min(self.scroll, lines.count -| visible);
         const end = @min(lines.count, first + visible);
@@ -1363,7 +1413,7 @@ pub const Nfc = struct {
             for (lines.items[first..end]) |each| _ = note.child(line(ui, each.value, .name));
             return ui.add(.{
                 divided(ui, ui.column().gap(.medium).children(.{
-                    if (is_edited) field(ui, "Edited", self.editState(), .highlight) else field(ui, "Tag Type", "NFC-A", .name),
+                    self.textState(ui),
                     field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
                 })),
                 note,
@@ -1377,10 +1427,9 @@ pub const Nfc = struct {
             _ = fields.child(if (each.label.len == 0) line(ui, each.value, .name).paddingLeft(.px(kit.ui.Space.small.pixels() + 2 * kit.mono.advance)) else field(ui, each.label, each.value, .name));
         }
         // An edit is about the message, so it takes the place of what the tag allows.
-        const access = accessOf(read_layout);
-        const about = ui.print("{s}, {s}", .{ if (is_edited) "Edited" else if (records > 1) place else "NFC-A", if (!is_edited) access else if (records > 1) place else self.editState() });
+        const about = self.recordState(ui, records, accessOf(read_layout));
         ui.add(.{
-            divided(ui, ui.row().paddingX(.small).children(.{ ui.text(about).color(if (is_edited) .highlight else .text), ui.spacer(), ui.text(kind).color(.highlight) })),
+            divided(ui, ui.row().paddingX(.small).children(.{ ui.text(about).color(if (self.isRecordEdited()) .highlight else .text), ui.spacer(), ui.text(kind).color(.highlight) })),
             fields,
             self.actions(ui, position),
         });
@@ -1485,9 +1534,11 @@ pub const Nfc = struct {
     /// records there are and of which kinds.
     fn shareHeader(self: *const Nfc, ui: *kit.Ui) ?*kit.ui.Element {
         const parsed = ndef.parse(self.shareMessage()) catch return null;
-        const is_edited = self.back_to == .read and self.edited_len != null;
+        const has_edits = self.back_to == .read and self.edited_len != null;
+        // One record is called edited only if it is.
+        const is_edited = has_edits and self.isRecordEdited();
         if (parsed.count > 1) return divided(ui, ui.column().gap(.small).children(.{
-            field(ui, if (is_edited) "Edited Tag" else "Whole Tag", ui.print("{d} Records", .{parsed.count}), .name),
+            field(ui, if (has_edits) "Edited Tag" else "Whole Tag", ui.print("{d} Records", .{parsed.count}), .name),
             Kinds.of(parsed).view(ui),
         }));
         var buffer: content.Buffer = undefined;
@@ -3102,6 +3153,60 @@ test "an edit that wasn't in the shared message is dropped only after a question
     _ = pressNamed(screen, .esc);
     try std.testing.expect(!screen.asking_drop);
     try std.testing.expectEqual(null, screen.edited_len);
+}
+
+test "with several records each one says whether it is edited and shared itself" {
+    const screen = startSamples();
+    tapSample(screen, "13-three-records.tag");
+    _ = pressCharacter(screen, 'e');
+    typeKeys(screen, " new");
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(screen.isRecordEdited());
+    try std.testing.expectEqualStrings("Not Shared", screen.editState());
+    renderBoth(screen);
+    // The second one is as on the tag, and is shared as that.
+    _ = pressCharacter(screen, 'c');
+    try std.testing.expect(!screen.isRecordEdited() and screen.hasUnsent());
+    renderBoth(screen);
+    _ = pressCharacter(screen, 's');
+    try std.testing.expect(!screen.takes_all and !screen.isRecordEdited());
+    renderBoth(screen);
+    _ = pressNamed(screen, .esc);
+    // With an edit of its own that has gone to a phone, each says its own state.
+    _ = pressCharacter(screen, 'e');
+    typeKeys(screen, "/new");
+    _ = pressNamed(screen, .enter);
+    screen.method = .tap;
+    _ = pressNamed(screen, .enter);
+    test_simulator.phoneRead(.read_complete);
+    screen.tick(100);
+    for (0..2) |_| if (screen.view_kind != .read) {
+        _ = pressNamed(screen, .esc);
+    };
+    try std.testing.expectEqual(View.read, screen.view_kind);
+    try std.testing.expectEqual(1, screen.record);
+    try std.testing.expect(screen.isRecordEdited());
+    try std.testing.expectEqualStrings("Shared", screen.editState());
+    renderBoth(screen);
+    _ = pressCharacter(screen, 'z');
+    try std.testing.expect(screen.isRecordEdited());
+    try std.testing.expectEqualStrings("Not Shared", screen.editState());
+    // The question names the record that would be lost, also from another one.
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(screen.asking_drop);
+    try std.testing.expectEqualStrings("Drop the edit of record 1? The tag's own message shows again.", screen.question.message);
+    renderBoth(screen);
+    _ = pressNamed(screen, .enter);
+    // Typed back to what the tag has, a record isn't edited any more, and the other one still is.
+    _ = pressCharacter(screen, 'z');
+    _ = pressCharacter(screen, 'e');
+    for (0..4) |_| _ = pressNamed(screen, .backspace);
+    _ = pressNamed(screen, .enter);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expect(!screen.isRecordEdited() and screen.edited_len != null and !screen.hasUnsent());
+    renderBoth(screen);
 }
 
 test "after a write to the tag that shows, Read and Share have what is on it now" {

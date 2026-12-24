@@ -23,8 +23,11 @@ const jack_ms = 100;
 /// How often to ask PipeWire again while something plays. Someone can connect headphones in the middle of it. On the device the
 /// answer comes after 110 ms, half of which is work for one of its four cores.
 const ask_ms = 500;
-/// Without an answer for so long the place is unknown.
+/// Without an answer for so long the question is given up.
 const answer_ms = 2000;
+/// An answer that it is the speaker counts for so long since its question: until the next one, and 400 ms for that. A late answer
+/// must not leave headphones loud, and on a busy device a voice that is too quiet for a moment does no harm.
+const speaker_ms = ask_ms + 400;
 
 /// How PipeWire names the output of the device's own sound chip, which has the speaker and the plug. HDMI is on another chip.
 const own_output = "alsa_output.platform-sound.";
@@ -111,6 +114,8 @@ pub const Route = struct {
     asking: ?Command = null,
     /// Since the last question.
     asked_ms: u32 = 0,
+    /// Since the question that the last answer was for.
+    known_ms: u32 = 0,
     jack_age_ms: u32 = 0,
     answer: [4096]u8 = undefined,
     length: usize = 0,
@@ -119,7 +124,7 @@ pub const Route = struct {
         return switch (self.sink) {
             .unknown => .unknown,
             .bluetooth => .ears,
-            .own => if (self.has_headphones) |plugged| (if (plugged) .ears else .speaker) else .unknown,
+            .own => if (self.has_headphones orelse return .unknown) .ears else if (self.known_ms > speaker_ms) .unknown else .speaker,
         };
     }
 
@@ -145,13 +150,14 @@ pub const Route = struct {
         self.ask();
     }
 
-    /// Takes what the programs have said so far. What was true before stays until they are done.
+    /// Takes what the programs have said so far. What was true before stays until they are done, but the speaker not for long.
     fn listen(self: *Route) void {
         const command = if (self.asking) |*running| running else return;
         while (self.length < self.answer.len) {
             const count = command.read(self.answer[self.length..]) catch {
                 const code = command.wait();
                 self.asking = null;
+                self.known_ms = self.asked_ms;
                 self.sink = if (code == 0) .of(self.answer[0..self.length]) else .unknown;
                 return;
             };
@@ -164,6 +170,7 @@ pub const Route = struct {
     pub fn tick(self: *Route, elapsed_ms: u32) void {
         if (!self.may_look) return;
         self.asked_ms +|= elapsed_ms;
+        self.known_ms +|= elapsed_ms;
         self.listen();
         if (self.asking == null and self.asked_ms >= ask_ms) self.ask();
         self.jack_age_ms +|= elapsed_ms;
@@ -248,6 +255,39 @@ fn follow(route: *Route, expected: Sink) !void {
         try std.testing.io.sleep(.fromMilliseconds(5), .awake);
     }
     return error.NotFollowed;
+}
+
+test "the speaker counts for less than a second when no new answer comes, or a late one" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // No answer at all. The ticks say how much time has passed.
+    var route: Route = .{ .io = std.testing.io, .may_look = true, .question = "exec sleep 9", .sink = .own, .has_headphones = false };
+    defer route.close();
+    var passed: u32 = 0;
+    while (route.place() == .speaker) : (passed += 20) {
+        route.tick(20);
+        route.has_headphones = false;
+        try std.testing.expect(passed < 1000);
+    }
+    try std.testing.expectEqual(.unknown, route.place());
+    try std.testing.expect(route.asking != null and passed > ask_ms and passed <= speaker_ms + 20);
+    // A plug still counts for more than what PipeWire said.
+    route.has_headphones = true;
+    try std.testing.expectEqual(.ears, route.place());
+    // An answer is as old as its question.
+    for ([_]u32{ 100, speaker_ms + 20 }, [_]Place{ .speaker, .unknown }) |late_ms, expected| {
+        route.giveUp();
+        route.question = "printf 'alsa_output.platform-sound.x\n-\n57\talsa_output.platform-sound.x\n-\n'";
+        route.ask();
+        route.asked_ms = late_ms;
+        for (0..1000) |_| {
+            route.listen();
+            if (route.asking == null) break;
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        route.has_headphones = false;
+        try std.testing.expectEqual(Sink.own, route.sink);
+        try std.testing.expectEqual(expected, route.place());
+    }
 }
 
 test "an output that changes while something plays is noticed, and so is an answer that fails" {

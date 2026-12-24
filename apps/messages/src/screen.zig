@@ -76,6 +76,7 @@ const radio_works = "The radio works again.";
 const radio_still_fails = "The radio still fails.";
 const confirm_region = "Confirm Your Region to Send";
 const region_changed = "Region Changed: Not Sent";
+const choose_region = "Choose Your Region to Send";
 const only_listens = "Messages only listens now.";
 /// The settings can't be written, but the permission to send is gone from them.
 const listens_unsaved = "Only Listens: Region Unsaved";
@@ -256,6 +257,8 @@ pub const Messages = struct {
     start: ?Start = null,
     /// The region that the environment asks for. The user still has to confirm it.
     asked_region: ?airtime.Region = null,
+    /// The user has pressed L since the app opened, so the region where it listens is their choice.
+    chose_to_listen: bool = false,
     /// The kind of channel that the radio heard at the last look.
     hears: ?airtime.Use = null,
     /// Where Region was asked for.
@@ -317,6 +320,11 @@ pub const Messages = struct {
     fn unconfirmed(self: *const Messages) ?airtime.Region {
         const link = if (self.link) |*link| link else return null;
         return if (link.region == null) self.asked_region orelse self.saved.region else null;
+    }
+
+    /// Nothing goes out before the user has chosen or confirmed the region.
+    fn needsRegion(self: *const Messages) bool {
+        return if (self.link) |*link| link.region == null else false;
     }
 
     fn openRegion(self: *Messages, is_asked: bool) void {
@@ -505,6 +513,7 @@ pub const Messages = struct {
         self.saved.confirmed = null;
         // The user has just said something else.
         self.asked_region = null;
+        self.chose_to_listen = true;
         const is_kept = self.leaveRegion();
         // A permission in the file from this start of the device would count again when the app opens.
         if (!is_kept) self.file.withdraw() catch |err| {
@@ -566,7 +575,7 @@ pub const Messages = struct {
     fn sendDraft(self: *Messages) void {
         if (self.link) |*link| if (link.is_stopped) return self.restart(link);
         const draft = self.draftText();
-        if (draft.len == 0) return if (self.unconfirmed() != null) self.askRegion();
+        if (draft.len == 0) return if (self.needsRegion()) self.askRegion();
         const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         const sequence = link.sendText(self.channel(), draft, self.now_ms) catch |err| return switch (err) {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(self.channel(), draft.len)),
@@ -868,6 +877,29 @@ pub const Messages = struct {
         });
     }
 
+    /// What an empty Public says about the official app: its name and version, and what to do there.
+    ///
+    /// The radio always listens somewhere, also before the user has said where the device is. That place is a guess, and SubG Chat
+    /// would answer by itself with the setting for it. So a setting is only named for a region that the user has chosen or confirmed.
+    fn describeOfficial(self: *const Messages, buffer: *[160]u8) [2][]const u8 {
+        const link = &self.link.?;
+        const app: airtime.Official = .of(link.kind);
+        const chosen: ?airtime.Region = link.region orelse if (self.chose_to_listen) link.listens_in else null;
+        const place = chosen orelse return .{
+            std.fmt.bufPrint(buffer, "Anyone nearby can read this, also with the official app {s} {s} or newer.", .{ app.name, app.first_version }) catch unreachable,
+            "What to set there depends on where you are. Press Enter for your region.",
+        };
+        const setting = place.officialSetting(link.kind);
+        if (link.region != null) return .{
+            std.fmt.bufPrint(buffer, "Anyone nearby can read this, also with the official app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, setting }) catch unreachable,
+            place.officialAdvice(link.kind),
+        };
+        return .{
+            std.fmt.bufPrint(buffer, "You only listen in {s}, also to the official app {s} {s} or newer, set to {s}.", .{ place.label(), app.name, app.first_version, setting }) catch unreachable,
+            if (link.kind == .lora and place.mayOfficialWrite(.lora)) "They can write, and you answer nobody." else place.officialAdvice(link.kind),
+        };
+    }
+
     /// The lines of the conversation in view: the newest at the bottom, less those scrolled
     /// past. A short conversation starts at the top.
     fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
@@ -877,11 +909,10 @@ pub const Messages = struct {
             _ = column.child(ui.text("There are no texts yet."));
             if (self.channel() != channels.open_id) return column.child(ui.text("Only members can read this channel."));
             // An older one is on another frequency, and nothing else would tell why it stays silent.
-            const cap = self.link.?.kind;
-            const app: airtime.Official = .of(cap);
-            const place = self.link.?.regionInUse();
-            _ = column.child(ui.textf("Anyone nearby can read this, also with the official app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, place.officialSetting(cap) }).wrap());
-            return column.child(ui.text(place.officialAdvice(cap)).wrap().color(.highlight));
+            var buffer: [160]u8 = undefined;
+            const about, const advice = self.describeOfficial(&buffer);
+            _ = column.child(ui.text(ui.keepBytes(about)).wrap());
+            return column.child(ui.text(advice).wrap().color(.highlight));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);
@@ -925,7 +956,7 @@ pub const Messages = struct {
         if (self.isStopped()) return "Radio Stopped: Press Enter";
         if (self.isPeerTalking()) return ui.print("{s} is talking.", .{self.nameOf(self.peer_talking)});
         if (self.scroll > 0) return "Older Texts";
-        if (self.unconfirmed() != null) return confirm_region;
+        if (self.needsRegion()) return if (self.unconfirmed() != null) confirm_region else choose_region;
         // The name goes out with the text, so it is on the screen before the first one.
         const name = self.saved.name.get();
         return if (self.channel() == channels.open_id and name.len > 0) ui.print("You Write as {s}", .{name}) else "Text Entry";
@@ -1047,7 +1078,7 @@ pub const Messages = struct {
                 // The radio, who can read the channel and the input language fit with every radio. The name wouldn't, so it is
                 // in front of the draft, where no notice hides it.
                 ui.title(ui.print("{s} / {s} {s}", .{ airtime.titleOf(self.kind()), opennessOf(self.channel()), self.draft.language().label() }));
-                ui.hints(&.{ .{ .key = "Ent", .action = if (self.isStopped()) "Try Again" else if (self.unconfirmed() != null) "Region" else "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
+                ui.hints(&.{ .{ .key = "Ent", .action = if (self.isStopped()) "Try Again" else if (self.needsRegion()) "Region" else "Send" }, .{ .key = "Tab", .action = "Talk" }, .{ .key = "Esc", .action = "Channels" } });
                 if (self.totalLines() > message_lines) ui.help(&.{.{ .key = "Fn+F/X", .action = "Scroll" }});
                 ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
                 self.chat(ui);
@@ -1270,7 +1301,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, confirm_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, public_waits, private_waits, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, confirm_region, choose_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -2182,16 +2213,38 @@ test "lines break at spaces, and long words where they must" {
     try std.testing.expectEqual(3, lineEnd("\u{4f60}\u{597d}", 0, 1));
 }
 
-test "an empty Public says everything about the official app, in every region" {
+test "an empty Public names a setting of the official app only for a region that the user has chosen" {
     const app = &test_apps[0];
-    for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Region)) |region| {
+    const State = enum { never_chosen, last_time, of_environment, listening, confirmed };
+    for (std.enums.values(airtime.Kind)) |kind| for (std.enums.values(airtime.Region)) |region| for (std.enums.values(State)) |state| {
         app.showExample(.public_empty);
-        app.link.?.kind = kind;
-        app.link.?.region = region;
+        const link = &app.link.?;
+        link.kind = kind;
+        link.region = if (state == .confirmed) region else null;
+        // Without any choice it listens in a region that nobody has named.
+        link.listens_in = region;
+        app.saved.region = if (state == .last_time or state == .confirmed) region else null;
+        app.asked_region = if (state == .of_environment) region else null;
+        if (state == .listening) app.listenIn(region);
+        app.notice = null;
+        errdefer std.debug.print("{t}, {t}, {t}\n", .{ kind, region, state });
+        var buffer: [160]u8 = undefined;
+        const about, const advice = app.describeOfficial(&buffer);
+        const is_chosen = state == .listening or state == .confirmed;
+        try std.testing.expectEqual(is_chosen, std.mem.indexOf(u8, about, "set to") != null);
+        if (is_chosen) {
+            try std.testing.expect(std.mem.indexOf(u8, about, region.officialSetting(kind)) != null);
+            // Who only listens doesn't read that both can write.
+            try std.testing.expectEqual(state == .confirmed and kind == .lora and region == .europe, std.mem.eql(u8, advice, "Both of you can write."));
+        } else try std.testing.expect(std.mem.endsWith(u8, advice, "Press Enter for your region."));
         const theme = kit.BuiltInTheme.default.load();
         app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
         // The kit marks this corner when something doesn't fit.
         try std.testing.expect(!std.meta.eql(theme.highlight, test_canvas.pixels[2 * kit.width + 317]));
+        // And Enter opens Region then, without a text.
+        _ = press(app, .{ .named = .enter });
+        try std.testing.expectEqual(if (state == .confirmed) View.chat else View.pages, app.current);
+        try std.testing.expectEqual(0, link.budget.used(app.now_ms));
     };
 }
 
