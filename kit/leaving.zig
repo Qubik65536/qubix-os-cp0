@@ -21,6 +21,9 @@ pub const patience_ms = 120_000;
 /// How long Linux may take to agree or to refuse. It answers at once when all is well.
 pub const answer_ms = 10_000;
 
+/// How the command ends when no answer came in time. systemctl has no such code.
+pub const no_answer = 124;
+
 pub const Choice = enum {
     turn_off,
     restart,
@@ -75,9 +78,10 @@ pub fn isCounting(io: std.Io, processes: []const u8) bool {
 
 /// Starts the count, asks Linux, and ends the count again when Linux refuses. $0 is systemctl.
 ///
-/// Whoever runs this stops it with SIGTERM when no answer comes in time. Then the request is taken back and the count
-/// ends too, or it would go on over a screen that works. The shell only hears the signal while it waits, not while a program runs in
-/// front of it, so both run behind it. When Linux has agreed after all, it sends the same signal to everything that Qubix OS has
+/// It has its own clock, and stops itself with SIGTERM when no answer comes in time. Then the request is taken back and the count
+/// ends too, or it would go on over a screen that works. Whoever runs this can't see to that: Settings is paused while it is behind
+/// another app or the Lock Screen. So it also needs a process group of its own, or it would be paused with Settings.
+/// The shell only hears the signal while it waits, not while a program runs in front of it, so all of them run behind it. When Linux has agreed after all, it sends the same signal to everything that Qubix OS has
 /// started, and the count has to go on.
 ///
 /// The count ends in a process of its own. A systemd that doesn't answer the request may not answer that either, and whoever runs this
@@ -86,14 +90,18 @@ const script =
     \\end_count() {
     \\    { [ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"; } </dev/null >/dev/null 2>&1 &
     \\}
-    \\trap 'kill "$asked" 2>/dev/null; end_count "$1"; exit 1' TERM
+    \\trap 'kill "$clock" "$asked" 2>/dev/null; end_count "$1"; exit 124' TERM
+    \\{ sleep "$3"; kill "$$"; } </dev/null >/dev/null 2>&1 &
+    \\clock=$!
     \\"$0" --no-ask-password start "$1" 2>/dev/null &
     \\asked=$!
     \\wait "$asked"
     \\"$0" --no-ask-password "$2" &
     \\asked=$!
-    \\wait "$asked" && exit
+    \\wait "$asked"
     \\status=$?
+    \\kill "$clock" 2>/dev/null
+    \\[ "$status" = 0 ] && exit
     \\end_count "$1"
     \\exit $status
 ;
@@ -103,7 +111,10 @@ pub const Request = struct {
     theme: BuiltIn = .default,
     /// When it was made, on the clock that counts from the start of the device. It is the same in every program.
     at_ms: u64 = 0,
+    /// How long Linux may take to answer.
+    limit_ms: u32 = answer_ms,
 
+    /// Room for the name of the service and the limit.
     pub const max_name = 80;
 
     pub fn init(io: std.Io, choice: Choice, theme: BuiltIn) Request {
@@ -114,10 +125,16 @@ pub const Request = struct {
         return @intCast(@max(0, std.Io.Clock.awake.now(io).toMilliseconds()));
     }
 
-    /// The command that does it. The name is in the buffer.
-    pub fn arguments(self: Request, program: []const u8, buffer: *[max_name]u8) [6][]const u8 {
+    /// How long to wait for the command. It ends itself before that.
+    pub fn patienceMs(self: Request) u32 {
+        return self.limit_ms + 1000;
+    }
+
+    /// The command that does it, for a process group of its own. The name and the limit are in the buffer.
+    pub fn arguments(self: Request, program: []const u8, buffer: *[max_name]u8) [7][]const u8 {
         const name = std.fmt.bufPrint(buffer, "qubix-leaving@{s}-{t}-{d}.service", .{ self.choice.word(), self.theme, self.at_ms }) catch unreachable;
-        return .{ "sh", "-c", script, program, name, self.choice.command() };
+        const limit = std.fmt.bufPrint(buffer[name.len..], "{d}.{d:0>3}", .{ self.limit_ms / 1000, self.limit_ms % 1000 }) catch unreachable;
+        return .{ "sh", "-c", script, program, name, self.choice.command(), limit };
     }
 
     /// What the name of the service says between @ and the dot.
@@ -272,6 +289,35 @@ test "a request without an answer is taken back at once, and the count ends as s
             try systemctl.waitForWord(stop);
             try systemctl.waitForFile("ended");
         }
+    }
+}
+
+test "a request without an answer ends by itself, also when nobody looks and the group of the app is paused" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_][]const u8{ "poweroff", "start" }) |slow| {
+        errdefer std.debug.print("slow: {s}\n", .{slow});
+        var systemctl: StandIn = try .init(
+            \\  *--no-block*) : >ended;;
+            \\  *start*) [ ! -e start ] || exec sleep 20;;
+            \\  *poweroff) exec sleep 20;;
+            \\  is-system-running) echo running;;
+        );
+        defer systemctl.deinit();
+        try systemctl.directory.dir.writeFile(io, .{ .sub_path = slow, .data = "" });
+        var buffer: [Request.max_name]u8 = undefined;
+        const request: Request = .{ .choice = .turn_off, .at_ms = 7, .limit_ms = 300 };
+        var output: [100]u8 = undefined;
+        var job: @import("command.zig").Job = .init(io, &output);
+        job.own_group = true;
+        try std.testing.expect(job.start(&request.arguments(systemctl.program(), &buffer), request.patienceMs()));
+        // A signal to the group of the app doesn't reach it.
+        try std.posix.kill(-job.command.?.child.id.?, .CONT);
+        try systemctl.waitForFile("ended");
+        // The app comes back much later, and hears why.
+        try io.sleep(.fromMilliseconds(request.patienceMs()), .awake);
+        try std.testing.expect(job.finished());
+        try std.testing.expectEqual(no_answer, job.code);
     }
 }
 

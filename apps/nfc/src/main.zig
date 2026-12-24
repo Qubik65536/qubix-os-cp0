@@ -89,7 +89,7 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
 }
 
 /// What the folder named by QUBIX_NFC_SIM has, so that nobody takes it for the chip.
-fn checkSamples(out: kit.caps.Check, folder: []const u8) void {
+fn checkSamples(out: kit.caps.Check, folder: []const u8, may_use_chip: bool) void {
     simulator = .{};
     simulator.load(out.io, folder);
     out.line("samples", "{s}, not the chip", .{folder});
@@ -102,13 +102,13 @@ fn checkSamples(out: kit.caps.Check, folder: []const u8) void {
         const memory = image.memory[0..image.len];
         if (type2.read(memory)) |layout| out.line("tag", "{s}: {s}", .{ image.name(), layout.chip.name() }) else |err| out.line("tag", "{s}: {t}", .{ image.name(), err });
     }
-    out.line("chip", "not looked for. An empty QUBIX_NFC_SIM looks for it", .{});
+    out.line("chip", "not looked for. That takes an empty QUBIX_NFC_SIM{s}", .{if (may_use_chip) "" else " and QUBIX_HARDWARE=real"});
 }
 
 /// Says what the app would use in place of the chip. Returns false when that is the chip itself.
-fn checkSource(out: kit.caps.Check, source: Source) bool {
-    switch (source) {
-        .samples => |folder| checkSamples(out, folder),
+fn checkSource(out: kit.caps.Check, environment: *const std.process.Environ.Map) bool {
+    switch (sourceOf(environment)) {
+        .samples => |folder| checkSamples(out, folder, kit.hardware.mayUse(environment)),
         .none => out.line("chip", "not used here. QUBIX_HARDWARE=real allows it", .{}),
         .chip => return false,
     }
@@ -117,7 +117,7 @@ fn checkSource(out: kit.caps.Check, source: Source) bool {
 
 fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
-    if (checkSource(out, sourceOf(environment))) return;
+    if (checkSource(out, environment)) return;
     variables = environment;
     out.node("node", st25r3916.default_path);
     out.node("overlay", "/boot/firmware/overlays/" ++ st25r3916.overlay ++ ".dtbo");
@@ -201,7 +201,7 @@ test "the check looks at the samples that are named, and then not at the chip" {
         try environment.put("QUBIX_NFC_SIM", folder);
         if (hardware.len > 0) try environment.put("QUBIX_HARDWARE", hardware);
         const file = try directory.dir.createFile(io, "said", .{});
-        const is_done = checkSource(.{ .io = io, .out = file }, sourceOf(&environment));
+        const is_done = checkSource(.{ .io = io, .out = file }, &environment);
         file.close(io);
         var buffer: [4096]u8 = undefined;
         const said = try directory.dir.readFile(io, "said", &buffer);
@@ -209,6 +209,36 @@ test "the check looks at the samples that are named, and then not at the chip" {
         // Only without these the check goes on to the power, the overlay, the chip and the record of the cap.
         try std.testing.expectEqual(words != null, is_done);
         try std.testing.expect(std.mem.indexOf(u8, said, words orelse "") != null);
+    }
+}
+
+test "the check says everything that it takes to look for the chip" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "QUBIX_HARDWARE", "", true },
+        .{ "QUBIX_HARDWARE", "real", true },
+        .{ "QUBIX_HARDWARE", "none", false },
+        .{ "QUBIX_FRAMEBUFFER", "frame", false },
+    }) |case| {
+        const name, const value, const is_enough = case;
+        var environment: std.process.Environ.Map = .init(std.testing.allocator);
+        defer environment.deinit();
+        try environment.put(name, value);
+        try environment.put("QUBIX_NFC_SIM", "no-such-folder");
+        const file = try directory.dir.createFile(io, "said", .{});
+        const is_done = checkSource(.{ .io = io, .out = file }, &environment);
+        file.close(io);
+        try std.testing.expect(is_done);
+        var buffer: [4096]u8 = undefined;
+        const said = try directory.dir.readFile(io, "said", &buffer);
+        try std.testing.expect(std.mem.indexOf(u8, said, "an empty QUBIX_NFC_SIM") != null);
+        try std.testing.expectEqual(!is_enough, std.mem.indexOf(u8, said, "and QUBIX_HARDWARE=real") != null);
+        // Whoever follows the advice gets the chip.
+        try environment.put("QUBIX_NFC_SIM", "");
+        if (!is_enough) try environment.put("QUBIX_HARDWARE", "real");
+        try std.testing.expectEqual(Source.chip, sourceOf(&environment));
     }
 }
 

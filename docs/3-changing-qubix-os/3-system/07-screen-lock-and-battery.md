@@ -111,6 +111,7 @@ it gives the network that it marks as associated.
 1. The menu, or Settings, starts `qubix-leaving@.service` and then runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package)
    allows these without a password. [leaving.zig](../../../kit/leaving.zig) has the command. When Linux refuses, the service ends again. The same holds when Linux doesn't answer
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
+   The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.

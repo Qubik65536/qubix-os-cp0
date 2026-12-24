@@ -7,7 +7,6 @@ const kit = @import("kit");
 /// How often to look whether Linux has agreed.
 const step_ms = 100;
 /// Linux answers at once, and stops the device by itself after that.
-const answer_ms = kit.leaving.answer_ms;
 /// When the device is still on so long after the answer, something is wrong.
 const patience_ms = kit.leaving.patience_ms;
 
@@ -97,8 +96,10 @@ pub const Power = struct {
         self.stage = .leaving;
         self.waited_ms = 0;
         self.job = .init(self.io, &self.output);
-        const request: kit.leaving.Request = .init(self.io, self.choice, self.theme);
-        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, self.answer_ms);
+        self.job.?.own_group = true;
+        var request: kit.leaving.Request = .init(self.io, self.choice, self.theme);
+        request.limit_ms = self.answer_ms;
+        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, request.patienceMs());
     }
 
     fn choose(self: *Power) void {
@@ -148,7 +149,7 @@ pub const Power = struct {
             const is_agreed = job.outcome == .exited and job.code == 0;
             if (!is_agreed) {
                 // If it goes on after all, Qubix OS is asked to end and says so.
-                if (job.outcome == .timed_out) return self.fail(self.choice.unanswered());
+                if (job.outcome == .timed_out or job.code == kit.leaving.no_answer) return self.fail(self.choice.unanswered());
                 const reason = job.reason();
                 return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.");
             }

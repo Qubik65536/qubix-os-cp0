@@ -74,6 +74,9 @@ pub const Command = struct {
         output: bool = true,
         /// A pipe from its standard error, for `readErrors`.
         errors: bool = false,
+        /// It gets a process group of its own. An app that leaves the front is paused with its group, so only such a program goes
+        /// on then, and past the end of the app.
+        own_group: bool = false,
     };
 
     /// Starts a program. error.FileNotFound says that no program has that name, so that the
@@ -84,6 +87,7 @@ pub const Command = struct {
             .stdin = if (options.input) .pipe else .ignore,
             .stdout = if (options.output) .pipe else .ignore,
             .stderr = if (options.errors) .pipe else .ignore,
+            .pgid = if (options.own_group) 0 else null,
         }) };
     }
 
@@ -168,6 +172,8 @@ pub const Job = struct {
     outcome: Outcome = .failed,
     code: u8 = 0,
     command: ?Command = null,
+    /// See the same option of a command.
+    own_group: bool = false,
     /// When the command is stopped, in milliseconds of the awake clock.
     deadline_ms: i64 = 0,
     has_output: bool = false,
@@ -222,7 +228,7 @@ pub const Job = struct {
         self.errors_length = 0;
         self.code = 0;
         self.is_done = false;
-        self.command = Command.start(self.io, argv, .{ .input = input != null, .errors = true }) catch |err| {
+        self.command = Command.start(self.io, argv, .{ .input = input != null, .errors = true, .own_group = self.own_group }) catch |err| {
             self.end(if (err == error.FileNotFound) .missing else .failed);
             return true;
         };

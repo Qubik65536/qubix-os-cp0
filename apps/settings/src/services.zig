@@ -203,14 +203,15 @@ pub const Services = struct {
             .restart, .power_off => if (kit.leaving.isCounting(self.io, self.processes)) return self.problem.set(kit.leaving.still_ending),
             else => {},
         }
-        var words: [6][]const u8 = undefined;
+        var words: [7][]const u8 = undefined;
         var count: usize = 0;
         var service: [kit.leaving.Request.max_name]u8 = undefined;
-        const request: kit.leaving.Request = switch (wanted) {
+        var request: kit.leaving.Request = switch (wanted) {
             .restart => |theme| .init(self.io, .restart, theme),
             .power_off => |theme| .init(self.io, .turn_off, theme),
             else => .{ .choice = .turn_off },
         };
+        request.limit_ms = self.answer_ms;
         const leave = request.arguments(self.leaver, &service);
         const parts: []const []const u8 = switch (wanted) {
             .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
@@ -233,7 +234,7 @@ pub const Services = struct {
             else => false,
         };
         self.change.start(self.io, words[0..count], switch (wanted) {
-            .restart, .power_off => .{ .purpose = wanted.purpose(), .limit_ms = self.answer_ms, .too_late = request.choice.unanswered() },
+            .restart, .power_off => .{ .purpose = wanted.purpose(), .limit_ms = request.patienceMs(), .too_late = request.choice.unanswered(), .is_leaving = true },
             else => .{ .purpose = wanted.purpose(), .limit_ms = 40_000 },
         });
     }
@@ -295,6 +296,26 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
             try std.testing.expectEqualStrings(kit.leaving.still_ending, services.problem.get());
         }
     }
+}
+
+test "a request ends by itself while Settings is paused, and Settings says why when it comes back" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var systemctl: kit.leaving.StandIn = try .init("  *--no-block*) : >ended;;\n  *poweroff) exec sleep 20;;");
+    defer systemctl.deinit();
+    var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 300 };
+    defer services.close();
+    services.set(.{ .power_off = .default });
+    // It leads a group of its own, so a signal to that of Settings doesn't reach it.
+    try std.posix.kill(-services.change.job.?.command.?.child.id.?, .CONT);
+    // No tick comes meanwhile.
+    try systemctl.waitForFile("ended");
+    for (0..2000) |_| {
+        try std.testing.expect(!services.tick(5));
+        if (!services.is_changing) break;
+        try io.sleep(.fromMilliseconds(5), .awake);
+    }
+    try std.testing.expectEqualStrings("No answer. It may still turn off.", services.problem.get());
 }
 
 test "the clock, the cable network and ADB are read from what the programs print" {
