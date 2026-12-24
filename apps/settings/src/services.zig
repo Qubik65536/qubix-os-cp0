@@ -130,8 +130,6 @@ pub const Services = struct {
     /// What asks Linux to turn off, and how long it may take. The tests have others.
     leaver: []const u8 = "systemctl",
     answer_ms: u32 = kit.leaving.answer_ms,
-    /// Where Linux lists what runs.
-    processes: []const u8 = "/proc",
 
     /// Invented values for pictures.
     pub fn showSample(self: *Services) void {
@@ -200,7 +198,7 @@ pub const Services = struct {
             .stock_launcher, .restart, .power_off => self.problem.set("The emulator doesn't do that."),
         };
         switch (wanted) {
-            .restart, .power_off => if (kit.leaving.isCounting(self.io, self.processes)) return self.problem.set(kit.leaving.still_ending),
+            .restart, .power_off => if (kit.leaving.isCounting(self.io, self.change.processes)) return self.problem.set(kit.leaving.still_ending),
             else => {},
         }
         var words: [6][]const u8 = undefined;
@@ -287,7 +285,7 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
             try folder.createDirPath(io, "proc/7");
             try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
             var buffer: [std.fs.max_path_bytes]u8 = undefined;
-            services.processes = buffer[0..try folder.realPathFile(io, "proc", &buffer)];
+            services.change.processes = buffer[0..try folder.realPathFile(io, "proc", &buffer)];
             services.set(wanted);
             try std.testing.expect(!services.is_changing);
             try std.testing.expectEqualStrings(kit.leaving.still_ending, services.problem.get());
@@ -332,7 +330,7 @@ test "the count starts after the password, and a late end of the first try doesn
         try folder.writeFile(io, .{ .sub_path = "sudo", .data = changes.fake_sudo, .flags = .{ .permissions = .executable_file } });
         if (password == .known) try folder.writeFile(io, .{ .sub_path = "allowed", .data = "" });
         var buffer: [std.fs.max_path_bytes]u8 = undefined;
-        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .processes = "/nowhere" };
+        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .change = .{ .processes = "/nowhere" } };
         services.change.sudo = buffer[0..try folder.realPathFile(io, "sudo", &buffer)];
         defer services.close();
         services.set(wanted);
@@ -377,6 +375,47 @@ test "the count starts after the password, and a late end of the first try doesn
         if (password == .cancelled) continue;
         try std.testing.expect(started[1].at_ms > started[0].at_ms and started[1].at_ms >= typed_ms);
         try std.testing.expect(started[1].choice == started[0].choice and started[1].theme == started[0].theme);
+    };
+}
+
+test "the password is asked for when the count of the refused try has left the display" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .orange } }) |wanted| for ([_]bool{ false, true }) |is_cancelled| {
+        errdefer std.debug.print("{t}, {}\n", .{ wanted, is_cancelled });
+        var systemctl: kit.leaving.StandIn = try .init(
+            \\  *start*) mkdir proc/7; printf '/usr/lib/qubix/qubix-system\0--leaving\0off-default-7\0' >proc/7/cmdline;;
+            \\  *poweroff | *reboot) echo 'Interactive authentication required.' >&2; exit 1;;
+        );
+        defer systemctl.deinit();
+        const folder = &systemctl.directory.dir;
+        try folder.createDirPath(io, "proc");
+        try folder.writeFile(io, .{ .sub_path = "sudo", .data = changes.fake_sudo, .flags = .{ .permissions = .executable_file } });
+        var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program() };
+        services.change.sudo = buffers[0][0..try folder.realPathFile(io, "sudo", &buffers[0])];
+        services.change.processes = buffers[1][0..try folder.realPathFile(io, "proc", &buffers[1])];
+        defer services.close();
+        services.set(wanted);
+        for (0..2000) |_| {
+            _ = services.tick(5);
+            if (services.change.is_covered or services.change.password.isOpen()) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        // Nobody sees the prompt yet, so keys go neither there nor to the page.
+        const change = &services.change;
+        try std.testing.expect(change.is_covered and !change.password.isOpen());
+        changes.typePassword(change, "open");
+        if (is_cancelled) try std.testing.expect(change.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+        try std.testing.expect(!services.tick(5) and services.is_changing and !change.password.isOpen());
+        try std.testing.expect(change.handleKey(.{ .key = .{ .character = 'x' }, .down = true }));
+        try std.testing.expectEqual(changes.covered_ms, services.tickInterval());
+
+        try folder.deleteFile(io, "proc/7/cmdline");
+        try std.testing.expect(!services.tick(5));
+        try std.testing.expectEqual(!is_cancelled, services.is_changing);
+        try std.testing.expectEqual(!is_cancelled, change.password.isOpen());
+        try std.testing.expect(change.password.count == 0 and services.problem.length == 0);
     };
 }
 

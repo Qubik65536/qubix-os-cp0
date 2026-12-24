@@ -693,7 +693,7 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | 2 | Join a network in Network, and forget it again. | Nothing asks for a password. | |
 | 3 | Run `sudo apt-get install --reinstall firmware-brcm80211`. | It ends with `Processing triggers for qubix-os`. `head -2 /usr/lib/firmware/updates/brcm/*` shows a line with a checksum. | |
 | 4 | Run `adb shell qubix launcher status` while Qubix OS runs, and while the stock launcher runs. | It answers for your user both times. | |
-| 5 | Log in as the second user over SSH, and choose Turn Off in Settings, Power. | Settings asks for your password first. | |
+| 5 | Log in as the second user over SSH, and choose Turn Off in Settings, Power. | A count can show for a moment. Then Settings asks for your password, and no count covers the question. After the password the count starts from 15. | |
 | 6 | Run `qubix rime-ice install` twice. The second time, press Ctrl+C during the 30 examples, and type Chinese in Editor. | The dictionary from before still works. `qubix rime-ice status` says that it is in use. | |
 
 ## 16. The Battery Warning

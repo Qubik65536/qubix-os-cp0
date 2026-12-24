@@ -113,7 +113,8 @@ it gives the network that it marks as associated.
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
    The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
-   In Settings a user without that rule types a password first. The count starts after it, with a service of its own.
+   In Settings a user without that rule types a password. The count of the refused try can stay on the display a little longer, so the prompt opens when that has ended.
+   Until then only Esc does something, and cancels. After the password a new count starts, with a service of its own.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
    Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, Home and Settings start no other and say `Wait. The last try is still ending.`
@@ -151,6 +152,8 @@ the power. No app is asked.
 
 - **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
   its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).
+- **The password before turning off** ran with stand-ins for `systemctl` and sudo in a container, with one file as the display of Qubix OS and the count: with a slow end of
+  the first count, with Esc, and with 125 seconds at the prompt (Dec 24, 2026). It is still to try with a second user on a device.
 - **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
   stop. The number went on through these seconds, the last text came, and then the light was 0. After Restart it stayed on. A user without root could start
   this service, and no other (Dec 23, 2026). A count that was stopped put back the frame from before, for both choices, and only a real end of

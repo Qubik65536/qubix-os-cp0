@@ -12,6 +12,8 @@ const kit = @import("kit");
 /// Room for what the program says, of which only the start of an error is shown.
 const output_size = 4096;
 const poll_ms = 100;
+/// How often to look whether the count has left the display. It reads the name of every program that runs.
+pub const covered_ms = 250;
 
 /// English messages, which `isRefused` and the screens read, and names in UTF-8 as they are.
 pub const language = "LC_ALL=C.UTF-8";
@@ -66,6 +68,11 @@ pub const Change = struct {
     limit_ms: u32 = 0,
     too_late: kit.Text(80) = .{},
     leaving: ?kit.leaving.Request = null,
+    /// Where Linux lists what runs.
+    processes: []const u8 = "/proc",
+    /// Linux wants a password, but the count of the refused try is still on the display. The prompt opens when that has ended, as
+    /// nobody could see it before, or what is typed.
+    is_covered: bool = false,
     /// It runs as root now.
     is_root: bool = false,
     problem: kit.Text(120) = .{},
@@ -143,6 +150,10 @@ pub const Change = struct {
         return result;
     }
 
+    fn openPassword(self: *Change) void {
+        self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
+    }
+
     fn settle(self: *Change, job: *const kit.Job) Result {
         self.said_length = job.length;
         switch (job.outcome) {
@@ -165,14 +176,20 @@ pub const Change = struct {
             return .pending;
         }
         if (self.is_root and std.mem.startsWith(u8, words, "sudo:")) {
-            self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
+            self.is_covered = self.leaving != null and kit.leaving.isCounting(self.io, self.processes);
+            if (!self.is_covered) self.openPassword();
             return .pending;
         }
         return self.end(.failed, if (words.len > 0) plain(words) else "It didn't work.");
     }
 
-    /// Gives a key to the prompt. False when it isn't open.
+    /// Gives a key to the prompt. False when it isn't open, and won't open soon.
     pub fn handleKey(self: *Change, event: kit.KeyEvent) bool {
+        if (self.is_covered) {
+            // The screen shows the count, so no other key does anything. The tick after the count reports it.
+            if (event.down and event.key == .named and event.key.named == .esc) self.words_length = 0;
+            return true;
+        }
         if (!self.password.isOpen()) return false;
         if (self.password.handleKey(event) == .cancelled) {
             // The next tick reports it.
@@ -184,6 +201,7 @@ pub const Change = struct {
 
     pub fn tickInterval(self: *const Change) ?u32 {
         if (self.password.isOpen()) return self.password.tickInterval();
+        if (self.is_covered) return covered_ms;
         // A prompt that was closed is reported at once.
         return if (self.job != null) poll_ms else null;
     }
@@ -196,6 +214,14 @@ pub const Change = struct {
                 self.run();
             }
             return .pending;
+        }
+        if (self.is_covered) {
+            if (kit.leaving.isCounting(self.io, self.processes)) return .pending;
+            self.is_covered = false;
+            if (self.words_length > 0) {
+                self.openPassword();
+                return .pending;
+            }
         }
         const job = if (self.job) |*running| running else return .pending;
         if (self.words_length == 0) {

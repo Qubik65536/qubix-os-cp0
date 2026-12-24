@@ -6,6 +6,8 @@ Description=Seconds until the Device Is Off
 DefaultDependencies=no
 
 [Service]
+# It has started when its program runs, not before, so whoever looks for the count then finds it.
+Type=exec
 ExecStart=/usr/lib/qubix/qubix-system --leaving %i
 # A service with a name like this gets a group of its own otherwise, and that one ends at once too.
 Slice=system.slice
