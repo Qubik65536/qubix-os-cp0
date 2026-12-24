@@ -203,16 +203,13 @@ pub const Services = struct {
             .restart, .power_off => if (kit.leaving.isCounting(self.io, self.processes)) return self.problem.set(kit.leaving.still_ending),
             else => {},
         }
-        var words: [7][]const u8 = undefined;
+        var words: [6][]const u8 = undefined;
         var count: usize = 0;
-        var service: [kit.leaving.Request.max_name]u8 = undefined;
-        var request: kit.leaving.Request = switch (wanted) {
-            .restart => |theme| .init(self.io, .restart, theme),
-            .power_off => |theme| .init(self.io, .turn_off, theme),
-            else => .{ .choice = .turn_off },
+        const leaving: ?kit.leaving.Request = switch (wanted) {
+            .restart => |theme| .{ .choice = .restart, .theme = theme, .limit_ms = self.answer_ms },
+            .power_off => |theme| .{ .choice = .turn_off, .theme = theme, .limit_ms = self.answer_ms },
+            else => null,
         };
-        request.limit_ms = self.answer_ms;
-        const leave = request.arguments(self.leaver, &service);
         const parts: []const []const u8 = switch (wanted) {
             .network_time => |on| &.{ "timedatectl", "set-ntp", if (on) "yes" else "no" },
             .ethernet => |on| &.{ "nmcli", "device", if (on) "connect" else "disconnect", self.state.ethernet_name.get() },
@@ -222,7 +219,7 @@ pub const Services = struct {
             .time => |time| &.{ "timedatectl", "set-time", time },
             .starts_qubix => |on| &.{ "qubix", "launcher", "set", if (on) "qubix" else "stock" },
             .stock_launcher => &.{ "qubix", "launcher", "open", "stock" },
-            .restart, .power_off => &leave,
+            .restart, .power_off => &.{self.leaver},
         };
         for (parts) |part| if (part.len > 0) {
             words[count] = part;
@@ -233,10 +230,10 @@ pub const Services = struct {
             .stock_launcher, .restart, .power_off => true,
             else => false,
         };
-        self.change.start(self.io, words[0..count], switch (wanted) {
-            .restart, .power_off => .{ .purpose = wanted.purpose(), .limit_ms = request.patienceMs(), .too_late = request.choice.unanswered(), .is_leaving = true },
-            else => .{ .purpose = wanted.purpose(), .limit_ms = 40_000 },
-        });
+        self.change.start(self.io, words[0..count], if (leaving) |request|
+            .{ .purpose = wanted.purpose(), .limit_ms = request.patienceMs(), .too_late = request.choice.unanswered(), .leaving = request }
+        else
+            .{ .purpose = wanted.purpose(), .limit_ms = 40_000 });
     }
 
     pub fn tickInterval(self: *const Services) ?u32 {
@@ -316,6 +313,71 @@ test "a request ends by itself while Settings is paused, and Settings says why w
         try io.sleep(.fromMilliseconds(5), .awake);
     }
     try std.testing.expectEqualStrings("No answer. It may still turn off.", services.problem.get());
+}
+
+test "the count starts after the password, and a late end of the first try doesn't end it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Request = kit.leaving.Request;
+    for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .orange } }) |wanted| for ([_]enum { known, typed, cancelled }{ .known, .typed, .cancelled }) |password| {
+        errdefer std.debug.print("{t}, {t}\n", .{ wanted, password });
+        // Linux is slow to say how it is, so the end of the first count comes when the second one runs.
+        var systemctl: kit.leaving.StandIn = try .init(
+            \\  *--no-block*) : >ended;;
+            \\  *poweroff | *reboot) [ -n "$QUBIX_ROOT" ] || { echo 'Interactive authentication required.' >&2; exit 1; };;
+            \\  is-system-running) sleep 1; echo running;;
+        );
+        defer systemctl.deinit();
+        const folder = &systemctl.directory.dir;
+        try folder.writeFile(io, .{ .sub_path = "sudo", .data = changes.fake_sudo, .flags = .{ .permissions = .executable_file } });
+        if (password == .known) try folder.writeFile(io, .{ .sub_path = "allowed", .data = "" });
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .processes = "/nowhere" };
+        services.change.sudo = buffer[0..try folder.realPathFile(io, "sudo", &buffer)];
+        defer services.close();
+        services.set(wanted);
+        var typed_ms: u64 = 0;
+        if (password != .known) {
+            for (0..2000) |_| {
+                _ = services.tick(5);
+                if (services.change.password.isOpen()) break;
+                try io.sleep(.fromMilliseconds(5), .awake);
+            }
+            try std.testing.expect(services.change.password.isOpen());
+            try io.sleep(.fromMilliseconds(300), .awake);
+            typed_ms = Request.nowMs(io);
+            if (password == .typed) changes.typePassword(&services.change, "open") else _ = services.change.handleKey(.{ .key = .{ .named = .esc }, .down = true });
+        }
+        var is_done = false;
+        for (0..2000) |_| {
+            is_done = services.tick(5);
+            if (is_done or !services.is_changing) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expectEqual(password != .cancelled, is_done);
+        try systemctl.waitForFile("ended");
+        // What was started, and what was ended.
+        var started: [2]Request = undefined;
+        var count: usize = 0;
+        var ended: ?Request = null;
+        var lines = std.mem.tokenizeScalar(u8, systemctl.asked(), '\n');
+        while (lines.next()) |line| {
+            const at = std.mem.indexOfScalar(u8, line, '@') orelse continue;
+            const request = Request.parse(line[at + 1 .. std.mem.lastIndexOfScalar(u8, line, '.').?]).?;
+            if (std.mem.startsWith(u8, line, "start ")) {
+                started[count] = request;
+                count += 1;
+            } else {
+                try std.testing.expectEqual(null, ended);
+                ended = request;
+            }
+        }
+        try std.testing.expectEqual(started[0], ended.?);
+        try std.testing.expectEqual(@as(usize, if (password == .cancelled) 1 else 2), count);
+        if (password == .cancelled) continue;
+        try std.testing.expect(started[1].at_ms > started[0].at_ms and started[1].at_ms >= typed_ms);
+        try std.testing.expect(started[1].choice == started[0].choice and started[1].theme == started[0].theme);
+    };
 }
 
 test "the clock, the cable network and ADB are read from what the programs print" {

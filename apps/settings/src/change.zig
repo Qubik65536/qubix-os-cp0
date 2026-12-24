@@ -43,8 +43,9 @@ pub const Change = struct {
         limit_ms: u32 = 20_000,
         /// What to say when it takes longer than that.
         too_late: []const u8 = "It took too long.",
-        /// Turn Off or Restart, which goes on while Settings is paused, and ends by itself. See kit/leaving.zig.
-        is_leaving: bool = false,
+        /// Turn Off or Restart, with systemctl as the program. It goes on while Settings is paused, and ends by itself. See
+        /// kit/leaving.zig.
+        leaving: ?kit.leaving.Request = null,
         /// Never allowed as the user, so the first try is skipped.
         needs_root: bool = false,
     };
@@ -64,7 +65,7 @@ pub const Change = struct {
     purpose: kit.Text(80) = .{},
     limit_ms: u32 = 0,
     too_late: kit.Text(80) = .{},
-    is_leaving: bool = false,
+    leaving: ?kit.leaving.Request = null,
     /// It runs as root now.
     is_root: bool = false,
     problem: kit.Text(120) = .{},
@@ -90,8 +91,17 @@ pub const Change = struct {
             arguments[count] = word;
             count += 1;
         }
+        var service: [kit.leaving.Request.max_name]u8 = undefined;
+        if (self.leaving) |*request| {
+            // Each try counts from its own start, not from before the password. Its name differs too, so a late end of the try
+            // before doesn't end this one.
+            request.at_ms = kit.leaving.Request.nowMs(self.io);
+            const timed = request.arguments(self.words[0 .. self.words_length - 1], &service);
+            count = before.len + timed.len;
+            @memcpy(arguments[before.len..count], &timed);
+        }
         self.job = .init(self.io, &self.output);
-        self.job.?.own_group = self.is_leaving;
+        self.job.?.own_group = self.leaving != null;
         _ = self.job.?.startWith(arguments[0..count], if (self.input_length > 0) self.input[0..self.input_length] else null, self.limit_ms);
     }
 
@@ -111,7 +121,7 @@ pub const Change = struct {
         self.purpose.set(options.purpose);
         self.limit_ms = options.limit_ms;
         self.too_late.set(options.too_late);
-        self.is_leaving = options.is_leaving;
+        self.leaving = options.leaving;
         self.problem.length = 0;
         self.is_root = options.needs_root;
         self.run();
@@ -142,7 +152,7 @@ pub const Change = struct {
             .exited => {},
         }
         if (job.code == 0) return self.end(.done, "");
-        if (self.is_leaving and job.code == kit.leaving.no_answer) return self.end(.failed, self.too_late.get());
+        if (self.leaving != null and job.code == kit.leaving.no_answer) return self.end(.failed, self.too_late.get());
         // env found no such program.
         if (job.code == 127) return self.end(.failed, "The program for this is missing.");
         const words = job.reason();

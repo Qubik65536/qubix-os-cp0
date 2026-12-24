@@ -113,6 +113,7 @@ it gives the network that it marks as associated.
    within 10 seconds: the request is taken back, and the count ends. Without that it would go on over a screen that works.
    The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
+   In Settings a user without that rule types a password first. The count starts after it, with a service of its own.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
    Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, Home and Settings start no other and say `Wait. The last try is still ending.`
