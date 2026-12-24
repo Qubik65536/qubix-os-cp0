@@ -2,7 +2,8 @@
 //!
 //! After the screen timeout of the settings without a key, the screen goes dark: it shows only
 //! the background, and the cube stops, so the system asks for no more frames. On the device the
-//! backlight goes off too, as it does over every other screen (see device_controls.zig in the kit).
+//! backlight goes off then, as it does over every other screen (see device_controls.zig in the kit), and
+//! this screen follows it. Two clocks could disagree, and leave a blank screen that is lit.
 //! The first key only wakes it.
 
 const std = @import("std");
@@ -102,7 +103,7 @@ pub const Lock = struct {
     network_len: usize = 0,
     cap: CapNote = .status,
     cap_age_ms: u32 = 0,
-    /// How long the screen stays lit without a key. Null for never.
+    /// How long the screen stays lit without a key. Null for never, and when the backlight decides.
     timeout_ms: ?u32 = null,
     /// Time since the last key.
     idle_ms: u32 = 0,

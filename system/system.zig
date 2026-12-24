@@ -232,11 +232,19 @@ pub const System = struct {
         return false;
     }
 
+    /// Whether the backlight is off after the screen timeout. Null without a backlight, as in the emulator.
+    fn isBacklightOff(self: *const System) ?bool {
+        if (builtin.os.tag == .freestanding) return null;
+        const controls = self.controls orelse return null;
+        return if (controls.backlight == null) null else controls.is_dark;
+    }
+
     /// The lock screen, with the screen timeout of the settings, the name of the network and what is known about the cap.
     fn lockScreen(self: *const System) Lock {
         var buffer: [32]u8 = undefined;
         const name = if (self.network_name) |read| read(&buffer) else "";
         var lock: Lock = .init(self.values.screen_timeout, name);
+        if (self.isBacklightOff() != null) lock.timeout_ms = null;
         if (self.cap_seen) |read| lock.cap = .{ .record = read() };
         return lock;
     }
@@ -336,7 +344,7 @@ pub const System = struct {
     }
 
     /// A key has turned the backlight on again after the screen timeout. The lock screen, which went
-    /// dark by itself too, didn't get that key.
+    /// dark with it, didn't get that key.
     pub fn screenWoke(self: *System) void {
         if (self.lock) |*lock| lock.wake();
     }
@@ -932,6 +940,7 @@ pub const System = struct {
         }
         if (self.lock) |*lock| {
             lock.tick(elapsed_ms);
+            if (self.isBacklightOff()) |is_off| lock.dark = is_off;
             if (self.cap_seen) |read| if (lock.wantsCap(elapsed_ms)) {
                 lock.cap = .{ .record = read() };
             };
@@ -1174,6 +1183,58 @@ test "the lock screen follows the cap that an app finds while it is locked" {
     system.lock.?.wake();
     system.tick(20);
     try std.testing.expectEqual(null, system.lock.?.cap.record);
+}
+
+test "the lock screen is dark exactly while the backlight is off, also around the count of Turn Off" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const folder = &directory.dir;
+    try folder.createDirPath(io, "proc/7");
+    try folder.writeFile(io, .{ .sub_path = "max_brightness", .data = "100\n" });
+    var home_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const home = home_buffer[0..try folder.realPath(io, &home_buffer)];
+    var path_buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+    const settings_path = try std.fmt.bufPrint(&path_buffers[0], "{s}/settings.conf", .{home});
+    const processes = try std.fmt.bufPrint(&path_buffers[1], "{s}/proc", .{home});
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const count = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00";
+    // When the count ends, from the last key on. Null for no count.
+    for ([_]kit.settings.ScreenTimeout{ .@"30s", .@"2min" }) |timeout| for ([_]?i64{ null, 5_000, 29_500, 32_000, 40_000, 110_000, 122_000 }) |ends_ms| {
+        errdefer std.debug.print("{t}, the count ended at {?d} ms\n", .{ timeout, ends_ms });
+        const values: kit.settings.Values = .{ .screen_timeout = timeout };
+        try kit.settings.save(io, settings_path, &values);
+        try folder.writeFile(io, .{ .sub_path = "brightness", .data = "45\n" });
+        if (ends_ms != null) try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = count });
+        var controls: kit.DeviceControls = .{ .io = io, .backlight = home, .settings_path = settings_path, .processes = processes, .environment = &environment };
+        var system: System = .{ .values = values, .controls = &controls };
+        send(&system, .tab, true);
+        system.tick(hold_ms);
+        send(&system, .tab, false);
+        // As in the main loop: first the backlight, and then the tick.
+        var now_ms: i64 = 0;
+        while (!controls.followIdle(now_ms, false)) : (now_ms += 100) {
+            if (ends_ms == now_ms) try folder.deleteFile(io, "proc/7/cmdline");
+            system.tick(100);
+            // Past its own timeout, the lock screen would ask for frames without a pause.
+            try std.testing.expect(!system.lock.?.dark and system.tickInterval().? > 0);
+            try std.testing.expect(now_ms < 300_000);
+        }
+        system.tick(100);
+        try std.testing.expect(system.lock.?.dark and system.tickInterval() == null);
+        const seconds: i64 = timeout.seconds().?;
+        try std.testing.expect(now_ms >= @max(seconds * 1000, if (ends_ms) |at| at + 14_000 else 0));
+        // The first key only lights it, and then two keys unlock as always.
+        try std.testing.expect(controls.wakes(.{ .key = .{ .named = .tab }, .down = true }, now_ms));
+        system.screenWoke();
+        system.tick(100);
+        try std.testing.expect(!system.lock.?.dark);
+        tap(&system, .tab);
+        tap(&system, .enter);
+        try std.testing.expect(system.lock == null);
+    };
 }
 
 test "a count to the end of the power keeps the screen lit" {

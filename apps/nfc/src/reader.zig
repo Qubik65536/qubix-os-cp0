@@ -67,6 +67,10 @@ pub const Simulator = struct {
     state: enum { read, missing, no_folder, unreadable } = .read,
     /// Images that were left out: their names are too long, or there were too many.
     long_names: usize = 0,
+    /// Images that couldn't be read, such as those of another user, and the first of them.
+    unread: usize = 0,
+    unread_buffer: [max_name]u8 = undefined,
+    unread_len: usize = 0,
     too_many: usize = 0,
     images: [max_tags]Image = undefined,
     count: usize = 0,
@@ -112,6 +116,11 @@ pub const Simulator = struct {
         return self.add(file_name, memory[0..length]);
     }
 
+    /// The first image that couldn't be read.
+    pub fn firstUnread(self: *const Simulator) []const u8 {
+        return self.unread_buffer[0..self.unread_len];
+    }
+
     /// Why there is no tag to tap, and so what to change. Null when there is one.
     pub fn problem(self: *const Simulator) ?[]const u8 {
         if (self.count > 0) return null;
@@ -119,10 +128,12 @@ pub const Simulator = struct {
             .missing => "The folder isn't there.",
             .no_folder => "It is a file, not a folder.",
             .unreadable => "The folder can't be read.",
-            .read => if (self.long_names > 0)
+            .read => if (self.unread > 0)
+                "The .tag files can't be read."
+            else if (self.long_names > 0)
                 std.fmt.comptimePrint("The names are longer than {d} bytes.", .{max_name})
             else
-                "The folder has no file that ends in .tag.",
+                "The folder has no .tag file.",
         };
     }
 
@@ -167,7 +178,15 @@ pub const Simulator = struct {
                 std.mem.swap(usize, &lengths[index], &lengths[index - 1]);
             }
         }
-        for (0..count) |index| _ = self.loadFile(io, folder, names[index][0..lengths[index]]);
+        for (0..count) |index| {
+            const name = names[index][0..lengths[index]];
+            if (self.loadFile(io, folder, name) != null) continue;
+            if (self.unread == 0) {
+                @memcpy(self.unread_buffer[0..name.len], name);
+                self.unread_len = name.len;
+            }
+            self.unread += 1;
+        }
     }
 
     pub fn tap(self: *Simulator, index: usize) void {
@@ -373,7 +392,7 @@ test "a folder without a tag to tap says what to change" {
     for ([_]struct { []const u8, usize, usize, usize, ?[]const u8 }{
         .{ "missing", 0, 0, 0, "The folder isn't there." },
         .{ "file", 0, 0, 0, "It is a file, not a folder." },
-        .{ "empty", 0, 0, 0, "The folder has no file that ends in .tag." },
+        .{ "empty", 0, 0, 0, "The folder has no .tag file." },
         .{ "long", 0, 1, 0, "The names are longer than 64 bytes." },
         .{ "both", 1, 1, 0, null },
         .{ "many", max_tags, 0, 2, null },
@@ -389,6 +408,19 @@ test "a folder without a tag to tap says what to change" {
         if (problem) |words| try std.testing.expectEqualStrings(words, test_folder.problem().?) else try std.testing.expect(test_folder.problem() == null);
         test_folder.tapNext();
         try std.testing.expectEqual(count > 0, test_folder.present != null);
+    }
+    // A file that can't be read isn't a missing one, and the others still work. A folder with the name of a file stands in for it,
+    // because root, who may run this, can read every file.
+    try directory.dir.createDirPath(io, "blocked/a.tag");
+    for ([_]bool{ false, true }) |has_other| {
+        if (has_other) try directory.dir.writeFile(io, .{ .sub_path = "blocked/b.tag", .data = "no image" });
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        test_folder = .{};
+        test_folder.load(io, try std.fmt.bufPrint(&buffer, "{s}/blocked", .{home}));
+        try std.testing.expectEqual(1, test_folder.unread);
+        try std.testing.expectEqualStrings("a.tag", test_folder.firstUnread());
+        try std.testing.expectEqual(@intFromBool(has_other), test_folder.count);
+        if (has_other) try std.testing.expect(test_folder.problem() == null) else try std.testing.expectEqualStrings("The .tag files can't be read.", test_folder.problem().?);
     }
     // A tag that comes later through "field" ends the problem.
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;

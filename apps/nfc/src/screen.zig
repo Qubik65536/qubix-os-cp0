@@ -1340,6 +1340,14 @@ pub const Nfc = struct {
         return ui.column().grow().justify(.end).child(row);
     }
 
+    /// Why the simulated reader has no tag to tap. Null when it has one, and for the real one.
+    fn sampleProblem(self: *const Nfc) ?[]const u8 {
+        return switch (self.reader) {
+            .simulated => |simulator| simulator.problem(),
+            .none, .device => null,
+        };
+    }
+
     fn waiting(self: *const Nfc, ui: *kit.Ui) void {
         if (self.password.isOpen()) {
             const body = ui.column().grow().child(ui.emptyState("The cap isn't set up yet.", .{}));
@@ -1357,7 +1365,7 @@ pub const Nfc = struct {
                 ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. You can write to it or edit what it holds after that." }),
                 self.actions(ui, ""),
             }),
-            .simulated => |simulator| if (simulator.problem()) |problem| ui.add(.{
+            .simulated => if (self.sampleProblem()) |problem| ui.add(.{
                 ui.emptyState("There are no sample tags.", .{ .detail = ui.print("{s} QUBIX_NFC_SIM names the folder. New and Share work without tags.", .{problem}) }),
                 self.actions(ui, ""),
             }) else ui.add(.{
@@ -1580,7 +1588,7 @@ pub const Nfc = struct {
         const chip = if (target_layout) |found| found.chip.name() else "tag";
         const room = if (target_layout) |found| type2.room(found) else 0;
         const texts: [3][]const u8 = switch (self.step) {
-            .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else .{ "Hold a tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
+            .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else if (self.sampleProblem()) |problem| .{ "There are no sample tags.", problem, "Esc goes back. Share by Tap works." } else .{ "Hold a tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
             .same => .{ "This tag already holds this message.", "Hold another one to write it there.", "Nothing to Write" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
             .reserved => .{ "NFC can't write to this tag safely.", "Some of its memory may be reserved.", "Not Written" },
@@ -1711,7 +1719,7 @@ pub const Nfc = struct {
                 &.{ .{ .key = "Ent", .action = "Open" }, .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
             else if (self.found == .tag)
                 &.{ .{ .key = "Tab", .action = "Info" }, .{ .key = "Esc", .action = "Back" } }
-            else if (self.reader == .simulated and self.reader.simulated.problem() == null)
+            else if (self.reader == .simulated and self.sampleProblem() == null)
                 &.{ .{ .key = "T", .action = "Tap" }, .{ .key = "Esc", .action = "Back" } }
             else
                 &.{.{ .key = "Esc", .action = "Back" }},
@@ -1744,7 +1752,7 @@ pub const Nfc = struct {
     fn help(self: *const Nfc, ui: *kit.Ui) void {
         // A simulated tag comes on T, as the first hint says until one was read.
         // Without sample tags it only does something for Share by Tap, where it is the phone.
-        const taps = self.reader == .simulated and self.view_kind != .compose and (self.view_kind == .tap or self.reader.simulated.problem() == null);
+        const taps = self.reader == .simulated and self.view_kind != .compose and (self.view_kind == .tap or self.sampleProblem() == null);
         if (taps and (self.view_kind != .read or self.found == .tag)) ui.help(&.{.{ .key = "T", .action = "Tap" }});
         switch (self.view_kind) {
             .read => {
@@ -2039,6 +2047,43 @@ test "without sample tags NFC says why, doesn't offer T, and New and Share still
     renderBoth(screen);
     _ = pressCharacter(screen, 'n');
     try std.testing.expectEqual(.kinds, screen.view_kind);
+}
+
+test "Write doesn't ask for a tag when there are no sample tags, and takes one that comes later" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const screen = startSamples();
+    test_simulator = .{};
+    test_simulator.load(io, home_buffer[0..try directory.dir.realPath(io, &home_buffer)]);
+    shareNote(screen, "hello");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.view_kind == .write and screen.step == .waiting);
+    try std.testing.expect(shows(screen, "There are no sample tags.") and shows(screen, "The folder has no .tag file."));
+    try std.testing.expect(!shows(screen, "Hold a tag near the cap.") and !shows(screen, "Waiting for a Tag"));
+    renderBoth(screen);
+    // Esc keeps the message, and Share by Tap works.
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(.share, screen.view_kind);
+    try std.testing.expect(screen.share_len > 0);
+    _ = pressNamed(screen, .down);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(.tap, screen.view_kind);
+    _ = pressNamed(screen, .esc);
+    // A tag that comes while Write waits is asked about like any other.
+    screen.method = .write;
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.view_kind == .write and screen.step == .waiting);
+    var samples = try std.Io.Dir.cwd().openDir(io, samplePath("tags", &test_paths[0]), .{});
+    defer samples.close(io);
+    var image: [4096]u8 = undefined;
+    try directory.dir.writeFile(io, .{ .sub_path = "new.tag", .data = try samples.readFile(io, "01-note.tag", &image) });
+    try directory.dir.writeFile(io, .{ .sub_path = "field", .data = "new.tag" });
+    screen.poll();
+    try std.testing.expectEqual(.overwrite, screen.step);
+    try std.testing.expect(!shows(screen, "There are no sample tags."));
 }
 
 test "long Chinese text wraps between characters, by the cells they take" {

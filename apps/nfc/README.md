@@ -104,7 +104,7 @@ After a question the app runs `xdg-open <address>` without a shell, for `http` a
 | --- | --- |
 | `cards.txt` in the Music Folder | It links tag IDs to album folders. The folder is `~/Music`, unless the system names another. |
 | `QUBIX_MUSIC` | It names another music folder. |
-| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. `--check` looks at the same folder, and then not at the chip. It takes up to 16 files with names of up to 64 bytes. When there is no tag, the app and `--check` say why. |
+| `QUBIX_NFC_SIM` | It names a folder of tag images in place of the chip. The key `t` puts the next one on the reader. `--check` looks at the same folder, and then not at the chip. It takes up to 16 files with names of up to 64 bytes. When there is no tag, the app and `--check` say why, and `--check` also counts files that it can't read. The app looks into the folder when it starts. For a tag that you add later, write its name into the file `field` of the folder. |
 | `QUBIX_OPENER` | It names a program in place of `xdg-open`. |
 | `QUBIX_HARDWARE` | `real` lets the app use a cap in the emulator, which leaves it alone otherwise. |
 

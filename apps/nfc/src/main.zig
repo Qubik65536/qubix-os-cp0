@@ -95,6 +95,7 @@ fn checkSamples(out: kit.caps.Check, folder: []const u8) void {
     out.line("samples", "{s}, not the chip", .{folder});
     if (simulator.problem()) |problem| out.line("problem", "{s}", .{problem});
     // With a problem these are the reason, and without one the other tags show.
+    if (simulator.unread > 0) out.line("left out", "{d} that can't be read. The first is {s}", .{ simulator.unread, simulator.firstUnread() });
     if (simulator.long_names > 0) out.line("left out", "{d} with a name longer than 64 bytes", .{simulator.long_names});
     if (simulator.too_many > 0) out.line("left out", "{d}, because only {d} fit", .{ simulator.too_many, readers.max_tags });
     for (simulator.images[0..simulator.count]) |*image| {
@@ -187,7 +188,7 @@ test "the check looks at the samples that are named, and then not at the chip" {
         // On the device, and also when the hardware is allowed on purpose.
         .{ samples, "", "01-note.tag: NTAG" },
         .{ samples, "real", "01-note.tag: NTAG" },
-        .{ home, "real", "The folder has no file that ends in .tag." },
+        .{ home, "real", "The folder has no .tag file." },
         // A wrong path never falls back to the chip.
         .{ "no-such-folder", "real", "The folder isn't there." },
         .{ "", "none", "not used here" },
