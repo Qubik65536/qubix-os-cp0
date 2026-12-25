@@ -82,13 +82,17 @@ pub const Command = struct {
     /// Starts a program. error.FileNotFound says that no program has that name, so that the
     /// screen can say what to install.
     pub fn start(io: std.Io, argv: []const []const u8, options: Options) std.process.SpawnError!Command {
-        return .{ .io = io, .child = try std.process.spawn(io, .{
-            .argv = argv,
-            .stdin = if (options.input) .pipe else .ignore,
-            .stdout = if (options.output) .pipe else .ignore,
-            .stderr = if (options.errors) .pipe else .ignore,
-            .pgid = if (options.own_group) 0 else null,
-        }) };
+        return .{
+            .io = io,
+            .child = try std.process.spawn(io, .{
+                .argv = argv,
+                .stdin = if (options.input) .pipe else .ignore,
+                .stdout = if (options.output) .pipe else .ignore,
+                .stderr = if (options.errors) .pipe else .ignore,
+                // Windows has no process groups.
+                .pgid = if (builtin.os.tag == .windows) null else if (options.own_group) 0 else null,
+            }),
+        };
     }
 
     /// Whether the program has not been stopped or waited for.

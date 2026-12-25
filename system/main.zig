@@ -75,7 +75,10 @@ fn capSeen() ?kit.cap_record.Seen {
 
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
-    if (arguments.len == 3 and std.mem.eql(u8, arguments[1], leaving.flag)) return leaving.run(init, arguments[2]);
+    // Only Linux ends the device around this program, and Windows can't wait for its signal.
+    if (builtin.os.tag != .windows) {
+        if (arguments.len == 3 and std.mem.eql(u8, arguments[1], leaving.flag)) return leaving.run(init, arguments[2]);
+    }
     started = init;
     // Removing an app runs apt, which only the device may.
     kit.apt.guard(init.environ_map);
