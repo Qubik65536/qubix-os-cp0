@@ -1,9 +1,19 @@
 #!/bin/sh
-# Turns the light of the display off as the last step before the device is off. systemd runs what is in this folder when
-# every program has ended and the card is closed, and says what comes next. So a dark screen means that the power
-# switch may be used, whatever the driver of the light does after this. For a restart the light stays on.
+# Makes the display black and turns its light off, as the last step before the device is off. systemd runs what is in this
+# folder when every program has ended and the card is closed, and says what comes next. So a dark screen means that the
+# power switch may be used. For a restart the picture and the light stay.
 case "$1" in
   poweroff | halt)
+    # On some devices the light comes back when its driver stops. Then at least no picture is left.
+    for screen in "${QUBIX_SCREEN:-/dev/fb_lcd}" "${QUBIX_SCREEN:-/dev/fb0}"; do
+      if [ -w "$screen" ]; then
+        # More than the display has, which takes what fits.
+        head -c 1000000 /dev/zero 2>/dev/null >"$screen"
+        # The kernel sends the picture to the display a moment later.
+        sleep 0.3
+        break
+      fi
+    done
     for light in "${QUBIX_LIGHTS:-/sys/class/backlight}"/*/brightness; do
       if [ -w "$light" ]; then echo 0 >"$light"; fi
     done

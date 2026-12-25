@@ -139,6 +139,7 @@ These are the names in Zig. C++, Rust and OCaml have the ticks and `focused`, an
 ### Keys Behind the Count
 
 When the device turns off or restarts, a number counts down over your app. Nobody sees what a key does there, so your app gets no presses.
+Its frames wait too, and the last one shows when the count has gone.
 Without `coveredKey` you have nothing to do. With it, in Zig, your app can still take a key, as Settings does with Esc:
 
 | Key | Where It Goes |

@@ -143,6 +143,7 @@ When it takes longer, the number counts up:
 > **Don't start with the power switch.** It cuts your apps off, and what they haven't saved is lost. The memory card is only
 > protected in a hurry. Use the switch alone only when the screen doesn't react any more.
 
+- **A black screen can still glow a little.** That is fine: the text has to be gone.
 - **To start again,** slide the power switch off, and then on.
 - **Editor** keeps unsaved text as a draft. A command that runs in Terminal ends.
 - **To change your mind,** press **Esc** in the menu. Once the number counts, it can't be stopped.

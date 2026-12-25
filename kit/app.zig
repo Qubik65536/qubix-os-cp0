@@ -246,6 +246,9 @@ var shown_length: usize = 0;
 /// How often the loop looks for an answer of the Pinyin program while it waits for one.
 const answer_step_ms = 10;
 
+/// How often it looks whether the count of Turn Off or Restart has gone, while a frame waits for that.
+const covered_step_ms = 100;
+
 /// The volume and brightness of the device, in the app that owns their keys: the system.
 fn controlsOf(app: anytype) ?*DeviceControls {
     if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
@@ -391,7 +394,10 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         }
         const settling = pinyin.settling();
         // Events that arrived together need only one frame.
-        if (needs_frame and !hidden and settling != .frame_and_keys and !host.hasPending()) {
+        const is_due = needs_frame and !hidden and settling != .frame_and_keys and !host.hasPending();
+        // Behind the count a frame waits, or the two would take turns on the display. It comes when the count has gone.
+        var is_behind = is_due and host.isCovered(io);
+        if (is_due and !is_behind) {
             canvas.setScale(environment.scale);
             help.draw(app, &canvas, environment.context());
             advice.draw(&canvas, &environment.theme);
@@ -402,12 +408,14 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
-                try host.present(io, frame[0..size]);
+                // The count can have come meanwhile.
+                is_behind = !try host.present(io, frame[0..size]);
                 @memcpy(shown_frame[0..size], frame[0..size]);
                 shown_length = size;
             }
-            needs_frame = false;
+            needs_frame = is_behind;
         }
+        if (is_behind) shown_length = 0;
         while (syncs > 0 and !host.hasPending()) : (syncs -= 1) {
             // With the tick interval, so that a test sees whether a resting app asks for time.
             var answer: [32]u8 = undefined;
@@ -433,6 +441,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (notice) |shown| if (!manual_clock) {
             timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
         };
+        if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
         if (settling != .nothing) {
             pinyin.wait(@intCast(@min(timeout_ms orelse answer_step_ms, answer_step_ms)));
@@ -543,7 +552,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
 }
 
 /// Linux asked the app to end. It saves as when it leaves the front, and an app that keeps programs open
-/// shows one last frame while they quit.
+/// shows one last frame while they quit, unless the count is there.
 fn farewell(io: std.Io, host: *Host, environment: *Environment, app: anytype) void {
     const App = std.meta.Child(@TypeOf(app));
     if (@hasDecl(App, "focused")) app.focused(false);
@@ -555,7 +564,7 @@ fn farewell(io: std.Io, host: *Host, environment: *Environment, app: anytype) vo
     help.draw(app, &canvas, environment.context());
     const size = canvas.frameSize();
     canvas.encodeRgb565(frame[0..size]);
-    host.present(io, frame[0..size]) catch {};
+    _ = host.present(io, frame[0..size]) catch false;
 }
 
 /// Runs the app until it quits or the host has gone.
@@ -1230,6 +1239,77 @@ test "behind the count a key does nothing but what the app wants of it, and whoe
             if (!heard.is_counting) try std.testing.expect(try count.tryLock(io, .exclusive));
         }
     }
+}
+
+/// An app that draws, and one last frame when Linux ends it.
+const Drawing = struct {
+    pub fn handleKey(_: *Drawing, _: events.KeyEvent) Action {
+        return .none;
+    }
+
+    pub fn view(_: *const Drawing, ui: *Ui) void {
+        ui.title("Drawing");
+    }
+
+    pub fn stopping(_: *Drawing) void {}
+};
+
+test "behind the count no app draws, and its frame comes without a key when the count has gone" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const counted = "The count.";
+    try directory.dir.writeFile(io, .{ .sub_path = "frame", .data = counted });
+    const Counting = struct {
+        /// The display, as the count has it open.
+        display: std.Io.File,
+        /// Closing it ends the app.
+        keys: std.Io.File,
+        was_alone: bool = false,
+        app_came: bool = false,
+
+        fn run(self: *@This()) void {
+            defer self.keys.close(io);
+            // Some looks of the app at the display.
+            io.sleep(.fromMilliseconds(3 * covered_step_ms), .awake) catch {};
+            self.was_alone = (self.display.length(io) catch 0) == counted.len;
+            self.display.unlock(io);
+            for (0..500) |_| {
+                self.app_came = (self.display.length(io) catch 0) > counted.len;
+                if (self.app_came) return;
+                io.sleep(.fromMilliseconds(10), .awake) catch {};
+            }
+        }
+    };
+    // Each program opens the display for itself.
+    const count = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+    defer count.close(io);
+    const display = try directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+    defer display.close(io);
+    try std.testing.expect(try count.tryLock(io, .exclusive));
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = display, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var app: Drawing = .{};
+    farewell(io, &host, &environment, &app);
+    try std.testing.expectEqual(counted.len, try count.length(io));
+
+    var counting: Counting = .{ .display = count, .keys = .{ .handle = ends[1], .flags = .{ .nonblocking = false } } };
+    const thread = try std.Thread.spawn(.{}, Counting.run, .{&counting});
+    try loop(io, &host, &environment, &app, false);
+    thread.join();
+    try std.testing.expect(counting.was_alone);
+    try std.testing.expect(counting.app_came);
+    // The app gives the display back after each frame, also after the last one.
+    try std.testing.expect(try count.tryLock(io, .exclusive));
+    count.unlock(io);
+    try count.setLength(io, 0);
+    farewell(io, &host, &environment, &app);
+    try std.testing.expect(try count.length(io) > 0);
+    try std.testing.expect(try count.tryLock(io, .exclusive));
 }
 
 /// A Listener with a screen of the Ui, for the tests of the help. O shows a screen with a help of its own.

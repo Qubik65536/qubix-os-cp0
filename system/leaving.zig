@@ -2,7 +2,7 @@
 //! package runs it: it goes on when Linux has ended Qubix OS already, and is among the last programs that Linux ends.
 //! See kit/leaving.zig.
 //!
-//! It draws over whatever is there. When the request comes to nothing, it is ended too, and then Qubix OS still runs and believes
+//! It draws over whatever is there, and the apps of the kit draw nothing while it has the display. When the request comes to nothing, it is ended too, and then Qubix OS still runs and believes
 //! that its own frame is on the display. So the count keeps the last frame of anybody else, and puts it back.
 //! That can't be the frame of another count, so only one of them has the display. It holds a lock on it.
 
@@ -25,8 +25,8 @@ fn isLastStep(io: std.Io, path: []const u8) bool {
     return std.mem.eql(u8, std.mem.trimEnd(u8, name, "\n"), last_step);
 }
 
-/// How often to look whether another count has ended.
-const other_ms = 100;
+/// How often to look whether another count has ended, or an app has written its frame.
+const other_ms = 20;
 
 // Too large for the stack.
 var canvas: kit.Canvas = .{};

@@ -16,7 +16,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [2. GPS](#2-gps) | It is open. | You need the LoRa cap with its antenna, or a GPS unit for the Grove port, and open sky. |
 | [3. Listener](#3-listener) | It is open. | You need the CC1101 cap, and something that sends at 433.92 MHz. |
 | [4. NFC](#4-nfc) | It is partly done. Reading a tag was tried. Writing, and sharing by tap with a phone, are open. | You need the CC1101 cap, two NTAG tags that you may overwrite, and a phone that reads tags. |
-| [5. Messages](#5-messages) | It is open. A turn of talk with the simulated radio was tried, but nobody has listened to it. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
+| [5. Messages](#5-messages) | It is partly done. Public works with the official apps, over LoRa and over Sub-GHz. Private channels and talk between two devices are open. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
 | [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone connects if it pairs with Keyboard before Music. | You need a laptop and a phone. |
 | [7. Installing in the Store](#7-installing-in-the-store) | It is partly done. Two steps are open. | You need a network, and your password. |
@@ -29,9 +29,9 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
 | [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
-| [17. Turn Off and Restart](#17-turn-off-and-restart) | It is open. | You need five minutes, and a watch. |
+| [17. Turn Off and Restart](#17-turn-off-and-restart) | It is partly done. Restart works. Turn Off is to try again after a fix. | You need ten minutes, and a watch. |
 | [18. The Tour with a Cap](#18-the-tour-with-a-cap) | It is open. | You need the CC1101 cap, and ten minutes. |
-| [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is open. | You need a cap, better both, and five minutes. |
+| [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is done. | You need a cap, better both, and five minutes. |
 
 ## Safety
 
@@ -708,24 +708,24 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 
 ## 17. Turn Off and Restart
 
-**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. Nobody
+**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. The [light of one device](5-hardware.md#checked-on-a-device) probably comes back at the end, so a black screen that glows is fine: the picture has to be gone. Nobody
 knows yet whether the power is really off then, or only the processor stops. **What can go
 wrong:** The device doesn't start. Then slide the power switch off, wait 10 seconds, and slide it on.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
-| 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | |
+| 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | It worked (Dec 24, 2026). |
 | 3 | Open Editor. | It offers your text as a draft. | |
-| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark, or if it stays lit. | |
+| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes black. Look in a dark room whether it still glows. | On one device the screen stayed lit (Dec 24, 2026). It is black since the fix, if the fix works. |
 | 5 | **Leave the switch on until the screen is dark.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
 | 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
 | 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
-| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. | |
+| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times (Dec 24, 2026). It is to try again after the fix. |
 | 10 | Open the stock launcher, choose Qubix there, and turn off with P. | The same as in step 4. | |
 
-**If the screen went dark and is lit again:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
+**If a picture or white comes after the black:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
 
 **If the screen never goes dark:** Wait three minutes, and then slide the switch off. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
 

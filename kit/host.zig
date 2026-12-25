@@ -80,25 +80,39 @@ pub const Host = union(enum) {
         }
     }
 
-    pub fn present(self: *Host, io: std.Io, frame: []const u8) !void {
-        switch (self.*) {
-            inline else => |*host| try host.present(io, frame),
-        }
-    }
-
-    /// Whether the count of Turn Off or Restart has the display, which it locks for itself (see system/leaving.zig). Then nobody sees
-    /// this app, and a key would change something behind the count.
-    pub fn isCovered(self: *const Host, io: std.Io) bool {
-        // There is no count, and a lock would keep the emulator from reading the frame.
-        if (builtin.os.tag == .windows) return false;
-        const display = switch (self.*) {
+    fn display(self: *const Host) std.Io.File {
+        return switch (self.*) {
             .emulator => |*emulator| emulator.framebuffer,
             .linux => |*linux| linux.framebuffer.file,
         };
-        // Apps share the lock, and only for this moment. A display without locks is never covered.
-        if (!(display.tryLock(io, .shared) catch return false)) return true;
-        display.unlock(io);
-        return false;
+    }
+
+    /// Asks for the display, which apps share and the count of Turn Off or Restart locks for itself (see system/leaving.zig).
+    /// `shared` has to be unlocked.
+    fn share(self: *const Host, io: std.Io) enum { shared, without_locks, covered } {
+        // There is no count, and a lock would keep the emulator from reading the frame.
+        if (builtin.os.tag == .windows) return .without_locks;
+        const is_shared = self.display().tryLock(io, .shared) catch return .without_locks;
+        return if (is_shared) .shared else .covered;
+    }
+
+    /// Shows the frame, unless the count has the display: the two would take turns on it. Returns whether it is shown.
+    /// The lock lasts until the frame is written, so the count can't begin in the middle of it.
+    pub fn present(self: *Host, io: std.Io, frame: []const u8) !bool {
+        const display_is = self.share(io);
+        if (display_is == .covered) return false;
+        defer if (display_is == .shared) self.display().unlock(io);
+        switch (self.*) {
+            inline else => |*host| try host.present(io, frame),
+        }
+        return true;
+    }
+
+    /// Whether the count has the display. Then nobody sees this app, and a key would change something behind the count.
+    pub fn isCovered(self: *const Host, io: std.Io) bool {
+        const display_is = self.share(io);
+        if (display_is == .shared) self.display().unlock(io);
+        return display_is == .covered;
     }
 
     /// Whether `next` would return at once.

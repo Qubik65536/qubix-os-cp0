@@ -14,10 +14,12 @@ A step is done when its tests pass, the documents match, and it was tried in the
 1. We rehearse the release once more, and try its downloads. The third rehearsal was good, but much has changed since the review.
 2. We ask the owner for a yes to the version tag. The [install guide](../1-using-qubix-os/1-install.md) already links to the release, so those links only work after it.
 
-Two tests of the owner are open:
+These tests of the owner are open:
 
 - **An iPhone and [Keyboard](4-apps/05-keyboard.md):** It connects now that it was paired with Keyboard first. The owner still tries Music after it, the last step in the [Hardware Tests](6-hardware-tests.md).
-- **Real caps:** The owner tried Public with the official apps, and no text arrived, because their old version only knows another frequency. It is to try again after their update, and between two devices.
+- **Turn Off:** The screen has to be black at the end, and Settings mustn't flicker through the count. Both have a [fix that is to try](6-hardware-tests.md#17-turn-off-and-restart).
+
+Public works with the official apps on real caps. Private channels between two devices are still to try.
 
 **How we decide** (set by the owner on Dec 22, 2026):
 
@@ -39,10 +41,9 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
 | [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a USB receiver. |
-| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. Messages and an updated official app haven't talked yet. |
-| [Turn Off and Restart](6-hardware-tests.md#17-turn-off-and-restart) from Home | Someone has to look at the device and slide the power switch. |
+| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. Messages talks to the official apps in Public, but private channels haven't been tried between two devices. |
+| [Turn Off](6-hardware-tests.md#17-turn-off-and-restart) | Someone has to look at the device and slide the power switch. |
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
-| [The Cap on the Lock Screen](6-hardware-tests.md#19-the-cap-on-the-lock-screen) | It needs a cap. |
 | The [Warning of a Low Battery](3-system/07-screen-lock-and-battery.md#low-battery) | The battery has to run down. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
@@ -120,6 +121,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | Messages uses the CC1101 cap too. Its public channel has the format, frequencies and settings of the official chat apps, so both can write to each other, and texts carry a name. Only simulated radios were tried. |
 | Dec 23 | Another agent reviewed `main` and reported 88 findings. We checked each one, and fixed those that were right. Apps don't overwrite or delete what they didn't make. A test, a lesson of the tour or the emulator uses no real hardware. Messages keeps a draft for each channel and sends with less power in North America and Australia. NFC shows every record. The licences of all parts come with each download. |
 | Dec 23 | After Turn Off, the screen of one of two devices stayed lit. Now Turn Off and Restart count down every second. Turn Off makes the screen dark as its last step, and Restart leaves it lit. This ran in a container, and is [still to try on both devices](6-hardware-tests.md#17-turn-off-and-restart). Messages names the version of the official apps that shares its public channel, and makes voices louder on the speaker. The Lock Screen shows the cap that an app has found. NFC makes and edits messages, overwrites a tag after a question, and lets a phone read them from the device. |
+| Dec 24 | No app draws while the count of Turn Off or Restart has the display, so Settings doesn't flicker through it. Turn Off fills the display with black before its light goes off, because on one device the light [comes back at the end](5-hardware.md#checked-on-a-device). |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

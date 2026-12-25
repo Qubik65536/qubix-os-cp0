@@ -1102,21 +1102,26 @@ let passwordless () =
   check "besides it, only the count of the seconds may be started and stopped"
     (Str_find.contains rule {|/^qubix-leaving@(off|restart)-[a-z]+-[0-9]+\.service$/.test(action.lookup("unit")) && /^(start|stop)$/.test(action.lookup("verb"))|})
 
-(* The light of the display goes off before the device does, and stays on for a restart. *)
+(* The display goes black and its light off before the device is off, and both stay for a restart. *)
 let dark_when_off () =
   with_stand_ins "dark" [] (fun ~at ~put ~run ->
       Unix.putenv "QUBIX_LIGHTS" (at [ "lights" ]);
+      Unix.putenv "QUBIX_SCREEN" (at [ "screen" ]);
       let script = Filename.concat (repository ()) "packaging/dark-when-off" in
       let after verb =
         put [ "lights"; "backlight"; "brightness" ] "75\n";
+        put [ "screen" ] "picture";
         let said, status = run script [ verb ] in
         check (verb ^ " says nothing") (said = "" && status = 0);
-        Files.read (at [ "lights"; "backlight"; "brightness" ])
+        (Files.read (at [ "lights"; "backlight"; "brightness" ]), Files.read (at [ "screen" ]))
       in
-      check "turning off is dark" (after "poweroff" = "0\n" && after "halt" = "0\n");
-      check "a restart stays lit" (after "reboot" = "75\n" && after "kexec" = "75\n");
+      let is_dark (light, picture) = light = "0\n" && String.length picture >= 320 * 170 * 2 && String.for_all (( = ) '\000') picture in
+      check "turning off is dark" (is_dark (after "poweroff") && is_dark (after "halt"));
+      check "a restart stays lit" (after "reboot" = ("75\n", "picture") && after "kexec" = ("75\n", "picture"));
       Files.remove (at [ "lights" ]);
-      check "a device without a light" (run script [ "poweroff" ] = ("", 0)))
+      Files.remove (at [ "screen" ]);
+      check "a device without a light or a display" (run script [ "poweroff" ] = ("", 0));
+      check "a display that isn't there is not made" (not (Sys.file_exists (at [ "screen" ]))))
 
 (* The settings of Wi-Fi's firmware, in a scratch folder in place of the system. *)
 let firmware () =
