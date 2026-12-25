@@ -61,6 +61,8 @@ pub const hardware = @import("hardware.zig");
 pub const helper = @import("helper.zig");
 /// Turning the device off, and the seconds that count down meanwhile. See leaving.zig.
 pub const leaving = @import("leaving.zig");
+/// The rules of a low battery.
+pub const low_battery = @import("low_battery.zig");
 /// The key codes of Linux, and what the keyboard of the device sends.
 pub const keyboard = @import("keyboard.zig");
 /// Where apps keep their files: the home folder, settings and state.
@@ -164,6 +166,7 @@ pub const Modal = ui.screens.Modal;
 /// Why a program didn't work: it couldn't start, or ended with an error at once.
 pub const Failure = child.Failure;
 pub const Leave = child.Leave;
+pub const LowBattery = event.LowBattery;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
 pub const Nav = ui.Nav;
@@ -365,5 +368,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_route, canvas, cap_record, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_route, canvas, cap_record, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

@@ -94,6 +94,7 @@ One event is one line on standard input. [event.zig](../../../kit/event.zig) is 
 | `modifiers shift sym`, `modifiers none` | They name the modifier keys that are down now. |
 | `screenshot saved`, `screenshot failed` | Fn+J has saved a picture, or couldn't. The kit says so for 1.5 s. |
 | `level volume 60`, `level muted 60`, `level brightness 60` | An orange key has set the level. The kit shows it for 1.5 s. |
+| `low_battery reminder 15`, `low_battery low`, `low_battery count 12`, `low_battery none` | They say what to show about a [low battery](07-screen-lock-and-battery.md#low-battery). The kit shows it, and Enter closes the reminder. |
 | `sync` | It is a question. The app answers `sync 16` or `sync none` once its frame shows every event before it, with the tick interval it asks for. |
 
 - **Answers:** An app writes two kinds of lines on its standard output: the answer to `sync`, and `example done` for its

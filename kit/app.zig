@@ -82,6 +82,10 @@
 //! the count. A key that was down before the count stays with handleKey: behind the count its repeats are dropped, and its
 //! release still comes.
 //!
+//! The runtime also shows what the system says about a low battery, and Enter closes its reminder. The system itself has `pub fn
+//! batteryEmpty(self: *App) void`, which runs when the device has to turn off, and `pub fn hidesBattery(self: *const App, warning:
+//! kit.LowBattery) bool` for a screen that no warning may cover.
+//!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
 //!
@@ -113,10 +117,8 @@ const widgets = @import("widgets.zig");
 
 /// How long the notice of a new volume or brightness stays.
 const notice_ms = 1500;
-/// The warning of a low battery asks for something, so it stays longer.
-const warning_ms = 4000;
-/// The charges, in percent, at which it comes.
-const low_battery = [_]u8{ 10, 5 };
+/// How often the loop looks at the count of an empty battery.
+const battery_step_ms = 250;
 
 /// What a key event asks for. Screens and apps return the same actions: a parent handles
 /// what concerns it, such as back, and returns the rest to the runtime.
@@ -190,6 +192,8 @@ pub const Environment = struct {
     scale: u8 = 1,
     /// This app gets the volume keys: see Program.takes_volume.
     takes_volume: bool = false,
+    /// What the system says about a low battery, for the app in front.
+    low_battery: events.LowBattery = .none,
 
     pub fn init() Environment {
         return .{ .theme = themes.BuiltIn.default.load() };
@@ -216,7 +220,12 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus, .hold, .level, .screenshot, .modifiers, .media => {},
+            .low_battery => |warning| self.low_battery = warning,
+            // The system says it again to the app that comes to the front.
+            .focus => |on| if (!on) {
+                self.low_battery = .none;
+            },
+            .tick, .sync, .hold, .level, .screenshot, .modifiers, .media => {},
         }
     }
 
@@ -313,27 +322,36 @@ fn needsFrameAfterTick(app: anytype) bool {
     return if (@hasDecl(std.meta.Child(@TypeOf(app)), "changed")) app.changed() else true;
 }
 
-/// Whether the battery has just become low. A change from 100 is the first reading, as in an app that
-/// starts, and no reason to warn again.
-fn becameLow(before: u8, status: *const widgets.DeviceStatus) bool {
-    if (before == 100 or status.charging or status.plugged) return false;
-    for (low_battery) |limit| if (before > limit and status.battery <= limit) return true;
-    return false;
+/// Follows the battery in the app that owns it: the system. Returns whether the device has to turn off, and the app was told.
+fn followBattery(app: anytype, environment: *Environment, now: i64) bool {
+    const App = std.meta.Child(@TypeOf(app));
+    const controls = controlsOf(app) orelse return false;
+    const was_dark = controls.is_dark;
+    _ = controls.followBattery(environment.status, now);
+    if (@hasDecl(App, "screenWoke")) if (was_dark and !controls.is_dark) app.screenWoke();
+    const is_empty = controls.isBatteryEmpty();
+    if (is_empty) {
+        controls.battery.told();
+        if (@hasDecl(App, "batteryEmpty")) app.batteryEmpty();
+    }
+    const warning = controls.battery.warning;
+    const is_hidden = @hasDecl(App, "hidesBattery") and app.hidesBattery(warning);
+    environment.low_battery = if (is_hidden) .none else warning;
+    return is_empty;
 }
 
-/// A notice of a new volume or brightness, of a screenshot or of a low battery, which the runtime shows
-/// over the app for a moment.
+/// A notice of a new volume or brightness, or of a screenshot, which the runtime shows over the app for a
+/// moment.
 const Notice = struct {
-    of: union(enum) { level: events.Level, screenshot: bool, battery: u8 },
+    of: union(enum) { level: events.Level, screenshot: bool },
     /// When it goes away, in milliseconds of the loop's clock.
     until: i64,
 
     /// Shows what a key of the system did, and tells the app of a level.
     fn show(notice: *?Notice, app: anytype, event: events.Event, now: i64) void {
-        notice.* = .{ .until = now + @as(i64, if (event == .battery) warning_ms else notice_ms), .of = switch (event) {
+        notice.* = .{ .until = now + notice_ms, .of = switch (event) {
             .level => |level| .{ .level = level },
             .screenshot => |saved| .{ .screenshot = saved },
-            .battery => |percent| .{ .battery = percent },
             else => return,
         } };
         if (@hasDecl(std.meta.Child(@TypeOf(app)), "levelChanged")) if (event == .level) app.levelChanged(event.level);
@@ -343,7 +361,6 @@ const Notice = struct {
         switch (self.of) {
             .level => |level| widgets.drawLevelNotice(target, theme, level),
             .screenshot => |saved| widgets.drawMessage(target, theme, if (saved) "Saved in screenshots." else "The screenshot wasn't saved."),
-            .battery => |percent| widgets.drawBatteryWarning(target, theme, percent),
         }
     }
 };
@@ -371,6 +388,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     // Esc or Tab while it is held, for the notice over the app.
     var hold: ?events.Hold = null;
     var notice: ?Notice = null;
+    // What the last frame says about the battery.
+    var warning: events.LowBattery = .none;
     // The time that "tick" events have brought, where they are the clock.
     var manual_ms: i64 = 0;
     // When the app got its last tick, while it wants any.
@@ -385,6 +404,14 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         };
         // The system's own screens go dark too.
         if (controlsOf(app)) |controls| _ = controls.followIdle(now, false);
+        if (followBattery(app, environment, now)) needs_frame = true;
+        if (!std.meta.eql(environment.low_battery, warning)) {
+            // The reminder gets the keys from here, and the app the releases of those it saw.
+            if (environment.low_battery == .reminder and warning != .reminder)
+                for (held.handOver().all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
+            warning = environment.low_battery;
+            needs_frame = true;
+        }
         if (pinyin.poll()) needs_frame = true;
         if (pinyin.takeNews()) {
             // The notice gets the keys from here, and the app the releases of those it saw.
@@ -405,6 +432,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 widgets.drawHoldNotice(&canvas, &environment.theme, shown)
             else if (notice) |shown|
                 shown.draw(&canvas, &environment.theme);
+            widgets.drawBatteryWarning(&canvas, &environment.theme, warning);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
@@ -441,6 +469,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (notice) |shown| if (!manual_clock) {
             timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
         };
+        if (warning == .count and controlsOf(app) != null and !manual_clock)
+            timeout_ms = @min(timeout_ms orelse battery_step_ms, battery_step_ms);
         if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
         if (settling != .nothing) {
@@ -457,9 +487,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             needs_frame = true;
             continue;
         };
-        const charge = environment.status.battery;
         environment.apply(event);
-        if (event == .battery and !hidden and becameLow(charge, &environment.status)) Notice.show(&notice, app, event, now);
+        if (event == .low_battery) continue;
         // Programs that run in the background get the time and the state from here.
         if (keeps_open) child.share(io, host, event, false);
         if (event == .sync) syncs += 1;
@@ -539,6 +568,13 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (is_covered) continue;
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
+            if (warning == .reminder) {
+                if (!key.is(.enter) or key.phase() != .press) continue;
+                if (controlsOf(app)) |controls| controls.battery.dismiss();
+                environment.low_battery = .none;
+                _ = held.handOver();
+                continue;
+            }
             if (advice.is_open) {
                 advice.handleKey(key);
                 if (!advice.is_open) _ = held.handOver();
@@ -770,17 +806,22 @@ test "a new volume or brightness shows a notice over the app for a moment, and a
     try std.testing.expectEqualSlices(u8, &shown, &other);
 }
 
-test "a battery that becomes low shows a warning over the app, not when it starts or on the charger" {
+test "an app shows what the system says about the battery, until it says otherwise or the app leaves the front" {
     var plain: [child.preview_size]u8 = undefined;
     var shown: [child.preview_size]u8 = undefined;
+    var other: [child.preview_size]u8 = undefined;
     try lastFrame("battery 50\n", &plain);
-    for ([_][]const u8{ "battery 50\nbattery 10\ntick 3999\n", "battery 9\nbattery 5\n", "battery 40\nbattery 3\n" }) |lines| {
-        try lastFrame(lines, &shown);
-        try std.testing.expect(!std.mem.eql(u8, &plain, &shown));
+    try lastFrame("low_battery low\ntick 60000\n", &shown);
+    for ([_][]const u8{ "low_battery reminder 15\n", "low_battery count 15\n", "low_battery count 14\n" }) |lines| {
+        try lastFrame(lines, &other);
+        try std.testing.expect(!std.mem.eql(u8, &plain, &other));
+        try std.testing.expect(!std.mem.eql(u8, &shown, &other));
+        shown = other;
     }
-    for ([_][]const u8{ "battery 50\nbattery 10\ntick 4000\n", "battery 9\n", "battery 9\nbattery 8\n", "battery 50\nplugged on\nbattery 10\n", "battery 50\nfocus off\nbattery 10\nfocus on\n" }) |lines| {
-        try lastFrame(lines, &shown);
-        try std.testing.expectEqualSlices(u8, &plain, &shown);
+    // The app doesn't warn by itself: the system knows what was said already.
+    for ([_][]const u8{ "battery 3\n", "low_battery low\nlow_battery none\n", "low_battery low\nfocus off\nfocus on\n", "low_battery reminder 15\nkey down enter\n" }) |lines| {
+        try lastFrame(lines, &other);
+        try std.testing.expectEqualSlices(u8, &plain, &other);
     }
 }
 
@@ -950,6 +991,26 @@ test "an app that takes the volume keys gets them, but not those for the brightn
     try std.testing.expectEqualStrings("a+m+m-l+l=l-", try listenIn(environment, orange_keys, &listener));
 }
 
+test "the reminder of the battery takes the keys until Enter, and the other warnings take none" {
+    var listener: Listener = .{};
+    // The app gets the release of the A, and nothing of the B and of the Enter that closes it.
+    try std.testing.expectEqualStrings("a+a-c+", try listen(
+        \\key down a
+        \\low_battery reminder 15
+        \\key up a
+        \\key down b
+        \\low_battery reminder 14
+        \\key up b
+        \\key down enter
+        \\key repeat enter
+        \\key up enter
+        \\key down c
+        \\
+    , &listener));
+    listener = .{};
+    try std.testing.expectEqualStrings("a+b+", try listen("low_battery low\nkey down a\nlow_battery count 9\nkey down b\n", &listener));
+}
+
 /// A system for the tests of the orange keys: it owns them, and keeps the levels in memory.
 const Owner = struct {
     heard: [32]u8 = undefined,
@@ -957,6 +1018,8 @@ const Owner = struct {
     controls: DeviceControls = .{ .io = std.testing.io },
     told: ?events.Level = null,
     leaves: usize = 0,
+    empties: usize = 0,
+    hides: bool = false,
 
     pub fn handleKey(self: *Owner, event: events.KeyEvent) Action {
         self.heard[self.count] = if (event.key == .character) event.key.character else @tagName(event.key.named)[0];
@@ -977,7 +1040,35 @@ const Owner = struct {
     pub fn levelChanged(self: *Owner, level: events.Level) void {
         self.told = level;
     }
+
+    pub fn batteryEmpty(self: *Owner) void {
+        self.empties += 1;
+    }
+
+    pub fn hidesBattery(self: *const Owner, _: events.LowBattery) bool {
+        return self.hides;
+    }
 };
+
+test "the system turns the device off once when the count is over, and never on the charger" {
+    const Case = struct { lines: []const u8, empties: usize, heard: []const u8 = "" };
+    for ([_]Case{
+        .{ .lines = "battery 3\ntick 14999\n", .empties = 0 },
+        .{ .lines = "battery 3\ntick 15000\ntick 60000\nbattery 2\ntick 60000\n", .empties = 1 },
+        .{ .lines = "battery 3\ntick 14000\nplugged on\ntick 60000\n", .empties = 0 },
+        .{ .lines = "battery 3\ntick 14000\nbattery 4\ntick 60000\n", .empties = 0 },
+        // Enter closes the reminder, and the next key is the app's.
+        .{ .lines = "battery 15\nkey down a\nkey up a\nkey down enter\nkey up enter\nkey down b\n", .empties = 0, .heard = "b" },
+    }) |case| {
+        var owner: Owner = .{};
+        try std.testing.expectEqualStrings(case.heard, try listen(case.lines, &owner));
+        try std.testing.expectEqual(case.empties, owner.empties);
+    }
+    // A screen that hides the reminder keeps its keys, and the reminder waits.
+    var owner: Owner = .{ .hides = true };
+    try std.testing.expectEqualStrings("a", try listen("battery 15\nkey down a\n", &owner));
+    try std.testing.expectEqual(events.LowBattery{ .reminder = 15 }, owner.controls.battery.warning);
+}
 
 test "the system changes the levels with the orange keys, and still hears them" {
     var owner: Owner = .{};

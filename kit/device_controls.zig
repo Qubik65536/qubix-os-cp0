@@ -10,6 +10,8 @@
 //! The screen timeout is here too: after that time without a key the backlight goes off, whatever is
 //! in front, and the first key only turns it on again.
 //!
+//! So is the watch over a low battery, which goes on whatever is in front: see low_battery.zig.
+//!
 //! In the emulator, and wherever wpctl or the backlight is missing, the levels are only kept and
 //! saved. QUBIX_WPCTL and QUBIX_BACKLIGHT name a stand-in for each, for tests.
 
@@ -19,9 +21,12 @@ const Job = @import("command.zig").Job;
 const events = @import("event.zig");
 const hardware = @import("hardware.zig");
 const leaving = @import("leaving.zig");
+const linux = @import("linux.zig");
+const low_battery = @import("low_battery.zig");
 const sameKey = @import("held_keys.zig").sameKey;
 const settings = @import("settings.zig");
 const Switches = @import("switches.zig").Switches;
+const DeviceStatus = @import("widgets.zig").DeviceStatus;
 
 const Values = settings.Values;
 const Dir = std.Io.Dir;
@@ -164,6 +169,10 @@ pub const DeviceControls = struct {
     is_dark: bool = false,
     /// The key that turned the backlight on. Until it comes up nothing gets a key.
     waking: ?events.Key = null,
+    /// What to say about a low battery.
+    battery: low_battery.Watch = .{},
+    /// Where Linux lists the battery, or null where only the events tell its charge.
+    power_supplies: ?[]const u8 = null,
 
     /// Finds what this computer has. The levels are those of the settings until `refresh`.
     pub fn init(io: std.Io, environment: *const std.process.Environ.Map, settings_path: ?[]const u8, values: *const Values) DeviceControls {
@@ -173,6 +182,7 @@ pub const DeviceControls = struct {
             .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null,
             .backlight = environment.get("QUBIX_BACKLIGHT") orelse if (is_device) default_backlight else null,
             .switches = if (is_device) .ofDevice(io) else .{ .io = io },
+            .power_supplies = if (is_device) linux.power_supplies else null,
             .settings_path = settings_path,
             .environment = environment,
             .levels = .of(values),
@@ -277,6 +287,35 @@ pub const DeviceControls = struct {
     fn turnOn(self: *DeviceControls) void {
         self.is_dark = false;
         self.writeBrightness() catch |err| std.log.info("can't turn the backlight on: {t}", .{err});
+    }
+
+    /// Follows the charge, and returns what to show. The count lights the screen, as someone has to see it.
+    pub fn followBattery(self: *DeviceControls, status: DeviceStatus, now_ms: i64) events.LowBattery {
+        const warning = self.battery.follow(status.battery, status.charging or status.plugged, now_ms);
+        if (warning == .count) {
+            if (self.is_dark) self.turnOn();
+            self.used_at = now_ms;
+        }
+        return warning;
+    }
+
+    /// Whether the count is over and the device has to turn off. The status is some seconds old, so the battery is asked once more:
+    /// the charger may have come, and a battery that doesn't answer is no reason to turn off.
+    pub fn isBatteryEmpty(self: *DeviceControls) bool {
+        if (!self.battery.isOver()) return false;
+        // Someone was faster, such as Settings. One count is enough.
+        if (leaving.isCounting(self.io, self.processes)) {
+            self.battery.told();
+            return false;
+        }
+        const path = self.power_supplies orelse return true;
+        if (Dir.cwd().openDir(self.io, path, .{ .iterate = true })) |opened| {
+            var supplies = opened;
+            defer supplies.close(self.io);
+            if (linux.readBattery(self.io, supplies) catch null) |found| if (low_battery.isEmpty(found.percent, found.plugged)) return true;
+        } else |_| {}
+        self.battery.doubt();
+        return false;
     }
 
     fn startJob(self: *DeviceControls, task: @FieldType(DeviceControls, "task"), arguments: []const []const u8) void {
@@ -783,6 +822,48 @@ test "the backlight goes off after the screen timeout, and the first key only tu
     // A program that ends leaves the screen on.
     controls.finish();
     try sample.expect("brightness", "100\n");
+}
+
+test "the count of an empty battery lights the screen, and asks the battery once more at its end" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.50\n", "45\n");
+    const folder = &sample.directory.dir;
+    for ([_][]const u8{ "proc/7", "supplies/bq" }) |name| try folder.createDirPath(Sample.io, name);
+    var processes_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    controls.processes = processes_buffer[0..try folder.realPathFile(Sample.io, "proc", &processes_buffer)];
+    var supplies_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    controls.power_supplies = supplies_buffer[0..try folder.realPathFile(Sample.io, "supplies", &supplies_buffer)];
+    try folder.writeFile(Sample.io, .{ .sub_path = "supplies/bq/type", .data = "Battery\n" });
+
+    const empty: DeviceStatus = .{ .battery = 3 };
+    controls.is_dark = true;
+    // A warning lets a dark screen be.
+    _ = controls.followBattery(.{ .battery = 4 }, 0);
+    try std.testing.expect(controls.is_dark);
+    const Case = struct { capacity: []const u8 = "2\n", status: []const u8 = "Discharging\n", is_empty: bool = false };
+    for ([_]Case{ .{ .is_empty = true }, .{ .status = "Charging\n" }, .{ .status = "Not charging\n" }, .{ .capacity = "40\n" }, .{ .capacity = "\n" } }) |case| {
+        try folder.writeFile(Sample.io, .{ .sub_path = "supplies/bq/capacity", .data = case.capacity });
+        try folder.writeFile(Sample.io, .{ .sub_path = "supplies/bq/status", .data = case.status });
+        controls.battery = .{};
+        _ = controls.followBattery(empty, 0);
+        try std.testing.expect(!controls.is_dark);
+        try std.testing.expect(!controls.isBatteryEmpty());
+        _ = controls.followBattery(empty, low_battery.count_ms);
+        try std.testing.expectEqual(case.is_empty, controls.isBatteryEmpty());
+        // Otherwise the count starts over, if the status still says so.
+        if (!case.is_empty) try std.testing.expectEqual(15, controls.followBattery(empty, low_battery.count_ms).count);
+    }
+    // The device turns off already.
+    controls.power_supplies = null;
+    controls.battery = .{};
+    _ = controls.followBattery(empty, 0);
+    _ = controls.followBattery(empty, low_battery.count_ms);
+    try std.testing.expect(controls.isBatteryEmpty());
+    try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+    try std.testing.expect(!controls.isBatteryEmpty());
+    try std.testing.expectEqual(events.LowBattery.low, controls.battery.warning);
 }
 
 test "whenever the count of Turn Off ends, the screen stays on long enough to see what is behind it" {

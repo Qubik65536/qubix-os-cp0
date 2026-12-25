@@ -349,6 +349,18 @@ pub const System = struct {
         if (self.lock) |*lock| lock.wake();
     }
 
+    /// The count of an empty battery is over: the device turns off.
+    pub fn batteryEmpty(self: *System) void {
+        if (self.power) |power| power.batteryEmpty(self.values.theme);
+    }
+
+    /// Whether a warning of the battery has to wait. The count of Turn Off says it all, and the Lock Screen has two keys of its own and
+    /// shows the charge.
+    pub fn hidesBattery(self: *const System, warning: kit.LowBattery) bool {
+        if (self.power) |power| if (power.isEnding()) return true;
+        return self.lock != null and warning != .count;
+    }
+
     /// Shows the volume and the brightness that the device has.
     fn showLevels(self: *System) void {
         if (self.controls) |controls| controls.levels.put(&self.values);
@@ -528,6 +540,11 @@ pub const System = struct {
                 self.held = .{ .key = .tab, .time_ms = hold_ms, .is_done = true };
             },
             .switcher => self.switcher = .init(self.open[0..self.open_count], id),
+            // The count goes on over Home, or the device turns off.
+            .battery => {
+                self.screen = .home;
+                self.quick = null;
+            },
         }
     }
 
@@ -1287,6 +1304,28 @@ test "a count to the end of the power keeps the screen lit" {
     power.stage = .menu;
     system.tick(20);
     try std.testing.expectEqual(1, controls.used_at);
+}
+
+test "an empty battery turns the device off without a question, over whatever shows" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var power: Power = .{ .io = std.testing.io, .program = "true", .processes = "/nowhere" };
+    var system: System = .{ .power = &power };
+    // An app has left the front for it.
+    system.left(.battery, 1, &.{});
+    try std.testing.expect(system.screen == .home);
+    send(&system, .tab, true);
+    system.tick(3000);
+    try std.testing.expect(system.lock != null);
+    // The Lock Screen keeps its keys, and the count shows over it.
+    try std.testing.expect(system.hidesBattery(.{ .reminder = 15 }) and system.hidesBattery(.low));
+    try std.testing.expect(!system.hidesBattery(.{ .count = 9 }));
+    system.batteryEmpty();
+    try std.testing.expect(power.isEnding() and power.choice == .turn_off);
+    try std.testing.expect(system.hidesBattery(.{ .count = 0 }));
+    // A second call doesn't ask again.
+    power.waited_ms = 5000;
+    system.batteryEmpty();
+    try std.testing.expectEqual(5000, power.waited_ms);
 }
 
 test "what was open is still there after unlocking" {

@@ -13,6 +13,8 @@
 //!     hold esc 900          hold off              level volume 60
 //!     screenshot saved      screenshot failed      modifiers shift sym    modifiers none
 //!     media play            media next             media previous
+//!     low_battery reminder 15                      low_battery count 12
+//!     low_battery low       low_battery none
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -36,6 +38,9 @@
 //!
 //! "media play" says that an orange key for the music was pressed while this app is in the background.
 //! In front an app gets the key itself.
+//!
+//! "low_battery reminder 15" says that 15% is left. The runtime shows it over the app, and Enter closes it. "low" is the warning that
+//! stays, and "count 12" says that the device turns off in 12 seconds. "none" takes them away. See low_battery.zig.
 //!
 //! "screenshot saved" says that Fn+J has saved a picture of the screen, and the runtime shows that
 //! too. See screenshot.zig.
@@ -149,6 +154,17 @@ pub const Hold = struct { key: enum { esc, tab }, ms: u32 };
 /// comes back with the sound.
 pub const Level = struct { kind: enum { volume, muted, brightness }, percent: u8 };
 
+/// What the system says about a low battery, and the app in front shows.
+pub const LowBattery = union(enum) {
+    none,
+    /// The charge that is left, in percent. It takes the keys until Enter closes it.
+    reminder: u8,
+    /// It stays until the charger comes.
+    low,
+    /// The seconds until the device turns off.
+    count: u8,
+};
+
 /// The orange keys for the music, for an app that plays in the background.
 pub const Media = enum {
     play,
@@ -196,6 +212,8 @@ pub const Event = union(enum) {
     level: Level,
     /// The system has saved a screenshot, or couldn't, and the app in front shows it.
     screenshot: bool,
+    /// The battery is low, or no longer.
+    low_battery: LowBattery,
     /// A modifier went down or came up.
     modifiers: Modifiers,
     /// A key for the music was pressed while another app is in front. See child.zig.
@@ -242,6 +260,7 @@ pub const Event = union(enum) {
             const percent = std.fmt.parseInt(u8, words.next() orelse "", 10) catch return error.UnknownEvent;
             return .{ .level = .{ .kind = level, .percent = @min(percent, 100) } };
         }
+        if (std.mem.eql(u8, kind, "low_battery")) return .{ .low_battery = try parseLowBattery(value, words.next()) };
         if (std.mem.eql(u8, kind, "modifiers")) return .{ .modifiers = try parseModifiers(value, &words) };
         if (std.mem.eql(u8, kind, "media")) return .{ .media = std.meta.stringToEnum(Media, value) orelse return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "screenshot")) {
@@ -269,6 +288,10 @@ pub const Event = union(enum) {
             .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
             .hold => |held| if (held) |hold| std.fmt.bufPrint(buffer, "hold {t} {d}\n", .{ hold.key, hold.ms }) else std.fmt.bufPrint(buffer, "hold off\n", .{}),
             .level => |level| std.fmt.bufPrint(buffer, "level {t} {d}\n", .{ level.kind, level.percent }),
+            .low_battery => |warning| switch (warning) {
+                .none, .low => std.fmt.bufPrint(buffer, "low_battery {t}\n", .{warning}),
+                .reminder, .count => |number| std.fmt.bufPrint(buffer, "low_battery {t} {d}\n", .{ warning, number }),
+            },
             .media => |key| std.fmt.bufPrint(buffer, "media {t}\n", .{key}),
             .screenshot => |saved| std.fmt.bufPrint(buffer, "screenshot {s}\n", .{if (saved) "saved" else "failed"}),
         } catch "";
@@ -281,6 +304,16 @@ fn parseClock(text: []const u8) ![2]u8 {
     const minute = std.fmt.parseInt(u8, text[3..5], 10) catch return error.UnknownEvent;
     if (hour > 23 or minute > 59) return error.UnknownEvent;
     return .{ hour, minute };
+}
+
+/// Reads "none", "low", "reminder" with the charge, or "count" with the seconds.
+fn parseLowBattery(kind: []const u8, number: ?[]const u8) !LowBattery {
+    if (std.mem.eql(u8, kind, "none")) return .none;
+    if (std.mem.eql(u8, kind, "low")) return .low;
+    const value = @min(std.fmt.parseInt(u8, number orelse "", 10) catch return error.UnknownEvent, 100);
+    if (std.mem.eql(u8, kind, "reminder")) return .{ .reminder = value };
+    if (std.mem.eql(u8, kind, "count")) return .{ .count = value };
+    return error.UnknownEvent;
 }
 
 /// Reads "shift fn", or "none".
@@ -341,6 +374,16 @@ test "key events are parsed" {
     try std.testing.expectEqual(Key{ .character = '+' }, plus.key);
     const ctrl_plus = (try Event.parse("key down ctrl++")).key;
     try std.testing.expect(ctrl_plus.ctrl and ctrl_plus.key.character == '+');
+}
+
+test "what the system says about a low battery is read as it was written" {
+    var buffer: [32]u8 = undefined;
+    for ([_]LowBattery{ .none, .low, .{ .reminder = 20 }, .{ .count = 0 } }) |warning| {
+        const event: Event = .{ .low_battery = warning };
+        try std.testing.expectEqual(event, try Event.parse(event.print(&buffer)));
+    }
+    for ([_][]const u8{ "low_battery", "low_battery reminder", "low_battery count x", "low_battery empty 3" }) |line|
+        try std.testing.expectError(error.UnknownEvent, Event.parse(line));
 }
 
 test "shift is reported, and a shifted letter is its capital" {

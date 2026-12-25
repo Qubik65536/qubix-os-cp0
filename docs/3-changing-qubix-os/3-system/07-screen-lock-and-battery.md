@@ -2,7 +2,7 @@
 
 This page says when the screen goes dark, how it locks, what Qubix OS says about a low battery, and how the device turns off.
 Source: [lock.zig](../../../system/lock.zig), [cube.zig](../../../system/cube.zig), [power.zig](../../../system/power.zig), [stopping.zig](../../../kit/stopping.zig),
-[device_controls.zig](../../../kit/device_controls.zig) and [app.zig](../../../kit/app.zig).
+[device_controls.zig](../../../kit/device_controls.zig), [low_battery.zig](../../../kit/low_battery.zig) and [app.zig](../../../kit/app.zig).
 
 ## What It Does Now
 
@@ -47,11 +47,24 @@ which is read every 5 seconds.
 
 ### Low Battery
 
-![Home has an orange 10% at the top right, and a notice says: Connect the charger: 10% is left.](../../pictures/battery-low.png)
+| Reminder | Warning | Count |
+| --- | --- | --- |
+| ![Low Battery says that 15% is left and to connect the charger, over Home. Enter closes it.](../../pictures/battery-low.png) | ![At 4%, Connect the charger stands in place of the title of Home.](../../pictures/battery-warning.png) | ![Low Battery says that the device turns off in 12 seconds, and that the charger stops it.](../../pictures/battery-count.png) |
 
-At 10%, and again at 5%, a notice shows for four seconds over whatever is in front. From 10% down the number at the top is in the
-highlight colour. On the charger there is neither. An official app can't show the notice, but the number is there when you are Home
-again.
+| Charge | What Happens |
+| --- | --- |
+| 20% to 6% | The **reminder** comes once and takes the keys until Enter closes it. It comes again after the charger, or after 5%. |
+| 5% | Nothing shows but the number at the top. |
+| 4% | The **warning** stays in place of the title. It takes no key. |
+| 3% or Less | The **count** goes from 15 seconds to 0, and then the device turns off as with [Turn Off](#turning-off-and-restarting). It takes no key, so you can still save something. |
+
+On the charger none of them shows, and the charger stops the count. So does a charge above 3%. From 20% down the number at the top is in the highlight colour.
+
+- **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer.
+- **The count lights a dark screen,** and shows over the Lock Screen too. The reminder waits until you unlock.
+- **An official app** can't show any of them. The reminder waits for Home. The count pauses the app and shows over Home, and the app is still open when the charger has come.
+- **Without Qubix OS around it,** as when the stock launcher starts one, an app of Qubix OS shows none. Only the system knows what was said already.
+- **If Linux refuses to turn off,** Power says why and the warning stays. The system asks once. It asks again after the charger or a better charge.
 
 ### Turning Off and Restarting
 
@@ -75,10 +88,14 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | `Was Radio + NFC` and `Not Checked` are said apart from `None`. | A cap is changed while the device is off. After a start nobody knows, and `None` beside a cap that is plugged in looks like a fault. |
 | Two keys unlock. | A pocket can't press them by accident. There is no password: the lock stops presses, not people. |
 | Opposite sides of the cube have the same colour. | You never see both, so three colours of the theme are enough. |
-| The battery notice comes at 10% and takes no key. | There is time to finish and to find the charger, and it never gets in the way of typing. |
-| The number stays in the highlight colour. | It tells also those who missed the notice. |
-| The notice makes no sound. | The device may be in a meeting or beside a bed. |
-| Qubix OS doesn't turn the device off by itself. | The gauge can be wrong, and work would be lost while there was charge left. Linux keeps its files whole through a loss of power. |
+| The charges and the 15 seconds are those of the stock launcher. | The owner chose them (Dec 24, 2026). The device then behaves the same with both launchers. |
+| Qubix OS turns an empty device off by itself. | Turn Off lets the apps save and closes the card. An empty battery cuts the power without either. |
+| Only the charger or a better charge stops the count, and no key does. | There is nothing to gain: the power would go soon anyway. |
+| The battery is asked once more at the end of the count. | What the system knows is up to 5 seconds old. The charger may have come. |
+| The reminder takes the keys. | It comes once, and nobody can miss it. |
+| The warning at 4% takes the place of the title, and doesn't blink. | It stays for minutes. The app, the clock and the charge have to stay readable, and each new frame costs power. |
+| No question about packages comes before it. | Nobody may be there to answer, and the power goes in any case. |
+| None of them makes a sound. | The device may be in a meeting or beside a bed. |
 | Turn Off and Restart are behind P on Home, and also in Settings. | They are needed each day, and Settings is four keys away. P is the first letter of Power, as A is of All Apps. |
 | The menu asks nothing more, but Settings does. | P and Enter are two presses on purpose. In Settings the row stands among switches that one changes quickly. |
 | The apps are asked to quit before Linux stops. | Linux would end them all at once with a signal, and Editor could lose the last seconds. |
@@ -155,7 +172,8 @@ the power. No app is asked.
   stock launcher comes back lit. In the emulator only the Lock Screen goes dark, as there is no backlight.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves, and with counts that end before and after the timeout.
 - **The cap** has tests for the record and for every text. It is still to try with a real one: see the [Hardware Tests](../6-hardware-tests.md#19-the-cap-on-the-lock-screen).
-- **Low battery** was tested headless. It is still to try on the device, with a battery that runs down.
+- **Low battery** has tests for each charge, for the charger at every moment, and for a kit app and an official app in front, with stand-ins for the apps and the battery. It is still to try on the device, with a
+  battery that runs down: see the [Hardware Tests](../6-hardware-tests.md#16-the-battery-warning).
 
 - **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
   its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).

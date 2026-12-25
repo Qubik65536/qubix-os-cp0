@@ -151,9 +151,10 @@ pub const Framebuffer = struct {
 
 /// What Linux knows about the device.
 const State = struct {
-    battery: u8 = 100,
+    // The charger goes first. A low charge that came before it would look like a battery without one, and bring a warning.
     charging: bool = false,
     plugged: bool = false,
+    battery: u8 = 100,
     wifi: u3 = 0,
     cap: events.Cap = .none,
     clock: [2]u8 = .{ 0, 0 },
@@ -173,7 +174,18 @@ const State = struct {
     }
 };
 
-fn readBattery(io: std.Io, supplies: Dir, state: *State) !void {
+/// The folder where Linux lists the battery and the charger.
+pub const power_supplies = "/sys/class/power_supply";
+
+pub const Battery = struct {
+    percent: u8,
+    charging: bool,
+    /// See DeviceStatus.plugged.
+    plugged: bool,
+};
+
+/// Reads the battery, or null when there is none that answers.
+pub fn readBattery(io: std.Io, supplies: Dir) !?Battery {
     var entries = supplies.iterate();
     while (try entries.next(io)) |entry| {
         var supply = supplies.openDir(io, entry.name, .{}) catch continue;
@@ -181,14 +193,15 @@ fn readBattery(io: std.Io, supplies: Dir, state: *State) !void {
         var buffer: [32]u8 = undefined;
         const kind = readText(io, supply, "type", &buffer) orelse continue;
         if (!std.mem.eql(u8, kind, "Battery")) continue;
-        state.battery = @intCast(@min(readNumber(io, supply, "capacity") orelse continue, 100));
+        const percent: u8 = @intCast(@min(readNumber(io, supply, "capacity") orelse continue, 100));
         const status = readText(io, supply, "status", &buffer) orelse "";
-        state.charging = std.mem.eql(u8, status, "Charging");
+        const charging = std.mem.eql(u8, status, "Charging");
         // On the charger, a full battery takes no current. The chip then says "Not charging", also
         // at 97% or so, until the level has dropped further.
-        state.plugged = state.charging or std.mem.eql(u8, status, "Not charging") or std.mem.eql(u8, status, "Full");
-        return;
+        const plugged = charging or std.mem.eql(u8, status, "Not charging") or std.mem.eql(u8, status, "Full");
+        return .{ .percent = percent, .charging = charging, .plugged = plugged };
     }
+    return null;
 }
 
 /// Bars for the signal in /proc/net/wireless, whose fourth column is the level in dBm.
@@ -433,10 +446,14 @@ pub const Linux = struct {
 
     fn readState(self: *Linux, io: std.Io, now_ms: i64) void {
         const cwd = Dir.cwd();
-        if (cwd.openDir(io, "/sys/class/power_supply", .{ .iterate = true })) |opened| {
+        if (cwd.openDir(io, power_supplies, .{ .iterate = true })) |opened| {
             var supplies = opened;
             defer supplies.close(io);
-            readBattery(io, supplies, &self.current) catch {};
+            if (readBattery(io, supplies) catch null) |battery| {
+                self.current.battery = battery.percent;
+                self.current.charging = battery.charging;
+                self.current.plugged = battery.plugged;
+            }
         } else |_| {}
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
@@ -595,16 +612,21 @@ test "the battery is found among the power supplies" {
     for ([_][]const u8{ "usb", "bq27220-0" }) |name| try supplies.dir.createDirPath(io, name);
     for (files) |file| try supplies.dir.writeFile(io, .{ .sub_path = file[0], .data = file[1] });
 
-    var state: State = .{};
-    try readBattery(io, supplies.dir, &state);
-    try std.testing.expectEqual(63, state.battery);
-    try std.testing.expect(state.charging and state.plugged);
+    try std.testing.expectEqual(Battery{ .percent = 63, .charging = true, .plugged = true }, (try readBattery(io, supplies.dir)).?);
     for ([_]struct { []const u8, bool }{ .{ "Discharging\n", false }, .{ "Not charging\n", true }, .{ "Full\n", true }, .{ "Unknown\n", false } }) |case| {
         try supplies.dir.writeFile(io, .{ .sub_path = "bq27220-0/status", .data = case[0] });
-        try readBattery(io, supplies.dir, &state);
-        try std.testing.expect(!state.charging);
-        try std.testing.expectEqual(case[1], state.plugged);
+        try std.testing.expectEqual(Battery{ .percent = 63, .charging = false, .plugged = case[1] }, (try readBattery(io, supplies.dir)).?);
     }
+    try supplies.dir.deleteFile(io, "bq27220-0/capacity");
+    try std.testing.expectEqual(null, try readBattery(io, supplies.dir));
+}
+
+test "the charger is reported before the charge" {
+    var reported: State = .{};
+    const current: State = .{ .battery = 15, .plugged = true };
+    try std.testing.expectEqual(Event{ .plugged = true }, reported.nextChange(current).?);
+    try std.testing.expectEqual(Event{ .battery = 15 }, reported.nextChange(current).?);
+    try std.testing.expectEqual(null, reported.nextChange(current));
 }
 
 test "the signal becomes bars" {

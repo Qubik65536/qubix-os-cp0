@@ -44,7 +44,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. Messages talks to the official apps in Public, but private channels haven't been tried between two devices. |
 | [Turn Off](6-hardware-tests.md#17-turn-off-and-restart) | Someone has to look at the device and slide the power switch. |
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
-| The [Warning of a Low Battery](3-system/07-screen-lock-and-battery.md#low-battery) | The battery has to run down. |
+| [Low Battery](6-hardware-tests.md#16-the-battery-warning), with the Turn Off at 3% | The battery has to run down. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
 
@@ -122,6 +122,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 23 | Another agent reviewed `main` and reported 88 findings. We checked each one, and fixed those that were right. Apps don't overwrite or delete what they didn't make. A test, a lesson of the tour or the emulator uses no real hardware. Messages keeps a draft for each channel and sends with less power in North America and Australia. NFC shows every record. The licences of all parts come with each download. |
 | Dec 23 | After Turn Off, the screen of one of two devices stayed lit. Now Turn Off and Restart count down every second. Turn Off makes the screen dark as its last step, and Restart leaves it lit. This ran in a container, and is [still to try on both devices](6-hardware-tests.md#17-turn-off-and-restart). Messages names the version of the official apps that shares its public channel, and makes voices louder on the speaker. The Lock Screen shows the cap that an app has found. NFC makes and edits messages, overwrites a tag after a question, and lets a phone read them from the device. |
 | Dec 24 | No app draws while the count of Turn Off or Restart has the display, so Settings doesn't flicker through it. Qubix OS sets the [pin of the display's light](5-hardware.md#checked-on-a-device) at the start, as the stock launcher does. Without that the screen stayed lit after Turn Off when Qubix OS had started with the device. |
+| Dec 24 | Qubix OS follows a low battery as the stock launcher does: a reminder from 20%, a warning at 4%, and a count at 3% after which the device [turns off by itself](3-system/07-screen-lock-and-battery.md#low-battery). It ran with stand-ins for the battery, and is [still to try](6-hardware-tests.md#16-the-battery-warning) on the device. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

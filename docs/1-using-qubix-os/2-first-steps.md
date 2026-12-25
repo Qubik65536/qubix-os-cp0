@@ -78,8 +78,15 @@ on.
 
 ### When the Battery Is Low
 
-At 10% and at 5% a notice says `Connect the charger: 10% is left.`, or 5%. The number at the top turns to the
-bright colour of the theme. Qubix OS doesn't turn the device off by itself, so save your work.
+| Battery | What You See |
+| --- | --- |
+| 20% or Less | A box says how much is left. Press Enter to close it. The number at the top turns to the bright colour of the theme. |
+| 4% | `Connect the charger.` stands in place of the title until you do. |
+| 3% or Less | A box counts down from 15 seconds. Then the device turns off by itself. Your apps save first. |
+
+![Low Battery says that the device turns off in 12 seconds, and that the charger stops it.](../pictures/battery-count.png)
+
+Connect the charger to stop the countdown. No key stops it.
 
 ## When Qubix Asks for Your Password
 

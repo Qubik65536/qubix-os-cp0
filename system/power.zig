@@ -102,6 +102,14 @@ pub const Power = struct {
         _ = self.job.?.startWith(&request.arguments(program, &self.service), null, request.patienceMs());
     }
 
+    /// The battery is empty. The power goes soon in any case, so no question comes first, also not while packages are installed.
+    pub fn batteryEmpty(self: *Power, theme: kit.BuiltInTheme) void {
+        if (self.isEnding()) return;
+        self.theme = theme;
+        self.choice = .turn_off;
+        self.go();
+    }
+
     fn choose(self: *Power) void {
         self.choice = @fromBackingInt(@as(@typeInfo(Choice).@"enum".tag_type, @intCast(self.menu.selected)));
         // Two counts would take turns on the screen, and a systemd that is slow with the first is slow with the second too.

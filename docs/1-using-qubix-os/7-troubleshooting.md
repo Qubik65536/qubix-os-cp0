@@ -33,7 +33,8 @@ This page says what to do about what you see. Messages are written as the screen
 | Letters come out as capitals or symbols. | Shift, Sym or Fn is locked. Tap it once. |
 | Nothing happens after holding Esc or Tab. | Hold it until the notice has counted down, 3 seconds. |
 | F, X, Z and C type letters instead of moving. | Hold Fn with them. |
-| `Connect the charger: 10% is left.` | Connect it, or save your work. Qubix OS doesn't turn the device off by itself. |
+| `Connect the charger.` | The battery is at 20% or less. Connect the charger, or save your work. At 3% the device turns off by itself. See [When the Battery Is Low](2-first-steps.md#when-the-battery-is-low). |
+| The device turned off by itself. | The battery was at 3% or less. Connect the charger, and switch the device on again. |
 | `The screenshot wasn't saved.` | See whether the storage is full: Settings, Device, Storage. |
 | There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. |
 

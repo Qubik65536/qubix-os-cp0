@@ -159,7 +159,7 @@ pub fn titleOverflow(title: []const u8) i32 {
 }
 
 /// From this charge down, in percent, its number has the highlight colour.
-const low_battery = 10;
+const low_battery = @import("low_battery.zig").reminder_from;
 
 /// A title, and its suffix, in title_room cells.
 pub fn fittedTitle(title: []const u8, how: TitleFit, buffer: *[4 * title_room]u8) []const u8 {
@@ -241,10 +241,31 @@ pub fn drawMessage(canvas: *Canvas, theme: *const Theme, text: []const u8) void 
     mono.draw(canvas, notice_left, notice.y + @divTrunc(notice.h - mono.cap_height, 2), text, theme.text);
 }
 
-/// The warning that the battery is low.
-pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, percent: u8) void {
-    var buffer: [message_room]u8 = undefined;
-    drawMessage(canvas, theme, std.fmt.bufPrint(&buffer, "Connect the charger: {d}% is left.", .{percent}) catch unreachable);
+const warning_box: Rect = .{ .x = 20, .y = content.y + 32, .w = canvases.width - 40, .h = 70 };
+/// Cells of a line in the box of a battery warning.
+const warning_room: usize = @intCast(@divTrunc(warning_box.w - 20, mono.advance));
+/// It takes the place of the title, so that it can stay without covering what the app shows. The clock and the charge stay too.
+const low_battery_text = "Connect the charger.";
+
+/// What the system says about a low battery.
+pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.LowBattery) void {
+    if (warning == .none) return;
+    if (warning == .low) {
+        canvas.fill(.{ .x = 0, .y = 0, .w = title_x + mono.measure(low_battery_text) + title_x, .h = title_bar_height }, theme.highlight);
+        return mono.draw(canvas, title_x, @divTrunc(title_bar_height - mono.cap_height, 2), low_battery_text, theme.background);
+    }
+    canvas.fill(warning_box, theme.tile);
+    canvas.stroke(warning_box, 1, theme.highlight);
+    const x = warning_box.x + 10;
+    var buffer: [warning_room]u8 = undefined;
+    const lines: [2][]const u8 = switch (warning) {
+        .reminder => |percent| .{ std.fmt.bufPrint(&buffer, "{d}% is left.", .{percent}) catch unreachable, low_battery_text },
+        .count => |seconds| .{ std.fmt.bufPrint(&buffer, "The device turns off in {d} s.", .{seconds}) catch unreachable, "Connect the charger to stop it." },
+        .none, .low => unreachable,
+    };
+    mono.draw(canvas, x, warning_box.y + 11, "Low Battery", theme.highlight);
+    for (lines, 0..) |line, row| mono.draw(canvas, x, warning_box.y + 31 + 17 * @as(i32, @intCast(row)), line, if (row == 0) theme.name else theme.text);
+    if (warning == .reminder) drawHintBar(canvas, theme, &.{.{ .key = "Ent", .action = "Close" }}, null);
 }
 
 /// The volume or the brightness that an orange key has just set. Without sound the bar is

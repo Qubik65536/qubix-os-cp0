@@ -62,6 +62,7 @@ const std = @import("std");
 const canvases = @import("canvas.zig");
 const device_controls = @import("device_controls.zig");
 const DeviceControls = device_controls.DeviceControls;
+const DeviceStatus = @import("widgets.zig").DeviceStatus;
 const Environment = @import("app.zig").Environment;
 const events = @import("event.zig");
 const Event = events.Event;
@@ -113,6 +114,8 @@ pub const Leave = enum {
     lock,
     /// Fn+Tab was pressed. The program is paused.
     switcher,
+    /// The battery is empty, and the system has to turn the device off or to show the count. The program is paused.
+    battery,
 };
 
 /// An open program, as the app that keeps it sees it.
@@ -447,7 +450,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus, .hold, .level, .screenshot, .modifiers, .media => "",
+        .key, .sync, .focus, .hold, .level, .screenshot, .modifiers, .media, .low_battery => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };
@@ -759,6 +762,21 @@ fn isSystemsKey(slot: *const Slot, event: Event) bool {
     return !(slot.takes_volume and device_controls.isVolumeKey(event.key));
 }
 
+/// Follows the battery while a program is in front. A kit app shows each change itself. Returns whether the program has to leave the
+/// front: the battery is empty, or a foreign program, which can't show the count, would hide it.
+fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls, status: DeviceStatus, told: *events.LowBattery, now: i64) bool {
+    const was_dark = controls.is_dark;
+    const warning = controls.followBattery(status, now);
+    if (was_dark and !controls.is_dark) grabKeyboard(host, false);
+    if (slot.foreign) {
+        if (warning == .count and canSignal(slot)) return true;
+    } else if (!std.meta.eql(warning, told.*)) {
+        told.* = warning;
+        passEvent(io, slot.pipe, .{ .low_battery = warning });
+    }
+    return controls.isBatteryEmpty();
+}
+
 /// Gives a foreign program the screen until it quits or a key takes it out of the front. It has the
 /// keyboard itself, and gets a tap and every other key from there. All that the system's keys do to
 /// one is here, as they may change:
@@ -770,13 +788,19 @@ fn isSystemsKey(slot: *const Slot, event: Event) bool {
 /// - The keys for the volume and the brightness act, without a notice: the program can't show one.
 /// - Fn+J saves a screenshot, and the backlight blinks.
 /// - After the screen timeout the backlight goes off, and the first key only turns it on.
+/// - The count of an empty battery pauses it, as it can't show one.
 fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
     var held: ?Hold = null;
+    var told: events.LowBattery = .none;
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         if (controls) |owned| {
             owned.poll();
             if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
+            if (followBattery(io, host, slot, owned, environment.status, &told, now)) {
+                pause(io, host, slot, false);
+                return outcomeOf(slot, .battery);
+            }
         }
         if (held) |key| if (now - key.at >= foreign_hold_ms) {
             // One hold acts once, also when the program can't be reached.
@@ -828,11 +852,19 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     var told_at: ?i64 = null;
     var esc_down_at: ?i64 = null;
     var quit_by: ?i64 = null;
+    // What the program shows about the battery.
+    var told: events.LowBattery = .none;
+    // An app that opens another one passes on what the system told it.
+    if (controls == null and environment.low_battery != .none) passEvent(io, slot.pipe, .{ .low_battery = environment.low_battery });
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         if (controls) |owned| {
             owned.poll();
             if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
+            if (followBattery(io, host, slot, owned, environment.status, &told, now)) {
+                pause(io, host, slot, false);
+                return outcomeOf(slot, .battery);
+            }
         }
         if (quit_by) |deadline| if (now >= deadline) {
             signal(pid, false, .kill);
@@ -876,8 +908,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         environment.apply(event);
         share(io, host, event, slot.takes_volume);
-        // On Linux a program opened by an app has no other way to hear of a hold or a level.
-        if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot.pipe, event);
+        // On Linux a program opened by an app has no other way to hear of a hold, a level or a low battery.
+        if ((event == .hold or event == .level or event == .screenshot or event == .low_battery) and !slot.gets_events) passEvent(io, slot.pipe, event);
         if (isSystemsKey(slot, event)) {
             if (controls) |owned| if (useSystemKey(io, host, owned, event.key)) |shown| passEvent(io, slot.pipe, shown);
             continue;
@@ -887,6 +919,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             continue;
         }
         if (event != .key) continue;
+        // The program closes its reminder by itself.
+        if (told == .reminder and event.key.is(.enter) and event.key.phase() == .press) if (controls) |owned| owned.battery.dismiss();
         if (isSwitchKey(event.key)) {
             if (!event.key.down) continue;
             pause(io, host, slot, false);
@@ -1272,6 +1306,70 @@ test "holding Tab pauses a foreign program, and opening it again goes on where i
     try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "stop", .data = "" });
     try std.testing.expectEqual(Outcome{ .leave = .quit, .id = id }, try bench.run(program));
     try std.testing.expectEqual(0, bench.size("ended"));
+}
+
+test "a kit app in front hears of a low battery, and leaves the front when the count is over" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    var program = try bench.script("app.sh",
+        \\echo ready > ready
+        \\while read -r line; do
+        \\  case "$line" in low_battery*|focus*) echo "$line" >> heard;; esac
+        \\done
+        \\
+    , &arguments);
+    program.foreign = false;
+    const slot = try bench.begin(program, "ready");
+    const id = slot.id;
+    var controls: DeviceControls = .{ .io = Bench.io };
+    // Enter closes the reminder, and the rest comes in its order.
+    try bench.send("battery 15\nkey down enter\nkey up enter\nbattery 14\nbattery 4\nbattery 3\n");
+    const Later = struct {
+        /// The count that the app shows began long ago.
+        fn empty(running: *Bench, watch: *@FieldType(DeviceControls, "battery")) void {
+            var buffer: [4096]u8 = undefined;
+            for (0..1000) |_| {
+                const heard = running.directory.dir.readFile(Bench.io, "heard", &buffer) catch "";
+                if (std.mem.indexOf(u8, heard, "count") != null) break;
+                Bench.io.sleep(.fromMilliseconds(10), .awake) catch {};
+            }
+            @atomicStore(i64, &watch.counts_from, 0, .seq_cst);
+        }
+    };
+    const thread = try std.Thread.spawn(.{}, Later.empty, .{ &bench, &controls.battery });
+    defer thread.join();
+    const outcome = try front(Bench.io, &bench.host, &bench.environment, slot, true, &controls);
+    try std.testing.expectEqual(Outcome{ .leave = .battery, .id = id }, outcome);
+    try std.testing.expect(controls.battery.isOver() and slot.paused);
+    // It was paused before it read the last lines.
+    try std.testing.expect(endProgram(Bench.io, id));
+    try bench.expectText("heard", "low_battery reminder 15\nlow_battery none\nlow_battery low\nlow_battery count 15\nlow_battery count 0\nfocus off\n");
+}
+
+test "the count of an empty battery takes a foreign program out of the front at once, and a warning doesn't" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    const program = try bench.script("app.sh", beating, &arguments);
+    const slot = try bench.begin(program, "beats");
+    const id = slot.id;
+    var controls: DeviceControls = .{ .io = Bench.io };
+    // The Enter is the program's own: the reminder waits for Home.
+    bench.environment.status.battery = 15;
+    try bench.send("key down enter\nkey up enter\nkey down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try front(Bench.io, &bench.host, &bench.environment, slot, true, &controls)).leave);
+    try std.testing.expectEqual(events.LowBattery{ .reminder = 15 }, controls.battery.warning);
+
+    bench.environment.status.battery = 3;
+    const outcome = try open(Bench.io, &bench.host, &bench.environment, program, true, &controls);
+    try std.testing.expectEqual(Outcome{ .leave = .battery, .id = id }, outcome);
+    try std.testing.expect(controls.battery.warning == .count and controls.battery.warning.count > 0);
+    try std.testing.expect(!try bench.grows("beats"));
 }
 
 test "Fn+Tab pauses a foreign program, and it ends before another one opens" {

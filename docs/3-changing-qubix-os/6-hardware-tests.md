@@ -698,13 +698,16 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 
 ## 16. The Battery Warning
 
-**You need** a device whose battery is below 20%, without a cable. ADB is off then.
+**You need** a device whose battery is a little above 20%, without a cable, and time until it is empty. ADB is off then. Save your work first: the device turns off at the end.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Unplug the device and use it until the battery is at 10%. | A notice at the bottom says that you should connect the charger. It goes away by itself. | |
-| 2 | Go on until 5%. | The notice comes once more. | |
-| 3 | Plug in the charger. | A bolt is beside the battery at the top. | |
+| 1 | Unplug the device, open Editor and use it until the battery is at 20%. | A box says that 20% is left. Typing does nothing until Enter closes it. It doesn't come back at 19%. | |
+| 2 | Plug in the charger for a minute, and unplug it. | A bolt is beside the battery meanwhile. After it the box comes once more. Close it. | |
+| 3 | Go on until 4%. | `Connect the charger.` stands in place of the title. You can still type. | |
+| 4 | Go on until 3%, and plug in the charger during the countdown. | A box counts down from 15 seconds. It goes away within 5 seconds, and the device stays on. | |
+| 5 | Unplug the charger, open an official app, and wait. | The app makes way for Home, which counts down from 15 again. Then the device turns off as with Turn Off, and the screen is dark at the end. | |
+| 6 | Connect the charger, switch the device on, and open Editor. | The text is still there. | |
 
 ## 17. Turn Off and Restart
 
