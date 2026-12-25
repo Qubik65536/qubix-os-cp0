@@ -91,7 +91,8 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | A new Turn Off or Restart waits until the count of the last one has gone. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting. |
-| It turns black, and its light goes off. | On one device the light comes back with the end of its driver. A number that stays on a lit screen would look like a device that hangs. |
+| It turns black, and its light goes off. | Should the light stay on after all, a number on it would look like a device that hangs. |
+| After Restart the light stays on until the device starts again. | Only Turn Off may look like the sign for the power switch. |
 | `The card is closing.` shows only in the last step of Linux. A count that is taken back leaves the screen as it was. | Every end of the count said it before, also after a refusal. On a device that still runs, the screen timeout would then have made it dark. |
 | Nothing takes Turn Off back once Linux has agreed. | Linux has no way to stop it halfway, with half of its services gone. Esc leaves the menu before. |
 | Without the program for it, as in the emulator, nothing is turned off. | It must not turn your computer off. |
@@ -133,7 +134,7 @@ it gives the network that it marks as associated.
 4. systemd stops the other services. The leaving service goes on, as it has no `Conflicts=shutdown.target`: it draws the same screen once a second.
    Its name has the choice, the theme and the time of the request, so the number doesn't jump.
 5. When only it is left, systemd becomes `systemd-shutdown` and ends it too. The count sees this in the name of the first process. Only then it draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
-6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it fills the display with black and sets the backlight to 0. Then the kernel stops its drivers and turns off.
+6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it fills the display with black, sets the [pin of the light](../5-hardware.md#checked-on-a-device) low, and then the backlight to 0. For Restart it sets that pin high, so the screen stays lit. Then the kernel stops its drivers, and turns off or starts again.
 
 Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
 
@@ -141,16 +142,16 @@ Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over
 
 **The test copy** has neither the service nor `qubix-dark`, unless the package is installed too. Its number stops when Linux ends it.
 
-**Why the step 6 has two parts:** On one device the screen went dark after Turn Off, and on another it stayed lit, with the same version. A backlight of 0 alone didn't change that.
-The likely reason is the [pin of the light](../5-hardware.md#checked-on-a-device): on the lit device it goes high whenever the dimming stops, which is what 0 does, and what the kernel's drivers do once more
-at the end. The black picture doesn't need the light. The light can still glow behind it. Only setting that pin low would end this, and nobody has tried it yet.
+**Why the step 6 sets the pin:** A backlight of 0 stops the dimming, and so do the kernel's drivers at the end. Then the pin of the light has the level that it rests at.
+The device starts with a high one, which is lit. The stock launcher sets it low at each start. When Qubix OS started with the device in its place, nobody did, so the screen stayed lit after Turn Off.
+Now Qubix OS [sets it low at the start](20-launcher-and-package.md#the-parts-of-the-package) too, so the screen timeout also turns the light off.
 
 **The power switch** alone is an emergency stop. The device's [driver for it](../5-hardware.md#checked-on-a-device) only writes what waits, makes the card read-only and cuts
 the power. No app is asked.
 
 ## Tested
 
-- **The timeout** was tested on the device, on Home, in Files, in Camera and in an official app, by the brightness that Linux reports. Whether the light itself is off then is [to check](../5-hardware.md#to-check). When Qubix OS is stopped while it is dark, the
+- **The timeout** was tested on the device, on Home, in Files, in Camera and in an official app, by the brightness that Linux reports. Since the light's pin is set at the start, the pin itself is low then too (Dec 24, 2026). When Qubix OS is stopped while it is dark, the
   stock launcher comes back lit. In the emulator only the Lock Screen goes dark, as there is no backlight.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves, and with counts that end before and after the timeout.
 - **The cap** has tests for the record and for every text. It is still to try with a real one: see the [Hardware Tests](../6-hardware-tests.md#19-the-cap-on-the-lock-screen).
@@ -165,7 +166,7 @@ the power. No app is asked.
 - **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
   stop. The number went on through these seconds, the last text came, and then the light was 0. After Restart it stayed on. A user without root could start
   this service, and no other (Dec 23, 2026). A count that was stopped put back the frame from before, for both choices, and only a real end of
-  the container showed `The card is closing.` (Dec 24, 2026). On a device, Restart worked. Turn Off left the screen lit before the black picture came, and is to try again: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
+  the container showed `The card is closing.` (Dec 24, 2026). On a device, Restart worked. Turn Off left the screen lit before the pin of the light was set. The step of `qubix-dark` was run by hand since, without turning off: for Turn Off the picture was black and the pin low, and for Restart the picture stayed and the pin was high. A real Turn Off is to try again: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 - **Turn Off and Restart from Settings** ran in a container, with every change of the display recorded for 6 seconds, while the battery changed and Qubix OS was asked to end. Before the fix the display changed 10 times,
   three of them to a frame of Settings or Home. Now it changes 7 times, once for each number, as from Home. After a refusal Settings was back within 0.02 seconds (Dec 24, 2026).
 

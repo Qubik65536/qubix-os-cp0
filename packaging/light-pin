@@ -1,0 +1,17 @@
+#!/bin/sh
+# Sets the level that the pin of the display's light rests at while nothing dims it: "low" is dark, "high" is lit. A
+# brightness of 0 stops the dimming, and so do the drivers when Linux ends. The device starts with it high. The stock
+# launcher sets it low at each start, on the same line of the same chip.
+case "${1:-}" in
+  low) level=0 ;;
+  high) level=1 ;;
+  *)
+    echo "usage: light-pin low|high" >&2
+    exit 2
+    ;;
+esac
+# The number of the chip can change from one start to the next, but its name doesn't.
+chip=$(gpiodetect 2>/dev/null | sed -n 's/^\([^ ]*\) \[m5ioe1\].*/\1/p')
+if [ -z "$chip" ]; then exit 0; fi
+# With 0 it sets the level and ends. The chip keeps it until its power goes.
+exec gpioset -t 0 -c "$chip" "9=$level"

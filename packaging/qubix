@@ -110,9 +110,11 @@ light_up() {
   done
 }
 
-# The device starts with the brightness of its hardware. The stock launcher then sets the one that was chosen, or
-# all of it, and so does Qubix when it is the one that starts.
+# The device starts with the brightness of its hardware, and with a light that a brightness of 0 doesn't turn off. The
+# stock launcher then sets the pin of the light, and the brightness that was chosen or all of it. So does Qubix when it is
+# the one that starts.
 restore_light() {
+  /usr/lib/qubix/light-pin low || echo "qubix: The light of the display may stay on when the screen is dark." >&2
   percent=$(sed -n 's/^brightness \([0-9][0-9]*\)$/\1/p' "$HOME/.config/qubix/settings.conf" 2>/dev/null | tail -n 1) || true
   for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ]; then echo $(($(cat "$light/max_brightness") * ${percent:-100} / 100)) >"$light/brightness" || true; fi

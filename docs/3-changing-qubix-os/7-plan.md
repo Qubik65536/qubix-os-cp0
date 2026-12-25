@@ -17,7 +17,7 @@ A step is done when its tests pass, the documents match, and it was tried in the
 These tests of the owner are open:
 
 - **An iPhone and [Keyboard](4-apps/05-keyboard.md):** It connects now that it was paired with Keyboard first. The owner still tries Music after it, the last step in the [Hardware Tests](6-hardware-tests.md).
-- **Turn Off:** The screen has to be black at the end, and Settings mustn't flicker through the count. Both have a [fix that is to try](6-hardware-tests.md#17-turn-off-and-restart).
+- **Turn Off:** The screen has to be dark at the end, and Settings mustn't flicker through the count. Both have a [fix that is to try](6-hardware-tests.md#17-turn-off-and-restart).
 
 Public works with the official apps on real caps. Private channels between two devices are still to try.
 
@@ -121,7 +121,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | Messages uses the CC1101 cap too. Its public channel has the format, frequencies and settings of the official chat apps, so both can write to each other, and texts carry a name. Only simulated radios were tried. |
 | Dec 23 | Another agent reviewed `main` and reported 88 findings. We checked each one, and fixed those that were right. Apps don't overwrite or delete what they didn't make. A test, a lesson of the tour or the emulator uses no real hardware. Messages keeps a draft for each channel and sends with less power in North America and Australia. NFC shows every record. The licences of all parts come with each download. |
 | Dec 23 | After Turn Off, the screen of one of two devices stayed lit. Now Turn Off and Restart count down every second. Turn Off makes the screen dark as its last step, and Restart leaves it lit. This ran in a container, and is [still to try on both devices](6-hardware-tests.md#17-turn-off-and-restart). Messages names the version of the official apps that shares its public channel, and makes voices louder on the speaker. The Lock Screen shows the cap that an app has found. NFC makes and edits messages, overwrites a tag after a question, and lets a phone read them from the device. |
-| Dec 24 | No app draws while the count of Turn Off or Restart has the display, so Settings doesn't flicker through it. Turn Off fills the display with black before its light goes off, because on one device the light [comes back at the end](5-hardware.md#checked-on-a-device). |
+| Dec 24 | No app draws while the count of Turn Off or Restart has the display, so Settings doesn't flicker through it. Qubix OS sets the [pin of the display's light](5-hardware.md#checked-on-a-device) at the start, as the stock launcher does. Without that the screen stayed lit after Turn Off when Qubix OS had started with the device. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

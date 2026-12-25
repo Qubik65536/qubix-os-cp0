@@ -2,9 +2,10 @@
 # Makes the display black and turns its light off, as the last step before the device is off. systemd runs what is in this
 # folder when every program has ended and the card is closed, and says what comes next. So a dark screen means that the
 # power switch may be used. For a restart the picture and the light stay.
+pin="${QUBIX_LIGHT_PIN:-/usr/lib/qubix/light-pin}"
 case "$1" in
   poweroff | halt)
-    # On some devices the light comes back when its driver stops. Then at least no picture is left.
+    # Should the light stay on after all, then at least no picture is left.
     for screen in "${QUBIX_SCREEN:-/dev/fb_lcd}" "${QUBIX_SCREEN:-/dev/fb0}"; do
       if [ -w "$screen" ]; then
         # More than the display has, which takes what fits.
@@ -14,8 +15,14 @@ case "$1" in
         break
       fi
     done
+    # The pin comes first, or the light would flash when the dimming stops.
+    sh "$pin" low 2>/dev/null || true
     for light in "${QUBIX_LIGHTS:-/sys/class/backlight}"/*/brightness; do
       if [ -w "$light" ]; then echo 0 >"$light"; fi
     done
+    ;;
+  reboot | kexec)
+    # The drivers stop the dimming here too. The light stays on until the device starts again.
+    sh "$pin" high 2>/dev/null || true
     ;;
 esac

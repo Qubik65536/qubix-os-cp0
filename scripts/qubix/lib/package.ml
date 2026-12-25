@@ -50,6 +50,7 @@ let files ~read ~programs =
   @ [
       ("usr/bin/qubix", packaged "qubix", 0o755);
       ("usr/lib/qubix/rime-ice", packaged "rime-ice", 0o755);
+      ("usr/lib/qubix/light-pin", packaged "light-pin", 0o755);
       unit_file "qubix.service";
       unit_file "qubix-launcher.service";
       unit_file "qubix-return.service";
@@ -82,7 +83,8 @@ let control ~version ~size =
       Printf.sprintf "Installed-Size: %d" size;
       (* Only the Pinyin program needs the C library. The rest is static. *)
       (* Rime and its words make Chinese input. Debian 12 has librime under its older name. *)
-      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, librime1t64 | librime1, rime-data-luna-pinyin";
+      (* gpiod 2 sets the pin of the display's light. *)
+      "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, gpiod (>= 2), librime1t64 | librime1, rime-data-luna-pinyin";
       "Recommends: alsa-utils, bluez, curl, librime-plugin-lua, network-manager, openssh-client, pipewire-pulse, polkitd, procps, python3, rpicam-apps, unzip";
       "Suggests: codec2, rtl-sdr";
       "Section: misc";

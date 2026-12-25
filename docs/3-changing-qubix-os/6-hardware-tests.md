@@ -708,7 +708,7 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 
 ## 17. Turn Off and Restart
 
-**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. The [light of one device](5-hardware.md#checked-on-a-device) probably comes back at the end, so a black screen that glows is fine: the picture has to be gone. Nobody
+**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. It stayed lit when the stock launcher hadn't run since the power was switched on, because only that one set the [pin of the light](5-hardware.md#checked-on-a-device). Qubix OS sets it now. So don't open the stock launcher before steps 4 and 8. Nobody
 knows yet whether the power is really off then, or only the processor stops. **What can go
 wrong:** The device doesn't start. Then slide the power switch off, wait 10 seconds, and slide it on.
 
@@ -717,9 +717,9 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 | 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
 | 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | It worked (Dec 24, 2026). |
 | 3 | Open Editor. | It offers your text as a draft. | |
-| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes black. Look in a dark room whether it still glows. | On one device the screen stayed lit (Dec 24, 2026). It is black since the fix, if the fix works. |
+| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark. In a dark room nothing glows. | On one device the screen stayed lit (Dec 24, 2026). It is to try again after the fix. |
 | 5 | **Leave the switch on until the screen is dark.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
-| 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
+| 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The screen is lit from the logo on, and Qubix OS comes with the brightness that you chose. | |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
 | 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
 | 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times (Dec 24, 2026). It is to try again after the fix. |
