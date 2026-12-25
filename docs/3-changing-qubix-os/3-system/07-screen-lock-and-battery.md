@@ -153,6 +153,8 @@ it gives the network that it marks as associated.
 5. When only it is left, systemd becomes `systemd-shutdown` and ends it too. The count sees this in the name of the first process. Only then it draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
 6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it fills the display with black, sets the [pin of the light](../5-hardware.md#checked-on-a-device) low, and then the backlight to 0. For Restart it sets that pin high, so the screen stays lit. Then the kernel stops its drivers, and turns off or starts again.
 
+After that the red light for the memory card goes off too, so the user's guide says to [wait for both](../../1-using-qubix-os/3-home-screen.md#turn-off-or-restart).
+
 Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
 
 **When it takes long:** The service gives up after 120 seconds, and so does Qubix OS if it still runs. Then Linux has stopped something that hangs, or it never will.
@@ -184,8 +186,8 @@ the power. No app is asked.
 - **The count and the dark screen** ran with systemd in a container with Debian 13, with the package, a file as the display and a service that takes 4 seconds to
   stop. The number went on through these seconds, the last text came, and then the light was 0. After Restart it stayed on. A user without root could start
   this service, and no other (Dec 23, 2026). A count that was stopped put back the frame from before, for both choices, and only a real end of
-  the container showed `The card is closing.` (Dec 24, 2026). On a device, Restart worked. Turn Off left the screen lit before the pin of the light was set. The step of `qubix-dark` was run by hand since, without turning off: for Turn Off the picture was black and the pin low, and for Restart the picture stayed and the pin was high. A real Turn Off is to try again: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
+  the container showed `The card is closing.` (Dec 24, 2026). On a device, Restart worked. Turn Off left the screen lit before the pin of the light was set. The step of `qubix-dark` was run by hand since, without turning off: for Turn Off the picture was black and the pin low, and for Restart the picture stayed and the pin was high. Then the owner tried it: after Turn Off the screen was dark, from Settings without a cable and from Home with one, and after Restart it stayed lit (Dec 24, 2026). The rest is in the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 - **Turn Off and Restart from Settings** ran in a container, with every change of the display recorded for 6 seconds, while the battery changed and Qubix OS was asked to end. Before the fix the display changed 10 times,
-  three of them to a frame of Settings or Home. Now it changes 7 times, once for each number, as from Home. After a refusal Settings was back within 0.02 seconds (Dec 24, 2026).
+  three of them to a frame of Settings or Home. Now it changes 7 times, once for each number, as from Home. After a refusal Settings was back within 0.02 seconds. On a device it doesn't flicker any more (Dec 24, 2026).
 
 **Next:** [Password Prompt](08-password-prompt.md) · **Back:** [Changing Qubix OS](../README.md)

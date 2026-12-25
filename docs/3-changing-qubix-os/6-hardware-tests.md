@@ -29,7 +29,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
 | [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
-| [17. Turn Off and Restart](#17-turn-off-and-restart) | It is partly done. Restart works. Turn Off is to try again after a fix. | You need ten minutes, and a watch. |
+| [17. Turn Off and Restart](#17-turn-off-and-restart) | It is mostly done. Turn Off and Restart work on one device. The second device and some details are open. | You need ten minutes, and a watch. |
 | [18. The Tour with a Cap](#18-the-tour-with-a-cap) | It is open. | You need the CC1101 cap, and ten minutes. |
 | [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is done. | You need a cap, better both, and five minutes. |
 
@@ -718,14 +718,14 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
-| 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | It worked (Dec 24, 2026). |
+| 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | It worked, also after the fix of Turn Off (Dec 24, 2026). |
 | 3 | Open Editor. | It offers your text as a draft. | |
-| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark. In a dark room nothing glows. | On one device the screen stayed lit (Dec 24, 2026). It is to try again after the fix. |
-| 5 | **Leave the switch on until the screen is dark.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
-| 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The screen is lit from the logo on, and Qubix OS comes with the brightness that you chose. | |
+| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark. In a dark room nothing glows. | On one device the screen stayed lit. After the fix it is dark there, tried from Settings (Dec 24, 2026). The number wasn't noted. |
+| 5 | **Leave the switch on until the screen is dark and the red light on the left side is off.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
+| 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The screen is lit from the logo on, and Qubix OS comes with the brightness that you chose. | It starts again (Dec 24, 2026). |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
-| 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | |
-| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times (Dec 24, 2026). It is to try again after the fix. |
+| 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | The screen is dark (Dec 24, 2026). |
+| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times. After the fix it doesn't (Dec 24, 2026). |
 | 10 | Open the stock launcher, choose Qubix there, and turn off with P. | The same as in step 4. | |
 
 **If a picture or white comes after the black:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.

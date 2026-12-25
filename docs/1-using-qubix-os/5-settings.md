@@ -88,6 +88,7 @@ For the time zone, open **Time Zone**, type a city and press **Enter**.
 
 1. Open **Power** and press **Enter** on **Restart** or **Turn Off**.
 2. Choose it again in the question. **Cancel** is selected at first. Your apps save and close first, and a number counts down.
+3. After Turn Off, wait until the screen is dark and the red light on the left side is off. Then slide the power switch off.
 
 Some users need their password for this, such as a second one that you added. A number can show for a moment then, before Settings asks.
 

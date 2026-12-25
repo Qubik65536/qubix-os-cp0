@@ -46,6 +46,9 @@ Prepare one with the [official flashing guide](https://docs.m5stack.com/en/compu
 and insert it with power off. Slide the switch right to start. First boot
 can take longer than usual. An image with Qubix OS is [planned](7-plan.md#later).
 
+**The red indicator** shows that the storage is read or written, and errors at the start. It repeats the yellow light of the CM0 inside. The light for charging is
+another one: red while it charges, and green when the battery is full. The specifications say both. The owner found the red indicator on the left side, and waits until it is off before using the power switch (Dec 24, 2026).
+
 ### Caps
 
 The cap connector uses these GPIO numbers. SPI has clock 11, data out 10, data in 9 and select 7.
@@ -172,7 +175,7 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Picture at the Start | `fb_load.service`, a system service, shows the maker's logo through `/dev/dri/card1` and stays its DRM master, the one program that decides what the display shows. It ends when `/proc` has the stock launcher's program, by its full path. Until then `/dev/fb0` can be drawn on and read back, but the display keeps the logo. `/sys/kernel/debug/dri/1/state` tells who has it: `allocated by = fb_load` or `[fbcon]` (Dec 22, 2026). |
 | Power Switch | The maker's driver `powerfail_suo` watches GPIO6. By its own description and messages it does an emergency stop with Linux's SysRq: it writes what waits (S), makes the file systems read-only (U) and turns off (O). It waits 500 ms first, and also darkens the screen. Programs hear nothing of it. Three stops before were restarts by command, and their logs end with all file systems unmounted (Dec 22, 2026). |
 | Turning Off by Command | `systemctl poweroff` is Linux's full sequence. One source says that it cuts the power, and another that the processor halts with the power still on. To check, with the [Hardware Tests](6-hardware-tests.md#17-turn-off-and-restart). |
-| Backlight While Turning Off | Linux's drivers only turn it off at the very end, after the last message in the log. On one of two devices it stayed on, also after the package wrote 0 to `/sys/class/backlight/*/brightness` as the last step (Dec 24, 2026). |
+| Backlight While Turning Off | Linux's drivers only turn it off at the very end, after the last message in the log. On one of two devices it stayed on, also after the package wrote 0 to `/sys/class/backlight/*/brightness` as the last step. Since the package also sets the pin below, that device is dark after Turn Off (Dec 24, 2026). |
 | Pin of the Backlight | It is IO10 of the M5IOE1, the chip for more pins, and its PWM 4 dims the light. A PWM switches a pin quickly. A brightness of 0 stops the PWM, and then the pin has the level that it was given as a plain output. **After power-on that level is high,** so the light was on at 0. The driver of Linux never sets it. The stock launcher sets it low at each start, and its log says `set m5ioe1 line 9 low`. Since `gpioset` did the same, 10 reads of 10 gave low at 0. The chip works on without the processor, so it should keep the level after Turn Off, but nobody has read it then (Dec 24, 2026). |
 | Brightness at the Start | It is 75 from the hardware. The stock launcher sets its saved one, or 100. `systemd-backlight` is masked, so nothing else keeps it (Dec 22, 2026). |
 | Start | It takes about 30 s until the user's services start, and ADB is back after 50 s (Dec 22, 2026). |

@@ -128,7 +128,11 @@ Home: **Tab** puts it there.
 
 1. Press **P** on Home or in All Apps.
 2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
-3. After **Turn Off**, a number counts down from 15. **Wait until the screen is dark.** Then slide the **power switch** off.
+3. After **Turn Off**, a number counts down from 15. **Wait until the screen is dark and the red light on the left side is off.** Then slide the
+   **power switch** off.
+
+The red light on the left side shows that the device reads or writes its memory card. The light for charging is red too, and green when the
+battery is full. It stays on while the charger is connected, so don't wait for that one.
 
 While the number counts, the apps behind it get no keys. Holding Esc still goes Home, and holding Tab locks. In Settings a
 [question for your password](5-settings.md#restart-or-turn-off) can follow the number, and there you can still change your mind.
