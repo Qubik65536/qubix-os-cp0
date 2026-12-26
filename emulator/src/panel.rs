@@ -29,6 +29,12 @@ const FONTS: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/MonaspaceKrypton-Bold.otf"),
 ];
 
+/// The lines that connect or disconnect the charger. As on the device, a battery that takes current is on the charger. The charger comes
+/// first and goes last, so that no moment has the current without it.
+pub fn charger_lines(is_charging: bool) -> [&'static str; 2] {
+    if is_charging { ["plugged on", "charging on"] } else { ["charging off", "plugged off"] }
+}
+
 pub fn load_fonts(cx: &App) {
     if let Err(error) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).to_vec()) {
         eprintln!("The fonts of the panel can't load: {error:#}.");
@@ -329,7 +335,9 @@ impl Emulator {
         }
         let charging = chip(palette, "Charging", self.charging).on_click(cx.listener(|emulator, _, _, cx| {
             emulator.charging = !emulator.charging;
-            emulator.send_state(if emulator.charging { "charging on" } else { "charging off" });
+            for event in charger_lines(emulator.charging) {
+                emulator.send_state(event);
+            }
             cx.notify();
         }));
         div()

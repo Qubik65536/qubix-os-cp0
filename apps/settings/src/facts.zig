@@ -44,9 +44,10 @@ pub const Facts = struct {
     has_panel: bool = false,
     /// The state of the device as the top of the screen shows it.
     status: kit.widgets.DeviceStatus = .{},
-    /// What the driver of the battery said last. The top of the screen survives one look without an answer too.
+    /// What the driver of the battery said last, and how long ago. The top of the screen survives one look without an answer too.
     said: [2048]u8 = undefined,
     said_length: usize = 0,
+    said_ms: u32 = 0,
     /// The root of Linux's files. Tests have a folder of their own.
     root: []const u8 = "",
     user: []const u8 = "",
@@ -127,12 +128,14 @@ pub const Facts = struct {
         const text = supply.readFile(self.io, "uevent", &buffer) catch return false;
         @memcpy(self.said[0..text.len], text);
         self.said_length = text.len;
+        self.said_ms = 0;
         return true;
     }
 
     fn readBattery(self: *Facts) void {
-        // An old answer is worth something only as long as the charge is.
-        if (!self.askDriver() and self.status.battery_unknown) self.said_length = 0;
+        // An old answer goes at the second look without a new one, or when the charge is unknown. The files with the charge can still
+        // answer without this one, and an old time left beside a new charge would look like a new one.
+        if (!self.askDriver() and (self.status.battery_unknown or self.said_ms >= 2 * read_every_ms)) self.said_length = 0;
         self.takeBattery(self.said[0..self.said_length]);
     }
 
@@ -262,6 +265,7 @@ pub const Facts = struct {
 
     pub fn tick(self: *Facts, elapsed_ms: u32) void {
         self.left_ms -|= elapsed_ms;
+        self.said_ms +|= elapsed_ms;
         if (self.left_ms == 0) self.read();
     }
 
@@ -451,6 +455,29 @@ test "the page says what the top of the screen says, whichever looks first" {
     try say(directory.dir, "Discharging", -200_000);
     facts.follow(.{ .battery = 3 }, true);
     try expect(&facts, .{ "3%", "Discharging", "0 h 18 min", "-200 mA" });
+    // The files with the charge go on without this one. The charger and new charges don't make the old answer younger.
+    try std.testing.expectEqualStrings("3.50 V", valueOf(&facts, "Voltage").?);
+    while (!std.mem.eql(u8, facts.facts[facts.list.selected].label, "Voltage")) _ = facts.handleKey(.{ .key = .{ .named = .down }, .down = true });
+    try directory.dir.deleteFile(io, uevent);
+    facts.tick(read_every_ms);
+    facts.follow(.{ .battery = 2 }, true);
+    try expect(&facts, .{ "2%", "Discharging", "0 h 18 min", "-200 mA" });
+    facts.follow(.{ .battery = 2, .charging = true, .plugged = true }, true);
+    try expect(&facts, .{ "2%", "Charging", null, "..." });
+    facts.tick(read_every_ms);
+    try expect(&facts, .{ "2%", "Charging", null, null });
+    try std.testing.expectEqual(2, facts.count);
+    facts.follow(.{ .battery = 97, .plugged = true }, true);
+    try expect(&facts, .{ "97%", "Not charging", null, null });
+    // The next answer brings the rows back, and the chosen one with them.
+    try say(directory.dir, "Not charging", 0);
+    facts.tick(read_every_ms);
+    try expect(&facts, .{ "97%", "Not charging", null, "0 mA" });
+    try std.testing.expectEqualStrings("Voltage", facts.facts[facts.list.selected].label);
+    // After a long time behind another app one look without an answer is enough.
+    try directory.dir.deleteFile(io, uevent);
+    facts.tick(10 * read_every_ms);
+    try std.testing.expectEqual(2, facts.count);
 }
 
 test "the device's facts come from Linux's files" {

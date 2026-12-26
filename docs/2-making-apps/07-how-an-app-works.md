@@ -128,7 +128,7 @@ The kit calls each one that your app has:
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |
 | `coveredKey(self, event: kit.KeyEvent) ?kit.Action` | A key was pressed while the count of Turn Off or Restart covers your app. See [below](#keys-behind-the-count). |
-| `statusChanged(self, status: kit.widgets.DeviceStatus)` | The state of the device has changed, before the next key and the next frame. The kit also calls it once at the start. A frame has the state anyway, so you need it only for keys, such as when rows come and go with the charger. A menu doesn't pass it on to its screens. |
+| `statusChanged(self, status: kit.widgets.DeviceStatus)` | The state of the device has changed, before the next key and the next frame. The kit also calls it once at the start, when the values can still be the first ones, such as 100% without a charger. The real ones follow as changes. A frame has the state anyway, so you need it only for keys, such as when rows come and go with the charger. A menu doesn't pass it on to its screens. |
 | `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up. A menu doesn't pass it on to its screens. |
 | `resumed(self, environment: *kit.Environment)` | A program that the app opened has quit or was paused. Files reads its folder again then. |
 | `failed(self, failure: kit.Failure)` | A program that the app opened couldn't start, or ended with an error at once. |
@@ -183,7 +183,7 @@ The title bar of the kit shows the charge. To show or use it yourself, read the 
 | `battery_unknown` | The battery doesn't answer. Show `--%` or `Unknown`, and decide nothing by `battery`: that is an old number then, or 100 when none has come yet. |
 | `battery` | The charge in percent, while `battery_unknown` is false. |
 | `charging` | The battery takes current. A full one doesn't, also on the charger. |
-| `plugged` | The device is on the charger. |
+| `plugged` | The device is on the charger, also while `charging` is true. |
 
 The demos **Battery** and **Device Status** in the Catalogue show it in all four languages. `battery unknown` [in the emulator](../3-changing-qubix-os/3-system/18-emulator.md#exact-charges) tries it.
 An app that also reads the gauge itself shows the charge and the charger from the status all the same, or it can contradict the title bar for some seconds.

@@ -18,7 +18,7 @@ use crate::app_process::{self, AppProcess, Frame, HEIGHT, MAX_SCALE, WIDTH};
 use crate::apps::{self, Choice};
 use crate::keyboard::{self, Key, KeyAction, KeyState, StickyModifiers};
 use crate::palette::{Palette, THEMES};
-use crate::panel::{self, CAPS, Entry, Source};
+use crate::panel::{self, CAPS, Entry, Source, charger_lines};
 
 /// How often the framebuffer and the log are polled: about 60 times a second.
 const POLL_INTERVAL: Duration = Duration::from_millis(16);
@@ -322,10 +322,12 @@ impl Emulator {
             Err(error) => self.log(Source::Emulator, format!("{} can't start: {error:#}.", self.path.display())),
         }
         self.clock.clear();
+        // The charger goes first, or a low charge would look like an empty battery for a moment.
+        for event in charger_lines(self.charging) {
+            self.send(event);
+        }
         for event in [
             format!("theme {}", THEMES[self.theme]),
-            // The charger goes first, or a low charge would look like an empty battery for a moment.
-            format!("charging {}", if self.charging { "on" } else { "off" }),
             format!("battery {}", self.battery),
             format!("wifi {}", self.wifi),
             format!("cap {}", CAPS[self.cap]),
@@ -755,6 +757,52 @@ mod tests {
             assert_eq!((super::THEMES[emulator.theme], super::CAPS[emulator.cap]), ("orange", "lora"));
             assert_eq!(emulator.battery, 25);
         });
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn an_app_hears_of_the_charger_and_the_current(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        cx.update(gpui_kit::init);
+        let folder = std::env::temp_dir().join(format!("qubix-charger-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let program = folder.join("app.sh");
+        std::fs::write(&program, "#!/bin/sh\nexec cat > \"${0%.sh}.heard\"\n").expect("a program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("it can run");
+        // What the program has heard of the charger and the key, as soon as it is all of this.
+        let hears = |wanted: &[&str]| {
+            let mut heard = Vec::new();
+            for _ in 0..500 {
+                let text = std::fs::read_to_string(folder.join("app.heard")).unwrap_or_default();
+                let is_wanted = |line: &&str| ["charging", "plugged", "key"].iter().any(|kind| line.starts_with(kind));
+                heard = text.lines().filter(is_wanted).map(str::to_string).collect();
+                if heard.len() >= wanted.len() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert_eq!(heard, wanted);
+        };
+        let (emulator, cx) = cx.add_window_view(|window, cx| Emulator::new(program.clone(), true, window, cx));
+        let mut wanted = vec!["charging off", "plugged off"];
+        hears(&wanted);
+        for lines in [["plugged on", "charging on"], ["charging off", "plugged off"], ["plugged on", "charging on"]] {
+            let button = cx.debug_bounds("Charging").expect("the button is in the panel");
+            cx.simulate_click(button.center(), Modifiers::default());
+            emulator.update(cx, |emulator, _| emulator.send_key("x", super::KeyState::Down));
+            wanted.extend(lines);
+            wanted.push("key down x");
+            hears(&wanted);
+        }
+        // The next app starts with the same state.
+        std::fs::remove_file(folder.join("app.heard")).expect("the lines");
+        emulator.update(cx, |emulator, cx| {
+            emulator.app = None;
+            emulator.restart(cx);
+        });
+        hears(&["plugged on", "charging on"]);
+        emulator.update(cx, |emulator, _| emulator.app = None);
+        std::fs::remove_dir_all(&folder).expect("the folder goes");
     }
 
     #[cfg(unix)]
