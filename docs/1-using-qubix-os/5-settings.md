@@ -27,6 +27,9 @@ zone, ADB and updates change the system itself.
    network needs none.
 4. The network moves to the top and shows `Connected`.
 
+If it can't be joined, a message says why. A new network then leaves the saved ones again, so type its password once more. A
+saved one keeps its password until you choose **Forget**.
+
 | The Mark | What It Means |
 | --- | --- |
 | `Saved` | The device knows its password. |

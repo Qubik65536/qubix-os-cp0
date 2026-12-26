@@ -156,6 +156,25 @@ pub const List = struct {
         }
     }
 
+    /// Takes the known networks of another list, for when Linux doesn't tell them.
+    fn keepKnown(self: *List, last: *const List) void {
+        self.count = 0;
+        for (last.all()) |network| if (network.isKnown()) {
+            self.networks[self.count] = network;
+            self.count += 1;
+        };
+    }
+
+    /// Takes what a change has led to, until Linux is asked again.
+    fn assume(self: *List, changed: *const Network, state: enum { active, known, unknown }) void {
+        if (state == .active) for (self.networks[0..self.count]) |*network| {
+            network.is_active = false;
+        };
+        const network = self.findOrAdd(changed.ssid.get()) orelse return;
+        network.uuid.set(if (state == .unknown) "" else changed.uuid.get());
+        network.is_active = state == .active;
+    }
+
     /// Takes the names of the known ones, which nmcli prints as "setting.property:value" lines.
     fn takeNames(self: *List, text: []const u8) void {
         var current: ?*Network = null;
@@ -279,6 +298,9 @@ pub const Wifi = struct {
     doing: enum { nothing, adding, joining, keeping, undoing, leaving, forgetting } = .nothing,
     /// The network that is being changed, a copy, as the list may change meanwhile.
     target: Network = .{},
+    /// The target wasn't known when it was chosen, so its profile is one that this try adds. The list can't tell that later: it is
+    /// read again meanwhile.
+    is_new: bool = false,
     message: kit.Text(96) = .{},
     message_left_ms: u32 = 0,
 
@@ -382,6 +404,12 @@ pub const Wifi = struct {
         const succeeded = job.outcome == .exited and job.code == 0;
         if (!succeeded) std.log.info("nmcli couldn't list the networks: {t}, {s}", .{ job.outcome, job.reason() });
         const text = if (succeeded) job.output() else "";
+        if (!succeeded and (step == .known or step == .names)) {
+            // Without them each saved one would look new, and ask for its password again.
+            self.fresh.keepKnown(&self.list);
+            if (self.message.length == 0) self.say("Saved networks couldn't be read.", .{});
+            return self.read(.nearby);
+        }
         switch (step) {
             .nothing => {},
             .known => {
@@ -462,7 +490,8 @@ pub const Wifi = struct {
             self.forgetSecrets();
             return self.say("Joined {s}.", .{self.target.ssid.get()});
         }
-        if (self.target.isKnown()) self.join("") else self.add();
+        self.is_new = !self.target.isKnown();
+        if (self.is_new) self.add() else self.join("");
     }
 
     fn ask(self: *Wifi) void {
@@ -635,21 +664,28 @@ pub const Wifi = struct {
                 },
                 .joining => {
                     self.say("Joined {s}.", .{name});
+                    self.list.assume(&self.target, .active);
                     self.forgetSecrets();
                     // From now on by itself.
                     return self.run(.keeping, &.{ self.nmcli, "connection", "modify", "uuid", self.target.uuid.get(), "connection.autoconnect", "yes" }, .{ .purpose = self.purposeText("Keeping") });
                 },
-                .leaving => self.say("Left {s}.", .{name}),
-                .forgetting => self.say("Forgot {s}.", .{name}),
-                .keeping, .undoing, .nothing => {},
+                .leaving => {
+                    self.say("Left {s}.", .{name});
+                    self.list.assume(&self.target, .known);
+                },
+                .forgetting => {
+                    self.say("Forgot {s}.", .{name});
+                    self.list.assume(&self.target, .unknown);
+                },
+                .undoing => self.list.assume(&self.target, .unknown),
+                .keeping, .nothing => {},
             },
             .failed, .cancelled => switch (done) {
                 .joining => {
                     if (result == .failed) self.say("{s}", .{failure(self.change.reason())});
-                    const is_new = if (self.list.find(name)) |network| !network.isKnown() else true;
                     self.forgetSecrets();
-                    // A new one that can't be joined would only be in the way.
-                    if (is_new) return self.run(.undoing, &.{ self.nmcli, "connection", "delete", "uuid", self.target.uuid.get() }, .{ .purpose = self.purposeText("Forgetting") });
+                    // A new one that can't be joined would only be in the way. One that was saved before keeps its password.
+                    if (self.is_new) return self.run(.undoing, &.{ self.nmcli, "connection", "delete", "uuid", self.target.uuid.get() }, .{ .purpose = self.purposeText("Forgetting") });
                 },
                 .undoing, .keeping, .nothing => {},
                 .adding, .leaving, .forgetting => {
@@ -801,9 +837,9 @@ const fake_nmcli =
     \\#!/bin/sh
     \\cd "$(dirname "$0")"
     \\case "$*" in
-    \\  *"connection show uuid"*) echo connection.uuid:00000000-0000-0000-0000-000000000001; echo 802-11-wireless.ssid:Home
+    \\  *"connection show uuid"*) [ -e nameless ] && exit 10; echo connection.uuid:00000000-0000-0000-0000-000000000001; echo 802-11-wireless.ssid:Home
     \\      [ -e cafe ] && echo connection.uuid:00000000-0000-0000-0000-000000000002 && echo 802-11-wireless.ssid:Cafe; exit 0;;
-    \\  *"connection show"*) echo "00000000-0000-0000-0000-000000000001:802-11-wireless:$([ -e joined ] && echo no || echo yes)"
+    \\  *"connection show"*) [ -e lost ] && exit 8; echo "00000000-0000-0000-0000-000000000001:802-11-wireless:$([ -e joined ] || [ -e away ] && echo no || echo yes)"
     \\      [ -e cafe ] && echo "00000000-0000-0000-0000-000000000002:802-11-wireless:$([ -e joined ] && echo yes || echo no)"; exit 0;;
     \\  *"rescan yes"*) [ -e slow ] && exec sleep 20; echo '*:90:WPA2:Home'; echo ' :50:WPA2:Cafe'; exit 0;;
     \\  *"wifi list"*) echo '*:90:WPA2:Home'; echo ' :50:WPA2:Cafe'; exit 0;;
@@ -812,7 +848,7 @@ const fake_nmcli =
     \\[ -n "$QUBIX_ROOT" ] || [ -e free ] || { echo 'Error: Insufficient privileges' >&2; exit 4; }
     \\case "$*" in
     \\  *"connection add"*) touch cafe; echo "Connection 'Cafe' (00000000-0000-0000-0000-000000000002) successfully added.";;
-    \\  *"connection up"*) read -r line; [ "$line" = "802-11-wireless-security.psk:open sesame" ] || { echo 'Error: Connection activation failed: Secrets were required, but not provided.' >&2; exit 4; }; touch joined;;
+    \\  *"connection up"*) while [ -e slow ]; do sleep .01; done; [ -n "$QUBIX_ROOT" ] || [ -e free ] || { echo 'Error: Insufficient privileges' >&2; exit 4; }; read -r line; [ "$line" = "802-11-wireless-security.psk:open sesame" ] || { echo 'Error: Connection activation failed: Secrets were required, but not provided.' >&2; exit 4; }; touch joined;;
     \\  *"connection delete"*) rm -f cafe joined;;
     \\esac
     \\
@@ -823,8 +859,19 @@ fn press(wifi: *Wifi, text: []const u8) void {
         '\n' => .{ .named = .enter },
         '\t' => .{ .named = .tab },
         ' ' => .{ .named = .space },
+        '\x1b' => .{ .named = .esc },
         else => .{ .character = character },
     }, .down = true });
+}
+
+/// Goes on until what is done or read is this.
+fn passTo(wifi: *Wifi, doing: ?@FieldType(Wifi, "doing"), reading: ?@FieldType(Wifi, "reading")) !void {
+    for (0..5000) |_| {
+        if (wifi.doing == doing orelse wifi.doing and wifi.reading == reading orelse wifi.reading) return;
+        wifi.tick(0);
+        try wifi.io.sleep(.fromMilliseconds(1), .awake);
+    }
+    return error.StillBusy;
 }
 
 fn pass(wifi: *Wifi) !void {
@@ -879,27 +926,79 @@ test "a new network is joined with its password, which is in no argument, and fo
     // From now on a scan never ends, and what is forgotten shows all the same.
     try directory.dir.writeFile(io, .{ .sub_path = "slow", .data = "" });
     wifi.read(.known);
-    for (0..5000) |_| {
-        if (wifi.reading == .scan) break;
-        wifi.tick(0);
-        try io.sleep(.fromMilliseconds(1), .awake);
-    } else return error.StillBusy;
+    try passTo(wifi, null, .scan);
     // Enter on the active one opens its menu: Disconnect, Forget and the rest.
     try std.testing.expectEqual(0, wifi.state.selected);
     press(wifi, "\nx\n");
     try std.testing.expectEqual(.question, wifi.mode);
     press(wifi, "c\n");
-    for (0..5000) |_| {
-        if (!wifi.list.find("Cafe").?.isKnown()) break;
-        wifi.tick(0);
-        try io.sleep(.fromMilliseconds(1), .awake);
-    } else return error.StillBusy;
+    try passTo(wifi, .nothing, null);
+    // The list is read again at once.
+    try std.testing.expectEqual(.known, wifi.reading);
+    try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
     try std.testing.expectEqualStrings("Forgot Cafe.", wifi.message.get());
 
     var text: [4096]u8 = undefined;
     const asked = try directory.dir.readFile(io, "asked", &text);
     try std.testing.expect(std.mem.indexOf(u8, asked, "sesame") == null and std.mem.indexOf(u8, asked, "psk:") == null);
     try std.testing.expect(std.mem.indexOf(u8, asked, "connection modify uuid 00000000-0000-0000-0000-000000000002 connection.autoconnect yes") != null);
+}
+
+test "a join that fails deletes the network that it added, and never a saved one, whatever the list says by then" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const home = "00000000-0000-0000-0000-000000000001";
+    const cafe = "00000000-0000-0000-0000-000000000002";
+    // What Linux doesn't tell when the page is opened again: nothing, the saved networks, or their names.
+    for ([_]?[]const u8{ null, "lost", "nameless" }) |fault| for ([_]bool{ false, true }) |is_new| for ([_]bool{ false, true }) |is_cancelled| {
+        errdefer std.debug.print("{?s}, new {}, cancelled {}\n", .{ fault, is_new, is_cancelled });
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const folder = &directory.dir;
+        var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+        for ([_][]const u8{ "nmcli", "sudo" }, [_][]const u8{ fake_nmcli, changes.fake_sudo }) |name, script|
+            try folder.writeFile(io, .{ .sub_path = name, .data = script, .flags = .{ .permissions = .executable_file } });
+        for ([_][]const u8{ "away", "free" }) |name| try folder.writeFile(io, .{ .sub_path = name, .data = "" });
+        test_wifi = .{ .nmcli = buffers[0][0..try folder.realPathFile(io, "nmcli", &buffers[0])] };
+        const wifi = &test_wifi;
+        wifi.change.sudo = buffers[1][0..try folder.realPathFile(io, "sudo", &buffers[1])];
+        wifi.open(io, false);
+        defer wifi.close();
+        try pass(wifi);
+
+        try folder.writeFile(io, .{ .sub_path = "slow", .data = "" });
+        press(wifi, if (is_new) "x\nwrong word\n" else "\n");
+        try passTo(wifi, .joining, null);
+        // Adding needs no password then, and joining does.
+        if (is_cancelled) try folder.deleteFile(io, "free");
+        try std.testing.expectEqual(kit.Action.back, wifi.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+        wifi.close();
+        if (fault) |name| try folder.writeFile(io, .{ .sub_path = name, .data = "" });
+        wifi.open(io, false);
+        try passTo(wifi, null, .scan);
+        try std.testing.expect(wifi.list.find("Home").?.isKnown());
+        // Without a fault the new one is seen as saved, for as long as it is tried.
+        try std.testing.expectEqual(is_new and fault == null, wifi.list.find("Cafe").?.isKnown());
+        try std.testing.expectEqual(fault != null, std.mem.eql(u8, "Saved networks couldn't be read.", wifi.message.get()));
+        try folder.deleteFile(io, "slow");
+        if (is_cancelled) {
+            for (0..5000) |_| {
+                if (wifi.change.password.isOpen() and wifi.change.password.tickInterval() == null) break;
+                wifi.tick(0);
+                try io.sleep(.fromMilliseconds(1), .awake);
+            } else return error.StillBusy;
+            try folder.writeFile(io, .{ .sub_path = "free", .data = "" });
+            press(wifi, "\x1b");
+        }
+        try pass(wifi);
+        try std.testing.expect(wifi.list.find("Home").?.isKnown());
+        try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
+
+        var text: [4096]u8 = undefined;
+        const asked = try folder.readFile(io, "asked", &text);
+        try std.testing.expect(std.mem.indexOf(u8, asked, "delete uuid " ++ home) == null);
+        try std.testing.expectEqual(@intFromBool(is_new), std.mem.count(u8, asked, "delete uuid " ++ cafe));
+    };
 }
 
 test "random keys on the invented networks keep the page in order" {

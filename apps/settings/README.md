@@ -44,7 +44,7 @@ No program is waited for: `kit.Job` starts it, and the app looks every 100 ms wh
 | Joining a New One | `nmcli connection add type wifi …`, then `nmcli --wait 40 connection up uuid … passwd-file /dev/stdin` |
 | Leaving, Forgetting | `nmcli connection down uuid …`, `nmcli connection delete uuid …` |
 
-The password goes to the standard input of `nmcli`, never into its arguments, which other programs can read. A new network starts without connecting by itself. That is switched on after it has worked once, and a network that fails is deleted. The security can be none, WPA with a password (`wpa-psk`, `sae`) or `owe`. WEP and logins with a user name (802.1X) are refused with a message.
+The password goes to the standard input of `nmcli`, never into its arguments, which other programs can read. A new network starts without connecting by itself. That is switched on after it has worked once. When joining fails or is cancelled, only the network that this try added is deleted, by its id. One that was saved before stays, with its password. The app remembers which of the two it is when joining starts, as the list on the screen is read again meanwhile. The security can be none, WPA with a password (`wpa-psk`, `sae`) or `owe`. WEP and logins with a user name (802.1X) are refused with a message.
 
 ### Bluetooth
 
@@ -88,6 +88,7 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 
 - A program that is missing, fails or takes too long ends the change, and the page says why.
 - Three wrong passwords or Esc end a change that needs root.
+- When the saved networks can't be read, Networks says so and keeps the ones it knew. Otherwise each would look new, and ask for its password again.
 - Without BlueZ the page of the devices says so. When the connection to D-Bus is lost, it is tried again every 5 seconds.
 - A value that cannot be saved says why, such as `The disk is full, so it isn't saved.`.
 
