@@ -694,7 +694,11 @@ pub const Settings = struct {
         const direction = kit.nav(event) orelse return;
         if (direction != .left and direction != .right) return;
         const row = group.rows()[self.selectedRow(group)];
-        if (row.kind() == .linux) return self.setLinuxSwitch(row, direction == .right);
+        if (row.kind() == .linux) {
+            // A held key would send it when Linux is free again, and take away what Linux said before.
+            if (!event.repeat) self.setLinuxSwitch(row, direction == .right);
+            return;
+        }
         if (row.kind() != .value) return;
         const before = self.values;
         change(&self.values, row, direction == .right);
@@ -1418,6 +1422,37 @@ test "what Linux keeps changes with Z and C, and ADB asks before it goes" {
     try std.testing.expect(screen.page == null and !state.network_time.?);
     _ = press(&screen, "x\nkath\n");
     try std.testing.expectEqualStrings("Asia/Kathmandu", state.zone.get());
+}
+
+test "a key that is held since before an answer of Linux sends no change, and a new press does" {
+    defer the_pages = .{};
+    const services = &the_pages.services;
+    const theme = kit.BuiltInTheme.default.load();
+    for ([_]Row{ .ethernet, .adb, .network_time, .start_with }) |row| for ([_]bool{ false, true }) |on| for (std.enums.values(Group)) |group| {
+        const index = std.mem.indexOfScalar(Row, group.rows(), row) orelse continue;
+        errdefer std.debug.print("{t} to {}\n", .{ row, on });
+        var screen = Settings.showing(.{}, group, index, null);
+        const state = &services.state;
+        state.ethernet = if (on) .off else .on;
+        state.adb = !on;
+        state.network_time = !on;
+        state.starts_qubix = !on;
+        const key: u8 = if (on) 'c' else 'z';
+        services.is_changing = true;
+        _ = screen.handleKey(.{ .key = .{ .character = key }, .down = true });
+        services.is_changing = false;
+        services.problem.set("No answer. It may still turn off.");
+        const answered = try Shown.draw(&screen, &theme, 0);
+        for (0..3) |_| _ = screen.handleKey(.{ .key = .{ .character = key }, .down = true, .repeat = true });
+        try std.testing.expectEqualSlices(u8, answered, try Shown.draw(&screen, &theme, 1));
+        try std.testing.expectEqual(!on, Settings.linuxSwitch(row).?);
+        _ = screen.handleKey(.{ .key = .{ .character = key }, .down = true });
+        try std.testing.expectEqual(null, screen.problem());
+        // Without ADB a computer would lose the device, so that asks first.
+        const asks = row == .adb and !on;
+        try std.testing.expectEqual(asks, screen.question != null);
+        try std.testing.expectEqual(on != asks, Settings.linuxSwitch(row).?);
+    };
 }
 
 test "the launcher that starts first is a choice, and the stock one opens after a question" {

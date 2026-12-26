@@ -658,7 +658,10 @@ pub const Wifi = struct {
                 },
             },
         }
-        if (self.reading == .nothing) self.read(.known);
+        // What is being read can be from before the change, and a scan would take long.
+        if (self.job) |*job| job.cancel();
+        self.job = null;
+        self.read(.known);
     }
 
     pub fn tickInterval(self: *const Wifi) ?u32 {
@@ -802,6 +805,7 @@ const fake_nmcli =
     \\      [ -e cafe ] && echo connection.uuid:00000000-0000-0000-0000-000000000002 && echo 802-11-wireless.ssid:Cafe; exit 0;;
     \\  *"connection show"*) echo "00000000-0000-0000-0000-000000000001:802-11-wireless:$([ -e joined ] && echo no || echo yes)"
     \\      [ -e cafe ] && echo "00000000-0000-0000-0000-000000000002:802-11-wireless:$([ -e joined ] && echo yes || echo no)"; exit 0;;
+    \\  *"rescan yes"*) [ -e slow ] && exec sleep 20; echo '*:90:WPA2:Home'; echo ' :50:WPA2:Cafe'; exit 0;;
     \\  *"wifi list"*) echo '*:90:WPA2:Home'; echo ' :50:WPA2:Cafe'; exit 0;;
     \\esac
     \\echo "$*" >> asked
@@ -872,14 +876,25 @@ test "a new network is joined with its password, which is in no argument, and fo
     try std.testing.expectEqualStrings("Cafe", wifi.list.networks[0].ssid.get());
     try std.testing.expect(wifi.list.networks[0].is_active and wifi.list.networks[0].isKnown());
 
+    // From now on a scan never ends, and what is forgotten shows all the same.
+    try directory.dir.writeFile(io, .{ .sub_path = "slow", .data = "" });
+    wifi.read(.known);
+    for (0..5000) |_| {
+        if (wifi.reading == .scan) break;
+        wifi.tick(0);
+        try io.sleep(.fromMilliseconds(1), .awake);
+    } else return error.StillBusy;
     // Enter on the active one opens its menu: Disconnect, Forget and the rest.
     try std.testing.expectEqual(0, wifi.state.selected);
     press(wifi, "\nx\n");
     try std.testing.expectEqual(.question, wifi.mode);
     press(wifi, "c\n");
-    try pass(wifi);
+    for (0..5000) |_| {
+        if (!wifi.list.find("Cafe").?.isKnown()) break;
+        wifi.tick(0);
+        try io.sleep(.fromMilliseconds(1), .awake);
+    } else return error.StillBusy;
     try std.testing.expectEqualStrings("Forgot Cafe.", wifi.message.get());
-    try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
 
     var text: [4096]u8 = undefined;
     const asked = try directory.dir.readFile(io, "asked", &text);

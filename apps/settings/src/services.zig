@@ -127,6 +127,9 @@ pub const Services = struct {
     output: [4096]u8 = undefined,
     change: changes.Change = .{},
     is_changing: bool = false,
+    /// What the last change was for.
+    wanted: Wanted = .stock_launcher,
+    wanted_zone: kit.Text(64) = .{},
     /// This change ends the app. It goes on changing until then, so nothing else can be started.
     is_leaving: bool = false,
     /// Why the last change failed.
@@ -157,10 +160,24 @@ pub const Services = struct {
         _ = self.job.?.start(argv, read_ms);
     }
 
-    /// Asks Linux for everything. The answers come with the ticks.
+    /// Asks Linux for everything. The answers come with the ticks. It starts again when it was on its way, as a part of that can be
+    /// from before the last change.
     pub fn read(self: *Services) void {
         if (self.is_sample) return self.showSampleOnce();
-        if (self.job == null) self.ask(.clock);
+        if (self.job) |*job| job.cancel();
+        self.ask(.clock);
+    }
+
+    /// Shows what a change has led to, before Linux is asked again. Until then a page would open on the old value.
+    fn assume(self: *Services, wanted: Wanted) void {
+        switch (wanted) {
+            .network_time => |on| self.state.network_time = on,
+            .ethernet => |on| self.state.ethernet = if (on) .on else .off,
+            .adb => |on| self.state.adb = on,
+            .zone => |zone| self.state.zone.set(zone),
+            .starts_qubix => |on| self.state.starts_qubix = on,
+            .time, .stock_launcher, .restart, .power_off => {},
+        }
     }
 
     fn showSampleOnce(self: *Services) void {
@@ -218,15 +235,13 @@ pub const Services = struct {
     pub fn set(self: *Services, wanted: Wanted) void {
         if (self.is_changing) return;
         self.problem.length = 0;
-        if (self.is_sample) return switch (wanted) {
-            .network_time => |on| self.state.network_time = on,
-            .ethernet => |on| self.state.ethernet = if (on) .on else .off,
-            .adb => |on| self.state.adb = on,
-            .zone => |zone| self.state.zone.set(zone),
-            .time => {},
-            .starts_qubix => |on| self.state.starts_qubix = on,
-            .stock_launcher, .restart, .power_off => self.problem.set(not_here),
-        };
+        if (self.is_sample) {
+            self.assume(wanted);
+            return switch (wanted) {
+                .stock_launcher, .restart, .power_off => self.problem.set(not_here),
+                else => {},
+            };
+        }
         switch (wanted) {
             .restart, .power_off => {
                 if (self.leaver == null) return self.problem.set(not_here);
@@ -258,6 +273,12 @@ pub const Services = struct {
             count += 1;
         };
         self.is_changing = true;
+        self.wanted = wanted;
+        // The page that gave the name can be gone before the change has ended.
+        if (wanted == .zone) {
+            self.wanted_zone.set(wanted.zone);
+            self.wanted = .{ .zone = self.wanted_zone.get() };
+        }
         if (leaving != null) self.late = null;
         self.is_leaving = switch (wanted) {
             .stock_launcher, .restart, .power_off => true,
@@ -282,6 +303,7 @@ pub const Services = struct {
         const result = self.change.tick(elapsed_ms);
         if (self.is_changing and result != .pending) {
             self.is_changing = self.is_leaving and result == .done;
+            if (result == .done) self.assume(self.wanted);
             if (result == .failed) self.problem.set(self.change.reason());
             if (result == .failed and self.change.is_too_late) if (self.change.leaving) |request| {
                 self.late = .{ .choice = request.choice, .at_ms = kit.leaving.Request.nowMs(self.io) };
@@ -630,6 +652,35 @@ test "the password is asked for when the count of the refused try has left the d
         try std.testing.expectEqual(!is_cancelled, change.password.isOpen());
         try std.testing.expect(change.password.count == 0 and services.problem.length == 0);
     };
+}
+
+test "after a change its value shows at once, and an older reading is started again" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]bool{ true, false }) |succeeds| {
+        var services: Services = .{ .io = io, .is_sample = false };
+        defer services.close();
+        services.state.zone.set("Etc/UTC");
+        // The clock was read already, and the network answers slowly.
+        services.step = .network;
+        services.job = .init(io, &services.output);
+        _ = services.job.?.start(&.{ "sleep", "20" }, read_ms);
+        // The real command would set the clock of whoever runs the tests.
+        services.is_changing = true;
+        services.wanted = .{ .zone = "Europe/Paris" };
+        services.change.start(io, &.{if (succeeds) "true" else "false"}, .{ .purpose = "Trying" });
+        for (0..2000) |_| {
+            const is_done = services.tick(5);
+            if (services.is_changing) {
+                try io.sleep(.fromMilliseconds(2), .awake);
+                continue;
+            }
+            try std.testing.expectEqual(succeeds, is_done);
+            break;
+        } else return error.StillBusy;
+        try std.testing.expectEqualStrings(if (succeeds) "Europe/Paris" else "Etc/UTC", services.state.zone.get());
+        try std.testing.expectEqual(Step.clock, services.step);
+    }
 }
 
 test "the clock, the cable network and ADB are read from what the programs print" {
