@@ -84,14 +84,14 @@ on.
 | 20% to 6% | A box says once how much is left. Press Enter to close it. Typing does nothing until then. |
 | 5% | Only the number shows. |
 | 4% | `Connect the charger.` stands in place of the title until you do. |
-| 3% or Less | A box counts down from 15 seconds. Then the device turns off by itself. Your apps save first. |
+| 3% or Less | The top of the screen counts down from 15 seconds. Then the device turns off by itself. Your apps save first. You can still type and answer questions until then. |
 
-![Low Battery says that the device turns off in 12 seconds, and that the charger stops it.](../pictures/battery-count.png)
+![At 3%, the top of Home says that the device is off in 12 seconds, and to connect the charger.](../pictures/battery-count.png)
 
 Connect the charger to stop the countdown. No key stops it. If the battery is still low when you disconnect the charger, the box or the
 countdown comes again.
 
-While the box is there, holding Esc or Tab, Fn+Tab, Alt+F4 and the orange keys for sound and light still work.
+While the box is there, holding Esc still goes Home and holding Tab still locks. Fn+Tab, Alt+F4 and the orange keys for sound and light work too.
 
 `--%` at the top means that the battery doesn't answer. Qubix OS then gives no new warning and doesn't turn the device off by itself. A box that was open stays, with the last charge that was
 known. [Troubleshooting](7-troubleshooting.md) says what to do.

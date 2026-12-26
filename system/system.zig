@@ -236,7 +236,7 @@ pub const System = struct {
     fn isBacklightOff(self: *const System) ?bool {
         if (builtin.os.tag == .freestanding) return null;
         const controls = self.controls orelse return null;
-        return if (controls.backlight == null) null else controls.is_dark;
+        return if (controls.hasBacklight()) controls.is_dark else null;
     }
 
     /// The lock screen, with the screen timeout of the settings, the name of the network and what is known about the cap.
@@ -734,6 +734,22 @@ pub const System = struct {
         if (event.down and kit.holdKey(event) == null) return null;
         _ = self.trackHold(event);
         return .none;
+    }
+
+    /// A key that goes down while the reminder of a low battery takes the keys of the app. Holding Esc or Tab and Fn+Tab still work, as
+    /// they do over an app. A tap does nothing: the release comes to `coveredKey`.
+    pub fn reminderKey(self: *System, event: kit.KeyEvent) ?kit.Action {
+        // The Lock Screen shows no reminder. One that comes now waits until it is open.
+        if (self.lock != null) return null;
+        if (kit.holdKey(event) != null) {
+            _ = self.trackHold(event);
+            return .none;
+        }
+        if (!event.function or !event.is(.tab)) return null;
+        // These have the keys before the switcher, and would take it for a Tab.
+        if (self.power) |power| if (power.isOpen()) return null;
+        if (self.removing) |removing| if (removing.isOpen()) return null;
+        return self.handleKey(event);
     }
 
     fn openSearch(self: *System, space: kit.KeyEvent) void {
@@ -1321,6 +1337,40 @@ test "the lock screen is dark exactly while the backlight is off, also around th
         tap(&system, .enter);
         try std.testing.expect(system.lock == null);
     };
+}
+
+test "under the reminder of a low battery Esc, Tab and Fn+Tab work as over an app, and nothing else does" {
+    const release: kit.KeyEvent = .{ .key = .{ .named = .tab }, .down = false };
+    const fn_tab: kit.KeyEvent = .{ .key = .{ .named = .tab }, .down = true, .function = true };
+    var power: Power = .{ .io = std.testing.io, .program = null };
+    var system: System = .{ .power = &power };
+    for ("apd3") |character| try std.testing.expectEqual(null, system.reminderKey(.{ .key = .{ .character = character }, .down = true }));
+    for ([_]kit.NamedKey{ .enter, .space, .home, .up }) |named| try std.testing.expectEqual(null, system.reminderKey(.{ .key = .{ .named = named }, .down = true }));
+    // A tap opens no menu.
+    try std.testing.expect(system.reminderKey(.{ .key = .{ .named = .tab }, .down = true }) != null);
+    _ = system.coveredKey(release);
+    try std.testing.expect(system.home.mode == .tiles and system.held == null);
+    // Held, Tab locks, and Esc goes Home.
+    _ = press(&system, ' ');
+    tap(&system, .space);
+    try std.testing.expect(system.screen == .search);
+    _ = system.reminderKey(.{ .key = .{ .named = .esc }, .down = true });
+    system.tick(kit.hold_ms);
+    try std.testing.expect(system.screen == .home);
+    _ = system.coveredKey(.{ .key = .{ .named = .esc }, .down = false });
+    _ = system.reminderKey(.{ .key = .{ .named = .tab }, .down = true });
+    system.tick(kit.hold_ms);
+    try std.testing.expect(system.lock != null);
+    // The Lock Screen has the keys, which nobody sees under a reminder.
+    try std.testing.expectEqual(null, system.reminderKey(fn_tab));
+    _ = system.coveredKey(release);
+    system.lock = null;
+    try std.testing.expect(system.reminderKey(fn_tab) != null and system.switcher != null);
+    system.switcher = null;
+    // Power has the keys first, and its selection must not move.
+    power.open(.default);
+    try std.testing.expectEqual(null, system.reminderKey(fn_tab));
+    try std.testing.expect(system.switcher == null);
 }
 
 test "a count to the end of the power keeps the screen lit" {

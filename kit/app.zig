@@ -431,7 +431,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 needs_frame = true;
             }
         }
-        if (followBattery(app, environment, now)) needs_frame = true;
+        if (followBattery(app, environment, now)) {
+            // The system says now what becomes of the device, or why nothing does. A help from before would hide that.
+            help.close(&held);
+            needs_frame = true;
+        }
         if (!std.meta.eql(environment.low_battery, warning)) {
             // The reminder gets the keys from here, and the app the releases of those it saw. The system still times an Esc or Tab
             // that is down, which goes Home or locks. A release now would make a tap of it.
@@ -610,6 +614,13 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         };
         // The app hasn't seen this press, so its release is dropped later. One that it saw before is still down for it.
         if (is_covered or (is_press and is_uncovering)) continue;
+        // The reminder takes the keys of the app, but not those of the system. A child in front has no part in that: its parent reads them.
+        if (@hasDecl(App, "reminderKey")) if (warning == .reminder and is_press) if (app.reminderKey(event.key)) |wanted| {
+            held.cover(event.key);
+            if (try act(io, host, environment, &held, app, wanted)) return;
+            needs_frame = true;
+            continue;
+        };
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (warning == .reminder) {
@@ -1070,6 +1081,92 @@ test "the reminder of the battery takes the keys until Enter, and the other warn
     // The system says it too, after the app has closed it.
     listener = .{};
     try std.testing.expectEqualStrings("e+e-", try listen("low_battery reminder 15\nkey down enter\nkey up enter\nlow_battery none\nkey down enter\nkey up enter\n", &listener));
+}
+
+/// A screen with a question, and a system for the tests of an empty battery: it asks nothing of Linux.
+const Asking = struct {
+    question: @import("ui/confirmation.zig").Confirmation = .init(.{ .message = "Restart now?", .confirm_label = "Restart", .cancel_label = "Cancel", .default_choice = .cancel }),
+    controls: DeviceControls = .{ .io = std.testing.io, .processes = "/nowhere" },
+    has_failed: bool = false,
+    heard: usize = 0,
+
+    pub fn deviceControls(self: *Asking) *DeviceControls {
+        return &self.controls;
+    }
+
+    pub fn batteryEmpty(self: *Asking) bool {
+        self.has_failed = true;
+        return true;
+    }
+
+    pub fn handleKey(self: *Asking, event: events.KeyEvent) Action {
+        self.heard += 1;
+        _ = self.question.handleKey(event);
+        return .none;
+    }
+
+    pub fn view(self: *const Asking, b: @import("ui/ui.zig").screens.Builder) @import("ui/ui.zig").screens.Screen {
+        return .{
+            .title = "Power",
+            .hints = .of(&.{.{ .key = "Esc", .action = "Back" }}),
+            .body = b.text(if (self.has_failed) "The emulator doesn't do that." else ""),
+            .modal = if (self.has_failed) null else b.dialog(&self.question),
+        };
+    }
+};
+
+/// The last frame of an `Asking` after some lines.
+fn lastAsked(lines: []const u8, shown: *[child.preview_size]u8) !Asking {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "events", .data = lines });
+    const input = try directory.dir.openFile(io, "events", .{});
+    defer input.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var asking: Asking = .{};
+    try loop(io, &host, &environment, &asking, true);
+    if (try framebuffer.readPositionalAll(io, shown, 0) != shown.len) return error.ShortFrame;
+    return asking;
+}
+
+test "during the count of an empty battery a question can be seen, with the answer that Enter gives" {
+    var cancel: [child.preview_size]u8 = undefined;
+    var confirm: [child.preview_size]u8 = undefined;
+    var back: [child.preview_size]u8 = undefined;
+    var without: [child.preview_size]u8 = undefined;
+    _ = try lastAsked("battery 3\n", &cancel);
+    _ = try lastAsked("battery 3\nkey down right\nkey up right\n", &confirm);
+    _ = try lastAsked("battery 3\nkey down right\nkey up right\nkey down left\nkey up left\n", &back);
+    try std.testing.expect(!std.mem.eql(u8, &cancel, &confirm));
+    try std.testing.expectEqualSlices(u8, &cancel, &back);
+    // All but the title bar is as without the count.
+    _ = try lastAsked("battery 3\nplugged on\nkey down right\nkey up right\n", &without);
+    const bar = canvases.width * widgets.title_bar_height * 2;
+    try std.testing.expectEqualSlices(u8, without[bar..], confirm[bar..]);
+}
+
+test "a help that is open goes away for the reason why an empty battery turned nothing off, and stays when the charger comes" {
+    const open_help = "key down help\nkey up help\n";
+    var reason: [child.preview_size]u8 = undefined;
+    var shown: [child.preview_size]u8 = undefined;
+    var asking = try lastAsked("battery 3\ntick 15000\n", &reason);
+    try std.testing.expect(asking.has_failed);
+    asking = try lastAsked(open_help ++ "battery 3\ntick 15000\n", &shown);
+    try std.testing.expect(asking.has_failed);
+    try std.testing.expectEqualSlices(u8, &reason, &shown);
+    // The next key is for the reason, but not the rest of one that went down on the help.
+    const heard = asking.heard;
+    asking = try lastAsked(open_help ++ "key down x\nbattery 3\ntick 15000\nkey repeat x\nkey up x\n", &shown);
+    try std.testing.expectEqual(heard, asking.heard);
+    asking = try lastAsked(open_help ++ "battery 3\ntick 15000\nkey down enter\n", &shown);
+    try std.testing.expectEqual(heard + 1, asking.heard);
+    _ = try lastAsked(open_help ++ "battery 82\n", &reason);
+    _ = try lastAsked(open_help ++ "battery 3\ntick 14000\nplugged on\nplugged off\nbattery 82\n", &shown);
+    try std.testing.expectEqualSlices(u8, &reason, &shown);
 }
 
 /// A system for the tests of the orange keys: it owns them, and keeps the levels in memory.

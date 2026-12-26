@@ -254,18 +254,19 @@ of the 320 by 170 pixels.
 
 ## When the Build Names a Revision
 
-The C interface has a number, its **revision**, now 4. It goes up when an older app could misread
-the kit. Your `build.zig` says for which one the app was written: `.interface = 4` in
+The C interface has a number, its **revision**, now 5. It goes up when an older app could misread
+the kit. Your `build.zig` says for which one the app was written: `.interface = 5` in
 `b.dependency("kit", ...)`. With another number, or none, the build stops with a message and changes
 nothing in your files. So build an app, its binding and the kit together, from the same repository.
 
-To move an app to revision 4, write `.interface = 4` and make these changes:
+To move an app to revision 5, write `.interface = 5` and make these changes:
 
 | From | What to Change |
 | --- | --- |
-| 3 | In Rust, end a `ChartOptions` that lists every field with `..ChartOptions::default()`. An app that handles Fn+H itself calls `own_help` in its view (`qubix_ui_own_help` in C). In OCaml, rename a `help` of your own that is used under `open Qubix.Ui`. |
-| 2 | Make the change for 3 too. In Rust, `tick` returns an `Action`, which is `Action::Stay` to go on. In OCaml, `~tick` gives the model and an action, as `update` does. In C++ nothing changes. |
-| 1, or No Number | Make the changes for 3 and 2 too. Delete the copy of the binding, such as `src/qubix.rs`, and `build.rs` in Rust. Take the binding from the kit as the [starters](../../templates/starter) do, in `Cargo.toml`, `qubix/dune` and `test/dune`, or `build.zig`. Give the first screen to the kit with the helper of the binding, not with functions of your own. `qubix_theme` has a new colour, `disabled`, after `wallpaper`. |
+| 4 | An app that only reads the status needs no other change. In Rust and OCaml, a `Status` that you write in full, as in a test, needs `battery_unknown`: `false` for a sample. When the kit gives you `true`, the charge is the last one that was known. |
+| 3 | Make the change for 4 too. In Rust, end a `ChartOptions` that lists every field with `..ChartOptions::default()`. An app that handles Fn+H itself calls `own_help` in its view (`qubix_ui_own_help` in C). In OCaml, rename a `help` of your own that is used under `open Qubix.Ui`. |
+| 2 | Make the changes for 4 and 3 too. In Rust, `tick` returns an `Action`, which is `Action::Stay` to go on. In OCaml, `~tick` gives the model and an action, as `update` does. In C++ nothing changes. |
+| 1, or No Number | Make the changes for 4, 3 and 2 too. Delete the copy of the binding, such as `src/qubix.rs`, and `build.rs` in Rust. Take the binding from the kit as the [starters](../../templates/starter) do, in `Cargo.toml`, `qubix/dune` and `test/dune`, or `build.zig`. Give the first screen to the kit with the helper of the binding, not with functions of your own. `qubix_theme` has a new colour, `disabled`, after `wallpaper`. |
 
 Or leave the app as it is, and point its `build.zig.zon` at the kit it was made with.
 

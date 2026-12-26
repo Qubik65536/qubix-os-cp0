@@ -87,7 +87,7 @@ They make every screen line up with Home and Search, and keep the code of a scre
 | A held key stops at the first and last page, and a new press goes round. | So does Home. Nobody runs past the end. Tabs without `pages` still go round while a key is held. |
 | `typing` goes with it, as in lists. | Beside a text field the letters type. Then only the arrows, Page Up and Page Down turn, and the hints say `Fn+L/M`. |
 | The hint `L/M Page` comes after `Z/C Switch`. | Both work. Fn+H lists both, also when the bar has no room for one. |
-| C got a function for it, `qubix_tabs_key_with`, and the interface stays at revision 4. | New fields in `qubix_tabs_state` would ask every app for a new revision, for an option that it may not use. |
+| C got a function for it, `qubix_tabs_key_with`, and the interface stayed at revision 4. | New fields in `qubix_tabs_state` would ask every app for a new revision, for an option that it may not use. |
 | Home and All Apps take the keys from the same function, `kit.pageForward`. | L and M have one definition. |
 | The App Switcher stays as it is. | It has no pages. |
 | A question must name the answer that is selected first. | Nobody forgets it: leaving out `default_choice` is a compile error in Zig. |
@@ -123,7 +123,7 @@ Only the root registers. Tools holds its counter, passes input to it and decides
 
 An app in C++, Rust or OCaml is built with the binding, the C header and the runtime of one kit: the one that its `build.zig.zon` names. It has no copy of the binding. Changing the kit and building again picks up the matching one.
 
-The C interface has a revision number, `QUBIX_INTERFACE`, now 4. An app's `build.zig` names the revision that it was written for. A build for another one, or one that names none, stops before linking and says what to do. **Raise the number when
+The C interface has a revision number, `QUBIX_INTERFACE`, now 5. An app's `build.zig` names the revision that it was written for. A build for another one, or one that names none, stops before linking and says what to do. **Raise the number when
 a change breaks existing apps**, such as new fields in a struct. A new function doesn't.
 
 ### Forms and Changes

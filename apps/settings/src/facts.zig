@@ -91,8 +91,7 @@ pub const Facts = struct {
         const folder = std.fmt.bufPrint(&path, "{s}" ++ kit.battery.folder, .{self.root}) catch return;
         var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return;
         defer supplies.close(self.io);
-        var name: [128]u8 = undefined;
-        var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies, &name) orelse return, .{}) catch return;
+        var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies) orelse return, .{}) catch return;
         defer supply.close(self.io);
         var buffer: [2048]u8 = undefined;
         const reading = kit.battery.read(self.io, supplies);

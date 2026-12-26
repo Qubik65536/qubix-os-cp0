@@ -706,9 +706,12 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | 2 | Plug in the charger for a minute, and unplug it. Look at the number at the top. | A bolt is beside it meanwhile. At 20% or less the box comes once more. Above that it comes when the battery is back at 20%. Close it. | |
 | 3 | Go on until 5%. | Only the number at the top shows it. | |
 | 4 | Go on until 4%. | `Connect the charger.` stands in place of the title. You can still type. | |
-| 5 | Hold Tab to lock, and wait until 3%. The screen may turn off meanwhile. Plug in the charger during the countdown. | The screen turns on. A box counts down from 15 seconds. It goes away within 5 seconds, and the device stays on. | |
+| 5 | Hold Tab to lock, and wait until 3%. The screen may turn off meanwhile. Plug in the charger during the countdown. | The screen turns on, and its top counts down from 15 seconds. That goes away within 5 seconds, and the device stays on. | |
 | 6 | Leave the charger connected, unlock, and look at the number at the top. Open an official app, and only then unplug the charger. Wait. | At 3% or less, the app makes way for Home within 5 seconds. With a higher number that happens once the battery is at 3%. Home counts down from 15. Then the device turns off as with Turn Off, and the screen is dark at the end. | |
-| 7 | Connect the charger. Slide the power switch off, wait 5 seconds, and slide it on. Open Editor. | The text is still there. | |
+| 7 | **Leave the switch on until the screen is dark and the red light on the left side is off.** Then connect the charger. | A charging light may come on. It is another one than the red light on the left side. | |
+| 8 | Slide the power switch off, wait 5 seconds, and slide it on. Open Editor. | The text is still there. | |
+
+**If the screen never goes dark,** don't use the switch yet. [When It Doesn't Turn Off](../1-using-qubix-os/3-home-screen.md#when-it-doesnt-turn-off) says what each case means.
 
 ## 17. Turn Off and Restart
 

@@ -19,7 +19,7 @@ const mono = font.mono;
 /// The content area between the two bars.
 pub const content: Rect = .{ .x = 0, .y = 19, .w = canvases.width, .h = 134 };
 
-const title_bar_height = 18;
+pub const title_bar_height = 18;
 const hint_bar_top = content.y + content.h;
 
 /// Where the title starts, and where the device status ends: the battery field, as wide as
@@ -250,7 +250,12 @@ const warning_room: usize = @intCast(@divTrunc(warning_box.w - 20, mono.advance)
 /// It takes the place of the title, so that it can stay without covering what the app shows. The clock and the charge stay too.
 const low_battery_text = "Connect the charger.";
 
-/// What the system says about a low battery.
+/// The seconds until an empty battery turns the device off, with room for two digits.
+const empty_battery_text = "Off in {d} s. Connect the charger.";
+const empty_battery_room = std.fmt.comptimePrint(empty_battery_text, .{15}).len;
+
+/// What the system says about a low battery. Only the reminder has a box, as it takes the keys. The others let the app have them, so
+/// they stay in the title bar: nobody may choose something behind them that can't be seen. The charge stays on the right.
 pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.LowBattery) void {
     if (warning == .none) return;
     if (warning == .low) {
@@ -259,14 +264,22 @@ pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.
         canvas.fill(.{ .x = 0, .y = 0, .w = title_x + mono.measure(low_battery_text) + title_x, .h = title_bar_height }, theme.highlight);
         return mono.draw(canvas, title_x, @divTrunc(title_bar_height - mono.cap_height, 2), low_battery_text, theme.background);
     }
+    if (warning == .count) {
+        const width = title_x + @as(i32, empty_battery_room) * mono.advance + title_x;
+        // The clock begins under it, and would look cut.
+        canvas.fill(.{ .x = 0, .y = 0, .w = canvases.width - title_x - 3 * mono.advance - title_x, .h = title_bar_height }, theme.background);
+        canvas.fill(.{ .x = 0, .y = 0, .w = width, .h = title_bar_height }, theme.highlight);
+        var buffer: [empty_battery_room + 1]u8 = undefined;
+        const text = std.fmt.bufPrint(&buffer, empty_battery_text, .{warning.count}) catch unreachable;
+        return mono.draw(canvas, title_x, @divTrunc(title_bar_height - mono.cap_height, 2), text, theme.background);
+    }
     canvas.fill(warning_box, theme.tile);
     canvas.stroke(warning_box, 1, theme.highlight);
     const x = warning_box.x + 10;
     var buffer: [warning_room]u8 = undefined;
     const lines: [2][]const u8 = switch (warning) {
         .reminder => |percent| .{ std.fmt.bufPrint(&buffer, "{d}% is left.", .{percent}) catch unreachable, low_battery_text },
-        .count => |seconds| .{ std.fmt.bufPrint(&buffer, "The device turns off in {d} s.", .{seconds}) catch unreachable, "Connect the charger to stop it." },
-        .none, .low => unreachable,
+        .none, .low, .count => unreachable,
     };
     mono.draw(canvas, x, warning_box.y + 11, "Low Battery", theme.highlight);
     for (lines, 0..) |line, row| mono.draw(canvas, x, warning_box.y + 31 + 17 * @as(i32, @intCast(row)), line, if (row == 0) theme.name else theme.text);
@@ -477,6 +490,26 @@ test "the warning at 4% leaves nothing of a title, however long that is" {
             drawn.clear(test_theme.background);
             drawTitleBarWith(&drawn, &test_theme, title[0], .{ .moved = title[1] }, .{});
             drawBatteryWarning(&drawn, &test_theme, .low);
+            try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+        }
+    }
+}
+
+test "the count of an empty battery stays in the title bar, with the charge beside it" {
+    for ([_]themes.BuiltIn{ .default, .orange }) |built_in| {
+        const test_theme = built_in.load();
+        const charge: Rect = .{ .x = canvases.width - title_x - 2 * mono.advance, .y = 0, .w = title_x + 2 * mono.advance, .h = title_bar_height };
+        for ([_]u8{ 15, 9, 0 }) |seconds| {
+            for ([_][]const u8{ "", "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }, [_]*Canvas{ &expected, &drawn }) |title, canvas| {
+                canvas.clear(test_theme.tile);
+                drawTitleBar(canvas, &test_theme, title, .{ .battery = 3 });
+            }
+            // Behind it an app may ask something, and its keys work.
+            drawBatteryWarning(&drawn, &test_theme, .{ .count = seconds });
+            try std.testing.expect(samePart(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = canvases.height - title_bar_height }));
+            try std.testing.expect(samePart(charge));
+            // Nothing of the title or the clock is left.
+            drawBatteryWarning(&expected, &test_theme, .{ .count = seconds });
             try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
         }
     }

@@ -1057,6 +1057,13 @@ let sessions () =
     | _ -> failwith "the script has no session_users"
   in
   check "both commands have one rule" (block packaged = block Device.script);
+  (* The one of ./qubix stands deeper. *)
+  let lights text =
+    match (Str_find.index_from text 0 "set_light() {", Str_find.index_from text 0 "\"$light\" 50; fi") with
+    | Some start, Some stop -> List.map String.trim (String.split_on_char '\n' (String.sub text start (stop - start)))
+    | _ -> failwith "the script has no light_up"
+  in
+  check "and light the display alike" (lights packaged = lights Device.script);
   let programs =
     [
       ("id", {|if [ "$1" = -u ]; then echo 0; else echo "user-$2"; fi|});
@@ -1175,6 +1182,25 @@ let light_pin () =
           ("brightness 30\nbrightness 1\n", 30); ("brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60);
           ("brightness 30\nbrightness 70 80\n", 30); ("brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30);
           ("brightness 20\nbrightness +40\n", 20); ("brightness 60\nbrightness 9_0\n", 60); ("brightness 1\n", 100); ("brightness +30\n", 100); ("", 100) ];
+      (* A light that doesn't say its range stays as it is, and the launcher comes. Few steps are never darkness. *)
+      put [ "path"; "systemctl" ] ~mode:0o755 "#!/bin/sh\ncase \"$*\" in *is-failed*) exit 1;; *start*|*stop*) echo \"$*\" >> \"$FAKE/asked\";; esac\n";
+      let light () = Files.read (at [ "lights"; "backlight"; "brightness" ]) in
+      List.iter
+        (fun (max, chosen, half) ->
+          let label = match max with None -> "no range" | Some text -> Printf.sprintf "a range of %S" text in
+          let range = at [ "lights"; "backlight"; "max_brightness" ] in
+          if Sys.file_exists range then Sys.remove range;
+          Option.iter (put [ "lights"; "backlight"; "max_brightness" ]) max;
+          put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 10\n";
+          put [ "lights"; "backlight"; "brightness" ] "91\n";
+          check (label ^ " stops no start") (snd (begin_with "qubix\n") = 0 && light () = chosen);
+          put [ "lights"; "backlight"; "brightness" ] "0\n";
+          put [ "asked" ] "";
+          let _, status = run (at [ "qubix" ]) [ "launcher"; "return" ] in
+          check (label ^ " stops no return")
+            (status = 0 && light () = half && Files.read (at [ "asked" ]) = "--user stop qubix.service\n--user start APPLaunch.service\n"))
+        [ (None, "91\n", "0\n"); (Some "", "91\n", "0\n"); (Some "0\n", "91\n", "0\n"); (Some "x\n", "91\n", "0\n");
+          (Some "1\n", "1\n", "1\n"); (Some "5\n", "1\n", "3\n"); (Some "100\n", "10\n", "50\n"); (Some "255\n", "26\n", "128\n") ];
       Unix.putenv "HOME" home)
 
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)

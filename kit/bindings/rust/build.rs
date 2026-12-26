@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The revision of the C interface that this binding is written for.
-const INTERFACE: u32 = 4;
+const INTERFACE: u32 = 5;
 
 /// Each QUBIX_NAME = number of the header, as a constant NAME.
 fn constants(header: &str) -> String {

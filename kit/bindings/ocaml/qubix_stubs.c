@@ -3,8 +3,8 @@
  * building screens with the Ui, go to the frame being rendered. */
 #include <qubix.h>
 
-#if QUBIX_INTERFACE != 4
-#error "qubix_stubs.c is written for revision 4 of the kit's C interface, and qubix.h has another: take both from one kit"
+#if QUBIX_INTERFACE != 5
+#error "qubix_stubs.c is written for revision 5 of the kit's C interface, and qubix.h has another: take both from one kit"
 #endif
 
 #include <caml/alloc.h>

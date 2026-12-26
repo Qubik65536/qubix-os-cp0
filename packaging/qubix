@@ -103,10 +103,20 @@ open_launcher() {
   fi
 }
 
+# ./qubix has these two functions too.
+# Sets a light to a share of its brightest value. 0 is off, also where there are only a few steps. One that doesn't say its brightest
+# value stays as it is: a light is no reason to leave the screen without a launcher.
+set_light() {
+  max=$(cat "$1/max_brightness" 2>/dev/null) || return 0
+  case $max in '' | 0* | *[!0-9]*) return 0 ;; esac
+  level=$(((max * $2 + 50) / 100))
+  if [ "$level" = 0 ]; then level=1; fi
+  echo "$level" >"$1/brightness" || true
+}
 # Whoever stopped Qubix may have done so in the dark.
 light_up() {
   for light in /sys/class/backlight/*; do
-    if [ "$(cat "$light/brightness" 2>/dev/null)" = 0 ]; then echo $(($(cat "$light/max_brightness") / 2)) >"$light/brightness" || true; fi
+    if [ "$(cat "$light/brightness" 2>/dev/null)" = 0 ]; then set_light "$light" 50; fi
   done
 }
 
@@ -120,7 +130,7 @@ restore_light() {
   percent=$(tr '\r' '\n' 2>/dev/null <"$HOME/.config/qubix/settings.conf" |
     sed -n -E 's/^[[:blank:]]*brightness[[:blank:]]+0*(100|[1-9]0)[[:blank:]]*$/\1/p' | tail -n 1) || true
   for light in /sys/class/backlight/*; do
-    if [ -w "$light/brightness" ]; then echo $(($(cat "$light/max_brightness") * ${percent:-100} / 100)) >"$light/brightness" || true; fi
+    if [ -w "$light/brightness" ]; then set_light "$light" "${percent:-100}"; fi
   done
 }
 

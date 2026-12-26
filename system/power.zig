@@ -12,6 +12,28 @@ const patience_ms = kit.leaving.patience_ms;
 
 const Choice = kit.leaving.Choice;
 
+/// What to do after a request that failed, beside the reason.
+const Next = enum {
+    /// Settings can ask for a password, and Power can't.
+    settings,
+    /// Linux may still do it.
+    wait,
+    /// The count of the last try is still there.
+    wait_for_count,
+    try_again,
+    none,
+
+    fn text(self: Next) []const u8 {
+        return switch (self) {
+            .settings => "Settings can do it too, under Power.",
+            .wait => "Wait two minutes before you try again or write something new. Leave the power switch on.",
+            .wait_for_count => "It takes two minutes at most.",
+            .try_again => "Save your work, and try again.",
+            .none => "This computer stays on.",
+        };
+    }
+};
+
 /// When the power switch may be used, as the guides say it. The red light shows that the card is read or written.
 const when_off = "Leave the power switch on until the screen is dark and the left red light is off.";
 
@@ -62,6 +84,7 @@ pub const Power = struct {
     output: [256]u8 = undefined,
     waited_ms: u32 = 0,
     problem: kit.Text(120) = .{},
+    next: Next = .none,
 
     /// Whether it has the screen and the keys.
     pub fn isOpen(self: *const Power) bool {
@@ -95,14 +118,15 @@ pub const Power = struct {
     }
 
     /// The text may be in the job, so it is kept first.
-    fn fail(self: *Power, problem: []const u8) void {
+    fn fail(self: *Power, problem: []const u8, next: Next) void {
         self.problem.set(problem);
+        self.next = next;
         self.job = null;
         self.stage = .failed;
     }
 
     fn go(self: *Power) void {
-        const program = self.program orelse return self.fail("The emulator doesn't do that.");
+        const program = self.program orelse return self.fail("The emulator doesn't do that.", .none);
         self.stage = .leaving;
         self.waited_ms = 0;
         self.job = .init(self.io, &self.output);
@@ -127,7 +151,7 @@ pub const Power = struct {
         self.is_automatic = false;
         self.choice = @fromBackingInt(@as(@typeInfo(Choice).@"enum".tag_type, @intCast(self.menu.selected)));
         // Two counts would take turns on the screen, and a systemd that is slow with the first is slow with the second too.
-        if (self.program != null and kit.leaving.isCounting(self.io, self.processes)) return self.fail(kit.leaving.still_ending);
+        if (self.program != null and kit.leaving.isCounting(self.io, self.processes)) return self.fail(kit.leaving.still_ending, .wait_for_count);
         if (self.program == null or !kit.apt.isChanging(self.io, self.processes)) return self.go();
         self.question = .init(.{
             .message = "Packages are being installed. Stopping now can break the system.",
@@ -171,13 +195,13 @@ pub const Power = struct {
             const is_agreed = job.outcome == .exited and job.code == 0;
             if (!is_agreed) {
                 // If it goes on after all, Qubix OS is asked to end and says so.
-                if (job.outcome == .timed_out or job.code == kit.leaving.no_answer) return self.fail(self.choice.unanswered());
+                if (job.outcome == .timed_out or job.code == kit.leaving.no_answer) return self.fail(self.choice.unanswered(), .wait);
                 const reason = job.reason();
-                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.");
+                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.", .settings);
             }
             self.job = null;
         }
-        if (self.waited_ms >= patience_ms) self.fail("The device is still on.");
+        if (self.waited_ms >= patience_ms) self.fail("The device is still on.", .try_again);
     }
 
     fn advice(self: *const Power) []const u8 {
@@ -217,7 +241,7 @@ pub const Power = struct {
         if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
             .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? " ++ when_off },
-            .failed => .{ self.problem.get(), if (std.mem.eql(u8, self.problem.get(), kit.leaving.still_ending)) "It takes two minutes at most." else "Settings can do it too, under Power.", "" },
+            .failed => .{ self.problem.get(), self.next.text(), "" },
             .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
         return .{
@@ -311,6 +335,32 @@ test "the reason of a refusal shows, wherever Linux wrote it" {
             try std.testing.expectEqualStrings(case[1], power.problem.get());
         }
     }
+}
+
+test "each reason comes with the step that fits it" {
+    const io = std.testing.io;
+    var power: Power = .{ .io = io, .program = null };
+    power.open(.default);
+    press(&power, .enter);
+    try std.testing.expect(power.stage == .failed and power.next == .none);
+    if (@import("builtin").os.tag == .windows) return;
+    inline for (.{
+        .{ "  *poweroff) echo no >&2; exit 1;;", .settings },
+        .{ "  *poweroff) exit 124;;", .wait },
+    }) |case| {
+        var systemctl: kit.leaving.StandIn = try .init(case[0]);
+        defer systemctl.deinit();
+        power = .{ .io = io, .program = systemctl.program(), .processes = "/nowhere" };
+        power.open(.default);
+        press(&power, .enter);
+        try settle(&power);
+        try std.testing.expect(power.stage == .failed);
+        try std.testing.expectEqual(@as(Next, case[1]), power.next);
+    }
+    // Linux agreed, and nothing happened.
+    power = .{ .io = io, .stage = .leaving };
+    power.tick(patience_ms);
+    try std.testing.expect(power.stage == .failed and power.next == .try_again);
 }
 
 test "a new try waits until the count of the last one has gone" {

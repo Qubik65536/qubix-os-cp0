@@ -169,13 +169,18 @@ pub const Layer = struct {
         return asked;
     }
 
+    /// Closes it. What is down went down on the help, so nothing behind it gets the rest of that key.
+    pub fn close(self: *Layer, held: *HeldKeys) void {
+        if (!self.is_open) return;
+        self.is_open = false;
+        _ = held.handOver();
+    }
+
     fn ownKey(self: *Layer, held: *HeldKeys, event: events.KeyEvent) void {
         if (!event.down) return;
         if (event.is(.esc) or event.is(.help)) {
             if (event.repeat) return;
-            self.is_open = false;
-            _ = held.handOver();
-            return;
+            return self.close(held);
         }
         switch (keys.nav(event) orelse return) {
             .up => self.first = @min(self.first, lastFirst()) -| 1,

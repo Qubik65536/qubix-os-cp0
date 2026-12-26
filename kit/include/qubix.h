@@ -14,8 +14,8 @@
  * built, and kit/c_app.zig checks the revision that the app's build.zig names, so a mismatch
  * stops the build before linking. Revision 2 gave qubix_theme the disabled role. Revision 3 let
  * qubix_app_tick end the app and added qubix_app_focused. Revision 4 gave qubix_chart_options a
- * gap, a colour and guide lines. */
-#define QUBIX_INTERFACE 4
+ * gap, a colour and guide lines. Revision 5 gave qubix_status battery_unknown. */
+#define QUBIX_INTERFACE 5
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -10,7 +10,9 @@ const Dir = std.Io.Dir;
 /// The folder where Linux lists the battery and the charger.
 pub const folder = "/sys/class/power_supply";
 
-/// How the driver of this device's gauge names it, as in "bq27220-0".
+/// How Linux names the gauge of this device, a BQ27220. The driver counts its gauges from 0, and this one is soldered in.
+const gauge = "bq27220-0";
+/// How the driver names every gauge of this family, also one that somebody connects.
 const gauge_prefix = "bq27";
 
 pub const Reading = struct {
@@ -26,36 +28,35 @@ fn readText(io: std.Io, supply: Dir, name: []const u8, buffer: []u8) ?[]const u8
     return std.mem.trim(u8, text, " \n");
 }
 
-/// Whether a supply says that it belongs to a device beside this one, or doesn't let anyone read what it says. The gauge of this device
-/// has no such file.
-fn isOfOther(io: std.Io, supplies: Dir, name: []const u8) bool {
-    var path_buffer: [160]u8 = undefined;
-    const path = std.fmt.bufPrint(&path_buffer, "{s}/scope", .{name}) catch return true;
+/// Whether a supply says that it belongs to a device beside this one. The gauge of this device has no such file. Null when it can't be
+/// read.
+fn isOfOther(io: std.Io, supplies: Dir, name: []const u8) ?bool {
+    var path_buffer: [std.fs.max_name_bytes + 8]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "{s}/scope", .{name}) catch return null;
     var buffer: [32]u8 = undefined;
-    const scope = supplies.readFile(io, path, &buffer) catch |err| return err != error.FileNotFound;
+    const scope = supplies.readFile(io, path, &buffer) catch |err| return if (err == error.FileNotFound) false else null;
     return std.mem.eql(u8, std.mem.trim(u8, scope, " \n"), "Device");
 }
 
-/// The name of the supply that is this device's gauge, or null without one. Every other battery counts as one of another device: not
-/// all of those say what they belong to, and an empty mouse must not turn this device off. With two gauges that could be it nobody
-/// knows which one is, as Linux lists them in any order, and no warning is better than turning off for the wrong one.
-pub fn find(io: std.Io, supplies: Dir, name: *[128]u8) ?[]const u8 {
-    var found: ?[]const u8 = null;
+/// The name of the supply that is this device's gauge, or null when it isn't there. Every other battery counts as one of another device:
+/// not all of those say what they belong to, and an empty mouse must not turn this device off. Nor does another gauge stand in when this
+/// one is gone, as at the end of a count. Beside a second gauge that doesn't say whose it is nobody knows which one is meant, and no
+/// warning is better than turning off for the wrong one.
+pub fn find(io: std.Io, supplies: Dir) ?[]const u8 {
+    var is_found = false;
     var entries = supplies.iterate();
-    while (entries.next(io) catch null) |entry| {
-        if (entry.name.len > name.len or !std.mem.startsWith(u8, entry.name, gauge_prefix)) continue;
-        if (isOfOther(io, supplies, entry.name)) continue;
-        if (found != null) return null;
-        @memcpy(name[0..entry.name.len], entry.name);
-        found = name[0..entry.name.len];
+    while (entries.next(io) catch return null) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, gauge_prefix)) continue;
+        const is_own = std.mem.eql(u8, entry.name, gauge);
+        if ((isOfOther(io, supplies, entry.name) orelse return null) == is_own) return null;
+        is_found = is_found or is_own;
     }
-    return found;
+    return if (is_found) gauge else null;
 }
 
 /// Reads the battery, or null when it doesn't answer in full: a charge without its state could be that of a device on the charger.
 pub fn read(io: std.Io, supplies: Dir) ?Reading {
-    var name: [128]u8 = undefined;
-    var supply = supplies.openDir(io, find(io, supplies, &name) orelse return null, .{}) catch return null;
+    var supply = supplies.openDir(io, find(io, supplies) orelse return null, .{}) catch return null;
     defer supply.close(io);
     var buffer: [32]u8 = undefined;
     // The driver of the gauge has all four files. One that can't be read says as little as one that says no.
@@ -179,10 +180,33 @@ test "a second gauge never stands in for the device's, in whatever order they ar
         try sample.put("bq27220-0", &.{.{ "status", "Unknown\n" }});
         try std.testing.expectEqual(null, read(Sample.io, dir));
     };
-    // One that says it is of another device is no gauge of this one, also alone.
+}
+
+test "another gauge isn't the device's when that one is gone, hides its scope or belongs to something else" {
+    const empty = [_][2][]const u8{ .{ "type", "Battery\n" }, .{ "present", "1\n" }, .{ "capacity", "3\n" }, .{ "status", "Discharging\n" } };
     var sample: Sample = .init();
     defer sample.deinit();
+    const dir = sample.directory.dir;
+    try sample.put("bq27220-0", &empty);
+    try std.testing.expectEqual(3, read(Sample.io, dir).?.percent);
+    // As at the end of a count: the own one goes, and another comes.
+    for ([_][]const u8{ "bq27441-1", "bq27220-1", "bq27220-00" }) |other| for ([_]?[]const u8{ null, "System\n", "Device\n" }) |scope| {
+        try dir.deleteTree(Sample.io, "bq27220-0");
+        try sample.put(other, &empty);
+        if (scope) |text| try sample.put(other, &.{.{ "scope", text }});
+        try std.testing.expectEqual(null, read(Sample.io, dir));
+        try dir.deleteTree(Sample.io, other);
+        try sample.put("bq27220-0", &empty);
+    };
+    // A scope that can't be read, here a folder, says nothing about either.
     try sample.put("bq27441-1", &empty);
-    try sample.put("bq27441-1", &.{.{ "scope", "Device\n" }});
-    try std.testing.expectEqual(null, read(Sample.io, sample.directory.dir));
+    try dir.createDirPath(Sample.io, "bq27441-1/scope");
+    try std.testing.expectEqual(null, read(Sample.io, dir));
+    try dir.deleteTree(Sample.io, "bq27441-1");
+    try std.testing.expectEqual(3, read(Sample.io, dir).?.percent);
+    try dir.createDirPath(Sample.io, "bq27220-0/scope");
+    try std.testing.expectEqual(null, read(Sample.io, dir));
+    try dir.deleteTree(Sample.io, "bq27220-0/scope");
+    try sample.put("bq27220-0", &.{.{ "scope", "Device\n" }});
+    try std.testing.expectEqual(null, read(Sample.io, dir));
 }

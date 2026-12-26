@@ -8,7 +8,7 @@ const std = @import("std");
 const kit = @import("kit");
 
 /// The revision of the C interface, as QUBIX_INTERFACE in include/qubix.h.
-pub const interface = 4;
+pub const interface = 5;
 
 const migration = "see docs/2-making-apps/12-cpp-rust-and-ocaml.md. The build changed no file of the app.";
 

@@ -23,8 +23,8 @@
 #include <variant>
 #include <vector>
 
-// The binding and the header come from one kit; this binding is written for revision 3.
-static_assert(QUBIX_INTERFACE == 4, "qubix.hpp is written for revision 4 of the kit's C interface, and qubix.h has another: take both from one kit");
+// The binding and the header come from one kit; this binding is written for revision 5.
+static_assert(QUBIX_INTERFACE == 5, "qubix.hpp is written for revision 5 of the kit's C interface, and qubix.h has another: take both from one kit");
 
 namespace qubix {
 

@@ -172,8 +172,10 @@ pub const DeviceControls = struct {
     is_dark: bool = false,
     /// When to try again to turn the backlight on, or to see whether it is on, in milliseconds. Null unless that has failed.
     light_at: ?i64 = null,
-    /// Nobody could read yet whether the backlight is on. The keys work meanwhile, as it can be.
+    /// Nobody could read yet whether the backlight is on. The keys work meanwhile, as it can be, and followIdle looks again.
     is_unsure: bool = false,
+    /// There was no backlight at the last look, as on a computer without one. It can still come.
+    is_missing: bool = false,
     /// The key that turned the backlight on. Until it comes up nothing gets a key.
     waking: ?events.Key = null,
     /// What to say about a low battery.
@@ -195,6 +197,11 @@ pub const DeviceControls = struct {
             .levels = .of(values),
             .saved = .of(values),
         };
+    }
+
+    /// Whether there is a backlight that the screen timeout can turn off.
+    pub fn hasBacklight(self: *const DeviceControls) bool {
+        return self.backlight != null and !self.is_missing;
     }
 
     fn now(self: *const DeviceControls) i64 {
@@ -270,7 +277,12 @@ pub const DeviceControls = struct {
     /// nobody has chosen it here.
     pub fn lightUp(self: *DeviceControls) void {
         self.is_unsure = false;
-        var folder = Dir.cwd().openDir(self.io, self.backlight orelse return, .{}) catch return;
+        self.is_missing = false;
+        var folder = Dir.cwd().openDir(self.io, self.backlight orelse return, .{}) catch |err| {
+            self.is_unsure = true;
+            self.is_missing = err == error.FileNotFound;
+            return;
+        };
         defer folder.close(self.io);
         const brightness = readNumber(self.io, folder, "brightness") catch {
             self.is_unsure = true;
@@ -293,7 +305,8 @@ pub const DeviceControls = struct {
         if (self.is_unsure and now_ms >= self.light_at orelse 0) {
             self.light_at = null;
             self.lightUp();
-            if (self.is_dark or self.is_unsure) self.light_at = now_ms + light_ms;
+            // One that isn't there is no fault, and most likely never comes.
+            if (self.is_dark or self.is_unsure) self.light_at = now_ms + @as(i64, if (self.is_missing) idle_ms else light_ms);
             if (self.is_dark) return true;
         }
         const used_at = self.used_at orelse now_ms;
@@ -480,15 +493,10 @@ pub const DeviceControls = struct {
     /// `poll`.
     pub fn refresh(self: *DeviceControls) void {
         self.readSwitches();
-        // One that can't be read, or that is off and doesn't turn on, is there all the same. A computer without one has no such folder.
         self.readBrightness() catch |err| {
             std.log.info("can't read the backlight at {s}: {t}", .{ self.backlight.?, err });
-            if (Dir.cwd().openDir(self.io, self.backlight.?, .{})) |opened| {
-                var folder = opened;
-                folder.close(self.io);
-            } else |_| if (!self.is_dark) {
-                self.backlight = null;
-            }
+            // Whether it is dark says the next look. A dark one is tried again anyway.
+            if (!self.is_dark) self.lightUp();
         };
         self.read_due = true;
         self.retries = 0;
@@ -775,7 +783,7 @@ test "without wpctl and a backlight the levels are kept and saved" {
     controls.backlight = "/no/such/folder";
     controls.refresh();
     try waitFor(&controls);
-    try std.testing.expect(controls.wpctl == null and controls.backlight == null);
+    try std.testing.expect(controls.wpctl == null and !controls.hasBacklight());
     _ = controls.handleKey(pressed(.quieter));
     _ = controls.handleKey(pressed(.darker));
     try std.testing.expect(!controls.isBusy());
@@ -1006,6 +1014,47 @@ test "a backlight without a range is dark until it has one, and one that nobody 
     controls.levels.brightness = settings.min_brightness;
     controls.lightUp();
     try sample.expect("brightness", "1\n");
+}
+
+test "a backlight whose folder can't be opened at the start is looked for again, and the keys work until it is found dark" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const enter: events.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    for ([_]bool{ true, false }) |is_missing| {
+        var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+        defer sample.directory.cleanup();
+        const folder = &sample.directory.dir;
+        var controls = try sample.open("Volume: 0.50\n", "100\n");
+        try folder.createDirPath(Sample.io, "class/light");
+        for ([_][2][]const u8{ .{ "brightness", "0\n" }, .{ "max_brightness", "200\n" } }) |file| {
+            var path: [40]u8 = undefined;
+            try folder.writeFile(Sample.io, .{ .sub_path = try std.fmt.bufPrint(&path, "class/light/{s}", .{file[0]}), .data = file[1] });
+        }
+        var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        controls.backlight = try std.fmt.bufPrint(&path_buffer, "{s}/class/light", .{sample.folder});
+        controls.levels.brightness = 70;
+        if (is_missing) try folder.rename("class/light", folder.*, "gone", Sample.io) else try folder.setFilePermissions(Sample.io, "class", .fromMode(0), .{});
+        // Root may open every folder.
+        if (!is_missing) if (Dir.cwd().openDir(Sample.io, controls.backlight.?, .{})) |opened| {
+            var open_folder = opened;
+            open_folder.close(Sample.io);
+            continue;
+        } else |_| {};
+        controls.lightUp();
+        controls.refresh();
+        try waitFor(&controls);
+        try std.testing.expectEqual(!is_missing, controls.hasBacklight());
+        const wait: i64 = if (is_missing) idle_ms else light_ms;
+        for (0..3) |step| {
+            const now_ms: i64 = 1000 + @as(i64, @intCast(step)) * wait;
+            try std.testing.expect(!controls.followIdle(now_ms, false));
+            try std.testing.expect(!controls.wakes(enter, now_ms));
+            try std.testing.expectEqual(wait, controls.idleWait(now_ms).?);
+        }
+        if (is_missing) try folder.rename("gone", folder.*, "class/light", Sample.io) else try folder.setFilePermissions(Sample.io, "class", .fromMode(0o755), .{});
+        _ = controls.followIdle(1000 + 3 * wait, false);
+        try std.testing.expect(controls.hasBacklight() and !controls.is_dark and !controls.is_unsure);
+        try sample.expect("class/light/brightness", "140\n");
+    }
 }
 
 test "while the backlight doesn't turn on no key does anything, and it is tried again until it works" {
