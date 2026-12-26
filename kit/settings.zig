@@ -459,11 +459,13 @@ fn keptLines(old: []const u8, out: []u8) error{FileTooBig}![]const u8 {
     return out[0..length];
 }
 
-/// Reads the settings. A missing or unreadable file gives the defaults.
+/// Reads the settings. A missing or unreadable file gives the defaults. Of one that is too long, the lines count that are whole
+/// within the size: the rest of a line that is cut could make "brightness 100" a 10.
 pub fn load(io: std.Io, file_path: []const u8) Values {
-    var buffer: [max_file_size]u8 = undefined;
+    var buffer: [max_file_size + 1]u8 = undefined;
     const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
-    return .parse(text);
+    if (text.len <= max_file_size) return .parse(text);
+    return .parse(text[0 .. std.mem.lastIndexOfAny(u8, text[0..max_file_size], "\r\n") orelse 0]);
 }
 
 /// Replaces the file in one step, so a failed save leaves the old one whole. It fails when it can't keep the lines of
@@ -708,6 +710,40 @@ test "a save that can't keep every line of other apps changes nothing" {
     try std.testing.expectError(error.AccessDenied, save(io, file_path, &.{}));
     try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0o600), .{});
     try std.testing.expectEqualStrings(&lines, try directory.dir.readFile(io, "settings.conf", &buffer));
+}
+
+// packaging/qubix cuts such a file too. Its test has the same samples.
+test "of a file that is too long only whole lines count" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{buffer[0..length]});
+    const start = "brightness 30\n#";
+    for ([_]struct { []const u8, usize, u8 }{
+        .{ "\nbrightness 100", max_file_size - 1, 100 },
+        .{ "\nbrightness 100", max_file_size, 100 },
+        .{ "\nbrightness 100", max_file_size + 1, 30 },
+        .{ "\nbrightness 80", max_file_size + 1, 30 },
+        .{ "\nbrightness 100\n", max_file_size + 1, 30 },
+        .{ "\nbrightness 100\nv", max_file_size + 1, 100 },
+        .{ "\rbrightness 100\rv", max_file_size + 1, 100 },
+        .{ "\nbrightness 60\nbrightness 100", max_file_size + 9, 60 },
+    }) |sample| {
+        const end, const size, const brightness = sample;
+        var text: [2 * max_file_size]u8 = @splat('x');
+        @memcpy(text[0..start.len], start);
+        @memcpy(text[size - end.len ..][0..end.len], end);
+        try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = text[0..size] });
+        errdefer std.debug.print("{d} {s}\n", .{ size, end });
+        try std.testing.expectEqual(brightness, load(io, file_path).brightness);
+    }
+    // One long line has nothing that is whole.
+    const line: [max_file_size + 1]u8 = @splat('x');
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = &line });
+    try std.testing.expectEqual(Values{}, load(io, file_path));
 }
 
 test "saving keeps the lines of other apps" {

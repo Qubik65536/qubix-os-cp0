@@ -82,6 +82,8 @@ The clock comes from the network. To set it by hand:
 
 For the time zone, open **Time Zone**, type a city and press **Enter**.
 
+If Settings says `One Moment. Then press Enter again.`, or tells you about something else that you chose before, nothing is set yet. What you typed is kept, so press **Enter** again.
+
 ## Restart or Turn Off
 
 **P** on Home is the short way. [Turn Off or Restart](3-home-screen.md#turn-off-or-restart) says when to use the power switch. In Settings:

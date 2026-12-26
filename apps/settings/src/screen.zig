@@ -347,6 +347,8 @@ const max_tall_rows = 3;
 const max_segments = 5;
 /// In the place of the note of Restart and Turn Off while Linux may still do what it didn't answer.
 const late_note = "Keep the switch on. Wait two minutes.";
+/// On the pages of the clock, when Enter comes before Linux has ended something else.
+const busy_note = "One Moment. Then press Enter again.";
 /// The same after two minutes, when Linux had agreed and the device is still on.
 const still_on_note = "Save your work, and try again.";
 
@@ -372,6 +374,8 @@ pub const Settings = struct {
     direct: bool = false,
     /// The page on screen, named by the row that opened it.
     page: ?Row = null,
+    /// The page of the clock says why its Enter did nothing, until the next key.
+    is_held_up: bool = false,
     /// A question about a row, such as whether to restart.
     question: ?kit.Confirmation = null,
     asked: Row = .restart,
@@ -517,8 +521,6 @@ pub const Settings = struct {
         settings.save(storage.io, storage.path, &self.values) catch |err| {
             std.log.info("can't save {s}: {t}", .{ storage.path, err });
             self.save_error = err;
-            // It is newer than what Linux said about something else.
-            the_pages.services.problem.length = 0;
             return;
         };
         self.save_error = null;
@@ -564,6 +566,7 @@ pub const Settings = struct {
             else => return,
         }
         self.page = row;
+        self.is_held_up = false;
     }
 
     fn closePage(self: *Settings) void {
@@ -576,6 +579,10 @@ pub const Settings = struct {
     }
 
     fn handlePageKey(self: *Settings, page: Row, event: kit.KeyEvent) void {
+        if (self.is_held_up and event.down and !event.repeat) {
+            self.is_held_up = false;
+            if (!the_pages.services.is_changing) the_pages.services.problem.length = 0;
+        }
         const outcome: zone_pages.ZonePage.Outcome = switch (page) {
             .time_zone => the_pages.zone.handleKey(event),
             .clock => the_pages.clock.handleKey(event),
@@ -590,7 +597,14 @@ pub const Settings = struct {
         switch (outcome) {
             .none => return,
             .back => {},
-            .chosen => |text| the_pages.services.set(if (page == .clock) .{ .time = text } else .{ .zone = text }),
+            .chosen => |text| {
+                // Linux takes one change at a time, and what came of the last one has to be seen before the next. What is typed stays.
+                if (the_pages.services.is_changing or the_pages.services.problem.length > 0) {
+                    self.is_held_up = true;
+                    return;
+                }
+                the_pages.services.set(if (page == .clock) .{ .time = text } else .{ .zone = text });
+            },
         }
         self.closePage();
     }
@@ -855,6 +869,15 @@ pub const Settings = struct {
         return controls.switches.problem;
     }
 
+    /// What Linux said, where there is no line for it: over the first row of Quick Controls, which has no room for one, and on a page
+    /// of the clock that waits for it.
+    fn notification(self: *const Settings) ?[]const u8 {
+        const services = &the_pages.services;
+        if (if (self.page == null) self.open != .quick_controls else !self.is_held_up) return null;
+        if (services.is_changing) return if (self.is_held_up) busy_note else null;
+        return if (services.problem.length > 0) services.problem.get() else null;
+    }
+
     fn message(self: *const Settings, b: kit.Builder) ?kit.Element {
         return b.text(self.problem() orelse return null).ellipsis().color(.highlight).paddingLeft(.small);
     }
@@ -925,9 +948,10 @@ pub const Settings = struct {
         // A theme chosen here shows at once, so it comes before the rows that take their look
         // from it. The system applies it when Settings quits.
         if (self.theme) |*own| b.useTheme(own);
-        // While a row is picked, its hints have no room for the numbers.
-        if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "Swap" }});
-        const screen: kit.Screen = if (self.page) |page| switch (page) {
+        const asks = the_pages.services.change.password.isOpen();
+        // While a row is picked, its hints have no room for the numbers. A password takes them itself.
+        if (self.picked != null and !asks) b.help(&.{.{ .key = "1-8", .action = "Swap" }});
+        var screen: kit.Screen = if (self.page) |page| switch (page) {
             .networks => the_pages.wifi.view(b),
             .devices => the_pages.bluetooth.view(b),
             .time_zone => the_pages.zone.view(b),
@@ -940,6 +964,9 @@ pub const Settings = struct {
             .body = self.body(b),
             .modal = if (self.question) |*question| b.dialog(question) else null,
             .hints = .of(self.hints()),
+        };
+        if (!asks) if (self.notification()) |text| {
+            screen.notification = text;
         };
         // Linux can ask for the password later, when another page is open. The prompt has the keys there too.
         return the_pages.services.change.over(b, screen);
@@ -970,6 +997,23 @@ fn press(screen: *Settings, keys: []const u8) kit.Action {
     }
     return action;
 }
+
+/// What the screen looks like, kept to compare it. It fails when the screen isn't built as it should be.
+const Shown = struct {
+    var frames: [3][kit.max_frame_size]u8 = undefined;
+
+    fn draw(screen: *const Settings, theme: *const kit.Theme, index: usize) ![]const u8 {
+        const context: kit.Context = .{ .theme = theme, .status = .{} };
+        var ui: kit.Ui = .begin(&test_canvas, context);
+        kit.ui.build(&ui, screen);
+        ui.end();
+        try std.testing.expectEqual(null, ui.problem);
+        kit.ui.draw(screen, &test_canvas, context);
+        const buffer = frames[index][0..test_canvas.frameSize()];
+        test_canvas.encodeRgb565(buffer);
+        return buffer;
+    }
+};
 
 /// The help on Fn+H has this key beside the hints, and no key twice.
 fn expectHelp(subject: anytype, key: []const u8) !void {
@@ -1396,17 +1440,6 @@ test "the launcher that starts first is a choice, and the stock one opens after 
 test "after a Turn Off without an answer its rows and its question say to wait, and nothing else does" {
     const theme = kit.BuiltInTheme.default.load();
     const services = &the_pages.services;
-    const Shown = struct {
-        var usual: [kit.max_frame_size]u8 = undefined;
-        var late: [kit.max_frame_size]u8 = undefined;
-
-        fn draw(screen: *const Settings, colors: *const kit.Theme, buffer: *[kit.max_frame_size]u8) []const u8 {
-            kit.ui.draw(screen, &test_canvas, .{ .theme = colors, .status = .{} });
-            const size = test_canvas.frameSize();
-            test_canvas.encodeRgb565(buffer[0..size]);
-            return buffer[0..size];
-        }
-    };
     try std.testing.expect(kit.mono.measure(late_note) <= kit.widgets.content.w - 16);
     defer services.showSample();
     defer services.late = null;
@@ -1414,10 +1447,10 @@ test "after a Turn Off without an answer its rows and its question say to wait, 
         services.late = null;
         var screen = Settings.showing(.{}, .power, index, null);
         services.io = std.testing.io;
-        const usual = Shown.draw(&screen, &theme, &Shown.usual);
+        const usual = try Shown.draw(&screen, &theme, 0);
         services.late = .{ .choice = choice, .at_ms = kit.leaving.Request.nowMs(std.testing.io) };
         const is_ending = row == .restart or row == .power_off;
-        try std.testing.expectEqual(!is_ending, std.mem.eql(u8, usual, Shown.draw(&screen, &theme, &Shown.late)));
+        try std.testing.expectEqual(!is_ending, std.mem.eql(u8, usual, try Shown.draw(&screen, &theme, 1)));
         if (!is_ending) continue;
         _ = press(&screen, "\n");
         try std.testing.expectStringStartsWith(screen.question.?.message, if (choice == .turn_off) "The last try may still turn the device off. Wait two minutes" else "The last try may still restart the device. Wait two minutes");
@@ -1430,7 +1463,7 @@ test "after a Turn Off without an answer its rows and its question say to wait, 
         try std.testing.expect(std.mem.endsWith(u8, screen.question.?.message, "Apps save and close first."));
         try std.testing.expectEqualSlices(u8, usual, blk: {
             screen.question = null;
-            break :blk Shown.draw(&screen, &theme, &Shown.late);
+            break :blk try Shown.draw(&screen, &theme, 1);
         });
     };
 }
@@ -1495,7 +1528,7 @@ test "how a Turn Off or Restart went shows before an older save that failed, whi
         try std.testing.expect(screen.open == null);
         try std.testing.expectEqualStrings(unsaved, screen.problem().?);
     };
-    // While C is held, a save that fails later is the newer one, and one that works hides nothing.
+    // While C is held, the outcome stays, whether the setting can be saved or not. A failed save shows after it.
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -1509,7 +1542,9 @@ test "how a Turn Off or Restart went shows before an older save that failed, whi
         services.problem.set("Refused.");
         _ = screen.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .repeat = true });
         try std.testing.expectEqual(screen.save_error == null, std.mem.eql(u8, name, "settings.conf"));
-        try std.testing.expectEqualStrings(if (screen.save_error) |err| saveFailure(err) else "Refused.", screen.problem().?);
+        try std.testing.expectEqualStrings("Refused.", screen.problem().?);
+        _ = press(&screen, "f");
+        try std.testing.expectEqual(screen.save_error != null, screen.problem() != null);
     }
 }
 
@@ -1531,23 +1566,105 @@ test "a late answer of Linux shows in any list until the next key, and a held ke
     };
 }
 
-test "a password that Linux wants late is asked for on every page, and Esc cancels it before the page goes" {
-    const io = std.testing.io;
-    const Shown = struct {
-        var frames: [3][kit.max_frame_size]u8 = undefined;
-
-        fn draw(screen: *const Settings, theme: *const kit.Theme, index: usize) ![]const u8 {
-            const context: kit.Context = .{ .theme = theme, .status = .{} };
-            var ui: kit.Ui = .begin(&test_canvas, context);
-            kit.ui.build(&ui, screen);
-            ui.end();
-            try std.testing.expectEqual(null, ui.problem);
-            kit.ui.draw(screen, &test_canvas, context);
-            const buffer = frames[index][0..test_canvas.frameSize()];
-            test_canvas.encodeRgb565(buffer);
-            return buffer;
+test "Quick Controls shows a late answer of Linux over its rows until the next key" {
+    defer the_pages = .{};
+    const theme = kit.BuiltInTheme.default.load();
+    const services = &the_pages.services;
+    for ([_]?anyerror{ null, error.FileTooBig }) |save_error| for ([_]?usize{ null, 0 }) |picked| {
+        var screen = Settings.showing(.{}, .quick_controls, 0, picked);
+        screen.save_error = save_error;
+        // The wait isn't told there, as it would cover a row for long.
+        services.is_changing = true;
+        try std.testing.expectEqual(null, screen.notification());
+        services.is_changing = false;
+        try std.testing.expectEqual(null, screen.notification());
+        for ([_][]const u8{ "x", "2", "q" }) |key| {
+            screen.open = .quick_controls;
+            screen.picked = picked;
+            const usual = try Shown.draw(&screen, &theme, 0);
+            services.problem.set("Refused.");
+            try std.testing.expect(!std.mem.eql(u8, usual, try Shown.draw(&screen, &theme, 1)));
+            _ = screen.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true });
+            try std.testing.expectEqualStrings("Refused.", screen.notification().?);
+            _ = press(&screen, key);
+            try std.testing.expectEqual(null, screen.notification());
         }
     };
+    // The other groups have a line for it.
+    var screen = Settings.showing(.{}, .display, 0, null);
+    services.problem.set("Refused.");
+    try std.testing.expectEqual(null, screen.notification());
+}
+
+test "the swap by number is no key of the help while a password takes the numbers" {
+    defer the_pages = .{};
+    const theme = kit.BuiltInTheme.default.load();
+    var screen = Settings.showing(.{}, .quick_controls, 0, 0);
+    try expectHelp(&screen, "1-8");
+    const password = &the_pages.services.change.password;
+    password.open(std.testing.io, .{ .user = "ada" }, "{s} needs your password.", .{"Restarting"});
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, &screen);
+    ui.end();
+    try std.testing.expectEqual(0, ui.help_count);
+    _ = press(&screen, "1q");
+    try std.testing.expectEqual(0, screen.picked);
+    try expectHelp(&screen, "1-8");
+}
+
+test "the pages of the clock keep what is typed until Linux has ended the last change and its answer was seen" {
+    defer the_pages = .{};
+    const services = &the_pages.services;
+    const theme = kit.BuiltInTheme.default.load();
+    try std.testing.expect(kit.mono.measure(busy_note) <= 288);
+    for ([_]Row{ .time_zone, .clock }) |row| for ([_]bool{ false, true }) |is_early| {
+        var screen = Settings.showing(.{}, .date_time, 0, null);
+        services.state.network_time = false;
+        const before = services.state.zone;
+        screen.openPage(row);
+        if (row == .time_zone) _ = press(&screen, "paris");
+        const usual = try Shown.draw(&screen, &theme, 0);
+        if (is_early) {
+            services.is_changing = true;
+            _ = press(&screen, "\n");
+            try std.testing.expect(!std.mem.eql(u8, usual, try Shown.draw(&screen, &theme, 1)));
+            try std.testing.expectEqualStrings(busy_note, screen.notification().?);
+            // Going on with the page takes the notification away, and Enter brings it back.
+            _ = press(&screen, "^");
+            try std.testing.expectEqual(null, screen.notification());
+            _ = press(&screen, "\n");
+            services.is_changing = false;
+        }
+        services.problem.set("No answer. It may still turn off.");
+        if (!is_early) {
+            try std.testing.expectEqual(null, screen.notification());
+            _ = press(&screen, "\n");
+        }
+        // A held Enter hasn't read it.
+        _ = screen.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+        try std.testing.expectEqualStrings("No answer. It may still turn off.", screen.notification().?);
+        try std.testing.expectEqual(row, screen.page.?);
+        try std.testing.expectEqualStrings(before.get(), services.state.zone.get());
+        if (row == .time_zone) try std.testing.expectEqualStrings("paris", the_pages.zone.field.text());
+        _ = press(&screen, "\n");
+        try std.testing.expect(screen.page == null and services.problem.length == 0 and screen.notification() == null);
+        if (row == .time_zone) try std.testing.expectEqualStrings("Europe/Paris", services.state.zone.get());
+        // An Enter that is held since before does nothing.
+        screen.openPage(row);
+        _ = screen.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+        try std.testing.expectEqual(row, screen.page.?);
+    };
+    // Esc leaves the page, and the answer is on the line of the group.
+    var screen = Settings.showing(.{}, .date_time, 0, null);
+    screen.openPage(.time_zone);
+    services.problem.set("Refused.");
+    _ = press(&screen, "q");
+    try std.testing.expect(screen.page == null);
+    try std.testing.expectEqualStrings("Refused.", screen.problem().?);
+}
+
+test "a password that Linux wants late is asked for on every page, and Esc cancels it before the page goes" {
+    const io = std.testing.io;
     defer the_pages = .{};
     const password = &the_pages.services.change.password;
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| for (std.enums.values(Group)) |group| for (group.rows(), 0..) |row, index| if (row.kind() == .page) {

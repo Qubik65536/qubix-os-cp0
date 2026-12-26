@@ -1186,6 +1186,20 @@ let light_pin () =
           ("brightness 30\nbrightness 1\n", 30); ("brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60);
           ("brightness 30\nbrightness 70 80\n", 30); ("brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30);
           ("brightness 20\nbrightness +40\n", 20); ("brightness 60\nbrightness 9_0\n", 60); ("brightness 1\n", 100); ("brightness +30\n", 100); ("", 100) ];
+      (* A file of more than 8192 bytes, with the same samples as in kit/settings.zig. *)
+      List.iter
+        (fun (tail, size, percent) ->
+          let start = "brightness 30\n#" in
+          put [ "home"; ".config"; "qubix"; "settings.conf" ] (start ^ String.make (size - String.length start - String.length tail) 'x' ^ tail);
+          put [ "lights"; "backlight"; "brightness" ] "0\n";
+          let started = begin_with "qubix\n" in
+          check (Printf.sprintf "the brightness of %d bytes with %S at the end" size tail)
+            (snd started = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = Printf.sprintf "%d\n" percent))
+        [ ("\nbrightness 100", 8191, 100); ("\nbrightness 100", 8192, 100); ("\nbrightness 100", 8193, 30); ("\nbrightness 80", 8193, 30);
+          ("\nbrightness 100\n", 8193, 30); ("\nbrightness 100\nv", 8193, 100); ("\rbrightness 100\rv", 8193, 100);
+          ("\nbrightness 60\nbrightness 100", 8201, 60) ];
+      put [ "home"; ".config"; "qubix"; "settings.conf" ] (String.make 8193 'x');
+      check "one long line has no brightness" (snd (begin_with "qubix\n") = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = "100\n");
       (* The file is looked for in the same order as in the test of kit/settings.zig. *)
       put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 20\n";
       let brightness_with what percent =
