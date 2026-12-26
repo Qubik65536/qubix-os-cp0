@@ -157,7 +157,8 @@ One app has the screen. The user leaves it by holding Esc or Tab, or with Fn+Tab
   gets its ticks, but it draws nothing and gets no keys.
 - **Up to eight apps stay open.** Opening one more ends the one that was used longest ago.
 - **When the battery is empty** the device turns off by itself. Your app is asked to quit first, as after Turn Off. Before that the kit
-  shows a reminder and a countdown over your app, and there is nothing to do for you.
+  shows a reminder and a countdown over your app, and there is nothing to do for you. If you show the charge yourself, look at
+  `battery_unknown` in the status first: while the battery doesn't answer, `battery` is the last charge that was known.
 - **When the user closes your app** in the App Switcher, `kit.run` returns, and you have a second to
   finish.
 

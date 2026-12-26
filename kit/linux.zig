@@ -14,6 +14,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const battery = @import("battery.zig");
 const canvases = @import("canvas.zig");
 const cap_record = @import("cap_record.zig");
 const events = @import("event.zig");
@@ -154,7 +155,8 @@ const State = struct {
     // The charger goes first. A low charge that came before it would look like a battery without one, and bring a warning.
     charging: bool = false,
     plugged: bool = false,
-    battery: u8 = 100,
+    /// Null while nobody knows it.
+    battery: ?u8 = 100,
     wifi: u3 = 0,
     cap: events.Cap = .none,
     clock: [2]u8 = .{ 0, 0 },
@@ -174,34 +176,18 @@ const State = struct {
     }
 };
 
-/// The folder where Linux lists the battery and the charger.
-pub const power_supplies = "/sys/class/power_supply";
-
-pub const Battery = struct {
-    percent: u8,
-    charging: bool,
-    /// See DeviceStatus.plugged.
-    plugged: bool,
-};
-
-/// Reads the battery, or null when there is none that answers.
-pub fn readBattery(io: std.Io, supplies: Dir) !?Battery {
-    var entries = supplies.iterate();
-    while (try entries.next(io)) |entry| {
-        var supply = supplies.openDir(io, entry.name, .{}) catch continue;
-        defer supply.close(io);
-        var buffer: [32]u8 = undefined;
-        const kind = readText(io, supply, "type", &buffer) orelse continue;
-        if (!std.mem.eql(u8, kind, "Battery")) continue;
-        const percent: u8 = @intCast(@min(readNumber(io, supply, "capacity") orelse continue, 100));
-        const status = readText(io, supply, "status", &buffer) orelse "";
-        const charging = std.mem.eql(u8, status, "Charging");
-        // On the charger, a full battery takes no current. The chip then says "Not charging", also
-        // at 97% or so, until the level has dropped further.
-        const plugged = charging or std.mem.eql(u8, status, "Not charging") or std.mem.eql(u8, status, "Full");
-        return .{ .percent = percent, .charging = charging, .plugged = plugged };
+/// Takes what the battery says. One that is silent once keeps its last charge, and then nobody knows it: a charge of long ago could
+/// turn the device off, or say that all is well.
+fn takeBattery(state: *State, missed: *u8, found: ?battery.Reading) void {
+    if (found) |reading| {
+        missed.* = 0;
+        state.battery = reading.percent;
+        state.charging = reading.charging;
+        state.plugged = reading.plugged;
+        return;
     }
-    return null;
+    missed.* +|= 1;
+    if (missed.* > 1) state.battery = null;
 }
 
 /// Bars for the signal in /proc/net/wireless, whose fourth column is the level in dBm.
@@ -400,6 +386,10 @@ pub const Linux = struct {
     current: State = .{},
     /// When the state is read again, in milliseconds of the real clock.
     read_at: i64 = 0,
+    /// How often in a row the battery didn't answer. The first look has no charge from before to keep.
+    missed_readings: u8 = 1,
+    /// How many of the records that wait can't press a key any more.
+    ignored_records: usize = 0,
     repeater: Repeater = .{},
     /// Only in an app that the system opened, which times Esc and Tab on the same keyboard.
     hold_back: ?HoldBack = null,
@@ -446,15 +436,12 @@ pub const Linux = struct {
 
     fn readState(self: *Linux, io: std.Io, now_ms: i64) void {
         const cwd = Dir.cwd();
-        if (cwd.openDir(io, power_supplies, .{ .iterate = true })) |opened| {
+        const reading = if (cwd.openDir(io, battery.folder, .{ .iterate = true })) |opened| reading: {
             var supplies = opened;
             defer supplies.close(io);
-            if (readBattery(io, supplies) catch null) |battery| {
-                self.current.battery = battery.percent;
-                self.current.charging = battery.charging;
-                self.current.plugged = battery.plugged;
-            }
-        } else |_| {}
+            break :reading battery.read(io, supplies);
+        } else |_| null;
+        takeBattery(&self.current, &self.missed_readings, reading);
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
         self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
@@ -490,6 +477,7 @@ pub const Linux = struct {
     /// Drops the keys that have arrived and not been read: they were meant for another app. Then takes
     /// the modifiers from Linux, as some may have changed while the system had the keyboard for itself.
     fn dropKeys(self: *Linux, io: std.Io) void {
+        self.ignored_records = 0;
         self.dropRead();
         // A few reads at most: the keyboard sends little.
         for (0..16) |_| {
@@ -499,6 +487,16 @@ pub const Linux = struct {
         }
         if (keysDown(self.input.file)) |keys| self.decoder.follow(&keys);
         self.told_modifiers = null;
+    }
+
+    /// Lets the presses that have arrived do nothing: they were meant for what has just gone from the screen. Their releases, and those
+    /// of keys from before, still come, so that nothing looks held.
+    pub fn ignorePresses(self: *Linux, io: std.Io) void {
+        // One read takes all that a person has typed since the last frame.
+        if (firstReady(&.{self.input.file}, 0) catch null != null) _ = self.input.fill(io, .none) catch {};
+        self.ignored_records = self.input.unread().len / record_size;
+        // An Esc or Tab that is held back comes at its release, and is a press from before too.
+        if (self.hold_back) |*back| back.pending = null;
     }
 
     /// The next of the system's lines that has arrived whole, as an event.
@@ -593,32 +591,36 @@ pub const Linux = struct {
         const value = std.mem.readInt(i32, record[20..24], .little);
         const at_ms = recordTime(record);
         self.input.skip(record_size);
+        const is_ignored = self.ignored_records > 0;
+        self.ignored_records -|= 1;
         if (kind != key_type) return null;
         const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
         const event = self.keyEvent(code, value, awake_ms) orelse return self.modifiersEvent();
+        if (is_ignored and event.down) return null;
         // The time Linux gave the key, so that a slow frame can't make a tap look held.
         return .{ .key = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null };
     }
 };
 
-test "the battery is found among the power supplies" {
-    const io = std.testing.io;
-    var supplies = std.testing.tmpDir(.{ .iterate = true });
-    defer supplies.cleanup();
-    const files = [_][2][]const u8{
-        .{ "usb/type", "USB\n" },          .{ "bq27220-0/type", "Battery\n" },
-        .{ "bq27220-0/capacity", "63\n" }, .{ "bq27220-0/status", "Charging\n" },
-    };
-    for ([_][]const u8{ "usb", "bq27220-0" }) |name| try supplies.dir.createDirPath(io, name);
-    for (files) |file| try supplies.dir.writeFile(io, .{ .sub_path = file[0], .data = file[1] });
-
-    try std.testing.expectEqual(Battery{ .percent = 63, .charging = true, .plugged = true }, (try readBattery(io, supplies.dir)).?);
-    for ([_]struct { []const u8, bool }{ .{ "Discharging\n", false }, .{ "Not charging\n", true }, .{ "Full\n", true }, .{ "Unknown\n", false } }) |case| {
-        try supplies.dir.writeFile(io, .{ .sub_path = "bq27220-0/status", .data = case[0] });
-        try std.testing.expectEqual(Battery{ .percent = 63, .charging = false, .plugged = case[1] }, (try readBattery(io, supplies.dir)).?);
-    }
-    try supplies.dir.deleteFile(io, "bq27220-0/capacity");
-    try std.testing.expectEqual(null, try readBattery(io, supplies.dir));
+test "a battery that is silent twice in a row has no charge, and none from the start" {
+    var state: State = .{};
+    var missed: u8 = 1;
+    takeBattery(&state, &missed, null);
+    try std.testing.expectEqual(null, state.battery);
+    const low: battery.Reading = .{ .percent = 3, .charging = false, .plugged = false };
+    takeBattery(&state, &missed, low);
+    try std.testing.expectEqual(3, state.battery);
+    takeBattery(&state, &missed, null);
+    try std.testing.expectEqual(3, state.battery);
+    takeBattery(&state, &missed, low);
+    takeBattery(&state, &missed, null);
+    try std.testing.expectEqual(3, state.battery);
+    takeBattery(&state, &missed, null);
+    try std.testing.expectEqual(null, state.battery);
+    // The charger counts as before, or its end would look like a battery without one.
+    takeBattery(&state, &missed, .{ .percent = 15, .charging = true, .plugged = true });
+    for (0..2) |_| takeBattery(&state, &missed, null);
+    try std.testing.expect(state.battery == null and state.plugged);
 }
 
 test "the charger is reported before the charge" {
@@ -804,6 +806,31 @@ test "a line of the system comes before a repeat, so a slow app still hears it" 
     linux.repeater.held.?.due_ms = 0;
     try std.testing.expectEqual(Event{ .focus = false }, (try linux.next(io, 0)).?);
     try std.testing.expect(linux.repeater.held == null);
+}
+
+test "a press that is ignored does nothing, and the next one does" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const at = 1_700_000_000_000;
+    const before = keyRecord(at, 30, 1);
+    const waiting = keyRecord(at, 15, 1) ++ keyRecord(at, 28, 1) ++ keyRecord(at, 30, 0) ++ keyRecord(at, 15, 0);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &before });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    linux.hold_back = .{};
+    try std.testing.expectEqual(.press, (try nextKey(&linux, io)).phase());
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(before ++ waiting) });
+    linux.ignorePresses(io);
+    // The A from before comes up. Tab is no tap, as its press did nothing.
+    try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
+    try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(before ++ waiting ++ keyRecord(at, 28, 1)) });
+    const enter = try nextKey(&linux, io);
+    try std.testing.expect(enter.is(.enter) and enter.phase() == .press);
 }
 
 test "with key repeat off nothing repeats, not even the keyboard's own repeats" {

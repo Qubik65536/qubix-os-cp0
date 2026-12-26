@@ -1106,25 +1106,44 @@ let passwordless () =
 
 (* The pin of the display's light, with stand-ins for the programs of gpiod, and who sets it when Qubix OS starts. *)
 let light_pin () =
-  let programs = [ ("gpiodetect", {|cat "$FAKE/chips"|}); ("gpioset", {|echo "$*" >> "$FAKE/set"|}); ("id", "echo 1000") ] in
+  (* Each ends as its file says, and gpiodetect lists what it could read before. *)
+  let programs =
+    [ ("gpiodetect", {|cat "$FAKE/chips"; exit "$(cat "$FAKE/detects")"|}); ("gpioset", {|echo "$*" >> "$FAKE/set"; exit "$(cat "$FAKE/sets")"|}); ("id", "echo 1000") ]
+  in
   with_stand_ins "pin" programs (fun ~at ~put ~run ->
       let packaging = Filename.concat (repository ()) "packaging" in
       let script = Filename.concat packaging "light-pin" in
       let was_set () = if Sys.file_exists (at [ "set" ]) then Files.read (at [ "set" ]) else "" in
-      let after arguments chips =
+      let tried ?(detects = 0) ?(sets = 0) arguments chips =
         put [ "chips" ] chips;
         put [ "set" ] "";
-        let _, status = run script arguments in
-        (was_set (), status)
+        put [ "detects" ] (string_of_int detects);
+        put [ "sets" ] (string_of_int sets);
+        let said, status = run script arguments in
+        (was_set (), said, status)
+      in
+      let after arguments chips =
+        let set, _, status = tried arguments chips in
+        (set, status)
       in
       let chips = "gpiochip0 [pinctrl-bcm2835] (54 lines)\ngpiochip3 [m5ioe1] (14 lines)\n" in
       check "low" (after [ "low" ] chips = ("-t 0 -c gpiochip3 9=0\n", 0));
       check "high" (after [ "high" ] chips = ("-t 0 -c gpiochip3 9=1\n", 0));
-      check "another device keeps its pins" (after [ "low" ] "gpiochip0 [pinctrl-bcm2835] (54 lines)\n" = ("", 0));
+      check "another device keeps its pins" (tried [ "low" ] "gpiochip0 [pinctrl-bcm2835] (54 lines)\n" = ("", "", 0));
+      (* 127 is what the shell says of a program that isn't there. *)
+      List.iter
+        (fun detects ->
+          let set, said, status = tried ~detects [ "low" ] "" in
+          check (Printf.sprintf "a list that ends with %d is no device without the chip" detects)
+            (set = "" && status = detects && Str_find.contains said "the pin of the light is not set"))
+        [ 1; 127 ];
+      check "another chip that can't be read is no reason to stop" (tried ~detects:1 [ "low" ] chips = ("-t 0 -c gpiochip3 9=0\n", "", 0));
+      check "a pin that can't be set" (tried ~sets:1 [ "low" ] chips = ("-t 0 -c gpiochip3 9=0\n", "", 1));
       check "no level" (after [] chips = ("", 2));
-      put [ "pin" ] ("#!/bin/sh\necho \"$1\" >> \"$FAKE/set\"\n");
-      Unix.chmod (at [ "pin" ]) 0o755;
-      put [ "qubix" ] (Commands.replace_all [ ("/usr/lib/qubix/light-pin", at [ "pin" ]); ("/sys/class/backlight", at [ "none" ]) ] (Files.read (Filename.concat packaging "qubix")));
+      let put_pin ending = put ~mode:0o755 [ "pin" ] ("#!/bin/sh\necho \"$1\" >> \"$FAKE/set\"\nexit " ^ string_of_int ending ^ "\n") in
+      put_pin 0;
+      put [ "lights"; "backlight"; "max_brightness" ] "100\n";
+      put [ "qubix" ] (Commands.replace_all [ ("/usr/lib/qubix/light-pin", at [ "pin" ]); ("/sys/class/backlight", at [ "lights" ]) ] (Files.read (Filename.concat packaging "qubix")));
       let home = Sys.getenv "HOME" in
       Unix.putenv "HOME" (at [ "home" ]);
       Unix.putenv "XDG_RUNTIME_DIR" (at [ "run" ]);
@@ -1137,6 +1156,13 @@ let light_pin () =
       in
       check "Qubix OS starts" (begin_with "qubix\n" = ("low\n", 0));
       check "the stock launcher sets it itself" (begin_with "" = ("", 0));
+      (* The start goes on, with the brightness that was chosen. *)
+      put_pin 1;
+      put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 75\n";
+      put [ "lights"; "backlight"; "brightness" ] "0\n";
+      check "a pin that fails stops no start" (begin_with "qubix\n" = ("low\n", 0));
+      check "and the log says so" (Str_find.contains (Files.read (at [ "said" ])) "The light of the display may stay on");
+      check "the brightness comes all the same" (Files.read (at [ "lights"; "backlight"; "brightness" ]) = "75\n");
       Unix.putenv "HOME" home)
 
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)
@@ -1158,6 +1184,9 @@ let dark_when_off () =
       let is_dark (light, picture, pin) = light = "0\n" && pin = "low 75\n" && String.length picture >= 320 * 170 * 2 && String.for_all (( = ) '\000') picture in
       check "turning off is dark" (is_dark (after "poweroff") && is_dark (after "halt"));
       check "a restart stays lit" (after "reboot" = ("75\n", "picture", "high 75\n") && after "kexec" = ("75\n", "picture", "high 75\n"));
+      (* A pin that can't be set keeps nothing else from happening. *)
+      put [ "pin" ] {|echo "$1 $(cat "$QUBIX_LIGHTS/backlight/brightness")" > "$FAKE/set"; echo "no chip" >&2; exit 9|};
+      check "without the pin the rest is dark" (is_dark (after "poweroff"));
       Files.remove (at [ "lights" ]);
       Files.remove (at [ "screen" ]);
       Files.remove (at [ "pin" ]);

@@ -137,11 +137,11 @@ battery is full. It stays on while the charger is connected, so don't wait for t
 While the number counts, the apps behind it get no keys. Holding Esc still goes Home, and holding Tab locks. In Settings a
 [question for your password](5-settings.md#restart-or-turn-off) can follow the number, and there you can still change your mind.
 
-![Turning Off has a large 11, a bar, and says to wait until the screen is dark.](../pictures/power-turning-off.png)
+![Turning Off has a large 11, a bar, and says to leave the power switch on until the screen is dark and the left red light is off.](../pictures/power-turning-off.png)
 
 When it takes longer, the number counts up:
 
-![Turning Off has a plus sign, a large 12 and a full bar, and says to leave the power switch on until the screen is dark.](../pictures/power-taking-longer.png)
+![Turning Off has a plus sign, a large 12 and a full bar, and says to leave the power switch on until the screen is dark and the left red light is off.](../pictures/power-taking-longer.png)
 
 > [!IMPORTANT]
 > **Don't start with the power switch.** It cuts your apps off, and what they haven't saved is lost. The memory card is only

@@ -418,6 +418,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
+    .{ .name = "battery-unknown", .events = "clock 14:07\nbattery unknown\nwifi 3\n", .in_documents = false },
     .{ .name = "home-demos", .events = device ++ demo_page, .apps = .installed },
     .{ .name = "home-installed", .events = device ++ installed_page ++ "key down right\n", .apps = .installed },
     // A long name on its way to its end.
@@ -1196,7 +1197,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     // The runtime of an app shows this, which isn't part of a snapshot.
     var watch: kit.low_battery.Watch = .{};
     const status = environment.status;
-    const warning = watch.follow(status.battery, status.charging or status.plugged, 0);
+    const warning = watch.follow(if (status.battery_unknown) null else status.battery, status.charging or status.plugged, 0);
     // A few seconds into the count.
     kit.widgets.drawBatteryWarning(&canvas, &environment.theme, if (warning == .count) watch.follow(status.battery, false, 3000) else warning);
     if (snapshot.help) |first| {

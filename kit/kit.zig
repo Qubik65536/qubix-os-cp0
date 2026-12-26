@@ -34,6 +34,7 @@ const theme = @import("theme.zig");
 pub const stopping = @import("stopping.zig");
 /// Runs apt-get as root: its commands, progress and errors. See apt.zig.
 pub const apt = @import("apt.zig");
+pub const battery = @import("battery.zig");
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
 /// Whether sound comes from the speaker or goes to headphones. See audio_route.zig.
@@ -368,5 +369,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_route, canvas, cap_record, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

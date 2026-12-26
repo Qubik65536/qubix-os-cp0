@@ -774,7 +774,7 @@ fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls
         told.* = warning;
         passEvent(io, slot.pipe, .{ .low_battery = warning });
     }
-    return controls.isBatteryEmpty();
+    return controls.isBatteryEmpty(now);
 }
 
 /// Gives a foreign program the screen until it quits or a key takes it out of the front. It has the

@@ -61,6 +61,7 @@ const Status = extern struct {
     uptime: u32,
     cap: u8,
     plugged: bool,
+    battery_unknown: bool,
 };
 const Context = extern struct { theme: *const Theme, status: Status, scale: u32, frame_size: usize };
 /// Passed by value, so a new field changes how it is passed: an app is built with this kit's qubix.h.
@@ -127,6 +128,7 @@ fn statusOf(status: kit.widgets.DeviceStatus) Status {
         .uptime = status.uptime,
         .cap = @backingInt(status.cap),
         .plugged = status.plugged,
+        .battery_unknown = status.battery_unknown,
     };
 }
 
@@ -149,6 +151,7 @@ fn fromStatus(status: Status) kit.widgets.DeviceStatus {
         .uptime = status.uptime,
         .cap = enumOf(@FieldType(kit.widgets.DeviceStatus, "cap"), status.cap) orelse .none,
         .plugged = status.plugged,
+        .battery_unknown = status.battery_unknown,
     };
 }
 
@@ -1703,7 +1706,7 @@ test "a screen through the C interface draws what a kit.Screen draws, with a for
         focus.selected = 1;
         const hints = [_]Hint{ .{ .key = "F/X", .key_length = 3, .action = "Field", .action_length = 5 }, .{ .key = "Esc", .key_length = 3, .action = "Back", .action_length = 4 } };
         const modal_hints = [_]Hint{.{ .key = "Esc", .key_length = 3, .action = "Keep", .action_length = 4 }};
-        const status: Status = .{ .battery = 40, .charging = true, .wifi = 2, .hour = 9, .minute = 5, .year = 2026, .month = 12, .day = 21, .uptime = 3, .cap = 0, .plugged = true };
+        const status: Status = .{ .battery = 40, .charging = true, .wifi = 2, .hour = 9, .minute = 5, .year = 2026, .month = 12, .day = 21, .uptime = 3, .cap = 0, .plugged = true, .battery_unknown = false };
         const width = qubix_text_measure(1, "Brightness", 10);
 
         by_c.clear(theme.background);
@@ -1966,7 +1969,7 @@ test "local time, the paths of files and SPI through the C interface" {
 test "the status given to the Ui is kept whole" {
     const theme = kit.BuiltInTheme.default.load();
     frame = .{ .theme = &theme, .status = .{} };
-    const given: Status = .{ .battery = 15, .charging = true, .wifi = 2, .hour = 9, .minute = 41, .year = 2027, .month = 3, .day = 14, .uptime = 75, .cap = 2, .plugged = true };
+    const given: Status = .{ .battery = 15, .charging = true, .wifi = 2, .hour = 9, .minute = 41, .year = 2027, .month = 3, .day = 14, .uptime = 75, .cap = 2, .plugged = true, .battery_unknown = true };
     try std.testing.expectEqual(given, statusOf(fromStatus(given)));
     var too_much = given;
     too_much.wifi = 9;

@@ -80,7 +80,7 @@
 //! `pub fn coveredKey(self: *App, event: kit.KeyEvent) ?kit.Action`, which gets these presses instead. It
 //! returns null for a key that it doesn't want. The repeats and the release of a press that it took come there too, also after
 //! the count. A key that was down before the count stays with handleKey: behind the count its repeats are dropped, and its
-//! release still comes.
+//! release still comes. An Esc or Tab that is down when the system shows the reminder of a low battery goes on with coveredKey.
 //!
 //! The runtime also shows what the system says about a low battery, and Enter closes its reminder. The system itself has `pub fn
 //! batteryEmpty(self: *App) void`, which runs when the device has to turn off, and `pub fn hidesBattery(self: *const App, warning:
@@ -207,7 +207,10 @@ pub const Environment = struct {
     pub fn apply(self: *Environment, event: events.Event) void {
         switch (event) {
             .key => {},
-            .battery => |percent| self.status.battery = percent,
+            .battery => |charge| {
+                self.status.battery = charge orelse self.status.battery;
+                self.status.battery_unknown = charge == null;
+            },
             .charging => |on| self.status.charging = on,
             .plugged => |on| self.status.plugged = on,
             .wifi => |bars| self.status.wifi = bars,
@@ -233,8 +236,8 @@ pub const Environment = struct {
     pub fn stateLines(self: *const Environment, buffer: *[256]u8) []const u8 {
         const status = self.status;
         const state = [_]events.Event{
-            .{ .theme = self.theme_name }, .{ .battery = status.battery }, .{ .charging = status.charging }, .{ .plugged = status.plugged },
-            .{ .wifi = status.wifi },      .{ .cap = status.cap },         .{ .clock = status.clock },       .{ .date = status.date },
+            .{ .theme = self.theme_name }, .{ .battery = if (status.battery_unknown) null else status.battery }, .{ .charging = status.charging }, .{ .plugged = status.plugged },
+            .{ .wifi = status.wifi },      .{ .cap = status.cap },                                               .{ .clock = status.clock },       .{ .date = status.date },
             .{ .uptime = status.uptime },  .{ .scale = self.scale },
         };
         var length: usize = 0;
@@ -329,7 +332,7 @@ fn followBattery(app: anytype, environment: *Environment, now: i64) bool {
     const was_dark = controls.is_dark;
     _ = controls.followBattery(environment.status, now);
     if (@hasDecl(App, "screenWoke")) if (was_dark and !controls.is_dark) app.screenWoke();
-    const is_empty = controls.isBatteryEmpty();
+    const is_empty = controls.isBatteryEmpty(now);
     if (is_empty) {
         controls.battery.told();
         if (@hasDecl(App, "batteryEmpty")) app.batteryEmpty();
@@ -406,9 +409,15 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (controlsOf(app)) |controls| _ = controls.followIdle(now, false);
         if (followBattery(app, environment, now)) needs_frame = true;
         if (!std.meta.eql(environment.low_battery, warning)) {
-            // The reminder gets the keys from here, and the app the releases of those it saw.
-            if (environment.low_battery == .reminder and warning != .reminder)
+            // The reminder gets the keys from here, and the app the releases of those it saw. The system still times an Esc or Tab
+            // that is down, which goes Home or locks. A release now would make a tap of it.
+            if (environment.low_battery == .reminder and warning != .reminder) {
+                if (@hasDecl(App, "coveredKey") and controlsOf(app) != null) held.coverHolds();
                 for (held.handOver().all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
+            }
+            // It went without an Enter that came through here. On Linux that Enter can still wait: an app hears of it from the system
+            // too, and that may come first. It must not choose what was behind the reminder.
+            if (warning == .reminder and environment.low_battery != .reminder) host.ignorePresses(io);
             warning = environment.low_battery;
             needs_frame = true;
         }
@@ -572,6 +581,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 if (!key.is(.enter) or key.phase() != .press) continue;
                 if (controlsOf(app)) |controls| controls.battery.dismiss();
                 environment.low_battery = .none;
+                warning = .none;
+                needs_frame = true;
                 _ = held.handOver();
                 continue;
             }
@@ -962,7 +973,7 @@ fn listen(lines: []const u8, listener: anytype) ![]const u8 {
     return listenIn(.init(), lines, listener);
 }
 
-fn listenIn(started: Environment, lines: []const u8, listener: anytype) ![]const u8 {
+fn listenTo(started: Environment, lines: []const u8, listener: anytype) !void {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -974,6 +985,10 @@ fn listenIn(started: Environment, lines: []const u8, listener: anytype) ![]const
     var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
     var environment = started;
     try loop(io, &host, &environment, listener, true);
+}
+
+fn listenIn(started: Environment, lines: []const u8, listener: anytype) ![]const u8 {
+    try listenTo(started, lines, listener);
     return listener.heard[0..listener.count];
 }
 
@@ -1009,6 +1024,9 @@ test "the reminder of the battery takes the keys until Enter, and the other warn
     , &listener));
     listener = .{};
     try std.testing.expectEqualStrings("a+b+", try listen("low_battery low\nkey down a\nlow_battery count 9\nkey down b\n", &listener));
+    // The system says it too, after the app has closed it.
+    listener = .{};
+    try std.testing.expectEqualStrings("e+e-", try listen("low_battery reminder 15\nkey down enter\nkey up enter\nlow_battery none\nkey down enter\nkey up enter\n", &listener));
 }
 
 /// A system for the tests of the orange keys: it owns them, and keeps the levels in memory.
@@ -1068,6 +1086,40 @@ test "the system turns the device off once when the count is over, and never on 
     var owner: Owner = .{ .hides = true };
     try std.testing.expectEqualStrings("a", try listen("battery 15\nkey down a\n", &owner));
     try std.testing.expectEqual(events.LowBattery{ .reminder = 15 }, owner.controls.battery.warning);
+}
+
+/// A system that times Esc and Tab, as Qubix OS does.
+const Holder = struct {
+    owner: Owner = .{},
+    seen: Listener = .{},
+    behind: Listener = .{},
+
+    pub fn handleKey(self: *Holder, event: events.KeyEvent) Action {
+        return self.seen.handleKey(event);
+    }
+
+    pub fn coveredKey(self: *Holder, event: events.KeyEvent) ?Action {
+        return self.behind.handleKey(event);
+    }
+
+    pub fn render(_: *const Holder, _: *canvases.Canvas, _: Context) void {}
+
+    pub fn deviceControls(self: *Holder) ?*DeviceControls {
+        return self.owner.deviceControls();
+    }
+};
+
+test "a reminder that comes while the system times a held key ends no hold and makes no tap" {
+    // The release comes under the reminder, or after it. The A is over at once.
+    for ([_][3][]const u8{
+        .{ "key down tab\nkey down a\nbattery 15\nkey up tab\nkey up a\n", "t+a+a-", "t-" },
+        .{ "key down esc\nbattery 15\nkey down enter\nkey up enter\nkey up esc\nkey down b\n", "e+b+", "e-" },
+    }) |case| {
+        var holder: Holder = .{};
+        try listenTo(.init(), case[0], &holder);
+        try std.testing.expectEqualStrings(case[1], holder.seen.heard[0..holder.seen.count]);
+        try std.testing.expectEqualStrings(case[2], holder.behind.heard[0..holder.behind.count]);
+    }
 }
 
 test "the system changes the levels with the orange keys, and still hears them" {
@@ -1547,6 +1599,52 @@ test "on the device a tapped Esc or Tab reaches an app that the system opened on
     var listener: Listener = .{};
     try loop(io, &host, &environment, &listener, true);
     try std.testing.expectEqualStrings("e+e-t+t-", listener.heard[0..listener.count]);
+}
+
+test "on Linux the Enter that closes the reminder reaches nothing behind it, also when the system's line comes first" {
+    if (!@import("linux.zig").has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    const enter = 28;
+    const letter = 30;
+    const Record = struct { u16, i32 };
+    const Case = struct { lines: []const u8, keys: []const Record, heard: []const u8 = "" };
+    for ([_]Case{
+        // Without a reminder they are the app's.
+        .{ .lines = "low_battery low\nlow_battery none\n", .keys = &.{ .{ enter, 1 }, .{ enter, 0 } }, .heard = "e+e-" },
+        .{ .lines = "low_battery reminder 15\nlow_battery none\n", .keys = &.{ .{ enter, 1 }, .{ enter, 0 } } },
+        // The charge fell on, or another key waits. A held one gives neither repeats nor a release.
+        .{ .lines = "low_battery reminder 6\nlow_battery low\n", .keys = &.{ .{ letter, 1 }, .{ letter, 0 }, .{ enter, 1 }, .{ enter, 2 }, .{ enter, 0 } } },
+        .{ .lines = "low_battery reminder 15\nlow_battery count 15\n", .keys = &.{ .{ enter, 1 }, .{ enter, 2 } } },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.lines});
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        // Both wait when the app looks: an app that was busy finds them so.
+        try directory.dir.writeFile(io, .{ .sub_path = "control", .data = case.lines });
+        var records: [8][24]u8 = undefined;
+        for (case.keys, records[0..case.keys.len]) |key, *record| record.* = keyRecord(1_700_000_000_000, key[0], key[1]);
+        try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = @ptrCast(records[0..case.keys.len]) });
+        const control = try directory.dir.openFile(io, "control", .{});
+        defer control.close(io);
+        const keys = try directory.dir.openFile(io, "keys", .{});
+        defer keys.close(io);
+        const display = try directory.dir.createFile(io, "frame", .{ .read = true });
+        defer display.close(io);
+        var host: Host = .{ .linux = .{
+            .framebuffer = .{ .file = display, .stride = canvases.width * 2 },
+            .input = .{ .file = keys },
+            .decoder = .{ .layout = .us },
+            .zone = .utc,
+            .control = .{ .file = control },
+        } };
+        // Without this the end of the lines, which ends the app, would come before the keys.
+        _ = try host.linux.control.?.fill(io, .none);
+        _ = try host.linux.input.fill(io, .none);
+        var environment: Environment = .init();
+        var listener: Listener = .{};
+        try loop(io, &host, &environment, &listener, false);
+        try std.testing.expectEqualStrings(case.heard, listener.heard[0..listener.count]);
+    }
 }
 
 /// An app for the test of view: a title, a line of text and a hint.

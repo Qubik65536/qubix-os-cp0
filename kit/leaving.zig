@@ -12,7 +12,8 @@ const BuiltIn = @import("theme.zig").BuiltIn;
 
 /// How long it usually takes at most. The log of a device ended about 5 s after the choice, three times. The rest is for writing
 /// to a slow card and for the last step of Linux, which no log shows. It is an estimate: nothing here can see when the card is
-/// closed. So the end of the count never says that the power may go. Only the dark screen does, see packaging/dark-when-off.
+/// closed. So the end of the count never says that the power may go. Only the dark screen and the red light of the card do, see
+/// packaging/dark-when-off.
 pub const count_ms = 15_000;
 
 /// When the device is still on then, something is wrong. Linux itself gives each service 90 s to end.
@@ -265,7 +266,7 @@ test "a request without an answer is taken back at once, and the count ends as s
     for ([_][]const u8{ "poweroff", "start", "state", "stop", "stopping" }) |slow| {
         var systemctl: StandIn = try .init(
             \\  *--no-block*) [ ! -e stop ] || sleep 2; : >ended;;
-            \\  *start*) [ ! -e start ] || exec sleep 20;;
+            \\  *" start "*) [ ! -e start ] || exec sleep 20;;
             \\  *poweroff) exec sleep 20;;
             \\  is-system-running) [ ! -e state ] || sleep 2; if [ -e stopping ]; then echo stopping; else echo running; fi; : >looked;;
         );
@@ -299,7 +300,7 @@ test "a request without an answer ends by itself, also when nobody looks and the
         errdefer std.debug.print("slow: {s}\n", .{slow});
         var systemctl: StandIn = try .init(
             \\  *--no-block*) : >ended;;
-            \\  *start*) [ ! -e start ] || exec sleep 20;;
+            \\  *" start "*) [ ! -e start ] || exec sleep 20;;
             \\  *poweroff) exec sleep 20;;
             \\  is-system-running) echo running;;
         );

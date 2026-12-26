@@ -34,6 +34,7 @@ This page says what to do about what you see. Messages are written as the screen
 | Nothing happens after holding Esc or Tab. | Hold it until the notice has counted down, 3 seconds. |
 | F, X, Z and C type letters instead of moving. | Hold Fn with them. |
 | `Connect the charger.` | The battery is at 20% or less. Connect the charger, or save your work. At 3% the device turns off by itself. See [When the Battery Is Low](2-first-steps.md#when-the-battery-is-low). |
+| `--%` | The battery doesn't answer. Restart the device. Until the charge is back, no warning comes and the device doesn't turn off by itself, so keep the charger connected. |
 | The device turned off by itself. | The battery was at 3% or less. Connect the charger. Then slide the power switch off, and on again. |
 | `The screenshot wasn't saved.` | See whether the storage is full: Settings, Device, Storage. |
 | There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. |

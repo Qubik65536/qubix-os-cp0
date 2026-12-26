@@ -85,6 +85,13 @@ pub const HeldKeys = struct {
         };
     }
 
+    /// Treats an Esc or Tab that is down as one that went down behind the count: its release still ends the hold, and is no tap.
+    pub fn coverHolds(self: *HeldKeys) void {
+        for (&self.held) |*slot| if (slot.*) |*held| {
+            if (!held.handed_over and (held.press.is(.esc) or held.press.is(.tab))) held.covered = true;
+        };
+    }
+
     /// The event, or null when it is a repeat or a release that doesn't belong here.
     pub fn filter(self: *HeldKeys, event: KeyEvent) ?KeyEvent {
         switch (event.phase()) {
@@ -181,6 +188,19 @@ test "a key taken behind the count stays with who took it, also across a change 
     // The next press is an ordinary one.
     held.cover(pressed(.tab, .press));
     _ = held.filter(pressed(.tab, .press));
+    try std.testing.expect(!held.isCovered(.{ .named = .tab }));
+}
+
+test "an Esc or Tab that is down can go on as if it went down behind the count, and other keys are handed over" {
+    var held: HeldKeys = .{};
+    _ = held.filter(pressed(.tab, .press));
+    _ = held.filter(typed('a', .press));
+    held.coverHolds();
+    try std.testing.expect(held.isCovered(.{ .named = .tab }) and !held.isCovered(.{ .character = 'a' }));
+    const releases = held.handOver();
+    try std.testing.expectEqual(1, releases.all().len);
+    try std.testing.expectEqual('a', releases.all()[0].key.character);
+    held.cover(pressed(.tab, .release));
     try std.testing.expect(!held.isCovered(.{ .named = .tab }));
 }
 

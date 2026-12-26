@@ -34,7 +34,9 @@ pub const title_room: usize = 22;
 
 /// The state of the device that screens can show.
 pub const DeviceStatus = struct {
+    /// The charge in percent. While it is unknown, this is the last one that was known.
     battery: u8 = 100,
+    battery_unknown: bool = false,
     /// Current flows into the battery.
     charging: bool = false,
     /// On the charger, also when a full battery takes no current.
@@ -186,9 +188,10 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     }
 
     var battery_buffer: [4]u8 = undefined;
-    const on_charger = status.charging or status.plugged;
-    const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
-    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, if (!on_charger and status.battery <= low_battery) theme.highlight else theme.text);
+    const on_charger = !status.battery_unknown and (status.charging or status.plugged);
+    const is_low = !on_charger and !status.battery_unknown and status.battery <= low_battery;
+    const battery = if (status.battery_unknown) "--%" else std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
+    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, if (is_low) theme.highlight else theme.text);
     // In the highlight colour while the battery takes current, and muted when it is full.
     if (on_charger) drawBolt(canvas, status_right - mono.advance + 1, top, if (status.charging) theme.highlight else theme.icon);
 

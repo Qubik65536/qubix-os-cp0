@@ -338,23 +338,7 @@ fn openSockets() ![2]std.posix.fd_t {
 fn readBattery(io: std.Io, folder: []const u8) ?u8 {
     var supplies = std.Io.Dir.cwd().openDir(io, folder, .{ .iterate = true }) catch return null;
     defer supplies.close(io);
-    var each = supplies.iterate();
-    while (each.next(io) catch null) |supply| {
-        var path: [300]u8 = undefined;
-        var buffer: [32]u8 = undefined;
-        const read = struct {
-            fn read(from: std.Io.Dir, inner: std.Io, name: []const u8, file: []const u8, room: []u8, out: []u8) ?[]const u8 {
-                const sub_path = std.fmt.bufPrint(room, "{s}/{s}", .{ name, file }) catch return null;
-                return std.mem.trim(u8, from.readFile(inner, sub_path, out) catch return null, " \n");
-            }
-        }.read;
-        if (!std.mem.eql(u8, read(supplies, io, supply.name, "type", &path, &buffer) orelse continue, "Battery")) continue;
-        // The battery of a mouse or a headset of this device.
-        if (read(supplies, io, supply.name, "scope", &path, &buffer)) |scope| if (std.mem.eql(u8, scope, "Device")) continue;
-        const charge = std.fmt.parseInt(u8, read(supplies, io, supply.name, "capacity", &path, &buffer) orelse continue, 10) catch continue;
-        return @min(charge, 100);
-    }
-    return null;
+    return if (kit.battery.read(io, supplies)) |reading| reading.percent else null;
 }
 
 // Large, and an app has one connection.
@@ -365,7 +349,7 @@ pub const BluetoothLe = struct {
     environment: ?*const std.process.Environ.Map = null,
     /// Where the settings of before are kept while a computer can pair.
     state_path: ?[]const u8 = null,
-    battery_path: []const u8 = "/sys/class/power_supply",
+    battery_path: []const u8 = kit.battery.folder,
     bus: *dbus.Bus = &the_bus,
 
     link: State = .idle,
@@ -1491,6 +1475,7 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
         try directory.dir.createDirPath(test_io, "supply/battery");
         try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/type", .data = "Battery\n" });
         try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/capacity", .data = "63\n" });
+        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/status", .data = "Discharging\n" });
         self.app = .{
             .io = test_io,
             .environment = &self.bus.environment,

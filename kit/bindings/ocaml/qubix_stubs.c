@@ -42,6 +42,7 @@ static qubix_status status_of(value status) {
         .uptime = (uint32_t)Long_val(Field(status, 8)),
         .cap = (uint8_t)Int_val(Field(status, 9)),
         .plugged = Bool_val(Field(status, 10)),
+        .battery_unknown = Bool_val(Field(status, 11)),
     };
 }
 
@@ -192,7 +193,7 @@ value qubix_ml_status(value unit) {
     CAMLparam1(unit);
     CAMLlocal1(status);
     const qubix_status *device = &context->status;
-    status = caml_alloc_tuple(11);
+    status = caml_alloc_tuple(12);
     Store_field(status, 0, Val_int(device->battery));
     Store_field(status, 1, Val_bool(device->charging));
     Store_field(status, 2, Val_int(device->wifi));
@@ -204,6 +205,7 @@ value qubix_ml_status(value unit) {
     Store_field(status, 8, Val_int(device->uptime));
     Store_field(status, 9, Val_int(device->cap));
     Store_field(status, 10, Val_bool(device->plugged));
+    Store_field(status, 11, Val_bool(device->battery_unknown));
     CAMLreturn(status);
 }
 

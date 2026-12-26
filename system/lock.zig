@@ -82,7 +82,7 @@ fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8, no
     var cap_buffer: [value_room]u8 = undefined;
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
-        .{ "Bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
+        .{ "Bat", if (status.battery_unknown) "Unknown" else std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
         .{ "Net", if (status.wifi == 0) "Off" else if (network.len > 0) kit.fit(network, value_room, .{}, &network_buffer) else "Wi-Fi" },
         .{ "Cap", describeCap(&cap_buffer, status.cap, note) },
         .{ "Up", printUptime(&uptime_buffer, status.uptime) },

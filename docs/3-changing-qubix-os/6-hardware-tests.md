@@ -703,37 +703,41 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Unplug the device, open Editor and use it until the battery is at 20%. | A box says that 20% is left. Typing does nothing until Enter closes it. It doesn't come back at 19%. | |
-| 2 | Plug in the charger for a minute, and unplug it. | A bolt is beside the battery meanwhile. After it the box comes once more. Close it. | |
-| 3 | Go on until 4%. | `Connect the charger.` stands in place of the title. You can still type. | |
-| 4 | Go on until 3%, and plug in the charger during the countdown. | A box counts down from 15 seconds. It goes away within 5 seconds, and the device stays on. | |
-| 5 | Unplug the charger, open an official app, and wait. | The app makes way for Home, which counts down from 15 again. Then the device turns off as with Turn Off, and the screen is dark at the end. | |
-| 6 | Connect the charger, switch the device on, and open Editor. | The text is still there. | |
+| 2 | Plug in the charger for a minute, and unplug it. Look at the number at the top. | A bolt is beside it meanwhile. At 20% or less the box comes once more. Above that it comes when the battery is back at 20%. Close it. | |
+| 3 | Go on until 5%. | Only the number at the top shows it. | |
+| 4 | Go on until 4%. | `Connect the charger.` stands in place of the title. You can still type. | |
+| 5 | Hold Tab to lock, and wait until 3%. The screen may turn off meanwhile. Plug in the charger during the countdown. | The screen turns on. A box counts down from 15 seconds. It goes away within 5 seconds, and the device stays on. | |
+| 6 | Leave the charger connected, unlock, and look at the number at the top. Open an official app, and only then unplug the charger. Wait. | At 3% or less, the app makes way for Home within 5 seconds. With a higher number that happens once the battery is at 3%. Home counts down from 15. Then the device turns off as with Turn Off, and the screen is dark at the end. | |
+| 7 | Connect the charger. Slide the power switch off, wait 5 seconds, and slide it on. Open Editor. | The text is still there. | |
 
 ## 17. Turn Off and Restart
 
-**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. It stayed lit when the stock launcher hadn't run since the power was switched on, because only that one set the [pin of the light](5-hardware.md#checked-on-a-device). Qubix OS sets it now. So don't open the stock launcher before steps 4 and 8. Nobody
+**You need** ten minutes, a watch, and no cable at first. On one device the screen stayed lit after **Turn Off**, and on another it went dark, so do this on both. It stayed lit when the stock launcher hadn't run since the power was switched on, because only that one set the [pin of the light](5-hardware.md#checked-on-a-device). Qubix OS sets it now. So don't open the stock launcher before step 10. Nobody
 knows yet whether the power is really off then, or only the processor stops. **What can go
 wrong:** The device doesn't start. Then slide the power switch off, wait 10 seconds, and slide it on.
+
+**Before each P,** hold Esc for Home: in an app, P is a letter. **After each Turn Off,** wait as in step 5, and start the device as in step 6. Leave the cable out, except in step 8.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
 | 2 | Choose Restart. | It says `Restarting`, and a number counts down each second. The screen stays lit. The device is back in Qubix OS after about a minute. | It worked, also after the fix of Turn Off (Dec 24, 2026). |
 | 3 | Open Editor. | It offers your text as a draft. | |
-| 4 | Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark. In a dark room nothing glows. | On one device the screen stayed lit. After the fix it is dark there, tried from Settings (Dec 24, 2026). The number wasn't noted. |
+| 4 | Hold Esc for Home. Press P and choose Turn Off. Look at the number. | It says `Turning Off` and counts down from 15 without a stop. Note the number at which the screen goes dark. In a dark room nothing glows. | On one device the screen stayed lit. After the fix it is dark there, tried from Settings (Dec 24, 2026). The number wasn't noted. |
 | 5 | **Leave the switch on until the screen is dark and the red light on the left side is off.** Then press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. If the screen isn't dark at 0, the number counts up: note how far. | |
 | 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The screen is lit from the logo on, and Qubix OS comes with the brightness that you chose. | It starts again (Dec 24, 2026). |
 | 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
-| 8 | Turn off with P again, with the cable to a computer connected. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | The screen is dark (Dec 24, 2026). |
-| 9 | Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times. After the fix it doesn't (Dec 24, 2026). |
+| 8 | Connect the cable to a computer. Hold Esc for Home, and turn off with P again. | The screen goes dark. Note the number, whether the light comes back later, and whether the device stays off and charges. | The screen is dark (Dec 24, 2026). |
+| 9 | Take the cable out, and start the device. Turn off from Settings, under Power. Press F and C while the number counts, with nothing in the Grove port. | The same number counts down, and the keys do nothing. Settings doesn't show in between. | Settings flickered through a few times. After the fix it doesn't (Dec 24, 2026). |
 | 10 | Open the stock launcher, choose Qubix there, and turn off with P. | The same as in step 4. | |
 
 **If a picture or white comes after the black:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
 
-**If the screen never goes dark:** Wait three minutes, and then slide the switch off. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
+**If the screen never goes dark:** Look whether the device still reacts, and what it says. When Linux refused, it works on: note the reason, and don't use the switch. Otherwise the
+[user's guide](../1-using-qubix-os/3-home-screen.md#turn-off-or-restart) says when the switch is the last resort, and what can be lost. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
 
-**If step 5 shows another light:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
-battery runs down.
+**If step 5 shows a light:** Note which one, its colour, and when it was on. The light for charging stays on with a cable. The red one on the left side means that the card may still be written, so wait. A light says that there is power
+somewhere, and not whether the processor has stopped. When only another light is left, slide the power switch off, or the battery runs down.
 
 ## 18. The Tour with a Cap
 

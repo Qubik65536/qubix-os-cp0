@@ -10,8 +10,14 @@ case "${1:-}" in
     exit 2
     ;;
 esac
-# The number of the chip can change from one start to the next, but its name doesn't.
-chip=$(gpiodetect 2>/dev/null | sed -n 's/^\([^ ]*\) \[m5ioe1\].*/\1/p')
-if [ -z "$chip" ]; then exit 0; fi
+# The number of the chip can change from one start to the next, but its name doesn't. Another device has no such chip, and
+# that is fine. A list that can't be read is not: nobody knows then which level the pin has.
+failed=0
+chips=$(gpiodetect) || failed=$?
+chip=$(printf '%s\n' "$chips" | sed -n 's/^\([^ ]*\) \[m5ioe1\].*/\1/p')
+if [ -z "$chip" ]; then
+  if [ "$failed" != 0 ]; then echo "light-pin: gpiodetect ended with $failed, so the pin of the light is not set." >&2; fi
+  exit "$failed"
+fi
 # With 0 it sets the level and ends. The chip keeps it until its power goes.
 exec gpioset -t 0 -c "$chip" "9=$level"

@@ -13,6 +13,9 @@ const between = 5;
 pub const empty_from = 3;
 /// How long the count is.
 pub const count_ms = 15_000;
+/// After a count that the battery didn't confirm, the next one waits so long. What the system knows is up to 5 seconds old, and a
+/// battery that went silent is unknown after two looks (see linux.zig). Without the wait, the old charge would start the count again.
+pub const doubt_ms = 12_000;
 
 /// Whether a charge read just now still says that the battery is empty.
 pub fn isEmpty(percent: u8, on_charger: bool) bool {
@@ -27,9 +30,16 @@ pub const Watch = struct {
     counts_from: i64 = 0,
     /// The system was told that the count is over. It is told once.
     is_told: bool = false,
+    /// No count starts before this time.
+    waits_until: i64 = 0,
 
-    /// Takes the state of the battery, and returns what to show now.
-    pub fn follow(self: *Watch, percent: u8, on_charger: bool, now_ms: i64) events.LowBattery {
+    /// Takes the state of the battery, and returns what to show now. A charge that nobody knows is null: it ends the count and the
+    /// warning, and changes nothing about the reminder, which may be on the screen or closed already.
+    pub fn follow(self: *Watch, charge: ?u8, on_charger: bool, now_ms: i64) events.LowBattery {
+        const percent = charge orelse {
+            if (self.warning != .reminder) self.warning = .none;
+            return self.warning;
+        };
         if (on_charger or percent > reminder_from or percent == between) {
             self.* = .{};
         } else if (percent > between) {
@@ -37,6 +47,8 @@ pub const Watch = struct {
             self.* = .{ .warning = if (shows) .{ .reminder = percent } else .none, .was_reminded = true };
         } else if (percent > empty_from) {
             self.* = .{ .warning = .low };
+        } else if (now_ms < self.waits_until) {
+            self.warning = .none;
         } else {
             if (self.warning != .count and !self.is_told) self.counts_from = now_ms;
             self.was_reminded = false;
@@ -63,9 +75,9 @@ pub const Watch = struct {
         self.warning = .low;
     }
 
-    /// The last reading was wrong, or there is none: the count starts over if the next one is low again.
-    pub fn doubt(self: *Watch) void {
-        self.* = .{};
+    /// The battery didn't confirm its charge at the end of the count.
+    pub fn doubt(self: *Watch, now_ms: i64) void {
+        self.* = .{ .waits_until = now_ms + doubt_ms };
     }
 };
 
@@ -114,8 +126,39 @@ test "the count takes 15 seconds, and the charger or a better reading ends it" {
         _ = watch.follow(3, false, 36_000);
         try std.testing.expect(watch.isOver());
     }
-    watch.doubt();
-    try std.testing.expectEqual(events.LowBattery{ .count = 15 }, watch.follow(3, false, 40_000));
+    // Nobody confirmed the charge. The next count waits for a newer one.
+    watch.doubt(40_000);
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(3, false, 40_000));
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(3, false, 39_999 + doubt_ms));
+    try std.testing.expectEqual(events.LowBattery{ .count = 15 }, watch.follow(3, false, 40_000 + doubt_ms));
+}
+
+test "a charge that nobody knows ends the count and the warning, and leaves the reminder as it is" {
+    var watch: Watch = .{};
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(null, false, 0));
+    _ = watch.follow(3, false, 0);
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(null, false, 14_000));
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(null, false, 60_000));
+    try std.testing.expect(!watch.isOver());
+    // Back on the battery it counts from the start, and on the charger not at all.
+    try std.testing.expectEqual(events.LowBattery{ .count = 15 }, watch.follow(3, false, 70_000));
+    _ = watch.follow(null, false, 75_000);
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(3, true, 80_000));
+    _ = watch.follow(4, false, 80_000);
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(null, false, 80_000));
+
+    // Neither an open reminder nor a closed one changes.
+    _ = watch.follow(15, false, 0);
+    try std.testing.expectEqual(events.LowBattery{ .reminder = 15 }, watch.follow(null, false, 0));
+    watch.dismiss();
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(null, false, 0));
+    try std.testing.expectEqual(events.LowBattery.none, watch.follow(14, false, 0));
+    // The system was told already.
+    _ = watch.follow(3, false, 0);
+    _ = watch.follow(3, false, count_ms);
+    watch.told();
+    _ = watch.follow(null, false, count_ms);
+    try std.testing.expectEqual(events.LowBattery.low, watch.follow(3, false, 10 * count_ms));
 }
 
 test "the system is told once, until the battery was better" {

@@ -12,6 +12,9 @@ const patience_ms = kit.leaving.patience_ms;
 
 const Choice = kit.leaving.Choice;
 
+/// When the power switch may be used, as the guides say it. The red light shows that the card is read or written.
+const when_off = "Leave the power switch on until the screen is dark and the left red light is off.";
+
 fn labelOf(choice: Choice) []const u8 {
     return switch (choice) {
         .turn_off => "Turn Off",
@@ -168,13 +171,13 @@ pub const Power = struct {
 
     fn advice(self: *const Power) []const u8 {
         const is_off = self.choice == .turn_off;
-        if (self.is_last) return if (is_off) "The card is closing. Leave the power switch on until the screen is dark." else "The card is closing. The device starts again by itself.";
-        if (self.waited_ms >= kit.leaving.count_ms) return if (is_off) "It takes longer. Leave the power switch on until the screen is dark." else "It takes longer than usual. Leave the power switch on.";
-        return if (is_off) "Leave the power switch on until the screen is dark." else "The device starts again by itself. Leave the power switch on.";
+        if (self.is_last) return if (is_off) "The card is closing. " ++ when_off else "The card is closing. The device starts again by itself.";
+        if (self.waited_ms >= kit.leaving.count_ms) return if (is_off) "It takes longer. " ++ when_off else "It takes longer than usual. Leave the power switch on.";
+        return if (is_off) when_off else "The device starts again by itself. Leave the power switch on.";
     }
 
     /// The seconds that are left, large, with what to do. The bar moves too, so that nobody takes the device for frozen. When they are
-    /// over, the seconds since then count up. No number says that the card is closed: only the dark screen does.
+    /// over, the seconds since then count up. No number says that the card is closed: only the dark screen and the red light do.
     fn viewCount(self: *const Power, b: kit.Builder) kit.Screen {
         const seconds = kit.leaving.secondsLeft(self.waited_ms);
         const most = kit.leaving.secondsLeft(0);
@@ -202,7 +205,7 @@ pub const Power = struct {
     pub fn view(self: *const Power, b: kit.Builder) kit.Screen {
         if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
-            .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? Leave the power switch on until the screen is dark." },
+            .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? " ++ when_off },
             .failed => .{ self.problem.get(), if (std.mem.eql(u8, self.problem.get(), kit.leaving.still_ending)) "It takes two minutes at most." else "Settings can do it too, under Power.", "" },
             .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
@@ -357,13 +360,13 @@ test "a refusal that comes too late ends the count too" {
     try std.testing.expectEqualStrings(std.mem.sliceTo(asked[start + "start ".len ..], '\n'), std.mem.sliceTo(asked[stop + "stop ".len ..], '\n'));
 }
 
-test "at no time does the count say that the power may go, only the dark screen does" {
+test "at no time does the count say that the power may go, only the dark screen and the red light do" {
     var power: Power = .{ .io = std.testing.io, .stage = .leaving, .choice = .turn_off };
     for ([_]bool{ false, true }) |is_last| {
         power.is_last = is_last;
         for (0..patience_ms / 1000 + 1) |second| {
             power.waited_ms = @intCast(second * 1000);
-            try std.testing.expect(std.mem.endsWith(u8, power.advice(), "the screen is dark."));
+            try std.testing.expect(std.mem.endsWith(u8, power.advice(), "until the screen is dark and the left red light is off."));
         }
     }
 }

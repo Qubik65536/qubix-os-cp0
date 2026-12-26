@@ -81,7 +81,7 @@ One event is one line on standard input. [event.zig](../../../kit/event.zig) is 
 | `key down shift+a` | The app gets `A`, with Shift set. |
 | `key down sym+!` | The app gets the character of the Sym layer, with Sym set. |
 | `key repeat enter` | The keyboard sends a held key again. It is a press with `repeat` set. |
-| `battery 82`, `charging on`, `plugged on` | They give the charge of the battery, whether it takes current, and whether the device is on the charger. |
+| `battery 82`, `charging on`, `plugged on` | They give the charge of the battery, whether it takes current, and whether the device is on the charger. `battery unknown` says that it doesn't answer. |
 | `wifi 3` | The signal strength is 3, from 0 to 4. 0 is off. |
 | `clock 14:07`, `date 2026-12-18` | They give the time and the date, and are sent every minute. |
 | `uptime 192` | The device started 192 minutes ago. |

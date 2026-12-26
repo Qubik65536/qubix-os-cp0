@@ -36,6 +36,7 @@ type status = {
   uptime : int;
   cap : int;
   plugged : bool;
+  battery_unknown : bool;
 }
 
 (* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its

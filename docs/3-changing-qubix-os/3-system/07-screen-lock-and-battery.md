@@ -60,17 +60,23 @@ which is read every 5 seconds.
 
 On the charger none of them shows, and the charger stops the count. So does a charge above 3%. From 20% down the number at the top is in the highlight colour.
 
-- **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer.
+- **Only this device's own battery counts.** Linux lists that of a mouse or a keyboard too. The system takes the gauge of the device, and without one the first battery that isn't of another device
+  ([battery.zig](../../../kit/battery.zig)). The number at the top, the end of the count, Settings and Keyboard all ask the same one.
+- **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer in full: whether it is there, its charge and
+  its state. The next count then waits 12 seconds, for a newer charge.
+- **A battery that is silent twice in a row,** which is after 10 seconds at most, is unknown. `--%` stands at the top, and a count or a warning goes away. The reminder stays as it was.
+- **The keys that wait when the reminder goes** do nothing. On Linux the Enter that closes it reaches the system and the app in two ways, and must not choose what was behind.
+- **A held Esc or Tab** goes on under the reminder, and still goes Home or locks.
 - **The count lights a dark screen,** and shows over the Lock Screen too. The reminder waits until you unlock.
 - **An official app** can't show any of them. The reminder waits for Home. The count pauses the app and shows over Home, and the app is still open when the charger has come.
 - **Without Qubix OS around it,** as when the stock launcher starts one, an app of Qubix OS shows none. Only the system knows what was said already.
-- **If Linux refuses to turn off,** Power says why and the warning stays. The system asks once. It asks again after the charger or a better charge.
+- **If Linux refuses to turn off,** Power says why, over Quick Controls and the switcher too, and the warning stays. On the Lock Screen the reason waits until you unlock. The system asks once. It asks again after the charger or a better charge.
 
 ### Turning Off and Restarting
 
 | The Menu | After Turn Off |
 | --- | --- |
-| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off has a large 11 and a bar, and says to leave the power switch on until the screen is dark.](../../pictures/power-turning-off.png) |
+| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off has a large 11 and a bar, and says to leave the power switch on until the screen is dark and the left red light is off.](../../pictures/power-turning-off.png) |
 
 **P** on Home and in All Apps opens it. Settings has the same two under Power. Open apps save and quit first, then Linux stops, writes everything to
 the memory card and unmounts it. While `apt` or `dpkg` installs packages, a question comes first, and **Wait** is selected.
@@ -101,13 +107,13 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | The apps are asked to quit before Linux stops. | Linux would end them all at once with a signal, and Editor could lose the last seconds. |
 | All of them together have 5 seconds. | They save at the same time. One that hangs must not keep the device on. |
 | The seconds count down from 15, with a bar. | A sentence that stands still looks like a device that hangs. A stop took about 5 seconds, and the rest is for a slow card. |
-| No number says that the power may go. Only the dark screen does. | The count can't see the card. Linux waits up to 90 seconds for a service that doesn't end, and power that is cut then can damage files. |
+| No number says that the power may go. Only the dark screen and the red light of the card do. | The count can't see the card. Linux waits up to 90 seconds for a service that doesn't end, and power that is cut then can damage files. |
 | After the 15 seconds the number counts up. | It says that the device takes longer than usual, and that it still works on it. |
 | The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
 | When the count has gone and the device is still on, the screen stays lit for at least 14 seconds, whatever the timeout, also on the Lock Screen. | A message behind the count, such as why Linux refused, has to be seen. Dark right after it would look like the sign. |
 | A new Turn Off or Restart waits until the count of the last one has gone. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
-| The screen goes dark when the card is closed. | It is a sign that needs no counting. |
+| The screen goes dark when the card is closed. | It is a sign that needs no counting. The red light goes off a moment later, so the text on the screen and the guides name both. |
 | It turns black, and its light goes off. | Should the light stay on after all, a number on it would look like a device that hangs. |
 | After Restart the light stays on until the device starts again. | Only Turn Off may look like the sign for the power switch. |
 | `The card is closing.` shows only in the last step of Linux. A count that is taken back leaves the screen as it was. | Every end of the count said it before, also after a refusal. On a device that still runs, the screen timeout would then have made it dark. |
@@ -153,7 +159,7 @@ it gives the network that it marks as associated.
 5. When only it is left, systemd becomes `systemd-shutdown` and ends it too. The count sees this in the name of the first process. Only then it draws `The card is closing.` without a number, because nobody counts any more, and ends. systemd writes everything to the card and unmounts it.
 6. systemd runs `qubix-dark` in `/usr/lib/systemd/system-shutdown`. For Turn Off it fills the display with black, sets the [pin of the light](../5-hardware.md#checked-on-a-device) low, and then the backlight to 0. For Restart it sets that pin high, so the screen stays lit. Then the kernel stops its drivers, and turns off or starts again.
 
-After that the red light for the memory card goes off too, so the user's guide says to [wait for both](../../1-using-qubix-os/3-home-screen.md#turn-off-or-restart).
+After that the red light for the memory card goes off too, so the screen and the user's guide say to [wait for both](../../1-using-qubix-os/3-home-screen.md#turn-off-or-restart).
 
 Steps 2 to 4 are the same for `sudo poweroff` in Terminal and for a command over ADB or SSH, but nothing counts then. The screen goes dark all the same.
 
@@ -174,6 +180,8 @@ the power. No app is asked.
   stock launcher comes back lit. In the emulator only the Lock Screen goes dark, as there is no backlight.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves, and with counts that end before and after the timeout.
 - **The cap** has tests for the record and for every text. It is still to try with a real one: see the [Hardware Tests](../6-hardware-tests.md#19-the-cap-on-the-lock-screen).
+- **Which battery counts** has tests with a keyboard's battery listed before and after the gauge, and with a gauge that says `Unknown`, isn't there or gives no charge. On the device, the real gauge gave the charge and the bolt at the top (Dec 25, 2026).
+- **The Enter that closes the reminder** ran on the device with Settings, a file as the display and a pipe as the keyboard: with the system's line first, with the Enter first and with a held Enter, no row of Settings opened (Dec 25, 2026).
 - **Low battery** has tests for each charge, for the charger at every moment, and for a kit app and an official app in front, with stand-ins for the apps and the battery. It is still to try on the device, with a
   battery that runs down: see the [Hardware Tests](../6-hardware-tests.md#16-the-battery-warning).
 

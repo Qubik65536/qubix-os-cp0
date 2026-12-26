@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the display black and turns its light off, as the last step before the device is off. systemd runs what is in this
-# folder when every program has ended and the card is closed, and says what comes next. So a dark screen means that the
-# power switch may be used. For a restart the picture and the light stay.
+# folder when every program has ended and the card is closed, and says what comes next. So a dark screen, and then the red
+# light of the card that goes off, mean that the power switch may be used. For a restart the picture and the light stay.
 pin="${QUBIX_LIGHT_PIN:-/usr/lib/qubix/light-pin}"
 case "$1" in
   poweroff | halt)

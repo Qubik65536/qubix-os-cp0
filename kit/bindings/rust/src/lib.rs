@@ -63,6 +63,7 @@ pub struct Theme {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Status {
+    /// In percent. While it is unknown, this is the last one that was known.
     pub battery: u8,
     /// Current flows into the battery.
     pub charging: bool,
@@ -76,6 +77,8 @@ pub struct Status {
     pub cap: u8,
     /// On the charger, also when a full battery takes no current.
     pub plugged: bool,
+    /// The battery doesn't answer.
+    pub battery_unknown: bool,
 }
 
 #[repr(C)]
@@ -2559,6 +2562,7 @@ pub mod stand_ins {
                 uptime: 192,
                 cap: 0,
                 plugged: false,
+                battery_unknown: false,
             },
             scale: 1,
             frame_size: (WIDTH * HEIGHT * 2) as usize,

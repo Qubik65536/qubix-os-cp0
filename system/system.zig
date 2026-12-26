@@ -999,10 +999,11 @@ pub const System = struct {
     /// The screens of the system, without the walkthrough.
     fn renderScreens(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         canvas.clear(context.theme.background);
-        if (self.switcher) |*shown| return shown.render(canvas, context);
-        if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
+        // In the order in which they take the keys. Power can come over the others by itself, when the battery is empty.
         if (self.removing) |removing| if (removing.isOpen()) return kit.ui.draw(removing, canvas, context);
         if (self.power) |power| if (power.isOpen()) return kit.ui.draw(power, canvas, context);
+        if (self.switcher) |*shown| return shown.render(canvas, context);
+        if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         switch (self.screen) {
             .home => self.home.render(canvas, context, &self.values.favourites),
             .all => if (self.home.mode == .tiles) self.all.render(canvas, context, &self.home.layout) else self.home.render(canvas, context, &self.values.favourites),
@@ -1180,6 +1181,19 @@ test "behind the count of Turn Off only a held Esc or Tab and the lock screen ac
     release.shift = false;
     system.tick(hold_ms);
     try std.testing.expect(system.home.mode == .tiles and system.screen == .home and system.lock == null);
+    // The reminder of a low battery can come in the middle of a hold, whose rest comes here.
+    for ([_]u32{ 340, 900 }) |before_ms| {
+        _ = system.handleKey(tab);
+        system.tick(before_ms);
+        _ = system.coveredKey(release);
+        try std.testing.expect(system.home.mode == .tiles and system.lock == null);
+        _ = system.handleKey(tab);
+        system.tick(before_ms);
+        system.tick(hold_ms - before_ms);
+        _ = system.coveredKey(release);
+        try std.testing.expect(system.lock != null);
+        system.lock = null;
+    }
     // Held, it locks, and the lock screen opens with its two keys.
     _ = system.coveredKey(tab);
     system.tick(hold_ms);
@@ -1326,6 +1340,51 @@ test "an empty battery turns the device off without a question, over whatever sh
     power.waited_ms = 5000;
     system.batteryEmpty();
     try std.testing.expectEqual(5000, power.waited_ms);
+}
+
+test "when an empty battery turns nothing off, the reason shows over what was open, and takes the keys until it is closed" {
+    const Frame = struct {
+        var canvas: kit.Canvas = .{};
+        var frames: [2][kit.max_frame_size]u8 = undefined;
+
+        /// Whether the system shows exactly what Power does by itself.
+        fn showsPower(system: *const System, power: *const Power) bool {
+            const theme = kit.BuiltInTheme.default.load();
+            const context: kit.Context = .{ .theme = &theme, .status = .{} };
+            const size = canvas.frameSize();
+            system.render(&canvas, context);
+            canvas.encodeRgb565(frames[0][0..size]);
+            canvas.clear(theme.background);
+            kit.ui.draw(power, &canvas, context);
+            canvas.encodeRgb565(frames[1][0..size]);
+            return std.mem.eql(u8, frames[0][0..size], frames[1][0..size]);
+        }
+    };
+    for ([_]enum { quick, switcher, locked }{ .quick, .switcher, .locked }) |open| {
+        // As in the emulator: there is no program that turns the device off.
+        var power: Power = .{ .io = std.testing.io, .program = null };
+        var system: System = .{ .power = &power };
+        switch (open) {
+            .quick => system.quick = .{},
+            .switcher => system.switcher = .init(&.{}, null),
+            .locked => system.lock = system.lockScreen(),
+        }
+        system.batteryEmpty();
+        try std.testing.expect(power.isOpen() and !power.isEnding());
+        try std.testing.expectEqual(open != .locked, Frame.showsPower(&system, &power));
+        // It doesn't unlock the device, and waits behind the lock.
+        if (open == .locked) {
+            tap(&system, .tab);
+            tap(&system, .enter);
+            try std.testing.expect(system.lock == null and power.isOpen());
+            try std.testing.expect(Frame.showsPower(&system, &power));
+        }
+        tap(&system, .esc);
+        try std.testing.expect(!power.isOpen() and !Frame.showsPower(&system, &power));
+        // What was open is still there.
+        try std.testing.expectEqual(open == .quick, system.quick != null);
+        try std.testing.expectEqual(open == .switcher, system.switcher != null);
+    }
 }
 
 test "what was open is still there after unlocking" {

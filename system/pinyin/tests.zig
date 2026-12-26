@@ -99,7 +99,8 @@ test "apps that start it at once share one program, which learns for all" {
         client.* = .{};
         client.open(io, &home.environment);
         client.wake();
-        try std.testing.expectEqual(.starting, client.state);
+        // The program of the one before can be there already.
+        try std.testing.expect(client.state == .starting or client.state == .connected);
     }
     defer for (&clients) |*client| client.close();
     for (&clients, &processes, &lengths) |*client, *process, *length| {

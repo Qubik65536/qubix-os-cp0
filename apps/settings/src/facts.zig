@@ -87,18 +87,14 @@ pub const Facts = struct {
 
     fn readBattery(self: *Facts) void {
         var path: [256]u8 = undefined;
-        const folder = std.fmt.bufPrint(&path, "{s}/sys/class/power_supply", .{self.root}) catch return;
+        const folder = std.fmt.bufPrint(&path, "{s}" ++ kit.battery.folder, .{self.root}) catch return;
         var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return;
         defer supplies.close(self.io);
-        var entries = supplies.iterate();
-        while (entries.next(self.io) catch null) |entry| {
-            var name: [128]u8 = undefined;
-            var buffer: [2048]u8 = undefined;
-            const file = std.fmt.bufPrint(&name, "{s}/uevent", .{entry.name}) catch continue;
-            const text = supplies.readFile(self.io, file, &buffer) catch continue;
-            if (!std.mem.eql(u8, word(text, "POWER_SUPPLY_TYPE") orelse continue, "Battery")) continue;
-            return self.takeBattery(text);
-        }
+        var name: [128]u8 = undefined;
+        var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies, &name) orelse return, .{}) catch return;
+        defer supply.close(self.io);
+        var buffer: [2048]u8 = undefined;
+        self.takeBattery(supply.readFile(self.io, "uevent", &buffer) catch return);
     }
 
     fn takeSpace(self: *Facts, name: []const u8, space: kit.apt.Space) void {
@@ -232,7 +228,7 @@ test "the device's facts come from Linux's files" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
-    for ([_][]const u8{ "etc", "proc/device-tree", "proc/sys/kernel", "sys/class/power_supply/gauge" }) |path| try directory.dir.createDirPath(io, path);
+    for ([_][]const u8{ "etc", "proc/device-tree", "proc/sys/kernel", "sys/class/power_supply/gauge", "sys/class/power_supply/another" }) |path| try directory.dir.createDirPath(io, path);
     const files = [_][2][]const u8{
         .{ "etc/hostname", "sample-device\n" },
         .{ "etc/os-release", "NAME=Debian\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n" },
@@ -240,7 +236,12 @@ test "the device's facts come from Linux's files" {
         .{ "proc/sys/kernel/osrelease", "6.18.39\n" },
         .{ "proc/meminfo", "MemTotal:         361392 kB\nMemFree: 1 kB\n" },
         .{ "proc/uptime", "7384.35 1.0\n" },
+        .{ "sys/class/power_supply/gauge/type", "Battery\n" },
         .{ "sys/class/power_supply/gauge/uevent", "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=63\n" },
+        // The battery of a keyboard.
+        .{ "sys/class/power_supply/another/type", "Battery\n" },
+        .{ "sys/class/power_supply/another/scope", "Device\n" },
+        .{ "sys/class/power_supply/another/uevent", "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=3\n" },
     };
     for (files) |file| try directory.dir.writeFile(io, .{ .sub_path = file[0], .data = file[1] });
     var root: [std.fs.max_path_bytes]u8 = undefined;

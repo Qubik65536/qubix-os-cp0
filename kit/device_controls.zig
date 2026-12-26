@@ -17,11 +17,11 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const battery = @import("battery.zig");
 const Job = @import("command.zig").Job;
 const events = @import("event.zig");
 const hardware = @import("hardware.zig");
 const leaving = @import("leaving.zig");
-const linux = @import("linux.zig");
 const low_battery = @import("low_battery.zig");
 const sameKey = @import("held_keys.zig").sameKey;
 const settings = @import("settings.zig");
@@ -182,7 +182,7 @@ pub const DeviceControls = struct {
             .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null,
             .backlight = environment.get("QUBIX_BACKLIGHT") orelse if (is_device) default_backlight else null,
             .switches = if (is_device) .ofDevice(io) else .{ .io = io },
-            .power_supplies = if (is_device) linux.power_supplies else null,
+            .power_supplies = if (is_device) battery.folder else null,
             .settings_path = settings_path,
             .environment = environment,
             .levels = .of(values),
@@ -291,7 +291,7 @@ pub const DeviceControls = struct {
 
     /// Follows the charge, and returns what to show. The count lights the screen, as someone has to see it.
     pub fn followBattery(self: *DeviceControls, status: DeviceStatus, now_ms: i64) events.LowBattery {
-        const warning = self.battery.follow(status.battery, status.charging or status.plugged, now_ms);
+        const warning = self.battery.follow(if (status.battery_unknown) null else status.battery, status.charging or status.plugged, now_ms);
         if (warning == .count) {
             if (self.is_dark) self.turnOn();
             self.used_at = now_ms;
@@ -300,8 +300,8 @@ pub const DeviceControls = struct {
     }
 
     /// Whether the count is over and the device has to turn off. The status is some seconds old, so the battery is asked once more:
-    /// the charger may have come, and a battery that doesn't answer is no reason to turn off.
-    pub fn isBatteryEmpty(self: *DeviceControls) bool {
+    /// the charger may have come, and a battery that doesn't answer in full is no reason to turn off.
+    pub fn isBatteryEmpty(self: *DeviceControls, now_ms: i64) bool {
         if (!self.battery.isOver()) return false;
         // Someone was faster, such as Settings. One count is enough.
         if (leaving.isCounting(self.io, self.processes)) {
@@ -312,9 +312,9 @@ pub const DeviceControls = struct {
         if (Dir.cwd().openDir(self.io, path, .{ .iterate = true })) |opened| {
             var supplies = opened;
             defer supplies.close(self.io);
-            if (linux.readBattery(self.io, supplies) catch null) |found| if (low_battery.isEmpty(found.percent, found.plugged)) return true;
+            if (battery.read(self.io, supplies)) |found| if (low_battery.isEmpty(found.percent, found.plugged)) return true;
         } else |_| {}
-        self.battery.doubt();
+        self.battery.doubt(now_ms);
         return false;
     }
 
@@ -843,26 +843,32 @@ test "the count of an empty battery lights the screen, and asks the battery once
     _ = controls.followBattery(.{ .battery = 4 }, 0);
     try std.testing.expect(controls.is_dark);
     const Case = struct { capacity: []const u8 = "2\n", status: []const u8 = "Discharging\n", is_empty: bool = false };
-    for ([_]Case{ .{ .is_empty = true }, .{ .status = "Charging\n" }, .{ .status = "Not charging\n" }, .{ .capacity = "40\n" }, .{ .capacity = "\n" } }) |case| {
+    for ([_]Case{ .{ .is_empty = true }, .{ .status = "Charging\n" }, .{ .status = "Not charging\n" }, .{ .status = "Full\n" }, .{ .status = "Unknown\n" }, .{ .status = "" }, .{ .capacity = "40\n" }, .{ .capacity = "\n" } }) |case| {
         try folder.writeFile(Sample.io, .{ .sub_path = "supplies/bq/capacity", .data = case.capacity });
         try folder.writeFile(Sample.io, .{ .sub_path = "supplies/bq/status", .data = case.status });
         controls.battery = .{};
         _ = controls.followBattery(empty, 0);
         try std.testing.expect(!controls.is_dark);
-        try std.testing.expect(!controls.isBatteryEmpty());
-        _ = controls.followBattery(empty, low_battery.count_ms);
-        try std.testing.expectEqual(case.is_empty, controls.isBatteryEmpty());
-        // Otherwise the count starts over, if the status still says so.
-        if (!case.is_empty) try std.testing.expectEqual(15, controls.followBattery(empty, low_battery.count_ms).count);
+        try std.testing.expect(!controls.isBatteryEmpty(0));
+        const over = low_battery.count_ms;
+        _ = controls.followBattery(empty, over);
+        try std.testing.expectEqual(case.is_empty, controls.isBatteryEmpty(over));
+        if (case.is_empty) continue;
+        // What the system knows is old. It lights no screen, until a newer charge could have come and still says so.
+        controls.is_dark = true;
+        try std.testing.expectEqual(events.LowBattery.none, controls.followBattery(empty, over));
+        try std.testing.expectEqual(events.LowBattery.none, controls.followBattery(.{ .battery = 3, .battery_unknown = true }, over + low_battery.doubt_ms));
+        try std.testing.expect(controls.is_dark);
+        try std.testing.expectEqual(15, controls.followBattery(empty, over + low_battery.doubt_ms).count);
     }
     // The device turns off already.
     controls.power_supplies = null;
     controls.battery = .{};
     _ = controls.followBattery(empty, 0);
     _ = controls.followBattery(empty, low_battery.count_ms);
-    try std.testing.expect(controls.isBatteryEmpty());
+    try std.testing.expect(controls.isBatteryEmpty(low_battery.count_ms));
     try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
-    try std.testing.expect(!controls.isBatteryEmpty());
+    try std.testing.expect(!controls.isBatteryEmpty(low_battery.count_ms));
     try std.testing.expectEqual(events.LowBattery.low, controls.battery.warning);
 }
 

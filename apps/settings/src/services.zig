@@ -384,7 +384,7 @@ test "the password is asked for when the count of the refused try has left the d
     for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .orange } }) |wanted| for ([_]bool{ false, true }) |is_cancelled| {
         errdefer std.debug.print("{t}, {}\n", .{ wanted, is_cancelled });
         var systemctl: kit.leaving.StandIn = try .init(
-            \\  *start*) mkdir proc/7; printf '/usr/lib/qubix/qubix-system\0--leaving\0off-default-7\0' >proc/7/cmdline;;
+            \\  *" start "*) mkdir proc/7; printf '/usr/lib/qubix/qubix-system\0--leaving\0off-default-7\0' >proc/7/cmdline;;
             \\  *poweroff | *reboot) echo 'Interactive authentication required.' >&2; exit 1;;
         );
         defer systemctl.deinit();

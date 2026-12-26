@@ -115,6 +115,11 @@ pub const Host = union(enum) {
         return display_is == .covered;
     }
 
+    /// Lets the presses that wait do nothing. Elsewhere all events come in one order, so none of them waits.
+    pub fn ignorePresses(self: *Host, io: std.Io) void {
+        if (self.* == .linux) self.linux.ignorePresses(io);
+    }
+
     /// Whether `next` would return at once.
     pub fn hasPending(self: *const Host) bool {
         switch (self.*) {
