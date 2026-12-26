@@ -1425,7 +1425,7 @@ test "a kit app in front hears of a low battery, and leaves the front when the c
     program.foreign = false;
     const slot = try bench.begin(program, "ready");
     const id = slot.id;
-    var controls: DeviceControls = .{ .io = Bench.io };
+    var controls: DeviceControls = .{ .io = Bench.io, .processes = "/nowhere" };
     // Enter closes the reminder, and the rest comes in its order.
     try bench.send("battery 15\nkey down enter\nkey up enter\nbattery 14\nbattery 4\nbattery 3\n");
     const Later = struct {
@@ -1459,7 +1459,7 @@ test "where tick events are the clock, the count goes on in front of a program a
     var program = try bench.script("app.sh", "echo ready > ready\nwhile read -r line; do :; done\n", &arguments);
     program.foreign = false;
     const slot = try bench.begin(program, "ready");
-    var controls: DeviceControls = .{ .io = Bench.io };
+    var controls: DeviceControls = .{ .io = Bench.io, .processes = "/nowhere" };
     // 10 seconds went by on Home.
     bench.environment.manual_ms = 0;
     bench.environment.apply(.{ .battery = 3 });
@@ -1482,7 +1482,7 @@ test "the count of an empty battery takes a foreign program out of the front at 
     const program = try bench.script("app.sh", beating, &arguments);
     const slot = try bench.begin(program, "beats");
     const id = slot.id;
-    var controls: DeviceControls = .{ .io = Bench.io };
+    var controls: DeviceControls = .{ .io = Bench.io, .processes = "/nowhere" };
     // The Enter is the program's own: the reminder waits for Home.
     bench.environment.status.battery = 15;
     try bench.send("key down enter\nkey up enter\nkey down fn+tab\n");

@@ -62,25 +62,14 @@ pub const flag = "--leaving";
 /// What to say to a new request while the count of one before it is still on the screen. It fits one line.
 pub const still_ending = "Wait. The last try is still ending.";
 
-/// Whether the service counts now. A systemd that is slow can leave it on the screen for a while after Linux has refused, and a
-/// dark screen would then look like the sign that the power may go. `processes` is /proc, where Linux lists what runs.
-pub fn isCounting(io: std.Io, processes: []const u8) bool {
-    var folder = std.Io.Dir.cwd().openDir(io, processes, .{ .iterate = true }) catch return false;
-    defer folder.close(io);
-    var entries = folder.iterate();
-    while (entries.next(io) catch null) |entry| {
-        if (!std.ascii.isDigit(entry.name[0])) continue;
-        var path_buffer: [32]u8 = undefined;
-        var words_buffer: [200]u8 = undefined;
-        const path = std.fmt.bufPrint(&path_buffer, "{s}/cmdline", .{entry.name}) catch continue;
-        var words = std.mem.splitScalar(u8, folder.readFile(io, path, &words_buffer) catch continue, 0);
-        if (!std.mem.endsWith(u8, words.first(), "/qubix-system")) continue;
-        if (std.mem.eql(u8, words.next() orelse "", flag)) return true;
-    }
-    return false;
-}
+/// How the command below starts, so that it can be found among what runs.
+const mark = ": qubix-request\n";
 
 /// Starts the count, asks Linux, and ends the count again when Linux refuses. $0 is systemctl.
+///
+/// While it runs, a request is on its way, whether or not the count could start: see `isUnderWay`. When Linux has agreed, a copy of the
+/// shell stays for as long as the device may need. The `:` at its end keeps it from becoming the sleep, which has no mark. sudo can hang
+/// up when the command has ended, and it has to outlast that.
 ///
 /// It has its own clock, and stops itself with SIGTERM when no answer comes in time. Then the request is taken back and the count
 /// ends too, or it would go on over a screen that works. Whoever runs this can't see to that: Settings is paused while it is behind
@@ -90,9 +79,9 @@ pub fn isCounting(io: std.Io, processes: []const u8) bool {
 ///
 /// The count ends in a process of its own. A systemd that doesn't answer the request may not answer that either, and whoever runs this
 /// would wait for it, with a screen that stands still. If it never answers, the count ends by itself after patience_ms.
-const script =
+const script = mark ++
     \\end_count() {
-    \\    { [ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"; } </dev/null >/dev/null 2>&1 &
+    \\    sh -c '[ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"' "$0" "$1" </dev/null >/dev/null 2>&1 &
     \\}
     \\trap 'kill "$clock" "$asked" 2>/dev/null; end_count "$1"; exit 124' TERM
     \\{ sleep "$3"; kill "$$"; } </dev/null >/dev/null 2>&1 &
@@ -105,7 +94,7 @@ const script =
     \\wait "$asked"
     \\status=$?
     \\kill "$clock" 2>/dev/null
-    \\[ "$status" = 0 ] && exit
+    \\[ "$status" = 0 ] && { { trap '' HUP; sleep "$4"; :; } </dev/null >/dev/null 2>&1 & exit 0; }
     \\end_count "$1"
     \\exit $status
 ;
@@ -135,10 +124,10 @@ pub const Request = struct {
     }
 
     /// The command that does it, for a process group of its own. The name and the limit are in the buffer.
-    pub fn arguments(self: Request, program: []const u8, buffer: *[max_name]u8) [7][]const u8 {
+    pub fn arguments(self: Request, program: []const u8, buffer: *[max_name]u8) [8][]const u8 {
         const name = std.fmt.bufPrint(buffer, "qubix-leaving@{s}-{t}-{d}.service", .{ self.choice.word(), self.theme, self.at_ms }) catch unreachable;
         const limit = std.fmt.bufPrint(buffer[name.len..], "{d}.{d:0>3}", .{ self.limit_ms / 1000, self.limit_ms % 1000 }) catch unreachable;
-        return .{ "sh", "-c", script, program, name, self.choice.command(), limit };
+        return .{ "sh", "-c", script, program, name, self.choice.command(), limit, std.fmt.comptimePrint("{d}", .{patience_ms / 1000}) };
     }
 
     /// What the name of the service says between @ and the dot.
@@ -158,6 +147,53 @@ pub const Request = struct {
         return @intCast(@min(now_ms -| self.at_ms, std.math.maxInt(u32)));
     }
 };
+
+/// The request that a program has under way, by its words with a zero byte after each, or null. sudo and env have the same words after
+/// their own.
+fn requestIn(words: []const u8) ?Request {
+    const start = std.mem.indexOf(u8, words, "sh\x00-c\x00" ++ mark) orelse return null;
+    var rest = std.mem.splitScalar(u8, words[start..], 0);
+    // sh, -c, the script and systemctl.
+    for (0..4) |_| _ = rest.next();
+    const name = std.mem.cutPrefix(u8, rest.next() orelse return null, "qubix-leaving@") orelse return null;
+    return .parse(std.mem.cutSuffix(u8, name, ".service") orelse return null);
+}
+
+const Found = enum { nothing, request, count };
+
+/// What runs of a Turn Off or Restart. A count goes before a request.
+fn look(io: std.Io, processes: []const u8) Found {
+    var folder = std.Io.Dir.cwd().openDir(io, processes, .{ .iterate = true }) catch return .nothing;
+    defer folder.close(io);
+    var found: Found = .nothing;
+    var entries = folder.iterate();
+    while (entries.next(io) catch null) |entry| {
+        if (!std.ascii.isDigit(entry.name[0])) continue;
+        var path_buffer: [32]u8 = undefined;
+        // Room for the script and the paths before it.
+        var words_buffer: [4096]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buffer, "{s}/cmdline", .{entry.name}) catch continue;
+        const text = folder.readFile(io, path, &words_buffer) catch continue;
+        var words = std.mem.splitScalar(u8, text, 0);
+        if (std.mem.endsWith(u8, words.first(), "/qubix-system") and std.mem.eql(u8, words.next() orelse "", flag)) return .count;
+        if (requestIn(text)) |request| if (request.waitedMs(Request.nowMs(io)) < patience_ms) {
+            found = .request;
+        };
+    }
+    return found;
+}
+
+/// Whether the service counts now, and so has the display. A systemd that is slow can leave it on the screen for a while after Linux has
+/// refused. `processes` is /proc, where Linux lists what runs.
+pub fn isCounting(io: std.Io, processes: []const u8) bool {
+    return look(io, processes) == .count;
+}
+
+/// Whether a Turn Off or Restart is on its way, whoever asked for it: Linux was asked and hasn't refused, or the service still counts. The
+/// service can start late or never, so it alone doesn't tell. It is over two minutes after the request, when the device is still on.
+pub fn isUnderWay(io: std.Io, processes: []const u8) bool {
+    return look(io, processes) != .nothing;
+}
 
 /// The seconds that are left, rounded up, so that the count starts with 15 and 0 means that it takes longer than usual.
 pub fn secondsLeft(waited_ms: u32) u32 {
@@ -191,6 +227,45 @@ test "a count is found among what runs, and the system itself is none" {
     try directory.dir.writeFile(io, .{ .sub_path = "340/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
     try std.testing.expect(isCounting(io, path));
     try std.testing.expect(!isCounting(io, "/no/such/folder"));
+}
+
+/// What Linux lists of a program with these words.
+fn listed(buffer: []u8, words: []const []const u8) []const u8 {
+    var length: usize = 0;
+    for (words) |word| length += (std.fmt.bufPrint(buffer[length..], "{s}\x00", .{word}) catch unreachable).len;
+    return buffer[0..length];
+}
+
+test "a request is found among what runs without its count, also behind sudo, and for two minutes at most" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = buffer[0..try directory.dir.realPath(io, &buffer)];
+    try directory.dir.createDirPath(io, "12");
+    const now_ms = Request.nowMs(io);
+    for (std.enums.values(Choice)) |choice| for ([_][]const []const u8{ &.{}, &.{ "env", "LC_ALL=C.UTF-8" }, &.{ "sudo", "-n", "LC_ALL=C.UTF-8" } }) |before| {
+        for ([_]u64{ 0, patience_ms }) |waited_ms| {
+            if (now_ms < waited_ms) continue;
+            var name: [Request.max_name]u8 = undefined;
+            const own = (Request{ .choice = choice, .at_ms = now_ms - waited_ms }).arguments("/usr/bin/systemctl", &name);
+            var words: [12][]const u8 = undefined;
+            @memcpy(words[0..before.len], before);
+            @memcpy(words[before.len..][0..own.len], &own);
+            var text: [4096]u8 = undefined;
+            try directory.dir.writeFile(io, .{ .sub_path = "12/cmdline", .data = listed(&text, words[0 .. before.len + own.len]) });
+            try std.testing.expectEqual(waited_ms == 0, isUnderWay(io, path));
+            // It has no display.
+            try std.testing.expect(!isCounting(io, path));
+        }
+    };
+    for ([_][]const []const u8{ &.{ "sh", "-c", "sleep 1" }, &.{ "systemctl", "poweroff" }, &.{ "sh", "-c", mark }, &.{ "sh", "-c", mark, "systemctl", "other.service" } }) |words| {
+        var text: [200]u8 = undefined;
+        try directory.dir.writeFile(io, .{ .sub_path = "12/cmdline", .data = listed(&text, words) });
+        try std.testing.expect(!isUnderWay(io, path));
+    }
+    try directory.dir.writeFile(io, .{ .sub_path = "12/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-1\x00" });
+    try std.testing.expect(isUnderWay(io, path) and isCounting(io, path));
 }
 
 test "the count goes down by one each second and ends at 0" {
@@ -369,4 +444,46 @@ test "the count starts before Linux is asked, and ends when Linux refuses" {
         \\--no-block stop qubix-leaving@restart-default-7.service
         \\
     , systemctl.asked());
+}
+
+/// The program that has the request of this moment under way, on Linux. Other tests can have requests of their own.
+fn findRequest(io: std.Io, at_ms: u64) ?std.posix.pid_t {
+    var folder = std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch return null;
+    defer folder.close(io);
+    var entries = folder.iterate();
+    while (entries.next(io) catch null) |entry| {
+        const id = std.fmt.parseInt(std.posix.pid_t, entry.name, 10) catch continue;
+        var path_buffer: [32]u8 = undefined;
+        var words_buffer: [4096]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buffer, "{s}/cmdline", .{entry.name}) catch continue;
+        const request = requestIn(folder.readFile(io, path, &words_buffer) catch continue) orelse continue;
+        if (request.at_ms == at_ms) return id;
+    }
+    return null;
+}
+
+test "Linux lists a request while it waits and after it was agreed to, and not after a refusal or without an answer" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const io = std.testing.io;
+    // The count never starts, and ending it takes a while.
+    inline for (.{ .{ "exit 0", true }, .{ "exit 1", false }, .{ "exec sleep 20", false } }, 0..) |case, index| {
+        var systemctl: StandIn = try .init("  *--no-block*) sleep 2;;\n  *\" start \"*) exit 5;;\n  *poweroff) while [ ! -e go ]; do sleep 0.02; done; " ++ case[0] ++ ";;\n  is-system-running) sleep 2; echo running;;");
+        defer systemctl.deinit();
+        // No device has been on for so long.
+        const request: Request = .{ .choice = .turn_off, .at_ms = std.math.maxInt(u64) - index, .limit_ms = 1500 };
+        var buffer: [Request.max_name]u8 = undefined;
+        var output: [100]u8 = undefined;
+        var job: @import("command.zig").Job = .init(io, &output);
+        job.own_group = true;
+        try std.testing.expect(job.start(&request.arguments(systemctl.program(), &buffer), request.patienceMs()));
+        try systemctl.waitForWord("poweroff\n");
+        try std.testing.expect(findRequest(io, request.at_ms) != null);
+        try systemctl.directory.dir.writeFile(io, .{ .sub_path = "go", .data = "" });
+        while (!job.finished()) try io.sleep(.fromMilliseconds(5), .awake);
+        // The process that ends the count has just begun.
+        try io.sleep(.fromMilliseconds(200), .awake);
+        const left = findRequest(io, request.at_ms);
+        try std.testing.expectEqual(case[1], left != null);
+        if (left) |id| try std.posix.kill(id, .TERM);
+    }
 }

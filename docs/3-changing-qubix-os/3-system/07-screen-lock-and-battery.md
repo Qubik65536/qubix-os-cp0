@@ -67,11 +67,11 @@ that number itself: an app can have a title bar with a charge that it made up, a
   ([battery.zig](../../../kit/battery.zig)). Another gauge never stands in for it, also when it is gone at the end of a count. A gauge with the scope `Device` belongs to something that is connected. Beside one that doesn't say so, or whose scope can't be read, the battery is unknown. The number at the top, the end of the count, Settings and Keyboard all ask it.
 - **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer in full: what it is, whether it is there, its charge and
   its state. A file that can't be read is no answer. The next count then waits 12 seconds, for a newer charge.
-- **While Turn Off or Restart is on its way,** from the menu or from Settings, the count starts over. Linux can refuse that request, or the user takes it back at the password, and the battery is empty all the same.
+- **While Turn Off or Restart is on its way,** from the menu or from Settings, the count starts over. That also holds when the service that counts on starts late or never: the system looks for [the request itself](#from-turn-off-to-no-power). Linux can refuse that request, or the user takes it back at the password, and the battery is empty all the same.
 - **A battery that is silent twice in a row,** which is after 10 seconds at most, is unknown. `--%` stands at the top, and a count or a warning goes away. The reminder stays as it was, with the last charge that was known.
 - **The keys that wait when the reminder goes** do nothing, however many they are, and nor does one that is still held. That holds until what was behind is on the display again, so a second Enter does nothing either. On Linux the Enter that closes it reaches the system and the app in two ways, and must not choose what was behind.
 - **Holding Esc or Tab** works under the reminder, over an app and on the system's own screens, also when the key went down first. It goes Home or locks, and a tap does nothing. Fn+Tab, Alt+F4 and the orange keys work too, as they belong to the system. After Fn+Tab the reminder is over the switcher. While Power or Remove asks something, Fn+Tab does nothing, as without the reminder.
-- **While Power asks Linux,** its number covers the screen, and no key reaches what is behind it. That also holds when the service that counts on couldn't start, or hasn't yet, and the system draws the number itself. Holding Esc and Tab works.
+- **While Power asks Linux,** its number covers the screen, and no key reaches what is behind it. That also holds when the service that counts on couldn't start, or hasn't yet, and the system draws the number itself. Holding Esc and Tab works. A key that was pressed on the number does nothing later either, when Qubix OS was busy and reads it after Linux has refused. Keys count again as soon as the reason is on the screen.
 - **The count lights a dark screen,** and shows over the Lock Screen too. The reminder waits until you unlock.
 - **An official app** can't show any of them. The reminder waits for Home. The count pauses the app and shows over Home, and the app is still open when the charger has come.
 - **Without Qubix OS around it,** as when the stock launcher starts one, an app of Qubix OS shows none. Only the system knows what was said already.
@@ -117,7 +117,7 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | After the 15 seconds the number counts up. | It says that the device takes longer than usual, and that it still works on it. |
 | The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
 | When the count has gone and the device is still on, the screen stays lit for at least 14 seconds, whatever the timeout, also on the Lock Screen. | A message behind the count, such as why Linux refused, has to be seen. Dark right after it would look like the sign. |
-| A new Turn Off or Restart waits until the count of the last one has gone. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
+| A new Turn Off or Restart waits until the last one and its count have ended. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting. The red light goes off a moment later, so the text on the screen and the guides name both. |
 | It turns black, and its light goes off. | Should the light stay on after all, a number on it would look like a device that hangs. |
@@ -130,7 +130,7 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 ## How It Works
 
 **The Timeout:** The system notes when a key was last used, also while an app is in front, and wakes up when the time in
-`settings.conf` has passed. In the last 15 seconds of it the system looks once a second, for the count of Turn Off. Then it writes 0 to the backlight and takes the keyboard for itself, so that the first key reaches no app.
+`settings.conf` has passed. In the last 15 seconds of it the system looks once a second, for a Turn Off or Restart that is on its way. Then it writes 0 to the backlight and takes the keyboard for itself, so that the first key reaches no app.
 It gives the keyboard back when that key comes up. While an app with `keep-screen-on` is in front, the time starts over. When Qubix OS
 ends it leaves the backlight on. When `./qubix stop` ends the test copy, the script does that.
 
@@ -145,7 +145,7 @@ it gives the network that it marks as associated.
    The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
    **While the count has the display, no app gets the press of a key,** or it would change what nobody sees, such as Grove Power. The [kit's main loop](../../../kit/app.zig)
-   looks for the count's lock at each press. An app that was busy meanwhile looks too late. So each count also notes from when until when it had the display, in `/run/qubix-covered`, and a key from those times does nothing ([cover.zig](../../../kit/cover.zig)). An app that comes back to the front meanwhile, as after unlocking, draws when the count has gone, and the switcher gets no picture of the count. Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with [`coveredKey`](../../2-making-apps/07-how-an-app-works.md#keys-behind-the-count). Whoever takes a press gets its release. When the count never starts, the keys work as always.
+   looks for the count's lock at each press. An app that was busy meanwhile looks too late. So each count also notes from when until when it had the display, in `/run/qubix-covered`, and a key from those times does nothing ([cover.zig](../../../kit/cover.zig)). An app that comes back to the front meanwhile, as after unlocking, draws when the count has gone, and the switcher gets no picture of the count. Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with [`coveredKey`](../../2-making-apps/07-how-an-app-works.md#keys-behind-the-count). Whoever takes a press gets its release. When the service never starts, the keys of an app work as always, and [those of Home don't](#low-battery).
    In Settings a user without that rule types a password. The count of the refused try can stay on the display a little longer, so the prompt opens when that has ended.
    From that refusal until then only Esc does something, and cancels. Before it, Esc does nothing, as Linux may still agree, and the count looks the same both times.
    So the user's guide only promises the Esc at the prompt. After the password a new count starts, with a service of its own.
@@ -155,8 +155,10 @@ it gives the network that it marks as associated.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
    **While the count has the display, no app draws.** Otherwise the two would take turns on it, as Settings changes its page and Home comes to the front when Settings ends.
    The kit [asks for the display](../../../kit/host.zig) for each frame. A frame that is refused waits, and comes within 0.1 seconds after the count has gone. An official app doesn't ask, so the count covers it once a second.
-   Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, Home and Settings start no other and say `Wait. The last try is still ending.`
-   The screen timeout waits while the count runs, whoever started it, and starts over then. Qubix OS looks for a count in the last 15 seconds of the timeout, so whatever comes after one can be seen for 14 seconds or more.
+   Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, or a request is on its way, Home and Settings start no other and say `Wait. The last try is still ending.`
+   **Whether a request is on its way** says its command, which Linux lists among what runs. It is there before the count, and also without it. When Linux refuses, or gives no answer, it ends. When Linux has agreed, a copy of it stays.
+   So Home knows of a request of Settings too, and nothing is left behind if one of them crashes. Two minutes after the request it doesn't count any more, so that an empty battery is looked after again.
+   The screen timeout waits while a request is on its way or the count runs, whoever started it, and starts over then. Qubix OS looks for them in the last 15 seconds of the timeout, so whatever comes after one can be seen for 14 seconds or more.
    The Lock Screen has no clock of its own on the device: it empties itself when the backlight goes off.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
    [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.

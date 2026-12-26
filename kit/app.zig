@@ -88,8 +88,9 @@
 //!
 //! The runtime also shows what the system says about a low battery, and Enter closes its reminder. The system itself has `pub fn
 //! batteryEmpty(self: *App) bool`, which runs when the device has to turn off. It returns false while another request to turn off or to
-//! restart is on its way, and then the count starts over. `pub fn hidesBattery(self: *const App, warning: kit.LowBattery) bool` is for a
-//! screen that no warning may cover.
+//! restart is on its way, and then the count starts over. `pub fn isEnding(self: *const App) bool` says that the app itself draws the count
+//! of Turn Off now: the keys from then do nothing, but for `coveredKey`, until what came of it is on the display. `pub fn
+//! hidesBattery(self: *const App, warning: kit.LowBattery) bool` is for a screen that no warning may cover.
 //!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
@@ -361,6 +362,11 @@ fn followBattery(app: anytype, environment: *Environment, now: i64) bool {
     return is_empty;
 }
 
+/// Whether the app itself draws the count of Turn Off or Restart now. Only the system does.
+fn isEnding(app: anytype) bool {
+    return if (@hasDecl(std.meta.Child(@TypeOf(app)), "isEnding")) app.isEnding() else false;
+}
+
 /// A notice of a new volume or brightness, or of a screenshot, which the runtime shows over the app for a
 /// moment.
 const Notice = struct {
@@ -418,6 +424,9 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     // The reminder has gone, and what was behind it isn't on the display yet. In the emulator the keys and the lines come in one order,
     // and a key that was sent after an Enter is meant for what that Enter uncovers.
     var is_uncovering = false;
+    // The app draws the count of Turn Off itself, or did, and what came of it isn't on the display yet. Its keys are those of a count
+    // until then, also when it was busy and Linux has answered meanwhile. Here too the emulator has them in order.
+    var was_ending = false;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
@@ -477,6 +486,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             const releases = held.handOver();
             if (advises) for (releases.all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
         }
+        if (isEnding(app)) was_ending = true;
         const settling = pinyin.settling();
         // Events that arrived together need only one frame.
         const is_due = needs_frame and !hidden and settling != .frame_and_keys and !host.hasPending();
@@ -500,7 +510,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 shown_length = size;
             }
             needs_frame = is_behind;
-            // Now the user sees what a key does. Whatever went down before was meant for the reminder.
+            if (was_ending and !is_behind and !isEnding(app)) {
+                was_ending = false;
+                is_uncovering = host.* == .linux;
+            }
+            // Now the user sees what a key does. Whatever went down before was meant for the reminder, or for the count.
             if (is_uncovering and !is_behind) {
                 is_uncovering = false;
                 host.ignorePresses(io);
@@ -617,7 +631,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         };
         const is_press = event == .key and event.key.phase() == .press;
         // An app that was busy may see a key only after the count, which had covered the app when it went down.
-        const is_covered = event == .key and event.key.down and (host.isCovered(io) or host.wasCovered(io));
+        const is_own_count = was_ending and (host.* == .linux or isEnding(app));
+        const is_covered = event == .key and event.key.down and (is_own_count or host.isCovered(io) or host.wasCovered(io));
         // Whoever took the press gets the rest of the key, or a tap would look like a hold: its release can come after the count,
         // or while the help is open.
         if (@hasDecl(App, "coveredKey")) if (event == .key and if (is_press) is_covered else held.isCovered(event.key.key)) {
@@ -1303,7 +1318,7 @@ test "what to install for Chinese input waits for the reason why an empty batter
 const Owner = struct {
     heard: [32]u8 = undefined,
     count: usize = 0,
-    controls: DeviceControls = .{ .io = std.testing.io },
+    controls: DeviceControls = .{ .io = std.testing.io, .processes = "/nowhere" },
     told: ?events.Level = null,
     leaves: usize = 0,
     empties: usize = 0,
@@ -1552,7 +1567,7 @@ test "Fn+J saves the screen of the app in front, and the first key in the dark o
     var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input }, .environment = &map } };
     var environment: Environment = .init();
     var held: HeldKeys = .{};
-    var owner: Owner = .{ .controls = .{ .io = io, .backlight = folder, .is_dark = true, .environment = &map } };
+    var owner: Owner = .{ .controls = .{ .io = io, .backlight = folder, .is_dark = true, .environment = &map, .processes = "/nowhere" } };
     _ = try act(io, &host, &environment, &held, &owner, .{ .open = .{ .path = "/bin/sh", .argument = script } });
     var text: [256]u8 = undefined;
     // The A only turned the backlight on.
@@ -1595,6 +1610,74 @@ const Counted = struct {
         const io = std.testing.io;
         if (self.is_counting) self.display.unlock(io) else std.debug.assert(self.display.tryLock(io, .exclusive) catch false);
         self.is_counting = !self.is_counting;
+    }
+};
+
+/// A key event as Linux writes it into the keyboard's file, at a time in milliseconds.
+fn keyRecord(ms: i64, code: u16, value: i32) [24]u8 {
+    var bytes: [24]u8 = undefined;
+    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
+    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
+    std.mem.writeInt(u16, bytes[16..18], 1, .little);
+    std.mem.writeInt(u16, bytes[18..20], code, .little);
+    std.mem.writeInt(i32, bytes[20..24], value, .little);
+    return bytes;
+}
+
+/// The system while it draws the count itself, for the test below. The first tick finds that Linux has refused, after the system was busy.
+/// The second one comes when the reason is on the display.
+const Refused = struct {
+    keys: std.Io.File,
+    ticks: usize = 0,
+    seen: Listener = .{},
+    behind: Listener = .{},
+
+    const enter = 28;
+    const letter = 30;
+    const esc = 1;
+
+    /// The reason was drawn. A key that comes in that moment was still pressed on the count.
+    var is_drawn = false;
+
+    fn send(self: *const Refused, ago_ms: i64, keys: []const struct { u16, i32 }) void {
+        const io = std.testing.io;
+        const at_ms = std.Io.Clock.real.now(io).toMilliseconds() - ago_ms;
+        for (keys) |key| self.keys.writeStreamingAll(io, &keyRecord(at_ms, key[0], key[1])) catch unreachable;
+    }
+
+    pub fn isEnding(self: *const Refused) bool {
+        return self.ticks == 0;
+    }
+
+    pub fn handleKey(self: *Refused, event: events.KeyEvent) Action {
+        return self.seen.handleKey(event);
+    }
+
+    pub fn coveredKey(self: *Refused, event: events.KeyEvent) ?Action {
+        if (!event.is(.esc)) return null;
+        return self.behind.handleKey(event);
+    }
+
+    pub fn view(self: *const Refused, ui: *Ui) void {
+        ui.title(if (self.isEnding()) "Turning Off" else "Refused");
+        if (self.isEnding() or is_drawn) return;
+        is_drawn = true;
+        self.send(0, &.{ .{ enter, 1 }, .{ enter, 0 } });
+    }
+
+    pub fn tickInterval(_: *const Refused) ?u32 {
+        return 50;
+    }
+
+    pub fn tick(self: *Refused, _: u32) void {
+        self.ticks += 1;
+        switch (self.ticks) {
+            1 => self.send(30, &.{ .{ enter, 1 }, .{ enter, 0 }, .{ letter, 1 }, .{ letter, 0 }, .{ esc, 1 }, .{ enter, 1 }, .{ enter, 0 }, .{ letter, 1 } }),
+            // The Esc and the A are still down. Then a new Enter comes.
+            2 => self.send(0, &.{ .{ esc, 0 }, .{ letter, 2 }, .{ letter, 0 }, .{ enter, 1 }, .{ enter, 0 } }),
+            3 => self.keys.close(std.testing.io),
+            else => {},
+        }
     }
 };
 
@@ -1832,17 +1915,6 @@ test "a key held while the app leaves the front is not its own when it comes bac
     try std.testing.expectEqualStrings("a+a+a-", heard);
 }
 
-/// A key event as Linux writes it into the keyboard's file, at a time in milliseconds.
-fn keyRecord(ms: i64, code: u16, value: i32) [24]u8 {
-    var bytes: [24]u8 = undefined;
-    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
-    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
-    std.mem.writeInt(u16, bytes[16..18], 1, .little);
-    std.mem.writeInt(u16, bytes[18..20], code, .little);
-    std.mem.writeInt(i32, bytes[20..24], value, .little);
-    return bytes;
-}
-
 test "on the device a tapped Esc or Tab reaches an app that the system opened once" {
     if (!@import("linux.zig").has_control) return error.SkipZigTest;
     const io = std.testing.io;
@@ -1977,6 +2049,31 @@ test "a key that went down behind the count does nothing, also when the app was 
     var listener: Listener = .{};
     try loop(io, &host, &environment, &listener, false);
     try std.testing.expectEqualStrings("a+a-e+e-e+e-", listener.heard[0..listener.count]);
+}
+
+test "a key that went down on the system's own count doesn't answer what comes after it" {
+    if (!@import("linux.zig").has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    const display = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer display.close(io);
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = display, .stride = canvases.width * 2 },
+        .input = .{ .file = input },
+        .decoder = .{ .layout = .us },
+        .zone = .utc,
+    } };
+    var environment: Environment = .init();
+    Refused.is_drawn = false;
+    var refused: Refused = .{ .keys = .{ .handle = ends[1], .flags = .{ .nonblocking = false } } };
+    try loop(io, &host, &environment, &refused, false);
+    try std.testing.expectEqualStrings("e+e-", refused.seen.heard[0..refused.seen.count]);
+    // Holding Esc works on, so the app hears of it, and of its end.
+    try std.testing.expectEqualStrings("e+e-", refused.behind.heard[0..refused.behind.count]);
 }
 
 /// An app for the test of view: a title, a line of text and a hint.

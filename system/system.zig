@@ -359,6 +359,11 @@ pub const System = struct {
         return true;
     }
 
+    /// Whether the system draws the count of Turn Off or Restart. The keys that go down meanwhile are meant for nothing behind it.
+    pub fn isEnding(self: *const System) bool {
+        return if (self.power) |power| power.isEnding() else false;
+    }
+
     /// Whether what to install for Chinese input has to wait: it is a note for Search, and must not hide why the device didn't turn off.
     pub fn coversAdvice(self: *const System) bool {
         return self.lock != null or if (self.power) |power| power.isOpen() else false;

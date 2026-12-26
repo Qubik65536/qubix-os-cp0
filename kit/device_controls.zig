@@ -320,10 +320,10 @@ pub const DeviceControls = struct {
         const dark_at = used_at + @as(i64, seconds) * std.time.ms_per_s;
         self.look_at = dark_at - after_count_ms;
         if (now_ms < self.look_at.?) return false;
-        // The count of Turn Off tells the user to wait for a dark screen, whatever has become of the request. So the time starts over
-        // while it runs. A count that has ended before this first look left the rest of the time to see what is there now.
+        // The count of Turn Off tells the user to wait for a dark screen, and so does Settings while it waits without one. So the time
+        // starts over meanwhile. A count that has ended before this first look left the rest of the time to see what is there now.
         self.look_at = @min(now_ms + idle_ms, @max(dark_at, now_ms + 1));
-        if (leaving.isCounting(self.io, self.processes)) {
+        if (leaving.isUnderWay(self.io, self.processes)) {
             self.used_at = now_ms;
             return false;
         }
@@ -378,9 +378,9 @@ pub const DeviceControls = struct {
     /// the charger may have come, and a battery that doesn't answer in full is no reason to turn off.
     pub fn isBatteryEmpty(self: *DeviceControls, now_ms: i64) bool {
         if (!self.battery.isOver()) return false;
-        // Someone was faster, such as Settings, and covers this count. That can also be a restart, or a request that Linux refuses or the
-        // user takes back at the password. So nothing is decided yet: this count starts over, and can be seen when the other one has gone.
-        if (leaving.isCounting(self.io, self.processes)) {
+        // Someone was faster, such as Settings. That can also be a restart, or a request that Linux refuses or the user takes back at the
+        // password. So nothing is decided yet: this count starts over, and goes on when the other request has ended.
+        if (leaving.isUnderWay(self.io, self.processes)) {
             self.battery.startOver(now_ms);
             return false;
         }
@@ -606,6 +606,16 @@ pub const DeviceControls = struct {
     }
 };
 
+/// What Linux lists of a Turn Off or Restart: of the service that counts, or of a request whose service didn't start.
+fn listLeaving(buffer: *[4096]u8, has_count: bool) []const u8 {
+    if (has_count) return "/usr/lib/qubix/qubix-system\x00--leaving\x00restart-default-7\x00";
+    var name: [leaving.Request.max_name]u8 = undefined;
+    const request: leaving.Request = .init(std.testing.io, .restart, .default);
+    var length: usize = 0;
+    for (request.arguments("systemctl", &name)) |word| length += (std.fmt.bufPrint(buffer[length..], "{s}\x00", .{word}) catch unreachable).len;
+    return buffer[0..length];
+}
+
 /// A device in a temporary folder: a backlight, a script in place of wpctl that writes down what it
 /// is asked, and a settings file.
 const Sample = struct {
@@ -636,6 +646,8 @@ const Sample = struct {
             .wpctl = try std.fmt.bufPrint(&self.paths[0], "{s}/wpctl", .{self.folder}),
             .backlight = self.folder,
             .settings_path = try std.fmt.bufPrint(&self.paths[1], "{s}/settings.conf", .{self.folder}),
+            // Another test can have a request under way.
+            .processes = "/nowhere",
         };
     }
 
@@ -941,8 +953,7 @@ test "the count of an empty battery lights the screen, and asks the battery once
     }
 }
 
-test "a count of Turn Off or Restart puts the end of the battery's count off, and doesn't take its place" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+fn expectPutOff(has_count: bool) !void {
     var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
     defer sample.directory.cleanup();
     var controls = try sample.open("Volume: 0.50\n", "45\n");
@@ -950,7 +961,8 @@ test "a count of Turn Off or Restart puts the end of the battery's count off, an
     try folder.createDirPath(Sample.io, "proc/7");
     var processes_buffer: [std.fs.max_path_bytes]u8 = undefined;
     controls.processes = processes_buffer[0..try folder.realPathFile(Sample.io, "proc", &processes_buffer)];
-    try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00restart-default-7\x00" });
+    var list: [4096]u8 = undefined;
+    try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = listLeaving(&list, has_count) });
     const empty: DeviceStatus = .{ .battery = 3 };
     const over = low_battery.count_ms;
     for (0..3) |round| {
@@ -967,6 +979,11 @@ test "a count of Turn Off or Restart puts the end of the battery's count off, an
     try std.testing.expect(!controls.isBatteryEmpty(4 * over - 1));
     _ = controls.followBattery(empty, 4 * over);
     try std.testing.expect(controls.isBatteryEmpty(4 * over));
+}
+
+test "a Turn Off or Restart that is on its way puts the end of the battery's count off, and doesn't take its place" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    for ([_]bool{ true, false }) |has_count| try expectPutOff(has_count);
 }
 
 test "a backlight without a range is dark until it has one, and one that nobody can read yet is looked at again" {
@@ -1140,8 +1157,7 @@ test "without a key the backlight goes off on time, when nothing but idleWait as
     try std.testing.expect(looks <= 18);
 }
 
-test "whenever the count of Turn Off ends, the screen stays on long enough to see what is behind it" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+fn expectLit(has_count: bool) !void {
     var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
     defer sample.directory.cleanup();
     var controls = try sample.open("Volume: 0.50\n", "45\n");
@@ -1158,7 +1174,8 @@ test "whenever the count of Turn Off ends, the screen stays on long enough to se
         controls.looked_at = -idle_ms;
         controls.look_at = null;
         controls.is_dark = false;
-        try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+        var list: [4096]u8 = undefined;
+        try folder.writeFile(Sample.io, .{ .sub_path = "proc/7/cmdline", .data = listLeaving(&list, has_count) });
         var is_counting = true;
         var now_ms: i64 = 0;
         while (!controls.followIdle(now_ms, false)) : (now_ms += 100) {
@@ -1172,6 +1189,11 @@ test "whenever the count of Turn Off ends, the screen stays on long enough to se
         // It goes dark, neither too soon nor much later than after a key.
         try std.testing.expect(now_ms - ends_ms >= after_count_ms - idle_ms and now_ms - ends_ms <= 31_000);
     }
+}
+
+test "whenever a Turn Off ends, with a count or without, the screen stays on long enough to see what is there then" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    for ([_]bool{ true, false }) |has_count| try expectLit(has_count);
 }
 
 test "the emulator only stores the levels, unless a stand-in is named" {

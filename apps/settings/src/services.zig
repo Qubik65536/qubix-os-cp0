@@ -223,7 +223,7 @@ pub const Services = struct {
         switch (wanted) {
             .restart, .power_off => {
                 if (self.leaver == null) return self.problem.set(not_here);
-                if (kit.leaving.isCounting(self.io, self.change.processes)) return self.problem.set(kit.leaving.still_ending);
+                if (kit.leaving.isUnderWay(self.io, self.change.processes)) return self.problem.set(kit.leaving.still_ending);
             },
             else => {},
         }
@@ -307,7 +307,7 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
         inline for (.{ "exec sleep 20", "echo 'A program holds it.' >&2; exit 1" }, [_]?[]const u8{ null, "A program holds it." }) |answer, words| {
             var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) " ++ answer ++ ";;");
             defer systemctl.deinit();
-            var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 500 };
+            var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 500, .change = .{ .processes = "/nowhere" } };
             defer services.close();
             services.set(wanted);
             for (0..2000) |_| {
@@ -401,7 +401,7 @@ test "a request ends by itself while Settings is paused, and Settings says why w
     const io = std.testing.io;
     var systemctl: kit.leaving.StandIn = try .init("  *--no-block*) : >ended;;\n  *poweroff) exec sleep 20;;");
     defer systemctl.deinit();
-    var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 300 };
+    var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .answer_ms = 300, .change = .{ .processes = "/nowhere" } };
     defer services.close();
     services.set(.{ .power_off = .default });
     // It leads a group of its own, so a signal to that of Settings doesn't reach it.

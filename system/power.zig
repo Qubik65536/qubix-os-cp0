@@ -18,7 +18,7 @@ const Next = enum {
     settings,
     /// Linux may still do it.
     wait,
-    /// The count of the last try is still there.
+    /// The last try is still on its way, or its count is still there.
     wait_for_count,
     try_again,
     none,
@@ -151,7 +151,7 @@ pub const Power = struct {
         self.is_automatic = false;
         self.choice = @fromBackingInt(@as(@typeInfo(Choice).@"enum".tag_type, @intCast(self.menu.selected)));
         // Two counts would take turns on the screen, and a systemd that is slow with the first is slow with the second too.
-        if (self.program != null and kit.leaving.isCounting(self.io, self.processes)) return self.fail(kit.leaving.still_ending, .wait_for_count);
+        if (self.program != null and kit.leaving.isUnderWay(self.io, self.processes)) return self.fail(kit.leaving.still_ending, .wait_for_count);
         if (self.program == null or !kit.apt.isChanging(self.io, self.processes)) return self.go();
         self.question = .init(.{
             .message = "Packages are being installed. Stopping now can break the system.",
@@ -387,6 +387,17 @@ test "a new try waits until the count of the last one has gone" {
         press(&power, .esc);
         try std.testing.expect(!power.isOpen());
     }
+    try std.testing.expectEqualStrings("", systemctl.asked());
+    // Nor does it start beside a request of Settings whose count didn't come.
+    var name: [kit.leaving.Request.max_name]u8 = undefined;
+    const other = kit.leaving.Request.init(io, .restart, .default).arguments("systemctl", &name);
+    const list = try std.mem.join(std.testing.allocator, "\x00", &other);
+    defer std.testing.allocator.free(list);
+    try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = list });
+    power.open(.default);
+    press(&power, .enter);
+    try std.testing.expect(power.stage == .failed and power.job == null);
+    press(&power, .esc);
     try std.testing.expectEqualStrings("", systemctl.asked());
     // Then it goes on as always.
     try folder.deleteFile(io, "proc/7/cmdline");
