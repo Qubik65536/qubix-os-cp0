@@ -240,6 +240,11 @@ pub const Password = struct {
         return self.phase != .closed;
     }
 
+    /// Whether a password was given to sudo, which hasn't answered yet.
+    pub fn isChecking(self: *const Password) bool {
+        return self.phase == .checking;
+    }
+
     /// Why the step has no root, in a few words, after the prompt was cancelled.
     pub fn reason(self: *const Password) []const u8 {
         return self.short;

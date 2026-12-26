@@ -50,6 +50,7 @@ the work:
 - **An app in the background** still reads the keys, and its runtime drops them. Its standard input carries only the focus, holds, levels and the warnings of the battery.
 - **`QUBIX_CONTROL`** has the process ID of the system. An app reads its standard input only when the system is its parent, so a program that a shell
   in Terminal starts leaves its input alone.
+- **`QUBIX_FRONT`** says where the count of the pauses is. Only Settings reads it, so that [an old Turn Off or Restart](07-screen-lock-and-battery.md#from-turn-off-to-no-power) isn't sent.
 - **Esc and Tab** are timed by the system and by the kit of the app, on the same keyboard and with the same limit.
   [System Keys](05-system-keys.md#esc-and-tab) says what they do.
 

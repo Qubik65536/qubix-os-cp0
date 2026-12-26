@@ -68,8 +68,8 @@ pub const Change = struct {
     limit_ms: u32 = 0,
     too_late: kit.Text(80) = .{},
     leaving: ?kit.leaving.Request = null,
-    /// The stay of Settings in front that it knows of, and the one in which the user chose the change or typed the password for it. The
-    /// second is taken at the choice and not at the try: a pause can come between a refused try and the one as root.
+    /// The stay of Settings in front that it knows of, and the one in which the user chose the change or gave the password for it. The
+    /// second is taken at that key and not at the try: a pause can come before the try as root, and while sudo checks the password.
     stay: kit.front.Stay = .{},
     chosen: kit.front.Stay = .{},
     /// Where Linux lists what runs.
@@ -164,8 +164,6 @@ pub const Change = struct {
     }
 
     fn openPassword(self: *Change) void {
-        // Whoever types it wants the change now.
-        self.chosen = self.stay;
         self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
     }
 
@@ -207,7 +205,11 @@ pub const Change = struct {
             return true;
         }
         if (!self.password.isOpen()) return false;
-        if (self.password.handleKey(event) == .cancelled) {
+        const was_checking = self.password.isChecking();
+        const outcome = self.password.handleKey(event);
+        // Whoever gives it wants the change now.
+        if (!was_checking and self.password.isChecking()) self.chosen = self.stay;
+        if (outcome == .cancelled) {
             // The next tick reports it.
             self.problem.set(if (self.password.wasLeft()) "" else self.password.reason());
             self.words_length = 0;
@@ -261,8 +263,6 @@ pub const Change = struct {
     /// The app starts, or is in front again.
     pub fn enter(self: *Change, stay: kit.front.Stay) void {
         self.stay = stay;
-        // The prompt can have opened just before the app heard that.
-        if (self.password.isOpen()) self.chosen = stay;
     }
 
     /// Ends the prompt and forgets the secrets, when the app ends. A program that runs goes on alone.

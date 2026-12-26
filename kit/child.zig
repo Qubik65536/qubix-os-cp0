@@ -527,14 +527,6 @@ fn end(io: std.Io, slot: *Slot) void {
     awaitEnd(io, slot, &waited, quit_ms);
 }
 
-/// The environment that the programs of this app get, or null where they inherit its own.
-fn environmentMap(host: *Host) ?*std.process.Environ.Map {
-    return switch (host.*) {
-        .linux => |*linux| if (linux.child_environment) |*map| map else null,
-        .emulator => |*emulator| emulator.environment,
-    };
-}
-
 /// Takes the program out of the front and keeps a copy of its last frame. It is paused, or keeps
 /// running when it works in the background. After a hold the copy is the one from before the
 /// notice, which would show in the switcher otherwise.
@@ -550,7 +542,7 @@ fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
     } else {
         signal(slot.watch.child.id, slot.own_group, .stop);
         slot.paused = true;
-        if (environmentMap(host)) |map| stays.end(io, map);
+        stays.end(io);
     }
     if (!has_copy) keepPreview(io, host, slot);
     slot.memory_kib = readMemory(io, slot.watch.child.id);
@@ -585,6 +577,14 @@ fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
     if (text.len > max_text) return error.NameTooLong;
     @memcpy(buffer[0..text.len], text);
     return text.len;
+}
+
+/// The environment that the programs of this app get, or null where they inherit its own.
+fn environmentMap(host: *Host) ?*std.process.Environ.Map {
+    return switch (host.*) {
+        .linux => |*linux| if (linux.child_environment) |*map| map else null,
+        .emulator => |*emulator| emulator.environment,
+    };
 }
 
 /// Takes out what is meant for one program alone.
@@ -1684,18 +1684,16 @@ test "a program that is paused has a new stay in front when it comes back, and o
     var environment: std.process.Environ.Map = .init(std.testing.allocator);
     defer environment.deinit();
     try environment.put("XDG_RUNTIME_DIR", bench.folder);
+    try stays.begin(io, &environment);
+    defer stays.finish(io);
     var arguments: [1][]const u8 = undefined;
     const slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
-    bench.host.emulator.environment = &environment;
-    defer bench.host.emulator.environment = null;
-    var buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = stays.pathOf(&environment, &buffer);
     for ([_]bool{ false, false, true }, [_]u64{ 1, 2, 2 }) |is_background, number| {
         slot.background = is_background;
         pause(io, &bench.host, slot, false);
-        try std.testing.expectEqual(number, stays.Stay.now(io, path).number);
+        try std.testing.expectEqual(number, stays.Stay.now(io, &environment).number);
         proceed(io, &bench.host, &bench.environment, slot);
-        try std.testing.expectEqual(number, stays.Stay.now(io, path).number);
+        try std.testing.expectEqual(number, stays.Stay.now(io, &environment).number);
     }
 }
 

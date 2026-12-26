@@ -76,7 +76,7 @@ const mark = ": qubix-request\n";
 ///
 /// First it looks whether the app that asked is still in the same stay in front, see front.zig. The system can pause Settings between the
 /// key and this command. It then ends the stay, and looks what runs only after that. So either it finds this command, or this command
-/// finds that the stay is over and asks nothing, however much later it starts.
+/// finds that the stay is over and asks nothing, however much later it starts. It asks nothing either when it can't read which one it is.
 ///
 /// While it runs, a request is on its way, whether or not the count could start: see `isUnderWay`. When Linux has agreed, a copy of the
 /// shell stays for as long as the device may need. The `:` at its end keeps it from becoming the sleep, which has no mark. sudo can hang
@@ -91,7 +91,7 @@ const mark = ": qubix-request\n";
 /// The count ends in a process of its own. A systemd that doesn't answer the request may not answer that either, and whoever runs this
 /// would wait for it, with a screen that stands still. If it never answers, the count ends by itself after patience_ms.
 const script = mark ++
-    std.fmt.comptimePrint("[ \"$(cat \"$5\" 2>/dev/null || echo 0)\" = \"$6\" ] || exit {d}\n", .{not_sent}) ++
+    std.fmt.comptimePrint("[ -z \"$5\" ] || [ \"$(cat \"$5\" 2>/dev/null)\" = \"$6\" ] || exit {d}\n", .{not_sent}) ++
     \\end_count() {
     \\    sh -c '[ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"' "$0" "$1" </dev/null >/dev/null 2>&1 &
     \\}
@@ -139,7 +139,7 @@ pub const Request = struct {
     pub fn arguments(self: Request, program: []const u8, stay: front.Stay, buffer: *[max_name]u8) [10][]const u8 {
         const name = std.fmt.bufPrint(buffer, "qubix-leaving@{s}-{t}-{d}.service", .{ self.choice.word(), self.theme, self.at_ms }) catch unreachable;
         const limit = std.fmt.bufPrint(buffer[name.len..], "{d}.{d:0>3}", .{ self.limit_ms / 1000, self.limit_ms % 1000 }) catch unreachable;
-        const number = std.fmt.bufPrint(buffer[name.len + limit.len ..], "{d}", .{stay.number}) catch unreachable;
+        const number = stay.print(buffer[name.len + limit.len ..][0..20]);
         return .{ "sh", "-c", script, program, name, self.choice.command(), limit, std.fmt.comptimePrint("{d}", .{patience_ms / 1000}), stay.path, number };
     }
 
@@ -445,16 +445,15 @@ test "a request from a stay in front that is over asks Linux nothing, and starts
     var environment: std.process.Environ.Map = .init(std.testing.allocator);
     defer environment.deinit();
     try environment.put("XDG_RUNTIME_DIR", folder);
-    var place: [std.fs.max_path_bytes]u8 = undefined;
-    const path = front.pathOf(&environment, &place);
-    // The first one has no file yet.
-    for (0..3) |pauses| {
-        const stay: front.Stay = .now(io, path);
+    try front.begin(io, &environment);
+    defer front.finish(io);
+    for (0..2) |pauses| {
+        const stay: front.Stay = .now(io, &environment);
         for ([_]bool{ true, false }) |is_over| for (std.enums.values(Choice)) |choice| {
             errdefer std.debug.print("{d}, {t}, {}\n", .{ pauses, choice, is_over });
             systemctl.directory.dir.deleteFile(io, "said") catch {};
-            if (is_over) front.end(io, &environment);
-            const chosen: front.Stay = if (is_over) stay else .now(io, path);
+            if (is_over) front.end(io);
+            const chosen: front.Stay = if (is_over) stay else .now(io, &environment);
             var buffer: [Request.max_name]u8 = undefined;
             const words = Request.init(io, choice, .default).arguments(systemctl.program(), chosen, &buffer);
             var output: [100]u8 = undefined;
@@ -465,6 +464,18 @@ test "a request from a stay in front that is over asks Linux nothing, and starts
             const asked = systemctl.asked();
             if (is_over) try std.testing.expectEqualStrings("", asked) else try std.testing.expect(std.mem.endsWith(u8, std.mem.trimEnd(u8, asked, "\n"), choice.command()));
         };
+    }
+    // Nor does one that can't read which stay it is, whatever it was before.
+    systemctl.directory.dir.deleteFile(io, "said") catch {};
+    const last: front.Stay = .now(io, &environment);
+    for ([_]front.Stay{ .{ .path = "/no/such/file", .number = last.number }, .{ .path = "/no/such/file" }, .{ .path = "/dev/null" }, .{ .path = last.path } }) |chosen| {
+        var buffer: [Request.max_name]u8 = undefined;
+        const words = Request.init(io, .restart, .default).arguments(systemctl.program(), chosen, &buffer);
+        const result = try std.process.run(std.testing.allocator, io, .{ .argv = &words });
+        defer std.testing.allocator.free(result.stdout);
+        defer std.testing.allocator.free(result.stderr);
+        try std.testing.expectEqual(std.process.Child.Term{ .exited = not_sent }, result.term);
+        try std.testing.expectEqualStrings("", systemctl.asked());
     }
 }
 
