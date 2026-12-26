@@ -201,7 +201,7 @@ pub const Power = struct {
             }
             self.job = null;
         }
-        if (self.waited_ms >= patience_ms) self.fail("The device is still on.", .try_again);
+        if (self.waited_ms >= patience_ms) self.fail(kit.leaving.still_on, .try_again);
     }
 
     fn advice(self: *const Power) []const u8 {

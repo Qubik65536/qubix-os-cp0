@@ -55,7 +55,8 @@ The **host** gives an app its events and shows its frames. The kit picks one whe
 | Used When | `QUBIX_FRAMEBUFFER` Is Set | `QUBIX_FRAMEBUFFER` Isn't Set |
 | Frames Go Into | The File of That Name | `/dev/fb_lcd`, the Display of the Device |
 | Keys Come From | Lines of Text on Standard Input | The Event File of the Keyboard, in the Binary Format of Linux |
-| Battery, Wi-Fi, Time | Events | Files of Linux, Read Every 5 Seconds |
+| Battery | Events | Events of the System While in Front, Otherwise Files of Linux, Read Every 5 Seconds |
+| Wi-Fi, Time | Events | Files of Linux, Read Every 5 Seconds |
 | Render Scale | 1 to 4 | 1 |
 
 **Other Programs for the Display:** On macOS and Linux the emulator also sets `CARDPUTER_FB` to the path of the framebuffer and `CARDPUTER_INPUT` to a pipe with the key
@@ -94,7 +95,7 @@ One event is one line on standard input. [event.zig](../../../kit/event.zig) is 
 | `modifiers shift sym`, `modifiers none` | They name the modifier keys that are down now. |
 | `screenshot saved`, `screenshot failed` | Fn+J has saved a picture, or couldn't. The kit says so for 1.5 s. |
 | `level volume 60`, `level muted 60`, `level brightness 60` | An orange key has set the level. The kit shows it for 1.5 s. |
-| `low_battery reminder 15`, `low_battery low`, `low_battery count 12`, `low_battery none` | They say what to show about a [low battery](07-screen-lock-and-battery.md#low-battery). The kit shows it, and Enter closes the reminder. |
+| `low_battery reminder 15`, `low_battery low`, `low_battery count 12`, `low_battery none` | They say what to show about a [low battery](07-screen-lock-and-battery.md#low-battery). The kit shows it, and Enter closes the reminder. On the device the charge and the charger come right before it, in the same write. |
 | `sync` | It is a question. The app answers `sync 16` or `sync none` once its frame shows every event before it, with the tick interval it asks for. |
 
 - **Answers:** An app writes two kinds of lines on its standard output: the answer to `sync`, and `example done` for its

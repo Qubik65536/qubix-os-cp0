@@ -51,6 +51,9 @@ The picture is in `count.rgb565`. It is copied while the system still runs, as t
 After `tick 15000` it says that the emulator doesn't turn anything off. With `QUBIX_OPEN=settings` the same happens over Settings.
 `plugged on` is the charger, and `charging on` says that the battery takes current. A full one doesn't.
 
+**In Settings, Power, Battery** the charge and the state follow these events and the panel. The time left and the voltage are examples that fit the charge. The current, the temperature,
+the capacity and the charge cycles are examples too, and only the current changes, with the charger.
+
 ### How an App Ends
 
 When you choose another app or close the window, the emulator asks the app to end, as Qubix OS does: its input ends, and it can save its work. The

@@ -403,6 +403,9 @@ pub const Linux = struct {
     current: State = .{},
     /// When the state is read again, in milliseconds of the real clock.
     read_at: i64 = 0,
+    /// The system says what the battery has while this app is in front, so that its warnings and the charge beside them are of the same
+    /// moment. Two looks of their own can be 5 seconds apart, with a charger that came in between.
+    is_told_battery: bool = false,
     /// How often in a row the battery didn't answer. The first look has no charge from before to keep.
     missed_readings: u8 = 1,
     /// The presses until this moment do nothing, on the awake clock, as long as the keyboard has had more to read since then.
@@ -458,12 +461,14 @@ pub const Linux = struct {
 
     fn readState(self: *Linux, io: std.Io, now_ms: i64) void {
         const cwd = Dir.cwd();
-        const reading = if (cwd.openDir(io, battery.folder, .{ .iterate = true })) |opened| reading: {
-            var supplies = opened;
-            defer supplies.close(io);
-            break :reading battery.read(io, supplies);
-        } else |_| null;
-        takeBattery(&self.current, &self.missed_readings, reading);
+        if (!self.is_told_battery) {
+            const reading = if (cwd.openDir(io, battery.folder, .{ .iterate = true })) |opened| reading: {
+                var supplies = opened;
+                defer supplies.close(io);
+                break :reading battery.read(io, supplies);
+            } else |_| null;
+            takeBattery(&self.current, &self.missed_readings, reading);
+        }
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
         self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
@@ -539,6 +544,17 @@ pub const Linux = struct {
         return cover.has(io, self.environment, at_ms);
     }
 
+    /// Keeps what the system says about the battery. It isn't reported a second time.
+    fn takeTold(self: *Linux, event: Event) void {
+        for ([_]*State{ &self.reported, &self.current }) |state| switch (event) {
+            .battery => |charge| state.battery = charge,
+            .charging => |on| state.charging = on,
+            .plugged => |on| state.plugged = on,
+            else => return,
+        };
+        self.is_told_battery = true;
+    }
+
     /// The next of the system's lines that has arrived whole, as an event.
     fn controlEvent(self: *Linux, io: std.Io) ?Event {
         const control = &(self.control orelse return null);
@@ -555,8 +571,13 @@ pub const Linux = struct {
                 if (event.focus) {
                     self.dropKeys(io);
                     self.readSettings(io);
+                } else {
+                    // Behind another app nobody says it, so it looks by itself again.
+                    self.is_told_battery = false;
+                    self.read_at = 0;
                 }
             }
+            self.takeTold(event);
             return event;
         }
         return null;
@@ -750,6 +771,42 @@ test "the system's lines become events, and only the system's children read them
     var children = try controlEnvironment(std.testing.allocator, &environment);
     defer children.deinit();
     try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buffer, "{d}", .{ownId()}), children.get("QUBIX_CONTROL").?);
+}
+
+test "an app takes the battery from the system while it is in front, and looks by itself behind another one" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "battery 4\ncharging off\nplugged off\nlow_battery low\nbattery unknown\nfocus off\n" });
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    // It has just looked by itself: a full battery on the charger, of which nothing was reported yet.
+    var linux: Linux = .{
+        .framebuffer = undefined,
+        .input = undefined,
+        .decoder = .{ .layout = .us },
+        .zone = .utc,
+        .control = .{ .file = control },
+        .current = .{ .battery = 6, .charging = true, .plugged = true },
+        .reported = .{ .battery = 6, .charging = true },
+        .read_at = std.math.maxInt(i64),
+    };
+    _ = try linux.control.?.fill(io, .none);
+    for ([_]Event{ .{ .battery = 4 }, .{ .charging = false }, .{ .plugged = false }, .{ .low_battery = .low } }) |wanted| {
+        try std.testing.expectEqual(wanted, linux.controlEvent(io).?);
+        try std.testing.expect(linux.is_told_battery);
+    }
+    // Neither its own look nor the next one says anything else.
+    try std.testing.expectEqual(null, linux.reported.nextChange(linux.current));
+    const read_at = linux.read_at;
+    linux.readState(io, 0);
+    try std.testing.expectEqual(4, linux.current.battery);
+    linux.read_at = read_at;
+    try std.testing.expectEqual(Event{ .battery = null }, linux.controlEvent(io).?);
+    try std.testing.expectEqual(null, linux.current.battery);
+    _ = linux.controlEvent(io);
+    try std.testing.expect(!linux.is_told_battery and linux.read_at == 0);
 }
 
 test "changes are reported one by one" {

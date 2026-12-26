@@ -146,10 +146,32 @@ pub const Facts = struct {
         self.put("On For", "{d} h {d} min", .{ seconds / 3600, seconds / 60 % 60 });
     }
 
+    /// An invented battery at the charge and on the charger that the emulator simulates, so that the page never contradicts the top of the
+    /// screen. How full it is decides the time left and, roughly, the voltage. Nothing simulates the rest.
+    fn takeSample(self: *Facts, status: kit.widgets.DeviceStatus) void {
+        self.count = 0;
+        if (status.battery_unknown) return self.put("Charge", "Unknown", .{});
+        const full = 1454;
+        const percent: u32 = status.battery;
+        const state: []const u8 = if (status.charging) "Charging" else if (!status.plugged) "Discharging" else if (percent == 100) "Full" else "Not charging";
+        var buffer: [400]u8 = undefined;
+        self.takeBattery(std.fmt.bufPrint(&buffer, "POWER_SUPPLY_STATUS={s}\nPOWER_SUPPLY_VOLTAGE_NOW={d}\nPOWER_SUPPLY_CURRENT_NOW={d}\nPOWER_SUPPLY_TEMP=271\n" ++
+            "POWER_SUPPLY_CHARGE_NOW={d}\nPOWER_SUPPLY_CHARGE_FULL={d}\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n", .{
+            state, 3_338_000 + 8000 * percent, @as(i32, if (status.charging) 300_000 else if (status.plugged) 0 else -212_000), full * 10 * percent, full * 1000,
+        }) catch unreachable, status.battery);
+    }
+
+    /// The page with the battery of this moment. One that doesn't answer has a single row, so the selected one may be gone.
+    fn sampleAt(self: *const Facts, status: kit.widgets.DeviceStatus) Facts {
+        var sample = self.*;
+        sample.takeSample(status);
+        sample.list.selected = @min(sample.list.selected, sample.count - 1);
+        return sample;
+    }
+
     fn showSample(self: *Facts) void {
         switch (self.subject) {
-            .battery => self.takeBattery("POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=78\nPOWER_SUPPLY_VOLTAGE_NOW=3962000\nPOWER_SUPPLY_CURRENT_NOW=-212000\nPOWER_SUPPLY_TEMP=271\n" ++
-                "POWER_SUPPLY_CHARGE_NOW=1134000\nPOWER_SUPPLY_CHARGE_FULL=1454000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n", 78),
+            .battery => self.takeSample(.{ .battery = 78 }),
             .storage => {
                 self.takeSpace("Card", .{ .total = 30_400_000_000, .free = 20_200_000_000 });
                 self.takeSpace("Start Partition", .{ .total = 528_000_000, .free = 436_000_000 });
@@ -194,6 +216,12 @@ pub const Facts = struct {
     }
 
     pub fn view(self: *const Facts, b: kit.Builder) kit.Screen {
+        if (self.subject != .battery or !self.is_sample) return self.page(b);
+        // The simulated battery can change at any time, and only a frame hears of it.
+        return self.sampleAt(b.status()).page(b);
+    }
+
+    fn page(self: *const Facts, b: kit.Builder) kit.Screen {
         var items: [6]kit.ui.ListItem = undefined;
         const first = self.list.first(self.count);
         const shown = self.facts[first..@min(first + items.len, self.count)];
@@ -210,6 +238,9 @@ pub const Facts = struct {
     }
 };
 
+// Too large for the stack.
+var test_canvas: kit.Canvas = .{};
+
 fn valueOf(facts: *const Facts, label: []const u8) ?[]const u8 {
     for (facts.facts[0..facts.count]) |*fact| if (std.mem.eql(u8, fact.label, label)) return fact.value.get();
     return null;
@@ -224,6 +255,35 @@ test "the battery's readings in units that people know" {
     facts.count = 0;
     facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n", 40);
     try std.testing.expectEqual(2, facts.count);
+}
+
+test "the sample battery is the one that the emulator simulates" {
+    const theme = kit.BuiltInTheme.default.load();
+    var facts: Facts = .{};
+    facts.open(.battery);
+    const Case = struct { status: kit.widgets.DeviceStatus, charge: []const u8, state: ?[]const u8, lasts: ?[]const u8 };
+    for ([_]Case{
+        .{ .status = .{ .battery = 78 }, .charge = "78%", .state = "Discharging", .lasts = "5 h 20 min" },
+        .{ .status = .{ .battery = 3 }, .charge = "3%", .state = "Discharging", .lasts = "0 h 12 min" },
+        .{ .status = .{ .battery = 25, .charging = true, .plugged = true }, .charge = "25%", .state = "Charging", .lasts = null },
+        .{ .status = .{ .battery = 100, .plugged = true }, .charge = "100%", .state = "Full", .lasts = null },
+        .{ .status = .{ .battery = 40, .plugged = true }, .charge = "40%", .state = "Not charging", .lasts = null },
+        .{ .status = .{ .battery = 3, .battery_unknown = true }, .charge = "Unknown", .state = null, .lasts = null },
+    }) |case| {
+        facts.list.selected = 7;
+        const sample = facts.sampleAt(case.status);
+        try std.testing.expect(sample.list.selected < sample.count);
+        try std.testing.expectEqualStrings(case.charge, valueOf(&sample, "Charge").?);
+        for ([_][]const u8{ "State", "Lasts About" }, [_]?[]const u8{ case.state, case.lasts }) |label, wanted| {
+            const found = valueOf(&sample, label);
+            if (wanted) |words| try std.testing.expectEqualStrings(words, found.?) else try std.testing.expectEqual(null, found);
+        }
+        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = case.status });
+        const shown = facts.view(ui.builder());
+        ui.submit(shown);
+        ui.end();
+        try std.testing.expectEqual(null, ui.problem);
+    }
 }
 
 test "the device's facts come from Linux's files" {

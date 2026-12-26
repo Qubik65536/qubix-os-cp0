@@ -53,6 +53,9 @@ pub const Choice = enum {
     }
 };
 
+/// What to say when Linux has agreed and nothing has happened after patience_ms. It fits one line.
+pub const still_on = "The device is still on.";
+
 /// The argument of the system's program that asks for the count. What it is about comes after it.
 pub const flag = "--leaving";
 

@@ -195,6 +195,19 @@ pub const Services = struct {
         return if (kit.leaving.Request.nowMs(self.io) -| late.at_ms < kit.leaving.patience_ms) late.choice else null;
     }
 
+    /// How long ago the Turn Off or Restart was asked for that Linux has agreed to. Null without one.
+    fn agreedMs(self: *const Services) ?u32 {
+        if (!self.is_changing or !self.is_leaving or self.change.isBusy()) return null;
+        // The change to the stock launcher has none, and nothing covers the screen for it.
+        const request = self.change.leaving orelse return null;
+        return request.waitedMs(kit.leaving.Request.nowMs(self.io));
+    }
+
+    /// Whether Linux agreed and the device is still on, as Power says it on Home.
+    pub fn isStillOn(self: *const Services) bool {
+        return std.mem.eql(u8, self.problem.get(), kit.leaving.still_on);
+    }
+
     pub fn set(self: *Services, wanted: Wanted) void {
         if (self.is_changing) return;
         self.problem.length = 0;
@@ -249,7 +262,9 @@ pub const Services = struct {
     }
 
     pub fn tickInterval(self: *const Services) ?u32 {
-        const own: ?u32 = if (self.job != null) poll_ms else null;
+        // An agreed request ends this app before that, or it needs a word.
+        const patience: ?u32 = if (self.agreedMs()) |waited| @max(kit.leaving.patience_ms -| waited, changes.covered_ms) else null;
+        const own = if (self.job != null) poll_ms else patience;
         const other = self.change.tickInterval() orelse return own;
         return @min(own orelse other, other);
     }
@@ -265,6 +280,11 @@ pub const Services = struct {
             };
             self.read();
         }
+        // While a count has the display the request can still be carried out, and a second one would come too early.
+        if (self.agreedMs()) |waited| if (waited >= kit.leaving.patience_ms and !kit.leaving.isCounting(self.io, self.change.processes)) {
+            self.is_changing = false;
+            self.problem.set(kit.leaving.still_on);
+        };
         if (self.job) |*job| if (job.finished()) {
             const ended = job.*;
             self.job = null;
@@ -316,6 +336,64 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
             try std.testing.expectEqualStrings(kit.leaving.still_ending, services.problem.get());
         }
     }
+}
+
+test "a device that agreed and is still on after two minutes says so, and only then takes a new request" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .default } }, [_][]const u8{ "poweroff\n", "reboot\n" }) |wanted, word| {
+        var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) exit 0;;");
+        defer systemctl.deinit();
+        const folder = &systemctl.directory.dir;
+        try folder.createDirPath(io, "proc/7");
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program() };
+        services.change.processes = buffer[0..try folder.realPathFile(io, "proc", &buffer)];
+        defer services.close();
+        services.set(wanted);
+        for (0..2000) |_| {
+            if (services.tick(5)) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        while (services.job != null) {
+            _ = services.tick(5);
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expect(services.is_changing and services.tickInterval().? > 100_000);
+        const count = struct {
+            fn of(text: []const u8, part: []const u8) usize {
+                return std.mem.count(u8, text, part);
+            }
+        }.of;
+        // Another answer changes nothing before the time is over, and it ends in time without a key.
+        const at_ms = &services.change.leaving.?.at_ms;
+        at_ms.* = kit.leaving.Request.nowMs(io) -| 119_000;
+        if (at_ms.* == 0) return error.SkipZigTest;
+        services.set(wanted);
+        _ = services.tick(1000);
+        try std.testing.expect(services.is_changing and services.problem.length == 0 and services.tickInterval().? <= 1000);
+        try std.testing.expectEqual(1, count(systemctl.asked(), word));
+        // The count that is still there goes first.
+        at_ms.* -|= 1000;
+        try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = "/usr/lib/qubix/qubix-system\x00--leaving\x00off-default-7\x00" });
+        _ = services.tick(1000);
+        try std.testing.expect(services.is_changing and services.tickInterval().? == changes.covered_ms);
+        try folder.deleteFile(io, "proc/7/cmdline");
+        _ = services.tick(changes.covered_ms);
+        try std.testing.expect(!services.is_changing and services.isStillOn() and services.unanswered() == null);
+        try std.testing.expectEqual(1, count(systemctl.asked(), word));
+        services.set(wanted);
+        try std.testing.expect(services.is_changing and !services.isStillOn());
+        for (0..2000) |_| {
+            if (services.tick(5)) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expectEqual(2, count(systemctl.asked(), word));
+    }
+    // The change to the stock launcher has no such end: Qubix OS is stopped by it.
+    var services: Services = .{ .io = io, .is_sample = false, .is_changing = true, .is_leaving = true };
+    _ = services.tick(1_000_000);
+    try std.testing.expect(services.is_changing and services.tickInterval() == null);
 }
 
 test "a request ends by itself while Settings is paused, and Settings says why when it comes back" {

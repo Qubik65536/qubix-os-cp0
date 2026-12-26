@@ -96,6 +96,7 @@ Some users need their password for this, such as a second one that you added. A 
 - **Don't count on Esc while a number counts.** It can take back a password question that is about to come, but the screen doesn't show whether one is. When
   Linux has agreed, nothing stops it. After the password a new number counts, and Esc can't stop that one either.
 - **If Settings says `No answer. It may still turn off.`,** or `restart`, keep the power switch on and wait two minutes before you try again or write something new. Settings says so on both rows until then.
+- **If Settings says `The device is still on.`,** two minutes have passed since `One Moment...` and nothing has happened. Save your work and [try again](3-home-screen.md#when-it-doesnt-turn-off).
 
 ## Update the System
 

@@ -23,14 +23,15 @@ pub fn Text(comptime capacity: usize) type {
             self.length = kept;
         }
 
-        /// Keeps a sentence. One that is too long ends after a whole word, with "...", so that everyone sees that there was more.
+        /// Keeps a sentence. One that has more bytes than the capacity ends in "...", so that everyone sees that there was more. It is
+        /// cut after a word, or after a character when the last word that would stay whole ends in the first half, as in Chinese or before
+        /// a long name. Below three bytes there are only as many dots as fit.
         pub fn setSentence(self: *Self, text: []const u8) void {
-            const mark = "...";
+            const mark = "..."[0..@min(3, capacity)];
             if (text.len <= capacity) return self.set(text);
             var end: usize = capacity - mark.len;
             // Never inside a character.
             while (end > 0 and text[end] & 0xC0 == 0x80) end -= 1;
-            // A text without spaces, as in Chinese, or one long word keeps what fits.
             if (std.mem.lastIndexOfScalar(u8, text[0 .. end + 1], ' ')) |space| if (space >= end / 2) {
                 end = space;
             };
@@ -94,6 +95,25 @@ test "a sentence that is too long ends after a word or a character, and says so"
         try std.testing.expectEqualStrings(case[1], kept.get());
         try std.testing.expect(std.unicode.utf8ValidateSlice(kept.get()));
     }
+}
+
+test "a sentence keeps what it can in the smallest room" {
+    inline for (.{ .{ "", "" }, .{ "O", "." }, .{ "OK", ".." }, .{ "Yes", "..." }, .{ "Okay", "N..." } }, 0..) |case, room| {
+        var kept: Text(room) = .{};
+        kept.setSentence(case[0]);
+        try std.testing.expectEqualStrings(case[0], kept.get());
+        kept.setSentence("No \u{e9}\u{e9}\u{e9}\u{e9}");
+        try std.testing.expectEqualStrings(case[1], kept.get());
+    }
+    // Three bytes for each character: 40 of them fit into 120 bytes, and of 41 there are 39 and the dots.
+    var kept: Text(120) = .{};
+    const many: [41][3]u8 = @splat("\u{7535}".*);
+    kept.setSentence(std.mem.asBytes(many[0..40]));
+    try std.testing.expectEqualStrings(std.mem.asBytes(many[0..40]), kept.get());
+    kept.setSentence(std.mem.asBytes(&many));
+    try std.testing.expectEqual(120, kept.length);
+    try std.testing.expectEqualStrings(std.mem.asBytes(many[0..39]), kept.get()[0..117]);
+    try std.testing.expectEqualStrings("...", kept.get()[117..]);
 }
 
 test "a name from somewhere else can't do anything" {

@@ -788,18 +788,36 @@ fn followIdle(host: *Host, controls: *DeviceControls, keep_on: bool, now: i64) v
     if (was_dark and !controls.is_dark and controls.waking == null) grabKeyboard(host, false);
 }
 
+/// What a program in front was told about the battery. A new one doesn't know anything yet.
+const Told = struct { status: ?DeviceStatus = null, warning: events.LowBattery = .none };
+
+/// Says what is new about the battery, all in one write: a program draws no frame between the lines, so a warning never stands beside a
+/// charge or a charger of another moment.
+fn tellBattery(io: std.Io, slot: *const Slot, status: DeviceStatus, warning: events.LowBattery, told: *Told) void {
+    var buffer: [128]u8 = undefined;
+    var length: usize = 0;
+    // In the emulator the program gets the device state with the other lines.
+    if (!slot.gets_events) {
+        const before = told.status;
+        if (before == null or before.?.battery != status.battery or before.?.battery_unknown != status.battery_unknown)
+            length += (Event{ .battery = if (status.battery_unknown) null else status.battery }).print(buffer[length..]).len;
+        if (before == null or before.?.charging != status.charging) length += (Event{ .charging = status.charging }).print(buffer[length..]).len;
+        if (before == null or before.?.plugged != status.plugged) length += (Event{ .plugged = status.plugged }).print(buffer[length..]).len;
+    }
+    if (!std.meta.eql(told.warning, warning)) length += (Event{ .low_battery = warning }).print(buffer[length..]).len;
+    told.* = .{ .status = status, .warning = warning };
+    if (length > 0) pass(io, slot.pipe, buffer[0..length]);
+}
+
 /// Follows the battery while a program is in front. A kit app shows each change itself. Returns whether the program has to leave the
 /// front: the battery is empty, or a foreign program, which can't show the count, would hide it.
-fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls, status: DeviceStatus, told: *events.LowBattery, now: i64) bool {
+fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls, status: DeviceStatus, told: *Told, now: i64) bool {
     const was_dark = controls.is_dark;
     const warning = controls.followBattery(status, now);
     if (was_dark and !controls.is_dark and controls.waking == null) grabKeyboard(host, false);
     if (slot.foreign) {
         if (warning == .count and canSignal(slot)) return true;
-    } else if (!std.meta.eql(warning, told.*)) {
-        told.* = warning;
-        passEvent(io, slot.pipe, .{ .low_battery = warning });
-    }
+    } else tellBattery(io, slot, status, warning, told);
     return controls.isBatteryEmpty(now);
 }
 
@@ -817,7 +835,7 @@ fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls
 /// - The count of an empty battery pauses it, as it can't show one.
 fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
     var held: ?Hold = null;
-    var told: events.LowBattery = .none;
+    var told: Told = .{};
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
@@ -885,9 +903,9 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     var esc_down_at: ?i64 = null;
     var quit_by: ?i64 = null;
     // What the program shows about the battery.
-    var told: events.LowBattery = .none;
-    // An app that opens another one passes on what the system told it.
-    if (controls == null and environment.low_battery != .none) passEvent(io, slot.pipe, .{ .low_battery = environment.low_battery });
+    var told: Told = .{};
+    // An app that opens another one passes on what the system told it. On Linux the loop does.
+    if (controls == null and slot.gets_events and environment.low_battery != .none) passEvent(io, slot.pipe, .{ .low_battery = environment.low_battery });
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
@@ -899,7 +917,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                 pause(io, host, slot, false);
                 return outcomeOf(slot, .battery);
             }
-        }
+            // Only when all that has come is taken, or half of one message would go on.
+        } else if (!slot.gets_events and !host.hasPending()) tellBattery(io, slot, environment.status, environment.low_battery, &told);
         if (quit_by) |deadline| if (now >= deadline) {
             signal(pid, false, .kill);
             quit_by = std.math.maxInt(i64);
@@ -942,8 +961,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         environment.apply(event);
         share(io, host, event, slot.takes_volume);
-        // On Linux a program opened by an app has no other way to hear of a hold, a level or a low battery.
-        if ((event == .hold or event == .level or event == .screenshot or event == .low_battery) and !slot.gets_events) passEvent(io, slot.pipe, event);
+        // On Linux a program opened by an app has no other way to hear of a hold or a level.
+        if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot.pipe, event);
         if (isSystemsKey(slot, event)) {
             if (controls) |owned| if (useSystemKey(io, host, owned, event.key)) |shown| passEvent(io, slot.pipe, shown);
             continue;
@@ -954,7 +973,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         }
         if (event != .key) continue;
         // The program closes its reminder by itself.
-        if (told == .reminder and event.key.is(.enter) and event.key.phase() == .press) if (controls) |owned| owned.battery.dismiss();
+        if (told.warning == .reminder and event.key.is(.enter) and event.key.phase() == .press) if (controls) |owned| owned.battery.dismiss();
         if (isSwitchKey(event.key)) {
             if (!event.key.down) continue;
             pause(io, host, slot, false);
@@ -1340,6 +1359,45 @@ test "holding Tab pauses a foreign program, and opening it again goes on where i
     try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "stop", .data = "" });
     try std.testing.expectEqual(Outcome{ .leave = .quit, .id = id }, try bench.run(program));
     try std.testing.expectEqual(0, bench.size("ended"));
+}
+
+test "a warning comes with the charge and the charger that it is about, in one write" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // A file in place of the pipe, so that a line that is missing fails and doesn't wait.
+    const file = try directory.dir.createFile(io, "told", .{ .read = true });
+    defer file.close(io);
+    const Heard = struct {
+        var read: usize = 0;
+        var buffer: [512]u8 = undefined;
+
+        fn next(from: std.Io.File) ![]const u8 {
+            const length = try from.readPositionalAll(io, &buffer, 0);
+            defer read = length;
+            return buffer[read..length];
+        }
+    };
+    Heard.read = 0;
+    var slot: Slot = .{ .id = 1, .watch = .{ .child = undefined }, .pipe = file, .gets_events = false, .own_group = false };
+    var told: Told = .{};
+    // The first line says everything, also that nothing is wrong.
+    tellBattery(io, &slot, .{ .battery = 21 }, .none, &told);
+    try std.testing.expectEqualStrings("battery 21\ncharging off\nplugged off\n", try Heard.next(file));
+    tellBattery(io, &slot, .{ .battery = 20 }, .{ .reminder = 20 }, &told);
+    try std.testing.expectEqualStrings("battery 20\nlow_battery reminder 20\n", try Heard.next(file));
+    tellBattery(io, &slot, .{ .battery = 3 }, .{ .count = 15 }, &told);
+    try std.testing.expectEqualStrings("battery 3\nlow_battery count 15\n", try Heard.next(file));
+    // Nothing is said twice, and another part of the state is no news.
+    tellBattery(io, &slot, .{ .battery = 3, .wifi = 2 }, .{ .count = 15 }, &told);
+    tellBattery(io, &slot, .{ .battery = 3, .charging = true, .plugged = true }, .none, &told);
+    try std.testing.expectEqualStrings("charging on\nplugged on\nlow_battery none\n", try Heard.next(file));
+    tellBattery(io, &slot, .{ .battery = 3, .battery_unknown = true, .charging = true, .plugged = true }, .none, &told);
+    try std.testing.expectEqualStrings("battery unknown\n", try Heard.next(file));
+    // In the emulator the charge comes with the other lines of the host.
+    slot.gets_events = true;
+    tellBattery(io, &slot, .{ .battery = 4 }, .low, &told);
+    try std.testing.expectEqualStrings("low_battery low\n", try Heard.next(file));
 }
 
 test "a kit app in front hears of a low battery, and leaves the front when the count is over" {

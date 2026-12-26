@@ -348,6 +348,8 @@ const max_tall_rows = 3;
 const max_segments = 5;
 /// In the place of the note of Restart and Turn Off while Linux may still do what it didn't answer.
 const late_note = "Keep the switch on. Wait two minutes.";
+/// The same after two minutes, when Linux had agreed and the device is still on.
+const still_on_note = "Save your work, and try again.";
 
 pub const Settings = struct {
     /// Null keeps the values in memory only, as in tests.
@@ -659,7 +661,8 @@ pub const Settings = struct {
                     .page => self.openPage(row),
                     .action => if (row == .stock_launcher and the_pages.services.state.starts_qubix == null)
                         the_pages.services.problem.set("Qubix must be installed as a package.")
-                    else
+                    else if (!the_pages.services.is_changing)
+                        // Its answer would do nothing now.
                         self.ask(row),
                     .value, .linux => {},
                 },
@@ -776,6 +779,15 @@ pub const Settings = struct {
         return b.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{ .density = if (rows.len > max_tall_rows) .compact else .standard });
     }
 
+    /// The line under a row. After a request that didn't end well, what to do now goes first.
+    fn noteNow(row: Row) []const u8 {
+        if (row == .restart or row == .power_off) {
+            if (the_pages.services.unanswered() != null) return late_note;
+            if (the_pages.services.isStillOn()) return still_on_note;
+        }
+        return row.note();
+    }
+
     /// The choices of a row: up to five as the parts of a segmented control, the current one
     /// filled, and more on a slider with the value beside it.
     fn choices(self: *const Settings, b: kit.Builder, row: Row) ?kit.Element {
@@ -785,7 +797,7 @@ pub const Settings = struct {
                 const on = linuxSwitch(row) orelse return null;
                 return b.tabs(&.{ .selected = @intFromBool(on) }, switchLabels(row), .{ .style = .segmented });
             },
-            .page, .action => return b.text(if ((row == .restart or row == .power_off) and the_pages.services.unanswered() != null) late_note else row.note()).paddingLeft(.small),
+            .page, .action => return b.text(noteNow(row)).paddingLeft(.small),
         }
         const count = choiceCount(row);
         if (count > max_segments) {
@@ -1352,6 +1364,26 @@ test "after a Turn Off without an answer its rows and its question say to wait, 
             screen.question = null;
             break :blk Shown.draw(&screen, &theme, &Shown.late);
         });
+    };
+}
+
+test "while Linux ends the device no question opens, and when it is still on the rows say what to do" {
+    const services = &the_pages.services;
+    defer services.showSample();
+    var screen = Settings.showing(.{}, .power, 0, null);
+    for (Group.power.rows(), 0..) |row, index| if (row == .restart or row == .power_off) {
+        screen.rows[@backingInt(Group.power)] = index;
+        services.is_changing = true;
+        _ = press(&screen, "\n");
+        try std.testing.expect(screen.question == null);
+        try std.testing.expectEqualStrings("One Moment...", screen.problem().?);
+        services.is_changing = false;
+        services.problem.set(kit.leaving.still_on);
+        try std.testing.expectEqualStrings(still_on_note, Settings.noteNow(row));
+        _ = press(&screen, "\n");
+        try std.testing.expect(screen.question != null and screen.problem() == null);
+        try std.testing.expectEqualStrings(row.note(), Settings.noteNow(row));
+        screen.question = null;
     };
 }
 
