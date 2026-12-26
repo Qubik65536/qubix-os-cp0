@@ -170,8 +170,10 @@ pub const DeviceControls = struct {
     look_at: ?i64 = null,
     /// The backlight is off because of the screen timeout, or because it couldn't be turned on. No key does anything else then.
     is_dark: bool = false,
-    /// When to try again to turn the backlight on, in milliseconds. Null unless that has failed.
+    /// When to try again to turn the backlight on, or to see whether it is on, in milliseconds. Null unless that has failed.
     light_at: ?i64 = null,
+    /// Nobody could read yet whether the backlight is on. The keys work meanwhile, as it can be.
+    is_unsure: bool = false,
     /// The key that turned the backlight on. Until it comes up nothing gets a key.
     waking: ?events.Key = null,
     /// What to say about a low battery.
@@ -199,11 +201,16 @@ pub const DeviceControls = struct {
         return std.Io.Clock.awake.now(self.io).toMilliseconds();
     }
 
+    /// The brightest value of a backlight. Without one its light can't be turned on again.
+    fn readMax(self: *const DeviceControls, folder: Dir) !u32 {
+        const max = try readNumber(self.io, folder, "max_brightness");
+        return if (max == 0) error.NoRange else max;
+    }
+
     fn readBrightness(self: *DeviceControls) !void {
         var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
         defer folder.close(self.io);
-        const max = try readNumber(self.io, folder, "max_brightness");
-        if (max == 0) return error.NoRange;
+        const max = try self.readMax(folder);
         // Dark for a while is no brightness that anyone has chosen.
         if (self.is_dark) return;
         const percent = @as(u64, try readNumber(self.io, folder, "brightness")) * 100 / max;
@@ -219,10 +226,21 @@ pub const DeviceControls = struct {
     fn writeBrightness(self: *DeviceControls) !void {
         var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
         defer folder.close(self.io);
-        const max = try readNumber(self.io, folder, "max_brightness");
+        const max = try self.readMax(folder);
         var buffer: [16]u8 = undefined;
-        const text = std.fmt.bufPrint(&buffer, "{d}\n", .{(@as(u64, max) * self.levels.brightness + 50) / 100}) catch unreachable;
+        // 0 is off, also where there are only a few steps.
+        const text = std.fmt.bufPrint(&buffer, "{d}\n", .{@max((@as(u64, max) * self.levels.brightness + 50) / 100, 1)}) catch unreachable;
         try self.setBacklight(text);
+    }
+
+    /// Turns the backlight off, unless nothing could turn it on again.
+    fn turnOff(self: *DeviceControls) !void {
+        {
+            var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
+            defer folder.close(self.io);
+            _ = try self.readMax(folder);
+        }
+        try self.setBacklight("0\n");
     }
 
     /// Turns the backlight on. When that fails the screen counts as dark, so that no key changes what nobody sees, and followIdle tries
@@ -242,7 +260,7 @@ pub const DeviceControls = struct {
     /// Turns the backlight off for a moment: the sign of a screenshot over a program that can't show a
     /// notice.
     pub fn blink(self: *DeviceControls, now_ms: i64) void {
-        self.setBacklight("0\n") catch return;
+        self.turnOff() catch return;
         self.io.sleep(.fromMilliseconds(blink_ms), .awake) catch {};
         self.turnOn(now_ms);
     }
@@ -251,9 +269,14 @@ pub const DeviceControls = struct {
     /// off to sleep, and leaves it off when it is stopped then. 0 is no brightness of Qubix OS, so
     /// nobody has chosen it here.
     pub fn lightUp(self: *DeviceControls) void {
+        self.is_unsure = false;
         var folder = Dir.cwd().openDir(self.io, self.backlight orelse return, .{}) catch return;
         defer folder.close(self.io);
-        if ((readNumber(self.io, folder, "brightness") catch return) != 0) return;
+        const brightness = readNumber(self.io, folder, "brightness") catch {
+            self.is_unsure = true;
+            return;
+        };
+        if (brightness != 0) return;
         self.turnOn(0);
         // The time begins with the first look, on the clock of the main loop.
         self.used_at = null;
@@ -267,6 +290,12 @@ pub const DeviceControls = struct {
             return false;
         }
         if (self.backlight == null) return false;
+        if (self.is_unsure and now_ms >= self.light_at orelse 0) {
+            self.light_at = null;
+            self.lightUp();
+            if (self.is_dark or self.is_unsure) self.light_at = now_ms + light_ms;
+            if (self.is_dark) return true;
+        }
         const used_at = self.used_at orelse now_ms;
         if (keep_on or self.used_at == null) self.used_at = now_ms;
         if (keep_on) return false;
@@ -286,7 +315,7 @@ pub const DeviceControls = struct {
             return false;
         }
         if (now_ms < dark_at) return false;
-        self.setBacklight("0\n") catch |err| {
+        self.turnOff() catch |err| {
             std.log.info("can't turn the backlight off: {t}", .{err});
             self.used_at = now_ms;
             return false;
@@ -298,8 +327,8 @@ pub const DeviceControls = struct {
     /// How long nothing here needs `followIdle`, in milliseconds, or null while only a key changes something. A key that was used since
     /// the last look makes the next one needless, but no later one late.
     pub fn idleWait(self: *const DeviceControls, now_ms: i64) ?i64 {
-        const at = (if (self.is_dark) self.light_at else self.look_at) orelse return null;
-        return @max(at - now_ms, 0);
+        const at = (if (self.is_dark) self.light_at else self.look_at) orelse self.light_at orelse return null;
+        return @max(@min(at, self.light_at orelse at) - now_ms, 0);
     }
 
     /// Notes that a key was used. Returns true when it is one that only turns the screen on, so that
@@ -451,10 +480,15 @@ pub const DeviceControls = struct {
     /// `poll`.
     pub fn refresh(self: *DeviceControls) void {
         self.readSwitches();
-        // One that is off and doesn't turn on is there all the same.
-        self.readBrightness() catch |err| if (!self.is_dark) {
-            std.log.info("no backlight at {s}, {t}: the brightness is only stored", .{ self.backlight.?, err });
-            self.backlight = null;
+        // One that can't be read, or that is off and doesn't turn on, is there all the same. A computer without one has no such folder.
+        self.readBrightness() catch |err| {
+            std.log.info("can't read the backlight at {s}: {t}", .{ self.backlight.?, err });
+            if (Dir.cwd().openDir(self.io, self.backlight.?, .{})) |opened| {
+                var folder = opened;
+                folder.close(self.io);
+            } else |_| if (!self.is_dark) {
+                self.backlight = null;
+            }
         };
         self.read_due = true;
         self.retries = 0;
@@ -927,6 +961,53 @@ test "a count of Turn Off or Restart puts the end of the battery's count off, an
     try std.testing.expect(controls.isBatteryEmpty(4 * over));
 }
 
+test "a backlight without a range is dark until it has one, and one that nobody can read yet is looked at again" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const enter: events.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    const Case = struct { max: []const u8 = "200\n", brightness: []const u8, is_dark: bool };
+    for ([_]Case{
+        .{ .max = "0\n", .brightness = "0\n", .is_dark = true },
+        .{ .max = "\n", .brightness = "0\n", .is_dark = true },
+        // It can be on, so the keys work.
+        .{ .brightness = "\n", .is_dark = false },
+        .{ .max = "0\n", .brightness = "\n", .is_dark = false },
+    }) |case| {
+        errdefer std.debug.print("{s}{s}", .{ case.max, case.brightness });
+        var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+        defer sample.directory.cleanup();
+        const folder = &sample.directory.dir;
+        var controls = try sample.open("Volume: 0.50\n", case.brightness);
+        controls.levels.brightness = 70;
+        try folder.writeFile(Sample.io, .{ .sub_path = "max_brightness", .data = case.max });
+        controls.lightUp();
+        controls.refresh();
+        try waitFor(&controls);
+        try std.testing.expectEqual(case.is_dark, controls.is_dark);
+        try std.testing.expectEqual(case.is_dark, controls.wakes(enter, 10_000));
+        controls.waking = null;
+        // Now it can be read, and is off.
+        _ = controls.followIdle(20_000, false);
+        try folder.writeFile(Sample.io, .{ .sub_path = "brightness", .data = "0\n" });
+        try std.testing.expect(controls.idleWait(20_000).? <= light_ms);
+        try folder.writeFile(Sample.io, .{ .sub_path = "max_brightness", .data = "0\n" });
+        _ = controls.followIdle(21_000, false);
+        try std.testing.expect(controls.is_dark and controls.wakes(enter, 21_100));
+        controls.waking = null;
+        try folder.writeFile(Sample.io, .{ .sub_path = "max_brightness", .data = "200\n" });
+        _ = controls.followIdle(22_100, false);
+        try std.testing.expect(!controls.is_dark and !controls.wakes(enter, 22_200));
+        try sample.expect("brightness", "140\n");
+    }
+    // The lowest step of a backlight with few of them is no darkness.
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.50\n", "0\n");
+    try sample.directory.dir.writeFile(Sample.io, .{ .sub_path = "max_brightness", .data = "1\n" });
+    controls.levels.brightness = settings.min_brightness;
+    controls.lightUp();
+    try sample.expect("brightness", "1\n");
+}
+
 test "while the backlight doesn't turn on no key does anything, and it is tried again until it works" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
@@ -965,10 +1046,21 @@ test "while the backlight doesn't turn on no key does anything, and it is tried 
         controls.looked_at = -idle_ms;
         controls.look_at = null;
     }
-    // The count of an empty battery goes on in the dark, and so does the light after a screenshot.
+    // What can't be turned on again isn't turned off: neither by the timeout nor for a screenshot.
+    for ([_]?[]const u8{ null, "0\n" }) |max| {
+        try folder.rename("max_brightness", folder.*, "gone", Sample.io);
+        if (max) |text| try folder.writeFile(Sample.io, .{ .sub_path = "max_brightness", .data = text });
+        controls.blink(50_000);
+        controls.used_at = 0;
+        controls.look_at = 0;
+        try std.testing.expect(!controls.followIdle(60_000, false));
+        try std.testing.expect(!controls.is_dark);
+        try sample.expect("brightness", "100\n");
+        try folder.rename("gone", folder.*, "max_brightness", Sample.io);
+    }
+    // The count of an empty battery goes on in the dark.
     try folder.rename("max_brightness", folder.*, "gone", Sample.io);
-    controls.blink(50_000);
-    try std.testing.expect(controls.is_dark);
+    controls.is_dark = true;
     try std.testing.expectEqual(15, controls.followBattery(.{ .battery = 3 }, 50_200).count);
     try std.testing.expect(controls.is_dark);
     try folder.rename("gone", folder.*, "max_brightness", Sample.io);

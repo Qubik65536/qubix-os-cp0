@@ -637,6 +637,25 @@ test "Esc on the grid quits" {
     try std.testing.expectEqual(kit.Action.quit, pressNamed(&catalogue, .esc));
 }
 
+test "Title Bar shows its simulated battery, whatever the device's own one says" {
+    const theme = kit.BuiltInTheme.default.load();
+    var catalogue: Catalogue = .{};
+    catalogue.openDemo(indexOf("Title Bar"), .list);
+    const Frame = struct {
+        var bytes: [2][kit.max_frame_size]u8 = undefined;
+    };
+    // Without a key, with X for the charging, and with F for a full battery.
+    for ([_]?kit.NamedKey{ null, .down, .up }) |key| {
+        if (key) |named| _ = pressNamed(&catalogue, named);
+        for ([_]@FieldType(kit.Context, "status"){ .{}, .{ .battery = 3, .battery_unknown = true, .plugged = true } }, &Frame.bytes) |status, *bytes| {
+            kit.ui.draw(&catalogue, &test_canvas, .{ .theme = &theme, .status = status });
+            test_canvas.encodeRgb565(bytes[0..test_canvas.frameSize()]);
+        }
+        const size = test_canvas.frameSize();
+        try std.testing.expect(std.mem.eql(u8, Frame.bytes[0][0..size], Frame.bytes[1][0..size]));
+    }
+}
+
 test "every screen renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();

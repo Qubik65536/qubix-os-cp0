@@ -733,8 +733,8 @@ wrong:** The device doesn't start. Then slide the power switch off, wait 10 seco
 
 **If a picture or white comes after the black:** The card was closed before, and something gave the light power again. Note after how long, and whether the cable was in.
 
-**If the screen never goes dark:** Look whether the device still reacts, and what it says. When Linux refused, it works on: note the reason, and don't use the switch. Otherwise the
-[user's guide](../1-using-qubix-os/3-home-screen.md#turn-off-or-restart) says when the switch is the last resort, and what can be lost. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
+**If the screen never goes dark:** Note what it says and whether a key does anything, and find that in [When It Doesn't Turn Off](../1-using-qubix-os/3-home-screen.md#when-it-doesnt-turn-off).
+It says when the switch is the last resort, and what can be lost. Run `ls /usr/lib/systemd/system-shutdown` after the next start. `qubix-dark` has to be there.
 
 **If step 5 shows a light:** Note which one, its colour, and when it was on. The light for charging stays on with a cable. The red one on the left side means that the card may still be written, so wait. A light says that there is power
 somewhere, and not whether the processor has stopped. When only another light is left, slide the power switch off, or the battery runs down.

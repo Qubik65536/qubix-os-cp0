@@ -99,6 +99,8 @@ One event is one line on standard input. [event.zig](../../../kit/event.zig) is 
 
 - **Answers:** An app writes two kinds of lines on its standard output: the answer to `sync`, and `example done` for its
   [tour example](11-first-start.md#the-walkthrough-on-the-device).
+- **One question at a time:** Send the next line after the answer to `sync`, and read with a time limit. An app that leaves the front with a question open answers it only when it is back. Look at the frame
+  before you close the input: the end of it ends the apps, and the file can then show an older frame.
 - **Modifiers:** An app that wants to show them has `pub fn modifiersChanged(self: *App, modifiers: kit.Modifiers) void`, in Zig only. Fn is the field
   `function`. Out of the front it isn't called, so set your copy to `.{}` in `focused`. A `kit.MenuApp` doesn't pass it on to its pages.
 - **Tests** set `QUBIX_CLOCK=manual`. Then time passes only with `tick`, and with `sync` the frames are the same every time. This holds for ticks, notices, the screen timeout and the battery, on Home and with an app in front.

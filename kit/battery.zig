@@ -26,16 +26,30 @@ fn readText(io: std.Io, supply: Dir, name: []const u8, buffer: []u8) ?[]const u8
     return std.mem.trim(u8, text, " \n");
 }
 
+/// Whether a supply says that it belongs to a device beside this one, or doesn't let anyone read what it says. The gauge of this device
+/// has no such file.
+fn isOfOther(io: std.Io, supplies: Dir, name: []const u8) bool {
+    var path_buffer: [160]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "{s}/scope", .{name}) catch return true;
+    var buffer: [32]u8 = undefined;
+    const scope = supplies.readFile(io, path, &buffer) catch |err| return err != error.FileNotFound;
+    return std.mem.eql(u8, std.mem.trim(u8, scope, " \n"), "Device");
+}
+
 /// The name of the supply that is this device's gauge, or null without one. Every other battery counts as one of another device: not
-/// all of those say what they belong to, and an empty mouse must not turn this device off.
+/// all of those say what they belong to, and an empty mouse must not turn this device off. With two gauges that could be it nobody
+/// knows which one is, as Linux lists them in any order, and no warning is better than turning off for the wrong one.
 pub fn find(io: std.Io, supplies: Dir, name: *[128]u8) ?[]const u8 {
+    var found: ?[]const u8 = null;
     var entries = supplies.iterate();
     while (entries.next(io) catch null) |entry| {
         if (entry.name.len > name.len or !std.mem.startsWith(u8, entry.name, gauge_prefix)) continue;
+        if (isOfOther(io, supplies, entry.name)) continue;
+        if (found != null) return null;
         @memcpy(name[0..entry.name.len], entry.name);
-        return name[0..entry.name.len];
+        found = name[0..entry.name.len];
     }
-    return null;
+    return found;
 }
 
 /// Reads the battery, or null when it doesn't answer in full: a charge without its state could be that of a device on the charger.
@@ -146,4 +160,29 @@ test "the battery of a keyboard or a mouse is not this device's, whatever it say
         try sample.put("bq27220-0", &internal);
         try std.testing.expectEqual(63, read(Sample.io, dir).?.percent);
     };
+}
+
+test "a second gauge never stands in for the device's, in whatever order they are listed" {
+    const empty = [_][2][]const u8{ .{ "type", "Battery\n" }, .{ "present", "1\n" }, .{ "capacity", "3\n" }, .{ "status", "Discharging\n" } };
+    for ([_]bool{ false, true }) |is_first| for ([_]?[]const u8{ "Device\n", "System\n", null }) |scope| {
+        var sample: Sample = .init();
+        defer sample.deinit();
+        const dir = sample.directory.dir;
+        if (is_first) try sample.put("bq27441-1", &empty);
+        try sample.put("bq27220-0", &internal);
+        if (!is_first) try sample.put("bq27441-1", &empty);
+        if (scope) |text| try sample.put("bq27441-1", &.{.{ "scope", text }});
+        const is_other = scope != null and std.mem.startsWith(u8, scope.?, "Device");
+        // Without a word about which is which, nobody knows it.
+        try std.testing.expectEqual(if (is_other) @as(?u8, 63) else null, if (read(Sample.io, dir)) |reading| reading.percent else null);
+        // Nor does it when the device's own doesn't answer in full.
+        try sample.put("bq27220-0", &.{.{ "status", "Unknown\n" }});
+        try std.testing.expectEqual(null, read(Sample.io, dir));
+    };
+    // One that says it is of another device is no gauge of this one, also alone.
+    var sample: Sample = .init();
+    defer sample.deinit();
+    try sample.put("bq27441-1", &empty);
+    try sample.put("bq27441-1", &.{.{ "scope", "Device\n" }});
+    try std.testing.expectEqual(null, read(Sample.io, sample.directory.dir));
 }

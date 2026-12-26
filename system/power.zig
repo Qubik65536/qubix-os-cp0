@@ -49,6 +49,8 @@ pub const Power = struct {
     menu: kit.TabsState = .{ .vertical = true },
     question: kit.Confirmation = undefined,
     choice: Choice = .turn_off,
+    /// The empty battery asked, and not the user.
+    is_automatic: bool = false,
     /// The theme of the screen, which the count goes on with.
     theme: kit.BuiltInTheme = .default,
     /// The service that counts on has the screen for good: it is the last program that Linux ends.
@@ -69,6 +71,11 @@ pub const Power = struct {
     /// Whether the device or Qubix OS ends now. Then it is shown over everything.
     pub fn isEnding(self: *const Power) bool {
         return self.stage == .leaving or self.stage == .closing;
+    }
+
+    /// Whether it says why an empty battery turned nothing off. Nobody asked for that, so it has to be seen.
+    pub fn isNews(self: *const Power) bool {
+        return self.stage == .failed and self.is_automatic;
     }
 
     pub fn open(self: *Power, theme: kit.BuiltInTheme) void {
@@ -111,11 +118,13 @@ pub const Power = struct {
         if (self.isEnding()) return false;
         self.theme = theme;
         self.choice = .turn_off;
+        self.is_automatic = true;
         self.go();
         return true;
     }
 
     fn choose(self: *Power) void {
+        self.is_automatic = false;
         self.choice = @fromBackingInt(@as(@typeInfo(Choice).@"enum".tag_type, @intCast(self.menu.selected)));
         // Two counts would take turns on the screen, and a systemd that is slow with the first is slow with the second too.
         if (self.program != null and kit.leaving.isCounting(self.io, self.processes)) return self.fail(kit.leaving.still_ending);

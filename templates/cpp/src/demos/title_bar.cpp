@@ -37,7 +37,9 @@ struct TitleBar {
         ui.title("qubix@cp0:~$");
         ui.status.wifi = static_cast<uint8_t>(wifi);
         ui.status.charging = charging;
+        ui.status.plugged = charging;
         ui.status.battery = full ? 100 : 82;
+        ui.status.battery_unknown = false;
         ui.status.hour = late ? 23 : 14;
         ui.status.minute = late ? 59 : 7;
         ui.hints({

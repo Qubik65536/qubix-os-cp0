@@ -51,7 +51,9 @@ impl Demo for TitleBar {
         ui.title("qubix@cp0:~$");
         ui.status.wifi = self.wifi;
         ui.status.charging = self.charging;
+        ui.status.plugged = self.charging;
         ui.status.battery = if self.full { 100 } else { 82 };
+        ui.status.battery_unknown = false;
         (ui.status.hour, ui.status.minute) = if self.late { (23, 59) } else { (14, 7) };
         ui.hints(&[
             Hint { key: "Z/C", action: "Wi-Fi" },

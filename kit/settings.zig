@@ -421,6 +421,8 @@ fn parseValue(comptime T: type, comptime name: []const u8, text: []const u8) ?T 
     return switch (T) {
         u8 => {
             const min: u8 = if (std.mem.eql(u8, name, "brightness")) min_brightness else 0;
+            // parseInt also takes "+40" and "9_0", which are no spellings of this file.
+            for (text) |digit| if (!std.ascii.isDigit(digit)) return null;
             const percent = std.fmt.parseInt(u8, text, 10) catch return null;
             if (percent < min or percent > 100 or percent % percent_step != 0) return null;
             return percent;
@@ -512,9 +514,10 @@ test "settings are parsed, and unknown keys and bad values are skipped" {
 // packaging/qubix reads this value too, before anything else runs. The test of the package in scripts/qubix has the same samples.
 test "the last valid brightness counts, however it is spaced" {
     for ([_]struct { []const u8, u8 }{
-        .{ "brightness 10\n", 10 },                .{ "brightness  10\n", 10 },                                                            .{ "brightness\t10\n", 10 },                  .{ "\tbrightness 10 \t\n", 10 },
-        .{ "brightness 10\r\nvolume 20\r\n", 10 }, .{ "brightness 010\n", 10 },                                                            .{ "brightness 080\n", 80 },                  .{ "brightness 100", 100 },
-        .{ "brightness 30\nbrightness 1\n", 30 },  .{ "brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60 }, .{ "brightness 30\nbrightness 70 80\n", 30 }, .{ "brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30 },
+        .{ "brightness 10\n", 10 },                   .{ "brightness  10\n", 10 },                                                            .{ "brightness\t10\n", 10 },                .{ "\tbrightness 10 \t\n", 10 },
+        .{ "brightness 10\r\nvolume 20\r\n", 10 },    .{ "brightness 010\n", 10 },                                                            .{ "brightness 080\n", 80 },                .{ "brightness 100", 100 },
+        .{ "brightness 30\nbrightness 1\n", 30 },     .{ "brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60 }, .{ "brightness 20\nbrightness +40\n", 20 }, .{ "brightness 60\nbrightness 9_0\n", 60 },
+        .{ "brightness 30\nbrightness 70 80\n", 30 }, .{ "brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30 },
     }) |case| {
         errdefer std.debug.print("{s}\n", .{case[0]});
         try std.testing.expectEqual(case[1], Values.parse(case[0]).brightness);

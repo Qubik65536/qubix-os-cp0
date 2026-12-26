@@ -408,6 +408,9 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var notice: ?Notice = null;
     // What the last frame says about the battery.
     var warning: events.LowBattery = .none;
+    // The reminder has gone, and what was behind it isn't on the display yet. In the emulator the keys and the lines come in one order,
+    // and a key that was sent after an Enter is meant for what that Enter uncovers.
+    var is_uncovering = false;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
@@ -439,7 +442,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             // It went without an Enter that came through here. On Linux that Enter can still wait: an app hears of it from the system
             // too, and that may come first. It must not choose what was behind the reminder.
             if (warning == .reminder and environment.low_battery != .reminder) {
-                host.ignorePresses(io);
+                is_uncovering = host.* == .linux;
                 // Nor must a key that went down on the reminder and is still down, by its repeats.
                 _ = held.handOver();
             }
@@ -476,6 +479,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 shown_length = size;
             }
             needs_frame = is_behind;
+            // Now the user sees what a key does. Whatever went down before was meant for the reminder.
+            if (is_uncovering and !is_behind) {
+                is_uncovering = false;
+                host.ignorePresses(io);
+            }
         }
         if (is_behind) shown_length = 0;
         while (syncs > 0 and !host.hasPending()) : (syncs -= 1) {
@@ -601,7 +609,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             continue;
         };
         // The app hasn't seen this press, so its release is dropped later. One that it saw before is still down for it.
-        if (is_covered) continue;
+        if (is_covered or (is_press and is_uncovering)) continue;
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (warning == .reminder) {
@@ -609,6 +617,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 if (controlsOf(app)) |controls| controls.battery.dismiss();
                 environment.low_battery = .none;
                 warning = .none;
+                // A second Enter can wait already.
+                is_uncovering = host.* == .linux;
                 needs_frame = true;
                 _ = held.handOver();
                 continue;
@@ -1662,6 +1672,10 @@ test "on Linux the Enter that closes the reminder reaches nothing behind it, als
         .{ .lines = "low_battery reminder 15\nlow_battery count 15\n", .keys = &.{ .{ enter, 1 }, .{ enter, 2 } } },
         // More than one read of the keyboard can take.
         .{ .lines = "low_battery reminder 15\nlow_battery none\n", .keys = &many },
+        // The Enter comes first, and closes it here. A second one was meant for it too, also when it waits behind many others.
+        .{ .lines = "low_battery reminder 15\n", .keys = &.{ .{ enter, 1 }, .{ enter, 0 }, .{ enter, 1 }, .{ enter, 0 } } },
+        .{ .lines = "low_battery reminder 15\n", .keys = &.{ .{ enter, 1 }, .{ enter, 0 }, .{ letter, 1 }, .{ letter, 0 }, .{ enter, 1 }, .{ enter, 2 }, .{ enter, 0 } } },
+        .{ .lines = "low_battery reminder 15\n", .keys = many[118..122] ++ many[0..118] },
     }) |case| {
         errdefer std.debug.print("{s}\n", .{case.lines});
         var directory = std.testing.tmpDir(.{});
@@ -1710,8 +1724,9 @@ test "a key that went down behind the count does nothing, also when the app was 
     try map.put("CARDPUTER_FB", path);
     const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
     const real_ms = std.Io.Clock.real.now(io).toMilliseconds();
-    // The count had the display from 9 until 5 seconds ago.
+    // A count had the display from 9 until 5 seconds ago, and another one after that, before the app looked again.
     cover.write(io, &map, .{ .from_ms = awake_ms - 9000, .until_ms = awake_ms - 5000 });
+    cover.write(io, &map, .{ .from_ms = awake_ms - 1000, .until_ms = awake_ms - 500 });
     var records: [10][24]u8 = undefined;
     // The letter goes down before, and comes up behind it. The Esc is a tap that an app of the system gets at its release.
     for ([_]struct { i64, u16, i32 }{

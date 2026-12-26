@@ -87,13 +87,19 @@ pub const Host = union(enum) {
         };
     }
 
-    /// Asks for the display, which apps share and the count of Turn Off or Restart locks for itself (see system/leaving.zig).
-    /// `shared` has to be unlocked.
-    fn share(self: *const Host, io: std.Io) enum { shared, without_locks, covered } {
+    pub const Display = enum { shared, without_locks, covered };
+
+    /// Asks for the display, which apps share and the count of Turn Off or Restart locks for itself (see system/leaving.zig). Whoever
+    /// reads or writes it does that only between this and `unshare`, and not at all while it is covered.
+    pub fn share(self: *const Host, io: std.Io) Display {
         // There is no count, and a lock would keep the emulator from reading the frame.
         if (builtin.os.tag == .windows) return .without_locks;
         const is_shared = self.display().tryLock(io, .shared) catch return .without_locks;
         return if (is_shared) .shared else .covered;
+    }
+
+    pub fn unshare(self: *const Host, io: std.Io, display_is: Display) void {
+        if (display_is == .shared) self.display().unlock(io);
     }
 
     /// Shows the frame, unless the count has the display: the two would take turns on it. Returns whether it is shown.
@@ -101,7 +107,7 @@ pub const Host = union(enum) {
     pub fn present(self: *Host, io: std.Io, frame: []const u8) !bool {
         const display_is = self.share(io);
         if (display_is == .covered) return false;
-        defer if (display_is == .shared) self.display().unlock(io);
+        defer self.unshare(io, display_is);
         switch (self.*) {
             inline else => |*host| try host.present(io, frame),
         }
@@ -111,7 +117,7 @@ pub const Host = union(enum) {
     /// Whether the count has the display. Then nobody sees this app, and a key would change something behind the count.
     pub fn isCovered(self: *const Host, io: std.Io) bool {
         const display_is = self.share(io);
-        if (display_is == .shared) self.display().unlock(io);
+        self.unshare(io, display_is);
         return display_is == .covered;
     }
 

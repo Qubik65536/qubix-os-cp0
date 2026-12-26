@@ -1174,7 +1174,7 @@ let light_pin () =
           ("brightness 10\r\nvolume 20\r\n", 10); ("brightness 010\n", 10); ("brightness 080\n", 80); ("brightness 100", 100);
           ("brightness 30\nbrightness 1\n", 30); ("brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60);
           ("brightness 30\nbrightness 70 80\n", 30); ("brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30);
-          ("brightness 1\n", 100); ("", 100) ];
+          ("brightness 20\nbrightness +40\n", 20); ("brightness 60\nbrightness 9_0\n", 60); ("brightness 1\n", 100); ("brightness +30\n", 100); ("", 100) ];
       Unix.putenv "HOME" home)
 
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)

@@ -195,8 +195,7 @@ test "a count that is taken back leaves the display to the others, and only the 
         try count.finish(false);
         try expectShown(&framebuffer, 1);
         // The apps under it learn until when it had the display.
-        const span = kit.cover.read(io, &environment).?;
-        try std.testing.expect(span.from_ms == 7 and span.until_ms >= before_ms);
+        try std.testing.expect(!kit.cover.has(io, &environment, 6) and kit.cover.has(io, &environment, 7) and kit.cover.has(io, &environment, before_ms));
         // Qubix OS says why it failed, and the count covers it once more before it ends.
         count = start;
         try count.draw();

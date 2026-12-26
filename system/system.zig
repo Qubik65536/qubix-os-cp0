@@ -675,6 +675,11 @@ pub const System = struct {
         self.watchWith(happened);
     }
 
+    /// Whether Power is over the walkthrough too: while the device ends, and to say why an empty battery didn't turn it off.
+    fn isGuideCovered(self: *const System) bool {
+        return if (self.power) |power| power.isEnding() or power.isNews() else false;
+    }
+
     /// Keys while the walkthrough is in front. Esc and Tab act when they are released, so that
     /// a hold can be practised.
     fn walkthroughKey(self: *System, walkthrough: *Walkthrough, event: kit.KeyEvent, was_held: bool) kit.Action {
@@ -697,7 +702,7 @@ pub const System = struct {
         if (self.trackHold(event)) return .none;
         // The key still does what it does.
         if (event.phase() == .press) self.message = null;
-        if (self.lock == null) if (self.walkthrough) |*walkthrough| {
+        if (self.lock == null and !self.isGuideCovered()) if (self.walkthrough) |*walkthrough| {
             if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
             // An example: Esc on Home opens the guide, and Fn+H its How to.
             const facts_now = self.facts();
@@ -711,7 +716,12 @@ pub const System = struct {
                 return .none;
             }
         };
+        const was_covered = self.lock == null and self.isGuideCovered();
         const action = self.handleSystemKey(event, is_tap);
+        // The rest of the Esc that closed Power would skip a part of the walkthrough.
+        if (was_covered and !self.isGuideCovered()) if (self.held) |*held| {
+            held.is_done = true;
+        };
         self.watch();
         return action;
     }
@@ -994,7 +1004,7 @@ pub const System = struct {
         if (self.lock != null) return;
         // In front, the walkthrough decides what a hold does: practice keeps it.
         if (self.walkthrough) |*walkthrough| if (walkthrough.takesKeys() and !(held.key == .tab and walkthrough.allowsLock())) {
-            walkthrough.held(held.key);
+            if (!self.isGuideCovered()) walkthrough.held(held.key);
             return;
         };
         if (held.key == .tab) {
@@ -1042,6 +1052,7 @@ pub const System = struct {
     /// The screens, or the walkthrough over them.
     fn renderUnlocked(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);
+        if (self.power) |power| if (power.isNews()) return kit.ui.draw(power, canvas, context);
         if (walkthrough.showsSystem()) {
             self.renderScreens(canvas, context);
             var ui: kit.Ui = .begin(canvas, context);
@@ -1547,6 +1558,34 @@ test "unlocking over an app first shows why an empty battery turned nothing off,
         power.open(.default);
         try std.testing.expect(system.handleKey(.{ .key = .{ .named = .esc }, .down = true }) == .none);
     }
+}
+
+test "during the walkthrough the reason why an empty battery turned nothing off comes first, and closing it skips nothing" {
+    for ([_]kit.NamedKey{ .esc, .enter }) |key| for ([_]bool{ false, true }) |is_locked| {
+        var power: Power = .{ .io = std.testing.io, .program = null };
+        var system: System = .{ .power = &power, .walkthrough = Walkthrough.atLaunch(.{}, false, .{}) };
+        // The opening has no Lock Screen, and the offer has one.
+        if (is_locked) {
+            system.walkthrough.?.stage = .{ .offer = .{} };
+            system.lock = system.lockScreen();
+        }
+        const stage = system.walkthrough.?.stage;
+        try std.testing.expect(system.batteryEmpty() and power.isNews());
+        if (is_locked) {
+            tap(&system, .tab);
+            tap(&system, .enter);
+            try std.testing.expect(system.lock == null);
+        }
+        _ = press(&system, 'h');
+        try std.testing.expect(power.isNews());
+        try std.testing.expectEqual(stage, system.walkthrough.?.stage);
+        tap(&system, key);
+        try std.testing.expect(!power.isOpen());
+        try std.testing.expectEqual(stage, system.walkthrough.?.stage);
+        // The next key is the walkthrough's again.
+        tap(&system, .esc);
+        try std.testing.expect(system.walkthrough == null or !std.meta.eql(stage, system.walkthrough.?.stage));
+    };
 }
 
 test "holding esc over an app goes home and keeps it open" {

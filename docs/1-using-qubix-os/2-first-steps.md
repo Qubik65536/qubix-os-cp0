@@ -81,7 +81,7 @@ on.
 | Battery | What You See |
 | --- | --- |
 | 20% or Less | The number at the top turns to the bright colour of the theme. |
-| 20% to 6% | A box says once how much is left. Press Enter to close it. |
+| 20% to 6% | A box says once how much is left. Press Enter to close it. Typing does nothing until then. |
 | 5% | Only the number shows. |
 | 4% | `Connect the charger.` stands in place of the title until you do. |
 | 3% or Less | A box counts down from 15 seconds. Then the device turns off by itself. Your apps save first. |
@@ -91,7 +91,10 @@ on.
 Connect the charger to stop the countdown. No key stops it. If the battery is still low when you disconnect the charger, the box or the
 countdown comes again.
 
-`--%` at the top means that the battery doesn't answer. Qubix OS then gives no warning and doesn't turn the device off by itself. [Troubleshooting](7-troubleshooting.md) says what to do.
+While the box is there, holding Esc or Tab, Fn+Tab, Alt+F4 and the orange keys for sound and light still work.
+
+`--%` at the top means that the battery doesn't answer. Qubix OS then gives no new warning and doesn't turn the device off by itself. A box that was open stays, with the last charge that was
+known. [Troubleshooting](7-troubleshooting.md) says what to do.
 
 ## When Qubix Asks for Your Password
 

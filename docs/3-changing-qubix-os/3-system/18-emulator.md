@@ -43,9 +43,11 @@ This draws the count at 1 second, over Home. `4` instead of `3` draws the warnin
 ```sh
 zig build
 touch frame.rgb565
-printf 'battery 3\nsync\ntick 14000\nsync\n' | QUBIX_CLOCK=manual QUBIX_FRAMEBUFFER=frame.rgb565 zig-out/bin/qubix-system
+(printf 'battery 3\n'; sleep 2; printf 'tick 14000\n'; sleep 1; cp frame.rgb565 count.rgb565) |
+  QUBIX_CLOCK=manual QUBIX_FRAMEBUFFER=frame.rgb565 zig-out/bin/qubix-system
 ```
 
+The picture is in `count.rgb565`. It is copied while the system still runs, as the apps [end with the input](14-kit.md).
 After `tick 15000` it says that the emulator doesn't turn anything off. With `QUBIX_OPEN=settings` the same happens over Settings.
 `plugged on` is the charger, and `charging on` says that the battery takes current. A full one doesn't.
 

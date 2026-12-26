@@ -536,7 +536,7 @@ pub const Linux = struct {
     /// Whether the count had the display when the key of the last event went down.
     pub fn wasCovered(self: *const Linux, io: std.Io) bool {
         const at_ms = self.pressed_at orelse return false;
-        return if (cover.read(io, self.environment)) |span| span.has(at_ms) else false;
+        return cover.has(io, self.environment, at_ms);
     }
 
     /// The next of the system's lines that has arrived whole, as an event.

@@ -152,9 +152,18 @@ When it takes longer, the number counts up:
 - **To change your mind,** press **Esc** in the menu. Once the number counts, it can't be stopped.
 - **The number is only an estimate.** The screen usually goes dark before 0. If it doesn't, the number counts up, as `+1` and `+2`. A program or the memory card
   needs longer then, so leave the switch on. Linux itself gives a program up to 90 seconds.
-- **If the screen is still lit after three minutes,** and `The device is still on.` doesn't show, something hangs. Slide the switch off then. That is the last resort: what wasn't saved is lost,
-  and the card may have an unfinished file.
 - `Packages are being installed.` means that you should wait. Stopping halfway can break the system.
+
+### When It Doesn't Turn Off
+
+| What You See | What It Means | What to Do |
+| --- | --- | --- |
+| A sentence takes the place of the number, such as `The device is still on.` | The device works on. | Leave the power switch on. [Troubleshooting](7-troubleshooting.md#clock-updates-and-other-settings) says what the sentence means. Then try again. |
+| Settings asks for your password. | It waits for you. | Type it, or press Esc to keep the device on. |
+| The number counts up. | A program or the memory card needs longer. | Wait up to three minutes. |
+| The screen is dark, and the red light on the left side is on. | The memory card is still in use. | Wait until the light is off. |
+| The screen went dark after one of these sentences, and a key turns it on again. | It was only the [screen timeout](2-first-steps.md#when-the-screen-turns-off). The device is still on. | Try again. |
+| After three minutes the screen is still lit, and no key does anything. | Something hangs. | Slide the power switch off. This is the last resort: what wasn't saved is lost, and the card may have an unfinished file. |
 
 ## Lock the Screen
 

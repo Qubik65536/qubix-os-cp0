@@ -30,7 +30,9 @@ let view () =
       (Qubix.status ()) with
       wifi = !wifi;
       charging = !charging;
+      plugged = !charging;
       battery = (if !full then 100 else 82);
+      battery_unknown = false;
       hour = (if !late then 23 else 14);
       minute = (if !late then 59 else 7);
     };

@@ -236,6 +236,8 @@ const Slot = struct {
     name: [max_text]u8 = undefined,
     name_length: ?usize = null,
     has_preview: bool = false,
+    /// It came back to the front behind the count of Turn Off, so its last frame isn't on the display yet.
+    wants_frame: bool = false,
     /// It was asked to quit.
     asked: bool = false,
     memory_kib: ?u32 = null,
@@ -369,9 +371,15 @@ fn isPrivate(io: std.Io, pid: ?std.process.Child.Id) bool {
     return false;
 }
 
-/// Keeps the last frame of a program for the switcher, unless the frame may show a secret.
+/// Keeps the last frame of a program for the switcher, unless the frame may show a secret. While the count of Turn Off has the display,
+/// the frame there is the count's. Then an older one of the program stays, if there is one.
 fn keepPreview(io: std.Io, host: *Host, slot: *Slot) void {
-    slot.has_preview = !isPrivate(io, slot.watch.child.id) and readScreen(io, host, &previews[indexOf(slot)]);
+    const had_preview = slot.has_preview;
+    slot.has_preview = false;
+    if (isPrivate(io, slot.watch.child.id)) return;
+    const display_is = host.share(io);
+    defer host.unshare(io, display_is);
+    slot.has_preview = if (display_is == .covered) had_preview else readScreen(io, host, &previews[indexOf(slot)]);
 }
 
 /// Copies what the screen shows now, at render scale 1. Returns false when it can't be read.
@@ -395,8 +403,18 @@ fn readScreen(io: std.Io, host: *Host, preview: *[preview_size]u8) bool {
     return true;
 }
 
-/// Puts a frame back on Linux's display, where the program would only draw at its next event.
-fn restoreScreen(io: std.Io, host: *Host, preview: *const [preview_size]u8) void {
+/// Puts the last frame of a program back on Linux's display, where it would only draw at its next event. Behind the count of Turn Off
+/// that has to wait: a kit app draws by itself when the count has gone, and frontForeign asks again for the others.
+fn restoreScreen(io: std.Io, host: *Host, slot: *Slot) void {
+    slot.wants_frame = false;
+    if (!slot.has_preview) return;
+    const display_is = host.share(io);
+    defer host.unshare(io, display_is);
+    if (display_is == .covered) {
+        slot.wants_frame = slot.foreign;
+        return;
+    }
+    const preview = &previews[indexOf(slot)];
     const row_size = canvases.width * 2;
     switch (host.*) {
         .linux => |*linux| for (0..canvases.height) |y| {
@@ -530,7 +548,7 @@ fn proceed(io: std.Io, host: *Host, environment: *const Environment, slot: *Slot
     slot.used = uses;
     if (!slot.paused and !slot.hidden) return;
     grabKeyboard(host, false);
-    if (slot.has_preview) restoreScreen(io, host, &previews[indexOf(slot)]);
+    restoreScreen(io, host, slot);
     if (slot.paused) signal(slot.watch.child.id, slot.own_group, .@"continue");
     slot.paused = false;
     slot.hidden = false;
@@ -804,6 +822,7 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
         const system_now = environment.now(io);
+        if (slot.wants_frame) restoreScreen(io, host, slot);
         if (controls) |owned| {
             owned.poll();
             followIdle(host, owned, slot.keeps_screen_on, system_now);
@@ -1582,6 +1601,54 @@ test "on Linux a foreign program finds its picture again after the lock screen d
     _ = try bench.framebuffer.readPositionalAll(Bench.io, &shown, 0);
     try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A));
     try std.testing.expect(try bench.grows("beats"));
+}
+
+test "behind the count of Turn Off no picture of a program is taken or put back, and a foreign one gets its own afterwards" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    const slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = bench.framebuffer, .stride = canvases.width * 2 },
+        .input = .{ .file = bench.input },
+        .decoder = .{ .layout = .device },
+        .zone = .utc,
+    } };
+    const number: [preview_size]u8 = @splat(0x11);
+    var shown: [preview_size]u8 = undefined;
+    // The count opens the display for itself.
+    const count = try bench.directory.dir.openFile(io, "frame", .{ .mode = .read_write });
+    defer count.close(io);
+    try std.testing.expect(try count.tryLock(io, .exclusive));
+    // It came before anything was kept: there is no picture rather than one of the count.
+    pause(io, &host, slot, false);
+    try std.testing.expect(!slot.has_preview);
+    proceed(io, &host, &bench.environment, slot);
+    count.unlock(io);
+    pause(io, &host, slot, false);
+    try std.testing.expect(slot.has_preview);
+
+    try std.testing.expect(try count.tryLock(io, .exclusive));
+    try count.writePositionalAll(io, &number, 0);
+    for ([_]bool{ false, true }) |is_foreign| {
+        slot.foreign = is_foreign;
+        proceed(io, &host, &bench.environment, slot);
+        // A kit app draws by itself, and a late picture would hide what it has drawn.
+        try std.testing.expectEqual(is_foreign, slot.wants_frame);
+        // It leaves again while the count is still there, and keeps the picture from before.
+        pause(io, &host, slot, false);
+        try std.testing.expect(slot.has_preview);
+    }
+    proceed(io, &host, &bench.environment, slot);
+    _ = try bench.framebuffer.readPositionalAll(io, &shown, 0);
+    try std.testing.expect(std.mem.allEqual(u8, &shown, 0x11));
+    count.unlock(io);
+    restoreScreen(io, &host, slot);
+    _ = try bench.framebuffer.readPositionalAll(io, &shown, 0);
+    try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A) and !slot.wants_frame);
 }
 
 test "all programs are asked to quit at once, and the one in front hears that it leaves" {

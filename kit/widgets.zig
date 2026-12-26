@@ -254,6 +254,8 @@ const low_battery_text = "Connect the charger.";
 pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.LowBattery) void {
     if (warning == .none) return;
     if (warning == .low) {
+        // The title can be longer than the strip.
+        canvas.fill(.{ .x = 0, .y = 0, .w = title_x + title_room * mono.advance, .h = title_bar_height }, theme.background);
         canvas.fill(.{ .x = 0, .y = 0, .w = title_x + mono.measure(low_battery_text) + title_x, .h = title_bar_height }, theme.highlight);
         return mono.draw(canvas, title_x, @divTrunc(title_bar_height - mono.cap_height, 2), low_battery_text, theme.background);
     }
@@ -462,6 +464,22 @@ test "a title has a fixed share of the bar, ends in ~ when cut, and leaves a cle
     // The longest title ends three cells before the signal strength, and more before the clock.
     const room: i32 = title_room;
     try std.testing.expect(title_x + mono.advance * (room + 3) <= signal_x);
+}
+
+test "the warning at 4% leaves nothing of a title, however long that is" {
+    for ([_]themes.BuiltIn{ .default, .orange }) |built_in| {
+        const test_theme = built_in.load();
+        const long = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for ([_]struct { []const u8, i32 }{ .{ "Notes", 0 }, .{ long[0..title_room], 0 }, .{ long, 0 }, .{ long, 7 } }) |title| {
+            expected.clear(test_theme.background);
+            drawTitleBar(&expected, &test_theme, "", .{});
+            drawBatteryWarning(&expected, &test_theme, .low);
+            drawn.clear(test_theme.background);
+            drawTitleBarWith(&drawn, &test_theme, title[0], .{ .moved = title[1] }, .{});
+            drawBatteryWarning(&drawn, &test_theme, .low);
+            try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+        }
+    }
 }
 
 test "a path in the title keeps its end, and a suffix stays whole" {
