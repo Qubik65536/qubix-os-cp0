@@ -16,6 +16,8 @@ const Choice = kit.leaving.Choice;
 const Next = enum {
     /// Settings can ask for a password, and Power can't.
     settings,
+    /// Nor can Settings do it now, but `sudo` asks for the password in Terminal.
+    terminal,
     /// Linux may still do it.
     wait,
     /// The last try is still on its way, or its count is still there.
@@ -26,10 +28,20 @@ const Next = enum {
     fn text(self: Next) []const u8 {
         return switch (self) {
             .settings => "Settings can do it too, under Power.",
+            .terminal => "Save your work. Then type this in Terminal:",
             .wait => "Wait two minutes before you try again or write something new. Leave the power switch on.",
             .wait_for_count => "It takes two minutes at most.",
             .try_again => "Save your work, and try again.",
             .none => "This computer stays on.",
+        };
+    }
+
+    /// What to type, on a line of its own, so that it isn't broken in two.
+    fn command(self: Next, choice: Choice) []const u8 {
+        if (self != .terminal) return "";
+        return switch (choice) {
+            .turn_off => "sudo poweroff",
+            .restart => "sudo reboot",
         };
     }
 };
@@ -197,7 +209,7 @@ pub const Power = struct {
                 // If it goes on after all, Qubix OS is asked to end and says so.
                 if (job.outcome == .timed_out or job.code == kit.leaving.no_answer) return self.fail(self.choice.unanswered(), .wait);
                 const reason = job.reason();
-                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.", .settings);
+                return self.fail(if (job.outcome == .exited and reason.len > 0) reason else "Linux refused, and didn't say why.", if (kit.front.isCounting(self.io)) .settings else .terminal);
             }
             self.job = null;
         }
@@ -241,7 +253,7 @@ pub const Power = struct {
         if (self.stage == .leaving) return self.viewCount(b);
         const words: [3][]const u8 = switch (self.stage) {
             .closing => .{ "Closing Apps", "Qubix OS ends, and its apps save and close.", "Is the device turning off? " ++ when_off },
-            .failed => .{ self.problem.get(), self.next.text(), "" },
+            .failed => .{ self.problem.get(), self.next.text(), self.next.command(self.choice) },
             .leaving, .closed, .menu, .asking => .{ "", "", "" },
         };
         return .{
@@ -337,7 +349,6 @@ test "the reason of a refusal shows, wherever Linux wrote it" {
             try std.testing.expect(power.stage == .failed);
             try std.testing.expectEqual(choice, power.choice);
             try std.testing.expectEqualStrings(case[1], power.problem.get());
-            try std.testing.expectEqual(.settings, power.next);
         }
     }
 }
@@ -349,19 +360,29 @@ test "each reason comes with the step that fits it" {
     press(&power, .enter);
     try std.testing.expect(power.stage == .failed and power.next == .none);
     if (@import("builtin").os.tag == .windows) return;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    // Settings can't do it when it can't tell its choices apart, and would only send the user back here.
     inline for (.{
-        .{ "  *poweroff) echo no >&2; exit 1;;", .settings },
-        .{ "  *poweroff) exit 124;;", .wait },
+        .{ "  *poweroff) echo no >&2; exit 1;;", true, .settings },
+        .{ "  *poweroff) echo no >&2; exit 1;;", false, .terminal },
+        .{ "  *poweroff) exit 124;;", true, .wait },
     }) |case| {
         var systemctl: kit.leaving.StandIn = try .init(case[0]);
         defer systemctl.deinit();
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        try environment.put("XDG_RUNTIME_DIR", buffer[0..try systemctl.directory.dir.realPath(io, &buffer)]);
+        if (case[1]) try kit.front.begin(io, &environment);
+        defer kit.front.finish(io);
         power = .{ .io = io, .program = systemctl.program(), .processes = "/nowhere" };
         power.open(.default);
         press(&power, .enter);
         try settle(&power);
         try std.testing.expect(power.stage == .failed);
-        try std.testing.expectEqual(@as(Next, case[1]), power.next);
+        try std.testing.expectEqual(@as(Next, case[2]), power.next);
     }
+    for (std.enums.values(Choice), [_][]const u8{ "sudo poweroff", "sudo reboot" }) |choice, command| try std.testing.expectEqualStrings(command, Next.terminal.command(choice));
+    try std.testing.expectEqualStrings("", Next.settings.command(.restart));
     // Linux agreed, and nothing happened.
     power = .{ .io = io, .stage = .leaving };
     power.tick(patience_ms);

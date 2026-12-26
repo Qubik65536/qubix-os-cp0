@@ -579,10 +579,10 @@ fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
     return text.len;
 }
 
-/// The environment that the programs of this app get, or null where they inherit its own.
-fn environmentMap(host: *Host) ?*std.process.Environ.Map {
+/// The environment that the programs of this app get. Null only in a test, where they inherit its own.
+fn environmentMap(host: *Host) !?*std.process.Environ.Map {
     return switch (host.*) {
-        .linux => |*linux| if (linux.child_environment) |*map| map else null,
+        .linux => |*linux| try linux.childEnvironment(),
         .emulator => |*emulator| emulator.environment,
     };
 }
@@ -592,15 +592,13 @@ fn clearOwn(map: *std.process.Environ.Map) void {
     for ([_][]const u8{ "QUBIX_EXAMPLE", "QUBIX_VOLUME_KEYS" }) |name| _ = map.swapRemove(name);
 }
 
-/// The environment of a program: QUBIX_EXAMPLE only for one opened for an example, and
+/// Puts in what is meant for one program alone: QUBIX_EXAMPLE only for one opened for an example, and
 /// QUBIX_VOLUME_KEYS only for one that takes these keys, so that the programs it opens in turn
 /// don't get them. `start` takes them out again.
-fn environmentOf(host: *Host, program: Program) ?*const std.process.Environ.Map {
-    const map = environmentMap(host) orelse return null;
+fn setOwn(map: *std.process.Environ.Map, program: Program) void {
     clearOwn(map);
     if (program.example) |name| map.put("QUBIX_EXAMPLE", name) catch {};
     if (program.takes_volume) map.put("QUBIX_VOLUME_KEYS", "app") catch {};
-    return map;
 }
 
 /// The environment of a program that practises: a copy, as its variables stand in for the ones that
@@ -614,14 +612,16 @@ fn practiceEnvironment(allocator: std.mem.Allocator, from: *const std.process.En
 }
 
 fn start(io: std.Io, host: *Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
+    // First, so that no other program ends for one that can't open.
+    const shared_environment = try environmentMap(host);
     // Without variables it would use the real hardware.
-    if (program.practice != null and environmentMap(host) == null) return error.NoPractice;
+    if (program.practice != null and shared_environment == null) return error.NoPractice;
     const index = freeSlot(io);
     const own_group = can_pause and keeps_open;
     // On Linux the program reads the keyboard itself, and its input says only where it is.
     const gets_events = host.* == .emulator;
-    const shared_environment = environmentOf(host, program);
-    defer if (environmentMap(host)) |map| clearOwn(map);
+    if (shared_environment) |map| setOwn(map, program);
+    defer if (shared_environment) |map| clearOwn(map);
     var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer arena.deinit();
     var own: std.process.Environ.Map = undefined;
@@ -1172,8 +1172,7 @@ test "a program opened for an example comes back for it also when it can't repor
     const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
     var script_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const script = try std.fmt.bufPrint(&script_buffer, "{s}/quiet.sh", .{folder});
-    // No environment for its programs, as on Linux when it couldn't be made: they inherit this
-    // app's, get no QUBIX_EXAMPLE and can't report.
+    // Without an environment for its programs they inherit this app's, get no QUBIX_EXAMPLE and can't report.
     var host: Host = .{ .emulator = .{ .framebuffer = undefined, .input = undefined } };
     var environment: Environment = .init();
     const program: Program = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" };
@@ -1650,6 +1649,53 @@ test "a program that practises has variables of its own, and ends with its lesso
     // Without an environment to change it can't practise, and never runs for real instead.
     bench.host.emulator.environment = null;
     try std.testing.expectError(error.NoPractice, bench.begin(practising, "said"));
+}
+
+test "on Linux no program opens without its own environment, no other one ends for it, and the next try opens it" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    // There is no room for one more, so one of these would end.
+    for (0..slots.len) |_| _ = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("PATH", "/usr/bin:/bin");
+    var memory: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = bench.framebuffer, .stride = canvases.width * 2 },
+        .input = .{ .file = bench.input },
+        .decoder = .{ .layout = .device },
+        .zone = .utc,
+        .gpa = memory.allocator(),
+        .environment = &environment,
+    } };
+    defer if (host.linux.child_environment) |*map| map.deinit();
+    var own_arguments: [1][]const u8 = undefined;
+    var program = try bench.script("own.sh", "printenv QUBIX_CONTROL > told; read -r line; echo \"$line\" >> told; exec sleep 20\n", &own_arguments);
+    program.foreign = false;
+    for (0..2) |_| {
+        try std.testing.expectError(error.OutOfMemory, start(io, &host, &bench.environment, program, true));
+        try std.testing.expectEqual(slots.len, list().len);
+    }
+    memory.fail_index = std.math.maxInt(usize);
+    const slot = try start(io, &host, &bench.environment, program, true);
+    // It hears from this program, and knows from whom.
+    try std.testing.expect(slot.pipe != null);
+    pass(io, slot.pipe, "focus off\n");
+    var buffer: [100]u8 = undefined;
+    var expected: [100]u8 = undefined;
+    const wanted = try std.fmt.bufPrint(&expected, "{d}\n", .{if (@import("builtin").os.tag == .linux) std.os.linux.getpid() else std.c.getpid()});
+    for (0..2000) |_| {
+        const told = bench.directory.dir.readFile(io, "told", &buffer) catch "";
+        if (std.mem.count(u8, told, "\n") == 2) break;
+        try io.sleep(.fromMilliseconds(5), .awake);
+    }
+    const told = try bench.directory.dir.readFile(io, "told", &buffer);
+    try std.testing.expect(std.mem.startsWith(u8, told, wanted));
+    end(io, slot);
 }
 
 test "on Linux a foreign program finds its picture again after the lock screen drew over it" {

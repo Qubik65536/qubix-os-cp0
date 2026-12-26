@@ -400,7 +400,8 @@ pub const Linux = struct {
     zone_minute: i64 = 0,
     /// The system's lines on standard input, when the system opened this program.
     control: ?Input = null,
-    /// The environment of the programs this one opens, which names this one as their system.
+    gpa: ?std.mem.Allocator = null,
+    /// The environment of the programs this one opens, which names this one as their system. Null until the first one opens.
     child_environment: ?std.process.Environ.Map = null,
     reported: State = .{},
     current: State = .{},
@@ -438,7 +439,7 @@ pub const Linux = struct {
             .environment = environment,
             .control = if (controlled) .{ .file = std.Io.File.stdin() } else null,
             .hold_back = if (controlled) .{} else null,
-            .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
+            .gpa = gpa,
             .settings_path = settings.path(environment, &settings_buffer),
         };
         linux.has_awake_times = useAwakeClock(linux.input.file);
@@ -450,6 +451,14 @@ pub const Linux = struct {
     pub fn readSettings(self: *Linux, io: std.Io) void {
         const path = self.settings_path orelse return;
         self.repeater.setEnabled(settings.load(io, path).key_repeat);
+    }
+
+    /// The environment of a program that this one opens. A program that got the one of this program instead wouldn't know that it is
+    /// paused and brought back, and could act on an old key. So without memory for a copy it doesn't open, and the next try makes one.
+    pub fn childEnvironment(self: *Linux) !*std.process.Environ.Map {
+        if (!has_control) return error.NoControl;
+        if (self.child_environment == null) self.child_environment = try controlEnvironment(self.gpa orelse return error.NoEnvironment, self.environment orelse return error.NoEnvironment);
+        return &self.child_environment.?;
     }
 
     pub fn close(self: *Linux, io: std.Io) void {

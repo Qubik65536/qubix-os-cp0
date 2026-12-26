@@ -29,7 +29,8 @@ pub const Stay = struct {
     /// The one of now. Read it when the app starts and at each `focus on`, and never in between: a key from before a pause can still
     /// arrive after it, but only before that event.
     pub fn now(io: std.Io, environment: *const Map) Stay {
-        const path: []const u8 = environment.get(variable) orelse "";
+        // A system that doesn't say where the count is can pause it all the same, such as one from before an update.
+        const path: []const u8 = environment.get(variable) orelse if (environment.contains("QUBIX_CONTROL")) no_count else "";
         if (path.len == 0) return .{};
         var buffer: [digits + 1]u8 = undefined;
         const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch "";
@@ -102,6 +103,12 @@ pub fn end(io: std.Io) void {
     };
 }
 
+/// Whether an app that the system opens can read the count. Without one, Settings can't turn the device off or restart it.
+pub fn isCounting(io: std.Io) bool {
+    const own = if (count) |*made| made else return false;
+    return (own.file.length(io) catch return false) == digits;
+}
+
 /// Ends the count, in a test. Whoever still has its path can't read a number there. Linux does it for the system, when that ends.
 pub fn finish(io: std.Io) void {
     const own = if (count) |*made| made else return;
@@ -120,8 +127,11 @@ test "each pause ends a stay, also when the folder can't be written, and without
     defer environment.deinit();
     // Nobody pauses it.
     try std.testing.expectEqual(Stay{}, Stay.now(io, &environment));
-    try std.testing.expect(Stay.now(io, &environment).isKnown());
+    try std.testing.expect(Stay.now(io, &environment).isKnown() and !isCounting(io));
     end(io);
+    // A system pauses it that says nothing about a count.
+    try environment.put("QUBIX_CONTROL", "7");
+    try std.testing.expect(!Stay.now(io, &environment).isKnown());
 
     // Linux needs no folder.
     try environment.put("XDG_RUNTIME_DIR", if (builtin.os.tag == .linux) "/nowhere" else buffer[0..try directory.dir.realPath(io, &buffer)]);
@@ -132,12 +142,13 @@ test "each pause ends a stay, also when the folder can't be written, and without
         for (0..12) |number| {
             const stay: Stay = .now(io, &environment);
             try std.testing.expectEqual(number, stay.number);
+            try std.testing.expect(isCounting(io));
             try std.testing.expectEqual(digits, stay.print(&text).len);
             end(io);
         }
         // As when a pause couldn't be counted.
         try count.?.file.setLength(io, 0);
-        try std.testing.expect(!Stay.now(io, &environment).isKnown());
+        try std.testing.expect(!Stay.now(io, &environment).isKnown() and !isCounting(io));
         try std.testing.expectEqualStrings("unknown", Stay.now(io, &environment).print(&text));
     }
     try std.testing.expect(!Stay.now(io, &environment).isKnown());

@@ -97,7 +97,7 @@ Some users need their password for this, such as a second one that you added. A 
   Linux has agreed, nothing stops it. After the password a new number counts, and Esc can't stop that one either.
 - **If Settings says `No answer. It may still turn off.`,** or `restart`, keep the power switch on and wait two minutes before you try again or write something new. Settings says so on both rows until then.
 - **If Settings says `Nothing was sent. Choose it again.`,** it left the screen right after your Enter, or while it checked your password, such as when the battery was empty. That Turn Off or Restart won't happen later. Choose it again if you still want it.
-- **If Settings says `Not possible now. Use Power on Home.`,** hold Esc to go Home, press P, and choose it there.
+- **If Settings says `Not possible now. Use Power on Home.`,** hold Esc to go Home, press P, and choose it there. If Home can't do it either, save your work and type `sudo poweroff` or `sudo reboot` in Terminal, and your password if it asks.
 - **If Settings says `The device is still on.`,** two minutes have passed since `One Moment...` and nothing has happened. Save your work and [try again](3-home-screen.md#when-it-doesnt-turn-off).
 
 ## Update the System

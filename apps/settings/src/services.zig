@@ -113,7 +113,7 @@ pub const Wanted = union(enum) {
 const Step = enum { nothing, clock, network, adb, launcher };
 
 const not_here = "The emulator doesn't do that.";
-/// Settings can't tell whether a choice is from before a pause, so it sends none. Home can always do it. It fits one line.
+/// Settings can't tell whether a choice is from before a pause, so it sends none. Home is never paused, and says what to do when Linux refuses it there. It fits one line.
 const not_now = "Not possible now. Use Power on Home.";
 
 pub const Services = struct {

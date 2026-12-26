@@ -47,7 +47,7 @@ This page says what to do about what you see. Messages are written as the screen
 | `Nothing has this in its name.` | Search found nothing. Type fewer letters. |
 | An app doesn't react any more. | Press [Alt+F4](3-home-screen.md#end-a-frozen-app): hold Alt and Fn, and press 4. |
 | An app has closed by itself. | Up to [eight apps stay open](3-home-screen.md#switch-between-apps). An official app closes when you open another one. |
-| `X can't start.` | The program of the app didn't start. If you installed it, remove it and install it again. |
+| `X can't start.` | The program of the app didn't start. Try again. If you installed the app and it still doesn't start, remove it and install it again. |
 | `X ended with exit 1.` or `X ended with signal 9.` | The app stopped with an error. Open it again. For an official app, see [Official Apps](6-apps/08-official-apps.md). |
 
 ## The Password
@@ -124,9 +124,9 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | `No answer. It may still turn off.` or `restart` | Wait two minutes before you write something new or try again. The device can still turn off or restart by itself. It isn't off yet, so leave the power switch on. |
 | `Wait. The last try is still ending.` | The device is still busy with the last Turn Off or Restart. Wait until the number has gone, two minutes at most, and try again. |
 | `Nothing was sent. Choose it again.` | Settings left the screen right after you chose Turn Off or Restart, or while it checked your password. The device stays on, and nothing happens later by itself. Choose it again if you still want it. |
-| `Not possible now. Use Power on Home.` | Settings can't turn off or restart the device at the moment. Hold Esc to go Home, press P, and choose it there. |
+| `Not possible now. Use Power on Home.` | Settings can't turn off or restart the device at the moment. Hold Esc to go Home, press P, and choose it there. If Home can't do it either, save your work and type `sudo poweroff` or `sudo reboot` in Terminal, and your password if it asks. |
 | `The device is still on.` | Linux agreed to turn off or restart, and it hasn't happened after two minutes. The device works on. Save your work and try again. [When It Doesn't Turn Off](3-home-screen.md#when-it-doesnt-turn-off) says when to use the power switch. |
-| `Linux refused, and didn't say why.` | The device stays on. Try again, or run `sudo poweroff` in Terminal. |
+| `Linux refused, and didn't say why.` | The device stays on. Do what Home says below it. You can always save your work and type `sudo poweroff` or `sudo reboot` in Terminal. |
 | `The program for this is missing.` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |
 | EXT Power or Grove Power is off again. | They turn off with every restart. Turn them on in Settings, Power. |
 
