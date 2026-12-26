@@ -17,9 +17,18 @@ let view () =
   let open Qubix.Ui in
   hint "Esc" "Back";
   let status = Qubix.status () in
-  (* The charge sits a frame's width inside the frame. *)
-  let charge = box () |> width_percent status.battery |> fill_height |> background (if status.battery <= low then Highlight else Main) in
+  (* The charge sits a frame's width inside the frame. While the battery doesn't answer, battery is an old charge. *)
+  let charge = box () |> width_percent (if status.battery_unknown then 0 else status.battery) |> fill_height |> background (if status.battery <= low then Highlight else Main) in
   let body = box () |> size body_width body_height |> border Main |> border_width frame_width |> padding Small |> child charge in
+  (* The clock font has digits and the colon only, so the sign is in the system font. *)
+  let number =
+    if status.battery_unknown then text "--%" |> color Name
+    else row () |> alignment End |> children [ text (string_of_int status.battery) |> font Clock |> color Name; text "%" |> color Name ]
+  in
+  (* A full battery takes no current on the charger. *)
+  let state =
+    if status.battery_unknown then "No Answer" else if status.charging then "Charging" else if status.plugged then "Plugged In" else "On Battery"
+  in
   column () |> padding Medium |> gap Large
   |> children
        [
@@ -28,11 +37,9 @@ let view () =
               [
                 body;
                 box () |> size terminal_width terminal_height |> background Main;
-                (* The clock font has digits and the colon only, so the sign is in the system font. *)
-                row () |> alignment End |> padding_left Large
-                |> children [ text (string_of_int status.battery) |> font Clock |> color Name; text "%" |> color Name ];
+                row () |> padding_left Large |> children [ number ];
               ];
-         text (if status.charging then "Charging" else "On Battery");
+         text state;
          text "Change both in the emulator panel." |> wrap;
        ]
   |> add

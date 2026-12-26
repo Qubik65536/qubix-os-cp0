@@ -383,6 +383,7 @@ pub const Settings = struct {
         the_pages.zone.io = io;
         the_pages.services.io = io;
         the_pages.services.is_sample = false;
+        if (!kit.hardware.mayTurnOff(environment)) the_pages.services.leaver = null;
         the_pages.facts = .{ .io = io, .is_sample = false, .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
         the_pages.updates = .{ .io = io, .is_sample = false, .path = state_path };
         the_pages.services.read();

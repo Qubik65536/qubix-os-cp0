@@ -106,11 +106,13 @@ pub const Power = struct {
     }
 
     /// The battery is empty. The power goes soon in any case, so no question comes first, also not while packages are installed.
-    pub fn batteryEmpty(self: *Power, theme: kit.BuiltInTheme) void {
-        if (self.isEnding()) return;
+    /// Returns false when a request is on its way already, which Linux can still refuse.
+    pub fn batteryEmpty(self: *Power, theme: kit.BuiltInTheme) bool {
+        if (self.isEnding()) return false;
         self.theme = theme;
         self.choice = .turn_off;
         self.go();
+        return true;
     }
 
     fn choose(self: *Power) void {

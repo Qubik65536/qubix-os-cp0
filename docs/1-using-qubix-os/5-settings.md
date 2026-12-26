@@ -142,7 +142,7 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 | | ADB | See [Use the Device from a Computer](#use-the-device-from-a-computer). |
 | **Keys** | Key Repeat | It lets a held key repeat, and is on at first. |
 | | External Keyboards | See [Typing](4-typing.md#a-keyboard-over-usb-or-bluetooth). It is on at first. |
-| **Power** | Battery | It shows the charge, state, time left, voltage, current, temperature and health. |
+| **Power** | Battery | It shows the charge, state, time left, voltage, current, temperature and health. The charge is `Unknown` while the battery [doesn't answer](7-troubleshooting.md). |
 | | EXT Power, Grove Power | They give 5 volts for a [cap](../glossary.md#on-the-device), a module on the connector of the device, and for the Grove port. Both are off again after a restart. |
 | | Restart, Turn Off | See [Restart or Turn Off](#restart-or-turn-off). |
 | **Date and Time** | Set by Network, Date and Time, Time Zone | See [Set the Clock](#set-the-clock). |

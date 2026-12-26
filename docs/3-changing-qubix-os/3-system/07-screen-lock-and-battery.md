@@ -9,7 +9,7 @@ Source: [lock.zig](../../../system/lock.zig), [cube.zig](../../../system/cube.zi
 ### The Screen Timeout
 
 After the Screen Timeout of [Settings](../4-apps/01-settings.md) without a key, the backlight goes off, over every screen and every app,
-official ones too. The first key only turns it on again. **Never** keeps it lit. Camera keeps the screen on while it is in front, and
+official ones too. The first key only turns it on again. When that fails, the keys do nothing, and the system tries again each second. **Never** keeps it lit. Camera keeps the screen on while it is in front, and
 so does your app with `keep-screen-on = yes` in `app.conf`.
 
 ### Lock Screen
@@ -60,17 +60,18 @@ which is read every 5 seconds.
 
 On the charger none of them shows, and the charger stops the count. So does a charge above 3%. From 20% down the number at the top is in the highlight colour.
 
-- **Only this device's own battery counts.** Linux lists that of a mouse or a keyboard too. The system takes the gauge of the device, and without one the first battery that isn't of another device
-  ([battery.zig](../../../kit/battery.zig)). The number at the top, the end of the count, Settings and Keyboard all ask the same one.
-- **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer in full: whether it is there, its charge and
-  its state. The next count then waits 12 seconds, for a newer charge.
+- **Only this device's own battery counts.** Linux lists that of a mouse or a keyboard too, and not each of those says so. The system takes only the gauge of the device, by its name, `bq27220-0`
+  ([battery.zig](../../../kit/battery.zig)). The number at the top, the end of the count, Settings and Keyboard all ask it.
+- **At the end of the count** the system asks the battery once more. It turns nothing off when the charger has come, or when the battery doesn't answer in full: what it is, whether it is there, its charge and
+  its state. A file that can't be read is no answer. The next count then waits 12 seconds, for a newer charge.
+- **While Turn Off or Restart is on its way,** from the menu or from Settings, the count starts over. Linux can refuse that request, or the user takes it back at the password, and the battery is empty all the same.
 - **A battery that is silent twice in a row,** which is after 10 seconds at most, is unknown. `--%` stands at the top, and a count or a warning goes away. The reminder stays as it was.
-- **The keys that wait when the reminder goes** do nothing. On Linux the Enter that closes it reaches the system and the app in two ways, and must not choose what was behind.
+- **The keys that wait when the reminder goes** do nothing, however many they are, and nor does one that is still held. On Linux the Enter that closes it reaches the system and the app in two ways, and must not choose what was behind.
 - **A held Esc or Tab** goes on under the reminder, and still goes Home or locks.
 - **The count lights a dark screen,** and shows over the Lock Screen too. The reminder waits until you unlock.
 - **An official app** can't show any of them. The reminder waits for Home. The count pauses the app and shows over Home, and the app is still open when the charger has come.
 - **Without Qubix OS around it,** as when the stock launcher starts one, an app of Qubix OS shows none. Only the system knows what was said already.
-- **If Linux refuses to turn off,** Power says why, over Quick Controls and the switcher too, and the warning stays. On the Lock Screen the reason waits until you unlock. The system asks once. It asks again after the charger or a better charge.
+- **If Linux refuses to turn off,** Power says why, over Quick Controls and the switcher too, and the warning stays. On the Lock Screen the reason waits until you unlock. An app that the lock covered comes back when you close it. The system asks once. It asks again after the charger or a better charge.
 
 ### Turning Off and Restarting
 
@@ -118,13 +119,13 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | After Restart the light stays on until the device starts again. | Only Turn Off may look like the sign for the power switch. |
 | `The card is closing.` shows only in the last step of Linux. A count that is taken back leaves the screen as it was. | Every end of the count said it before, also after a refusal. On a device that still runs, the screen timeout would then have made it dark. |
 | Nothing takes Turn Off back once Linux has agreed. | Linux has no way to stop it halfway, with half of its services gone. Esc leaves the menu before. |
-| Without the program for it, as in the emulator, nothing is turned off. | It must not turn your computer off. |
+| The emulator turns nothing off, also with `QUBIX_HARDWARE=real`. | It must not turn your computer off. That variable is for its microphone or its radio, and an empty battery there is a simulated one. |
 
 
 ## How It Works
 
-**The Timeout:** The system notes when a key was last used, also while an app is in front, and looks once a second whether the time in
-`settings.conf` has passed. Then it writes 0 to the backlight and takes the keyboard for itself, so that the first key reaches no app.
+**The Timeout:** The system notes when a key was last used, also while an app is in front, and wakes up when the time in
+`settings.conf` has passed. In the last 15 seconds of it the system looks once a second, for the count of Turn Off. Then it writes 0 to the backlight and takes the keyboard for itself, so that the first key reaches no app.
 It gives the keyboard back when that key comes up. While an app with `keep-screen-on` is in front, the time starts over. When Qubix OS
 ends it leaves the backlight on. When `./qubix stop` ends the test copy, the script does that.
 
@@ -139,7 +140,7 @@ it gives the network that it marks as associated.
    The command has its own clock for that and its own group of processes, so it also ends in time while Settings is [paused](15-how-apps-run.md#apps-in-the-background) behind another app or the Lock Screen. Settings says why when you come back.
    A process of its own ends the count, because a systemd that is slow with the request can be slow with that too, and the screen must not stand still for it. If Linux has agreed after all, the count stays.
    **While the count has the display, no app gets the press of a key,** or it would change what nobody sees, such as Grove Power. The [kit's main loop](../../../kit/app.zig)
-   looks for the count's lock at each press. Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with [`coveredKey`](../../2-making-apps/07-how-an-app-works.md#keys-behind-the-count). Whoever takes a press gets its release. When the count never starts, the keys work as always.
+   looks for the count's lock at each press. An app that was busy meanwhile looks too late. So the count also notes from when until when it had the display, in `/run/qubix-covered`, and a key from that time does nothing ([cover.zig](../../../kit/cover.zig)). Holding Esc or Tab, the Lock Screen and the orange keys work on, and an app can keep a key with [`coveredKey`](../../2-making-apps/07-how-an-app-works.md#keys-behind-the-count). Whoever takes a press gets its release. When the count never starts, the keys work as always.
    In Settings a user without that rule types a password. The count of the refused try can stay on the display a little longer, so the prompt opens when that has ended.
    From that refusal until then only Esc does something, and cancels. Before it, Esc does nothing, as Linux may still agree, and the count looks the same both times.
    So the user's guide only promises the Esc at the prompt. After the password a new count starts, with a service of its own.
@@ -181,7 +182,8 @@ the power. No app is asked.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves, and with counts that end before and after the timeout.
 - **The cap** has tests for the record and for every text. It is still to try with a real one: see the [Hardware Tests](../6-hardware-tests.md#19-the-cap-on-the-lock-screen).
 - **Which battery counts** has tests with a keyboard's battery listed before and after the gauge, and with a gauge that says `Unknown`, isn't there or gives no charge. On the device, the real gauge gave the charge and the bolt at the top (Dec 25, 2026).
-- **The Enter that closes the reminder** ran on the device with Settings, a file as the display and a pipe as the keyboard: with the system's line first, with the Enter first and with a held Enter, no row of Settings opened (Dec 25, 2026).
+- **The Enter that closes the reminder** ran on the device with Settings, a file as the display and a pipe as the keyboard: with the system's line first, with the Enter first and with a held Enter, no row of Settings opened. Nor did one with up to 50 other keys waiting before the Enter, in 64 tries. The real keyboard gives its times on the clock that this needs (Dec 25, 2026).
+- **A backlight that doesn't turn on, a request that is refused behind the Lock Screen, and long queues of keys** have tests with stand-ins.
 - **Low battery** has tests for each charge, for the charger at every moment, and for a kit app and an official app in front, with stand-ins for the apps and the battery. It is still to try on the device, with a
   battery that runs down: see the [Hardware Tests](../6-hardware-tests.md#16-the-battery-warning).
 

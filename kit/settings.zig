@@ -509,6 +509,18 @@ test "settings are parsed, and unknown keys and bad values are skipped" {
     try std.testing.expectEqual(Control.ext_power, values.quick_controls[7]);
 }
 
+// packaging/qubix reads this value too, before anything else runs. The test of the package in scripts/qubix has the same samples.
+test "the last valid brightness counts, however it is spaced" {
+    for ([_]struct { []const u8, u8 }{
+        .{ "brightness 10\n", 10 },                .{ "brightness  10\n", 10 },                                                            .{ "brightness\t10\n", 10 },                  .{ "\tbrightness 10 \t\n", 10 },
+        .{ "brightness 10\r\nvolume 20\r\n", 10 }, .{ "brightness 010\n", 10 },                                                            .{ "brightness 080\n", 80 },                  .{ "brightness 100", 100 },
+        .{ "brightness 30\nbrightness 1\n", 30 },  .{ "brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60 }, .{ "brightness 30\nbrightness 70 80\n", 30 }, .{ "brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30 },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try std.testing.expectEqual(case[1], Values.parse(case[0]).brightness);
+    }
+}
+
 test "an order that misses or repeats a control keeps the default" {
     for ([_][]const u8{
         "quick-controls wifi bluetooth",

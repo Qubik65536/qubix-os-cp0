@@ -54,6 +54,9 @@ let walk ~name ~full =
     @ [ Frame { label = "guide c"; mask = Some (130, 152) } ]
     @ key "esc"
     @ [ frame "guide closed"; Send "battery 15"; Send "charging on"; Send "wifi 0"; Send "cap lora"; frame "device state" ]
+    (* On the charger without current, and a battery that stops answering and comes back. *)
+    @ [ Send "charging off"; Send "plugged on"; Send "battery 97"; frame "plugged in"; Send "battery unknown"; frame "battery unknown" ]
+    @ [ Send "plugged off"; Send "battery 50"; frame "battery back" ]
     (* Lines that are no events change nothing. *)
     @ [ Send "key sideways x"; Send "battery full"; Send "hello"; frame "after bad lines" ]
     @ List.concat (List.init 3 (fun index -> key "esc" @ [ frame (Printf.sprintf "esc %d" index) ]))
@@ -93,7 +96,7 @@ let fuzz ~seed ~events =
     | n when n < 90 ->
         [ Send
             (pick
-               [ Printf.sprintf "battery %d" (Random.State.int random 101); "charging on"; "charging off";
+               [ Printf.sprintf "battery %d" (Random.State.int random 101); "battery unknown"; "charging on"; "charging off"; "plugged on"; "plugged off";
                  Printf.sprintf "wifi %d" (Random.State.int random 5); "cap lora"; "cap none";
                  Printf.sprintf "clock %02d:%02d" (Random.State.int random 24) (Random.State.int random 60) ]) ]
     | n when n < 93 -> [ Send ("theme " ^ pick [ "default"; "orange" ]) ]

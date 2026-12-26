@@ -83,8 +83,9 @@
 //! release still comes. An Esc or Tab that is down when the system shows the reminder of a low battery goes on with coveredKey.
 //!
 //! The runtime also shows what the system says about a low battery, and Enter closes its reminder. The system itself has `pub fn
-//! batteryEmpty(self: *App) void`, which runs when the device has to turn off, and `pub fn hidesBattery(self: *const App, warning:
-//! kit.LowBattery) bool` for a screen that no warning may cover.
+//! batteryEmpty(self: *App) bool`, which runs when the device has to turn off. It returns false while another request to turn off or to
+//! restart is on its way, and then the count starts over. `pub fn hidesBattery(self: *const App, warning: kit.LowBattery) bool` is for a
+//! screen that no warning may cover.
 //!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
@@ -99,6 +100,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const child = @import("child.zig");
+const cover = @import("cover.zig");
 const device_controls = @import("device_controls.zig");
 const DeviceControls = device_controls.DeviceControls;
 const events = @import("event.zig");
@@ -194,6 +196,14 @@ pub const Environment = struct {
     takes_volume: bool = false,
     /// What the system says about a low battery, for the app in front.
     low_battery: events.LowBattery = .none,
+    /// The time that "tick" events have brought, in milliseconds, where they are the clock. Null with a real one.
+    manual_ms: ?i64 = null,
+
+    /// The time in milliseconds for the notices, the screen timeout and the battery. How long Esc or Tab is held over a program, and how
+    /// long that one may take to quit, is real time all the same.
+    pub fn now(self: *const Environment, io: std.Io) i64 {
+        return self.manual_ms orelse std.Io.Clock.awake.now(io).toMilliseconds();
+    }
 
     pub fn init() Environment {
         return .{ .theme = themes.BuiltIn.default.load() };
@@ -228,7 +238,10 @@ pub const Environment = struct {
             .focus => |on| if (!on) {
                 self.low_battery = .none;
             },
-            .tick, .sync, .hold, .level, .screenshot, .modifiers, .media => {},
+            .tick => |elapsed_ms| if (self.manual_ms) |*time| {
+                time.* += elapsed_ms;
+            },
+            .sync, .hold, .level, .screenshot, .modifiers, .media => {},
         }
     }
 
@@ -334,8 +347,9 @@ fn followBattery(app: anytype, environment: *Environment, now: i64) bool {
     if (@hasDecl(App, "screenWoke")) if (was_dark and !controls.is_dark) app.screenWoke();
     const is_empty = controls.isBatteryEmpty(now);
     if (is_empty) {
-        controls.battery.told();
-        if (@hasDecl(App, "batteryEmpty")) app.batteryEmpty();
+        // A request of the user that is on its way can still be refused.
+        const is_asked = if (@hasDecl(App, "batteryEmpty")) app.batteryEmpty() else true;
+        if (is_asked) controls.battery.told() else controls.battery.startOver(now);
     }
     const warning = controls.battery.warning;
     const is_hidden = @hasDecl(App, "hidesBattery") and app.hidesBattery(warning);
@@ -376,6 +390,7 @@ fn isSystemsKey(environment: *const Environment, key: events.KeyEvent) bool {
 
 /// Passes events to the app and presents its frames, until it quits or the host has gone.
 fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual_clock: bool) !void {
+    environment.manual_ms = if (manual_clock) 0 else null;
     const App = std.meta.Child(@TypeOf(app));
     const has_ticks = comptime @hasDecl(App, "tick");
     const keeps_open = comptime @hasDecl(App, "left");
@@ -393,20 +408,26 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var notice: ?Notice = null;
     // What the last frame says about the battery.
     var warning: events.LowBattery = .none;
-    // The time that "tick" events have brought, where they are the clock.
-    var manual_ms: i64 = 0;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
     var syncs: usize = 0;
     while (true) {
-        const now = if (manual_clock) manual_ms else std.Io.Clock.awake.now(io).toMilliseconds();
+        const now = environment.now(io);
         if (notice) |shown| if (now >= shown.until) {
             notice = null;
             needs_frame = true;
         };
         // The system's own screens go dark too.
-        if (controlsOf(app)) |controls| _ = controls.followIdle(now, false);
+        if (controlsOf(app)) |controls| {
+            const was_dark = controls.is_dark;
+            _ = controls.followIdle(now, false);
+            // An earlier try to turn it on had failed.
+            if (was_dark and !controls.is_dark) {
+                if (@hasDecl(App, "screenWoke")) app.screenWoke();
+                needs_frame = true;
+            }
+        }
         if (followBattery(app, environment, now)) needs_frame = true;
         if (!std.meta.eql(environment.low_battery, warning)) {
             // The reminder gets the keys from here, and the app the releases of those it saw. The system still times an Esc or Tab
@@ -417,7 +438,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             }
             // It went without an Enter that came through here. On Linux that Enter can still wait: an app hears of it from the system
             // too, and that may come first. It must not choose what was behind the reminder.
-            if (warning == .reminder and environment.low_battery != .reminder) host.ignorePresses(io);
+            if (warning == .reminder and environment.low_battery != .reminder) {
+                host.ignorePresses(io);
+                // Nor must a key that went down on the reminder and is still down, by its repeats.
+                _ = held.handOver();
+            }
             warning = environment.low_battery;
             needs_frame = true;
         }
@@ -478,8 +503,10 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (notice) |shown| if (!manual_clock) {
             timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
         };
-        if (warning == .count and controlsOf(app) != null and !manual_clock)
-            timeout_ms = @min(timeout_ms orelse battery_step_ms, battery_step_ms);
+        if (controlsOf(app)) |controls| if (!manual_clock) {
+            if (warning == .count) timeout_ms = @min(timeout_ms orelse battery_step_ms, battery_step_ms);
+            if (controls.idleWait(now)) |wait_ms| timeout_ms = @min(timeout_ms orelse wait_ms, wait_ms);
+        };
         if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
         if (settling != .nothing) {
@@ -492,7 +519,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             else => return err,
         } orelse continue;
         if (event == .key) if (controlsOf(app)) |controls| if (controls.wakes(event.key, now)) {
-            if (@hasDecl(App, "screenWoke")) app.screenWoke();
+            if (@hasDecl(App, "screenWoke")) if (!controls.is_dark) app.screenWoke();
             needs_frame = true;
             continue;
         };
@@ -501,7 +528,6 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // Programs that run in the background get the time and the state from here.
         if (keeps_open) child.share(io, host, event, false);
         if (event == .sync) syncs += 1;
-        if (event == .tick) manual_ms += event.tick;
         if (event == .focus) {
             hidden = !event.focus;
             hold = null;
@@ -561,7 +587,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             if (at > before and try tickApp(io, host, environment, &held, app, @intCast(at - before))) return;
         };
         const is_press = event == .key and event.key.phase() == .press;
-        const is_covered = event == .key and event.key.down and host.isCovered(io);
+        // An app that was busy may see a key only after the count, which had covered the app when it went down.
+        const is_covered = event == .key and event.key.down and (host.isCovered(io) or host.wasCovered(io));
         // Whoever took the press gets the rest of the key, or a tap would look like a hold: its release can come after the count,
         // or while the help is open.
         if (@hasDecl(App, "coveredKey")) if (event == .key and if (is_press) is_covered else held.isCovered(event.key.key)) {
@@ -1024,6 +1051,12 @@ test "the reminder of the battery takes the keys until Enter, and the other warn
     , &listener));
     listener = .{};
     try std.testing.expectEqualStrings("a+b+", try listen("low_battery low\nkey down a\nlow_battery count 9\nkey down b\n", &listener));
+    // The charger or a lower charge ends it while a key is down. Its repeats belong to nobody then.
+    for ([_][]const u8{ "low_battery none\n", "low_battery low\n", "low_battery count 15\n" }) |next| {
+        var lines: [160]u8 = undefined;
+        listener = .{};
+        try std.testing.expectEqualStrings("a+a-", try listen(try std.fmt.bufPrint(&lines, "low_battery reminder 6\nkey down x\n{s}key repeat x\nkey repeat x\nkey up x\nkey down a\nkey up a\n", .{next}), &listener));
+    }
     // The system says it too, after the app has closed it.
     listener = .{};
     try std.testing.expectEqualStrings("e+e-", try listen("low_battery reminder 15\nkey down enter\nkey up enter\nlow_battery none\nkey down enter\nkey up enter\n", &listener));
@@ -1037,6 +1070,8 @@ const Owner = struct {
     told: ?events.Level = null,
     leaves: usize = 0,
     empties: usize = 0,
+    /// How often it can't ask yet, as while another request is on its way.
+    refusals: usize = 0,
     hides: bool = false,
 
     pub fn handleKey(self: *Owner, event: events.KeyEvent) Action {
@@ -1059,8 +1094,9 @@ const Owner = struct {
         self.told = level;
     }
 
-    pub fn batteryEmpty(self: *Owner) void {
+    pub fn batteryEmpty(self: *Owner) bool {
         self.empties += 1;
+        return self.empties > self.refusals;
     }
 
     pub fn hidesBattery(self: *const Owner, _: events.LowBattery) bool {
@@ -1082,6 +1118,12 @@ test "the system turns the device off once when the count is over, and never on 
         try std.testing.expectEqualStrings(case.heard, try listen(case.lines, &owner));
         try std.testing.expectEqual(case.empties, owner.empties);
     }
+    // While another request is on its way the count starts over, and the system is told again.
+    var busy: Owner = .{ .refusals = 2 };
+    _ = try listen("battery 3\ntick 15000\ntick 14999\n", &busy);
+    try std.testing.expectEqual(1, busy.empties);
+    _ = try listen("battery 3\ntick 15000\ntick 15000\ntick 60000\n", &busy);
+    try std.testing.expectEqual(3, busy.empties);
     // A screen that hides the reminder keeps its keys, and the reminder waits.
     var owner: Owner = .{ .hides = true };
     try std.testing.expectEqualStrings("a", try listen("battery 15\nkey down a\n", &owner));
@@ -1607,6 +1649,9 @@ test "on Linux the Enter that closes the reminder reaches nothing behind it, als
     const enter = 28;
     const letter = 30;
     const Record = struct { u16, i32 };
+    // The A 60 times, and then Enter.
+    var many: [122]Record = undefined;
+    for (&many, 0..) |*record, index| record.* = .{ if (index < 120) letter else enter, @intCast((index + 1) % 2) };
     const Case = struct { lines: []const u8, keys: []const Record, heard: []const u8 = "" };
     for ([_]Case{
         // Without a reminder they are the app's.
@@ -1615,13 +1660,15 @@ test "on Linux the Enter that closes the reminder reaches nothing behind it, als
         // The charge fell on, or another key waits. A held one gives neither repeats nor a release.
         .{ .lines = "low_battery reminder 6\nlow_battery low\n", .keys = &.{ .{ letter, 1 }, .{ letter, 0 }, .{ enter, 1 }, .{ enter, 2 }, .{ enter, 0 } } },
         .{ .lines = "low_battery reminder 15\nlow_battery count 15\n", .keys = &.{ .{ enter, 1 }, .{ enter, 2 } } },
+        // More than one read of the keyboard can take.
+        .{ .lines = "low_battery reminder 15\nlow_battery none\n", .keys = &many },
     }) |case| {
         errdefer std.debug.print("{s}\n", .{case.lines});
         var directory = std.testing.tmpDir(.{});
         defer directory.cleanup();
         // Both wait when the app looks: an app that was busy finds them so.
         try directory.dir.writeFile(io, .{ .sub_path = "control", .data = case.lines });
-        var records: [8][24]u8 = undefined;
+        var records: [128][24]u8 = undefined;
         for (case.keys, records[0..case.keys.len]) |key, *record| record.* = keyRecord(1_700_000_000_000, key[0], key[1]);
         try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = @ptrCast(records[0..case.keys.len]) });
         const control = try directory.dir.openFile(io, "control", .{});
@@ -1645,6 +1692,49 @@ test "on Linux the Enter that closes the reminder reaches nothing behind it, als
         try loop(io, &host, &environment, &listener, false);
         try std.testing.expectEqualStrings(case.heard, listener.heard[0..listener.count]);
     }
+}
+
+test "a key that went down behind the count does nothing, also when the app was busy until the count had gone" {
+    if (!@import("linux.zig").has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    const esc = 1;
+    const enter = 28;
+    const letter = 30;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/frame", .{folder_buffer[0..try directory.dir.realPath(io, &folder_buffer)]});
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    try map.put("CARDPUTER_FB", path);
+    const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+    const real_ms = std.Io.Clock.real.now(io).toMilliseconds();
+    // The count had the display from 9 until 5 seconds ago.
+    cover.write(io, &map, .{ .from_ms = awake_ms - 9000, .until_ms = awake_ms - 5000 });
+    var records: [10][24]u8 = undefined;
+    // The letter goes down before, and comes up behind it. The Esc is a tap that an app of the system gets at its release.
+    for ([_]struct { i64, u16, i32 }{
+        .{ -10_000, letter, 1 }, .{ -8000, letter, 0 }, .{ -7000, enter, 1 }, .{ -6900, enter, 0 }, .{ -5100, esc, 1 },
+        .{ -4900, esc, 0 },      .{ -3000, esc, 1 },    .{ -2900, esc, 0 },   .{ -2000, enter, 1 }, .{ -1900, enter, 0 },
+    }, &records) |key, *record| record.* = keyRecord(real_ms + key[0], key[1], key[2]);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = @ptrCast(&records) });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    const display = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer display.close(io);
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = display, .stride = canvases.width * 2 },
+        .input = .{ .file = keys },
+        .decoder = .{ .layout = .us },
+        .zone = .utc,
+        .environment = &map,
+        .hold_back = .{},
+    } };
+    var environment: Environment = .init();
+    var listener: Listener = .{};
+    try loop(io, &host, &environment, &listener, false);
+    try std.testing.expectEqualStrings("a+a-e+e-e+e-", listener.heard[0..listener.count]);
 }
 
 /// An app for the test of view: a title, a line of text and a hint.

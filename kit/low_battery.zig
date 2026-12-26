@@ -75,6 +75,12 @@ pub const Watch = struct {
         self.warning = .low;
     }
 
+    /// Another request to turn off or to restart is on its way. The count begins again.
+    pub fn startOver(self: *Watch, now_ms: i64) void {
+        self.warning = .{ .count = count_ms / 1000 };
+        self.counts_from = now_ms;
+    }
+
     /// The battery didn't confirm its charge at the end of the count.
     pub fn doubt(self: *Watch, now_ms: i64) void {
         self.* = .{ .waits_until = now_ms + doubt_ms };

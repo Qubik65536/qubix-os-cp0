@@ -101,7 +101,8 @@ One event is one line on standard input. [event.zig](../../../kit/event.zig) is 
   [tour example](11-first-start.md#the-walkthrough-on-the-device).
 - **Modifiers:** An app that wants to show them has `pub fn modifiersChanged(self: *App, modifiers: kit.Modifiers) void`, in Zig only. Fn is the field
   `function`. Out of the front it isn't called, so set your copy to `.{}` in `focused`. A `kit.MenuApp` doesn't pass it on to its pages.
-- **Tests** set `QUBIX_CLOCK=manual`. Then time passes only with `tick`, and with `sync` the frames are the same every time.
+- **Tests** set `QUBIX_CLOCK=manual`. Then time passes only with `tick`, and with `sync` the frames are the same every time. This holds for ticks, notices, the screen timeout and the battery, on Home and with an app in front.
+  Real time goes on for what belongs to a program that runs: how long Esc or Tab is held over it, and how long it may take to quit.
 
 This opens the first tile without the emulator, and leaves the last frame in `frame.rgb565`:
 

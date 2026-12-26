@@ -39,6 +39,13 @@ const Count = struct {
     /// What it has drawn last, and what somebody else had drawn before that. Null before the first.
     own: ?[]u8 = null,
     others: ?[]u8 = null,
+    /// Since when it has the display, and for whom it notes that. See cover.zig of the kit.
+    from_ms: i64 = 0,
+    environment: *const std.process.Environ.Map,
+
+    fn note(self: *const Count) void {
+        kit.cover.write(self.io, self.environment, .{ .from_ms = self.from_ms, .until_ms = @intCast(kit.leaving.Request.nowMs(self.io)) });
+    }
 
     /// Keeps what is on the display, if it isn't its own. Returns whether it is its own.
     fn look(self: *Count) !bool {
@@ -58,6 +65,8 @@ const Count = struct {
         self.own = frames[0][0..canvas.frameSize()];
         canvas.encodeRgb565(self.own.?);
         try self.framebuffer.present(self.io, self.own.?);
+        // Each time, for the case that nothing can be written at the end.
+        self.note();
     }
 
     /// Ends the count. Only in the last step of Linux is the card really closing.
@@ -66,6 +75,8 @@ const Count = struct {
             self.power.is_last = true;
             return self.draw();
         }
+        // Before the lock goes, so that no app looks for the note too early.
+        defer self.note();
         if (try self.look()) try self.framebuffer.present(self.io, self.others orelse return);
     }
 };
@@ -99,6 +110,7 @@ pub fn run(init: std.process.Init, text: []const u8) !void {
     var count: Count = .{
         .io = io,
         .framebuffer = &framebuffer,
+        .environment = init.environ_map,
         .power = .{ .io = io, .program = null, .stage = .leaving, .choice = request.choice, .theme = request.theme },
     };
     // The count of a request before this one can still be ending. It puts the frame of Qubix OS back first.
@@ -106,6 +118,7 @@ pub fn run(init: std.process.Init, text: []const u8) !void {
         try wait(other_ms);
         if (kit.stopping.isAsked() or request.waitedMs(kit.leaving.Request.nowMs(io)) >= kit.leaving.patience_ms) return;
     }
+    count.from_ms = @intCast(kit.leaving.Request.nowMs(io));
     while (!kit.stopping.isAsked()) {
         count.power.waited_ms = request.waitedMs(kit.leaving.Request.nowMs(io));
         if (count.power.waited_ms >= kit.leaving.patience_ms) return count.finish(false);
@@ -148,6 +161,11 @@ test "a count that is taken back leaves the display to the others, and only the 
     }
     try std.testing.expect(!isLastStep(io, "/no/such/file"));
 
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    try environment.put("CARDPUTER_FB", try std.fmt.bufPrint(&path_buffer, "{s}/display", .{folder_buffer[0..try directory.dir.realPath(io, &folder_buffer)]}));
     const Shown = struct {
         var frame: [kit.max_frame_size]u8 = undefined;
     };
@@ -164,7 +182,7 @@ test "a count that is taken back leaves the display to the others, and only the 
                 try std.testing.expect(std.mem.allEqual(u8, seen, value));
             }
         }.run;
-        const start: Count = .{ .io = io, .framebuffer = &framebuffer, .power = .{ .io = io, .program = null, .stage = .leaving, .choice = choice } };
+        const start: Count = .{ .io = io, .framebuffer = &framebuffer, .environment = &environment, .from_ms = 7, .power = .{ .io = io, .program = null, .stage = .leaving, .choice = choice } };
         // Nobody draws in between.
         var count = start;
         @memset(shown, 1);
@@ -173,8 +191,12 @@ test "a count that is taken back leaves the display to the others, and only the 
             count.power.waited_ms = @intCast(second * 1000);
             try count.draw();
         }
+        const before_ms: i64 = @intCast(kit.leaving.Request.nowMs(io));
         try count.finish(false);
         try expectShown(&framebuffer, 1);
+        // The apps under it learn until when it had the display.
+        const span = kit.cover.read(io, &environment).?;
+        try std.testing.expect(span.from_ms == 7 and span.until_ms >= before_ms);
         // Qubix OS says why it failed, and the count covers it once more before it ends.
         count = start;
         try count.draw();

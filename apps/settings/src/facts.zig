@@ -65,14 +65,15 @@ pub const Facts = struct {
         return std.mem.trim(u8, std.Io.Dir.cwd().readFile(self.io, whole, buffer) catch return "", " \n\x00");
     }
 
-    /// Takes what the driver of the battery says about it, in millionths and tenths.
-    fn takeBattery(self: *Facts, text: []const u8) void {
-        const charge = number(text, "POWER_SUPPLY_CAPACITY");
+    /// Takes what the driver of the battery says about it, in millionths and tenths. The charge is what the top of the screen shows, or
+    /// null when nobody knows it: a number that the driver still has would contradict that.
+    fn takeBattery(self: *Facts, text: []const u8, charge: ?u8) void {
         const status = word(text, "POWER_SUPPLY_STATUS") orelse "";
         const current = number(text, "POWER_SUPPLY_CURRENT_NOW");
-        if (charge) |percent| self.put("Charge", "{d}%", .{percent});
-        if (status.len > 0) self.put("State", "{s}", .{status});
-        if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| if (flow < -1000) {
+        if (charge) |percent| self.put("Charge", "{d}%", .{percent}) else self.put("Charge", "Unknown", .{});
+        const is_there = number(text, "POWER_SUPPLY_PRESENT") orelse 1 == 1;
+        if (!is_there) self.put("State", "Not There", .{}) else if (status.len > 0) self.put("State", "{s}", .{status});
+        if (charge != null) if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| if (flow < -1000) {
             const minutes: u64 = @intCast(@divTrunc(now * 60, -flow));
             self.put("Lasts About", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
         };
@@ -94,7 +95,8 @@ pub const Facts = struct {
         var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies, &name) orelse return, .{}) catch return;
         defer supply.close(self.io);
         var buffer: [2048]u8 = undefined;
-        self.takeBattery(supply.readFile(self.io, "uevent", &buffer) catch return);
+        const reading = kit.battery.read(self.io, supplies);
+        self.takeBattery(supply.readFile(self.io, "uevent", &buffer) catch "", if (reading) |found| found.percent else null);
     }
 
     fn takeSpace(self: *Facts, name: []const u8, space: kit.apt.Space) void {
@@ -146,7 +148,7 @@ pub const Facts = struct {
     fn showSample(self: *Facts) void {
         switch (self.subject) {
             .battery => self.takeBattery("POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=78\nPOWER_SUPPLY_VOLTAGE_NOW=3962000\nPOWER_SUPPLY_CURRENT_NOW=-212000\nPOWER_SUPPLY_TEMP=271\n" ++
-                "POWER_SUPPLY_CHARGE_NOW=1134000\nPOWER_SUPPLY_CHARGE_FULL=1454000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n"),
+                "POWER_SUPPLY_CHARGE_NOW=1134000\nPOWER_SUPPLY_CHARGE_FULL=1454000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n", 78),
             .storage => {
                 self.takeSpace("Card", .{ .total = 30_400_000_000, .free = 20_200_000_000 });
                 self.takeSpace("Start Partition", .{ .total = 528_000_000, .free = 436_000_000 });
@@ -217,10 +219,10 @@ test "the battery's readings in units that people know" {
     facts.open(.battery);
     const expected = [_][2][]const u8{ .{ "Charge", "78%" }, .{ "Lasts About", "5 h 20 min" }, .{ "Voltage", "3.96 V" }, .{ "Current", "-212 mA" }, .{ "Temperature", "27.1 C" }, .{ "Full Charge", "1454 mAh" }, .{ "Of a New Battery", "96%" }, .{ "Charge Cycles", "12" } };
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
-    // A charging battery lasts no time, and a silent driver gives no rows.
+    // A charging battery lasts no time, and what the driver doesn't say gives no rows.
     facts.count = 0;
-    facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n");
-    try std.testing.expectEqual(1, facts.count);
+    facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n", 40);
+    try std.testing.expectEqual(2, facts.count);
 }
 
 test "the device's facts come from Linux's files" {
@@ -228,7 +230,7 @@ test "the device's facts come from Linux's files" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
-    for ([_][]const u8{ "etc", "proc/device-tree", "proc/sys/kernel", "sys/class/power_supply/gauge", "sys/class/power_supply/another" }) |path| try directory.dir.createDirPath(io, path);
+    for ([_][]const u8{ "etc", "proc/device-tree", "proc/sys/kernel", "sys/class/power_supply/bq27220-0", "sys/class/power_supply/another" }) |path| try directory.dir.createDirPath(io, path);
     const files = [_][2][]const u8{
         .{ "etc/hostname", "sample-device\n" },
         .{ "etc/os-release", "NAME=Debian\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n" },
@@ -236,8 +238,11 @@ test "the device's facts come from Linux's files" {
         .{ "proc/sys/kernel/osrelease", "6.18.39\n" },
         .{ "proc/meminfo", "MemTotal:         361392 kB\nMemFree: 1 kB\n" },
         .{ "proc/uptime", "7384.35 1.0\n" },
-        .{ "sys/class/power_supply/gauge/type", "Battery\n" },
-        .{ "sys/class/power_supply/gauge/uevent", "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=63\n" },
+        .{ "sys/class/power_supply/bq27220-0/type", "Battery\n" },
+        .{ "sys/class/power_supply/bq27220-0/present", "1\n" },
+        .{ "sys/class/power_supply/bq27220-0/capacity", "63\n" },
+        .{ "sys/class/power_supply/bq27220-0/status", "Discharging\n" },
+        .{ "sys/class/power_supply/bq27220-0/uevent", "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_PRESENT=1\nPOWER_SUPPLY_CAPACITY=63\nPOWER_SUPPLY_CHARGE_NOW=900000\nPOWER_SUPPLY_CURRENT_NOW=-100000\nPOWER_SUPPLY_VOLTAGE_NOW=3900000\n" },
         // The battery of a keyboard.
         .{ "sys/class/power_supply/another/type", "Battery\n" },
         .{ "sys/class/power_supply/another/scope", "Device\n" },
@@ -251,4 +256,17 @@ test "the device's facts come from Linux's files" {
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
     facts.open(.battery);
     try std.testing.expectEqualStrings("63%", valueOf(&facts, "Charge").?);
+    try std.testing.expectEqualStrings("9 h 0 min", valueOf(&facts, "Lasts About").?);
+    // The page agrees with the top of the screen when the battery doesn't answer in full, and still shows what may help.
+    for ([_][2][]const u8{ .{ "capacity", "101\n" }, .{ "status", "Unknown\n" }, .{ "present", "0\n" } }) |file| {
+        var path: [64]u8 = undefined;
+        try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&path, "sys/class/power_supply/bq27220-0/{s}", .{file[0]}), .data = file[1] });
+        facts.open(.battery);
+        try std.testing.expectEqualStrings("Unknown", valueOf(&facts, "Charge").?);
+        try std.testing.expect(valueOf(&facts, "Lasts About") == null);
+        try std.testing.expectEqualStrings("3.90 V", valueOf(&facts, "Voltage").?);
+    }
+    try directory.dir.writeFile(io, .{ .sub_path = "sys/class/power_supply/bq27220-0/uevent", .data = "POWER_SUPPLY_PRESENT=0\nPOWER_SUPPLY_STATUS=Discharging\n" });
+    facts.open(.battery);
+    try std.testing.expectEqualStrings("Not There", valueOf(&facts, "State").?);
 }

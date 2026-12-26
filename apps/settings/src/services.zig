@@ -112,6 +112,8 @@ pub const Wanted = union(enum) {
 
 const Step = enum { nothing, clock, network, adb, launcher };
 
+const not_here = "The emulator doesn't do that.";
+
 pub const Services = struct {
     io: std.Io = undefined,
     /// Invented values that change in memory alone, in the emulator and in pictures.
@@ -127,8 +129,8 @@ pub const Services = struct {
     is_leaving: bool = false,
     /// Why the last change failed.
     problem: kit.Text(120) = .{},
-    /// What asks Linux to turn off, and how long it may take. The tests have others.
-    leaver: []const u8 = "systemctl",
+    /// What asks Linux to turn off, or null in the emulator, and how long it may take. The tests have others.
+    leaver: ?[]const u8 = "systemctl",
     answer_ms: u32 = kit.leaving.answer_ms,
 
     /// Invented values for pictures.
@@ -195,10 +197,13 @@ pub const Services = struct {
             .zone => |zone| self.state.zone.set(zone),
             .time => {},
             .starts_qubix => |on| self.state.starts_qubix = on,
-            .stock_launcher, .restart, .power_off => self.problem.set("The emulator doesn't do that."),
+            .stock_launcher, .restart, .power_off => self.problem.set(not_here),
         };
         switch (wanted) {
-            .restart, .power_off => if (kit.leaving.isCounting(self.io, self.change.processes)) return self.problem.set(kit.leaving.still_ending),
+            .restart, .power_off => {
+                if (self.leaver == null) return self.problem.set(not_here);
+                if (kit.leaving.isCounting(self.io, self.change.processes)) return self.problem.set(kit.leaving.still_ending);
+            },
             else => {},
         }
         var words: [6][]const u8 = undefined;
@@ -217,7 +222,7 @@ pub const Services = struct {
             .time => |time| &.{ "timedatectl", "set-time", time },
             .starts_qubix => |on| &.{ "qubix", "launcher", "set", if (on) "qubix" else "stock" },
             .stock_launcher => &.{ "qubix", "launcher", "open", "stock" },
-            .restart, .power_off => &.{self.leaver},
+            .restart, .power_off => &.{self.leaver.?},
         };
         for (parts) |part| if (part.len > 0) {
             words[count] = part;

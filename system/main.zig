@@ -108,9 +108,9 @@ pub fn main(init: std.process.Init) !void {
     removing.start();
     system.removing = &removing;
     system.all.removed = removing.removed();
-    // Nor does it turn the computer off.
+    // Nor does it turn the computer off, whatever else it may use there.
     power = .{ .io = init.io };
-    if (!may_use_hardware) power.program = null;
+    if (!kit.hardware.mayTurnOff(init.environ_map)) power.program = null;
     system.power = &power;
     // The panel shows the volume and the brightness that the device has, whatever was stored.
     controls = .init(init.io, init.environ_map, settings, &system.values);

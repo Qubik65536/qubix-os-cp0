@@ -22,20 +22,23 @@ const Battery = struct {
     pub fn view(_: *const Battery, ui: *kit.Ui) void {
         ui.hint("Esc", "Back");
         const status = ui.status;
-        // The charge sits a frame's width inside the frame.
-        const charge = ui.box().widthPercent(status.battery).fillHeight().background(if (status.battery <= low) .highlight else .main);
+        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` is an old charge.
+        const charge = ui.box().widthPercent(if (status.battery_unknown) 0 else status.battery).fillHeight().background(if (status.battery <= low) .highlight else .main);
         const body = ui.box().size(body_width, body_height).border(.main).borderWidth(frame_width).padding(.small).child(charge);
+        // The clock font has digits and the colon only, so the sign is in the system font.
+        const number = if (status.battery_unknown) ui.text("--%").color(.name) else ui.row().alignment(.end).children(.{
+            ui.textf("{d}", .{status.battery}).font(.clock).color(.name),
+            ui.text("%").color(.name),
+        });
+        // A full battery takes no current on the charger.
+        const state = if (status.battery_unknown) "No Answer" else if (status.charging) "Charging" else if (status.plugged) "Plugged In" else "On Battery";
         ui.add(ui.column().padding(.medium).gap(.large).children(.{
             ui.row().alignment(.center).children(.{
                 body,
                 ui.box().size(terminal_width, terminal_height).background(.main),
-                // The clock font has digits and the colon only, so the sign is in the system font.
-                ui.row().alignment(.end).paddingLeft(.large).children(.{
-                    ui.textf("{d}", .{status.battery}).font(.clock).color(.name),
-                    ui.text("%").color(.name),
-                }),
+                ui.row().paddingLeft(.large).children(.{number}),
             }),
-            ui.text(if (status.charging) "Charging" else "On Battery"),
+            ui.text(state),
             ui.text("Change both in the emulator panel.").wrap(),
         }));
     }

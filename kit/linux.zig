@@ -15,6 +15,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const battery = @import("battery.zig");
+const cover = @import("cover.zig");
 const canvases = @import("canvas.zig");
 const cap_record = @import("cap_record.zig");
 const events = @import("event.zig");
@@ -48,6 +49,17 @@ const key_type = 1;
 
 /// EVIOCGKEY of input.h: which keys are down now.
 const keys_down_request = 0x8000_4518 | @as(u32, @sizeOf(keyboard.KeysDown)) << 16;
+
+/// EVIOCSCLOCKID of input.h: which clock gives the times of the keys. Linux takes the one that the network can set otherwise.
+const clock_request = 0x4004_45a0;
+
+/// Asks the keyboard for times on the awake clock. False where the input is no keyboard of Linux.
+fn useAwakeClock(file: std.Io.File) bool {
+    if (builtin.os.tag != .linux) return false;
+    const linux = std.os.linux;
+    const clock: c_int = @intCast(@backingInt(linux.CLOCK.MONOTONIC));
+    return linux.errno(linux.ioctl(file.handle, clock_request, @intFromPtr(&clock))) == .SUCCESS;
+}
 
 /// The keys that are down now, or null where the input is no keyboard of Linux, such as a pipe.
 fn keysDown(file: std.Io.File) ?keyboard.KeysDown {
@@ -152,7 +164,6 @@ pub const Framebuffer = struct {
 
 /// What Linux knows about the device.
 const State = struct {
-    // The charger goes first. A low charge that came before it would look like a battery without one, and bring a warning.
     charging: bool = false,
     plugged: bool = false,
     /// Null while nobody knows it.
@@ -165,6 +176,12 @@ const State = struct {
 
     /// Brings `self` one step closer to `current` and returns that step as an event.
     fn nextChange(self: *State, current: State) ?Event {
+        // The three of the battery come one by one, and are followed in between. So the charger goes first when it comes, and last when
+        // it goes: the new charge without the charger, or the old one, could look like an empty battery.
+        if (!current.charging and !current.plugged and !std.meta.eql(self.battery, current.battery)) {
+            self.battery = current.battery;
+            return .{ .battery = current.battery };
+        }
         inline for (comptime std.meta.fieldNames(State)) |field| {
             const value = @field(current, field);
             if (!std.meta.eql(@field(self, field), value)) {
@@ -388,8 +405,12 @@ pub const Linux = struct {
     read_at: i64 = 0,
     /// How often in a row the battery didn't answer. The first look has no charge from before to keep.
     missed_readings: u8 = 1,
-    /// How many of the records that wait can't press a key any more.
-    ignored_records: usize = 0,
+    /// The presses until this moment do nothing, on the awake clock, as long as the keyboard has had more to read since then.
+    ignored_until: ?i64 = null,
+    /// When the key of the last event went down, on the awake clock. Null for a release, a repeat and a file without times.
+    pressed_at: ?i64 = null,
+    /// The keyboard gives its times on the awake clock, and not on the one that the network sets.
+    has_awake_times: bool = false,
     repeater: Repeater = .{},
     /// Only in an app that the system opened, which times Esc and Tab on the same keyboard.
     hold_back: ?HoldBack = null,
@@ -414,6 +435,7 @@ pub const Linux = struct {
             .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
             .settings_path = settings.path(environment, &settings_buffer),
         };
+        linux.has_awake_times = useAwakeClock(linux.input.file);
         linux.readSettings(io);
         return linux;
     }
@@ -477,7 +499,7 @@ pub const Linux = struct {
     /// Drops the keys that have arrived and not been read: they were meant for another app. Then takes
     /// the modifiers from Linux, as some may have changed while the system had the keyboard for itself.
     fn dropKeys(self: *Linux, io: std.Io) void {
-        self.ignored_records = 0;
+        self.ignored_until = null;
         self.dropRead();
         // A few reads at most: the keyboard sends little.
         for (0..16) |_| {
@@ -492,11 +514,29 @@ pub const Linux = struct {
     /// Lets the presses that have arrived do nothing: they were meant for what has just gone from the screen. Their releases, and those
     /// of keys from before, still come, so that nothing looks held.
     pub fn ignorePresses(self: *Linux, io: std.Io) void {
-        // One read takes all that a person has typed since the last frame.
-        if (firstReady(&.{self.input.file}, 0) catch null != null) _ = self.input.fill(io, .none) catch {};
-        self.ignored_records = self.input.unread().len / record_size;
+        self.ignored_until = std.Io.Clock.awake.now(io).toMilliseconds();
         // An Esc or Tab that is held back comes at its release, and is a press from before too.
         if (self.hold_back) |*back| back.pending = null;
+    }
+
+    /// The time of a record on the awake clock.
+    fn awakeTime(self: *const Linux, io: std.Io, at_ms: ?i64) ?i64 {
+        const time = at_ms orelse return null;
+        if (self.has_awake_times) return time;
+        const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+        return fromReal(time, awake_ms, std.Io.Clock.real.now(io).toMilliseconds());
+    }
+
+    /// Never later than it was, or a press from before a moment would count as one after it. The two clocks are cut to milliseconds at
+    /// different points, and the awake one has to be read first.
+    fn fromReal(time_ms: i64, awake_ms: i64, real_ms: i64) i64 {
+        return awake_ms - (real_ms + 1 - time_ms);
+    }
+
+    /// Whether the count had the display when the key of the last event went down.
+    pub fn wasCovered(self: *const Linux, io: std.Io) bool {
+        const at_ms = self.pressed_at orelse return false;
+        return if (cover.read(io, self.environment)) |span| span.has(at_ms) else false;
     }
 
     /// The next of the system's lines that has arrived whole, as an event.
@@ -547,6 +587,7 @@ pub const Linux = struct {
     /// held key or the next look at the state of the device.
     pub fn next(self: *Linux, io: std.Io, timeout_ms: ?i64) !?Event {
         if (stopping.isAsked()) return error.EndOfStream;
+        self.pressed_at = null;
         if (self.hold_back) |*back| if (back.takeRelease()) |release| return .{ .key = release };
         const now_ms = std.Io.Clock.real.now(io).toMilliseconds();
         // Also when the clock was set back.
@@ -555,6 +596,7 @@ pub const Linux = struct {
         if (self.controlEvent(io)) |event| return event;
         if (self.modifiersEvent()) |event| return event;
 
+        if (self.input.unread().len == 0 and self.ignored_until != null and firstReady(&.{self.input.file}, 0) catch null == null) self.ignored_until = null;
         if (self.input.unread().len < record_size) {
             const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
             // An app that was busy, such as while it saved a file, may find the release of the key
@@ -591,14 +633,21 @@ pub const Linux = struct {
         const value = std.mem.readInt(i32, record[20..24], .little);
         const at_ms = recordTime(record);
         self.input.skip(record_size);
-        const is_ignored = self.ignored_records > 0;
-        self.ignored_records -|= 1;
         if (kind != key_type) return null;
         const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+        // Without times, all that waited is read before the first moment with nothing to read.
+        if (self.ignored_until) |until| if ((self.awakeTime(io, at_ms) orelse until) > until) {
+            self.ignored_until = null;
+        };
+        const is_ignored = self.ignored_until != null;
         const event = self.keyEvent(code, value, awake_ms) orelse return self.modifiersEvent();
         if (is_ignored and event.down) return null;
+        const pending = if (self.hold_back) |back| back.pending else null;
         // The time Linux gave the key, so that a slow frame can't make a tap look held.
-        return .{ .key = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null };
+        const given = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null;
+        // An Esc or Tab that was held back comes at its release, and went down before.
+        self.pressed_at = if (given.phase() != .press) null else self.awakeTime(io, if (event.down) at_ms else if (pending) |held| held.at_ms else null);
+        return .{ .key = given };
     }
 };
 
@@ -623,12 +672,21 @@ test "a battery that is silent twice in a row has no charge, and none from the s
     try std.testing.expect(state.battery == null and state.plugged);
 }
 
-test "the charger is reported before the charge" {
-    var reported: State = .{};
-    const current: State = .{ .battery = 15, .plugged = true };
-    try std.testing.expectEqual(Event{ .plugged = true }, reported.nextChange(current).?);
-    try std.testing.expectEqual(Event{ .battery = 15 }, reported.nextChange(current).?);
-    try std.testing.expectEqual(null, reported.nextChange(current));
+test "no step from one reading to the next looks like an empty battery" {
+    const low_battery = @import("low_battery.zig");
+    const charges = [_]?u8{ null, 2, 3, 4, 5, 60 };
+    for (charges) |before| for (charges) |after| for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, true } }) |was| for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, true } }) |is| {
+        var reported: State = .{ .battery = before, .charging = was[0], .plugged = was[1] };
+        const current: State = .{ .battery = after, .charging = is[0], .plugged = is[1] };
+        const isEmpty = struct {
+            fn check(state: State) bool {
+                return low_battery.isEmpty(state.battery orelse 100, state.charging or state.plugged);
+            }
+        }.check;
+        const is_allowed = isEmpty(reported) or isEmpty(current);
+        while (reported.nextChange(current)) |_| try std.testing.expect(is_allowed or !isEmpty(reported));
+        try std.testing.expectEqual(current, reported);
+    };
 }
 
 test "the signal becomes bars" {
@@ -808,6 +866,15 @@ test "a line of the system comes before a repeat, so a slow app still hears it" 
     try std.testing.expect(linux.repeater.held == null);
 }
 
+test "a time of the other clock never comes out later than it was" {
+    // In microseconds: when the key went down, how much later it is read, and how far the clocks are apart.
+    for ([_]i64{ 0, 400, 999 }) |pressed_us| for ([_]i64{ 0, 1, 700, 5000 }) |later_us| for ([_]i64{ 0, 300, 999 }) |apart_us| {
+        const now_us = pressed_us + later_us;
+        const found = Linux.fromReal(@divFloor(pressed_us + apart_us, 1000), @divFloor(now_us, 1000), @divFloor(now_us + apart_us, 1000));
+        try std.testing.expect(found <= @divFloor(pressed_us, 1000) and found >= @divFloor(pressed_us, 1000) - 2);
+    };
+}
+
 test "a press that is ignored does nothing, and the next one does" {
     if (!has_control) return error.SkipZigTest;
     const io = std.testing.io;
@@ -828,7 +895,10 @@ test "a press that is ignored does nothing, and the next one does" {
     // The A from before comes up. Tab is no tap, as its press did nothing.
     try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
     try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
-    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(before ++ waiting ++ keyRecord(at, 28, 1)) });
+    // A key that is pressed after that counts, also when it waits behind them.
+    const later = std.Io.Clock.real.now(io).toMilliseconds() + 1000;
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(before ++ waiting ++ keyRecord(at, 28, 1) ++ keyRecord(at, 28, 0) ++ keyRecord(later, 28, 1)) });
+    try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
     const enter = try nextKey(&linux, io);
     try std.testing.expect(enter.is(.enter) and enter.phase() == .press);
 }

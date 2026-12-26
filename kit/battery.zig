@@ -26,24 +26,16 @@ fn readText(io: std.Io, supply: Dir, name: []const u8, buffer: []u8) ?[]const u8
     return std.mem.trim(u8, text, " \n");
 }
 
-/// The name of the supply that is this device's battery: the gauge, or else the first battery that isn't one of another device.
+/// The name of the supply that is this device's gauge, or null without one. Every other battery counts as one of another device: not
+/// all of those say what they belong to, and an empty mouse must not turn this device off.
 pub fn find(io: std.Io, supplies: Dir, name: *[128]u8) ?[]const u8 {
-    var found: ?[]const u8 = null;
     var entries = supplies.iterate();
     while (entries.next(io) catch null) |entry| {
-        if (entry.name.len > name.len) continue;
-        const is_gauge = std.mem.startsWith(u8, entry.name, gauge_prefix);
-        if (found != null and !is_gauge) continue;
-        var supply = supplies.openDir(io, entry.name, .{}) catch continue;
-        defer supply.close(io);
-        var buffer: [32]u8 = undefined;
-        if (!std.mem.eql(u8, readText(io, supply, "type", &buffer) orelse continue, "Battery")) continue;
-        if (readText(io, supply, "scope", &buffer)) |scope| if (std.mem.eql(u8, scope, "Device")) continue;
+        if (entry.name.len > name.len or !std.mem.startsWith(u8, entry.name, gauge_prefix)) continue;
         @memcpy(name[0..entry.name.len], entry.name);
-        found = name[0..entry.name.len];
-        if (is_gauge) break;
+        return name[0..entry.name.len];
     }
-    return found;
+    return null;
 }
 
 /// Reads the battery, or null when it doesn't answer in full: a charge without its state could be that of a device on the charger.
@@ -52,8 +44,10 @@ pub fn read(io: std.Io, supplies: Dir) ?Reading {
     var supply = supplies.openDir(io, find(io, supplies, &name) orelse return null, .{}) catch return null;
     defer supply.close(io);
     var buffer: [32]u8 = undefined;
-    // Not every driver has this file.
-    if (readText(io, supply, "present", &buffer)) |present| if (!std.mem.eql(u8, present, "1")) return null;
+    // The driver of the gauge has all four files. One that can't be read says as little as one that says no.
+    for ([_][2][]const u8{ .{ "type", "Battery" }, .{ "present", "1" } }) |file| {
+        if (!std.mem.eql(u8, readText(io, supply, file[0], &buffer) orelse return null, file[1])) return null;
+    }
     const percent = std.fmt.parseInt(u8, readText(io, supply, "capacity", &buffer) orelse return null, 10) catch return null;
     if (percent > 100) return null;
     const State = enum { Charging, Discharging, @"Not charging", Full };
@@ -107,8 +101,10 @@ test "a battery that doesn't answer in full has no reading" {
     for ([_]Case{
         .{ .file = "status", .says = null },        .{ .file = "status", .says = "" },
         .{ .file = "status", .says = "Unknown\n" }, .{ .file = "present", .says = "0\n" },
-        .{ .file = "capacity", .says = null },      .{ .file = "capacity", .says = "\n" },
-        .{ .file = "capacity", .says = "-1\n" },    .{ .file = "capacity", .says = "101\n" },
+        .{ .file = "present", .says = null },       .{ .file = "type", .says = null },
+        .{ .file = "type", .says = "UPS\n" },       .{ .file = "capacity", .says = null },
+        .{ .file = "capacity", .says = "\n" },      .{ .file = "capacity", .says = "-1\n" },
+        .{ .file = "capacity", .says = "101\n" },
     }) |case| {
         var sample: Sample = .init();
         defer sample.deinit();
@@ -118,26 +114,36 @@ test "a battery that doesn't answer in full has no reading" {
             defer supply.close(Sample.io);
             try supply.deleteFile(Sample.io, case.file);
         }
+        // Nor does another battery stand in for it.
+        try sample.put("aa-keyboard", &.{ .{ "type", "Battery\n" }, .{ "present", "1\n" }, .{ "capacity", "3\n" }, .{ "status", "Discharging\n" } });
         try std.testing.expectEqual(null, read(Sample.io, sample.directory.dir));
     }
 }
 
-test "the battery of a keyboard or a mouse is not this device's" {
+test "a file of the gauge that can't be read is no answer" {
+    for ([_][]const u8{ "type", "present", "capacity", "status" }) |name| {
+        var sample: Sample = .init();
+        defer sample.deinit();
+        try sample.put("bq27220-0", &internal);
+        var supply = try sample.directory.dir.openDir(Sample.io, "bq27220-0", .{});
+        defer supply.close(Sample.io);
+        try supply.deleteFile(Sample.io, name);
+        // A folder of that name can be opened, but not read.
+        try supply.createDirPath(Sample.io, name);
+        try std.testing.expectEqual(null, read(Sample.io, sample.directory.dir));
+    }
+}
+
+test "the battery of a keyboard or a mouse is not this device's, whatever it says about itself" {
     // The names in both orders, as Linux promises none.
-    for ([_][]const u8{ "aa-keyboard", "zz-keyboard" }) |other| {
+    for ([_][]const u8{ "aa-keyboard", "zz-keyboard" }) |other| for ([_]?[]const u8{ "Device\n", "Unknown\n", null }) |scope| {
         var sample: Sample = .init();
         defer sample.deinit();
         const dir = sample.directory.dir;
-        try sample.put(other, &.{ .{ "type", "Battery\n" }, .{ "scope", "Device\n" }, .{ "capacity", "3\n" }, .{ "status", "Discharging\n" } });
+        try sample.put(other, &.{ .{ "type", "Battery\n" }, .{ "present", "1\n" }, .{ "capacity", "3\n" }, .{ "status", "Discharging\n" } });
+        if (scope) |text| try sample.put(other, &.{.{ "scope", text }});
         try std.testing.expectEqual(null, read(Sample.io, dir));
-        // Another name than that of the gauge is fine, when it is the only one.
-        try sample.put("main", &internal);
-        try std.testing.expectEqual(63, read(Sample.io, dir).?.percent);
-        // The gauge goes first, and one that is silent is not replaced by another battery.
         try sample.put("bq27220-0", &internal);
-        try sample.put("bq27220-0", &.{.{ "capacity", "99\n" }});
-        try std.testing.expectEqual(99, read(Sample.io, dir).?.percent);
-        try sample.put("bq27220-0", &.{.{ "status", "Unknown\n" }});
-        try std.testing.expectEqual(null, read(Sample.io, dir));
-    }
+        try std.testing.expectEqual(63, read(Sample.io, dir).?.percent);
+    };
 }

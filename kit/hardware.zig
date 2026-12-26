@@ -4,7 +4,8 @@
 //! On the device it may. In the emulator it may not, also when that computer runs Linux and has such
 //! hardware, because someone who tries an app there expects that nothing happens outside of it.
 //! QUBIX_HARDWARE decides otherwise: "real" lets an app in the emulator use what the computer has,
-//! and "none" keeps an app on the device away from it, as a lesson of the tour does.
+//! and "none" keeps an app on the device away from it, as a lesson of the tour does. Turning the
+//! computer off is never part of that.
 
 const std = @import("std");
 
@@ -29,19 +30,25 @@ pub fn mayUse(environment: *const Map) bool {
     return false;
 }
 
+/// Whether the program may turn the computer off or restart it. An emulator never may, also with QUBIX_HARDWARE=real: that is there for
+/// a microphone or a radio, and an empty battery there is a simulated one.
+pub fn mayTurnOff(environment: *const Map) bool {
+    return mayUse(environment) and !isEmulated(environment);
+}
+
 test "only the device uses its hardware by itself" {
     var environment: Map = .init(std.testing.allocator);
     defer environment.deinit();
-    try std.testing.expect(mayUse(&environment));
+    try std.testing.expect(mayUse(&environment) and mayTurnOff(&environment));
     try environment.put("QUBIX_HARDWARE", "none");
-    try std.testing.expect(!mayUse(&environment));
+    try std.testing.expect(!mayUse(&environment) and !mayTurnOff(&environment));
     for (emulator_variables) |name| {
         try environment.put("QUBIX_HARDWARE", "");
         try environment.put(name, "frame");
         try std.testing.expect(isEmulated(&environment));
         try std.testing.expect(!mayUse(&environment));
         try environment.put("QUBIX_HARDWARE", "real");
-        try std.testing.expect(mayUse(&environment));
+        try std.testing.expect(mayUse(&environment) and !mayTurnOff(&environment));
         try environment.put("QUBIX_HARDWARE", "none");
         try std.testing.expect(!mayUse(&environment));
         _ = environment.swapRemove(name);

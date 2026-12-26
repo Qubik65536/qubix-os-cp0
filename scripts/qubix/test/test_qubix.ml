@@ -1158,11 +1158,23 @@ let light_pin () =
       check "the stock launcher sets it itself" (begin_with "" = ("", 0));
       (* The start goes on, with the brightness that was chosen. *)
       put_pin 1;
-      put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 75\n";
+      put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 70\n";
       put [ "lights"; "backlight"; "brightness" ] "0\n";
       check "a pin that fails stops no start" (begin_with "qubix\n" = ("low\n", 0));
       check "and the log says so" (Str_find.contains (Files.read (at [ "said" ])) "The light of the display may stay on");
-      check "the brightness comes all the same" (Files.read (at [ "lights"; "backlight"; "brightness" ]) = "75\n");
+      check "the brightness comes all the same" (Files.read (at [ "lights"; "backlight"; "brightness" ]) = "70\n");
+      (* The same samples as in the test of kit/settings.zig, which reads the file later. Without a valid value it is all of the light. *)
+      List.iter
+        (fun (text, percent) ->
+          put [ "home"; ".config"; "qubix"; "settings.conf" ] text;
+          put [ "lights"; "backlight"; "brightness" ] "0\n";
+          let started = begin_with "qubix\n" in
+          check (Printf.sprintf "the brightness of %S" text) (snd started = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = Printf.sprintf "%d\n" percent))
+        [ ("brightness 10\n", 10); ("brightness  10\n", 10); ("brightness\t10\n", 10); ("\tbrightness 10 \t\n", 10);
+          ("brightness 10\r\nvolume 20\r\n", 10); ("brightness 010\n", 10); ("brightness 080\n", 80); ("brightness 100", 100);
+          ("brightness 30\nbrightness 1\n", 30); ("brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60);
+          ("brightness 30\nbrightness 70 80\n", 30); ("brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30);
+          ("brightness 1\n", 100); ("", 100) ];
       Unix.putenv "HOME" home)
 
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)

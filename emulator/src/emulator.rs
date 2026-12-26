@@ -324,8 +324,9 @@ impl Emulator {
         self.clock.clear();
         for event in [
             format!("theme {}", THEMES[self.theme]),
-            format!("battery {}", self.battery),
+            // The charger goes first, or a low charge would look like an empty battery for a moment.
             format!("charging {}", if self.charging { "on" } else { "off" }),
+            format!("battery {}", self.battery),
             format!("wifi {}", self.wifi),
             format!("cap {}", CAPS[self.cap]),
             format!("scale {}", self.requested_scale),

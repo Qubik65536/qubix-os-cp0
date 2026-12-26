@@ -1472,10 +1472,11 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
     pub fn begin(self: *Self) !void {
         try self.bus.init();
         const directory = self.bus.directory;
-        try directory.dir.createDirPath(test_io, "supply/battery");
-        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/type", .data = "Battery\n" });
-        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/capacity", .data = "63\n" });
-        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/status", .data = "Discharging\n" });
+        try directory.dir.createDirPath(test_io, "supply/bq27220-0");
+        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/bq27220-0/type", .data = "Battery\n" });
+        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/bq27220-0/present", .data = "1\n" });
+        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/bq27220-0/capacity", .data = "63\n" });
+        try directory.dir.writeFile(test_io, .{ .sub_path = "supply/bq27220-0/status", .data = "Discharging\n" });
         self.app = .{
             .io = test_io,
             .environment = &self.bus.environment,
@@ -2172,7 +2173,7 @@ test "a phone that takes only the keys, and a computer that wants boot reports" 
 
     // The charge goes to a computer that asked for it.
     try fake.subscribe(laptop, .battery);
-    try fake.bus.directory.dir.writeFile(test_io, .{ .sub_path = "supply/battery/capacity", .data = "62\n" });
+    try fake.bus.directory.dir.writeFile(test_io, .{ .sub_path = "supply/bq27220-0/capacity", .data = "62\n" });
     try fake.pass(battery_ms);
     try fake.expectReports(.battery, &.{ &.{63}, &.{62} });
 }

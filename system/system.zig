@@ -181,7 +181,7 @@ pub const System = struct {
     switcher: ?Switcher = null,
     /// The lock screen covers everything, and what is behind it stays as it was.
     lock: ?Lock = null,
-    /// The paused program that unlocking brings back.
+    /// The paused program that unlocking brings back, once a reason why the device didn't turn off has been seen.
     locked_over: ?u32 = null,
     /// The programs that are open behind the system, in the order they were opened.
     open: [kit.max_open]switcher.Entry = undefined,
@@ -253,6 +253,7 @@ pub const System = struct {
         self.screen = .home;
         self.quick = null;
         self.switcher = null;
+        self.locked_over = null;
         if (self.removing) |removing| removing.dismiss();
         if (self.power) |power| power.dismiss();
         self.home.goToStart();
@@ -350,8 +351,9 @@ pub const System = struct {
     }
 
     /// The count of an empty battery is over: the device turns off.
-    pub fn batteryEmpty(self: *System) void {
-        if (self.power) |power| power.batteryEmpty(self.values.theme);
+    /// Returns whether Linux was asked now, or can't be. Otherwise a request of the user is on its way.
+    pub fn batteryEmpty(self: *System) bool {
+        return if (self.power) |power| power.batteryEmpty(self.values.theme) else true;
     }
 
     /// Whether a warning of the battery has to wait. The count of Turn Off says it all, and the Lock Screen has two keys of its own and
@@ -821,6 +823,14 @@ pub const System = struct {
         return .none;
     }
 
+    /// Brings the program back that the lock screen covered, if there is one.
+    fn returnToApp(self: *System) kit.Action {
+        const id = self.locked_over orelse return .none;
+        self.locked_over = null;
+        for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.key(), .unlock, self.home.place.page, entry.program);
+        return .none;
+    }
+
     /// Esc or Tab also acts when it comes up after a tap, as a key that may be held.
     fn handleSystemKey(self: *System, event: kit.KeyEvent, is_tap: bool) kit.Action {
         if (self.lock) |*lock| {
@@ -828,10 +838,9 @@ pub const System = struct {
             self.lock = null;
             // The Tab before the Enter may still be down: its release is no tap on Home.
             if (self.held) |*held| held.is_done = true;
-            const id = self.locked_over orelse return .none;
-            self.locked_over = null;
-            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.key(), .unlock, self.home.place.page, entry.program);
-            return .none;
+            // Why the device didn't turn off comes first, and nobody could see it here. The program follows when that is closed.
+            if (self.power) |power| if (power.isOpen()) return .none;
+            return self.returnToApp();
         }
         if (event.down and event.is(.home)) {
             self.goHome();
@@ -840,7 +849,7 @@ pub const System = struct {
         if (self.removing) |removing| if (removing.isOpen()) return self.followRemoval(removing, removing.handleKey(event));
         if (self.power) |power| if (power.isOpen()) {
             power.handleKey(event);
-            return .none;
+            return if (power.isOpen()) .none else self.returnToApp();
         };
         if (event.down and event.function and event.is(.tab)) {
             // Held, it opens the switcher once, rather than start it over.
@@ -1333,12 +1342,12 @@ test "an empty battery turns the device off without a question, over whatever sh
     // The Lock Screen keeps its keys, and the count shows over it.
     try std.testing.expect(system.hidesBattery(.{ .reminder = 15 }) and system.hidesBattery(.low));
     try std.testing.expect(!system.hidesBattery(.{ .count = 9 }));
-    system.batteryEmpty();
+    try std.testing.expect(system.batteryEmpty());
     try std.testing.expect(power.isEnding() and power.choice == .turn_off);
     try std.testing.expect(system.hidesBattery(.{ .count = 0 }));
-    // A second call doesn't ask again.
+    // A second call doesn't ask again, and says so.
     power.waited_ms = 5000;
-    system.batteryEmpty();
+    try std.testing.expect(!system.batteryEmpty());
     try std.testing.expectEqual(5000, power.waited_ms);
 }
 
@@ -1369,7 +1378,7 @@ test "when an empty battery turns nothing off, the reason shows over what was op
             .switcher => system.switcher = .init(&.{}, null),
             .locked => system.lock = system.lockScreen(),
         }
-        system.batteryEmpty();
+        try std.testing.expect(system.batteryEmpty());
         try std.testing.expect(power.isOpen() and !power.isEnding());
         try std.testing.expectEqual(open != .locked, Frame.showsPower(&system, &power));
         // It doesn't unlock the device, and waits behind the lock.
@@ -1513,6 +1522,31 @@ test "holding tab over an app locks, and unlocking brings the app back" {
     try std.testing.expectEqualStrings("/bin/qubix-settings", action.open.path);
     try std.testing.expectEqualStrings("screen-timeout", action.open.argument.?);
     try std.testing.expect(system.lock == null);
+}
+
+test "unlocking over an app first shows why an empty battery turned nothing off, and then brings the app back" {
+    for ([_]kit.NamedKey{ .esc, .enter, .home }) |last| {
+        var power: Power = .{ .io = std.testing.io, .program = null };
+        var system: System = .{ .power = &power };
+        system.left(.lock, 4, &open_programs);
+        send(&system, .tab, false);
+        try std.testing.expect(system.batteryEmpty());
+        tap(&system, .tab);
+        const unlocked = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+        send(&system, .enter, false);
+        try std.testing.expect(unlocked == .none and system.lock == null and power.isOpen());
+        // A key for the app isn't one for the reason, and none reaches the app.
+        try std.testing.expect(press(&system, 'x') == .none);
+        const action = system.handleKey(.{ .key = .{ .named = last }, .down = true });
+        try std.testing.expect(!power.isOpen());
+        if (last == .home) {
+            try std.testing.expect(action == .none and system.locked_over == null);
+        } else try std.testing.expectEqualStrings("/bin/qubix-settings", action.open.path);
+        // It comes back once.
+        system.left(.home, 4, &open_programs);
+        power.open(.default);
+        try std.testing.expect(system.handleKey(.{ .key = .{ .named = .esc }, .down = true }) == .none);
+    }
 }
 
 test "holding esc over an app goes home and keeps it open" {

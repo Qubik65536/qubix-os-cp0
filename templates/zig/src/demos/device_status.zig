@@ -19,7 +19,8 @@ const DeviceStatus = struct {
         const values = [_][]const u8{
             ui.print("{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }),
             ui.keepBytes(status.date.print(&date)),
-            ui.print("{d}%{s}", .{ status.battery, if (status.charging) " +" else "" }),
+            // While the battery doesn't answer, `battery` is an old charge.
+            if (status.battery_unknown) "Unknown" else ui.print("{d}%{s}", .{ status.battery, if (status.charging) " Charging" else if (status.plugged) " Plugged In" else "" }),
             ui.print("{d} of 4", .{status.wifi}),
             ui.print("{d} h {d} min", .{ status.uptime / 60, status.uptime % 60 }),
         };

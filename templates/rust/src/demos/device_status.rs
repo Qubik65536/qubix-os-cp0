@@ -31,7 +31,19 @@ impl Demo for DeviceStatus {
         let status = ui.status;
         let clock = ui.print(format_args!("{:02}:{:02}", status.hour, status.minute));
         let date = Date { year: status.year, month: status.month, day: status.day }.print();
-        let battery = ui.print(format_args!("{}%{}", status.battery, if status.charging { " +" } else { "" }));
+        let power = if status.charging {
+            " Charging"
+        } else if status.plugged {
+            " Plugged In"
+        } else {
+            ""
+        };
+        // While the battery doesn't answer, `battery` is an old charge.
+        let battery = if status.battery_unknown {
+            ui.print(format_args!("Unknown"))
+        } else {
+            ui.print(format_args!("{}%{power}", status.battery))
+        };
         let wifi = ui.print(format_args!("{} of 4", status.wifi));
         let up = ui.print(format_args!("{} h {} min", status.uptime / 60, status.uptime % 60));
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([

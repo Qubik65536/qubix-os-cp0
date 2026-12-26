@@ -27,18 +27,21 @@ struct Battery {
     void view(qubix::Ui &ui) const {
         ui.hint("Esc", "Back");
         qubix::Status status = ui.status;
-        // The charge sits a frame's width inside the frame.
-        auto charge = ui.box().width_percent(status.battery).fill_height().background(status.battery <= low ? Role::highlight : Role::main);
+        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` is an old charge.
+        auto charge = ui.box().width_percent(status.battery_unknown ? 0 : status.battery).fill_height().background(status.battery <= low ? Role::highlight : Role::main);
         auto body = ui.box().size(body_width, body_height).border(Role::main).border_width(frame_width).padding(Space::small).child(charge);
+        // The clock font has digits and the colon only, so the sign is in the system font.
+        auto number = status.battery_unknown ? ui.text("--%").color(Role::name) : ui.row().alignment(qubix::Align::end).children(
+            ui.textf("{}", status.battery).font(qubix::Font::clock).color(Role::name),
+            ui.text("%").color(Role::name));
+        // A full battery takes no current on the charger.
+        const char *state = status.battery_unknown ? "No Answer" : status.charging ? "Charging" : status.plugged ? "Plugged In" : "On Battery";
         ui.add(ui.column().padding(Space::medium).gap(Space::large).children(
             ui.row().alignment(qubix::Align::center).children(
                 body,
                 ui.box().size(terminal_width, terminal_height).background(Role::main),
-                // The clock font has digits and the colon only, so the sign is in the system font.
-                ui.row().alignment(qubix::Align::end).padding_left(Space::large).children(
-                    ui.textf("{}", status.battery).font(qubix::Font::clock).color(Role::name),
-                    ui.text("%").color(Role::name))),
-            ui.text(status.charging ? "Charging" : "On Battery"),
+                ui.row().padding_left(Space::large).children(number)),
+            ui.text(state),
             ui.text("Change both in the emulator panel.").wrap()));
     }
 };

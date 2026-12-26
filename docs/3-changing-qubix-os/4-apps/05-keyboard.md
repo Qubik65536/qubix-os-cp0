@@ -16,7 +16,7 @@ Keyboard makes the device the keyboard, mouse and media remote of another comput
 ## What It Does Now
 
 - One computer at a time gets the keys. End the session before you choose another one.
-- The computer sees a keyboard, a mouse and media keys in one. Over Bluetooth LE it also sees the battery level. It needs no driver.
+- The computer sees a keyboard, a mouse and media keys in one. Over Bluetooth LE it also sees the battery level. When the battery stops answering, the computer keeps the last level, as Bluetooth has no word for an unknown one. It needs no driver.
 - A key that was down when the screen or the mode changed sends nothing. A fresh press always goes out.
 - **S** changes the system of a computer: Linux, Windows or Mac. That changes only the name of the system key.
 - When USB can't work, the list says why, such as `Password Needed`, `No USB Device Port` or `The USB port is in use.`

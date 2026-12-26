@@ -115,6 +115,12 @@ pub const Host = union(enum) {
         return display_is == .covered;
     }
 
+    /// Whether the count had the display when the key that `next` has just given went down. An app that was busy meanwhile finds no lock
+    /// any more. Elsewhere there is no count.
+    pub fn wasCovered(self: *const Host, io: std.Io) bool {
+        return self.* == .linux and self.linux.wasCovered(io);
+    }
+
     /// Lets the presses that wait do nothing. Elsewhere all events come in one order, so none of them waits.
     pub fn ignorePresses(self: *Host, io: std.Io) void {
         if (self.* == .linux) self.linux.ignorePresses(io);

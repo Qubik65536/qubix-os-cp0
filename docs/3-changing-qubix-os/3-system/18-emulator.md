@@ -35,6 +35,20 @@ device.
 
 The panel also saves a picture of the screen, named after the time. A second one in the same second gets a number, such as `-2`.
 
+### Exact Charges
+
+The battery in the panel moves in steps of 5%. The [warning at 4% and the count at 3%](07-screen-lock-and-battery.md#low-battery) need exact charges, so send the [events](14-kit.md) yourself.
+This draws the count at 1 second, over Home. `4` instead of `3` draws the warning, and `battery unknown` a battery that doesn't answer:
+
+```sh
+zig build
+touch frame.rgb565
+printf 'battery 3\nsync\ntick 14000\nsync\n' | QUBIX_CLOCK=manual QUBIX_FRAMEBUFFER=frame.rgb565 zig-out/bin/qubix-system
+```
+
+After `tick 15000` it says that the emulator doesn't turn anything off. With `QUBIX_OPEN=settings` the same happens over Settings.
+`plugged on` is the charger, and `charging on` says that the battery takes current. A full one doesn't.
+
 ### How an App Ends
 
 When you choose another app or close the window, the emulator asks the app to end, as Qubix OS does: its input ends, and it can save its work. The
@@ -59,7 +73,7 @@ An app that uses the kit can't tell the difference.
 | Fn and Sym | They are layers of the keyboard. | They are the same layers, from a table made after the printed legends. |
 | Battery | The BQ27220 measures it. | You set a value in the side panel. |
 | Wi-Fi | The radio reports the signal strength. | You set a value here too. |
-| Caps | They are chips on the cap connector. | There is only the name of the cap, and no hardware is used. `QUBIX_HARDWARE=real` lets apps use what your computer has, such as its camera, and the panel says so. Simulated radio, GPS and NFC data comes from [variables](../4-apps/README.md#the-programs-of-the-built-in-apps). |
+| Caps | They are chips on the cap connector. | There is only the name of the cap, and no hardware is used. `QUBIX_HARDWARE=real` lets apps use what your computer has, such as its camera, and the panel says so. It never lets Qubix OS turn your computer off. Simulated radio, GPS and NFC data comes from [variables](../4-apps/README.md#the-programs-of-the-built-in-apps). |
 | Processor and Memory | There are four Cortex-A53 cores and 512 MB. | They are **not emulated**. The app is compiled for your computer and runs on it directly. |
 | Linux and Its Drivers | It is a full Linux system. | It is **not emulated**. |
 

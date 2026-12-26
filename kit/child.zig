@@ -762,12 +762,20 @@ fn isSystemsKey(slot: *const Slot, event: Event) bool {
     return !(slot.takes_volume and device_controls.isVolumeKey(event.key));
 }
 
+/// Follows the screen timeout while a program is in front.
+fn followIdle(host: *Host, controls: *DeviceControls, keep_on: bool, now: i64) void {
+    const was_dark = controls.is_dark;
+    if (controls.followIdle(now, keep_on)) return grabKeyboard(host, true);
+    // An earlier try to turn it on had failed. The key of that try can still be down, and gives the keyboard back when it comes up.
+    if (was_dark and !controls.is_dark and controls.waking == null) grabKeyboard(host, false);
+}
+
 /// Follows the battery while a program is in front. A kit app shows each change itself. Returns whether the program has to leave the
 /// front: the battery is empty, or a foreign program, which can't show the count, would hide it.
 fn followBattery(io: std.Io, host: *Host, slot: *Slot, controls: *DeviceControls, status: DeviceStatus, told: *events.LowBattery, now: i64) bool {
     const was_dark = controls.is_dark;
     const warning = controls.followBattery(status, now);
-    if (was_dark and !controls.is_dark) grabKeyboard(host, false);
+    if (was_dark and !controls.is_dark and controls.waking == null) grabKeyboard(host, false);
     if (slot.foreign) {
         if (warning == .count and canSignal(slot)) return true;
     } else if (!std.meta.eql(warning, told.*)) {
@@ -794,10 +802,12 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
     var told: events.LowBattery = .none;
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
+        // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
+        const system_now = environment.now(io);
         if (controls) |owned| {
             owned.poll();
-            if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
-            if (followBattery(io, host, slot, owned, environment.status, &told, now)) {
+            followIdle(host, owned, slot.keeps_screen_on, system_now);
+            if (followBattery(io, host, slot, owned, environment.status, &told, system_now)) {
                 pause(io, host, slot, false);
                 return outcomeOf(slot, .battery);
             }
@@ -816,13 +826,16 @@ fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot,
         };
         const event = try host.next(io, poll_ms) orelse continue;
         environment.apply(event);
-        if (event == .key and wakesScreen(host, controls, event, now)) continue;
+        if (event == .key and wakesScreen(host, controls, event, system_now)) continue;
         share(io, host, event, false);
         if (event != .key) continue;
         if (device_controls.isSystemKey(event.key)) {
             const owned = controls orelse continue;
             const shown = useSystemKey(io, host, owned, event.key) orelse continue;
-            if (shown == .screenshot and shown.screenshot) owned.blink();
+            if (shown == .screenshot and shown.screenshot) {
+                owned.blink(system_now);
+                if (owned.is_dark) grabKeyboard(host, true);
+            }
         } else if (isSwitchKey(event.key)) {
             if (event.key.phase() != .press or !canSignal(slot)) continue;
             pause(io, host, slot, false);
@@ -858,10 +871,12 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     if (controls == null and environment.low_battery != .none) passEvent(io, slot.pipe, .{ .low_battery = environment.low_battery });
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
+        // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
+        const system_now = environment.now(io);
         if (controls) |owned| {
             owned.poll();
-            if (owned.followIdle(now, slot.keeps_screen_on)) grabKeyboard(host, true);
-            if (followBattery(io, host, slot, owned, environment.status, &told, now)) {
+            followIdle(host, owned, slot.keeps_screen_on, system_now);
+            if (followBattery(io, host, slot, owned, environment.status, &told, system_now)) {
                 pause(io, host, slot, false);
                 return outcomeOf(slot, .battery);
             }
@@ -892,7 +907,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                     pass(io, slot.pipe, "\n");
                     continue;
                 };
-                if (wakesScreen(host, controls, event, now)) continue;
+                if (wakesScreen(host, controls, event, system_now)) continue;
                 const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null or (isEndKey(event.key) and !slot.takes_volume));
                 if (!kept and !isSystemsKey(slot, event)) {
                     pass(io, slot.pipe, line);
@@ -902,7 +917,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             },
             .linux => |*linux| event: {
                 const event = try linux.next(io, poll_ms) orelse continue;
-                if (wakesScreen(host, controls, event, now)) continue;
+                if (wakesScreen(host, controls, event, system_now)) continue;
                 break :event event;
             },
         };
@@ -1347,6 +1362,29 @@ test "a kit app in front hears of a low battery, and leaves the front when the c
     // It was paused before it read the last lines.
     try std.testing.expect(endProgram(Bench.io, id));
     try bench.expectText("heard", "low_battery reminder 15\nlow_battery none\nlow_battery low\nlow_battery count 15\nlow_battery count 0\nfocus off\n");
+}
+
+test "where tick events are the clock, the count goes on in front of a program as on Home, and real time doesn't" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    var program = try bench.script("app.sh", "echo ready > ready\nwhile read -r line; do :; done\n", &arguments);
+    program.foreign = false;
+    const slot = try bench.begin(program, "ready");
+    var controls: DeviceControls = .{ .io = Bench.io };
+    // 10 seconds went by on Home.
+    bench.environment.manual_ms = 0;
+    bench.environment.apply(.{ .battery = 3 });
+    _ = controls.followBattery(bench.environment.status, bench.environment.now(Bench.io));
+    bench.environment.apply(.{ .tick = 10_000 });
+    try bench.send("tick 4000\nkey down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try front(Bench.io, &bench.host, &bench.environment, slot, true, &controls)).leave);
+    try std.testing.expectEqual(events.LowBattery{ .count = 1 }, controls.followBattery(bench.environment.status, bench.environment.now(Bench.io)));
+    try bench.send("key up fn+tab\ntick 1000\n");
+    try std.testing.expectEqual(Leave.battery, (try open(Bench.io, &bench.host, &bench.environment, program, true, &controls)).leave);
+    try std.testing.expectEqual(15_000, bench.environment.manual_ms.?);
 }
 
 test "the count of an empty battery takes a foreign program out of the front at once, and a warning doesn't" {
