@@ -296,6 +296,9 @@ pub const Copies = struct {
         self.count = 0;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
         defer folder.close(io);
+        // First, as apt can end at any moment. When it has ended, dpkg's list is read after that and says what it did. An answer from
+        // before could call a package installed that is gone, and its copy is the only one.
+        const is_running = hasRunningJob(io, folder);
         sweep(io, folder);
         var entries = folder.iterate();
         while (entries.next(io) catch null) |entry| {
@@ -317,7 +320,6 @@ pub const Copies = struct {
         defer arena.deinit();
         // Without dpkg's list nothing says that a copy isn't needed.
         const status = Status.read(io, arena.allocator(), tools.status) catch return;
-        const is_running = hasRunningJob(io, folder);
         var kept: usize = 0;
         for (self.list[0..self.count]) |each| {
             var copy = each;
@@ -1380,6 +1382,7 @@ test "Qubix stops: apt goes on, and the next start puts the copy right" {
     try fake.shell("touch go");
     for (0..2000) |_| {
         test_copies.load(io, &fake.tools, fake.copiesPath());
+        try testing.expectEqual(1, test_copies.count);
         if (!test_copies.all()[0].is_busy) break;
         try io.sleep(.fromMilliseconds(5), .awake);
     } else return error.TestTimedOut;
@@ -1390,6 +1393,39 @@ test "Qubix stops: apt goes on, and the next start puts the copy right" {
     try testing.expectError(error.NoCopy, deleteCopy(io, fake.copiesPath(), "../root"));
     try testing.expect(fake.has("root/etc"));
     try fake.expectNoWork();
+}
+
+test "apt that ends while the copies are read doesn't take the only copy with it" {
+    if (!can_run) return error.SkipZigTest;
+    const io = testing.io;
+    // apt removes the app, or stops before that. Then the app is there, and nobody needs the copy.
+    for ([_]struct { apt: []const u8, is_gone: bool }{ .{ .apt = "", .is_gone = true }, .{ .apt = "touch finished; exit 100; ", .is_gone = false } }) |case| {
+        try fake.init();
+        defer fake.deinit();
+        var script: [300]u8 = undefined;
+        try fake.shell(try std.fmt.bufPrint(&script, "touch allowed; sed -i.old 's/^if /touch started; while [ ! -e go ]; do sleep 0.02; done; {s}if /' apt.sh; echo 'touch finished' >> apt.sh", .{case.apt}));
+        fake.begin(true);
+        for (0..2000) |_| {
+            test_job.step();
+            if (fake.has("started")) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        } else return error.TestTimedOut;
+        test_job.leave();
+        // dpkg's list is a pipe here: it gives what was true before, and ends when apt has ended.
+        try fake.shell("mkfifo list; ( exec > /dev/null 2>&1 < /dev/null; { cat status; touch go; while [ ! -e finished ]; do sleep 0.02; done; sleep 0.3; } > list ) &");
+        var tools = fake.tools;
+        tools.status = try std.fs.path.join(fake.arena.allocator(), &.{ fake.path, "list" });
+        test_copies.load(io, &tools, fake.copiesPath());
+        try testing.expectEqual(1, test_copies.count);
+        try testing.expect(test_copies.all()[0].is_busy and fake.has("removed/tide-table/copy.deb"));
+        try testing.expectEqual(case.is_gone, !fake.has("root/opt/tide"));
+        // The next look knows how it ended.
+        test_copies.load(io, &fake.tools, fake.copiesPath());
+        try testing.expectEqual(@as(usize, if (case.is_gone) 1 else 0), test_copies.count);
+        try testing.expectEqual(case.is_gone, fake.has("removed/tide-table/copy.deb"));
+        try testing.expect(!fake.has("removed/tide-table/busy"));
+        try fake.expectNoWork();
+    }
 }
 
 test "a job that stops before apt leaves nothing, and a power cut is cleared at the next start" {

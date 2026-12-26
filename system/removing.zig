@@ -323,6 +323,13 @@ pub const Removing = struct {
         if (self.password.isOpen()) self.password.leave();
     }
 
+    /// Power comes over it by itself, when the battery is empty. A password that was half typed goes, as behind the lock screen, and a
+    /// question starts over: the keys that close Power must not say yes to what they uncover.
+    pub fn cover(self: *Removing) void {
+        self.leave();
+        if (self.stage == .asking or self.stage == .asking_delete) self.question.selected = .cancel;
+    }
+
     /// Goes back to the screen behind it, but for work that can't stop.
     pub fn dismiss(self: *Removing) void {
         if (self.stage == .working) {
@@ -462,6 +469,7 @@ pub const Removing = struct {
 
 const testing = std.testing;
 const builtin = @import("builtin");
+const Power = @import("power.zig").Power;
 const System = @import("system.zig").System;
 
 // Too large for the stack.
@@ -569,6 +577,118 @@ test "an official app goes after the question and the password, and its copy bri
     try testing.expectEqual(0, system.all.removed.len);
     const index = system.home.layout.find(tide.id).?;
     try testing.expect(system.home.layout.before.isSet(index) and system.home.layout.placeOf(index) == null);
+}
+
+/// What the system shows, or Power alone.
+const Frame = struct {
+    var canvas: kit.Canvas = .{};
+    var bytes: [2][kit.max_frame_size]u8 = undefined;
+
+    fn take(index: usize, system: *const System, alone: ?*const Power) []const u8 {
+        const theme = kit.BuiltInTheme.default.load();
+        const context: kit.Context = .{ .theme = &theme, .status = .{} };
+        canvas.clear(theme.background);
+        if (alone) |power| kit.ui.draw(power, &canvas, context) else system.render(&canvas, context);
+        const size = canvas.frameSize();
+        canvas.encodeRgb565(bytes[index][0..size]);
+        return bytes[index][0..size];
+    }
+
+    fn showsPower(system: *const System, power: *const Power) bool {
+        return std.mem.eql(u8, take(0, system, null), take(1, system, power));
+    }
+};
+
+test "behind the count and the reason of an empty battery no key says yes to removing an app" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    for ([_]bool{ false, true }) |is_remove_selected| {
+        try fake.init();
+        defer fake.deinit();
+        try fake.directory.dir.writeFile(testing.io, .{ .sub_path = "allowed", .data = "" });
+        test_environment = .init(testing.allocator);
+        defer test_environment.deinit();
+        try test_environment.put("HOME", fake.path);
+        try test_environment.put("QUBIX_DESKTOP_ENTRIES", "/usr/share/APPLaunch/applications");
+        test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment, .tools = fake.tools, .sudo = "false" } };
+        test_removing.start();
+        defer test_removing.stop();
+        var power: Power = .{ .io = testing.io, .program = null };
+        var system: System = .{ .home = .init(&with_tide), .removing = &test_removing, .power = &power, .reload_apps = installedNow };
+        try chooseRemove(&system);
+        if (is_remove_selected) tap(&system, .right);
+        try testing.expect(system.batteryEmpty() and power.isNews());
+        // Linux was asked, and its answer takes a while. No service has the display.
+        power.stage = .leaving;
+        try testing.expect(Frame.showsPower(&system, &power));
+        for ([_]kit.NamedKey{ .enter, .right, .enter, .esc, .tab, .home, .space }) |named| tap(&system, named);
+        for ("cap3") |character| _ = send(&system, .{ .character = character });
+        try testing.expect(test_removing.stage == .asking and power.isEnding());
+        // It refuses.
+        power.stage = .failed;
+        try testing.expect(Frame.showsPower(&system, &power));
+        tap(&system, .right);
+        try testing.expect(power.isNews());
+        // Two presses of Enter that waited: one closes the reason, and the other keeps the app.
+        tap(&system, .enter);
+        try testing.expect(!power.isOpen() and test_removing.stage == .asking);
+        tap(&system, .enter);
+        try testing.expect(!test_removing.isOpen() and fake.has("root/opt/tide/tide") and !fake.has("apt-commands"));
+        // Holding Esc leaves the question behind the count, and Home is there after it.
+        try chooseRemove(&system);
+        power.stage = .leaving;
+        _ = system.handleKey(.{ .key = .{ .named = .esc }, .down = true });
+        system.tick(3000);
+        _ = system.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+        try testing.expect(!test_removing.isOpen() and system.screen == .home and power.isEnding());
+    }
+}
+
+test "why an empty battery turned nothing off shows over each screen of Remove, which is there again after it" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    for (std.enums.values(Removing.Sample)) |sample| for ([_]kit.NamedKey{ .esc, .enter }) |key| {
+        test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment } };
+        var power: Power = .{ .io = testing.io, .program = null };
+        var system: System = .{ .home = .init(&with_tide), .removing = &test_removing, .power = &power };
+        test_removing.showSample(sample, &tide, &.{tide});
+        defer test_removing.password.close();
+        var before: [kit.max_frame_size]u8 = undefined;
+        const shown = Frame.take(0, &system, null);
+        @memcpy(before[0..shown.len], shown);
+        try testing.expect(system.batteryEmpty());
+        try testing.expect(Frame.showsPower(&system, &power));
+        // A job that ends meanwhile says so afterwards.
+        system.message = .say("Tide Table", " is removed.");
+        system.tick(60_000);
+        try testing.expect(Frame.showsPower(&system, &power));
+        tap(&system, key);
+        try testing.expect(!power.isOpen() and test_removing.isOpen());
+        try testing.expect(system.message != null);
+        system.message = null;
+        // What was typed of a password is gone, which shows.
+        if (sample != .password) try testing.expectEqualSlices(u8, before[0..shown.len], Frame.take(0, &system, null));
+    };
+}
+
+test "a password that was half typed goes when an empty battery covers it" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment } };
+    var power: Power = .{ .io = testing.io, .program = null };
+    var system: System = .{ .home = .init(&with_tide), .removing = &test_removing, .power = &power };
+    test_removing.showSample(.password, &tide, &.{});
+    defer test_removing.password.close();
+    // The sample has some letters already.
+    const typed = test_removing.password.count;
+    for ("tide") |character| _ = send(&system, .{ .character = character });
+    try testing.expectEqual(typed + 4, test_removing.password.count);
+    try testing.expect(system.batteryEmpty());
+    try testing.expectEqual(0, test_removing.password.count);
+    for ("tide") |character| _ = send(&system, .{ .character = character });
+    tap(&system, .esc);
+    try testing.expect(test_removing.password.isOpen() and test_removing.password.count == 0);
 }
 
 test "without the password nothing changes, and an app of the system offers no Remove" {

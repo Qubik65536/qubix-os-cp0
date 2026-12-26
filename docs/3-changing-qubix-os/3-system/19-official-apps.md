@@ -156,7 +156,7 @@ removed/.work/                   logs, and copies that aren't finished
 ```
 
 A finished copy moves into its place in one step. `apt` has a process group of its own, so it goes on when Qubix OS quits or crashes. The next start clears
-`.work`. For a copy that is still marked `busy` it asks dpkg: when the package is installed the copy goes, and otherwise it stays. A folder that isn't a whole copy is
+`.work`. For a copy that is still marked `busy` it first looks whether `apt` still runs. If so, the copy stays as it is until a later look, after another job or at the next start. Only when `apt` has ended it asks dpkg: when the package is installed the copy goes, and otherwise it stays. An answer from before the end could call a removed package installed, and its only copy would go. A folder that isn't a whole copy is
 left out of the list, and the log says why.
 
 **What Runs as Root:** Two programs do, through `sudo -n` and with a list of arguments. No shell sees a name, and a package's name must follow Debian's rules.

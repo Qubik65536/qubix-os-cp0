@@ -116,7 +116,7 @@ const Message = struct {
     }
 
     /// A name and what happened to it, whole.
-    fn say(name: []const u8, happened: []const u8) Message {
+    pub fn say(name: []const u8, happened: []const u8) Message {
         var message: Message = .{};
         const line = kit.fit(name, kit.widgets.message_room, .{ .suffix = happened }, &message.buffer);
         // A name alone that fits isn't written into the buffer.
@@ -353,7 +353,10 @@ pub const System = struct {
     /// The count of an empty battery is over: the device turns off.
     /// Returns whether Linux was asked now, or can't be. Otherwise a request of the user is on its way.
     pub fn batteryEmpty(self: *System) bool {
-        return if (self.power) |power| power.batteryEmpty(self.values.theme) else true;
+        const power = self.power orelse return true;
+        if (!power.batteryEmpty(self.values.theme)) return false;
+        if (self.removing) |removing| removing.cover();
+        return true;
     }
 
     /// Whether what to install for Chinese input has to wait: it is a note for Search, and must not hide why the device didn't turn off.
@@ -680,8 +683,9 @@ pub const System = struct {
         self.watchWith(happened);
     }
 
-    /// Whether Power is over the walkthrough too: while the device ends, and to say why an empty battery didn't turn it off.
-    fn isGuideCovered(self: *const System) bool {
+    /// Whether Power is over everything but the lock screen, also over the walkthrough and Remove: while the device ends, and to say why
+    /// an empty battery didn't turn it off.
+    fn isCovered(self: *const System) bool {
         return if (self.power) |power| power.isEnding() or power.isNews() else false;
     }
 
@@ -702,12 +706,14 @@ pub const System = struct {
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
+        // The service that counts on may not have started, or not yet. Then the kit doesn't know that the screen is covered.
+        if (self.lock == null) if (self.power) |power| if (power.isEnding()) return self.coveredKey(event) orelse .none;
         const was_held = if (self.held) |held| held.is_done or held.time_ms >= tap_ms else false;
         const is_tap = if (self.held) |held| !event.down and event.is(held.key) and !was_held else false;
         if (self.trackHold(event)) return .none;
         // The key still does what it does.
-        if (event.phase() == .press) self.message = null;
-        if (self.lock == null and !self.isGuideCovered()) if (self.walkthrough) |*walkthrough| {
+        if (event.phase() == .press and !self.isCovered()) self.message = null;
+        if (self.lock == null and !self.isCovered()) if (self.walkthrough) |*walkthrough| {
             if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
             // An example: Esc on Home opens the guide, and Fn+H its How to.
             const facts_now = self.facts();
@@ -721,10 +727,10 @@ pub const System = struct {
                 return .none;
             }
         };
-        const was_covered = self.lock == null and self.isGuideCovered();
+        const was_covered = self.lock == null and self.isCovered();
         const action = self.handleSystemKey(event, is_tap);
         // The rest of the Esc that closed Power would skip a part of the walkthrough.
-        if (was_covered and !self.isGuideCovered()) if (self.held) |*held| {
+        if (was_covered and !self.isCovered()) if (self.held) |*held| {
             held.is_done = true;
         };
         self.watch();
@@ -877,11 +883,13 @@ pub const System = struct {
             self.goHome();
             return .none;
         }
-        if (self.removing) |removing| if (removing.isOpen()) return self.followRemoval(removing, removing.handleKey(event));
-        if (self.power) |power| if (power.isOpen()) {
+        const removing = if (self.removing) |removing| (if (removing.isOpen()) removing else null) else null;
+        // The menu of Power never opens over Remove, but why an empty battery turned nothing off comes over everything.
+        if (self.power) |power| if (power.isOpen() and (removing == null or power.isNews())) {
             power.handleKey(event);
             return if (power.isOpen()) .none else self.returnToApp();
         };
+        if (removing) |open| return self.followRemoval(open, open.handleKey(event));
         if (event.down and event.function and event.is(.tab)) {
             // Held, it opens the switcher once, rather than start it over.
             if (event.repeat) return .none;
@@ -973,7 +981,9 @@ pub const System = struct {
         if (self.controls) |controls| if (controls.pollInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
-        if (self.message) |*message| interval = @min(interval orelse message.left_ms, message.left_ms);
+        if (!self.isCovered()) if (self.message) |*message| {
+            interval = @min(interval orelse message.left_ms, message.left_ms);
+        };
         if (self.removing) |removing| if (removing.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
@@ -989,10 +999,10 @@ pub const System = struct {
             self.followChange(controls);
             self.showLevels();
         };
-        if (self.message) |*message| {
+        if (!self.isCovered()) if (self.message) |*message| {
             message.left_ms -|= elapsed_ms;
             if (message.left_ms == 0) self.message = null;
-        }
+        };
         if (self.removing) |removing| {
             const could = removing.canRemove();
             _ = self.followRemoval(removing, removing.tick(elapsed_ms));
@@ -1025,7 +1035,7 @@ pub const System = struct {
         if (self.lock != null) return;
         // In front, the walkthrough decides what a hold does: practice keeps it.
         if (self.walkthrough) |*walkthrough| if (walkthrough.takesKeys() and !(held.key == .tab and walkthrough.allowsLock())) {
-            if (!self.isGuideCovered()) walkthrough.held(held.key);
+            if (!self.isCovered()) walkthrough.held(held.key);
             return;
         };
         if (held.key == .tab) {
@@ -1039,7 +1049,7 @@ pub const System = struct {
     /// The screens of the system, without the walkthrough.
     fn renderScreens(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         canvas.clear(context.theme.background);
-        // In the order in which they take the keys. Power can come over the others by itself, when the battery is empty.
+        // In the order in which they take the keys.
         if (self.removing) |removing| if (removing.isOpen()) return kit.ui.draw(removing, canvas, context);
         if (self.power) |power| if (power.isOpen()) return kit.ui.draw(power, canvas, context);
         if (self.switcher) |*shown| return shown.render(canvas, context);
@@ -1064,7 +1074,8 @@ pub const System = struct {
             return lock.render(canvas, context);
         }
         self.renderUnlocked(canvas, context);
-        if (self.message) |*message| kit.widgets.drawMessage(canvas, context.theme, message.text());
+        // What happens behind Power, such as the end of a removal, is told when that is closed.
+        if (!self.isCovered()) if (self.message) |*message| kit.widgets.drawMessage(canvas, context.theme, message.text());
         const held = self.held orelse return;
         if (held.is_done or held.time_ms < tap_ms) return;
         kit.widgets.drawHoldNotice(canvas, context.theme, .{ .key = if (held.key == .tab) .tab else .esc, .ms = held.time_ms });
@@ -1072,8 +1083,9 @@ pub const System = struct {
 
     /// The screens, or the walkthrough over them.
     fn renderUnlocked(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
-        const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);
+        // Nobody asked for it, so it comes over whatever was open when the battery was empty.
         if (self.power) |power| if (power.isNews()) return kit.ui.draw(power, canvas, context);
+        const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);
         if (walkthrough.showsSystem()) {
             self.renderScreens(canvas, context);
             var ui: kit.Ui = .begin(canvas, context);
