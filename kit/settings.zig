@@ -618,6 +618,7 @@ test "each setting has a name for Settings, a group and a value" {
     }
 }
 
+// packaging/qubix looks for the file in the same order, with its own test.
 test "the path follows the environment" {
     var environment: std.process.Environ.Map = .init(std.testing.allocator);
     defer environment.deinit();
@@ -631,6 +632,15 @@ test "the path follows the environment" {
     try std.testing.expectEqualStrings("sample/.config/qubix/settings.conf", path(&environment, &buffer).?);
     try environment.put("QUBIX_SETTINGS", "here.conf");
     try std.testing.expectEqualStrings("here.conf", path(&environment, &buffer).?);
+    // An empty one counts as unset.
+    for ([_][2][]const u8{
+        .{ "QUBIX_SETTINGS", "sample/.config/qubix/settings.conf" },
+        .{ "QUBIX_HOME", "/etc/xdg/qubix/settings.conf" },
+        .{ "XDG_CONFIG_HOME", "/home/pi/.config/qubix/settings.conf" },
+    }) |step| {
+        try environment.put(step[0], "");
+        try std.testing.expectEqualStrings(step[1], path(&environment, &buffer).?);
+    }
 }
 
 test "settings are saved and loaded again" {

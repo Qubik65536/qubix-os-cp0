@@ -270,7 +270,8 @@ pub const Power = struct {
                         b.text(words[1]).wrap().color(.name),
                         b.text(words[2]).wrap(),
                     }).gap(if (self.stage == .failed) .none else .medium),
-                }).gap(.medium).padding(.medium).grow(),
+                    // A reason can take seven lines, and what to do has to fit below it.
+                }).gap(if (self.stage == .failed) .small else .medium).padding(.medium).grow(),
             },
             .hints = switch (self.stage) {
                 .menu => .of(&menu_hints),
@@ -410,7 +411,8 @@ test "what to do shows whole under the longest reason" {
             return bytes[(row + 1) * row_bytes - line ..][0..line];
         }
     };
-    // Two lines take 40 bytes or more, so 120 bytes are never more than six.
+    // The first word of a line didn't fit on the one before. So two lines and the space after them take 39 bytes or more, and 120 bytes
+    // are never more than seven lines.
     const reasons = [_][]const u8{
         "xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx",
         "xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx",
@@ -424,6 +426,18 @@ test "what to do shows whole under the longest reason" {
         const shown = Frame.lastLine(&power).*;
         for (reasons) |reason| {
             power.fail(reason, next);
+            try std.testing.expectEqualSlices(u8, &shown, Frame.lastLine(&power));
+        }
+        // Two words in turn that are just too long for one line.
+        for (1..37) |first| {
+            var words: [7 * 38]u8 = @splat('x');
+            var end: usize = 0;
+            for (0..7) |index| {
+                end += if (index % 2 == 0) first else 37 - first;
+                words[end] = ' ';
+                end += 1;
+            }
+            power.fail(words[0..end -| 1], next);
             try std.testing.expectEqualSlices(u8, &shown, Frame.lastLine(&power));
         }
     };

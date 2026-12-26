@@ -32,7 +32,7 @@ Settings changes everything that belongs to the device. [Source](../../../apps/s
 - **Airplane Mode** turns Wi-Fi and Bluetooth off, and both show `Off` in the row and in the choices. A line at each says whether it comes back
   later. Turning one of them on ends it, and the other stays off.
 - **Key Repeat** repeats a held key after 400 ms, 30 times a second. Esc, Tab and keys such as Shift never repeat.
-- A change that can't be saved says why, such as `The disk is full, so it isn't saved.`.
+- A change that can't be saved says why, such as `The disk is full, so it isn't saved.`. What Linux says about a newer change, such as Turn Off, takes that line until the next key, so that you see how it went.
 
 ## Decisions
 

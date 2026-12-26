@@ -1155,6 +1155,10 @@ let light_pin () =
       Unix.putenv "HOME" (at [ "home" ]);
       Unix.putenv "XDG_RUNTIME_DIR" (at [ "run" ]);
       Files.make_folder (at [ "run" ]);
+      (* Whoever runs the tests may have moved the settings. An empty variable counts as none. *)
+      let movers = [ "XDG_CONFIG_HOME"; "QUBIX_HOME"; "QUBIX_SETTINGS" ] in
+      let moved = List.map (fun name -> (name, Option.value (Sys.getenv_opt name) ~default:"")) movers in
+      List.iter (fun name -> Unix.putenv name "") movers;
       let begin_with launcher =
         put [ "home"; ".config"; "qubix"; "launcher" ] launcher;
         put [ "set" ] "";
@@ -1182,6 +1186,24 @@ let light_pin () =
           ("brightness 30\nbrightness 1\n", 30); ("brightness 30\nbrightness 60\nbrightness 110\nbrightness 65\nbrightness 0\n", 60);
           ("brightness 30\nbrightness 70 80\n", 30); ("brightness 30\n# brightness 70\nbrightnesses 70\nbrightness70\n", 30);
           ("brightness 20\nbrightness +40\n", 20); ("brightness 60\nbrightness 9_0\n", 60); ("brightness 1\n", 100); ("brightness +30\n", 100); ("", 100) ];
+      (* The file is looked for in the same order as in the test of kit/settings.zig. *)
+      put [ "home"; ".config"; "qubix"; "settings.conf" ] "brightness 20\n";
+      let brightness_with what percent =
+        put [ "lights"; "backlight"; "brightness" ] "0\n";
+        let started = begin_with "qubix\n" in
+        check ("the brightness with " ^ what) (snd started = 0 && Files.read (at [ "lights"; "backlight"; "brightness" ]) = Printf.sprintf "%d\n" percent)
+      in
+      List.iter
+        (fun (variable, value, file, percent) ->
+          Unix.putenv variable (at value);
+          brightness_with (variable ^ " and no file there") 100;
+          put file (Printf.sprintf "brightness %d\n" percent);
+          brightness_with variable percent)
+        [ ("XDG_CONFIG_HOME", [ "moved here" ], [ "moved here"; "qubix"; "settings.conf" ], 60);
+          ("QUBIX_HOME", [ "sample" ], [ "sample"; ".config"; "qubix"; "settings.conf" ], 40);
+          ("QUBIX_SETTINGS", [ "own.conf" ], [ "own.conf" ], 30) ];
+      List.iter (fun name -> Unix.putenv name "") movers;
+      brightness_with "nothing moved" 20;
       (* A light that doesn't say its range stays as it is, and the launcher comes. Few steps are never darkness. *)
       put [ "path"; "systemctl" ] ~mode:0o755 "#!/bin/sh\ncase \"$*\" in *is-failed*) exit 1;; *start*|*stop*) echo \"$*\" >> \"$FAKE/asked\";; esac\n";
       let light () = Files.read (at [ "lights"; "backlight"; "brightness" ]) in
@@ -1201,6 +1223,7 @@ let light_pin () =
             (status = 0 && light () = half && Files.read (at [ "asked" ]) = "--user stop qubix.service\n--user start APPLaunch.service\n"))
         [ (None, "91\n", "0\n"); (Some "", "91\n", "0\n"); (Some "0\n", "91\n", "0\n"); (Some "x\n", "91\n", "0\n");
           (Some "1\n", "1\n", "1\n"); (Some "5\n", "1\n", "3\n"); (Some "100\n", "10\n", "50\n"); (Some "255\n", "26\n", "128\n") ];
+      List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)

@@ -99,6 +99,7 @@ Some users need their password for this, such as a second one that you added. A 
 - **If Settings says `Nothing was sent. Choose it again.`,** it left the screen right after your Enter, or while it checked your password, such as when the battery was empty. That Turn Off or Restart won't happen later. Choose it again if you still want it.
 - **If Settings says `Not possible now. Use Power on Home.`,** hold Esc to go Home, press P, and choose it there. If Home can't do it either, save your work and type `sudo poweroff` or `sudo reboot` in Terminal, as the line below says, and your password if it asks.
 - **If Settings says `The device is still on.`,** two minutes have passed since `One Moment...` and nothing has happened. Save your work and [try again](3-home-screen.md#when-it-doesnt-turn-off).
+- **If a setting couldn't be saved before,** such as with `You may not save this.`, that message makes room for how the Turn Off or Restart went. It is back after your next key.
 
 ## Update the System
 

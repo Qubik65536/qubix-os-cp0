@@ -517,6 +517,8 @@ pub const Settings = struct {
         settings.save(storage.io, storage.path, &self.values) catch |err| {
             std.log.info("can't save {s}: {t}", .{ storage.path, err });
             self.save_error = err;
+            // It is newer than what Linux said about something else.
+            the_pages.services.problem.length = 0;
             return;
         };
         self.save_error = null;
@@ -841,11 +843,13 @@ pub const Settings = struct {
         });
     }
 
-    /// What went wrong, on the line under the rows: a failed save, a radio or something of Linux's.
+    /// What went wrong, on the line under the rows: something of Linux's, a failed save or a radio. What the last Enter led to goes
+    /// first, or nobody could tell a Turn Off that was refused from one that may still come. The next key takes it away, and a
+    /// save that failed before is there again.
     fn problem(self: *const Settings) ?[]const u8 {
-        if (self.save_error) |err| return saveFailure(err);
         if (the_pages.services.is_changing) return "One Moment...";
         if (the_pages.services.problem.length > 0) return the_pages.services.problem.get();
+        if (self.save_error) |err| return saveFailure(err);
         const controls = self.controls orelse return null;
         return controls.switches.problem;
     }
@@ -1463,6 +1467,48 @@ test "a Turn Off or Restart that Settings can't send names Home and Terminal, wh
         try std.testing.expectEqualStrings(if (row == .restart) "Or type sudo reboot in Terminal." else "Or type sudo poweroff in Terminal.", Settings.noteNow(row));
         the_pages.services.problem.length = 0;
     };
+}
+
+test "how a Turn Off or Restart went shows before an older save that failed, which is back after the next key" {
+    defer the_pages = .{};
+    const services = &the_pages.services;
+    for (Group.power.rows(), 0..) |row, index| if (row == .restart or row == .power_off) {
+        var screen = Settings.showing(.{}, .power, index, null);
+        screen.save_error = error.AccessDenied;
+        const unsaved = saveFailure(error.AccessDenied);
+        try std.testing.expectEqualStrings(unsaved, screen.problem().?);
+        services.is_changing = true;
+        try std.testing.expectEqualStrings("One Moment...", screen.problem().?);
+        services.is_changing = false;
+        for ([_][]const u8{ kit.leaving.sent_nothing, kit.leaving.still_on, kit.leaving.Choice.turn_off.unanswered(), "Refused." }) |outcome| {
+            services.problem.set(outcome);
+            try std.testing.expectEqualStrings(outcome, screen.problem().?);
+            _ = press(&screen, "f");
+            try std.testing.expectEqualStrings(unsaved, screen.problem().?);
+            _ = press(&screen, "x");
+        }
+        // With Esc too, on the list of groups.
+        services.problem.set("Refused.");
+        _ = press(&screen, "q");
+        try std.testing.expect(screen.open == null);
+        try std.testing.expectEqualStrings(unsaved, screen.problem().?);
+    };
+    // A save that fails later is the newer one, and one that works hides nothing.
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.createDirPath(io, "blocked");
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    for ([_][]const u8{ "blocked", "settings.conf" }) |name| {
+        var screen = Settings.showing(.{}, .display, 1, null);
+        screen.storage = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ buffer[0..length], name }) };
+        services.problem.set("Refused.");
+        _ = press(&screen, "c");
+        try std.testing.expectEqual(screen.save_error == null, std.mem.eql(u8, name, "settings.conf"));
+        try std.testing.expectEqualStrings(if (screen.save_error) |err| saveFailure(err) else "Refused.", screen.problem().?);
+    }
 }
 
 test "each screen is built without mistakes, in a small part of the frame's storage" {

@@ -125,9 +125,13 @@ light_up() {
 # the one that starts.
 restore_light() {
   /usr/lib/qubix/light-pin low || echo "qubix: The light of the display may stay on when the screen is dark." >&2
+  # The file is where kit/settings.zig finds it, also when the user has moved it.
+  folder="${XDG_CONFIG_HOME:-$HOME/.config}"
+  if [ -n "${QUBIX_HOME:-}" ]; then folder="$QUBIX_HOME/.config"; fi
+  settings="${QUBIX_SETTINGS:-$folder/qubix/settings.conf}"
   # What kit/settings.zig takes from the file: the last value of 10 to 100 in steps of ten. A zero in front would make the shell count
   # in eights. The two have the same samples in their tests.
-  percent=$(tr '\r' '\n' 2>/dev/null <"$HOME/.config/qubix/settings.conf" |
+  percent=$(tr '\r' '\n' 2>/dev/null <"$settings" |
     sed -n -E 's/^[[:blank:]]*brightness[[:blank:]]+0*(100|[1-9]0)[[:blank:]]*$/\1/p' | tail -n 1) || true
   for light in /sys/class/backlight/*; do
     if [ -w "$light/brightness" ]; then set_light "$light" "${percent:-100}"; fi
