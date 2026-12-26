@@ -271,13 +271,15 @@ pub const Change = struct {
         self.wipe();
     }
 
-    /// Adds the prompt to a screen while it is open.
+    /// Adds the prompt to a screen while it is open. As it has the keys, a question or a prompt that the screen has open itself waits
+    /// below it, and is there again after it.
     pub fn over(self: *const Change, b: kit.Builder, screen: kit.Screen) kit.Screen {
         if (!self.password.isOpen()) return screen;
         var covered = screen;
         const body = screen.body orelse b.box();
         covered.sheet = .{ .over = body, .content = self.password.content(b.frame) };
         covered.hints = self.password.hints();
+        covered.modal = null;
         covered.focus = null;
         return covered;
     }

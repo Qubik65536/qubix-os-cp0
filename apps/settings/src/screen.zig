@@ -661,7 +661,6 @@ pub const Settings = struct {
     /// F/X move, Z lowers and C raises the selected value, Enter opens a page, Esc closes the group.
     fn handleGroupKey(self: *Settings, group: Group, event: kit.KeyEvent) void {
         if (moveIn(&self.rows[@backingInt(group)], event, group.length())) |outcome| {
-            the_pages.services.problem.length = 0;
             const row = group.rows()[self.selectedRow(group)];
             switch (outcome) {
                 .cancel => self.open = null,
@@ -740,6 +739,8 @@ pub const Settings = struct {
             return .none;
         }
         if (!event.down or event.ctrl or event.alt) return .none;
+        // The message has been read, in whichever list it came. A key that is still held from before says nothing about that.
+        if (!event.repeat) the_pages.services.problem.length = 0;
         const key = lowered(event);
         const group = self.open orelse return self.handleListKey(key);
         if (kit.nav(key)) |direction| if (direction == .back and self.direct and self.picked == null) return .back;
@@ -926,7 +927,7 @@ pub const Settings = struct {
         if (self.theme) |*own| b.useTheme(own);
         // While a row is picked, its hints have no room for the numbers.
         if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "Swap" }});
-        if (self.page) |page| return switch (page) {
+        const screen: kit.Screen = if (self.page) |page| switch (page) {
             .networks => the_pages.wifi.view(b),
             .devices => the_pages.bluetooth.view(b),
             .time_zone => the_pages.zone.view(b),
@@ -934,13 +935,14 @@ pub const Settings = struct {
             .updates => the_pages.updates.view(b),
             .licences => the_pages.licences.view(b),
             else => the_pages.facts.view(b),
-        };
-        return the_pages.services.change.over(b, .{
+        } else .{
             .title = self.title(b),
             .body = self.body(b),
             .modal = if (self.question) |*question| b.dialog(question) else null,
             .hints = .of(self.hints()),
-        });
+        };
+        // Linux can ask for the password later, when another page is open. The prompt has the keys there too.
+        return the_pages.services.change.over(b, screen);
     }
 
     /// The whole frame, for the snapshots, which draw Settings outside the runtime.
@@ -1493,7 +1495,7 @@ test "how a Turn Off or Restart went shows before an older save that failed, whi
         try std.testing.expect(screen.open == null);
         try std.testing.expectEqualStrings(unsaved, screen.problem().?);
     };
-    // A save that fails later is the newer one, and one that works hides nothing.
+    // While C is held, a save that fails later is the newer one, and one that works hides nothing.
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -1505,10 +1507,85 @@ test "how a Turn Off or Restart went shows before an older save that failed, whi
         var screen = Settings.showing(.{}, .display, 1, null);
         screen.storage = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ buffer[0..length], name }) };
         services.problem.set("Refused.");
-        _ = press(&screen, "c");
+        _ = screen.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .repeat = true });
         try std.testing.expectEqual(screen.save_error == null, std.mem.eql(u8, name, "settings.conf"));
         try std.testing.expectEqualStrings(if (screen.save_error) |err| saveFailure(err) else "Refused.", screen.problem().?);
     }
+}
+
+test "a late answer of Linux shows in any list until the next key, and a held key doesn't count" {
+    defer the_pages = .{};
+    const problem = &the_pages.services.problem;
+    const unsaved = saveFailure(error.FileTooBig);
+    for ([_]?Group{ null, .display, .sound, .power }) |group| for ([_][]const u8{ "f", "x", "\n", "z", "c" }) |key| {
+        var screen = Settings.showing(.{}, group, 1, null);
+        screen.save_error = error.FileTooBig;
+        problem.set("Refused.");
+        try std.testing.expectEqualStrings("Refused.", screen.problem().?);
+        _ = screen.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true });
+        try std.testing.expectEqualStrings("Refused.", screen.problem().?);
+        _ = screen.handleKey(.{ .key = .{ .character = 'x' }, .down = false });
+        try std.testing.expectEqualStrings("Refused.", screen.problem().?);
+        _ = press(&screen, key);
+        try std.testing.expectEqualStrings(unsaved, screen.problem().?);
+    };
+}
+
+test "a password that Linux wants late is asked for on every page, and Esc cancels it before the page goes" {
+    const io = std.testing.io;
+    const Shown = struct {
+        var frames: [3][kit.max_frame_size]u8 = undefined;
+
+        fn draw(screen: *const Settings, theme: *const kit.Theme, index: usize) ![]const u8 {
+            const context: kit.Context = .{ .theme = theme, .status = .{} };
+            var ui: kit.Ui = .begin(&test_canvas, context);
+            kit.ui.build(&ui, screen);
+            ui.end();
+            try std.testing.expectEqual(null, ui.problem);
+            kit.ui.draw(screen, &test_canvas, context);
+            const buffer = frames[index][0..test_canvas.frameSize()];
+            test_canvas.encodeRgb565(buffer);
+            return buffer;
+        }
+    };
+    defer the_pages = .{};
+    const password = &the_pages.services.change.password;
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| for (std.enums.values(Group)) |group| for (group.rows(), 0..) |row, index| if (row.kind() == .page) {
+        errdefer std.debug.print("{t}\n", .{row});
+        // With a question of the page open too, where it has one.
+        for ([_]bool{ false, true }) |asks| {
+            const theme = name.load();
+            var screen = Settings.showing(.{}, group, index, null);
+            the_pages.services.state.network_time = false;
+            screen.io = io;
+            _ = press(&screen, "\n");
+            try std.testing.expectEqual(row, screen.page.?);
+            if (asks) switch (row) {
+                .networks => {
+                    the_pages.wifi.mode = .question;
+                    the_pages.wifi.question = .init(.{ .message = "Forget Seagull?", .confirm_label = "Forget", .cancel_label = "Keep", .default_choice = .cancel });
+                },
+                .devices => the_pages.bluetooth.forgetting = .init(.{ .message = "Forget all?", .confirm_label = "Forget", .cancel_label = "Keep", .default_choice = .cancel }),
+                .updates => the_pages.updates.question = .init(.{ .message = "Install all?", .confirm_label = "Update", .cancel_label = "Not Now", .default_choice = .cancel }),
+                else => continue,
+            };
+            const before = try Shown.draw(&screen, &theme, 0);
+            password.open(io, .{ .user = "ada" }, "{s} needs your password.", .{"Restarting"});
+            const asking = try Shown.draw(&screen, &theme, 1);
+            try std.testing.expect(!std.mem.eql(u8, before, asking));
+            // What is typed goes where it shows.
+            _ = press(&screen, "x");
+            try std.testing.expectEqual(1, password.count);
+            try std.testing.expect(!std.mem.eql(u8, asking, try Shown.draw(&screen, &theme, 2)));
+            _ = press(&screen, "q");
+            try std.testing.expect(!password.isOpen());
+            try std.testing.expectEqual(row, screen.page.?);
+            try std.testing.expectEqualSlices(u8, before, try Shown.draw(&screen, &theme, 2));
+            if (asks) continue;
+            _ = press(&screen, "q");
+            try std.testing.expectEqual(null, screen.page);
+        }
+    };
 }
 
 test "each screen is built without mistakes, in a small part of the frame's storage" {
