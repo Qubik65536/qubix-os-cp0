@@ -253,11 +253,11 @@ pub const Environment = struct {
     pub fn stateLines(self: *const Environment, buffer: *[256]u8) []const u8 {
         const status = self.status;
         const state = [_]events.Event{
-            .{ .theme = self.theme_name }, .{ .battery = if (status.battery_unknown) null else status.battery }, .{ .charging = status.charging }, .{ .plugged = status.plugged },
-            .{ .wifi = status.wifi },      .{ .cap = status.cap },                                               .{ .clock = status.clock },       .{ .date = status.date },
-            .{ .uptime = status.uptime },  .{ .scale = self.scale },
+            .{ .wifi = status.wifi },     .{ .cap = status.cap },   .{ .clock = status.clock }, .{ .date = status.date },
+            .{ .uptime = status.uptime }, .{ .scale = self.scale },
         };
-        var length: usize = 0;
+        var length: usize = (events.Event{ .theme = self.theme_name }).print(buffer).len;
+        for (events.Event.ofBattery(if (status.battery_unknown) null else status.battery, status.charging, status.plugged)) |event| length += event.print(buffer[length..]).len;
         for (state) |event| length += event.print(buffer[length..]).len;
         return buffer[0..length];
     }
@@ -735,8 +735,44 @@ test "the state is written for a program that starts in front" {
     environment.apply(.{ .battery = 12 });
     var buffer: [256]u8 = undefined;
     const lines = environment.stateLines(&buffer);
-    try std.testing.expect(std.mem.startsWith(u8, lines, "theme orange\nbattery 12\ncharging off\n"));
+    try std.testing.expect(std.mem.startsWith(u8, lines, "theme orange\nbattery 12\ncharging off\nplugged off\n"));
     try std.testing.expect(std.mem.endsWith(u8, lines, "scale 1\n"));
+}
+
+test "an app that hears each line of the state never sees a battery that charges without a charger" {
+    const Watcher = struct {
+        calls: usize = 0,
+        wrong: usize = 0,
+        last: widgets.DeviceStatus = .{},
+
+        pub fn statusChanged(self: *@This(), status: widgets.DeviceStatus) void {
+            self.calls += 1;
+            if (status.charging and !status.plugged) self.wrong += 1;
+            self.last = status;
+        }
+
+        pub fn handleKey(_: *@This(), _: events.KeyEvent) Action {
+            return .none;
+        }
+
+        pub fn render(_: *const @This(), _: *canvases.Canvas, _: Context) void {}
+    };
+    // A program that starts, one that comes back with an old state, and each way between the three states of the charger.
+    const chargers = [_][2]bool{ .{ false, false }, .{ false, true }, .{ true, true } };
+    for (chargers) |was| for (chargers) |is| for ([_]bool{ false, true }) |is_unknown| {
+        var system: Environment = .init();
+        system.status = .{ .battery = 30, .charging = is[0], .plugged = is[1], .battery_unknown = is_unknown };
+        var started: Environment = .init();
+        started.status = .{ .battery = 82, .charging = was[0], .plugged = was[1] };
+        var buffer: [256]u8 = undefined;
+        var watcher: Watcher = .{};
+        try listenTo(started, system.stateLines(&buffer), &watcher);
+        try std.testing.expectEqual(0, watcher.wrong);
+        try std.testing.expect(watcher.calls > 1);
+        try std.testing.expectEqual(system.status.charging, watcher.last.charging);
+        try std.testing.expectEqual(system.status.plugged, watcher.last.plugged);
+        try std.testing.expectEqual(is_unknown, watcher.last.battery_unknown);
+    };
 }
 
 /// An app for the tests of the runtime, which counts what it gets.

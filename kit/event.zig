@@ -220,6 +220,17 @@ pub const Event = union(enum) {
     /// A key for the music was pressed while another app is in front. See child.zig.
     media: Media,
 
+    /// The state of the battery as events, for one that takes them one by one and acts in between. No step has a battery that is charging
+    /// without a charger, and none looks like an empty battery: the charger comes before the current and goes after it, and a new charge
+    /// is told while the charger is still there.
+    pub fn ofBattery(charge: ?u8, charging: bool, plugged: bool) [3]Event {
+        const level: Event = .{ .battery = charge };
+        const current: Event = .{ .charging = charging };
+        const charger: Event = .{ .plugged = plugged };
+        if (charging) return .{ charger, current, level };
+        return if (plugged) .{ current, charger, level } else .{ level, current, charger };
+    }
+
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
         var words = std.mem.tokenizeAny(u8, line, " \t\r\n");

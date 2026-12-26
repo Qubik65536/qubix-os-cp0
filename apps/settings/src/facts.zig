@@ -276,6 +276,12 @@ pub const Facts = struct {
         return if (outcome == .cancel) .back else .none;
     }
 
+    /// The keys that move are named as soon as there are two rows, also when all of them fit: they change which row is chosen.
+    fn hints(self: *const Facts) kit.Hints {
+        const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
+        return .of(if (self.count > 1) &.{ .{ .key = "F/X", .action = "Move" }, back } else &.{back});
+    }
+
     pub fn view(self: *const Facts, b: kit.Builder) kit.Screen {
         var items: [6]kit.ui.ListItem = undefined;
         const first = self.list.first(self.count);
@@ -288,7 +294,7 @@ pub const Facts = struct {
                 .about => "Device / About",
             },
             .body = if (self.count == 0) b.emptyState("Linux says nothing about it.", .{}) else b.listWindow(&self.list, items[0..shown.len], self.count, .{ .density = .compact, .scroll_bar = true }),
-            .hints = .of(if (self.count > items.len) &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Esc", .action = "Back" } } else &.{.{ .key = "Esc", .action = "Back" }}),
+            .hints = self.hints(),
         };
     }
 };
@@ -395,6 +401,19 @@ test "the chosen row stays while others come and go, and each key moves in the r
     for (0..4) |_| press.press(&facts, .down);
     facts.read();
     try std.testing.expectEqual(4, facts.list.selected);
+}
+
+test "a page names the keys that move exactly when they can" {
+    for (0..max_facts + 1) |count| for ([_]kit.NamedKey{ .down, .up }) |key| {
+        var facts: Facts = .{};
+        for (0..count) |index| facts.put("Row", "{d}", .{index});
+        if (key == .up) facts.list.selected = count -| 1;
+        const before = facts.list.selected;
+        _ = facts.handleKey(.{ .key = .{ .named = key }, .down = true });
+        const moves = facts.list.selected != before;
+        try std.testing.expectEqual(moves, count > 1);
+        try std.testing.expectEqual(@as(usize, if (moves) 2 else 1), facts.hints().slice().len);
+    };
 }
 
 test "the page says what the top of the screen says, whichever looks first" {

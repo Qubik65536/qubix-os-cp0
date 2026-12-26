@@ -176,12 +176,15 @@ const State = struct {
 
     /// Brings `self` one step closer to `current` and returns that step as an event.
     fn nextChange(self: *State, current: State) ?Event {
-        // The three of the battery come one by one, and are followed in between. So the charger goes first when it comes, and last when
-        // it goes: the new charge without the charger, or the old one, could look like an empty battery.
-        if (!current.charging and !current.plugged and !std.meta.eql(self.battery, current.battery)) {
-            self.battery = current.battery;
-            return .{ .battery = current.battery };
-        }
+        for (Event.ofBattery(current.battery, current.charging, current.plugged)) |event| switch (event) {
+            inline .battery, .charging, .plugged => |value, name| {
+                const known = &@field(self, @tagName(name));
+                if (std.meta.eql(known.*, value)) continue;
+                known.* = value;
+                return event;
+            },
+            else => unreachable,
+        };
         inline for (comptime std.meta.fieldNames(State)) |field| {
             const value = @field(current, field);
             if (!std.meta.eql(@field(self, field), value)) {
@@ -693,7 +696,7 @@ test "a battery that is silent twice in a row has no charge, and none from the s
     try std.testing.expect(state.battery == null and state.plugged);
 }
 
-test "no step from one reading to the next looks like an empty battery" {
+test "no step from one reading to the next looks like an empty battery, or charges without a charger" {
     const low_battery = @import("low_battery.zig");
     const charges = [_]?u8{ null, 2, 3, 4, 5, 60 };
     for (charges) |before| for (charges) |after| for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, true } }) |was| for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, true } }) |is| {
@@ -705,7 +708,10 @@ test "no step from one reading to the next looks like an empty battery" {
             }
         }.check;
         const is_allowed = isEmpty(reported) or isEmpty(current);
-        while (reported.nextChange(current)) |_| try std.testing.expect(is_allowed or !isEmpty(reported));
+        while (reported.nextChange(current)) |_| {
+            try std.testing.expect(is_allowed or !isEmpty(reported));
+            try std.testing.expect(reported.plugged or !reported.charging);
+        }
         try std.testing.expectEqual(current, reported);
     };
 }

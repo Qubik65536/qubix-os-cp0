@@ -37,9 +37,10 @@
 //! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
 //! switcher would wait in a program's queue and act when it continues. A program in the
 //! background reads the keys of the one in front, and drops them until it is in front again.
-//! Its input is a pipe that carries only the focus and holds (see linux.zig). The
-//! program draws again at its next event, so its last frame is put back first. Windows has no
-//! signals: there programs run one at a time, and holding Esc ends the one in front.
+//! Its input is a pipe with what the system tells it, such as the focus, holds, the battery and its
+//! warnings (see linux.zig). The program draws again at its next event, so its last frame is put
+//! back first. Windows has no signals: there programs run one at a time, and holding Esc ends the
+//! one in front.
 //!
 //! A foreign program (`Program.foreign`), such as an official app, isn't a kit app. It reads the
 //! keyboard and draws by itself, gets no pipe, and can't show a notice or drop a key. So
@@ -799,10 +800,15 @@ fn tellBattery(io: std.Io, slot: *const Slot, status: DeviceStatus, warning: eve
     // In the emulator the program gets the device state with the other lines.
     if (!slot.gets_events) {
         const before = told.status;
-        if (before == null or before.?.battery != status.battery or before.?.battery_unknown != status.battery_unknown)
-            length += (Event{ .battery = if (status.battery_unknown) null else status.battery }).print(buffer[length..]).len;
-        if (before == null or before.?.charging != status.charging) length += (Event{ .charging = status.charging }).print(buffer[length..]).len;
-        if (before == null or before.?.plugged != status.plugged) length += (Event{ .plugged = status.plugged }).print(buffer[length..]).len;
+        for (Event.ofBattery(if (status.battery_unknown) null else status.battery, status.charging, status.plugged)) |event| {
+            const is_new = if (before) |known| switch (event) {
+                .battery => known.battery != status.battery or known.battery_unknown != status.battery_unknown,
+                .charging => |on| known.charging != on,
+                .plugged => |on| known.plugged != on,
+                else => unreachable,
+            } else true;
+            if (is_new) length += event.print(buffer[length..]).len;
+        }
     }
     if (!std.meta.eql(told.warning, warning)) length += (Event{ .low_battery = warning }).print(buffer[length..]).len;
     told.* = .{ .status = status, .warning = warning };
@@ -1391,9 +1397,12 @@ test "a warning comes with the charge and the charger that it is about, in one w
     // Nothing is said twice, and another part of the state is no news.
     tellBattery(io, &slot, .{ .battery = 3, .wifi = 2 }, .{ .count = 15 }, &told);
     tellBattery(io, &slot, .{ .battery = 3, .charging = true, .plugged = true }, .none, &told);
-    try std.testing.expectEqualStrings("charging on\nplugged on\nlow_battery none\n", try Heard.next(file));
+    try std.testing.expectEqualStrings("plugged on\ncharging on\nlow_battery none\n", try Heard.next(file));
     tellBattery(io, &slot, .{ .battery = 3, .battery_unknown = true, .charging = true, .plugged = true }, .none, &told);
     try std.testing.expectEqualStrings("battery unknown\n", try Heard.next(file));
+    // The charger goes after the current, and the new charge is told while it is still there.
+    tellBattery(io, &slot, .{ .battery = 4 }, .none, &told);
+    try std.testing.expectEqualStrings("battery 4\ncharging off\nplugged off\n", try Heard.next(file));
     // In the emulator the charge comes with the other lines of the host.
     slot.gets_events = true;
     tellBattery(io, &slot, .{ .battery = 4 }, .low, &told);

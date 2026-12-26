@@ -133,7 +133,7 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 
 | Group | Setting | What It Does |
 | --- | --- | --- |
-| **Display** | Brightness | It goes from 10% to 100%, and is 70% at first. |
+| **Display** | Brightness | It goes from 10% to 100%, and shows how bright the screen is now. When the device starts straight into Qubix OS, it is the one that Qubix OS saved last, or 100% if nothing is saved yet. |
 | | Screen Timeout | The screen turns off after 30 seconds, 1, 2 or 5 minutes, or never. It is 2 minutes at first. |
 | | Theme | It sets the colours: Default or Orange. |
 | **Sound** | Volume, Mute | The volume is 50% at first. |
