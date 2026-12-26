@@ -72,6 +72,7 @@ const NamedKey = @import("event.zig").NamedKey;
 const Program = @import("app.zig").Program;
 const Variable = @import("app.zig").Variable;
 const example = @import("example.zig");
+const stays = @import("front.zig");
 const screenshot = @import("screenshot.zig");
 const Host = @import("host.zig").Host;
 
@@ -526,9 +527,20 @@ fn end(io: std.Io, slot: *Slot) void {
     awaitEnd(io, slot, &waited, quit_ms);
 }
 
+/// The environment that the programs of this app get, or null where they inherit its own.
+fn environmentMap(host: *Host) ?*std.process.Environ.Map {
+    return switch (host.*) {
+        .linux => |*linux| if (linux.child_environment) |*map| map else null,
+        .emulator => |*emulator| emulator.environment,
+    };
+}
+
 /// Takes the program out of the front and keeps a copy of its last frame. It is paused, or keeps
 /// running when it works in the background. After a hold the copy is the one from before the
 /// notice, which would show in the switcher otherwise.
+///
+/// A Turn Off or Restart that a paused one hasn't sent yet is never sent after this. One that it has sent is found among what runs, but
+/// only by a look that comes after this too.
 fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
     grabKeyboard(host, true);
     pass(io, slot.pipe, "focus off\n");
@@ -538,6 +550,7 @@ fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
     } else {
         signal(slot.watch.child.id, slot.own_group, .stop);
         slot.paused = true;
+        if (environmentMap(host)) |map| stays.end(io, map);
     }
     if (!has_copy) keepPreview(io, host, slot);
     slot.memory_kib = readMemory(io, slot.watch.child.id);
@@ -572,14 +585,6 @@ fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
     if (text.len > max_text) return error.NameTooLong;
     @memcpy(buffer[0..text.len], text);
     return text.len;
-}
-
-/// The environment that the programs of this app get, or null where they inherit its own.
-fn environmentMap(host: *Host) ?*std.process.Environ.Map {
-    return switch (host.*) {
-        .linux => |*linux| if (linux.child_environment) |*map| map else null,
-        .emulator => |*emulator| emulator.environment,
-    };
 }
 
 /// Takes out what is meant for one program alone.
@@ -1668,6 +1673,30 @@ test "on Linux a foreign program finds its picture again after the lock screen d
     _ = try bench.framebuffer.readPositionalAll(Bench.io, &shown, 0);
     try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A));
     try std.testing.expect(try bench.grows("beats"));
+}
+
+test "a program that is paused has a new stay in front when it comes back, and one that works in the background goes on with its own" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("XDG_RUNTIME_DIR", bench.folder);
+    var arguments: [1][]const u8 = undefined;
+    const slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    bench.host.emulator.environment = &environment;
+    defer bench.host.emulator.environment = null;
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = stays.pathOf(&environment, &buffer);
+    for ([_]bool{ false, false, true }, [_]u64{ 1, 2, 2 }) |is_background, number| {
+        slot.background = is_background;
+        pause(io, &bench.host, slot, false);
+        try std.testing.expectEqual(number, stays.Stay.now(io, path).number);
+        proceed(io, &bench.host, &bench.environment, slot);
+        try std.testing.expectEqual(number, stays.Stay.now(io, path).number);
+    }
 }
 
 test "behind the count of Turn Off no picture of a program is taken or put back, and a foreign one gets its own afterwards" {

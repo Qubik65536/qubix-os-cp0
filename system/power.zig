@@ -133,7 +133,7 @@ pub const Power = struct {
         self.job.?.own_group = true;
         var request: kit.leaving.Request = .init(self.io, self.choice, self.theme);
         request.limit_ms = self.answer_ms;
-        _ = self.job.?.startWith(&request.arguments(program, &self.service), null, request.patienceMs());
+        _ = self.job.?.startWith(&request.arguments(program, .{}, &self.service), null, request.patienceMs());
     }
 
     /// The battery is empty. The power goes soon in any case, so no question comes first, also not while packages are installed.
@@ -390,7 +390,7 @@ test "a new try waits until the count of the last one has gone" {
     try std.testing.expectEqualStrings("", systemctl.asked());
     // Nor does it start beside a request of Settings whose count didn't come.
     var name: [kit.leaving.Request.max_name]u8 = undefined;
-    const other = kit.leaving.Request.init(io, .restart, .default).arguments("systemctl", &name);
+    const other = kit.leaving.Request.init(io, .restart, .default).arguments("systemctl", .{}, &name);
     const list = try std.mem.join(std.testing.allocator, "\x00", &other);
     defer std.testing.allocator.free(list);
     try folder.writeFile(io, .{ .sub_path = "proc/7/cmdline", .data = list });

@@ -337,6 +337,7 @@ const Pages = struct {
 
 // Too large for the stack, and an app has them once.
 var the_pages: Pages = .{};
+var front_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
 /// The date and time that the clock's page starts with in the emulator.
 const sample_now: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 22, .hour = 14, .minute = 5 };
@@ -387,6 +388,7 @@ pub const Settings = struct {
         the_pages.zone.io = io;
         the_pages.services.io = io;
         the_pages.services.is_sample = false;
+        the_pages.services.change.enter(.now(io, kit.front.pathOf(environment, &front_path)));
         if (!kit.hardware.mayTurnOff(environment)) the_pages.services.leaver = null;
         the_pages.facts = .{ .io = io, .is_sample = false, .has_panel = kit.hardware.isEmulated(environment), .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
         the_pages.updates = .{ .io = io, .is_sample = false, .path = state_path };
@@ -446,6 +448,8 @@ pub const Settings = struct {
             the_pages.updates.leave();
             return;
         }
+        // Not sooner: what was chosen before the pause can still be on its way through here.
+        if (self.environment != null) the_pages.services.change.enter(.now(self.io, the_pages.services.change.stay.path));
         const storage = self.storage orelse return;
         const before = self.values.theme;
         self.values = settings.load(storage.io, storage.path);
@@ -1299,6 +1303,33 @@ test "in an emulator that may use this computer the battery is still the panel's
             // Only the panel's battery has details here.
             try std.testing.expectEqual(has_panel, facts.count > 2);
         }
+    }
+}
+
+test "Settings has a new stay in front when it hears that it is there again, and not sooner" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    for ([_][2][]const u8{ .{ "PATH", "/nowhere" }, .{ "QUBIX_FRAMEBUFFER", "frame" }, .{ "XDG_RUNTIME_DIR", buffer[0..try directory.dir.realPath(io, &buffer)] } }) |pair| try environment.put(pair[0], pair[1]);
+    // An app from before was paused once.
+    kit.front.end(io, &environment);
+    defer the_pages = .{};
+    var screen = Settings.showing(.{}, .power, 0, null);
+    defer screen.close();
+    screen.begin(io, &environment, "");
+    const stay = &the_pages.services.change.stay;
+    for (1..4) |number| {
+        try std.testing.expectEqual(number, stay.number);
+        kit.front.end(io, &environment);
+        // A key that was on its way acts now.
+        _ = press(&screen, "x");
+        screen.focused(false);
+        try std.testing.expectEqual(number, stay.number);
+        screen.focused(true);
     }
 }
 

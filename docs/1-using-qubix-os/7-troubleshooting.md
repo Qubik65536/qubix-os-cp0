@@ -123,6 +123,7 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | `It took too long.` | Try again. |
 | `No answer. It may still turn off.` or `restart` | Wait two minutes before you write something new or try again. The device can still turn off or restart by itself. It isn't off yet, so leave the power switch on. |
 | `Wait. The last try is still ending.` | The device is still busy with the last Turn Off or Restart. Wait until the number has gone, two minutes at most, and try again. |
+| `Nothing was sent. Choose it again.` | Settings left the screen right after you chose Turn Off or Restart. The device stays on, and nothing happens later by itself. Choose it again if you still want it. |
 | `The device is still on.` | Linux agreed to turn off or restart, and it hasn't happened after two minutes. The device works on. Save your work and try again. [When It Doesn't Turn Off](3-home-screen.md#when-it-doesnt-turn-off) says when to use the power switch. |
 | `Linux refused, and didn't say why.` | The device stays on. Try again, or run `sudo poweroff` in Terminal. |
 | `The program for this is missing.` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |

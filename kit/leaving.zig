@@ -8,6 +8,7 @@
 //! nothing else changes.
 
 const std = @import("std");
+const front = @import("front.zig");
 const BuiltIn = @import("theme.zig").BuiltIn;
 
 /// How long it usually takes at most. The log of a device ended about 5 s after the choice, three times. The rest is for writing
@@ -24,6 +25,9 @@ pub const answer_ms = 10_000;
 
 /// How the command ends when no answer came in time. systemctl has no such code.
 pub const no_answer = 124;
+
+/// How the command ends when the app that asked was paused before Linux was asked. systemctl, env and sudo have no such code.
+pub const not_sent = 122;
 
 pub const Choice = enum {
     turn_off,
@@ -59,6 +63,9 @@ pub const still_on = "The device is still on.";
 /// The argument of the system's program that asks for the count. What it is about comes after it.
 pub const flag = "--leaving";
 
+/// What to say when the app comes back after that. It fits one line.
+pub const sent_nothing = "Nothing was sent. Choose it again.";
+
 /// What to say to a new request while the count of one before it is still on the screen. It fits one line.
 pub const still_ending = "Wait. The last try is still ending.";
 
@@ -66,6 +73,10 @@ pub const still_ending = "Wait. The last try is still ending.";
 const mark = ": qubix-request\n";
 
 /// Starts the count, asks Linux, and ends the count again when Linux refuses. $0 is systemctl.
+///
+/// First it looks whether the app that asked is still in the same stay in front, see front.zig. The system can pause Settings between the
+/// key and this command. It then ends the stay, and looks what runs only after that. So either it finds this command, or this command
+/// finds that the stay is over and asks nothing, however much later it starts.
 ///
 /// While it runs, a request is on its way, whether or not the count could start: see `isUnderWay`. When Linux has agreed, a copy of the
 /// shell stays for as long as the device may need. The `:` at its end keeps it from becoming the sleep, which has no mark. sudo can hang
@@ -80,6 +91,7 @@ const mark = ": qubix-request\n";
 /// The count ends in a process of its own. A systemd that doesn't answer the request may not answer that either, and whoever runs this
 /// would wait for it, with a screen that stands still. If it never answers, the count ends by itself after patience_ms.
 const script = mark ++
+    std.fmt.comptimePrint("[ \"$(cat \"$5\" 2>/dev/null || echo 0)\" = \"$6\" ] || exit {d}\n", .{not_sent}) ++
     \\end_count() {
     \\    sh -c '[ "$("$0" is-system-running)" = stopping ] || "$0" --no-ask-password --no-block stop "$1"' "$0" "$1" </dev/null >/dev/null 2>&1 &
     \\}
@@ -107,8 +119,8 @@ pub const Request = struct {
     /// How long Linux may take to answer.
     limit_ms: u32 = answer_ms,
 
-    /// Room for the name of the service and the limit.
-    pub const max_name = 80;
+    /// Room for the name of the service, the limit and the number of the stay.
+    pub const max_name = 100;
 
     pub fn init(io: std.Io, choice: Choice, theme: BuiltIn) Request {
         return .{ .choice = choice, .theme = theme, .at_ms = nowMs(io) };
@@ -123,11 +135,12 @@ pub const Request = struct {
         return self.limit_ms + 1000;
     }
 
-    /// The command that does it, for a process group of its own. The name and the limit are in the buffer.
-    pub fn arguments(self: Request, program: []const u8, buffer: *[max_name]u8) [8][]const u8 {
+    /// The command that does it, for a process group of its own, chosen in that stay. The name and the numbers are in the buffer.
+    pub fn arguments(self: Request, program: []const u8, stay: front.Stay, buffer: *[max_name]u8) [10][]const u8 {
         const name = std.fmt.bufPrint(buffer, "qubix-leaving@{s}-{t}-{d}.service", .{ self.choice.word(), self.theme, self.at_ms }) catch unreachable;
         const limit = std.fmt.bufPrint(buffer[name.len..], "{d}.{d:0>3}", .{ self.limit_ms / 1000, self.limit_ms % 1000 }) catch unreachable;
-        return .{ "sh", "-c", script, program, name, self.choice.command(), limit, std.fmt.comptimePrint("{d}", .{patience_ms / 1000}) };
+        const number = std.fmt.bufPrint(buffer[name.len + limit.len ..], "{d}", .{stay.number}) catch unreachable;
+        return .{ "sh", "-c", script, program, name, self.choice.command(), limit, std.fmt.comptimePrint("{d}", .{patience_ms / 1000}), stay.path, number };
     }
 
     /// What the name of the service says between @ and the dot.
@@ -204,7 +217,7 @@ test "the name of the service says everything that the count needs" {
     var buffer: [Request.max_name]u8 = undefined;
     for (std.enums.values(Choice)) |choice| for (std.enums.values(BuiltIn)) |theme| {
         const request: Request = .{ .choice = choice, .theme = theme, .at_ms = std.math.maxInt(u64) };
-        const words = request.arguments("systemctl", &buffer);
+        const words = request.arguments("systemctl", .{}, &buffer);
         const start = std.mem.indexOfScalar(u8, words[4], '@').? + 1;
         const end = std.mem.lastIndexOfScalar(u8, words[4], '.').?;
         try std.testing.expectEqual(request, Request.parse(words[4][start..end]).?);
@@ -248,8 +261,8 @@ test "a request is found among what runs without its count, also behind sudo, an
         for ([_]u64{ 0, patience_ms }) |waited_ms| {
             if (now_ms < waited_ms) continue;
             var name: [Request.max_name]u8 = undefined;
-            const own = (Request{ .choice = choice, .at_ms = now_ms - waited_ms }).arguments("/usr/bin/systemctl", &name);
-            var words: [12][]const u8 = undefined;
+            const own = (Request{ .choice = choice, .at_ms = now_ms - waited_ms }).arguments("/usr/bin/systemctl", .{}, &name);
+            var words: [14][]const u8 = undefined;
             @memcpy(words[0..before.len], before);
             @memcpy(words[before.len..][0..own.len], &own);
             var text: [4096]u8 = undefined;
@@ -352,7 +365,7 @@ test "a request without an answer is taken back at once, and the count ends as s
         errdefer std.debug.print("slow: {s}\n", .{slow});
         try systemctl.directory.dir.writeFile(io, .{ .sub_path = slow, .data = "" });
         var buffer: [Request.max_name]u8 = undefined;
-        const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
+        const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), .{}, &buffer);
         var command: Command = try .start(io, &words, .{ .errors = true });
         try systemctl.waitForWord(if (std.mem.eql(u8, slow, "start")) "service\n" else "poweroff\n");
         const before = std.Io.Clock.awake.now(io).toMilliseconds();
@@ -389,7 +402,7 @@ test "a request without an answer ends by itself, also when nobody looks and the
         var output: [100]u8 = undefined;
         var job: @import("command.zig").Job = .init(io, &output);
         job.own_group = true;
-        try std.testing.expect(job.start(&request.arguments(systemctl.program(), &buffer), request.patienceMs()));
+        try std.testing.expect(job.start(&request.arguments(systemctl.program(), .{}, &buffer), request.patienceMs()));
         // A signal to the group of the app doesn't reach it.
         try std.posix.kill(-job.command.?.child.id.?, .CONT);
         try systemctl.waitForFile("ended");
@@ -410,7 +423,7 @@ test "a refusal is reported at once, also when systemd is slow to end the count"
     );
     defer systemctl.deinit();
     var buffer: [Request.max_name]u8 = undefined;
-    const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
+    const words = (Request{ .choice = .turn_off, .at_ms = 7 }).arguments(systemctl.program(), .{}, &buffer);
     var output: [100]u8 = undefined;
     var job: @import("command.zig").Job = .init(io, &output);
     try std.testing.expect(job.start(&words, 20_000));
@@ -422,6 +435,39 @@ test "a refusal is reported at once, also when systemd is slow to end the count"
     try systemctl.waitForFile("ended");
 }
 
+test "a request from a stay in front that is over asks Linux nothing, and starts no count" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var systemctl: StandIn = try .init("");
+    defer systemctl.deinit();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = path_buffer[0..try systemctl.directory.dir.realPath(io, &path_buffer)];
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("XDG_RUNTIME_DIR", folder);
+    var place: [std.fs.max_path_bytes]u8 = undefined;
+    const path = front.pathOf(&environment, &place);
+    // The first one has no file yet.
+    for (0..3) |pauses| {
+        const stay: front.Stay = .now(io, path);
+        for ([_]bool{ true, false }) |is_over| for (std.enums.values(Choice)) |choice| {
+            errdefer std.debug.print("{d}, {t}, {}\n", .{ pauses, choice, is_over });
+            systemctl.directory.dir.deleteFile(io, "said") catch {};
+            if (is_over) front.end(io, &environment);
+            const chosen: front.Stay = if (is_over) stay else .now(io, path);
+            var buffer: [Request.max_name]u8 = undefined;
+            const words = Request.init(io, choice, .default).arguments(systemctl.program(), chosen, &buffer);
+            var output: [100]u8 = undefined;
+            var job: @import("command.zig").Job = .init(io, &output);
+            try std.testing.expect(job.start(&words, 5000));
+            while (!job.finished()) try io.sleep(.fromMilliseconds(5), .awake);
+            try std.testing.expectEqual(@as(u8, if (is_over) not_sent else 0), job.code);
+            const asked = systemctl.asked();
+            if (is_over) try std.testing.expectEqualStrings("", asked) else try std.testing.expect(std.mem.endsWith(u8, std.mem.trimEnd(u8, asked, "\n"), choice.command()));
+        };
+    }
+}
+
 test "the count starts before Linux is asked, and ends when Linux refuses" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -429,7 +475,7 @@ test "the count starts before Linux is asked, and ends when Linux refuses" {
     defer systemctl.deinit();
     var buffer: [Request.max_name]u8 = undefined;
     for ([_]Choice{ .turn_off, .restart }, [_]bool{ true, false }) |choice, agrees| {
-        const words = (Request{ .choice = choice, .at_ms = 7 }).arguments(systemctl.program(), &buffer);
+        const words = (Request{ .choice = choice, .at_ms = 7 }).arguments(systemctl.program(), .{}, &buffer);
         const result = try std.process.run(std.testing.allocator, io, .{ .argv = &words });
         defer std.testing.allocator.free(result.stdout);
         defer std.testing.allocator.free(result.stderr);
@@ -475,7 +521,7 @@ test "Linux lists a request while it waits and after it was agreed to, and not a
         var output: [100]u8 = undefined;
         var job: @import("command.zig").Job = .init(io, &output);
         job.own_group = true;
-        try std.testing.expect(job.start(&request.arguments(systemctl.program(), &buffer), request.patienceMs()));
+        try std.testing.expect(job.start(&request.arguments(systemctl.program(), .{}, &buffer), request.patienceMs()));
         try systemctl.waitForWord("poweroff\n");
         try std.testing.expect(findRequest(io, request.at_ms) != null);
         try systemctl.directory.dir.writeFile(io, .{ .sub_path = "go", .data = "" });

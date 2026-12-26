@@ -68,6 +68,10 @@ pub const Change = struct {
     limit_ms: u32 = 0,
     too_late: kit.Text(80) = .{},
     leaving: ?kit.leaving.Request = null,
+    /// The stay of Settings in front that it knows of, and the one in which the user chose the change or typed the password for it. The
+    /// second is taken at the choice and not at the try: a pause can come between a refused try and the one as root.
+    stay: kit.front.Stay = .{},
+    chosen: kit.front.Stay = .{},
     /// Where Linux lists what runs.
     processes: []const u8 = "/proc",
     /// Linux wants a password, but the count of the refused try is still on the display. The prompt opens when that has ended, as
@@ -105,7 +109,7 @@ pub const Change = struct {
             // Each try counts from its own start, not from before the password. Its name differs too, so a late end of the try
             // before doesn't end this one.
             request.at_ms = kit.leaving.Request.nowMs(self.io);
-            const timed = request.arguments(self.words[0 .. self.words_length - 1], &service);
+            const timed = request.arguments(self.words[0 .. self.words_length - 1], self.chosen, &service);
             count = before.len + timed.len;
             @memcpy(arguments[before.len..count], &timed);
         }
@@ -131,6 +135,7 @@ pub const Change = struct {
         self.limit_ms = options.limit_ms;
         self.too_late.set(options.too_late);
         self.leaving = options.leaving;
+        self.chosen = self.stay;
         self.problem.length = 0;
         self.is_too_late = false;
         self.is_root = options.needs_root;
@@ -159,6 +164,8 @@ pub const Change = struct {
     }
 
     fn openPassword(self: *Change) void {
+        // Whoever types it wants the change now.
+        self.chosen = self.stay;
         self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
     }
 
@@ -172,6 +179,7 @@ pub const Change = struct {
         }
         if (job.code == 0) return self.end(.done, "");
         if (self.leaving != null and job.code == kit.leaving.no_answer) return self.endLate();
+        if (self.leaving != null and job.code == kit.leaving.not_sent) return self.end(.failed, kit.leaving.sent_nothing);
         // env found no such program.
         if (job.code == 127) return self.end(.failed, "The program for this is missing.");
         const words = job.reason();
@@ -248,6 +256,13 @@ pub const Change = struct {
     /// The app leaves the front: what was typed of the password goes.
     pub fn leave(self: *Change) void {
         if (self.password.isOpen()) self.password.leave();
+    }
+
+    /// The app starts, or is in front again.
+    pub fn enter(self: *Change, stay: kit.front.Stay) void {
+        self.stay = stay;
+        // The prompt can have opened just before the app heard that.
+        if (self.password.isOpen()) self.chosen = stay;
     }
 
     /// Ends the prompt and forgets the secrets, when the app ends. A program that runs goes on alone.

@@ -64,6 +64,8 @@ pub const helper = @import("helper.zig");
 pub const cover = @import("cover.zig");
 /// Turning the device off, and the seconds that count down meanwhile. See leaving.zig.
 pub const leaving = @import("leaving.zig");
+/// Which stay of an app in front this is, for a choice that must not outlast it. See front.zig.
+pub const front = @import("front.zig");
 /// The rules of a low battery.
 pub const low_battery = @import("low_battery.zig");
 /// The key codes of Linux, and what the keyboard of the device sends.
@@ -371,5 +373,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

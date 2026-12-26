@@ -117,6 +117,7 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | After the 15 seconds the number counts up. | It says that the device takes longer than usual, and that it still works on it. |
 | The screen timeout waits while the device turns off. | It makes the screen dark too, which would look like the sign. |
 | When the count has gone and the device is still on, the screen stays lit for at least 14 seconds, whatever the timeout, also on the Lock Screen. | A message behind the count, such as why Linux refused, has to be seen. Dark right after it would look like the sign. |
+| A Turn Off or Restart that wasn't sent before Settings left the front is dropped, and Settings says so. | You have seen what became of it, and open Settings for something else. Asking again costs one Enter. |
 | A new Turn Off or Restart waits until the last one and its count have ended. | Two counts on one screen would each take the other for Qubix OS. Linux is slow in that moment too, so a second request wouldn't be faster. |
 | The count goes on when Qubix OS has ended. | Linux ends Qubix OS among the first. Without a program of its own the number would stand still after a second or two. |
 | The screen goes dark when the card is closed. | It is a sign that needs no counting. The red light goes off a moment later, so the text on the screen and the guides name both. |
@@ -158,6 +159,10 @@ it gives the network that it marks as associated.
    Only one count has the display: it holds a lock on it, and another one waits for that. While one runs, or a request is on its way, Home and Settings start no other and say `Wait. The last try is still ending.`
    **Whether a request is on its way** says its command, which Linux lists among what runs. It is there before the count, and also without it. When Linux refuses, or gives no answer, it ends. When Linux has agreed, a copy of it stays.
    So Home knows of a request of Settings too, and nothing is left behind if one of them crashes. Two minutes after the request it doesn't count any more, so that an empty battery is looked after again.
+   **What you chose before Settings was paused isn't sent after it.** The pause can come at any moment, also right after your Enter, when an empty battery or a key takes Settings from the front. Opening its tile an hour later must not restart the device.
+   So the system counts the pauses in a small file, `front` in `$XDG_RUNTIME_DIR/qubix` ([front.zig](../../../kit/front.zig)). Settings reads the number when it starts and when it hears that it is in front again, and gives the command the number from the moment of the choice. The command compares the two before it does anything else.
+   When they differ, it asks Linux nothing, and Settings says `Nothing was sent. Choose it again.` The system pauses first, then counts, and only then looks for a request. So it either finds the command, or the command finds the new number, and the two never ask Linux at once.
+   This also holds for the second try as root, after Linux has refused the user, and when Settings is closed while it is paused. The password prompt is a new choice, and a request that Linux already has goes on.
    The screen timeout waits while a request is on its way or the count runs, whoever started it, and starts over then. Qubix OS looks for them in the last 15 seconds of the timeout, so whatever comes after one can be seen for 14 seconds or more.
    The Lock Screen has no clock of its own on the device: it empties itself when the backlight goes off.
 2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in

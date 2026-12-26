@@ -338,6 +338,80 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
     }
 }
 
+test "a Turn Off or Restart that was chosen before a pause isn't sent after it, and a new choice is" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Pause = enum { never, before_the_try, before_root, before_the_prompt, heard_after_the_prompt };
+    for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .default } }, [_][]const u8{ "poweroff\n", "reboot\n" }) |wanted, word| for (std.enums.values(Pause)) |pause| {
+        errdefer std.debug.print("{t}, {t}\n", .{ wanted, pause });
+        // Root may, and the user only when nothing says that root has to.
+        var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) [ ! -e root ] || [ -n \"$QUBIX_ROOT\" ] || { echo 'Access denied' >&2; exit 1; };;");
+        defer systemctl.deinit();
+        const folder = &systemctl.directory.dir;
+        try folder.writeFile(io, .{ .sub_path = "sudo", .data = changes.fake_sudo, .flags = .{ .permissions = .fromMode(0o755) } });
+        const is_refused = pause != .never and pause != .before_the_try;
+        if (is_refused) try folder.writeFile(io, .{ .sub_path = "root", .data = "" });
+        // sudo wants no password.
+        if (pause == .before_root) try folder.writeFile(io, .{ .sub_path = "allowed", .data = "" });
+        var buffers: [3][std.fs.max_path_bytes]u8 = undefined;
+        var environment: std.process.Environ.Map = .init(std.testing.allocator);
+        defer environment.deinit();
+        try environment.put("XDG_RUNTIME_DIR", buffers[0][0..try folder.realPath(io, &buffers[0])]);
+        const path = kit.front.pathOf(&environment, &buffers[1]);
+        var services: Services = .{ .io = io, .is_sample = false, .leaver = systemctl.program(), .change = .{ .processes = "/nowhere", .sudo = buffers[2][0..try folder.realPathFile(io, "sudo", &buffers[2])] } };
+        defer services.close();
+        const change = &services.change;
+        change.enter(.now(io, path));
+        // The system pauses Settings after the key. Settings goes on from there, and hears only later that it is in front again.
+        if (pause == .before_the_try) kit.front.end(io, &environment);
+        services.set(wanted);
+        if (is_refused) {
+            // So much of it was sent in time, and refused.
+            for (0..2000) |_| {
+                if (std.mem.indexOf(u8, systemctl.asked(), "--no-block stop") != null) break;
+                try io.sleep(.fromMilliseconds(5), .awake);
+            } else return error.Timeout;
+            try std.testing.expect(std.mem.indexOf(u8, systemctl.asked(), word) != null);
+            try folder.deleteFile(io, "said");
+            kit.front.end(io, &environment);
+            // Also when it hears that before it goes on.
+            if (pause != .heard_after_the_prompt) change.enter(.now(io, path));
+        }
+        for (0..2000) |_| {
+            _ = services.tick(5);
+            if (!services.is_changing or !change.isBusy() or change.password.isOpen()) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        const is_sent = std.mem.endsWith(u8, systemctl.asked(), word);
+        switch (pause) {
+            .never => {
+                try std.testing.expect(is_sent and services.is_changing);
+                continue;
+            },
+            .before_the_try, .before_root => {
+                try std.testing.expect(!is_sent and !services.is_changing);
+                try std.testing.expectEqualStrings(kit.leaving.sent_nothing, services.problem.get());
+                // It is certain that nothing happens.
+                try std.testing.expect(services.unanswered() == null and !services.isStillOn());
+                change.enter(.now(io, path));
+                services.set(wanted);
+            },
+            .before_the_prompt, .heard_after_the_prompt => {
+                try std.testing.expect(!is_sent and change.password.isOpen());
+                if (pause == .heard_after_the_prompt) change.enter(.now(io, path));
+                changes.typePassword(change, "open");
+            },
+        }
+        for (0..2000) |_| {
+            _ = services.tick(5);
+            if (!change.isBusy()) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expect(services.is_changing and services.problem.length == 0);
+        try std.testing.expect(std.mem.indexOf(u8, systemctl.asked(), word) != null);
+    };
+}
+
 test "a device that agreed and is still on after two minutes says so, and only then takes a new request" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;

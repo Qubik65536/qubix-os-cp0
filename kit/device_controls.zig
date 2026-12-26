@@ -612,7 +612,7 @@ fn listLeaving(buffer: *[4096]u8, has_count: bool) []const u8 {
     var name: [leaving.Request.max_name]u8 = undefined;
     const request: leaving.Request = .init(std.testing.io, .restart, .default);
     var length: usize = 0;
-    for (request.arguments("systemctl", &name)) |word| length += (std.fmt.bufPrint(buffer[length..], "{s}\x00", .{word}) catch unreachable).len;
+    for (request.arguments("systemctl", .{}, &name)) |word| length += (std.fmt.bufPrint(buffer[length..], "{s}\x00", .{word}) catch unreachable).len;
     return buffer[0..length];
 }
 
