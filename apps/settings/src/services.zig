@@ -113,7 +113,7 @@ pub const Wanted = union(enum) {
 const Step = enum { nothing, clock, network, adb, launcher };
 
 const not_here = "The emulator doesn't do that.";
-/// Settings can't tell whether a choice is from before a pause, so it sends none. Home is never paused, and says what to do when Linux refuses it there. It fits one line.
+/// Settings can't tell whether a choice is from before a pause, so it sends none. Home is never paused. It fits one line, and the one below names Terminal, for when Linux refuses Home.
 const not_now = "Not possible now. Use Power on Home.";
 
 pub const Services = struct {
@@ -208,6 +208,11 @@ pub const Services = struct {
     /// Whether Linux agreed and the device is still on, as Power says it on Home.
     pub fn isStillOn(self: *const Services) bool {
         return std.mem.eql(u8, self.problem.get(), kit.leaving.still_on);
+    }
+
+    /// Whether Settings couldn't send a Turn Off or Restart at all. Home may be refused too, so the row has a third way.
+    pub fn isNotNow(self: *const Services) bool {
+        return std.mem.eql(u8, self.problem.get(), not_now);
     }
 
     pub fn set(self: *Services, wanted: Wanted) void {
@@ -439,7 +444,7 @@ test "without a count of the pauses Settings sends neither Turn Off nor Restart,
     for ([_]Wanted{ .{ .power_off = .default }, .{ .restart = .default } }) |wanted| {
         services.set(wanted);
         try std.testing.expect(!services.is_changing and !services.change.isBusy());
-        try std.testing.expectEqualStrings(not_now, services.problem.get());
+        try std.testing.expect(services.isNotNow());
     }
 }
 

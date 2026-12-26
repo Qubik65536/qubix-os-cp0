@@ -28,7 +28,8 @@ const Next = enum {
     fn text(self: Next) []const u8 {
         return switch (self) {
             .settings => "Settings can do it too, under Power.",
-            .terminal => "Save your work. Then type this in Terminal:",
+            // Exactly one line, so that the command has room below the longest reason.
+            .terminal => "Save your work. In Terminal, type:",
             .wait => "Wait two minutes before you try again or write something new. Leave the power switch on.",
             .wait_for_count => "It takes two minutes at most.",
             .try_again => "Save your work, and try again.",
@@ -265,8 +266,10 @@ pub const Power = struct {
                 }).gap(.medium),
                 else => b.column(.{
                     b.text(words[0]).wrap().color(.highlight),
-                    b.text(words[1]).wrap().color(.name),
-                    b.text(words[2]).wrap(),
+                    b.column(.{
+                        b.text(words[1]).wrap().color(.name),
+                        b.text(words[2]).wrap(),
+                    }).gap(if (self.stage == .failed) .none else .medium),
                 }).gap(.medium).padding(.medium).grow(),
             },
             .hints = switch (self.stage) {
@@ -387,6 +390,43 @@ test "each reason comes with the step that fits it" {
     power = .{ .io = io, .stage = .leaving };
     power.tick(patience_ms);
     try std.testing.expect(power.stage == .failed and power.next == .try_again);
+}
+
+test "what to do shows whole under the longest reason" {
+    const Frame = struct {
+        const row_bytes = kit.width * 2;
+        const line = 13 * row_bytes;
+        var canvas: kit.Canvas = .{};
+        var bytes: [kit.max_frame_size]u8 = undefined;
+
+        /// The last line of text above the hints.
+        fn lastLine(power: *const Power) *const [line]u8 {
+            const theme = power.theme.load();
+            kit.ui.draw(power, &canvas, .{ .theme = &theme, .status = .{} });
+            canvas.encodeRgb565(bytes[0..canvas.frameSize()]);
+            // The last row of the content, over the line of the hint bar.
+            var row: usize = 151;
+            while (std.mem.eql(u8, bytes[row * row_bytes ..][0 .. row_bytes - 2], bytes[row * row_bytes + 2 ..][0 .. row_bytes - 2])) row -= 1;
+            return bytes[(row + 1) * row_bytes - line ..][0..line];
+        }
+    };
+    // Two lines take 40 bytes or more, so 120 bytes are never more than six.
+    const reasons = [_][]const u8{
+        "xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxx",
+        "a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535} \u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535} \u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535} \u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}\u{7535}",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    };
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |theme| for ([_]Next{ .settings, .terminal }) |next| for (std.enums.values(Choice)) |choice| {
+        var power: Power = .{ .io = std.testing.io, .theme = theme, .choice = choice };
+        power.fail("Refused.", next);
+        const shown = Frame.lastLine(&power).*;
+        for (reasons) |reason| {
+            power.fail(reason, next);
+            try std.testing.expectEqualSlices(u8, &shown, Frame.lastLine(&power));
+        }
+    };
 }
 
 test "a new try waits until the count of the last one has gone" {

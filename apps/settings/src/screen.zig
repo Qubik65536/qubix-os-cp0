@@ -791,6 +791,7 @@ pub const Settings = struct {
         if (row == .restart or row == .power_off) {
             if (the_pages.services.unanswered() != null) return late_note;
             if (the_pages.services.isStillOn()) return still_on_note;
+            if (the_pages.services.isNotNow()) return if (row == .restart) "Or type sudo reboot in Terminal." else "Or type sudo poweroff in Terminal.";
         }
         return row.note();
     }
@@ -1445,6 +1446,22 @@ test "while Linux ends the device no question opens, and when it is still on the
         try std.testing.expect(screen.question != null and screen.problem() == null);
         try std.testing.expectEqualStrings(row.note(), Settings.noteNow(row));
         screen.question = null;
+    };
+}
+
+test "a Turn Off or Restart that Settings can't send names Home and Terminal, whatever Home says" {
+    const io = std.testing.io;
+    defer the_pages = .{};
+    var screen = Settings.showing(.{}, .power, 0, null);
+    the_pages.services = .{ .io = io, .is_sample = false, .leaver = "/no/such/program", .change = .{ .processes = "/nowhere" } };
+    the_pages.services.change.enter(.{ .path = "/dev/null" });
+    for (Group.power.rows(), 0..) |row, index| if (row == .restart or row == .power_off) {
+        screen.rows[@backingInt(Group.power)] = index;
+        try std.testing.expectEqualStrings(row.note(), Settings.noteNow(row));
+        the_pages.services.set(if (row == .restart) .{ .restart = .default } else .{ .power_off = .default });
+        try std.testing.expectEqualStrings("Not possible now. Use Power on Home.", screen.problem().?);
+        try std.testing.expectEqualStrings(if (row == .restart) "Or type sudo reboot in Terminal." else "Or type sudo poweroff in Terminal.", Settings.noteNow(row));
+        the_pages.services.problem.length = 0;
     };
 }
 

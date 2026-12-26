@@ -5,8 +5,8 @@
 //! Settings. So the system counts the pauses, and a request says in which stay it was chosen. See leaving.zig.
 //!
 //! On Linux the count is in a file that has no folder, only the memory of the system. So a pause counts also when a disk is full or a
-//! folder can't be written. The system tells its apps where it is in QUBIX_FRONT. Without that variable nobody pauses an app, and it has
-//! one stay. An app that can't read the count sends nothing.
+//! folder can't be written. The system tells its apps where it is in QUBIX_FRONT. An app that has neither that nor QUBIX_CONTROL runs on its
+//! own: nobody pauses it, and it has one stay. An app of a system that can't read the count sends nothing.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -29,9 +29,10 @@ pub const Stay = struct {
     /// The one of now. Read it when the app starts and at each `focus on`, and never in between: a key from before a pause can still
     /// arrive after it, but only before that event.
     pub fn now(io: std.Io, environment: *const Map) Stay {
+        const named = environment.get(variable) orelse "";
         // A system that doesn't say where the count is can pause it all the same, such as one from before an update.
-        const path: []const u8 = environment.get(variable) orelse if (environment.contains("QUBIX_CONTROL")) no_count else "";
-        if (path.len == 0) return .{};
+        if (named.len == 0 and !environment.contains("QUBIX_CONTROL")) return .{};
+        const path = if (named.len > 0) named else no_count;
         var buffer: [digits + 1]u8 = undefined;
         const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch "";
         return .{ .path = path, .number = if (text.len == digits) std.fmt.parseInt(u64, text, 10) catch null else null };
@@ -132,6 +133,10 @@ test "each pause ends a stay, also when the folder can't be written, and without
     // A system pauses it that says nothing about a count.
     try environment.put("QUBIX_CONTROL", "7");
     try std.testing.expect(!Stay.now(io, &environment).isKnown());
+    try environment.put(variable, "");
+    try std.testing.expect(!Stay.now(io, &environment).isKnown());
+    _ = environment.swapRemove("QUBIX_CONTROL");
+    try std.testing.expect(Stay.now(io, &environment).isKnown());
 
     // Linux needs no folder.
     try environment.put("XDG_RUNTIME_DIR", if (builtin.os.tag == .linux) "/nowhere" else buffer[0..try directory.dir.realPath(io, &buffer)]);

@@ -50,7 +50,7 @@ the work:
 - **An app in the background** still reads the keys, and its runtime drops them. Its standard input carries only the focus, holds, levels and the warnings of the battery.
 - **`QUBIX_CONTROL`** has the process ID of the system. An app reads its standard input only when the system is its parent, so a program that a shell
   in Terminal starts leaves its input alone.
-- **`QUBIX_FRONT`** says where the count of the pauses is. Only Settings reads it, so that [an old Turn Off or Restart](07-screen-lock-and-battery.md#from-turn-off-to-no-power) isn't sent. An app that has `QUBIX_CONTROL` but not this one takes the count as missing.
+- **`QUBIX_FRONT`** says where the count of the pauses is. Only Settings reads it, so that [an old Turn Off or Restart](07-screen-lock-and-battery.md#from-turn-off-to-no-power) isn't sent. An app that has `QUBIX_CONTROL` takes the count as missing when this one is empty or not there. An app with neither runs on its own, and nobody pauses it.
 - **No app opens without the two.** Home makes the environment of its apps when the first one opens. If there is no memory for it, Home says
   `Settings can't start.`, with the name of the app, and the next try makes it again. An app without them would be paused and brought back, and never hear of it.
 - **Esc and Tab** are timed by the system and by the kit of the app, on the same keyboard and with the same limit.
