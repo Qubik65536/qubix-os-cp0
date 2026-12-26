@@ -34,8 +34,9 @@ pub const title_room: usize = 22;
 
 /// The state of the device that screens can show.
 pub const DeviceStatus = struct {
-    /// The charge in percent. While it is unknown, this is the last one that was known.
+    /// The charge in percent. While it is unknown, this number says nothing: it is an old one, or 100 when none has come yet.
     battery: u8 = 100,
+    /// The battery doesn't answer. Look at this first.
     battery_unknown: bool = false,
     /// Current flows into the battery.
     charging: bool = false,
@@ -168,6 +169,18 @@ pub fn fittedTitle(title: []const u8, how: TitleFit, buffer: *[4 * title_room]u8
     return fitting.fit(title, title_room, how.options(), buffer);
 }
 
+/// The charge at the right end of the title bar.
+fn drawBattery(canvas: *Canvas, theme: *const Theme, status: DeviceStatus) void {
+    const top = @divTrunc(title_bar_height - mono.cap_height, 2);
+    var buffer: [4]u8 = undefined;
+    const on_charger = !status.battery_unknown and (status.charging or status.plugged);
+    const is_low = !on_charger and !status.battery_unknown and status.battery <= low_battery;
+    const battery = if (status.battery_unknown) "--%" else std.fmt.bufPrint(&buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
+    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, if (is_low) theme.highlight else theme.text);
+    // In the highlight colour while the battery takes current, and muted when it is full.
+    if (on_charger) drawBolt(canvas, status_right - mono.advance + 1, top, if (status.charging) theme.highlight else theme.icon);
+}
+
 /// Title on the left, cut before the device status; signal strength, time and battery on the
 /// right.
 pub fn drawTitleBar(canvas: *Canvas, theme: *const Theme, title: []const u8, status: DeviceStatus) void {
@@ -187,13 +200,7 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
         mono.draw(canvas, title_x, top, fittedTitle(title, how, &title_buffer), theme.highlight);
     }
 
-    var battery_buffer: [4]u8 = undefined;
-    const on_charger = !status.battery_unknown and (status.charging or status.plugged);
-    const is_low = !on_charger and !status.battery_unknown and status.battery <= low_battery;
-    const battery = if (status.battery_unknown) "--%" else std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
-    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, if (is_low) theme.highlight else theme.text);
-    // In the highlight colour while the battery takes current, and muted when it is full.
-    if (on_charger) drawBolt(canvas, status_right - mono.advance + 1, top, if (status.charging) theme.highlight else theme.icon);
+    drawBattery(canvas, theme, status);
 
     var clock_buffer: [5]u8 = undefined;
     const clock = std.fmt.bufPrint(&clock_buffer, "{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }) catch unreachable;
@@ -247,17 +254,25 @@ pub fn drawMessage(canvas: *Canvas, theme: *const Theme, text: []const u8) void 
 const warning_box: Rect = .{ .x = 20, .y = content.y + 32, .w = canvases.width - 40, .h = 70 };
 /// Cells of a line in the box of a battery warning.
 const warning_room: usize = @intCast(@divTrunc(warning_box.w - 20, mono.advance));
-/// It takes the place of the title, so that it can stay without covering what the app shows. The clock and the charge stay too.
+/// It takes the place of the title, so that it can stay without covering what the app shows. The clock stays too.
 const low_battery_text = "Connect the charger.";
+
+/// Cells of the widest charge: 100%, or 100 and the bolt.
+const charge_room = 4;
 
 /// The seconds until an empty battery turns the device off, with room for two digits.
 const empty_battery_text = "Off in {d} s. Connect the charger.";
 const empty_battery_room = std.fmt.comptimePrint(empty_battery_text, .{15}).len;
 
 /// What the system says about a low battery. Only the reminder has a box, as it takes the keys. The others let the app have them, so
-/// they stay in the title bar: nobody may choose something behind them that can't be seen. The charge stays on the right.
-pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.LowBattery) void {
+/// they stay in the title bar: nobody may choose something behind them that can't be seen. The charge beside them is the one of the
+/// device: an app can draw a title bar of its own, with a charge that it made up.
+pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.LowBattery, status: DeviceStatus) void {
     if (warning == .none) return;
+    // The clock begins under the count, and would look cut.
+    const charge_x = if (warning == .count) 0 else status_right - charge_room * mono.advance;
+    canvas.fill(.{ .x = charge_x, .y = 0, .w = canvases.width - charge_x, .h = title_bar_height }, theme.background);
+    drawBattery(canvas, theme, status);
     if (warning == .low) {
         // The title can be longer than the strip.
         canvas.fill(.{ .x = 0, .y = 0, .w = title_x + title_room * mono.advance, .h = title_bar_height }, theme.background);
@@ -266,8 +281,6 @@ pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, warning: events.
     }
     if (warning == .count) {
         const width = title_x + @as(i32, empty_battery_room) * mono.advance + title_x;
-        // The clock begins under it, and would look cut.
-        canvas.fill(.{ .x = 0, .y = 0, .w = canvases.width - title_x - 3 * mono.advance - title_x, .h = title_bar_height }, theme.background);
         canvas.fill(.{ .x = 0, .y = 0, .w = width, .h = title_bar_height }, theme.highlight);
         var buffer: [empty_battery_room + 1]u8 = undefined;
         const text = std.fmt.bufPrint(&buffer, empty_battery_text, .{warning.count}) catch unreachable;
@@ -486,10 +499,10 @@ test "the warning at 4% leaves nothing of a title, however long that is" {
         for ([_]struct { []const u8, i32 }{ .{ "Notes", 0 }, .{ long[0..title_room], 0 }, .{ long, 0 }, .{ long, 7 } }) |title| {
             expected.clear(test_theme.background);
             drawTitleBar(&expected, &test_theme, "", .{});
-            drawBatteryWarning(&expected, &test_theme, .low);
+            drawBatteryWarning(&expected, &test_theme, .low, .{});
             drawn.clear(test_theme.background);
             drawTitleBarWith(&drawn, &test_theme, title[0], .{ .moved = title[1] }, .{});
-            drawBatteryWarning(&drawn, &test_theme, .low);
+            drawBatteryWarning(&drawn, &test_theme, .low, .{});
             try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
         }
     }
@@ -505,12 +518,37 @@ test "the count of an empty battery stays in the title bar, with the charge besi
                 drawTitleBar(canvas, &test_theme, title, .{ .battery = 3 });
             }
             // Behind it an app may ask something, and its keys work.
-            drawBatteryWarning(&drawn, &test_theme, .{ .count = seconds });
+            drawBatteryWarning(&drawn, &test_theme, .{ .count = seconds }, .{ .battery = 3 });
             try std.testing.expect(samePart(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = canvases.height - title_bar_height }));
             try std.testing.expect(samePart(charge));
             // Nothing of the title or the clock is left.
-            drawBatteryWarning(&expected, &test_theme, .{ .count = seconds });
+            drawBatteryWarning(&expected, &test_theme, .{ .count = seconds }, .{ .battery = 3 });
             try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+        }
+    }
+}
+
+test "beside a warning stands the charge of the device, also when the app shows one that it made up" {
+    for ([_]themes.BuiltIn{ .default, .orange }) |built_in| {
+        const test_theme = built_in.load();
+        for ([_]struct { events.LowBattery, u8 }{ .{ .{ .reminder = 20 }, 20 }, .{ .low, 4 }, .{ .{ .count = 15 }, 3 } }) |case| {
+            const status: DeviceStatus = .{ .battery = case[1] };
+            expected.clear(test_theme.background);
+            drawTitleBar(&expected, &test_theme, "", status);
+            drawBatteryWarning(&expected, &test_theme, case[0], status);
+            // It is there, and looks as without a warning.
+            drawn.clear(test_theme.background);
+            drawTitleBar(&drawn, &test_theme, "", status);
+            try std.testing.expect(samePart(.{ .x = status_right - charge_room * mono.advance, .y = 0, .w = charge_room * mono.advance + 4, .h = title_bar_height }));
+            for ([_]DeviceStatus{ .{ .battery = 82 }, .{ .battery = 100, .charging = true, .plugged = true }, .{ .battery = 100, .plugged = true }, .{ .battery = 100 }, .{ .battery_unknown = true } }) |made_up| {
+                var other = made_up;
+                // The count leaves nothing of the clock either.
+                if (case[0] == .count) other.clock = .{ 23, 58 };
+                drawn.clear(test_theme.background);
+                drawTitleBar(&drawn, &test_theme, "", other);
+                drawBatteryWarning(&drawn, &test_theme, case[0], status);
+                try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
+            }
         }
     }
 }

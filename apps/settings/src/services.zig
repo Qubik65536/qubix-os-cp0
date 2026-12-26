@@ -129,6 +129,8 @@ pub const Services = struct {
     is_leaving: bool = false,
     /// Why the last change failed.
     problem: kit.Text(120) = .{},
+    /// The last Turn Off or Restart that got no answer, and when. See `unanswered`.
+    late: ?struct { choice: kit.leaving.Choice, at_ms: u64 } = null,
     /// What asks Linux to turn off, or null in the emulator, and how long it may take. The tests have others.
     leaver: ?[]const u8 = "systemctl",
     answer_ms: u32 = kit.leaving.answer_ms,
@@ -187,6 +189,12 @@ pub const Services = struct {
         }
     }
 
+    /// The Turn Off or Restart that Linux may still carry out. It is over when a device that agreed would be off.
+    pub fn unanswered(self: *const Services) ?kit.leaving.Choice {
+        const late = self.late orelse return null;
+        return if (kit.leaving.Request.nowMs(self.io) -| late.at_ms < kit.leaving.patience_ms) late.choice else null;
+    }
+
     pub fn set(self: *Services, wanted: Wanted) void {
         if (self.is_changing) return;
         self.problem.length = 0;
@@ -229,6 +237,7 @@ pub const Services = struct {
             count += 1;
         };
         self.is_changing = true;
+        if (leaving != null) self.late = null;
         self.is_leaving = switch (wanted) {
             .stock_launcher, .restart, .power_off => true,
             else => false,
@@ -251,6 +260,9 @@ pub const Services = struct {
         if (self.is_changing and result != .pending) {
             self.is_changing = self.is_leaving and result == .done;
             if (result == .failed) self.problem.set(self.change.reason());
+            if (result == .failed and self.change.is_too_late) if (self.change.leaving) |request| {
+                self.late = .{ .choice = request.choice, .at_ms = kit.leaving.Request.nowMs(self.io) };
+            };
             self.read();
         }
         if (self.job) |*job| if (job.finished()) {
@@ -284,6 +296,14 @@ test "a Linux that doesn't answer may still turn off, and one that refuses says 
                 try io.sleep(.fromMilliseconds(5), .awake);
             }
             try std.testing.expectEqualStrings(words orelse choice.unanswered(), services.problem.get());
+            // Only without an answer it can still happen, and that is over after two minutes.
+            try std.testing.expectEqual(if (words == null) choice else null, services.unanswered());
+            if (services.late) |*late| {
+                late.at_ms -= 119_000;
+                try std.testing.expectEqual(choice, services.unanswered());
+                late.at_ms -= 1000;
+                try std.testing.expectEqual(null, services.unanswered());
+            }
             try systemctl.waitForWord(".service\n");
             // A new try waits for the count of this one.
             const folder = &systemctl.directory.dir;

@@ -11,7 +11,7 @@ let view () =
     [|
       Printf.sprintf "%02d:%02d" status.hour status.minute;
       Qubix.date_print { year = status.year; month = status.month; day = status.day };
-      (* While the battery doesn't answer, battery is an old charge. *)
+      (* While the battery doesn't answer, battery says nothing. *)
       (if status.battery_unknown then "Unknown"
        else Printf.sprintf "%d%%%s" status.battery (if status.charging then " Charging" else if status.plugged then " Plugged In" else ""));
       Printf.sprintf "%d of 4" status.wifi;

@@ -38,7 +38,7 @@ impl Demo for DeviceStatus {
         } else {
             ""
         };
-        // While the battery doesn't answer, `battery` is an old charge.
+        // While the battery doesn't answer, `battery` says nothing.
         let battery = if status.battery_unknown {
             ui.print(format_args!("Unknown"))
         } else {

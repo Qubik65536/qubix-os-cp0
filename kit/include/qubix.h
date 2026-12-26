@@ -57,7 +57,7 @@ typedef struct {
 } qubix_theme;
 
 typedef struct {
-    uint8_t battery; /* percent, or the last one that was known */
+    uint8_t battery; /* percent; says nothing while battery_unknown is true */
     bool charging; /* current flows into the battery */
     uint8_t wifi; /* bars, 0 to 4; 0 means off */
     uint8_t hour, minute;
@@ -66,7 +66,7 @@ typedef struct {
     uint32_t uptime; /* minutes since the start */
     uint8_t cap;     /* 0 none, 1 LoRa, 2 CC1101 */
     bool plugged;    /* on the charger, also when a full battery takes no current */
-    bool battery_unknown; /* the battery doesn't answer */
+    bool battery_unknown; /* the battery doesn't answer, so battery is an old number, or 100 when none has come yet */
 } qubix_status;
 
 typedef struct {

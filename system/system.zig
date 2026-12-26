@@ -356,6 +356,11 @@ pub const System = struct {
         return if (self.power) |power| power.batteryEmpty(self.values.theme) else true;
     }
 
+    /// Whether what to install for Chinese input has to wait: it is a note for Search, and must not hide why the device didn't turn off.
+    pub fn coversAdvice(self: *const System) bool {
+        return self.lock != null or if (self.power) |power| power.isOpen() else false;
+    }
+
     /// Whether a warning of the battery has to wait. The count of Turn Off says it all, and the Lock Screen has two keys of its own and
     /// shows the charge.
     pub fn hidesBattery(self: *const System, warning: kit.LowBattery) bool {
@@ -1608,6 +1613,21 @@ test "unlocking over an app first shows why an empty battery turned nothing off,
         power.open(.default);
         try std.testing.expect(system.handleKey(.{ .key = .{ .named = .esc }, .down = true }) == .none);
     }
+}
+
+test "what to install for Chinese input waits while Power or the Lock Screen is there" {
+    var power: Power = .{ .io = std.testing.io, .program = null };
+    var system: System = .{ .power = &power };
+    try std.testing.expect(!system.coversAdvice());
+    // Linux was asked, and can still refuse.
+    power.stage = .leaving;
+    try std.testing.expect(system.coversAdvice());
+    power.stage = .closed;
+    try std.testing.expect(system.batteryEmpty() and system.coversAdvice());
+    tap(&system, .enter);
+    try std.testing.expect(!system.coversAdvice());
+    system.lock = system.lockScreen();
+    try std.testing.expect(system.coversAdvice());
 }
 
 test "during the walkthrough the reason why an empty battery turned nothing off comes first, and closing it skips nothing" {

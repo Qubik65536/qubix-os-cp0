@@ -119,7 +119,7 @@ pub const Power = struct {
 
     /// The text may be in the job, so it is kept first.
     fn fail(self: *Power, problem: []const u8, next: Next) void {
-        self.problem.set(problem);
+        self.problem.setSentence(problem);
         self.next = next;
         self.job = null;
         self.stage = .failed;
@@ -315,11 +315,15 @@ test "the menu turns off or restarts, says why it can't, and gives up waiting" {
 
 test "the reason of a refusal shows, wherever Linux wrote it" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const long: [116]u8 = @splat('x');
     const cases = .{
         .{ "echo 'Access denied' >&2; echo more >&2; exit 4", "Access denied" },
         .{ "echo 'A program holds it.'; exit 1", "A program holds it." },
         .{ "echo quiet; echo 'This counts.' >&2; exit 1", "This counts." },
         .{ "exit 1", "Linux refused, and didn't say why." },
+        // Both are longer than there is room for, and the limit of the second is inside a character.
+        .{ "echo 'One of the programs wants to keep running. This is a long sample reason for not being able to turn off the device at present.' >&2; exit 1", "One of the programs wants to keep running. This is a long sample reason for not being able to turn off the device at..." },
+        .{ "echo '" ++ long ++ "\u{e9}\u{e9}\u{e9}' >&2; exit 1", long ++ "..." },
     };
     inline for (cases) |case| {
         var systemctl: kit.leaving.StandIn = try .init("  *poweroff | *reboot) " ++ case[0] ++ ";;");
@@ -333,6 +337,7 @@ test "the reason of a refusal shows, wherever Linux wrote it" {
             try std.testing.expect(power.stage == .failed);
             try std.testing.expectEqual(choice, power.choice);
             try std.testing.expectEqualStrings(case[1], power.problem.get());
+            try std.testing.expectEqual(.settings, power.next);
         }
     }
 }

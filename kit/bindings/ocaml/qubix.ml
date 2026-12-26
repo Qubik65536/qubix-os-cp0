@@ -25,6 +25,7 @@ type theme = {
 }
 
 type status = {
+  (* In percent. While battery_unknown is true, this number says nothing. *)
   battery : int;
   charging : bool;
   wifi : int;
@@ -36,6 +37,7 @@ type status = {
   uptime : int;
   cap : int;
   plugged : bool;
+  (* The battery doesn't answer. Look at this first: battery is an old number then, or 100 when none has come yet. *)
   battery_unknown : bool;
 }
 

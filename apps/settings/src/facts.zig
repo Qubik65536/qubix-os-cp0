@@ -87,6 +87,8 @@ pub const Facts = struct {
     }
 
     fn readBattery(self: *Facts) void {
+        // Without a gauge, or beside a second one that could be meant, the charge is as unknown as at the top of the screen.
+        defer if (self.count == 0) self.put("Charge", "Unknown", .{});
         var path: [256]u8 = undefined;
         const folder = std.fmt.bufPrint(&path, "{s}" ++ kit.battery.folder, .{self.root}) catch return;
         var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return;
@@ -268,4 +270,43 @@ test "the device's facts come from Linux's files" {
     try directory.dir.writeFile(io, .{ .sub_path = "sys/class/power_supply/bq27220-0/uevent", .data = "POWER_SUPPLY_PRESENT=0\nPOWER_SUPPLY_STATUS=Discharging\n" });
     facts.open(.battery);
     try std.testing.expectEqualStrings("Not There", valueOf(&facts, "State").?);
+}
+
+test "a battery that nobody can name is unknown, and shows nothing of another one" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Case = struct { files: []const [2][]const u8, charge: []const u8, count: usize };
+    const good = [_][2][]const u8{ .{ "bq27220-0/type", "Battery\n" }, .{ "bq27220-0/present", "1\n" }, .{ "bq27220-0/capacity", "63\n" }, .{ "bq27220-0/status", "Discharging\n" }, .{ "bq27220-0/uevent", "POWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_VOLTAGE_NOW=3900000\n" } };
+    const other = [_][2][]const u8{ .{ "bq27441-1/type", "Battery\n" }, .{ "bq27441-1/present", "1\n" }, .{ "bq27441-1/capacity", "3\n" }, .{ "bq27441-1/status", "Discharging\n" }, .{ "bq27441-1/uevent", "POWER_SUPPLY_VOLTAGE_NOW=3100000\n" } };
+    // Linux can't be read where a file is a folder, also as root.
+    const unreadable = "a folder";
+    const cases = [_]Case{
+        .{ .files = &good, .charge = "63%", .count = 3 },
+        .{ .files = good[0..3] ++ good[4..5], .charge = "Unknown", .count = 3 },
+        .{ .files = &(good ++ other), .charge = "Unknown", .count = 1 },
+        .{ .files = &(good ++ other ++ .{.{ "bq27441-1/scope", "Device\n" }}), .charge = "63%", .count = 3 },
+        .{ .files = &(good ++ other ++ .{.{ "bq27441-1/scope", unreadable }}), .charge = "Unknown", .count = 1 },
+        .{ .files = &other, .charge = "Unknown", .count = 1 },
+        .{ .files = &.{.{ "mouse/uevent", "POWER_SUPPLY_CAPACITY=3\n" }}, .charge = "Unknown", .count = 1 },
+        .{ .files = &.{}, .charge = "Unknown", .count = 1 },
+    };
+    for (cases) |case| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        for (case.files) |entry| {
+            var buffer: [100]u8 = undefined;
+            const path = try std.fmt.bufPrint(&buffer, "sys/class/power_supply/{s}", .{entry[0]});
+            if (std.mem.eql(u8, entry[1], unreadable)) {
+                try directory.dir.createDirPath(io, path);
+                continue;
+            }
+            try directory.dir.createDirPath(io, std.fs.path.dirname(path).?);
+            try directory.dir.writeFile(io, .{ .sub_path = path, .data = entry[1] });
+        }
+        var root: [std.fs.max_path_bytes]u8 = undefined;
+        var facts: Facts = .{ .io = io, .is_sample = false, .user = "ada", .root = root[0..try directory.dir.realPathFile(io, ".", &root)] };
+        facts.open(.battery);
+        try std.testing.expectEqualStrings(case.charge, valueOf(&facts, "Charge").?);
+        try std.testing.expectEqual(case.count, facts.count);
+    }
 }

@@ -95,6 +95,7 @@ Some users need their password for this, such as a second one that you added. A 
 - **To change your mind,** choose **Cancel** in the question, or wait until Settings asks for the password and press **Esc** there. The device stays on.
 - **Don't count on Esc while a number counts.** It can take back a password question that is about to come, but the screen doesn't show whether one is. When
   Linux has agreed, nothing stops it. After the password a new number counts, and Esc can't stop that one either.
+- **If Settings says `No answer. It may still turn off.`,** or `restart`, keep the power switch on and wait two minutes before you try again or write something new. Settings says so on both rows until then.
 
 ## Update the System
 
@@ -142,7 +143,7 @@ numbers of two rows, **1** to **8**, to swap them. Rows 7 and 8 are spares. The 
 | | ADB | See [Use the Device from a Computer](#use-the-device-from-a-computer). |
 | **Keys** | Key Repeat | It lets a held key repeat, and is on at first. |
 | | External Keyboards | See [Typing](4-typing.md#a-keyboard-over-usb-or-bluetooth). It is on at first. |
-| **Power** | Battery | It shows the charge, state, time left, voltage, current, temperature and health. The charge is `Unknown` while the battery [doesn't answer](7-troubleshooting.md). |
+| **Power** | Battery | It shows the charge, state, time left, voltage, current, temperature and health. The charge is `Unknown` while the battery [doesn't answer](7-troubleshooting.md), or when Qubix OS can't tell which battery is the device's. Then the other rows can be missing. |
 | | EXT Power, Grove Power | They give 5 volts for a [cap](../glossary.md#on-the-device), a module on the connector of the device, and for the Grove port. Both are off again after a restart. |
 | | Restart, Turn Off | See [Restart or Turn Off](#restart-or-turn-off). |
 | **Date and Time** | Set by Network, Date and Time, Time Zone | See [Set the Clock](#set-the-clock). |

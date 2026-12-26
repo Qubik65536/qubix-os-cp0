@@ -22,7 +22,7 @@ struct DeviceStatus {
         const std::string_view values[] = {
             ui.print("{:02}:{:02}", status.hour, status.minute),
             ui.print("{}", qubix::print(qubix::Date{status.year, status.month, status.day})),
-            // While the battery doesn't answer, `battery` is an old charge.
+            // While the battery doesn't answer, `battery` says nothing.
             status.battery_unknown ? "Unknown" : ui.print("{}%{}", status.battery, status.charging ? " Charging" : status.plugged ? " Plugged In" : ""),
             ui.print("{} of 4", status.wifi),
             ui.print("{} h {} min", status.uptime / 60, status.uptime % 60),

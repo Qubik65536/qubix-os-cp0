@@ -9,7 +9,7 @@ Source: [lock.zig](../../../system/lock.zig), [cube.zig](../../../system/cube.zi
 ### The Screen Timeout
 
 After the Screen Timeout of [Settings](../4-apps/01-settings.md) without a key, the backlight goes off, over every screen and every app,
-official ones too. The first key only turns it on again. When that fails, the keys do nothing, and the system tries again each second. A backlight that couldn't be turned on again, such as one without a brightest value, isn't turned off in the first place. When the system can't see at the start whether there is a light, or whether it is on, the keys work, and it looks again each second. Where Linux has no backlight at all, it looks each 5 seconds. **Never** keeps it lit. Camera keeps the screen on while it is in front, and
+official ones too. The first key only turns it on again. When that fails, the keys do nothing, and the system tries again each second. A backlight that couldn't be turned on again, such as one without a brightest value, isn't turned off in the first place. When the system can't see at the start whether there is a light, or whether it is on, the keys work, and it looks again each second, also where Linux has no backlight at all. **Never** keeps it lit. Camera keeps the screen on while it is in front, and
 so does your app with `keep-screen-on = yes` in `app.conf`.
 
 ### Lock Screen
@@ -58,7 +58,8 @@ which is read every 5 seconds.
 | 4% | The **warning** stays in place of the title. It takes no key. |
 | 3% or Less | The **count** goes from 15 seconds to 0 in the title bar, and then the device turns off as with [Turn Off](#turning-off-and-restarting). It takes no key, so you can still save something. |
 
-On the charger none of them shows, and the charger stops the count. So does a charge above 3%. From 20% down the number at the top is in the highlight colour.
+On the charger none of them shows, and the charger stops the count. So does a charge above 3%. From 20% down the number at the top is in the highlight colour. Beside a reminder, a warning or a count the kit draws
+that number itself: an app can have a title bar with a charge that it made up, as the demo Title Bar does, and a full battery beside the count would look like a charger that was found.
 
 - **Only this device's own battery counts.** Linux lists that of a mouse or a keyboard too, and not each of those says so. The system takes only the gauge of the device, by its name, `bq27220-0`
   ([battery.zig](../../../kit/battery.zig)). Another gauge never stands in for it, also when it is gone at the end of a count. A gauge with the scope `Device` belongs to something that is connected. Beside one that doesn't say so, or whose scope can't be read, the battery is unknown. The number at the top, the end of the count, Settings and Keyboard all ask it.
@@ -71,7 +72,7 @@ On the charger none of them shows, and the charger stops the count. So does a ch
 - **The count lights a dark screen,** and shows over the Lock Screen too. The reminder waits until you unlock.
 - **An official app** can't show any of them. The reminder waits for Home. The count pauses the app and shows over Home, and the app is still open when the charger has come.
 - **Without Qubix OS around it,** as when the stock launcher starts one, an app of Qubix OS shows none. Only the system knows what was said already.
-- **If Linux refuses to turn off,** Power says why, over Quick Controls and the switcher too, and the warning stays. A help that is open closes for it. On the Lock Screen the reason waits until you unlock. An app that the lock covered comes back when you close it. During the [walkthrough](11-first-start.md#the-walkthrough-on-the-device) the reason comes first, and the lesson goes on where it was. The system asks once. It asks again after the charger or a better charge.
+- **If Linux refuses to turn off,** Power says why, over Quick Controls and the switcher too, and the warning stays. A help that is open closes for it, and the notice that [Rime is missing](10-chinese-input.md) waits until you close it, as that is told only once. A reason of Linux's that is longer than 120 letters ends after a word with `...`, and what to do stays below it. On the Lock Screen the reason waits until you unlock. An app that the lock covered comes back when you close it. During the [walkthrough](11-first-start.md#the-walkthrough-on-the-device) the reason comes first, and the lesson goes on where it was. The system asks once. It asks again after the charger or a better charge.
 
 ### Turning Off and Restarting
 
@@ -146,6 +147,7 @@ it gives the network that it marks as associated.
    From that refusal until then only Esc does something, and cancels. Before it, Esc does nothing, as Linux may still agree, and the count looks the same both times.
    So the user's guide only promises the Esc at the prompt. After the password a new count starts, with a service of its own.
    Home and Settings say `No answer. It may still turn off.`, or `restart`, as nobody knows whether the request arrived.
+   For two minutes after that, the longest that a device needs which agreed, Settings says on both rows to keep the switch on and to wait, and its question says it too. After a refusal it doesn't.
    The count can still be on the display then. When it ends, it puts back what Qubix OS or an app has drawn there, because those draw only what has changed.
    **While the count has the display, no app draws.** Otherwise the two would take turns on it, as Settings changes its page and Home comes to the front when Settings ends.
    The kit [asks for the display](../../../kit/host.zig) for each frame. A frame that is refused waits, and comes within 0.1 seconds after the count has gone. An official app doesn't ask, so the count covers it once a second.
@@ -187,6 +189,7 @@ the power. No app is asked.
   So did a second Enter, up to three counts in a row while the app was busy, and unlocking before and during a count, as a user without rights (Dec 25, 2026).
 - **A backlight that doesn't turn on or has no brightest value, a request that is refused behind the Lock Screen or the walkthrough, and long queues of keys** have tests with stand-ins. Two gauges ran in a container
   with a stand-in for `systemctl`: with one of another device at 3%, nothing was asked of Linux. Nor was anything asked when another gauge took the place of the own one 2 seconds before the end of the count (Dec 25, 2026).
+- **The notice about Rime** waited for the reason and came back after it, and **the charge beside a warning** was the device's over the demo Title Bar, in both themes: on the device, with files as the display. **A long reason and a request without an answer** ran in a container, with a stand-in for `systemctl` (Dec 25, 2026).
 - **The keys under the count and the reminder** ran on the device with files as the display and the light: a question of Settings with its selected answer stayed visible under the count, holding Esc or Tab under the reminder went Home or locked from Home, Search and Settings, and a tap did nothing (Dec 25, 2026).
 - **Low battery** has tests for each charge, for the charger at every moment, and for a kit app and an official app in front, with stand-ins for the apps and the battery. It is still to try on the device, with a
   battery that runs down: see the [Hardware Tests](../6-hardware-tests.md#16-the-battery-warning).

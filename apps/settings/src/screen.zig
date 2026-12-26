@@ -346,6 +346,8 @@ const max_tall_rows = 3;
 
 /// The most choices a segmented control shows. A row with more, such as brightness, has a slider.
 const max_segments = 5;
+/// In the place of the note of Restart and Turn Off while Linux may still do what it didn't answer.
+const late_note = "Keep the switch on. Wait two minutes.";
 
 pub const Settings = struct {
     /// Null keeps the values in memory only, as in tests.
@@ -585,9 +587,13 @@ pub const Settings = struct {
     fn ask(self: *Settings, row: Row) void {
         self.asked = row;
         const is_changing = !the_pages.services.is_sample and kit.apt.isChanging(the_pages.services.io, "/proc");
+        const late: ?[]const u8 = if (is_changing) null else if (the_pages.services.unanswered()) |choice| switch (choice) {
+            .turn_off => "The last try may still turn the device off. Wait two minutes before you try again.",
+            .restart => "The last try may still restart the device. Wait two minutes before you try again.",
+        } else null;
         const words, const confirm = switch (row) {
-            .restart => .{ if (is_changing) "Packages are being installed. Restarting now can break the system." else "Restart now? Apps save and close first.", "Restart" },
-            .power_off => .{ if (is_changing) "Packages are being installed. Turning off now can break the system." else "Turn off now? Apps save and close first.", "Turn Off" },
+            .restart => .{ if (is_changing) "Packages are being installed. Restarting now can break the system." else late orelse "Restart now? Apps save and close first.", "Restart" },
+            .power_off => .{ if (is_changing) "Packages are being installed. Turning off now can break the system." else late orelse "Turn off now? Apps save and close first.", "Turn Off" },
             .stock_launcher => .{ "Open the stock launcher? Apps close. Its Qubix tile brings you back.", "Open" },
             else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn Off" },
         };
@@ -779,7 +785,7 @@ pub const Settings = struct {
                 const on = linuxSwitch(row) orelse return null;
                 return b.tabs(&.{ .selected = @intFromBool(on) }, switchLabels(row), .{ .style = .segmented });
             },
-            .page, .action => return b.text(row.note()).paddingLeft(.small),
+            .page, .action => return b.text(if ((row == .restart or row == .power_off) and the_pages.services.unanswered() != null) late_note else row.note()).paddingLeft(.small),
         }
         const count = choiceCount(row);
         if (count > max_segments) {
@@ -1305,6 +1311,48 @@ test "the launcher that starts first is a choice, and the stock one opens after 
     _ = press(&screen, "\n");
     try std.testing.expect(screen.question == null and screen.problem() != null);
     the_pages.services.showSample();
+}
+
+test "after a Turn Off without an answer its rows and its question say to wait, and nothing else does" {
+    const theme = kit.BuiltInTheme.default.load();
+    const services = &the_pages.services;
+    const Shown = struct {
+        var usual: [kit.max_frame_size]u8 = undefined;
+        var late: [kit.max_frame_size]u8 = undefined;
+
+        fn draw(screen: *const Settings, colors: *const kit.Theme, buffer: *[kit.max_frame_size]u8) []const u8 {
+            kit.ui.draw(screen, &test_canvas, .{ .theme = colors, .status = .{} });
+            const size = test_canvas.frameSize();
+            test_canvas.encodeRgb565(buffer[0..size]);
+            return buffer[0..size];
+        }
+    };
+    try std.testing.expect(kit.mono.measure(late_note) <= kit.widgets.content.w - 16);
+    defer services.showSample();
+    defer services.late = null;
+    for (Group.power.rows(), 0..) |row, index| for ([_]kit.leaving.Choice{ .turn_off, .restart }) |choice| {
+        services.late = null;
+        var screen = Settings.showing(.{}, .power, index, null);
+        services.io = std.testing.io;
+        const usual = Shown.draw(&screen, &theme, &Shown.usual);
+        services.late = .{ .choice = choice, .at_ms = kit.leaving.Request.nowMs(std.testing.io) };
+        const is_ending = row == .restart or row == .power_off;
+        try std.testing.expectEqual(!is_ending, std.mem.eql(u8, usual, Shown.draw(&screen, &theme, &Shown.late)));
+        if (!is_ending) continue;
+        _ = press(&screen, "\n");
+        try std.testing.expectStringStartsWith(screen.question.?.message, if (choice == .turn_off) "The last try may still turn the device off. Wait two minutes" else "The last try may still restart the device. Wait two minutes");
+        // Cancel is selected, and the advice stays for the next look.
+        _ = press(&screen, "\n");
+        try std.testing.expect(screen.question == null and services.problem.length == 0);
+        services.late.?.at_ms -|= kit.leaving.patience_ms;
+        if (services.unanswered() != null) return error.SkipZigTest;
+        _ = press(&screen, "\n");
+        try std.testing.expect(std.mem.endsWith(u8, screen.question.?.message, "Apps save and close first."));
+        try std.testing.expectEqualSlices(u8, usual, blk: {
+            screen.question = null;
+            break :blk Shown.draw(&screen, &theme, &Shown.late);
+        });
+    };
 }
 
 test "each screen is built without mistakes, in a small part of the frame's storage" {

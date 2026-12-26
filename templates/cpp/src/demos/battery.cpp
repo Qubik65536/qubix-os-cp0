@@ -27,7 +27,7 @@ struct Battery {
     void view(qubix::Ui &ui) const {
         ui.hint("Esc", "Back");
         qubix::Status status = ui.status;
-        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` is an old charge.
+        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` says nothing.
         auto charge = ui.box().width_percent(status.battery_unknown ? 0 : status.battery).fill_height().background(status.battery <= low ? Role::highlight : Role::main);
         auto body = ui.box().size(body_width, body_height).border(Role::main).border_width(frame_width).padding(Space::small).child(charge);
         // The clock font has digits and the colon only, so the sign is in the system font.

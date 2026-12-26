@@ -157,9 +157,8 @@ One app has the screen. The user leaves it by holding Esc or Tab, or with Fn+Tab
   gets its ticks, but it draws nothing and gets no keys.
 - **Up to eight apps stay open.** Opening one more ends the one that was used longest ago.
 - **When the battery is empty** the device turns off by itself. Your app is asked to quit first, as after Turn Off. Before that the kit
-  shows a reminder and a countdown over your app, and there is nothing to do for you. If you show the charge yourself, look at
-  `battery_unknown` in the status first: while the battery doesn't answer, `battery` is the last charge that was known. `plugged` is the charger, and `charging` only says that the battery takes
-  current, which a full one doesn't. The demo **Battery** in the Catalogue shows all of it.
+  shows a reminder and a countdown over your app, and there is nothing to do for you. While one of them shows, the charge at the top right is
+  the device's own, also over a title bar that you draw yourself.
 - **When the user closes your app** in the App Switcher, `kit.run` returns, and you have a second to
   finish.
 
@@ -173,6 +172,19 @@ in [child.zig](../../kit/child.zig).
 **The same app runs everywhere.** In the emulator the events come through Qubix OS. On the device
 your app reads the keyboard itself. [The Kit](../3-changing-qubix-os/3-system/14-kit.md#the-two-hosts) has the
 details, and you don't notice the difference.
+
+### The Charge of the Battery
+
+The title bar of the kit shows the charge. To show or use it yourself, read the status in this order:
+
+| Field | What It Says |
+| --- | --- |
+| `battery_unknown` | The battery doesn't answer. Show `--%` or `Unknown`, and decide nothing by `battery`: that is an old number then, or 100 when none has come yet. |
+| `battery` | The charge in percent, while `battery_unknown` is false. |
+| `charging` | The battery takes current. A full one doesn't, also on the charger. |
+| `plugged` | The device is on the charger. |
+
+The demos **Battery** and **Device Status** in the Catalogue show it in all four languages. `battery unknown` [in the emulator](../3-changing-qubix-os/3-system/18-emulator.md#exact-charges) tries it.
 
 ## Every Pixel Yourself
 

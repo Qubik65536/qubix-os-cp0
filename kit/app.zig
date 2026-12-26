@@ -396,8 +396,9 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     const keeps_open = comptime @hasDecl(App, "left");
     var held: HeldKeys = .{};
     var help: Help = .{};
-    // What to install for Chinese input, over the app.
+    // What to install for Chinese input, over the app, and whether it shows now.
     var advice: PinyinNotice = .{};
+    var is_advising = false;
     shown_length = 0;
     if (@hasDecl(App, "start") and try act(io, host, environment, &held, app, app.start())) return;
     var needs_frame = true;
@@ -454,11 +455,16 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             needs_frame = true;
         }
         if (pinyin.poll()) needs_frame = true;
-        if (pinyin.takeNews()) {
-            // The notice gets the keys from here, and the app the releases of those it saw.
-            for (held.handOver().all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
-            advice.is_open = true;
+        if (pinyin.takeNews()) advice.is_open = true;
+        // It is told only once, so it waits for what the system has to say first.
+        const advises = advice.is_open and !(@hasDecl(App, "coversAdvice") and app.coversAdvice());
+        if (advises != is_advising) {
+            is_advising = advises;
             needs_frame = true;
+            // The notice gets the keys from here, and the app the releases of those it saw. The other way round the rest of a key does
+            // nothing.
+            const releases = held.handOver();
+            if (advises) for (releases.all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
         }
         const settling = pinyin.settling();
         // Events that arrived together need only one frame.
@@ -468,12 +474,12 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (is_due and !is_behind) {
             canvas.setScale(environment.scale);
             help.draw(app, &canvas, environment.context());
-            advice.draw(&canvas, &environment.theme);
+            if (is_advising) advice.draw(&canvas, &environment.theme);
             if (hold) |shown|
                 widgets.drawHoldNotice(&canvas, &environment.theme, shown)
             else if (notice) |shown|
                 shown.draw(&canvas, &environment.theme);
-            widgets.drawBatteryWarning(&canvas, &environment.theme, warning);
+            widgets.drawBatteryWarning(&canvas, &environment.theme, warning, environment.status);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
@@ -634,9 +640,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 _ = held.handOver();
                 continue;
             }
-            if (advice.is_open) {
+            if (is_advising) {
                 advice.handleKey(key);
-                if (!advice.is_open) _ = held.handOver();
                 needs_frame = true;
                 continue;
             }
@@ -1090,18 +1095,26 @@ const Asking = struct {
     has_failed: bool = false,
     heard: usize = 0,
 
+    /// Whether the news about Chinese input comes at the same moment as the reason.
+    var brings_news = false;
+
     pub fn deviceControls(self: *Asking) *DeviceControls {
         return &self.controls;
     }
 
     pub fn batteryEmpty(self: *Asking) bool {
         self.has_failed = true;
+        if (brings_news) pinyin.has_news = true;
         return true;
+    }
+
+    pub fn coversAdvice(self: *const Asking) bool {
+        return self.has_failed;
     }
 
     pub fn handleKey(self: *Asking, event: events.KeyEvent) Action {
         self.heard += 1;
-        _ = self.question.handleKey(event);
+        if (!self.has_failed) _ = self.question.handleKey(event) else if (event.is(.enter)) self.has_failed = false;
         return .none;
     }
 
@@ -1167,6 +1180,46 @@ test "a help that is open goes away for the reason why an empty battery turned n
     _ = try lastAsked(open_help ++ "battery 82\n", &reason);
     _ = try lastAsked(open_help ++ "battery 3\ntick 14000\nplugged on\nplugged off\nbattery 82\n", &shown);
     try std.testing.expectEqualSlices(u8, &reason, &shown);
+}
+
+test "what to install for Chinese input waits for the reason why an empty battery turned nothing off, and comes after it" {
+    const expire = "battery 3\ntick 15000\n";
+    const close = "key down enter\nkey up enter\n";
+    var reason: [child.preview_size]u8 = undefined;
+    var notice: [child.preview_size]u8 = undefined;
+    var shown: [child.preview_size]u8 = undefined;
+    _ = try lastAsked(expire, &reason);
+    pinyin.has_news = true;
+    try std.testing.expectEqual(0, (try lastAsked("battery 82\n", &notice)).heard);
+    defer Asking.brings_news = false;
+    for ([_]bool{ false, true }) |at_the_end| {
+        Asking.brings_news = at_the_end;
+        pinyin.has_news = !at_the_end;
+        var asking = try lastAsked(expire, &shown);
+        try std.testing.expect(asking.has_failed);
+        try std.testing.expectEqualSlices(u8, &reason, &shown);
+        // The first Enter closes the reason, and the second one the notice. The app hears nothing of that one.
+        pinyin.has_news = !at_the_end;
+        asking = try lastAsked(expire ++ close ++ "battery 82\n", &shown);
+        try std.testing.expect(!asking.has_failed);
+        try std.testing.expectEqualSlices(u8, &notice, &shown);
+        const heard = asking.heard;
+        try std.testing.expect(heard > 0);
+        pinyin.has_news = !at_the_end;
+        asking = try lastAsked(expire ++ close ++ close ++ "battery 82\n", &shown);
+        try std.testing.expectEqual(heard, asking.heard);
+        try std.testing.expect(!std.mem.eql(u8, &notice, &shown));
+    }
+    Asking.brings_news = false;
+    // A key that went down on the notice isn't one for the reason.
+    pinyin.has_news = true;
+    const asking = try lastAsked("key down x\nbattery 3\ntick 15000\nkey repeat x\nkey up x\n", &shown);
+    try std.testing.expectEqual(0, asking.heard);
+    try std.testing.expectEqualSlices(u8, &reason, &shown);
+    // The charger ends the count, and the notice stays.
+    pinyin.has_news = true;
+    _ = try lastAsked("battery 3\ntick 14000\nplugged on\nplugged off\nbattery 82\n", &shown);
+    try std.testing.expectEqualSlices(u8, &notice, &shown);
 }
 
 /// A system for the tests of the orange keys: it owns them, and keeps the levels in memory.

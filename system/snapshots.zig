@@ -1199,7 +1199,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     const status = environment.status;
     const warning = watch.follow(if (status.battery_unknown) null else status.battery, status.charging or status.plugged, 0);
     // A few seconds into the count.
-    kit.widgets.drawBatteryWarning(&canvas, &environment.theme, if (warning == .count) watch.follow(status.battery, false, 3000) else warning);
+    kit.widgets.drawBatteryWarning(&canvas, &environment.theme, if (warning == .count) watch.follow(status.battery, false, 3000) else warning, status);
     if (snapshot.help) |first| {
         const help: kit.help.Layer = .{ .is_open = true, .first = first };
         help.paint(&canvas);

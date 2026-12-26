@@ -17,7 +17,7 @@ let view () =
   let open Qubix.Ui in
   hint "Esc" "Back";
   let status = Qubix.status () in
-  (* The charge sits a frame's width inside the frame. While the battery doesn't answer, battery is an old charge. *)
+  (* The charge sits a frame's width inside the frame. While the battery doesn't answer, battery says nothing. *)
   let charge = box () |> width_percent (if status.battery_unknown then 0 else status.battery) |> fill_height |> background (if status.battery <= low then Highlight else Main) in
   let body = box () |> size body_width body_height |> border Main |> border_width frame_width |> padding Small |> child charge in
   (* The clock font has digits and the colon only, so the sign is in the system font. *)

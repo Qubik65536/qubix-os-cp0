@@ -76,6 +76,8 @@ pub const Change = struct {
     /// It runs as root now.
     is_root: bool = false,
     problem: kit.Text(120) = .{},
+    /// No answer came in time, so what was asked can still happen.
+    is_too_late: bool = false,
 
     fn wipe(self: *Change) void {
         std.crypto.secureZero(u8, &self.input);
@@ -130,6 +132,7 @@ pub const Change = struct {
         self.too_late.set(options.too_late);
         self.leaving = options.leaving;
         self.problem.length = 0;
+        self.is_too_late = false;
         self.is_root = options.needs_root;
         self.run();
     }
@@ -150,6 +153,11 @@ pub const Change = struct {
         return result;
     }
 
+    fn endLate(self: *Change) Result {
+        self.is_too_late = true;
+        return self.end(.failed, self.too_late.get());
+    }
+
     fn openPassword(self: *Change) void {
         self.password.open(self.io, .{ .sudo = self.sudo }, "{s} needs your password.", .{self.purpose.get()});
     }
@@ -158,12 +166,12 @@ pub const Change = struct {
         self.said_length = job.length;
         switch (job.outcome) {
             .missing => return self.end(.failed, if (self.is_root) "There is no sudo here." else "The program for this is missing."),
-            .timed_out => return self.end(.failed, self.too_late.get()),
+            .timed_out => return self.endLate(),
             .failed => return self.end(.failed, "It couldn't be started."),
             .exited => {},
         }
         if (job.code == 0) return self.end(.done, "");
-        if (self.leaving != null and job.code == kit.leaving.no_answer) return self.end(.failed, self.too_late.get());
+        if (self.leaving != null and job.code == kit.leaving.no_answer) return self.endLate();
         // env found no such program.
         if (job.code == 127) return self.end(.failed, "The program for this is missing.");
         const words = job.reason();

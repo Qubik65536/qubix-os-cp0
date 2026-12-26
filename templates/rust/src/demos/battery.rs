@@ -36,7 +36,7 @@ impl Demo for Battery {
     fn view(&self, ui: &mut Ui) {
         ui.hint("Esc", "Back");
         let status = ui.status;
-        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` is an old charge.
+        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` says nothing.
         let shown = if status.battery_unknown { 0 } else { status.battery };
         let charge = ui.box_().width_percent(shown).fill_height().background(if status.battery <= LOW {
             Role::Highlight

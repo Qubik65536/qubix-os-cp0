@@ -162,7 +162,7 @@ When it takes longer, the number counts up:
 | Settings asks for your password. | It waits for you. | Type it, or press Esc to keep the device on. |
 | The number counts up. | A program or the memory card needs longer. | Wait up to three minutes. |
 | The screen is dark, and the red light on the left side is on. | The memory card is still in use. | Wait until the light is off. |
-| The screen went dark after one of these sentences, and a key turns it on again. | It was only the [screen timeout](2-first-steps.md#when-the-screen-turns-off). The device is still on. | Try again. |
+| The screen went dark after one of these sentences, and a key turns it on again. | It was only the [screen timeout](2-first-steps.md#when-the-screen-turns-off). The device is still on. | Try again. After `No answer.` wait two minutes first, and write nothing new: it can still turn off. |
 | After three minutes the screen is still lit, and no key does anything. | Something hangs. | Slide the power switch off. This is the last resort: what wasn't saved is lost, and the card may have an unfinished file. |
 
 ## Lock the Screen

@@ -42,7 +42,8 @@ const idle_ms = 1000;
 /// The screen stays on for so long after the count of Turn Off has gone, so that a message behind it can be seen. It is no longer
 /// than half of the shortest timeout.
 const after_count_ms = 15_000;
-/// How soon to try again to turn the backlight on.
+/// How soon to try again to turn the backlight on, and to look again for one that couldn't be seen or isn't there. That is one
+/// look at a folder, about as often as the settings are read.
 const light_ms = 1000;
 /// How long the backlight is off for a screenshot.
 const blink_ms = 80;
@@ -305,8 +306,7 @@ pub const DeviceControls = struct {
         if (self.is_unsure and now_ms >= self.light_at orelse 0) {
             self.light_at = null;
             self.lightUp();
-            // One that isn't there is no fault, and most likely never comes.
-            if (self.is_dark or self.is_unsure) self.light_at = now_ms + @as(i64, if (self.is_missing) idle_ms else light_ms);
+            if (self.is_dark or self.is_unsure) self.light_at = now_ms + light_ms;
             if (self.is_dark) return true;
         }
         const used_at = self.used_at orelse now_ms;
@@ -1043,15 +1043,16 @@ test "a backlight whose folder can't be opened at the start is looked for again,
         controls.refresh();
         try waitFor(&controls);
         try std.testing.expectEqual(!is_missing, controls.hasBacklight());
-        const wait: i64 = if (is_missing) idle_ms else light_ms;
-        for (0..3) |step| {
-            const now_ms: i64 = 1000 + @as(i64, @intCast(step)) * wait;
+        // The guide says once a second, so these are numbers and not the constant.
+        for ([_]i64{ 5000, 6000, 7000 }) |now_ms| {
             try std.testing.expect(!controls.followIdle(now_ms, false));
             try std.testing.expect(!controls.wakes(enter, now_ms));
-            try std.testing.expectEqual(wait, controls.idleWait(now_ms).?);
+            try std.testing.expectEqual(1000, controls.idleWait(now_ms).?);
         }
         if (is_missing) try folder.rename("gone", folder.*, "class/light", Sample.io) else try folder.setFilePermissions(Sample.io, "class", .fromMode(0o755), .{});
-        _ = controls.followIdle(1000 + 3 * wait, false);
+        _ = controls.followIdle(7999, false);
+        try sample.expect("class/light/brightness", "0\n");
+        _ = controls.followIdle(8000, false);
         try std.testing.expect(controls.hasBacklight() and !controls.is_dark and !controls.is_unsure);
         try sample.expect("class/light/brightness", "140\n");
     }

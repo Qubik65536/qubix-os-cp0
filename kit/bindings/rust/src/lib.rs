@@ -63,7 +63,7 @@ pub struct Theme {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Status {
-    /// In percent. While it is unknown, this is the last one that was known.
+    /// In percent. While `battery_unknown` is true, this number says nothing.
     pub battery: u8,
     /// Current flows into the battery.
     pub charging: bool,
@@ -77,7 +77,7 @@ pub struct Status {
     pub cap: u8,
     /// On the charger, also when a full battery takes no current.
     pub plugged: bool,
-    /// The battery doesn't answer.
+    /// The battery doesn't answer. Look at this first: `battery` is an old number then, or 100 when none has come yet.
     pub battery_unknown: bool,
 }
 

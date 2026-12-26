@@ -22,7 +22,7 @@ const Battery = struct {
     pub fn view(_: *const Battery, ui: *kit.Ui) void {
         ui.hint("Esc", "Back");
         const status = ui.status;
-        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` is an old charge.
+        // The charge sits a frame's width inside the frame. While the battery doesn't answer, `battery` says nothing.
         const charge = ui.box().widthPercent(if (status.battery_unknown) 0 else status.battery).fillHeight().background(if (status.battery <= low) .highlight else .main);
         const body = ui.box().size(body_width, body_height).border(.main).borderWidth(frame_width).padding(.small).child(charge);
         // The clock font has digits and the colon only, so the sign is in the system font.
