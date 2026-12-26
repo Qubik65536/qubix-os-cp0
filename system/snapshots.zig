@@ -1138,6 +1138,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         }
         const event = try kit.Event.parse(line);
         environment.apply(event);
+        settings.statusChanged(environment.status);
         if (event == .level) level = event.level;
         if (event == .modifiers) system.modifiersChanged(event.modifiers);
         if (event == .key) {

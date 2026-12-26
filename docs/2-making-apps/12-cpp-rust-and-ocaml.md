@@ -59,6 +59,7 @@ The kit calls these functions of your app, and your app returns these actions.
 | `start` | Yes | No. Prepare the first state where you make the model. |
 | `changed` | Yes | No. The kit draws a frame after each tick and compares it. |
 | `levelChanged`, `mediaKey` | Yes | No |
+| `statusChanged` | Yes | No. Each frame has the state of the device. |
 | `modifiersChanged` | Yes | No. A key says which modifiers came with it. |
 | `coveredKey` | Yes | No. Your app gets no presses behind the count of Turn Off. |
 | `resumed`, `failed` | Yes | No. They belong to `open`. |

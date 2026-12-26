@@ -388,7 +388,7 @@ pub const Settings = struct {
         the_pages.services.io = io;
         the_pages.services.is_sample = false;
         if (!kit.hardware.mayTurnOff(environment)) the_pages.services.leaver = null;
-        the_pages.facts = .{ .io = io, .is_sample = false, .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
+        the_pages.facts = .{ .io = io, .is_sample = false, .has_panel = kit.hardware.isEmulated(environment), .user = environment.get("USER") orelse environment.get("LOGNAME") orelse "", .home = environment.get("HOME") orelse "" };
         the_pages.updates = .{ .io = io, .is_sample = false, .path = state_path };
         the_pages.services.read();
     }
@@ -487,6 +487,11 @@ pub const Settings = struct {
             .battery, .storage, .about => soonest(interval, the_pages.facts.tickInterval()),
             else => interval,
         };
+    }
+
+    /// The battery's page changes together with the top of the screen.
+    pub fn statusChanged(self: *Settings, status: kit.widgets.DeviceStatus) void {
+        the_pages.facts.follow(status, self.page == .battery);
     }
 
     pub fn tick(self: *Settings, elapsed_ms: u32) void {
@@ -1270,6 +1275,31 @@ test "the pages open from their rows, and Esc comes back to them" {
         if (row.kind() == .page) pages += 1;
     };
     try std.testing.expectEqual(9, pages);
+}
+
+test "in an emulator that may use this computer the battery is still the panel's, and nothing turns off" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    for ([_][2][]const u8{ .{ "QUBIX_HARDWARE", "real" }, .{ "PATH", "/nowhere" }, .{ "QUBIX_FRAMEBUFFER", "frame" } }) |pair| try environment.put(pair[0], pair[1]);
+    defer the_pages = .{};
+    for ([_]bool{ true, false }) |has_panel| {
+        if (!has_panel) _ = environment.swapRemove("QUBIX_FRAMEBUFFER");
+        var screen = Settings.showing(.{}, .power, 0, null);
+        defer screen.close();
+        screen.begin(std.testing.io, &environment, "");
+        the_pages.facts.root = "/nowhere";
+        try std.testing.expectEqual(has_panel, the_pages.services.leaver == null);
+        _ = press(&screen, "\n");
+        for ([_]u8{ 82, 25 }) |charge| {
+            screen.statusChanged(.{ .battery = charge, .charging = true });
+            const facts = &the_pages.facts;
+            var buffer: [8]u8 = undefined;
+            try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buffer, "{d}%", .{charge}), facts.facts[0].value.get());
+            // Only the panel's battery has details here.
+            try std.testing.expectEqual(has_panel, facts.count > 2);
+        }
+    }
 }
 
 test "a zone shows as its city, or as the offset that it means" {

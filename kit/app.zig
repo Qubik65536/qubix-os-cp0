@@ -53,6 +53,10 @@
 //! wants to know has `pub fn focused(self: *App, on: bool) void`. It ends there what a held
 //! key started: that key's release goes elsewhere.
 //!
+//! A frame gets the state of the device with the context. An app that needs it before that, such as for rows that come and go with the
+//! charger, has `pub fn statusChanged(self: *App, status: kit.widgets.DeviceStatus) void`. It runs once at the start and then after each
+//! change, before the next key and the next frame.
+//!
 //! The app gets a key's repeats and its release only after its press (see held_keys.zig). So
 //! the Enter that opened the app, or a key held while a program it opened was in front, gives
 //! it nothing until it is pressed again.
@@ -404,6 +408,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var needs_frame = true;
     // Out of the front the app draws nothing and gets no keys. See event.zig.
     var hidden = false;
+    // The state of the device that the app was told.
+    var told_status: ?widgets.DeviceStatus = null;
     // Esc or Tab while it is held, for the notice over the app.
     var hold: ?events.Hold = null;
     var notice: ?Notice = null;
@@ -418,6 +424,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var syncs: usize = 0;
     while (true) {
         const now = environment.now(io);
+        if (@hasDecl(App, "statusChanged")) if (told_status == null or !std.meta.eql(told_status.?, environment.status)) {
+            told_status = environment.status;
+            app.statusChanged(environment.status);
+            needs_frame = true;
+        };
         if (notice) |shown| if (now >= shown.until) {
             notice = null;
             needs_frame = true;
@@ -1046,6 +1057,36 @@ fn listenIn(started: Environment, lines: []const u8, listener: anytype) ![]const
 }
 
 const orange_keys = "key down a\nkey down mute\nkey up mute\nkey down louder\nkey repeat louder\nkey up louder\nkey down darker\nkey up darker\n";
+
+test "an app hears of the state of the device at the start, and of each change before the next key" {
+    const Follower = struct {
+        const Follower = @This();
+
+        said: [16]u8 = undefined,
+        count: usize = 0,
+
+        fn say(self: *Follower, what: u8) void {
+            self.said[self.count] = what;
+            self.count += 1;
+        }
+
+        pub fn statusChanged(self: *Follower, status: widgets.DeviceStatus) void {
+            self.say(if (status.battery_unknown) '?' else if (status.charging) 'c' else '0' + status.battery / 10);
+        }
+
+        pub fn handleKey(self: *Follower, event: events.KeyEvent) Action {
+            if (event.down) self.say('k');
+            return .none;
+        }
+
+        pub fn render(_: *const Follower, _: *canvases.Canvas, _: Context) void {}
+    };
+    var follower: Follower = .{};
+    var started: Environment = .init();
+    started.status.battery = 80;
+    try listenTo(started, "key down a\nkey up a\nbattery 40\nkey down a\nkey up a\nbattery 40\nlow_battery low\ncharging on\nbattery unknown\nkey down a\n", &follower);
+    try std.testing.expectEqualStrings("8k4kc?k", follower.said[0..follower.count]);
+}
 
 test "an app doesn't get the keys for the volume and the brightness" {
     var listener: Listener = .{};

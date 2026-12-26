@@ -102,6 +102,7 @@ QUBIX_HOME=/tmp/qubix-home cargo run -- ../zig-out/bin/qubix-settings
 ```
 
 In the emulator the networks, devices, updates and facts are invented, only the charge and the charger are those of the emulator, and the radios, the clock and the packages of your computer stay as they are.
+`QUBIX_HARDWARE=real` gives the pages your Linux computer instead, except for the battery, and Turn Off and Restart never act on it.
 What you choose is real, though: it is saved in `settings.conf`, such as the theme and the volume. `QUBIX_HOME` names a folder for it, so that a
 try stays apart from your own settings.
 

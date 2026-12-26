@@ -40,6 +40,13 @@ pub const Facts = struct {
     io: std.Io = undefined,
     subject: Subject = .battery,
     is_sample: bool = true,
+    /// The panel of the emulator is the battery there, also when the other pages read that computer: its battery is another one.
+    has_panel: bool = false,
+    /// The state of the device as the top of the screen shows it.
+    status: kit.widgets.DeviceStatus = .{},
+    /// What the driver of the battery said last. The top of the screen survives one look without an answer too.
+    said: [2048]u8 = undefined,
+    said_length: usize = 0,
     /// The root of Linux's files. Tests have a folder of their own.
     root: []const u8 = "",
     user: []const u8 = "",
@@ -47,6 +54,8 @@ pub const Facts = struct {
     facts: [max_facts]Fact = undefined,
     count: usize = 0,
     list: kit.ListState = .{ .rows = 6, .scroll = .as_needed },
+    /// The row that a key has chosen. It stays the chosen one while other rows come and go, and also while it is gone itself.
+    chosen: []const u8 = "",
     left_ms: u32 = 0,
 
     fn add(self: *Facts, label: []const u8) *kit.Text(40) {
@@ -65,20 +74,40 @@ pub const Facts = struct {
         return std.mem.trim(u8, std.Io.Dir.cwd().readFile(self.io, whole, buffer) catch return "", " \n\x00");
     }
 
-    /// Takes what the driver of the battery says about it, in millionths and tenths. The charge is what the top of the screen shows, or
-    /// null when nobody knows it: a number that the driver still has would contradict that.
-    fn takeBattery(self: *Facts, text: []const u8, charge: ?u8) void {
-        const status = word(text, "POWER_SUPPLY_STATUS") orelse "";
+    /// Takes what the driver of the battery says about it, in millionths and tenths. The charge and the charger are those of the top of the
+    /// screen: the system read them for its warnings too, up to 5 seconds before or after this. Two looks of their own could say Charging
+    /// below "Connect the charger.".
+    fn takeBattery(self: *Facts, text: []const u8) void {
+        const status = self.status;
+        const word_of_driver = word(text, "POWER_SUPPLY_STATUS") orelse "";
+        const state: []const u8 = if (status.charging)
+            "Charging"
+        else if (!status.plugged)
+            "Discharging"
+        else if (std.mem.eql(u8, word_of_driver, "Full") or (status.battery == 100 and !std.mem.eql(u8, word_of_driver, "Not charging")))
+            "Full"
+        else
+            "Not charging";
+        if (status.battery_unknown) {
+            self.put("Charge", "Unknown", .{});
+            if (number(text, "POWER_SUPPLY_PRESENT") orelse 1 != 1) self.put("State", "Not There", .{});
+        } else {
+            self.put("Charge", "{d}%", .{status.battery});
+            self.put("State", "{s}", .{state});
+        }
+        // The charger has just come or gone, and only one of the two looks knows it. The current would contradict the state until the
+        // other one follows.
+        const is_later = !status.battery_unknown and word_of_driver.len > 0 and
+            (std.mem.eql(u8, word_of_driver, "Charging") != status.charging or std.mem.eql(u8, word_of_driver, "Discharging") == (status.plugged or status.charging));
         const current = number(text, "POWER_SUPPLY_CURRENT_NOW");
-        if (charge) |percent| self.put("Charge", "{d}%", .{percent}) else self.put("Charge", "Unknown", .{});
-        const is_there = number(text, "POWER_SUPPLY_PRESENT") orelse 1 == 1;
-        if (!is_there) self.put("State", "Not There", .{}) else if (status.len > 0) self.put("State", "{s}", .{status});
-        if (charge != null) if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| if (flow < -1000) {
-            const minutes: u64 = @intCast(@divTrunc(now * 60, -flow));
-            self.put("Lasts About", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
+        if (!status.battery_unknown and !status.plugged and !status.charging) if (number(text, "POWER_SUPPLY_CHARGE_NOW")) |now| if (current) |flow| {
+            if (is_later) self.put("Lasts About", "...", .{}) else if (flow < -1000) {
+                const minutes: u64 = @intCast(@divTrunc(now * 60, -flow));
+                self.put("Lasts About", "{d} h {d} min", .{ minutes / 60, minutes % 60 });
+            }
         };
         if (number(text, "POWER_SUPPLY_VOLTAGE_NOW")) |voltage| decimal(self.add("Voltage"), @divTrunc(voltage, 1000), 2, "V");
-        if (current) |flow| self.put("Current", "{d} mA", .{@divTrunc(flow, 1000)});
+        if (current) |flow| if (is_later) self.put("Current", "...", .{}) else self.put("Current", "{d} mA", .{@divTrunc(flow, 1000)});
         if (number(text, "POWER_SUPPLY_TEMP")) |temperature| decimal(self.add("Temperature"), temperature * 100, 1, "C");
         const full = number(text, "POWER_SUPPLY_CHARGE_FULL");
         if (full) |size| self.put("Full Charge", "{d} mAh", .{@divTrunc(size, 1000)});
@@ -86,18 +115,25 @@ pub const Facts = struct {
         if (number(text, "POWER_SUPPLY_CYCLE_COUNT")) |cycles| self.put("Charge Cycles", "{d}", .{cycles});
     }
 
-    fn readBattery(self: *Facts) void {
-        // Without a gauge, or beside a second one that could be meant, the charge is as unknown as at the top of the screen.
-        defer if (self.count == 0) self.put("Charge", "Unknown", .{});
+    /// Asks the driver. False without a gauge, beside a second one that could be meant, and when it doesn't answer.
+    fn askDriver(self: *Facts) bool {
         var path: [256]u8 = undefined;
-        const folder = std.fmt.bufPrint(&path, "{s}" ++ kit.battery.folder, .{self.root}) catch return;
-        var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return;
+        const folder = std.fmt.bufPrint(&path, "{s}" ++ kit.battery.folder, .{self.root}) catch return false;
+        var supplies = std.Io.Dir.cwd().openDir(self.io, folder, .{ .iterate = true }) catch return false;
         defer supplies.close(self.io);
-        var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies) orelse return, .{}) catch return;
+        var supply = supplies.openDir(self.io, kit.battery.find(self.io, supplies) orelse return false, .{}) catch return false;
         defer supply.close(self.io);
         var buffer: [2048]u8 = undefined;
-        const reading = kit.battery.read(self.io, supplies);
-        self.takeBattery(supply.readFile(self.io, "uevent", &buffer) catch "", if (reading) |found| found.percent else null);
+        const text = supply.readFile(self.io, "uevent", &buffer) catch return false;
+        @memcpy(self.said[0..text.len], text);
+        self.said_length = text.len;
+        return true;
+    }
+
+    fn readBattery(self: *Facts) void {
+        // An old answer is worth something only as long as the charge is.
+        if (!self.askDriver() and self.status.battery_unknown) self.said_length = 0;
+        self.takeBattery(self.said[0..self.said_length]);
     }
 
     fn takeSpace(self: *Facts, name: []const u8, space: kit.apt.Space) void {
@@ -146,32 +182,23 @@ pub const Facts = struct {
         self.put("On For", "{d} h {d} min", .{ seconds / 3600, seconds / 60 % 60 });
     }
 
-    /// An invented battery at the charge and on the charger that the emulator simulates, so that the page never contradicts the top of the
-    /// screen. How full it is decides the time left and, roughly, the voltage. Nothing simulates the rest.
-    fn takeSample(self: *Facts, status: kit.widgets.DeviceStatus) void {
-        self.count = 0;
-        if (status.battery_unknown) return self.put("Charge", "Unknown", .{});
+    /// An invented battery at the charge and on the charger that the emulator simulates. How full it is decides the time left and, roughly,
+    /// the voltage. Nothing simulates the rest.
+    fn takeSample(self: *Facts) void {
+        const status = self.status;
+        if (status.battery_unknown) return self.takeBattery("");
         const full = 1454;
         const percent: u32 = status.battery;
-        const state: []const u8 = if (status.charging) "Charging" else if (!status.plugged) "Discharging" else if (percent == 100) "Full" else "Not charging";
         var buffer: [400]u8 = undefined;
-        self.takeBattery(std.fmt.bufPrint(&buffer, "POWER_SUPPLY_STATUS={s}\nPOWER_SUPPLY_VOLTAGE_NOW={d}\nPOWER_SUPPLY_CURRENT_NOW={d}\nPOWER_SUPPLY_TEMP=271\n" ++
+        self.takeBattery(std.fmt.bufPrint(&buffer, "POWER_SUPPLY_VOLTAGE_NOW={d}\nPOWER_SUPPLY_CURRENT_NOW={d}\nPOWER_SUPPLY_TEMP=271\n" ++
             "POWER_SUPPLY_CHARGE_NOW={d}\nPOWER_SUPPLY_CHARGE_FULL={d}\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=1500000\nPOWER_SUPPLY_CYCLE_COUNT=12\n", .{
-            state, 3_338_000 + 8000 * percent, @as(i32, if (status.charging) 300_000 else if (status.plugged) 0 else -212_000), full * 10 * percent, full * 1000,
-        }) catch unreachable, status.battery);
-    }
-
-    /// The page with the battery of this moment. One that doesn't answer has a single row, so the selected one may be gone.
-    fn sampleAt(self: *const Facts, status: kit.widgets.DeviceStatus) Facts {
-        var sample = self.*;
-        sample.takeSample(status);
-        sample.list.selected = @min(sample.list.selected, sample.count - 1);
-        return sample;
+            3_338_000 + 8000 * percent, @as(i32, if (status.charging) 300_000 else if (status.plugged) 0 else -212_000), full * 10 * percent, full * 1000,
+        }) catch unreachable);
     }
 
     fn showSample(self: *Facts) void {
         switch (self.subject) {
-            .battery => self.takeSample(.{ .battery = 78 }),
+            .battery => self.takeSample(),
             .storage => {
                 self.takeSpace("Card", .{ .total = 30_400_000_000, .free = 20_200_000_000 });
                 self.takeSpace("Start Partition", .{ .total = 528_000_000, .free = 436_000_000 });
@@ -183,25 +210,54 @@ pub const Facts = struct {
         }
     }
 
+    fn showsSample(self: *const Facts) bool {
+        return self.is_sample or (self.subject == .battery and self.has_panel);
+    }
+
+    /// Whether this row has the name that was chosen. Two rows of a page can have one name.
+    fn isChosen(self: *const Facts, index: usize) bool {
+        return index < self.count and std.mem.eql(u8, self.facts[index].label, self.chosen);
+    }
+
+    /// Keeps the chosen row through rows that come and go above it.
+    fn keepChosen(self: *Facts) void {
+        if (!self.isChosen(self.list.selected)) for (0..self.count) |index| if (self.isChosen(index)) {
+            self.list.selected = index;
+            break;
+        };
+        self.list.clamp(self.count);
+    }
+
     fn read(self: *Facts) void {
         self.count = 0;
         self.left_ms = read_every_ms;
-        if (self.is_sample) return self.showSample();
-        switch (self.subject) {
+        if (self.showsSample()) self.showSample() else switch (self.subject) {
             .battery => self.readBattery(),
             .storage => self.readStorage(),
             .about => self.readAbout(),
         }
+        self.keepChosen();
+    }
+
+    /// Takes the state of the device before a frame shows it, so that the page and the top of the screen change together. The keys then
+    /// move in the rows that one sees.
+    pub fn follow(self: *Facts, status: kit.widgets.DeviceStatus, is_open: bool) void {
+        const before = self.status;
+        self.status = status;
+        if (!is_open or self.subject != .battery) return;
+        if (before.battery != status.battery or before.battery_unknown != status.battery_unknown or before.charging != status.charging or before.plugged != status.plugged) self.read();
     }
 
     pub fn open(self: *Facts, subject: Subject) void {
         self.subject = subject;
         self.list.reset();
+        self.chosen = "";
+        self.said_length = 0;
         self.read();
     }
 
     pub fn tickInterval(self: *const Facts) ?u32 {
-        return if (self.is_sample) null else self.left_ms;
+        return if (self.showsSample()) null else self.left_ms;
     }
 
     pub fn tick(self: *Facts, elapsed_ms: u32) void {
@@ -212,16 +268,11 @@ pub const Facts = struct {
     pub fn handleKey(self: *Facts, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
         const outcome = self.list.handleKey(event, self.count) orelse return .none;
+        if (outcome == .select) self.chosen = self.facts[self.list.selected].label;
         return if (outcome == .cancel) .back else .none;
     }
 
     pub fn view(self: *const Facts, b: kit.Builder) kit.Screen {
-        if (self.subject != .battery or !self.is_sample) return self.page(b);
-        // The simulated battery can change at any time, and only a frame hears of it.
-        return self.sampleAt(b.status()).page(b);
-    }
-
-    fn page(self: *const Facts, b: kit.Builder) kit.Screen {
         var items: [6]kit.ui.ListItem = undefined;
         const first = self.list.first(self.count);
         const shown = self.facts[first..@min(first + items.len, self.count)];
@@ -238,52 +289,168 @@ pub const Facts = struct {
     }
 };
 
-// Too large for the stack.
-var test_canvas: kit.Canvas = .{};
-
 fn valueOf(facts: *const Facts, label: []const u8) ?[]const u8 {
     for (facts.facts[0..facts.count]) |*fact| if (std.mem.eql(u8, fact.label, label)) return fact.value.get();
     return null;
 }
 
+/// Follows the gauge as the system does it.
+fn followGauge(facts: *Facts, directory: std.Io.Dir) !void {
+    var supplies = try directory.openDir(facts.io, kit.battery.folder[1..], .{ .iterate = true });
+    defer supplies.close(facts.io);
+    const reading = kit.battery.read(facts.io, supplies);
+    facts.follow(if (reading) |found| .{ .battery = found.percent, .charging = found.charging, .plugged = found.plugged } else .{ .battery_unknown = true }, true);
+}
+
 test "the battery's readings in units that people know" {
-    var facts: Facts = .{};
+    var facts: Facts = .{ .status = .{ .battery = 78 } };
     facts.open(.battery);
     const expected = [_][2][]const u8{ .{ "Charge", "78%" }, .{ "Lasts About", "5 h 20 min" }, .{ "Voltage", "3.96 V" }, .{ "Current", "-212 mA" }, .{ "Temperature", "27.1 C" }, .{ "Full Charge", "1454 mAh" }, .{ "Of a New Battery", "96%" }, .{ "Charge Cycles", "12" } };
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
     // A charging battery lasts no time, and what the driver doesn't say gives no rows.
     facts.count = 0;
-    facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n", 40);
-    try std.testing.expectEqual(2, facts.count);
+    facts.status = .{ .battery = 40, .charging = true, .plugged = true };
+    facts.takeBattery("POWER_SUPPLY_CURRENT_NOW=300000\nPOWER_SUPPLY_CHARGE_NOW=100\nnonsense\n");
+    try std.testing.expectEqual(3, facts.count);
 }
 
 test "the sample battery is the one that the emulator simulates" {
-    const theme = kit.BuiltInTheme.default.load();
-    var facts: Facts = .{};
-    facts.open(.battery);
+    const io = std.testing.io;
     const Case = struct { status: kit.widgets.DeviceStatus, charge: []const u8, state: ?[]const u8, lasts: ?[]const u8 };
-    for ([_]Case{
-        .{ .status = .{ .battery = 78 }, .charge = "78%", .state = "Discharging", .lasts = "5 h 20 min" },
-        .{ .status = .{ .battery = 3 }, .charge = "3%", .state = "Discharging", .lasts = "0 h 12 min" },
-        .{ .status = .{ .battery = 25, .charging = true, .plugged = true }, .charge = "25%", .state = "Charging", .lasts = null },
-        .{ .status = .{ .battery = 100, .plugged = true }, .charge = "100%", .state = "Full", .lasts = null },
-        .{ .status = .{ .battery = 40, .plugged = true }, .charge = "40%", .state = "Not charging", .lasts = null },
-        .{ .status = .{ .battery = 3, .battery_unknown = true }, .charge = "Unknown", .state = null, .lasts = null },
-    }) |case| {
-        facts.list.selected = 7;
-        const sample = facts.sampleAt(case.status);
-        try std.testing.expect(sample.list.selected < sample.count);
-        try std.testing.expectEqualStrings(case.charge, valueOf(&sample, "Charge").?);
-        for ([_][]const u8{ "State", "Lasts About" }, [_]?[]const u8{ case.state, case.lasts }) |label, wanted| {
-            const found = valueOf(&sample, label);
-            if (wanted) |words| try std.testing.expectEqualStrings(words, found.?) else try std.testing.expectEqual(null, found);
+    // The panel decides also in an emulator that may use that computer. It has no such gauge, or another one.
+    for ([_]Facts{ .{}, .{ .io = io, .is_sample = false, .has_panel = true, .root = "/nowhere" } }) |started| {
+        var facts = started;
+        facts.open(.battery);
+        try std.testing.expectEqual(null, facts.tickInterval());
+        for ([_]Case{
+            .{ .status = .{ .battery = 78 }, .charge = "78%", .state = "Discharging", .lasts = "5 h 20 min" },
+            .{ .status = .{ .battery = 3 }, .charge = "3%", .state = "Discharging", .lasts = "0 h 12 min" },
+            .{ .status = .{ .battery = 25, .charging = true, .plugged = true }, .charge = "25%", .state = "Charging", .lasts = null },
+            // The panel has no charger of its own.
+            .{ .status = .{ .battery = 25, .charging = true }, .charge = "25%", .state = "Charging", .lasts = null },
+            .{ .status = .{ .battery = 100, .plugged = true }, .charge = "100%", .state = "Full", .lasts = null },
+            .{ .status = .{ .battery = 40, .plugged = true }, .charge = "40%", .state = "Not charging", .lasts = null },
+            .{ .status = .{ .battery = 3, .battery_unknown = true }, .charge = "Unknown", .state = null, .lasts = null },
+        }) |case| {
+            facts.follow(case.status, true);
+            try std.testing.expectEqualStrings(case.charge, valueOf(&facts, "Charge").?);
+            for ([_][]const u8{ "State", "Lasts About" }, [_]?[]const u8{ case.state, case.lasts }) |label, wanted| {
+                const found = valueOf(&facts, label);
+                if (wanted) |words| try std.testing.expectEqualStrings(words, found.?) else try std.testing.expectEqual(null, found);
+            }
         }
-        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = case.status });
-        const shown = facts.view(ui.builder());
-        ui.submit(shown);
-        ui.end();
-        try std.testing.expectEqual(null, ui.problem);
+        // The other pages keep their own source, and a page that isn't open waits.
+        facts.follow(.{ .battery = 50 }, false);
+        try std.testing.expectEqualStrings("Unknown", valueOf(&facts, "Charge").?);
+        if (!facts.is_sample) {
+            facts.subject = .about;
+            try std.testing.expect(!facts.showsSample());
+        }
     }
+}
+
+test "the chosen row stays while others come and go, and each key moves in the rows that one sees" {
+    const press = struct {
+        fn press(facts: *Facts, key: kit.NamedKey) void {
+            _ = facts.handleKey(.{ .key = .{ .named = key }, .down = true });
+        }
+
+        fn chosen(facts: *const Facts) []const u8 {
+            return facts.facts[facts.list.selected].label;
+        }
+    };
+    var facts: Facts = .{ .status = .{ .battery = 83 } };
+    facts.open(.battery);
+    for (0..8) |_| press.press(&facts, .down);
+    try std.testing.expectEqualStrings("Charge Cycles", press.chosen(&facts));
+    facts.follow(.{ .battery = 83, .charging = true, .plugged = true }, true);
+    try std.testing.expectEqualStrings("Charge Cycles", press.chosen(&facts));
+    press.press(&facts, .up);
+    try std.testing.expectEqualStrings("Of a New Battery", press.chosen(&facts));
+    // Keys on the only row change nothing, so the place is the same afterwards.
+    for ([_]bool{ false, true }) |has_keys| {
+        facts.follow(.{ .battery_unknown = true }, true);
+        try std.testing.expectEqualStrings("Charge", press.chosen(&facts));
+        if (has_keys) {
+            for (0..10) |_| press.press(&facts, .down);
+            for (0..3) |_| press.press(&facts, .up);
+        }
+        facts.follow(.{ .battery = 87 }, true);
+        try std.testing.expectEqualStrings("Of a New Battery", press.chosen(&facts));
+        try std.testing.expect(facts.list.selected >= facts.list.top and facts.list.selected < facts.list.top + facts.list.rows);
+    }
+    // The chosen row goes itself: the next key starts from the one in its place.
+    for (0..5) |_| press.press(&facts, .up);
+    try std.testing.expectEqualStrings("Lasts About", press.chosen(&facts));
+    facts.follow(.{ .battery = 87, .plugged = true }, true);
+    try std.testing.expectEqualStrings("Voltage", press.chosen(&facts));
+    press.press(&facts, .up);
+    try std.testing.expectEqualStrings("State", press.chosen(&facts));
+    // Two rows of the storage have one name each time.
+    facts.open(.storage);
+    for (0..4) |_| press.press(&facts, .down);
+    facts.read();
+    try std.testing.expectEqual(4, facts.list.selected);
+}
+
+test "the page says what the top of the screen says, whichever looks first" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.createDirPath(io, "sys/class/power_supply/bq27220-0");
+    const say = struct {
+        fn say(dir: std.Io.Dir, state: []const u8, flow: i32) !void {
+            var buffer: [200]u8 = undefined;
+            const text = try std.fmt.bufPrint(&buffer, "POWER_SUPPLY_STATUS={s}\nPOWER_SUPPLY_CHARGE_NOW=60000\nPOWER_SUPPLY_CURRENT_NOW={d}\nPOWER_SUPPLY_VOLTAGE_NOW=3500000\n", .{ state, flow });
+            try dir.writeFile(std.testing.io, .{ .sub_path = "sys/class/power_supply/bq27220-0/uevent", .data = text });
+        }
+    }.say;
+    const expect = struct {
+        fn expect(facts: *const Facts, wanted: [4]?[]const u8) !void {
+            for ([_][]const u8{ "Charge", "State", "Lasts About", "Current" }, wanted) |label, value| {
+                const found = valueOf(facts, label);
+                if (value) |words| try std.testing.expectEqualStrings(words, found orelse return error.Missing) else try std.testing.expectEqual(null, found);
+            }
+        }
+    }.expect;
+    var root: [std.fs.max_path_bytes]u8 = undefined;
+    var facts: Facts = .{ .io = io, .is_sample = false, .status = .{ .battery = 6, .charging = true, .plugged = true }, .root = root[0..try directory.dir.realPathFile(io, ".", &root)] };
+    try say(directory.dir, "Charging", 300_000);
+    facts.open(.battery);
+    try expect(&facts, .{ "6%", "Charging", null, "300 mA" });
+    // The page looks first, and then the system.
+    try say(directory.dir, "Discharging", -200_000);
+    facts.tick(read_every_ms);
+    try expect(&facts, .{ "6%", "Charging", null, "..." });
+    facts.follow(.{ .battery = 4 }, true);
+    try expect(&facts, .{ "4%", "Discharging", "0 h 18 min", "-200 mA" });
+    // The system says it first, with a gauge that has changed once more.
+    facts.follow(.{ .battery = 3, .charging = true, .plugged = true }, true);
+    try expect(&facts, .{ "3%", "Charging", null, "..." });
+    facts.follow(.{ .battery = 3 }, true);
+    try say(directory.dir, "Charging", 300_000);
+    facts.tick(read_every_ms);
+    try expect(&facts, .{ "3%", "Discharging", "...", "..." });
+    // What a gauge on the charger says in its own words stays, and the charge alone doesn't decide it.
+    for ([_][]const u8{ "Full", "Not charging" }) |state| {
+        try say(directory.dir, state, 0);
+        facts.follow(.{ .battery = 97 }, true);
+        facts.follow(.{ .battery = 100, .plugged = true }, true);
+        try expect(&facts, .{ "100%", state, null, "0 mA" });
+    }
+    // One look without an answer changes nothing. When the system has given up too, the old answer goes.
+    try say(directory.dir, "Discharging", -200_000);
+    facts.follow(.{ .battery = 3 }, true);
+    const uevent = "sys/class/power_supply/bq27220-0/uevent";
+    try directory.dir.deleteFile(io, uevent);
+    facts.tick(read_every_ms);
+    try expect(&facts, .{ "3%", "Discharging", "0 h 18 min", "-200 mA" });
+    facts.follow(.{ .battery = 3, .battery_unknown = true }, true);
+    try expect(&facts, .{ "Unknown", null, null, null });
+    try say(directory.dir, "Discharging", -200_000);
+    facts.follow(.{ .battery = 3 }, true);
+    try expect(&facts, .{ "3%", "Discharging", "0 h 18 min", "-200 mA" });
 }
 
 test "the device's facts come from Linux's files" {
@@ -315,6 +482,7 @@ test "the device's facts come from Linux's files" {
     facts.open(.about);
     const expected = [_][2][]const u8{ .{ "Name", "sample-device" }, .{ "User", "ada" }, .{ "Computer", "Compute Module 0 Rev 1.0" }, .{ "System", "Debian 13 (trixie)" }, .{ "Linux", "6.18.39" }, .{ "Memory", "352 MB" }, .{ "On For", "2 h 3 min" } };
     for (expected) |pair| try std.testing.expectEqualStrings(pair[1], valueOf(&facts, pair[0]).?);
+    try followGauge(&facts, directory.dir);
     facts.open(.battery);
     try std.testing.expectEqualStrings("63%", valueOf(&facts, "Charge").?);
     try std.testing.expectEqualStrings("9 h 0 min", valueOf(&facts, "Lasts About").?);
@@ -322,6 +490,7 @@ test "the device's facts come from Linux's files" {
     for ([_][2][]const u8{ .{ "capacity", "101\n" }, .{ "status", "Unknown\n" }, .{ "present", "0\n" } }) |file| {
         var path: [64]u8 = undefined;
         try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&path, "sys/class/power_supply/bq27220-0/{s}", .{file[0]}), .data = file[1] });
+        try followGauge(&facts, directory.dir);
         facts.open(.battery);
         try std.testing.expectEqualStrings("Unknown", valueOf(&facts, "Charge").?);
         try std.testing.expect(valueOf(&facts, "Lasts About") == null);
@@ -342,7 +511,7 @@ test "a battery that nobody can name is unknown, and shows nothing of another on
     const unreadable = "a folder";
     const cases = [_]Case{
         .{ .files = &good, .charge = "63%", .count = 3 },
-        .{ .files = good[0..3] ++ good[4..5], .charge = "Unknown", .count = 3 },
+        .{ .files = good[0..3] ++ good[4..5], .charge = "Unknown", .count = 2 },
         .{ .files = &(good ++ other), .charge = "Unknown", .count = 1 },
         .{ .files = &(good ++ other ++ .{.{ "bq27441-1/scope", "Device\n" }}), .charge = "63%", .count = 3 },
         .{ .files = &(good ++ other ++ .{.{ "bq27441-1/scope", unreadable }}), .charge = "Unknown", .count = 1 },
@@ -365,6 +534,8 @@ test "a battery that nobody can name is unknown, and shows nothing of another on
         }
         var root: [std.fs.max_path_bytes]u8 = undefined;
         var facts: Facts = .{ .io = io, .is_sample = false, .user = "ada", .root = root[0..try directory.dir.realPathFile(io, ".", &root)] };
+        try directory.dir.createDirPath(io, kit.battery.folder[1..]);
+        try followGauge(&facts, directory.dir);
         facts.open(.battery);
         try std.testing.expectEqualStrings(case.charge, valueOf(&facts, "Charge").?);
         try std.testing.expectEqual(case.count, facts.count);

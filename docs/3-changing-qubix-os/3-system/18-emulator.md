@@ -52,7 +52,7 @@ After `tick 15000` it says that the emulator doesn't turn anything off. With `QU
 `plugged on` is the charger, and `charging on` says that the battery takes current. A full one doesn't.
 
 **In Settings, Power, Battery** the charge and the state follow these events and the panel. The time left and the voltage are examples that fit the charge. The current, the temperature,
-the capacity and the charge cycles are examples too, and only the current changes, with the charger.
+the capacity and the charge cycles are examples too, and only the current changes, with the charger. This is so with `QUBIX_HARDWARE=real` too: the battery of your computer is another one than that of the panel.
 
 ### How an App Ends
 
