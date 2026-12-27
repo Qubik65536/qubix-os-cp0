@@ -24,6 +24,8 @@ receiver -> /dev/serial0 -> lines -> live values -> screen
 
 1. The app opens `/dev/serial0` and locks it with `flock`, so that no other app takes some of the bytes. It sets **115,200 baud**, 8 data bits, no parity, 1 stop bit,
    without flow control. It turns off the port's echo, which would send each line back, and never writes to the receiver.
+   Before that it remembers the settings of the port, and gives them back when it lets go of the port: at its end, after an error, and before it opens the port again. A small helper,
+   the step `port` of the same program, does this when the app crashes or is killed.
 2. It turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap): `ext_5v_out` on, and where they exist `grove_5v_out` on
    and `grove_fun` off.
 3. Every 250 ms it reads what has come, puts it together into lines, and gives each line to `nmea.zig`.
@@ -80,7 +82,7 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 | `~/.local/state/qubix/gps/` | It has the drafts of tracks that aren't in `~/tracks` yet. |
 | `~/.local/state/qubix/last-fix` | It has the last fix. |
 | `QUBIX_HARDWARE` | With `none`, as in the emulator, GPS neither switches power nor opens `/dev/serial0`, and `--check` says so. |
-| `QUBIX_GPS` | It names another port, or a file of sentences. It counts in the emulator too, as you chose it. GPS doesn't switch the power of such a port. A port is locked too, and keeps the speed that the system has set. A file is played one second at a time, and starts over at its end. |
+| `QUBIX_GPS` | It names another port, or a file of sentences. It counts in the emulator too, as you chose it. GPS doesn't switch the power of such a port. A port is locked too, and keeps the speed that the system has set while GPS reads it. It also gets back its settings. A file is played one second at a time, and starts over at its end. |
 
 ## Limits
 
@@ -88,20 +90,21 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 | --- | --- | --- |
 | Points of a Track | 4,096 | They have a fixed place in memory. |
 | One Sentence | 20 Fields | The app needs none after these. |
-| A File in `QUBIX_GPS` | 1 MiB | It is read as a whole. |
+| A File in `QUBIX_GPS` | 1 MiB | It has a fixed place in memory. Of a longer one GPS plays the lines that fit, and says so. |
 | Width of the Trail | 40 m or More | Otherwise the noise of a receiver at rest would look like a walk. |
 
 ## When Something Fails
 
-- After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If no sentence ever came, it says `The GPS says nothing.`, or `The GPS can't be read.` after
+- After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If no sentence ever came, it says `There is no GPS.`, what to connect, and that nothing comes from the port, or `The GPS can't be read.` after
   more than 64 bytes. With `console=` for this port in `/proc/cmdline` it says `The port isn't free.`
 - When no new position comes for 5 s, the live values go away and the track gets a gap, also when other sentences still come.
 - When the port or file in `QUBIX_GPS` isn't there or can't be read, the screen names it. Enter tries again.
-- When the port cannot be opened, it says `There is no GPS.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`, or that another app has the lock.
+- When the port cannot be opened, it says `The port of the GPS can't be used.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`. When another app has the lock, it
+  says `The GPS is in use.`
 - In these cases Enter turns the power off, if no other app needs it, and starts again at step 1.
 - A track that cannot be saved gives a notification with the reason, such as `Not saved. ~/tracks is read-only.` A file that fails part way is removed. The track stays, and Enter tries again.
 - When there is no room for a draft either, Esc asks before it leaves, as the track would be lost.
-- In the emulator without `QUBIX_GPS`, it says that real hardware is off.
+- In the emulator without `QUBIX_GPS`, it says `There is no GPS here.`
 
 ## Run and Test
 
@@ -111,5 +114,5 @@ QUBIX_GPS=../apps/gps/src/walk.nmea ./qubix run gps    # The emulator. The path 
 qubix-gps --check      # On the device: the port, the power and each kind of sentence. Quit GPS first.
 ```
 
-The tests use the sample walk, which has five seconds without a fix, a pipe in place of the port, folders that cannot be written, and lines of random
+The tests use the sample walk, which has five seconds without a fix, a pipe and a pseudo-terminal in place of the port, folders that cannot be written, and lines of random
 characters. They also read a saved GPX file back.

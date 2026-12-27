@@ -5,7 +5,7 @@
 GPS shows where you are and how fast you move. It can record your way, such as a walk, for a map program.
 
 > [!WARNING]
-> Turn the device off before you plug in or remove a cap. Never power the LoRa cap without its antenna: it can break.
+> Turn the device off before you plug in or remove a cap. Never power the LoRa Cap without its antenna: it can break.
 
 ## Keys
 
@@ -20,7 +20,7 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 ### See Where You Are
 
-1. Turn the device off. Plug in the LoRa cap with its antenna, or connect a GPS unit to the Grove port. Use only one of them.
+1. Turn the device off. Put on the LoRa Cap (`Cap-LoRa-1262`) with its antenna, or connect a GPS unit to the Grove port. Use only one of them.
 2. Turn the device on and open GPS. It turns the power of the receiver on by itself.
 3. Go outside, or to a window. Wait until `3D Fix` or `Fix` stands at the top: the position is known now. With `2D Fix` it is known too, but
    the altitude can be far off.
@@ -55,13 +55,15 @@ it away: that is often your home.
 | --- | --- |
 | `Waiting for a Fix` | The receiver works, but doesn't know the position yet. Go outside. |
 | The speed and the position are gone after they were there. | No new position came for five seconds. The way has a gap there, and goes on with the next position. |
-| `The GPS says nothing.` or `No data. Is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
+| The trip has a gap although you never lost the position. | The clock of the receiver was put right. The track has the right times, and the jump doesn't count as moving time. |
+| `There is no GPS.` or `No data. Is it on?` | Nothing comes from a receiver. Turn the device off, and see whether the cap or the unit is there and sits firmly. |
 | `The GPS can't be read.` | A GPS unit has to send at 115200 baud. Use only the cap or only the unit. |
 | `The port isn't free.` | Run `sudo raspi-config` in Terminal. In Interface Options, Serial Port, say no to the login shell and yes to the hardware. Then restart. |
-| `Another app reads the GPS.` | Quit the other app in the App Switcher, such as the official GPS app. Then press **Enter** in GPS. |
+| `The GPS is in use.` | Quit the other app in the App Switcher, such as the official GPS app. Then press **Enter** in GPS. |
 | `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. Then press **Enter** in GPS. |
-| `There is no GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
+| `The port of the GPS can't be used.` | The line below says why. If it names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
 | `QUBIX_GPS names`, and that it isn't there or can't be read | You have set `QUBIX_GPS` to a file or port. Correct its path, or press **Enter** once it is there. |
+| `Only the first 1 MiB is played.` | The file that you chose with `QUBIX_GPS` is longer than GPS can play. |
 | `There are no points to save.` | There was no fix while you recorded. |
 | `Not saved.` and a reason | The track is still there, and `Unsaved` stands at the top. Make room or repair the folder `~/tracks`, and press **Enter**. |
 | `A track waits.` and a reason | A track of an earlier run still can't be saved. Remove the reason and open GPS again. |
@@ -77,7 +79,7 @@ first, as only one program can read the receiver.
   five minutes. You can also leave GPS with an unsaved track: the next start tries again.
 - **Your last position** stays in `~/.local/state/qubix/last-fix`, for [Satellites](12-satellites.md) and
   [Aircraft](13-aircraft.md). Only your user can read it.
-- **Hardware:** GPS needs a [cap](../../glossary.md#on-the-device), the LoRa cap, or a GPS unit in the Grove port. They share one connection.
+- **Hardware:** GPS needs a [cap](../../glossary.md#on-the-device), the LoRa Cap (`Cap-LoRa-1262`), or a GPS unit in the Grove port. They share one connection.
 
 ## Not Yet
 

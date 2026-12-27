@@ -28,6 +28,16 @@ const Page = enum {
     }
 };
 
+/// Why there is no receiver: what is missing, what to do, and last a detail for who wants to look further.
+pub const Problem = struct {
+    title: []const u8 = "There is no GPS.",
+    advice: []const u8,
+    detail: []const u8 = "",
+};
+
+/// The two receivers that fit, for a port without one.
+const connect_one = "Turn the device off, then put on the LoRa Cap (Cap-LoRa-1262) with its antenna. A GPS unit in the Grove port works too, but not both at once.";
+
 /// Where the sentences come from.
 pub const Source = union(enum) {
     none,
@@ -123,10 +133,12 @@ pub const Gps = struct {
     io: std.Io,
     source: Source = .none,
     /// Why there is no receiver, for the screen, when more is known than that.
-    problem: ?[]const u8 = null,
+    problem: ?Problem = null,
     /// Opens the receiver and sets the source or the problem. Enter calls it again when there is
     /// no receiver. Null where no receiver is looked for.
     connect: ?*const fn (gps: *Gps) void = null,
+    /// Closes the port and puts back what `connect` has set. Null for one that only has to be closed.
+    let_go: ?*const fn (io: std.Io, port: std.Io.File) void = null,
     /// The port that is read, for the message when nothing arrives on it.
     port: []const u8 = "",
     /// The system writes its own messages to the port.
@@ -286,10 +298,17 @@ pub const Gps = struct {
         return self.source == .none or self.hearsNothing();
     }
 
+    fn closePort(self: *Gps) void {
+        if (self.source != .device) return;
+        const port = self.source.device;
+        self.source = .none;
+        if (self.let_go) |let_go| let_go(self.io, port) else port.close(self.io);
+    }
+
     /// Looks for the receiver again, such as once its power is on.
     fn tryAgain(self: *Gps) void {
         const connect = self.connect orelse return;
-        if (self.source == .device) self.source.device.close(self.io);
+        self.closePort();
         self.source = .none;
         self.problem = null;
         self.reading = .{};
@@ -311,7 +330,7 @@ pub const Gps = struct {
         return self.fixed_now_s orelse std.Io.Clock.real.now(self.io).toSeconds();
     }
 
-    fn say(self: *Gps, comptime format: []const u8, arguments: anytype) void {
+    pub fn say(self: *Gps, comptime format: []const u8, arguments: anytype) void {
         self.notice_len = (std.fmt.bufPrint(&self.notice, format, arguments) catch return).len;
         self.notice_left_ms = notice_ms;
     }
@@ -401,6 +420,7 @@ pub const Gps = struct {
     /// Before the app ends, whoever ends it: a track that isn't saved is, or stays as a draft.
     pub fn close(self: *Gps) void {
         if (self.recording) self.stopRecording() else if (self.unsaved) self.save();
+        self.closePort();
     }
 
     pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
@@ -544,11 +564,24 @@ pub const Gps = struct {
         return column;
     }
 
+    fn trouble(ui: *kit.Ui, problem: Problem) *kit.ui.Element {
+        const screen = ui.emptyState(problem.title, .{ .detail = problem.advice });
+        return if (problem.detail.len > 0) screen.child(ui.text(problem.detail).font(.small).wrap()) else screen;
+    }
+
     /// What is wrong with a port that gives no sentence, and what to do.
     fn silence(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
-        if (self.is_console) return ui.emptyState("The port isn't free.", .{ .detail = ui.print("The system writes to {s}. Turn off the login shell of the serial port in sudo raspi-config, but keep the port on.", .{self.port}) });
-        if (self.received > stray_bytes) return ui.emptyState("The GPS can't be read.", .{ .detail = ui.print("What comes from {s} is no GPS data. A GPS unit has to send at 115200 baud. Use it or the LoRa cap, not both.", .{self.port}) });
-        return ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing comes from {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) });
+        if (self.is_console) return trouble(ui, .{
+            .title = "The port isn't free.",
+            .advice = "Turn off the login shell of the serial port in sudo raspi-config, but keep the port on.",
+            .detail = ui.print("The system writes to {s}.", .{self.port}),
+        });
+        if (self.received > stray_bytes) return trouble(ui, .{
+            .title = "The GPS can't be read.",
+            .advice = "Use the LoRa Cap (Cap-LoRa-1262) or a GPS unit in the Grove port, not both. The unit has to send at 115200 baud.",
+            .detail = ui.print("What comes from {s} is no GPS data.", .{self.port}),
+        });
+        return trouble(ui, .{ .advice = connect_one, .detail = ui.print("Nothing comes from {s}.", .{self.port}) });
     }
 
     pub fn view(self: *const Gps, ui: *kit.Ui) void {
@@ -558,7 +591,7 @@ pub const Gps = struct {
             if (self.connect != null) ui.hint("Ent", "Try Again");
             ui.hint("Esc", "Back");
             if (self.source != .none) return ui.add(self.silence(ui));
-            return ui.add(ui.emptyState("There is no GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
+            return ui.add(trouble(ui, self.problem orelse .{ .advice = connect_one }));
         }
         if (self.question) |*question| {
             ui.confirmation(question);
@@ -797,7 +830,7 @@ var test_connections: usize = 0;
 /// The receiver is there at the second try.
 fn connectTest(gps: *Gps) void {
     test_connections += 1;
-    if (test_connections < 2) gps.problem = "The receiver has no power." else gps.source = .{ .replay = .{ .text = sample } };
+    if (test_connections < 2) gps.problem = .{ .title = "The receiver has no power.", .advice = "There is no permission for ext_5v_out." } else gps.source = .{ .replay = .{ .text = sample } };
 }
 
 test "a receiver that sends GGA before RMC gives points of one moment" {
@@ -973,7 +1006,7 @@ test "Enter looks for a missing receiver again, and records nothing" {
     gps.tick(silent_after_ms);
     press(gps, .{ .named = .enter });
     try std.testing.expect(gps.source == .none and !gps.recording);
-    try std.testing.expectEqualStrings("The receiver has no power.", gps.problem.?);
+    try std.testing.expectEqualStrings("The receiver has no power.", gps.problem.?.title);
     renderBoth(gps);
     // Held, it tries only once.
     _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });

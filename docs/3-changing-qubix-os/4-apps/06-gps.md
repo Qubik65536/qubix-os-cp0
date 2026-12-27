@@ -15,7 +15,7 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 - Satellites in view are the sum of all systems, such as GPS and BeiDou.
 - After 5 seconds without a sentence from the receiver, the screen says `No Data`. After 5 seconds without a new position its values go away, also when
   other sentences still come.
-- When no sentence ever came, the screen says why: nothing arrives, what arrives can't be read, or the system uses the port as its console.
+- When no sentence ever came, the screen says what is missing and what to connect, or that what arrives can't be read, or that the system uses the port as its console. The name of the port stands below, smaller.
   There, and when the receiver can't be opened, **Enter** tries again.
 - A track is named by the local time at which it started, such as `track-20261219-120000.gpx`. If it can't be saved, a notification
   says why, such as `Not saved. ~/tracks is read-only.`. A recording without a point isn't saved.
@@ -42,6 +42,7 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 | A point needs the RMC and the GGA of the same moment, in either order. | Receivers differ in which of them comes first. With only one order, each point of the others would have the altitude of the next second. |
 | Only RMC and GGA say whether there is a fix. GSA adds whether it has a height. | Each satellite system sends its own GSA, and one of them may have no satellite in use. The fix of the others goes on. |
 | When the clock of the receiver goes back, or jumps by more than 10 minutes, the track starts a new stretch and no time is added. A midnight without a date is the next day. | A receiver puts its clock right after the first fix. That isn't a day more, and the moving time, the stretches and the times in the file have to agree. |
+| The port gets back the settings that it had, also after a crash. A helper that waits for the end of the app does that. | Another program, or the login shell, may use the port afterwards with settings of its own. |
 | GPS locks the port. | Two programs on one port each get only some of the bytes. That would spoil a recording without a word. The official app locks it too. A port in `QUBIX_GPS` is locked in the same way, and a file isn't, as many can read it. |
 | A console on the port is named only when no sentence comes. | GPS may work beside it, so it isn't refused. |
 | Enter tries again when there is no receiver. | GPS stays open in the background, so you can turn on the power in Settings and come back. |

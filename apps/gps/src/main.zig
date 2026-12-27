@@ -12,11 +12,15 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const nmea = @import("nmea.zig");
-const Gps = @import("screen.zig").Gps;
+const screen = @import("screen.zig");
+const Gps = screen.Gps;
+const Problem = screen.Problem;
 
 // Too large for the stack: the track keeps thousands of points.
 var gps: Gps = undefined;
-var recorded: [1 << 20]u8 = undefined;
+/// A file that is played, up to its limit. One byte more tells that there is more.
+const longest_file = 1 << 20;
+var recorded: [longest_file + 1]u8 = undefined;
 
 const has_termios = builtin.os.tag == .linux or builtin.os.tag == .macos;
 
@@ -29,13 +33,23 @@ const need: []const kit.caps.Item = &.{
     .{ .switched = .{ .name = "grove_5v_out", .optional = true } },
     .power,
 };
-const hardware_off = "Real hardware is off here. QUBIX_GPS can name a file to play.";
-const port_in_use = "Another app reads the GPS. Quit it in the App Switcher, and try again.";
+const hardware_off: Problem = .{ .title = "There is no GPS here.", .advice = "Real hardware is off. QUBIX_GPS can name a file to play." };
+const port_in_use: Problem = .{ .title = "The GPS is in use.", .advice = "Another app reads the GPS. Quit it in the App Switcher, and try again." };
 const port_missing = "Put enable_uart=1 in /boot/firmware/config.txt and restart.";
+
+/// The step that watches over the settings of the port, and the longest wait for it.
+const watch_step = "port";
+const longest_watch_ms = 1000;
 
 /// The port or file that QUBIX_GPS names, if it does.
 var chosen: ?[]const u8 = null;
 var power: kit.caps.Power = .{};
+/// How the port was set before this app took it, for as long as it has it.
+var before: if (has_termios) ?std.posix.termios else ?void = null;
+/// Puts the settings back when this app can't, as after a crash.
+var watcher: kit.helper.Helper = .{};
+var is_watched = false;
+var no_power: kit.Text(100) = .{};
 var problem_buffer: [200]u8 = undefined;
 var fix_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 var drafts_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -109,30 +123,79 @@ fn claim(io: std.Io, path: []const u8) !std.Io.File {
     return std.Io.Dir.cwd().openFile(io, path, .{ .lock = .exclusive, .lock_nonblocking = true });
 }
 
+/// The step of the helper: remembers how the port is set, and puts that back once the app has gone, also after a
+/// crash. An app that has locked the port since needs its own settings.
+fn watchPort(keeper: *kit.helper.Keeper) void {
+    if (!has_termios) return keeper.failed("This system can't do that.", .{});
+    const port = std.Io.Dir.cwd().openFile(keeper.io, keeper.environment.get("QUBIX_GPS") orelse default_port, .{}) catch |err| return keeper.failed("{t}", .{err});
+    defer port.close(keeper.io);
+    const settings = std.posix.tcgetattr(port.handle) catch |err| return keeper.failed("{t}", .{err});
+    keeper.ready("", .{});
+    keeper.hold();
+    // Of an app that was killed, the pipe can close before its lock ends.
+    for (0..50) |_| {
+        if (port.tryLock(keeper.io, .exclusive) catch return) return std.posix.tcsetattr(port.handle, .FLUSH, settings) catch {};
+        keeper.io.sleep(.fromMilliseconds(10), .awake) catch return;
+    }
+}
+
+/// Waits a moment until the watcher has looked at the port, or until it has ended.
+fn awaitWatcher(io: std.Io, state: kit.helper.State) void {
+    var waited: u32 = 0;
+    while (watcher.poll() == state and waited < longest_watch_ms) : (waited += 5) io.sleep(.fromMilliseconds(5), .awake) catch return;
+}
+
+/// Sets a port for this app. What is no serial port, such as a named pipe, gives an error.
+fn takeOver(io: std.Io, port: std.Io.File, wanted: *const fn (std.posix.termios) std.posix.termios) !void {
+    const settings = try std.posix.tcgetattr(port.handle);
+    if (is_watched) {
+        watcher.start(io, watch_step, .{});
+        awaitWatcher(io, .working);
+    }
+    before = settings;
+    try std.posix.tcsetattr(port.handle, .NOW, wanted(settings));
+}
+
+/// Lets go of a port as it was. The receiver is off first, if no other app needs it: with the echo on, the
+/// port would send back what the receiver says.
+fn letGo(io: std.Io, port: std.Io.File) void {
+    if (has_termios) if (before) |settings| {
+        power.offAndWait(io);
+        std.posix.tcsetattr(port.handle, .FLUSH, settings) catch |err| std.log.info("the port keeps its new settings: {t}", .{err});
+    };
+    before = null;
+    port.close(io);
+    // Until it has ended, it could take the port for a moment.
+    watcher.end();
+    awaitWatcher(io, .ending);
+}
+
 /// Opens the port of the receiver and powers it. The port comes first, so that nothing changes
 /// while another app uses it.
 fn openPort(io: std.Io) anyerror!std.Io.File {
     if (builtin.os.tag != .linux) return error.Unsupported;
     const port = try claim(io, default_port);
-    errdefer port.close(io);
+    errdefer letGo(io, port);
     // Before the receiver starts, so that nothing goes back to it. What it sent until its power was
     // steady is thrown away.
-    const settings = listeningFast(try std.posix.tcgetattr(port.handle));
-    try std.posix.tcsetattr(port.handle, .NOW, settings);
+    try takeOver(io, port, listeningFast);
     power.on(io, need);
-    if (power.problem() != null) return error.NoPower;
-    try std.posix.tcsetattr(port.handle, .FLUSH, settings);
+    if (power.problem()) |reason| {
+        no_power.set(reason);
+        return error.NoPower;
+    }
+    try std.posix.tcsetattr(port.handle, .FLUSH, listeningFast(before.?));
     return port;
 }
 
 /// Why the port didn't open, and what to do.
-fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
+fn problemOf(io: std.Io, err: anyerror) ?Problem {
     std.log.info("no GPS on {s}: {t}", .{ default_port, err });
     return switch (err) {
         error.Unsupported => null,
         error.WouldBlock, error.DeviceBusy => port_in_use,
-        error.NoPower => std.fmt.bufPrint(&problem_buffer, "The receiver has no power. {s}", .{power.problem().?}) catch null,
-        else => kit.caps.deviceProblem(io, default_port, port_missing, &problem_buffer),
+        error.NoPower => .{ .title = "The receiver has no power.", .advice = no_power.get() },
+        else => .{ .title = "The port of the GPS can't be used.", .advice = kit.caps.deviceProblem(io, default_port, port_missing, &problem_buffer) },
     };
 }
 
@@ -158,15 +221,13 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "off in the emulator and with QUBIX_HARDWARE=none", .{});
     out.node("port", default_port);
     out.line("console", "{s}", .{if (portIsConsole(io)) "the kernel writes to this port, see console= in /boot/firmware/cmdline.txt" else "not on this port"});
-    const opened = openPort(io);
-    defer power.off();
-    // Without the port, the power wasn't touched.
-    if (power.helper.state != .idle) out.powered(&power);
-    const port = opened catch |err| return switch (err) {
+    const port = openPort(io) catch |err| return switch (err) {
+        error.NoPower => out.line("power", "{s}", .{no_power.get()}),
         error.WouldBlock, error.DeviceBusy => out.line("open", "another app uses the port, so quit it first", .{}),
         else => out.line("open", "{t}", .{err}),
     };
-    defer port.close(io);
+    defer letGo(io, port);
+    out.powered(&power);
     var bytes: usize = 0;
     var valid: usize = 0;
     var damaged: usize = 0;
@@ -205,38 +266,49 @@ fn keepPower(keeper: *kit.helper.Keeper) void {
     kit.caps.hold(keeper, need);
 }
 
-fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
+/// The lines of a file, up to its limit.
+fn readRecording(io: std.Io, path: []const u8) !struct { text: []const u8, is_cut: bool } {
+    const text = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    if (text.len <= longest_file) return .{ .text = text, .is_cut = false };
+    // Without a line that isn't whole.
+    return .{ .text = text[0 .. std.mem.lastIndexOfScalar(u8, text[0..longest_file], '\n') orelse 0], .is_cut = true };
+}
+
+fn openSource(app: *Gps, path: []const u8) !screen.Source {
+    const io = app.io;
     const cwd = std.Io.Dir.cwd();
     const stat = try cwd.statFile(io, path, .{});
-    if (stat.kind == .file) return .{ .replay = .{ .text = try cwd.readFile(io, path, &recorded) } };
+    if (stat.kind == .file) {
+        const recording = try readRecording(io, path);
+        if (recording.is_cut) app.say("Only the first 1 MiB is played.", .{});
+        return .{ .replay = .{ .text = recording.text } };
+    }
     if (stat.kind == .directory) return error.IsDir;
     const port = claim(io, path) catch |err| switch (err) {
         // Such as a named pipe on some systems, which no other GPS app takes for a port.
         error.FileLocksUnsupported => try cwd.openFile(io, path, .{}),
         else => return err,
     };
-    errdefer port.close(io);
-    if (has_termios) {
-        // Not a serial port, such as a named pipe: there is nothing to set.
-        if (std.posix.tcgetattr(port.handle)) |settings| try std.posix.tcsetattr(port.handle, .NOW, listening(settings)) else |_| {}
-    }
+    errdefer letGo(io, port);
+    // A named pipe has nothing to set.
+    if (has_termios) takeOver(io, port, listening) catch |err| if (before != null) return err;
     return .{ .device = port };
 }
 
 /// Why the file or port of QUBIX_GPS can't be read.
-fn chosenProblem(path: []const u8, err: anyerror) []const u8 {
+fn chosenProblem(path: []const u8, err: anyerror) Problem {
     const text = switch (err) {
         error.WouldBlock, error.DeviceBusy => return port_in_use,
         error.FileNotFound, error.NotDir, error.NoDevice => std.fmt.bufPrint(&problem_buffer, "QUBIX_GPS names {s}, which isn't there.", .{path}),
         else => std.fmt.bufPrint(&problem_buffer, "QUBIX_GPS names {s}, which can't be read.", .{path}),
     };
-    return text catch "The file that QUBIX_GPS names can't be read.";
+    return .{ .advice = text catch "The file that QUBIX_GPS names can't be read." };
 }
 
 /// Opens the receiver for the screen, or says why there is none.
 fn connect(app: *Gps) void {
     if (chosen) |path| {
-        app.source = openSource(app.io, path) catch |err| {
+        app.source = openSource(app, path) catch |err| {
             std.log.info("can't read {s}: {t}", .{ path, err });
             app.problem = chosenProblem(path, err);
             return;
@@ -255,10 +327,11 @@ fn connect(app: *Gps) void {
 }
 
 pub fn main(init: std.process.Init) !void {
-    if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
+    if (try kit.helper.serve(init, &.{ .{ .name = kit.caps.step_name, .run = keepPower }, .{ .name = watch_step, .run = watchPort } })) return;
+    is_watched = true;
     if (try kit.caps.Check.isAsked(init)) return check(init.io, init.environ_map);
     defer power.off();
-    gps = .{ .io = init.io, .home = kit.paths.home(init.environ_map) orelse "", .zone = .load(init.io, init.environ_map) };
+    gps = .{ .io = init.io, .let_go = letGo, .home = kit.paths.home(init.environ_map) orelse "", .zone = .load(init.io, init.environ_map) };
     gps.fixes.path = kit.place.fixPath(init.environ_map, &fix_path) orelse "";
     gps.drafts = kit.paths.state(init.environ_map, "gps", &drafts_path) orelse "";
     gps.recoverDrafts();
@@ -311,7 +384,7 @@ test "a port that is read can't be claimed a second time" {
     const path = buffer[0..try directory.dir.realPathFile(io, "port", &buffer)];
     const first = try claim(io, path);
     try std.testing.expectError(error.WouldBlock, claim(io, path));
-    try std.testing.expectEqualStrings(port_in_use, problemOf(io, error.WouldBlock).?);
+    try std.testing.expectEqualStrings(port_in_use.title, problemOf(io, error.WouldBlock).?.title);
     first.close(io);
     (try claim(io, path)).close(io);
 }
@@ -330,19 +403,32 @@ test "a chosen port is claimed too, and a chosen file only has to be there" {
     gps = .{ .io = io, .connect = connect };
     connect(&gps);
     try std.testing.expect(gps.source == .none);
-    try std.testing.expectStringEndsWith(gps.problem.?, "/walk, which isn't there.");
+    try std.testing.expectStringEndsWith(gps.problem.?.advice, "/walk, which isn't there.");
     // Two may play the same file, and Enter finds one that came later.
-    try directory.dir.writeFile(io, .{ .sub_path = "walk", .data = @import("screen.zig").sample });
+    try directory.dir.writeFile(io, .{ .sub_path = "walk", .data = screen.sample });
     const reader = try claim(io, file_path);
     defer reader.close(io);
     _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expect(gps.source == .replay and gps.problem == null);
 
+    // Of a longer file only whole lines are played, and the screen says that there is more.
+    try std.testing.expectEqual(0, gps.notice_left_ms);
+    {
+        const long = try directory.dir.createFile(io, "walk", .{});
+        defer long.close(io);
+        for (0..longest_file / screen.sample.len + 1) |_| try long.writeStreamingAll(io, screen.sample);
+    }
+    gps = .{ .io = io, .connect = connect };
+    connect(&gps);
+    try std.testing.expect(gps.source.replay.text.len <= longest_file and gps.source.replay.text.len > longest_file - 100);
+    try std.testing.expectEqual('\n', recorded[gps.source.replay.text.len]);
+    try std.testing.expectEqualStrings("Only the first 1 MiB is played.", gps.notice[0..gps.notice_len]);
+
     chosen = folder;
     gps = .{ .io = io, .connect = connect };
     connect(&gps);
     try std.testing.expect(gps.source == .none);
-    try std.testing.expectStringEndsWith(gps.problem.?, ", which can't be read.");
+    try std.testing.expectStringEndsWith(gps.problem.?.advice, ", which can't be read.");
 
     var pipe_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const pipe_path = try std.fmt.bufPrint(&pipe_buffer, "{s}/port", .{folder});
@@ -359,12 +445,125 @@ test "a chosen port is claimed too, and a chosen file only has to be there" {
     gps = .{ .io = io, .connect = connect };
     connect(&gps);
     try std.testing.expect(gps.source == .none);
-    try std.testing.expectEqualStrings(port_in_use, gps.problem.?);
+    try std.testing.expectEqualStrings(port_in_use.title, gps.problem.?.title);
     other.close(io);
     _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expect(gps.source == .device and gps.problem == null);
     try std.testing.expectError(error.WouldBlock, claim(io, pipe_path));
     gps.source.device.close(io);
+}
+
+/// A pseudoterminal in place of a serial port, held open so that it keeps its settings.
+const TestPort = struct {
+    // The standard library doesn't declare them for macOS.
+    extern "c" fn posix_openpt(flags: c_int) c_int;
+    extern "c" fn grantpt(master: c_int) c_int;
+    extern "c" fn unlockpt(master: c_int) c_int;
+    extern "c" fn ptsname(master: c_int) ?[*:0]const u8;
+
+    master: std.Io.File,
+    port: std.Io.File,
+    path_buffer: [64]u8 = undefined,
+    path: []const u8 = "",
+
+    fn open(self: *TestPort) !void {
+        const io = std.testing.io;
+        self.master = try std.Io.Dir.cwd().openFile(io, "/dev/ptmx", .{ .mode = .read_write });
+        errdefer self.master.close(io);
+        if (builtin.os.tag == .linux) {
+            const linux = std.os.linux;
+            var lock: c_int = 0;
+            var number: c_uint = 0;
+            for ([_]usize{ linux.ioctl(self.master.handle, linux.T.IOCSPTLCK, @intFromPtr(&lock)), linux.ioctl(self.master.handle, linux.T.IOCGPTN, @intFromPtr(&number)) }) |result| {
+                if (linux.errno(result) != .SUCCESS) return error.SkipZigTest;
+            }
+            self.path = try std.fmt.bufPrint(&self.path_buffer, "/dev/pts/{d}", .{number});
+        } else {
+            if (grantpt(self.master.handle) != 0 or unlockpt(self.master.handle) != 0) return error.SkipZigTest;
+            self.path = try std.fmt.bufPrint(&self.path_buffer, "{s}", .{std.mem.span(ptsname(self.master.handle) orelse return error.SkipZigTest)});
+        }
+        self.port = try std.Io.Dir.cwd().openFile(io, self.path, .{ .mode = .read_write });
+    }
+
+    fn close(self: *TestPort) void {
+        self.port.close(std.testing.io);
+        self.master.close(std.testing.io);
+    }
+
+    fn settings(self: *TestPort) !std.posix.termios {
+        return std.posix.tcgetattr(self.port.handle);
+    }
+
+    fn isRaw(self: *TestPort) !bool {
+        const now = try self.settings();
+        return !now.lflag.ECHO and !now.lflag.ICANON;
+    }
+};
+
+test "a port gets back its settings when the app ends, after an error and before it is opened again" {
+    if (!has_termios) return error.SkipZigTest;
+    const io = std.testing.io;
+    var terminal: TestPort = undefined;
+    try terminal.open();
+    defer terminal.close();
+    const old = try terminal.settings();
+    try std.testing.expect(old.lflag.ECHO and old.lflag.ICANON);
+    chosen = terminal.path;
+    defer chosen = null;
+    gps = .{ .io = io, .connect = connect, .let_go = letGo };
+    connect(&gps);
+    try std.testing.expect(gps.source == .device and try terminal.isRaw());
+    // Nothing comes, so Enter lets go of the port and takes it again.
+    gps.port = "/dev/serial0";
+    gps.silent_ms = 5000;
+    _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expect(gps.source == .device and try terminal.isRaw());
+    gps.close();
+    try std.testing.expectEqual(old, try terminal.settings());
+    try std.testing.expect(gps.source == .none);
+    // The lock is gone too. An error after the port was set, as when the receiver has no power.
+    const port = try claim(io, terminal.path);
+    try takeOver(io, port, listeningFast);
+    try std.testing.expect(try terminal.isRaw());
+    letGo(io, port);
+    try std.testing.expectEqual(old, try terminal.settings());
+    gps.close();
+}
+
+test "the watcher puts a port right after a crash, and leaves it to an app that has it" {
+    if (!has_termios) return error.SkipZigTest;
+    const io = std.testing.io;
+    var terminal: TestPort = undefined;
+    try terminal.open();
+    defer terminal.close();
+    const old = try terminal.settings();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_GPS", terminal.path);
+    for ([_]bool{ true, false }) |is_open| {
+        const ends = try std.Io.Threaded.pipe2(.{});
+        const said = try std.Io.Threaded.pipe2(.{});
+        const files: [4]std.Io.File = .{ .{ .handle = ends[0], .flags = .{ .nonblocking = false } }, .{ .handle = ends[1], .flags = .{ .nonblocking = false } }, .{ .handle = said[0], .flags = .{ .nonblocking = false } }, .{ .handle = said[1], .flags = .{ .nonblocking = false } } };
+        defer for ([_]usize{ 0, 2, 3 }) |index| files[index].close(io);
+        var keeper: kit.helper.Keeper = .{ .io = io, .environment = &environment, .input = files[0], .output = files[3] };
+        const watching = try std.Thread.spawn(.{}, watchPort, .{&keeper});
+        // It has looked at the port once it is ready.
+        var answer: [16]u8 = undefined;
+        const length = try files[2].readStreaming(io, &.{&answer});
+        try std.testing.expectStringStartsWith(answer[0..length], "ready");
+        const port = try claim(io, terminal.path);
+        try std.posix.tcsetattr(port.handle, .NOW, listening(old));
+        // Without its lock, as after a crash.
+        if (!is_open) port.close(io);
+        files[1].close(io);
+        watching.join();
+        try std.testing.expectEqual(is_open, try terminal.isRaw());
+        if (is_open) {
+            try std.posix.tcsetattr(port.handle, .FLUSH, old);
+            port.close(io);
+        }
+    }
+    try std.testing.expectEqual(old, try terminal.settings());
 }
 
 test "--check names each kind of sentence once" {
