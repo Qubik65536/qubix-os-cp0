@@ -54,7 +54,7 @@ fn problemOf(io: std.Io, err: anyerror) screen.Problem {
         error.NotFound => .{
             // Without a chip the wire stays low or high.
             .title = if (version == 0x00 or version == 0xFF) "The CC1101 Cap isn't there." else "This isn't the CC1101 Cap.",
-            .detail = std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x14.", .{version}) catch unreachable,
+            .detail = std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not " ++ cc1101.known_versions ++ ".", .{version}) catch unreachable,
         },
         else => .{ .title = "The cap can't be reached.", .advice = kit.caps.deviceProblem(io, cc1101.default_path, kit.caps.spi_missing, &problem_buffer) },
     };
@@ -99,7 +99,7 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
         if (found.state()) |state| out.line("state", "0x{X:0>2}, 0x0D is receiving", .{state}) else |err| out.line("state", "{t}", .{err});
     } else |err| switch (err) {
         error.InUse => out.line("chip", "{s}", .{kit.caps.in_use}),
-        else => out.line("chip", "{t}, version 0x{X:0>2}, 0x14 is a CC1101", .{ err, version }),
+        else => out.line("chip", "{t}, version 0x{X:0>2}, " ++ cc1101.known_versions ++ " is a CC1101", .{ err, version }),
     }
 }
 
@@ -131,6 +131,20 @@ pub fn main(init: std.process.Init) !void {
     defer power.off();
     defer if (listener.radio == .cc1101) radio.close();
     try kit.run(init, &listener);
+}
+
+test "what answers in place of a CC1101 is told apart from no cap, with both versions that it could be" {
+    defer version = 0;
+    for ([_]struct { u8, []const u8, []const u8 }{
+        .{ 0xAA, "This isn't the CC1101 Cap.", "The chip answers 0xAA, not 0x14 or 0x04." },
+        .{ 0xFF, "The CC1101 Cap isn't there.", "The chip answers 0xFF, not 0x14 or 0x04." },
+    }) |case| {
+        version, const title, const detail = case;
+        const problem = problemOf(std.testing.io, error.NotFound);
+        try std.testing.expectEqualStrings(title, problem.title);
+        try std.testing.expectEqualStrings(detail, problem.detail);
+        try std.testing.expect(std.mem.indexOf(u8, problem.advice, "Turn the device off, then put on the CC1101 Cap (Cap-CC1101)") != null);
+    }
 }
 
 test "a check says what it left out of a recording" {

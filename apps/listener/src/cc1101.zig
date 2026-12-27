@@ -28,6 +28,15 @@ pub const need: []const kit.caps.Item = &.{
     .power,
 };
 const speed_hz = 4_000_000;
+/// What the version register of a CC1101 says. Its datasheet has the first one and says that it can change, and drivers know the
+/// second one too.
+const versions = [_]u8{ 0x14, 0x04 };
+/// The same for a message, such as "0x14 or 0x04".
+pub const known_versions = blk: {
+    var words: []const u8 = "";
+    for (versions, 0..) |known, index| words = words ++ (if (index == 0) "" else " or ") ++ std.fmt.comptimePrint("0x{X:0>2}", .{known});
+    break :blk words;
+};
 const crystal_hz = 26_000_000;
 /// The RSSI offset at 433 MHz from the datasheet's table. It changes with the data rate.
 const rssi_offset = 74;
@@ -130,7 +139,7 @@ fn RadioOn(comptime Bus: type) type {
             try radio.strobe(.reset);
             sleepMicroseconds(1000);
             version.* = (try radio.readStatus(status_version))[1];
-            if (version.* != 0x14 and version.* != 0x04) return error.NotFound;
+            if (std.mem.indexOfScalar(u8, &versions, version.*) == null) return error.NotFound;
             for (receive_settings) |setting| try radio.writeRegisters(setting[0], &.{setting[1]});
             return radio;
         }
@@ -222,11 +231,19 @@ test "the radio is set up for 433 MHz through the cap's switches, and measures" 
     try std.testing.expect(!chip.transmitted);
 }
 
-test "what answers in place of a CC1101 is kept for the message" {
-    var chip: FakeChip = .{ .version = 0xFF };
+test "both versions of a CC1101 are taken, and what answers in its place is kept for the message" {
     var version: u8 = 0;
-    try std.testing.expectError(error.NotFound, RadioOn(FakeChip.Bus).start(.{ .chip = &chip }, &version));
-    try std.testing.expectEqual(0xFF, version);
+    for ([_]u8{ 0x14, 0x04 }) |known| {
+        var chip: FakeChip = .{ .version = known };
+        _ = try RadioOn(FakeChip.Bus).start(.{ .chip = &chip }, &version);
+        try std.testing.expectEqual(known, version);
+    }
+    for ([_]u8{ 0x00, 0xAA, 0xFF }) |other| {
+        var chip: FakeChip = .{ .version = other };
+        try std.testing.expectError(error.NotFound, RadioOn(FakeChip.Bus).start(.{ .chip = &chip }, &version));
+        try std.testing.expectEqual(other, version);
+    }
+    try std.testing.expectEqualStrings("0x14 or 0x04", known_versions);
 }
 
 test "frequency words and signal strength, as the datasheet computes them" {

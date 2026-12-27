@@ -35,7 +35,7 @@ Press **Enter**. The file is in `~/sub-ghz`.
 | What You See | What to Do |
 | --- | --- |
 | `The CC1101 Cap isn't there.` | Turn the device off, put the cap on firmly, and start again. |
-| `This isn't the CC1101 Cap.` | Another cap is on the device. Turn the device off, and change it. |
+| `This isn't the CC1101 Cap.` | Another cap is on the device. Turn the device off, and put on the CC1101 Cap (`Cap-CC1101`). The small line says what its chip answered. |
 | `The cap has no power.` or `The cap can't be reached.` | The line below says why, and what to do. |
 | `The radio doesn't answer.` | Turn the device off, push the cap on firmly, and open Listener again. |
 | `The cap is in use.` | Only one app at a time can use the radio. Quit Messages in the [App Switcher](../3-home-screen.md#switch-between-apps), then open Listener again. |
