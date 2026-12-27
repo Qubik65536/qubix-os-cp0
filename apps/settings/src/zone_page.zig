@@ -99,7 +99,7 @@ const Fields = kit.Form(.{
 });
 
 fn isTime(text: []const u8) bool {
-    if (text.len != 5 or text[2] != ':') return false;
+    if (text.len != 5 or text[2] != ':' or std.mem.indexOfNone(u8, text, "0123456789:") != null) return false;
     const hour = std.fmt.parseInt(u8, text[0..2], 10) catch return false;
     const minute = std.fmt.parseInt(u8, text[3..], 10) catch return false;
     return hour < 24 and minute < 60;
@@ -126,7 +126,8 @@ pub const ClockPage = struct {
             self.form.reject(.date);
             return .none;
         };
-        if (date.len != 10) {
+        // timedatectl wants the zeros in front.
+        if (date.len != 10 or date[4] != '-' or date[7] != '-') {
             self.form.reject(.date);
             return .none;
         }
@@ -158,7 +159,7 @@ test "a wrong date or time is marked, and a right one is given as timedatectl ta
     page.open(.{ .year = 2026, .month = 2, .day = 7, .hour = 9, .minute = 5 });
     const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
     try std.testing.expectEqualStrings("2026-02-07 09:05:00", page.handleKey(enter).chosen);
-    for ([_][]const u8{ "2026-13-07", "2026-02-30", "2100-02-29" }) |date| {
+    for ([_][]const u8{ "2026-13-07", "2026-02-30", "2100-02-29", "2026-1_2-7", "+2026-12-7", "2026-1-012", "2026-12-7" }) |date| {
         page.open(.{ .year = 2026, .month = 2, .day = 7, .hour = 9, .minute = 5 });
         page.form.control(.date).setText(date);
         try std.testing.expectEqual(.none, page.handleKey(enter));
@@ -168,7 +169,7 @@ test "a wrong date or time is marked, and a right one is given as timedatectl ta
     page.form.control(.time).setText("24:00");
     try std.testing.expectEqual(.none, page.handleKey(enter));
     try std.testing.expect(page.form.focus == .time);
-    for ([_][]const u8{ "9:05", "09.05", "ab:cd", "09:60", "" }) |text| try std.testing.expect(!isTime(text));
+    for ([_][]const u8{ "9:05", "09.05", "ab:cd", "09:60", "+9:05", "09:+5", "" }) |text| try std.testing.expect(!isTime(text));
 }
 
 var test_page: ZonePage = .{};

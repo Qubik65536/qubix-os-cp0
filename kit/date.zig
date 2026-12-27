@@ -13,6 +13,12 @@ fn daysInMonth(year: u16, month: u8) u8 {
     return std.time.epoch.getDaysInMonth(year, @fromBackingInt(@intCast(month)));
 }
 
+/// Reads a number of digits alone. The reader of Zig also takes a sign, and underscores between the digits.
+pub fn parseDigits(comptime T: type, text: []const u8) !T {
+    for (text) |character| if (!std.ascii.isDigit(character)) return error.InvalidCharacter;
+    return std.fmt.parseInt(T, text, 10);
+}
+
 /// A day from Jan 1, 1970 to Dec 31, 9999. What falls outside, or is no day at all, counts as the
 /// nearest one that is, so that every date can be printed.
 pub const Date = struct {
@@ -27,9 +33,9 @@ pub const Date = struct {
     pub fn parse(text: []const u8) !Date {
         var parts = std.mem.splitScalar(u8, text, '-');
         const date: Date = .{
-            .year = std.fmt.parseInt(u16, parts.first(), 10) catch return error.InvalidDate,
-            .month = std.fmt.parseInt(u8, parts.next() orelse "", 10) catch return error.InvalidDate,
-            .day = std.fmt.parseInt(u8, parts.next() orelse "", 10) catch return error.InvalidDate,
+            .year = parseDigits(u16, parts.first()) catch return error.InvalidDate,
+            .month = parseDigits(u8, parts.next() orelse "") catch return error.InvalidDate,
+            .day = parseDigits(u8, parts.next() orelse "") catch return error.InvalidDate,
         };
         if (parts.next() != null or date.year < first_year or date.year > last_year) return error.InvalidDate;
         if (date.month < 1 or date.month > 12) return error.InvalidDate;
@@ -70,9 +76,16 @@ test "a date is parsed and written" {
     const date = try Date.parse("2026-12-18");
     var buffer: [12]u8 = undefined;
     try std.testing.expectEqualStrings("Dec 18, 2026", date.print(&buffer));
-    for ([_][]const u8{ "", "2026", "2026-13-01", "2026-00-01", "2026-12-32", "2026-12-18-1", "a-b-c" }) |text| {
+    for ([_][]const u8{ "", "2026", "2026-13-01", "2026-00-01", "2026-12-32", "2026-12-18-1", "a-b-c", "2026-12-", "2026--18" }) |text| {
         try std.testing.expectError(error.InvalidDate, Date.parse(text));
     }
+}
+
+test "a date has digits alone, with or without zeros in front" {
+    for ([_][]const u8{ "2029-1_2-22", "2029-12-2_2", "20_29-12-22", "+2029-12-22", "2029-+12-22", "2029-12-+22", " 2029-12-22", "2029-12-22 " }) |text| {
+        try std.testing.expectError(error.InvalidDate, Date.parse(text));
+    }
+    try std.testing.expectEqual(Date{ .year = 2029, .month = 1, .day = 2 }, try Date.parse("2029-1-2"));
 }
 
 test "a day that its month doesn't have is no date" {

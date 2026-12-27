@@ -245,6 +245,8 @@ fn parseLength(text: []const u8) ?i64 {
 fn parseTime(text: []const u8) ?u16 {
     const colon = std.mem.indexOfScalar(u8, text, ':') orelse return null;
     if (colon == 0 or colon > 2 or text.len != colon + 3) return null;
+    // The reader of numbers takes a sign too.
+    if (std.mem.indexOfNone(u8, text, "0123456789:") != null) return null;
     const hour = std.fmt.parseInt(u8, text[0..colon], 10) catch return null;
     const minute = std.fmt.parseInt(u8, text[colon + 1 ..], 10) catch return null;
     return if (hour < 24 and minute < 60) @as(u16, hour) * 60 + minute else null;
@@ -1010,7 +1012,10 @@ test "what is wrong with a field is said, and which field it is" {
         .{ .place, &.{ "0", "0", "", "", "q=a b" }, 4 },
         .{ .event, &.{""}, 0 },
         .{ .event, &.{ "Fair", "2027-02-29" }, 1 },
+        .{ .event, &.{ "Fair", "2027-1_2-28" }, 1 },
+        .{ .event, &.{ "Fair", "+2027-12-28" }, 1 },
         .{ .event, &.{ "Fair", "2027-02-28", "25:00" }, 2 },
+        .{ .event, &.{ "Fair", "2027-02-28", "9:+5" }, 2 },
         .{ .event, &.{ "Fair", "2027-02-28", "9:00", "long" }, 3 },
         .{ .event, &.{ "Fair", "2027-02-28", "", "90 min" }, 3 },
         .{ .custom, &.{ "", "text" }, 1 },

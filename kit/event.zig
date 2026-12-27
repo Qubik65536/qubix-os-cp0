@@ -47,7 +47,8 @@
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
-const Date = @import("date.zig").Date;
+const dates = @import("date.zig");
+const Date = dates.Date;
 
 /// Esc or Tab down for less than this is a tap. Held longer it does nothing, and a notice says
 /// what it will do.
@@ -313,8 +314,8 @@ pub const Event = union(enum) {
 
 fn parseClock(text: []const u8) ![2]u8 {
     if (text.len != 5 or text[2] != ':') return error.UnknownEvent;
-    const hour = std.fmt.parseInt(u8, text[0..2], 10) catch return error.UnknownEvent;
-    const minute = std.fmt.parseInt(u8, text[3..5], 10) catch return error.UnknownEvent;
+    const hour = dates.parseDigits(u8, text[0..2]) catch return error.UnknownEvent;
+    const minute = dates.parseDigits(u8, text[3..5]) catch return error.UnknownEvent;
     if (hour > 23 or minute > 59) return error.UnknownEvent;
     return .{ hour, minute };
 }
@@ -471,7 +472,7 @@ test "the modifiers that are down" {
 }
 
 test "unknown events are refused" {
-    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "level", "level loud 5", "level volume", "modifiers", "modifiers hyper", "hello there" }) |line| {
+    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "clock +9:05", "date tomorrow", "date 2029-1_2-22", "date +2029-12-22", "uptime -1", "level", "level loud 5", "level volume", "modifiers", "modifiers hyper", "hello there" }) |line| {
         if (Event.parse(line)) |_| return error.ShouldHaveFailed else |_| {}
     }
 }

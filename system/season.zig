@@ -84,7 +84,7 @@ test "the environment's date comes first, and an unset clock is no date" {
     try std.testing.expectEqual(null, today(asked(&environment), .{}));
     try environment.put("QUBIX_SEASONAL_DATE", "2026-12-24");
     try std.testing.expectEqual(try Date.parse("2026-12-24"), today(asked(&environment), device).?);
-    for ([_][]const u8{ "", "Christmas", "2026-13-01", "2026-02-30" }) |text| {
+    for ([_][]const u8{ "", "Christmas", "2026-13-01", "2026-02-30", "2029-1_2-22", "2029-12-2_2", "+2029-12-22", "2029-+12-22" }) |text| {
         try environment.put("QUBIX_SEASONAL_DATE", text);
         try std.testing.expectEqual(device, today(asked(&environment), device).?);
     }

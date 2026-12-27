@@ -45,7 +45,7 @@ pub fn nameAt(time: kit.time.DateTime, buffer: *[max_name]u8) []const u8 {
 pub fn isTimeName(name: []const u8) bool {
     // Six digits for the time, so that 2026-12-20-meeting is no time name.
     const has_time = name.len >= 17 and std.mem.indexOfNone(u8, name[11..17], "0123456789") == null;
-    return has_time and name[4] == '-' and name[10] == '-' and (name.len == 17 or name[17] == '-');
+    return has_time and name[4] == '-' and name[7] == '-' and name[10] == '-' and (name.len == 17 or name[17] == '-');
 }
 
 /// A name to show. A time name reads "Dec 20, 14:07"; another, such as packing-list, reads
@@ -298,7 +298,7 @@ fn takeName(part_name: []const u8) ?[]const u8 {
     if (part_name.len != 1 + time_name_length + part_ending.len) return null;
     if (part_name[0] != '.' or !std.mem.endsWith(u8, part_name, part_ending)) return null;
     const name = part_name[1..][0..time_name_length];
-    if (name[10] != '-') return null;
+    if (name[4] != '-' or name[7] != '-' or name[10] != '-') return null;
     _ = kit.Date.parse(name[0..10]) catch return null;
     if (std.mem.indexOfNone(u8, name[11..], "0123456789") != null) return null;
     return name;
@@ -664,6 +664,8 @@ test "names follow the time, and titles read well" {
     try std.testing.expectEqualStrings("Packing list", title("packing-list", &shown));
     try std.testing.expectEqualStrings("2026 12 20 meeting notes", title("2026-12-20-meeting-notes", &shown));
     try std.testing.expectEqualStrings("2026 12 20 room 7", title("2026-12-20-room-7", &shown));
+    try std.testing.expectEqualStrings("2026 1 012 140712", title("2026-1-012-140712", &shown));
+    try std.testing.expectEqualStrings("2026 12 +2 140712", title("2026-12-+2-140712", &shown));
 }
 
 test "the outline of a long recording is read in places, a short one whole" {
@@ -806,6 +808,10 @@ test "a part file that isn't a take stays as it is" {
         .{ .name = "2026-12-20-140712.wav.part", .data = &take },
         .{ .name = ".2026-12-20-meeting.wav.part", .data = &take },
         .{ .name = ".2026-13-20-140712.wav.part", .data = &take },
+        .{ .name = ".2026-1_2-2-140712.wav.part", .data = &take },
+        .{ .name = ".+2026-12-2-140712.wav.part", .data = &take },
+        .{ .name = ".2026-12-+2-140712.wav.part", .data = &take },
+        .{ .name = ".2026-1-012-140712.wav.part", .data = &take },
         // The name of a take, and something else in it.
         .{ .name = ".2026-12-20-140712.wav.part", .data = &words },
         .{ .name = ".2026-12-20-140713.wav.part", .data = "" },
