@@ -487,7 +487,7 @@ let install_package path =
   (* ADB names a folder for temporary files that the device may not have. *)
   let installed =
     let* _ = sent in
-    adb [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ]
+    adb [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--no-remove"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ]
   in
   let _ = adb [ "shell"; "rm"; "-rf"; folder ] in
   let* said = installed in
