@@ -2586,6 +2586,10 @@ let rust_libraries () =
       let text = Files.read (Filename.concat root (folder ^ "/build.zig")) in
       check (folder ^ " links its Rust code as the kit does") (Str_find.contains text "linkRustLibrary(b, kit, " && not (Str_find.contains text "\"cargo\"")))
     [ "templates/rust"; "templates/starter/rust"; "apps/arcade"; "apps/christmas-tree" ];
+  (* Dune's folder can be set from outside too. *)
+  List.iter
+    (fun folder -> check (folder ^ " links what dune has just built") (Str_find.contains (Files.read (Filename.concat root (folder ^ "/build.zig"))) {|"DUNE_BUILD_DIR", "_build"|}))
+    [ "templates/ocaml"; "templates/starter/ocaml" ];
   let build =
     {|const std = @import("std");
 pub fn build(b: *std.Build) void {

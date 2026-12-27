@@ -19,9 +19,13 @@ fn kitFolder(b: *std.Build, kit: *std.Build.Dependency) []const u8 {
 
 /// Runs dune in this folder with the kit's OCaml binding from the kit that build.zig.zon names.
 fn duneRun(b: *std.Build, kit: *std.Build.Dependency, arguments: []const []const u8) *std.Build.Step.Run {
+    // Zig keeps a build's environment with the build, and would run dune with an old one later.
+    b.graph.poisonCache();
     const run = b.addSystemCommand(arguments);
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("QUBIX_KIT", kitFolder(b, kit));
+    // The user's settings can name another folder for the output. Zig would then link what an earlier build left behind.
+    run.setEnvironmentVariable("DUNE_BUILD_DIR", "_build");
     // dune knows when its output is up to date, so let it decide each time.
     run.has_side_effects = true;
     return run;

@@ -253,7 +253,7 @@ An app keeps no copy of a binding. It takes the one of the kit that `build.zig.z
 
 For an app in Rust, `linkRustLibrary` of the kit runs cargo and links the result. Your settings for cargo count, such as `RUSTFLAGS` and those of a profile. Only the
 folder of the output is always `target`, so that a program never gets the code of an earlier build. A message about a panic names a file of the kit from the folder
-above it, such as `kit/bindings/rust/src/lib.rs`. An app from before Dec 27, 2026 runs cargo by itself: copy `build.zig` from the
+above it, such as `kit/bindings/rust/src/lib.rs`. For an app in OCaml the folder is always `_build`. An app from before Dec 27, 2026 runs cargo by itself: copy `build.zig` from the
 [starter](../../templates/starter/rust/build.zig), and put in what you changed.
 
 `zig build` calls cargo or dune. `zig build test` runs the tests of your language with
