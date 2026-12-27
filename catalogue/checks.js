@@ -106,6 +106,54 @@ function runChecks() {
   draw()
   check(!same(frame(), before), 'a tick moves the time')
   press('space')
+
+  // Keys that repeat redraw between two ticks. The demo gets as much time with them as without.
+  const heldFor = (demo, start, repeat) => {
+    const real = { now: performance.now, setTimeout, clearTimeout, appSend }
+    const given = []
+    let now = 0
+    let due = null
+    try {
+      performance.now = () => now
+      window.clearTimeout = () => (due = null)
+      window.setTimeout = (run, wait) => (due = { run, at: now + wait })
+      appSend = (line) => {
+        if (line.startsWith('tick ')) given.push(Number(line.slice(5)))
+        real.appSend(line)
+      }
+      open(named(demo))
+      z.appReset(named(demo))
+      press(start)
+      for (let key = repeat; now < 1000; now += 5) {
+        if (now >= key) {
+          deliver('key repeat up')
+          draw()
+          key += repeat
+        }
+        if (due && now >= due.at) {
+          const { run } = due
+          due = null
+          run()
+        }
+      }
+      return given
+    } finally {
+      Object.assign(window, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, appSend: real.appSend })
+      delete performance.now
+      ticked = null
+      draw()
+    }
+  }
+  for (const [demo, start] of [
+    ['Stopwatch', 'space'],
+    ['Spinner', 'enter'],
+  ]) {
+    const alone = heldFor(demo, start, Infinity)
+    const held = heldFor(demo, start, 30)
+    const sum = (times) => times.reduce((total, time) => total + time, 0)
+    check(alone.length > 5 && alone.join() === held.join(), demo + ' gets its ticks while a key repeats: ' + held.join() + ', not ' + alone.join())
+    check(sum(held) >= 800 && sum(held) <= 1000, demo + ' gets all the time that passed')
+  }
   open(named('Battery'))
   const full = frame()
   deliver('battery 15')

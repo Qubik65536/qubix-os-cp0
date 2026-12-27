@@ -5,7 +5,9 @@ ctx = screenCanvas.getContext('2d')
 let zoom = 4
 let liveView = false
 let timer = null
-let ticked = 0
+// When the open demo last got time, and which demo it was. It is null while no time runs.
+let ticked = null
+let timed = -1
 // The kit's name of each key that is down, by the browser's code, so its release matches.
 const down = new Map()
 
@@ -63,6 +65,7 @@ function afterClick(event) {
 function draw() {
   if (liveView) {
     clearTimeout(timer)
+    ticked = null
     ctx.putImageData(raster(0, 0, [], zoom), 0, 0)
     follow()
     return
@@ -72,16 +75,23 @@ function draw() {
   follow()
 }
 
-// Time goes to the catalogue only while it asks for it, as the runtime gives it.
+// Time goes to the catalogue only while it asks for it, as the runtime gives it. A frame between two
+// ticks, as for a key that repeats, leaves the next one due when it was.
 function schedule() {
   clearTimeout(timer)
   const interval = z.appInterval()
-  if (interval < 0) return
-  ticked = performance.now()
+  const { index } = showing()
+  const now = performance.now()
+  if (interval < 0) ticked = null
+  else if (ticked === null || index !== timed) ticked = now
+  timed = index
+  if (ticked === null) return
   timer = setTimeout(() => {
-    appSend('tick ' + Math.max(1, Math.round(performance.now() - ticked)))
+    const at = performance.now()
+    appSend('tick ' + Math.max(1, Math.round(at - ticked)))
+    ticked = at
     draw()
-  }, interval)
+  }, Math.max(0, interval - (now - ticked)))
 }
 
 function appSend(line) {
@@ -158,6 +168,7 @@ screenCanvas.addEventListener('blur', () => {
 
 function open(index) {
   liveView = false
+  ticked = null
   z.appOpen(index)
   history.replaceState(null, '', '#' + entries[index].slug)
   draw()
@@ -191,6 +202,7 @@ $('live').onclick = (event) => {
 }
 $('reset').onclick = (event) => {
   const { index } = showing()
+  ticked = null
   if (liveView) startFrame()
   else if (index >= 0) z.appReset(index)
   else z.appStart()
