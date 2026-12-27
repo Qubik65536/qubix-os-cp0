@@ -170,8 +170,8 @@ pub const Saver = struct {
         self.result = save(self.io, self.home, self.time, self.picture, self.area, &self.work, &self.name);
     }
 
-    /// Starts saving. The picture must stay as it is until the end. Without a second task it is
-    /// saved here and now.
+    /// Starts saving. The picture must stay as it is until the end. Without room for a second task it
+    /// fails, as `finished` finds out: compressing it here would stop the app for seconds.
     pub fn start(self: *Saver, io: std.Io, home: []const u8, time: kit.time.DateTime, picture: image.Image, area: image.Crop) void {
         std.debug.assert(self.future == null);
         self.io = io;
@@ -180,8 +180,9 @@ pub const Saver = struct {
         self.picture = picture;
         self.area = area;
         self.done.store(false, .release);
-        self.future = io.concurrent(run, .{self}) catch blk: {
-            self.run();
+        self.future = io.concurrent(run, .{self}) catch |err| blk: {
+            self.result = err;
+            self.done.store(true, .release);
             break :blk .{ .any_future = null, .result = {} };
         };
     }
@@ -287,4 +288,26 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     while (try entries.next(io)) |_| count += 1;
     try std.testing.expectEqual(4, count);
     try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
+}
+
+var test_saver: Saver = .{};
+
+test "without room for a second task no photo is saved or left, and the next one is" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    @memset(&test_pixels, 7);
+    const picture: image.Image = .{ .width = 40, .height = 30, .rgb = &test_pixels };
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    test_saver.start(threaded.io(), path, .fromSeconds(1_797_776_102), picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 });
+    try std.testing.expect(test_saver.finished() and !test_saver.finished());
+    try std.testing.expectError(error.ConcurrencyUnavailable, test_saver.result);
+    try std.testing.expectError(error.FileNotFound, home.dir.access(io, folder_name, .{}));
+    test_saver.start(io, path, .fromSeconds(1_797_776_102), picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 });
+    while (!test_saver.finished()) try io.sleep(.fromMilliseconds(1), .awake);
+    try test_saver.result;
+    try std.testing.expect(exists(io, path, test_saver.name.slice()));
 }

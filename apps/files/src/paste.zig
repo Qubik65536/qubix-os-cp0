@@ -645,7 +645,8 @@ pub const Paste = struct {
         };
     }
 
-    /// Starts. Without a second task it is done here and now. The strings are copied.
+    /// Starts. It fails without room for a second task: here a large copy would stop the whole app, and nothing could cancel it.
+    /// The strings are copied.
     pub fn start(self: *Paste, io: std.Io, request: Request) !void {
         std.debug.assert(self.future == null);
         self.io = io;
@@ -663,10 +664,7 @@ pub const Paste = struct {
         for ([_]*std.atomic.Value(u64){ &self.bytes, &self.total_bytes, &self.entries, &self.total_entries }) |value| value.store(0, .monotonic);
         self.cancels.store(false, .release);
         self.done.store(false, .release);
-        self.future = io.concurrent(run, .{self}) catch blk: {
-            self.run();
-            break :blk .{ .any_future = null, .result = {} };
-        };
+        self.future = try io.concurrent(run, .{self});
     }
 
     /// Asks it to stop. `finished` says when it has, and cleaned up.
@@ -791,6 +789,23 @@ fn expectTrip(trying: *Trying, folder: []const u8) !void {
     try std.testing.expectEqualStrings("plan.md", link[0..length]);
     const day = try trying.directory.dir.statFile(io, try std.fmt.bufPrint(&buffer, "{s}/trip/day", .{folder}), .{});
     try std.testing.expectEqual(0o555, day.permissions.toMode() & 0o777);
+}
+
+test "without room for a second task nothing is copied or moved, and the next try works" {
+    var trying: Trying = undefined;
+    try trying.init();
+    defer trying.deinit();
+    try trying.write("from/a", "new");
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    for ([_]bool{ false, true }) |is_move| {
+        try std.testing.expectError(error.ConcurrencyUnavailable, test_paste.start(threaded.io(), .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = "a", .target_name = "a", .is_move = is_move }));
+        try std.testing.expect(!test_paste.isRunning() and !test_paste.finished());
+        try trying.expectOnly("to", &.{});
+        try trying.expectFile("from/a", "new");
+    }
+    try trying.paste("a", .{ .is_move = true });
+    try trying.expectFile("to/a", "new");
 }
 
 test "a file is copied with its permissions and its time" {

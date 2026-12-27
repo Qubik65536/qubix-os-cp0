@@ -378,6 +378,7 @@ pub const Files = struct {
             error.Cancelled => "Cancelled. Nothing changed.",
             error.Changed => "It has changed, so it stays.",
             error.Unsure => "It may be another one. Ent renames it.",
+            error.ConcurrencyUnavailable => "The system is busy. Close some apps.",
             else => "It didn't work.",
         };
     }

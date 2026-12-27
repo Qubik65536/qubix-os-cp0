@@ -184,13 +184,16 @@ pub const Maker = struct {
         std.crypto.secureZero(u8, &self.password);
     }
 
+    /// Without room for a second task there is no key, as `take` says: making it here would stop the whole app for seconds.
     pub fn start(self: *Maker, io: std.Io, name: []const u8, password: []const u8) void {
         std.debug.assert(self.future == null and password.len <= max_password);
         self.* = .{ .io = io, .length = password.len };
         self.name.set(std.mem.trim(u8, name, " "));
         @memcpy(self.password[0..password.len], password);
-        self.future = io.concurrent(work, .{self}) catch blk: {
-            self.work();
+        self.future = io.concurrent(work, .{self}) catch |err| blk: {
+            self.result = err;
+            std.crypto.secureZero(u8, &self.password);
+            self.done.store(true, .release);
             break :blk .{ .any_future = null, .result = {} };
         };
     }
@@ -299,4 +302,18 @@ test "name and password make the key, without regard to capitals in the name" {
     var hex: [16]u8 = undefined;
     _ = std.fmt.bufPrint(&hex, "{x}", .{friends.key[0..8]}) catch unreachable;
     try std.testing.expectEqualStrings("38954d823d3f9cc7", &hex);
+}
+
+test "without room for a second task there is no key, the password goes, and the next try works" {
+    const io = std.testing.io;
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    var maker: Maker = .{};
+    maker.start(threaded.io(), "Friends", "correct horse");
+    try std.testing.expect(maker.isRunning());
+    try std.testing.expectError(error.ConcurrencyUnavailable, maker.take().?);
+    try std.testing.expect(!maker.isRunning() and std.mem.allEqual(u8, &maker.password, 0));
+    maker.start(io, "Friends", "correct horse");
+    while (!maker.done.load(.acquire)) io.sleep(.fromMilliseconds(5), .awake) catch {};
+    _ = try maker.take().?;
 }
