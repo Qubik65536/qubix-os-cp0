@@ -5,6 +5,7 @@ const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
 const desktop = @import("desktop.zig");
+const installed = @import("installed.zig");
 const removal = @import("removal.zig");
 
 const App = apps.App;
@@ -13,6 +14,8 @@ const Text = kit.Text;
 /// How often to look how far the work is.
 const step_ms = 100;
 const max_path = 1024;
+/// The longest question: 3 names and its own words.
+const max_question = 400;
 /// The largest desktop entry and picture that a copy has.
 const max_file = 256 * 1024;
 
@@ -64,15 +67,17 @@ pub const Removing = struct {
     key: Text(apps.max_id) = .{},
     /// An app that Qubix installed: the path of its program. Empty for an official one.
     program: Text(max_path) = .{},
-    /// Its folder when the question came.
-    program_folder: ?std.Io.File.INode = null,
+    /// Its version when the question came.
+    program_version: ?installed.Version = null,
+    /// It was there before Qubix.
+    was_before: bool = false,
     keeps_copy: bool = false,
     /// The copy that the menu is open for.
     copy: usize = 0,
     menu: kit.TabsState = .{ .vertical = true },
     question: kit.Confirmation = undefined,
     /// What the question says.
-    message: Text(240) = .{},
+    message: Text(max_question) = .{},
 
     const Stage = enum {
         closed,
@@ -100,7 +105,7 @@ pub const Removing = struct {
         returned: []const u8,
         /// A copy went, and nothing else changed.
         deleted: []const u8,
-        /// An app that Qubix installed stayed, as its folder isn't what Home showed. The key is the one that it had.
+        /// An app stayed, as it isn't what Home showed. The key is the one that it had.
         outdated: []const u8,
     };
 
@@ -186,22 +191,62 @@ pub const Removing = struct {
         self.question = .init(.{ .message = self.message.get(), .confirm_label = confirm, .cancel_label = "Keep", .default_choice = .cancel });
     }
 
+    /// Asks with what goes now: the package of an official app, and the other apps that it has. The job compares both before
+    /// anything goes. An app that has changed since the last question is asked about again.
+    fn askToRemove(self: *Removing, has_changed: bool) void {
+        const is_own = self.program.length > 0;
+        const facts = &self.look.facts;
+        self.keeps_copy = !is_own and (self.was_before or !self.look.is_offered);
+        // With a long package and other apps the question fills the screen. The user has just chosen the app.
+        var name: Text(40) = .{};
+        name.setSentence(self.name.get());
+        var also: [128]u8 = undefined;
+        var package: [96]u8 = undefined;
+        self.message.print("{s}Remove {s}?{s}{s}{s}{s}", .{
+            if (has_changed) "It has changed. " else "",
+            name.get(),
+            if (is_own or facts.other_apps == 0) "" else std.fmt.bufPrint(&also, " {d} more {s} with it: {s}.", .{ facts.other_apps, if (facts.other_apps == 1) "app goes" else "apps go", facts.other_names.get() }) catch unreachable,
+            if (is_own) "" else std.fmt.bufPrint(&package, " The package is {s}.", .{facts.package.get()}) catch unreachable,
+            // The first question said this already.
+            if (is_own or has_changed) "" else " It goes from the stock launcher too.",
+            if (is_own) "" else if (self.keeps_copy) " All Apps keeps a copy." else " The Store has it.",
+        });
+        self.askWith(.asking, "Remove");
+    }
+
     /// Asks whether to remove the app that was considered last. One from before Qubix gets a copy, and so
     /// does one that the Store doesn't have, such as one that came from a file.
     pub fn ask(self: *Removing, app: *const App, was_before: bool) void {
         if (!self.canRemove()) return;
         var buffer: [apps.max_name]u8 = undefined;
         self.name.set(app.title(&buffer));
-        self.program_folder = if (self.program.length > 0) removal.folderOf(self.place.io, self.program.get()) else null;
-        self.keeps_copy = app.isOfficial() and (was_before or !self.look.is_offered);
-        const others = if (self.look.answer()) |facts| facts.other_apps else 0;
-        var also: [48]u8 = undefined;
-        self.message.print("Remove {s}?{s}{s}", .{
-            self.name.get(),
-            if (others == 0) "" else std.fmt.bufPrint(&also, " {d} more {s} with it.", .{ others, if (others == 1) "app goes" else "apps go" }) catch unreachable,
-            if (!app.isOfficial()) "" else if (self.keeps_copy) " It goes from the stock launcher too. All Apps keeps a copy." else " It goes from the stock launcher too. The Store has it.",
-        });
-        self.askWith(.asking, "Remove");
+        self.was_before = was_before;
+        self.program_version = if (self.program.length > 0) (if (removal.ownAt(self.place.io, self.program.get())) |own| own.version else null) else null;
+        self.askToRemove(false);
+    }
+
+    /// The job found another version of the app than the question was about, and has touched nothing. Asks about that one. False
+    /// when there is none to ask about.
+    fn askAgain(self: *Removing) bool {
+        const failure = self.job.failure orelse return false;
+        switch (failure) {
+            error.ChangedApp => {
+                const own = removal.ownAt(self.place.io, self.program.get()) orelse return false;
+                self.program_version = own.version;
+                var buffer: [apps.max_name]u8 = undefined;
+                const now: App = .{ .name = self.key.get(), .own_title = own.title.get() };
+                self.name.set(now.title(&buffer));
+            },
+            error.ChangedPackage => {
+                const facts = &self.job.repacked.facts;
+                // Whether the Store has another package isn't known, so that one gets a copy.
+                if (!std.mem.eql(u8, facts.package.get(), self.look.facts.package.get())) self.look.is_offered = false;
+                self.look.facts = facts.*;
+            },
+            else => return false,
+        }
+        self.askToRemove(true);
+        return true;
     }
 
     fn askToDelete(self: *Removing) void {
@@ -239,7 +284,7 @@ pub const Removing = struct {
             .program = self.program.get(),
             .name = self.key.get(),
             .title = self.name.get(),
-            .folder = self.program_folder,
+            .version = self.program_version,
         });
         var buffer: [max_path]u8 = undefined;
         self.job.begin(io, self.place.tools, self.folder(), .{
@@ -247,6 +292,7 @@ pub const Removing = struct {
             .name = self.name.get(),
             .id = self.key.get(),
             .keeps_copy = self.keeps_copy,
+            .shown = self.look.facts,
         });
     }
 
@@ -278,7 +324,9 @@ pub const Removing = struct {
             .failed => {
                 self.stage = .failed;
                 self.readCopies();
-                if (self.job.kind == .remove_own) return .{ .outdated = self.key.get() };
+                if (is_return) return .none;
+                _ = self.askAgain();
+                return .{ .outdated = self.key.get() };
             },
             .cancelled => self.close(),
             else => {},
@@ -367,7 +415,7 @@ pub const Removing = struct {
         }
         self.copies.count = gone.len;
         self.look.result = {};
-        self.look.facts = .{};
+        self.look.facts = .{ .package = .init("dice-cup") };
         self.name.set(app.name);
         self.job.kind = .remove;
         switch (state) {
@@ -592,7 +640,7 @@ test "an official app goes after the question and the password, and its copy bri
 
 /// The apps folder of a test, and the apps that Home finds in it.
 const Own = struct {
-    var found: @import("installed.zig").Installed = .{};
+    var found: installed.Installed = .{};
     var arena: std.heap.ArenaAllocator = undefined;
 
     fn list() []const App {
@@ -604,7 +652,7 @@ const Own = struct {
         try directory.createDirPath(testing.io, "apps/wave-log");
         var buffer: [80]u8 = undefined;
         try directory.writeFile(testing.io, .{ .sub_path = "apps/wave-log/app.conf", .data = try std.fmt.bufPrint(&buffer, "name = {s}\n", .{name}) });
-        try directory.writeFile(testing.io, .{ .sub_path = "apps/wave-log/" ++ @import("installed.zig").program_name, .data = "" });
+        try directory.writeFile(testing.io, .{ .sub_path = "apps/wave-log/" ++ installed.program_name, .data = "program", .flags = .{ .permissions = .executable_file } });
     }
 
     fn remove(system: *System, key: []const u8) !void {
@@ -639,17 +687,71 @@ test "an app that another one replaced during the question stays, and Home shows
     try Own.install(directory.dir, "tide-log");
     tap(&system, .enter);
     try wait(&system);
+    // It is no app of this name, and Home shows none in a folder of another name.
     try testing.expect(test_removing.stage == .failed);
     try testing.expectEqualStrings("The folder of the app was changed.", test_removing.job.message.get());
     tap(&system, .esc);
-    try testing.expect(system.home.find("wave-log") == null and system.home.find("tide-log") != null);
+    try testing.expect(system.home.find("wave-log") == null and system.home.find("tide-log") == null);
 
-    // Asked about the new one, it goes.
-    try Own.remove(&system, "tide-log");
+    // Another version of the app came during the question. It stays, and there is a new question about it.
+    try Own.install(directory.dir, "wave-log");
+    _ = system.home.show(Own.list());
+    try Own.remove(&system, "wave-log");
+    try directory.dir.writeFile(testing.io, .{ .sub_path = "apps/wave-log/app.conf", .data = "name = wave-log\ntitle = Waves\n" });
+    try directory.dir.writeFile(testing.io, .{ .sub_path = "apps/wave-log/notes", .data = "mine" });
     tap(&system, .enter);
     try wait(&system);
-    try testing.expect(!test_removing.isOpen() and system.home.find("tide-log") == null);
+    try testing.expect(test_removing.stage == .asking);
+    try testing.expectEqualStrings("It has changed. Remove Waves?", test_removing.message.get());
+    _ = try directory.dir.statFile(testing.io, "apps/wave-log/notes", .{});
+    // Enter keeps it, as Keep is selected again.
+    tap(&system, .enter);
+    try testing.expect(!test_removing.isOpen() and system.home.find("wave-log") != null);
+
+    // Asked about this one, it goes.
+    try Own.remove(&system, "wave-log");
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(!test_removing.isOpen() and system.home.find("wave-log") == null);
     try testing.expectError(error.FileNotFound, directory.dir.statFile(testing.io, "apps/wave-log", .{}));
+}
+
+test "the question names the package and the other apps, and asks again when they change" {
+    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    try fake.init();
+    defer fake.deinit();
+    try fake.directory.dir.writeFile(testing.io, .{ .sub_path = "allowed", .data = "" });
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    try test_environment.put("HOME", fake.path);
+    try test_environment.put("QUBIX_DESKTOP_ENTRIES", "/usr/share/APPLaunch/applications");
+    test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment, .tools = fake.tools, .sudo = "false" } };
+    test_removing.start();
+    defer test_removing.stop();
+    var system: System = .{ .home = .init(&with_tide), .removing = &test_removing, .reload_apps = installedNow };
+    try chooseRemove(&system);
+    try testing.expectEqualStrings("Remove Tide Table? The package is tide-table. It goes from the stock launcher too. All Apps keeps a copy.", test_removing.message.get());
+
+    // An update of the package brought another app during the question.
+    try fake.addEntry("tide-alarm", "Tide Alarm");
+    tap(&system, .right);
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(test_removing.stage == .asking);
+    try testing.expectEqualStrings("It has changed. Remove Tide Table? 1 more app goes with it: Tide Alarm. The package is tide-table. All Apps keeps a copy.", test_removing.message.get());
+    try testing.expect(fake.has("root/opt/tide/tide") and !fake.has("apt-commands"));
+    // Another one, and this time the Store has the app.
+    try fake.addEntry("tide-map", "Tide Map");
+    test_removing.look.is_offered = true;
+    tap(&system, .right);
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(std.mem.indexOf(u8, test_removing.message.get(), " 2 more apps go with it: Tide Alarm, Tide Map.") != null);
+    // Asked about all of it, it goes.
+    tap(&system, .right);
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(!test_removing.isOpen() and !fake.has("root/opt/tide/tide"));
 }
 
 /// What the system shows, or Power alone.
@@ -667,10 +769,41 @@ const Frame = struct {
         return bytes[index][0..size];
     }
 
+    /// Whether the box of a question fills the last row of the screen, so that a part of it is cut off.
+    fn boxReachesEdge(system: *const System) bool {
+        const place = 2 * ((kit.height - 1) * kit.width + kit.width / 2);
+        const last = take(0, system, null)[place..][0..2].*;
+        canvas.clear(kit.BuiltInTheme.default.load().tile);
+        canvas.encodeRgb565(bytes[1][0..canvas.frameSize()]);
+        return std.mem.eql(u8, &last, bytes[1][0..2]);
+    }
+
     fn showsPower(system: *const System, power: *const Power) bool {
         return std.mem.eql(u8, take(0, system, null), take(1, system, power));
     }
 };
+
+test "the longest question fits the screen" {
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    // As long as they can be.
+    const long: App = .{ .id = "official:long", .name = "An App That Has the Longest Name That Any Official App Could Have", .program = "/opt/long", .foreign = true };
+    const list = apps.bundled ++ [_]App{long};
+    test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment } };
+    test_removing.look.result = {};
+    test_removing.look.facts = .{ .package = .init("a-package-that-has-the-longest-name-that-any-of-them-could-have-"), .other_apps = 12 };
+    test_removing.look.facts.other_names.set("Another App With a Name, And One More App");
+    const system: System = .{ .home = .init(&list), .removing = &test_removing };
+    for ([_]bool{ false, true }) |is_offered| for ([_]bool{ false, true }) |has_changed| {
+        test_removing.look.is_offered = is_offered;
+        test_removing.ask(&long, false);
+        test_removing.askToRemove(has_changed);
+        try testing.expect(!Frame.boxReachesEdge(&system));
+    };
+    test_removing.message.set(std.mem.asBytes(&@as([max_question / 5][5]u8, @splat("word ".*))));
+    test_removing.askWith(.asking, "Remove");
+    try testing.expect(Frame.boxReachesEdge(&system));
+}
 
 test "behind the count and the reason of an empty battery no key says yes to removing an app" {
     if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;

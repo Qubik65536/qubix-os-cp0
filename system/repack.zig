@@ -16,6 +16,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
+const desktop = @import("desktop.zig");
 
 const debian = kit.debian;
 const Allocator = std.mem.Allocator;
@@ -31,6 +32,8 @@ const spare_room = 16 << 20;
 /// More files that only root can read than any app has, and few enough for one command.
 const max_secrets = 256;
 const max_path = 1024;
+/// The largest desktop entry that is read.
+pub const max_entry = 32 * 1024;
 /// The stock launcher's own package.
 const launcher_package = "applaunch";
 const block_size = 512;
@@ -64,6 +67,9 @@ pub const Tools = struct {
     is_device: bool = builtin.os.tag == .linux and builtin.cpu.arch == .aarch64,
 };
 
+/// The question about an app has two lines for the names of the other apps that go.
+const max_names = 40;
+
 /// What the menu shows about the package of an app.
 pub const Facts = struct {
     package: Text(debian.max_name) = .{},
@@ -71,8 +77,30 @@ pub const Facts = struct {
     architecture: Text(16) = .{},
     /// What its files take on the disk, in bytes.
     size: u64 = 0,
-    /// How many other desktop entries the package has: those apps go with it.
+    /// How many other desktop entries the package has: those apps go with it. Their names are for the question, which says
+    /// how many there are when not all fit.
     other_apps: usize = 0,
+    other_names: Text(max_names) = .{},
+    /// Tells other entries apart, also when only a path differs.
+    entries_hash: u64 = 0,
+
+    /// Whether removing takes the same away as these facts said.
+    pub fn isSame(self: *const Facts, other: *const Facts) bool {
+        return std.mem.eql(u8, self.package.get(), other.package.get()) and std.mem.eql(u8, self.version.get(), other.version.get()) and
+            self.other_apps == other.other_apps and self.entries_hash == other.entries_hash;
+    }
+
+    fn addOther(self: *Facts, path: []const u8, name: []const u8) void {
+        self.other_apps += 1;
+        self.entries_hash = std.hash.Wyhash.hash(self.entries_hash, path);
+        const comma = if (self.other_names.length > 0) ", " else "";
+        // Whole names only. The first one is cut when it is too long.
+        const room = self.other_names.bytes.len - self.other_names.length;
+        if (comma.len > 0 and comma.len + name.len > room) return;
+        var both: Text(max_names) = .{};
+        both.print("{s}{s}{s}", .{ self.other_names.get(), comma, kit.utf8.cut(name, room - comma.len) });
+        self.other_names = both;
+    }
 };
 
 const Kind = enum { folder, file, link, unknown };
@@ -415,6 +443,15 @@ pub const Repack = struct {
         return code;
     }
 
+    /// What a desktop entry of the package calls its app, or the name of the file.
+    fn nameOf(self: *Repack, path: []const u8) []const u8 {
+        const stem = std.mem.cutSuffix(u8, std.fs.path.basenamePosix(path), ".desktop").?;
+        const root = std.Io.Dir.cwd().openDir(self.io, self.tools.root, .{}) catch return stem;
+        defer root.close(self.io);
+        const text = root.readFileAlloc(self.io, path[1..], self.arena, .limited(max_entry)) catch return stem;
+        return desktop.valueOf(text, "Name") orelse stem;
+    }
+
     /// Finds the package of an app by its desktop entry. The error says why the app can't be removed.
     pub fn find(self: *Repack, entry: []const u8) !void {
         if (!isPlainPath(entry)) return error.NoPackage;
@@ -440,7 +477,7 @@ pub const Repack = struct {
         while (paths.next()) |path| {
             if (isLauncherPart(path)) return error.Launcher;
             const is_entry = std.mem.endsWith(u8, path, ".desktop") and std.mem.eql(u8, std.fs.path.dirnamePosix(path) orelse "", applications);
-            if (is_entry and !std.mem.eql(u8, path, entry)) self.facts.other_apps += 1;
+            if (is_entry and !std.mem.eql(u8, path, entry)) self.facts.addOther(path, self.nameOf(path));
         }
     }
 

@@ -44,6 +44,42 @@ pub fn nameIn(conf: []const u8) ?[]const u8 {
     return valueIn(conf, "name");
 }
 
+/// What a file of an app was at one moment.
+const Part = struct {
+    inode: std.Io.File.INode,
+    size: u64,
+    modified: std.Io.Timestamp,
+
+    /// Of the file itself: a link doesn't count, as what it leads to is no part of the app.
+    fn of(folder: std.Io.Dir, io: std.Io, name: []const u8) !struct { Part, std.Io.File.Stat } {
+        const stat = try folder.statFile(io, name, .{ .follow_symlinks = false });
+        if (stat.kind != .file) return error.UnusualFile;
+        return .{ .{ .inode = stat.inode, .size = stat.size, .modified = stat.mtime }, stat };
+    }
+};
+
+/// Which version of an app a folder has: another folder, app.conf or program is another version.
+pub const Version = struct {
+    folder: std.Io.File.INode,
+    conf: Part,
+    conf_hash: u64,
+    program: Part,
+};
+
+/// Looks at the app in a folder, and fails unless Home can start it: the app.conf has the name of the folder and up to max_conf
+/// bytes, and the program is a file that isn't empty and may be run. The Store and ./qubix ask the same, so that an app that Home
+/// leaves out never takes the place of one that works. The buffer keeps the app.conf.
+pub fn check(io: std.Io, folder: std.Io.Dir, name: []const u8, buffer: *[max_conf + 1]u8) !struct { []const u8, Version } {
+    const place = try folder.stat(io);
+    const conf_part, _ = try Part.of(folder, io, "app.conf");
+    const conf = try readConf(io, folder, buffer);
+    if (!std.mem.eql(u8, nameIn(conf) orelse return error.NoName, name)) return error.OtherName;
+    const program, const stat = Part.of(folder, io, program_name) catch |err| return if (err == error.FileNotFound) error.NoProgram else err;
+    if (stat.size == 0) return error.EmptyProgram;
+    if (std.Io.File.Permissions.has_executable_bit and stat.permissions.toMode() & 0o100 == 0) return error.NotExecutable;
+    return .{ conf, .{ .folder = place.inode, .conf = conf_part, .conf_hash = std.hash.Wyhash.hash(0, conf), .program = program } };
+}
+
 /// Whether an app.conf says yes to something.
 fn saysYes(conf: []const u8, name: []const u8) bool {
     return std.mem.eql(u8, valueIn(conf, name) orelse return false, "yes");
@@ -93,12 +129,11 @@ pub const Installed = struct {
     /// Reads one app's folder. Its strings live as long as the system.
     fn read(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, path: []const u8) !App {
         var buffer: [max_conf + 1]u8 = undefined;
-        const conf = try readConf(io, folder, &buffer);
-        const name = try self.strings.keep(gpa, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
+        const conf, _ = try check(io, folder, std.fs.path.basename(path), &buffer);
+        const name = try self.strings.keep(gpa, kit.utf8.cut(nameIn(conf).?, apps.max_name));
         if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
         const own_title = try self.strings.keep(gpa, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
         const program = try self.strings.keep(gpa, try std.fs.path.join(scratch, &.{ path, program_name }));
-        _ = try folder.statFile(io, program_name, .{});
         const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
         return .{ .name = name, .own_title = own_title, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
     }
@@ -240,14 +275,16 @@ const Sample = struct {
     }
 
     fn write(self: *Sample, comptime path: []const u8, arguments: anytype, data: []const u8) !void {
-        var buffer: [128]u8 = undefined;
+        var buffer: [256]u8 = undefined;
         try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.bufPrint(&buffer, path, arguments), .data = data });
     }
 
     fn install(self: *Sample, name: []const u8, rest: []const u8) !void {
         try self.directory.dir.createDirPath(std.testing.io, name);
         try self.write("{s}/app.conf", .{name}, try std.fmt.allocPrint(self.arena.allocator(), "name = {s}\n{s}", .{ name, rest }));
-        try self.write("{s}/{s}", .{ name, program_name }, "");
+        var buffer: [256]u8 = undefined;
+        const program = try std.fmt.bufPrint(&buffer, "{s}/{s}", .{ name, program_name });
+        try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = program, .data = "program", .flags = .{ .permissions = .executable_file } });
     }
 
     fn load(self: *Sample, installed: *Installed) void {
@@ -334,6 +371,36 @@ test "an app.conf has up to 2,048 bytes, and an app with a longer one is left ou
     try std.testing.expect(installed.all()[apps.bundled.len].background);
 }
 
+test "an app that isn't complete is left out" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    const io = std.testing.io;
+    for ([_][]const u8{ "missing", "folder", "empty", "shut", "linked", "other", "linked-conf", "whole" }) |name| try sample.install(name, "");
+    const dir = sample.directory.dir;
+    try dir.deleteFile(io, "missing/" ++ program_name);
+    try dir.deleteFile(io, "folder/" ++ program_name);
+    try dir.createDirPath(io, "folder/" ++ program_name);
+    try sample.write("empty/{s}", .{program_name}, "");
+    // Its program is whole, but isn't one that may be run.
+    try dir.deleteFile(io, "shut/" ++ program_name);
+    try sample.write("shut/{s}", .{program_name}, "program");
+    if (!std.Io.File.Permissions.has_executable_bit) try dir.deleteTree(io, "shut");
+    try dir.deleteFile(io, "linked/" ++ program_name);
+    try dir.deleteFile(io, "linked-conf/app.conf");
+    if (builtin.os.tag != .windows) {
+        try dir.symLink(io, "../whole/" ++ program_name, "linked/" ++ program_name, .{});
+        try sample.write("conf", .{}, "name = linked-conf\n");
+        try dir.symLink(io, "../conf", "linked-conf/app.conf", .{});
+    }
+    // The Store and ./qubix find an app by the name of its folder.
+    try sample.write("other/app.conf", .{}, "name = another\n");
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), io, null);
+    sample.load(&installed);
+    try expectNames(&installed, &.{"whole"});
+}
+
 test "an app.conf may give the app a title, which changes nothing of its name" {
     var sample: Sample = undefined;
     try sample.init();
@@ -401,8 +468,7 @@ test "a very long name is cut" {
     var sample: Sample = undefined;
     try sample.init();
     defer sample.deinit();
-    try sample.install("long", "");
-    try sample.write("long/app.conf", .{}, "name = " ++ @as([200]u8, @splat('n')));
+    try sample.install(&@as([200]u8, @splat('n')), "");
     var installed: Installed = .{};
     installed.findBundled(sample.arena.allocator(), std.testing.io, null);
     sample.load(&installed);

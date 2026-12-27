@@ -38,7 +38,7 @@ pub const Tools = repack.Tools;
 pub const max_copies = 96;
 const max_path = 1024;
 /// The largest desktop entry and picture that a copy keeps for its tile.
-const max_entry = 32 * 1024;
+const max_entry = repack.max_entry;
 const max_picture = 256 * 1024;
 /// More than any system's list of packages takes.
 const max_status = 64 << 20;
@@ -99,6 +99,7 @@ pub fn describe(problem: anyerror) kit.apt.Reason {
         error.AlreadyInstalled => .{ .message = "It is installed already." },
         error.NotAnApp => .{ .message = "That isn't an installed app." },
         error.ChangedApp => .{ .message = "The folder of the app was changed.", .note = no_copy },
+        error.ChangedPackage => .{ .message = "The package of the app was changed.", .note = no_copy },
         error.LinkedWork => .{ .message = "The work folder is a link.", .note = no_copy },
         error.StoreBusy => .{ .message = "Store is working on an app.", .note = "Try again when it has finished." },
         else => kit.apt.describe(problem) orelse .{ .message = "It failed." },
@@ -414,14 +415,32 @@ pub const OwnApp = struct {
     /// Its name in app.conf, and the one to show.
     name: []const u8,
     title: []const u8,
-    /// What folderOf said when the user was asked.
-    folder: ?std.Io.File.INode,
+    /// What ownVersion said when the user was asked. Without one nothing goes.
+    version: ?installed.Version,
 };
 
-/// Which folder an app has, from the path of its program. Another folder in the same place has another number. Null when it has none.
-pub fn folderOf(io: std.Io, program: []const u8) ?std.Io.File.INode {
-    const stat = std.Io.Dir.cwd().statFile(io, std.fs.path.dirname(program) orelse return null, .{ .follow_symlinks = false }) catch return null;
-    return stat.inode;
+/// What is at the place of an app that Qubix installed: which version, and the title in its app.conf, if it has one.
+pub const Own = struct {
+    version: installed.Version,
+    title: Text(apps.max_name) = .{},
+};
+
+/// Looks at an app that Qubix installed, at a path in a folder. It fails when that isn't the complete app of this name. A link leads to
+/// a folder that isn't Qubix's to delete.
+fn lookAtOwn(io: std.Io, parent: std.Io.Dir, path: []const u8, name: []const u8) !Own {
+    const stat = parent.statFile(io, path, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) error.NotInstalled else err;
+    if (stat.kind != .directory) return error.NotAnApp;
+    var folder = parent.openDir(io, path, .{ .follow_symlinks = false }) catch return error.ChangedApp;
+    defer folder.close(io);
+    var buffer: [installed.max_conf + 1]u8 = undefined;
+    const conf, const version = installed.check(io, folder, name, &buffer) catch return error.ChangedApp;
+    return .{ .version = version, .title = .init(kit.utf8.cut(installed.valueIn(conf, "title") orelse "", apps.max_name)) };
+}
+
+/// The same from the path of its program, for the question. Null when the app isn't there or isn't complete.
+pub fn ownAt(io: std.Io, program: []const u8) ?Own {
+    const path = std.fs.path.dirname(program) orelse return null;
+    return lookAtOwn(io, .cwd(), path, std.fs.path.basename(path)) catch null;
 }
 
 /// Holds the folder for unfinished work, as Store does while it installs, removes or clears there. The lock ends when the folder is
@@ -541,12 +560,14 @@ pub const Job = struct {
     id: Text(apps.max_id) = .{},
     package: Text(debian.max_name) = .{},
     entry: Text(max_path) = .{},
-    /// For an app of Qubix: its name in app.conf, and its folder (see folderOf).
+    /// For an app of Qubix: its name in app.conf, and the version that the question was about.
     own_name: Text(apps.max_name) = .{},
-    own_folder: ?std.Io.File.INode = null,
+    own_version: ?installed.Version = null,
+    /// For an official app: what the question said that goes.
+    shown: Facts = .{},
     keeps_copy: bool = false,
     /// What happens once the task beside the screen is done, or after the password.
-    next: enum { look, secrets, build, apt, settle } = .look,
+    next: enum { look, secrets, build, check, apt, settle } = .look,
     task: Task(Job, work) = .{},
     result: anyerror!void = {},
     /// The task is making the copy.
@@ -564,6 +585,8 @@ pub const Job = struct {
     apt: kit.apt.Run = .{},
     /// Why apt failed, until the copy is put right.
     problem: ?anyerror = null,
+    /// Why the job failed, for the owner to ask again after a change.
+    failure: ?anyerror = null,
     /// The user gave the password, so sudo refuses for another reason now.
     given: bool = false,
     /// The copy lies in its place. Whether it stays depends on what dpkg says at the end.
@@ -635,6 +658,7 @@ pub const Job = struct {
         // Before apt, or when dpkg can't be asked: the copy stays for the next start to look at.
         if (self.next != .settle) self.settleCopy() catch {};
         const reason = describe(problem);
+        self.failure = problem;
         self.message.set(reason.message);
         if (self.note.length == 0) switch (problem) {
             error.OthersGo => self.note.print("{s}", .{self.repacked.detail}),
@@ -683,12 +707,14 @@ pub const Job = struct {
         id: []const u8,
         /// For an app that the Store couldn't bring back.
         keeps_copy: bool,
+        /// What the question said that goes.
+        shown: Facts,
     };
 
     /// Starts to remove an official app. The app must have ended. The path is that of the copies.
     pub fn begin(self: *Job, io: std.Io, tools: Tools, path: ?[]const u8, request: Request) void {
         if (self.isBusy()) return;
-        self.* = .{ .io = io, .tools = tools, .kind = .remove, .keeps_copy = request.keeps_copy, .name = lineOf(apps.max_name, request.name), .id = lineOf(apps.max_id, request.id) };
+        self.* = .{ .io = io, .tools = tools, .kind = .remove, .shown = request.shown, .keeps_copy = request.keeps_copy, .name = lineOf(apps.max_name, request.name), .id = lineOf(apps.max_id, request.id) };
         self.entry = pathOf(request.entry);
         self.open(path) catch |err| return self.fail(err);
         self.startTask();
@@ -702,11 +728,11 @@ pub const Job = struct {
         self.startTask();
     }
 
-    /// Starts to remove an app that Qubix installed: its folder in the apps folder, as long as it is the one that Home showed. It
-    /// needs no root.
+    /// Starts to remove an app that Qubix installed: its folder in the apps folder, as long as it is the version that the question was
+    /// about. It needs no root.
     pub fn beginOwn(self: *Job, io: std.Io, apps_folder: []const u8, app: OwnApp) void {
         if (self.isBusy()) return;
-        self.* = .{ .io = io, .kind = .remove_own, .name = lineOf(apps.max_name, app.title), .own_name = .init(app.name), .own_folder = app.folder };
+        self.* = .{ .io = io, .kind = .remove_own, .name = lineOf(apps.max_name, app.title), .own_name = .init(app.name), .own_version = app.version };
         self.arena = .init(std.heap.page_allocator);
         self.repacked = .{ .io = io, .arena = undefined, .tools = &self.tools, .percent = &self.copied };
         const own = std.fs.path.dirname(app.program) orelse "";
@@ -719,24 +745,13 @@ pub const Job = struct {
         self.phase = .running;
     }
 
-    /// Fails unless the folder at this path is the app that Home showed.
+    /// Fails unless the folder at this path is the version of the app that the question was about.
     fn checkOwn(self: *const Job, parent: std.Io.Dir, path: []const u8) !void {
-        const io = self.io;
-        const stat = parent.statFile(io, path, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) error.NotInstalled else err;
-        // A link leads to a folder that isn't Qubix's to delete.
-        if (stat.kind != .directory) return error.NotAnApp;
-        if (stat.inode != self.own_folder) return error.ChangedApp;
-        var folder = parent.openDir(io, path, .{ .follow_symlinks = false }) catch return error.ChangedApp;
-        defer folder.close(io);
-        _ = folder.statFile(io, installed.program_name, .{ .follow_symlinks = false }) catch return error.ChangedApp;
-        // A linked one would tell the name of another app.
-        const file = folder.statFile(io, "app.conf", .{ .follow_symlinks = false }) catch return error.ChangedApp;
-        if (file.kind != .file) return error.ChangedApp;
-        var buffer: [installed.max_conf + 1]u8 = undefined;
-        const conf = installed.readConf(io, folder, &buffer) catch return error.ChangedApp;
+        const name = std.fs.path.basename(self.entry.get());
+        const found = try lookAtOwn(self.io, parent, path, name);
         // Home cuts a long name in the same way.
-        const name = kit.utf8.cut(installed.nameIn(conf) orelse return error.ChangedApp, apps.max_name);
-        if (!std.mem.eql(u8, name, self.own_name.get())) return error.ChangedApp;
+        if (!std.mem.eql(u8, kit.utf8.cut(name, apps.max_name), self.own_name.get())) return error.ChangedApp;
+        if (!std.meta.eql(found.version, self.own_version orelse return error.ChangedApp)) return error.ChangedApp;
     }
 
     /// Moves the app out of the apps folder, so that Home never finds half of it, and then deletes it.
@@ -839,13 +854,21 @@ pub const Job = struct {
         return error.NoSpaceLeft;
     }
 
+    /// Finds the package again and asks apt again, as both may have changed since the question. It is the last step before apt too,
+    /// since apt can't be told to remove one package and no other.
+    fn checkPlan(self: *Job) !void {
+        const package = &self.repacked;
+        try package.find(self.entry.get());
+        if (!package.facts.isSame(&self.shown)) return error.ChangedPackage;
+        try package.simulate();
+    }
+
     /// The steps of a removal up to apt. It comes back here after a password.
     fn prepareRemoval(self: *Job) !void {
         const package = &self.repacked;
         if (self.next == .look) {
-            try package.find(self.entry.get());
+            try self.checkPlan();
             self.package = package.facts.package;
-            try package.simulate();
             if (!self.keeps_copy) {
                 self.next = .apt;
                 return;
@@ -871,6 +894,11 @@ pub const Job = struct {
             try self.keepLooks(package.folder);
             try self.writeInfo(package.folder);
             try self.placeCopy();
+            self.is_copying.store(false, .release);
+            self.next = .check;
+        }
+        if (self.next == .check) {
+            try self.checkPlan();
             self.next = .apt;
         }
     }
@@ -925,10 +953,9 @@ pub const Job = struct {
     pub fn unlock(self: *Job) void {
         if (self.phase != .locked) return;
         self.given = true;
-        // A copy may have changed while the user typed.
-        if (self.kind == .bring_back) self.next = .look;
-        if (self.next != .apt) return self.startTask();
-        self.runApt() catch |err| self.fail(err);
+        // A copy may have changed while the user typed, and so may what would go.
+        if (self.kind == .bring_back) self.next = .look else if (self.next == .apt) self.next = .check;
+        self.startTask();
     }
 
     /// Ends a locked job, with why sudo didn't take a password.
@@ -1171,6 +1198,12 @@ pub const Fake = struct {
         self.directory.cleanup();
     }
 
+    /// Gives the package one more app.
+    pub fn addEntry(self: *Fake, comptime stem: []const u8, comptime name: []const u8) !void {
+        const file = "usr/share/APPLaunch/applications/" ++ stem ++ ".desktop";
+        try self.shell("printf '[Desktop Entry]\nName=" ++ name ++ "\nExec=/opt/tide/tide\n' > root/" ++ file ++ "; echo /" ++ file ++ " >> info/list");
+    }
+
     fn copiesPath(self: *Fake) []const u8 {
         return std.fs.path.join(self.arena.allocator(), &.{ self.path, "removed" }) catch unreachable;
     }
@@ -1185,7 +1218,8 @@ pub const Fake = struct {
     }
 
     fn begin(self: *Fake, keeps_copy: bool) void {
-        test_job.begin(io, self.tools, self.copiesPath(), .{ .entry = entry, .name = "Tide Table", .id = "official:tide-table", .keeps_copy = keeps_copy });
+        const shown: Facts = .{ .package = .init("tide-table"), .version = .init("1.2-3") };
+        test_job.begin(io, self.tools, self.copiesPath(), .{ .entry = entry, .name = "Tide Table", .id = "official:tide-table", .keeps_copy = keeps_copy, .shown = shown });
     }
 
     /// Nothing is left of unfinished jobs.
@@ -1287,6 +1321,37 @@ test "an app that a store has goes without a copy" {
     try testing.expectEqual(Phase.done, test_job.phase);
     try testing.expect(!fake.has("root/opt/tide") and !fake.has("root-commands") and !fake.has("removed/tide-table"));
     try fake.expectNoWork();
+}
+
+test "what the question didn't say stays: another package, another version and other apps" {
+    if (!can_run) return error.SkipZigTest;
+    const other_package = "stand_in query.sh 'case $1 in --search) echo \"harbour: $2\";; --listfiles) cat info/list;; *) cat info/show;; esac'";
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ other_package, "The package of the app was changed." },
+        .{ "sed -i.old 's/^1.2-3$/1.2-4/' info/show", "The package of the app was changed." },
+        .{ "echo /usr/share/APPLaunch/applications/tide-alarm.desktop >> info/list", "The package of the app was changed." },
+        .{ "echo \"echo 'Remv harbour [2.0]'\" >> simulate.sh", "Other packages would go with it." },
+    };
+    // Before the work, and while the password is typed: with the copy ready, or right before apt.
+    for (cases) |case| for ([_]enum { at_once, after_password, after_copy }{ .at_once, .after_password, .after_copy }) |when| {
+        errdefer std.debug.print("{t}: {s}\n", .{ when, case[0] });
+        try fake.init();
+        defer fake.deinit();
+        if (when == .at_once) try fake.shell(case[0]);
+        fake.begin(when == .after_copy);
+        try runUntilWaiting();
+        if (when != .at_once) {
+            try testing.expectEqual(Phase.locked, test_job.phase);
+            try fake.shell("rm -f apt-commands; touch allowed");
+            try fake.shell(case[0]);
+            test_job.unlock();
+            try runUntilWaiting();
+        }
+        try testing.expectEqualStrings(case[1], test_job.message.get());
+        try testing.expectEqual(Phase.failed, test_job.phase);
+        try testing.expect(!fake.has("apt-commands") and fake.has("root/opt/tide/tide") and !fake.has("removed/tide-table"));
+        try fake.expectNoWork();
+    };
 }
 
 test "the Store's list says whether it has a package" {
@@ -1658,12 +1723,17 @@ test "the menu learns of the package, and hostile paths never reach dpkg" {
 fn installWaveLog(directory: std.Io.Dir, comptime folder: []const u8) !void {
     try directory.createDirPath(testing.io, folder ++ "/data");
     try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/app.conf", .data = "name = wave-log\nlanguage = zig\n" });
-    try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/" ++ installed.program_name, .data = "" });
+    try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/" ++ installed.program_name, .data = "one", .flags = .{ .permissions = .executable_file } });
     try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/data/log", .data = "x" });
 }
 
-fn beginWaveLog(apps_folder: []const u8, program: []const u8, folder: ?std.Io.File.INode) void {
-    test_job.beginOwn(testing.io, apps_folder, .{ .program = program, .name = "wave-log", .title = "Wave Log", .folder = folder });
+/// What the question would have been about.
+fn versionOf(program: []const u8) ?installed.Version {
+    return if (ownAt(testing.io, program)) |own| own.version else null;
+}
+
+fn beginWaveLog(apps_folder: []const u8, program: []const u8, version: ?installed.Version) void {
+    test_job.beginOwn(testing.io, apps_folder, .{ .program = program, .name = "wave-log", .title = "Wave Log", .version = version });
 }
 
 test "an app of Qubix goes with its folder, and nothing outside the apps folder does" {
@@ -1678,24 +1748,24 @@ test "an app of Qubix goes with its folder, and nothing outside the apps folder 
     try directory.dir.createDirPath(io, "other/app");
     for ([_][]const []const u8{ &.{"app"}, &.{ "apps", "app" }, &.{ "other", "app", "app" }, &.{ "apps", "..", "app" }, &.{ "apps", ".hidden", "app" }, &.{ "apps", "wave-log", "data", "log" } }) |parts| {
         const program = try std.fs.path.join(arena.allocator(), &.{ root, try std.mem.join(arena.allocator(), std.fs.path.sep_str, parts) });
-        beginWaveLog(folder, program, folderOf(io, program));
+        beginWaveLog(folder, program, versionOf(program));
         try testing.expectEqualStrings("That isn't an installed app.", test_job.message.get());
     }
     const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", installed.program_name });
     // An interrupted removal left a part of an older one.
     try directory.dir.createDirPath(io, store_work_name ++ "/removed-wave-log/data");
-    beginWaveLog(folder, program, folderOf(io, program));
+    beginWaveLog(folder, program, versionOf(program));
     try runUntilWaiting();
     try testing.expectEqual(Phase.done, test_job.phase);
     try testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/wave-log", .{}));
     try testing.expectError(error.FileNotFound, directory.dir.statFile(io, store_work_name ++ "/removed-wave-log", .{}));
     _ = try directory.dir.statFile(io, "other/app", .{});
-    beginWaveLog(folder, program, folderOf(io, program));
+    beginWaveLog(folder, program, versionOf(program));
     try runUntilWaiting();
     try expectFailed("It isn't installed any more.", "Nothing changed.");
     if (!can_run) return;
     try directory.dir.symLink(io, "../other/app", "apps/wave-log", .{});
-    beginWaveLog(folder, program, folderOf(io, program));
+    beginWaveLog(folder, program, versionOf(program));
     try runUntilWaiting();
     try expectFailed("That isn't an installed app.", "Nothing changed.");
     _ = try directory.dir.statFile(io, "other/app", .{});
@@ -1706,7 +1776,7 @@ test "what took the place of an app stays, and so does an app behind a linked wo
     const io = testing.io;
     const changed = "The folder of the app was changed.";
     // What happens to the folder after the question.
-    const Case = enum { other_folder, only_notes, other_name, linked_conf, no_program, long_conf, linked_work };
+    const Case = enum { other_folder, only_notes, new_conf, new_program, folder_as_program, program_stays_shut, other_name, linked_conf, no_program, long_conf, linked_work };
     for (std.enums.values(Case)) |case| {
         errdefer std.debug.print("after: {t}\n", .{case});
         var directory = std.testing.tmpDir(.{});
@@ -1719,12 +1789,23 @@ test "what took the place of an app stays, and so does an app behind a linked wo
         try installWaveLog(directory.dir, "apps/wave-log");
         const app = try directory.dir.openDir(io, "apps/wave-log", .{});
         defer app.close(io);
-        const asked = folderOf(io, program);
+        const asked = versionOf(program);
         switch (case) {
             .other_folder, .only_notes => {
                 // The old one stays somewhere, so that the new one can't get its number.
                 try directory.dir.rename("apps/wave-log", directory.dir, "old", io);
                 if (case == .other_folder) try installWaveLog(directory.dir, "apps/wave-log") else try directory.dir.createDirPath(io, "apps/wave-log");
+            },
+            // Another version came into the same folder.
+            .new_conf => try app.writeFile(io, .{ .sub_path = "app.conf", .data = "name = wave-log\nlanguage = zig\ntitle = New\n" }),
+            .new_program => try app.writeFile(io, .{ .sub_path = installed.program_name, .data = "two!", .flags = .{ .permissions = .executable_file } }),
+            .folder_as_program => {
+                try app.deleteFile(io, installed.program_name);
+                try app.createDirPath(io, installed.program_name);
+            },
+            .program_stays_shut => {
+                try app.deleteFile(io, installed.program_name);
+                try app.writeFile(io, .{ .sub_path = installed.program_name, .data = "one" });
             },
             .other_name => try app.writeFile(io, .{ .sub_path = "app.conf", .data = "name = tide-log\n" }),
             .linked_conf => {
@@ -1762,12 +1843,12 @@ test "an app stays while Store works, and goes once it has finished" {
         // The lock belongs to this opening of the folder, so it holds within one program too.
         const store = try holdWork(io, directory.dir);
         defer store.close(io);
-        beginWaveLog(folder, program, folderOf(io, program));
+        beginWaveLog(folder, program, versionOf(program));
         try runUntilWaiting();
         try expectFailed("Store is working on an app.", "Try again when it has finished.");
         _ = try directory.dir.statFile(io, "apps/wave-log/data/log", .{});
     }
-    beginWaveLog(folder, program, folderOf(io, program));
+    beginWaveLog(folder, program, versionOf(program));
     try runUntilWaiting();
     try testing.expectEqual(Phase.done, test_job.phase);
     try testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/wave-log", .{}));
@@ -1800,10 +1881,11 @@ test "a disk without room for the copy says how much it needs" {
 
 test "every message fits a line of the screen" {
     for ([_]anyerror{
-        error.NotTheDevice, error.NoFolder,   error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
-        error.NotRemovable, error.OthersGo,   error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
-        error.BadCopy,      error.NoCopy,     error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
-        error.NotAnApp,     error.ChangedApp, error.LinkedWork,  error.StoreBusy,    error.NoSpaceLeft, error.AptFailed,    error.Unexpected,
+        error.NotTheDevice,   error.NoFolder,   error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
+        error.NotRemovable,   error.OthersGo,   error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
+        error.BadCopy,        error.NoCopy,     error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
+        error.NotAnApp,       error.ChangedApp, error.LinkedWork,  error.StoreBusy,    error.NoSpaceLeft, error.AptFailed,    error.Unexpected,
+        error.ChangedPackage,
     }) |problem| {
         const reason = describe(problem);
         try testing.expect(reason.message.len > 0 and reason.message.len <= 38 and reason.note.len <= 38);

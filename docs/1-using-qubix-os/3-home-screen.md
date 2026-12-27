@@ -79,11 +79,11 @@ The menu has **Add to Home** or **Hide from Home**, **Favourite Key**, and **Rem
 ### Remove an App
 
 1. Select the app on Home or in All Apps, tap **Tab** and choose **Remove**.
-2. A question names the app and says what else goes. **Keep** is selected. Press **C** for Remove, then **Enter**.
+2. A question names the app. For an official app it also names its package, and other apps that go with it. **Keep** is selected. Press **C** for Remove, then **Enter**.
 3. For an official app, wait up to half a minute while Qubix OS checks what would go with it.
 4. [Type your password](2-first-steps.md#when-qubix-asks-for-your-password) if it is asked for.
 
-![The question says: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy.](../pictures/remove-question.png)
+![The question says: Remove Dice Cup? The package is dice-cup. It goes from the stock launcher too. All Apps keeps a copy.](../pictures/remove-question.png)
 
 | What You Remove | What Happens |
 | --- | --- |
@@ -93,7 +93,10 @@ The menu has **Add to Home** or **Hide from Home**, **Favourite Key**, and **Rem
 
 Esc stops the work until the app is being uninstalled. After that it can't stop.
 
-**`The folder of the app was changed.`** Something else took the place of the app after you chose Remove, such as a new version of it. Nothing was removed. If you still want to, choose Remove again.
+**`It has changed.`** A new version of the app came after you chose Remove. Nothing was removed. The question is about the new version now.
+
+**`The folder of the app was changed.`** The app isn't there any more, or it is damaged. Nothing was removed. Home leaves such an app out.
+[Store](6-apps/07-store.md#a-damaged-app) says how to repair or remove it.
 
 **`Store is working on an app.`** Wait until Store has finished, and choose Remove again.
 

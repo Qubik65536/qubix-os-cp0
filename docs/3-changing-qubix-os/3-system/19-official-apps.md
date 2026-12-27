@@ -51,9 +51,10 @@ once. Without a picture that can be read, the tile has Qubix's icon for the app'
 
 | The Question | The Work | The End of All Apps |
 | --- | --- | --- |
-| ![The screen asks: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy. The answers are Keep and Remove.](../../pictures/remove-question.png) | ![A bar is at 45%, with the text Making a Copy.](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark Removed.](../../pictures/all-apps-removed.png) |
+| ![The screen asks: Remove Dice Cup? The package is dice-cup. It goes from the stock launcher too. All Apps keeps a copy. The answers are Keep and Remove.](../../pictures/remove-question.png) | ![A bar is at 45%, with the text Making a Copy.](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark Removed.](../../pictures/all-apps-removed.png) |
 
-**Remove** is in the menu of a tile and in All Apps. It asks first, with **Keep** selected.
+**Remove** is in the menu of a tile and in All Apps. It asks first, with **Keep** selected. For an official app the question names the package, and the other
+apps that this package has.
 
 | App | What Remove Does |
 | --- | --- |
@@ -78,6 +79,7 @@ once. Without a picture that can be read, the tile has Qubix's icon for the app'
 | A copy is made when the Store couldn't bring the app back. | Removing must not lose an app for good. |
 | Without a good copy the app isn't removed. | An app with a missing or changed file couldn't come back whole. Only its settings files may differ. |
 | Qubix OS refuses when other packages would go too, and names them. | You chose one app. |
+| When the app has changed since the question, nothing goes and there is a new question. | You said yes to something else. |
 | Settings files of a removed app stay. | `apt` does the same everywhere. |
 | Enter on a removed app opens a menu instead of bringing it back. | Installing needs the password and takes a while. |
 
@@ -133,16 +135,20 @@ A job runs beside the screen. Until `apt` starts, Esc or an error leaves everyth
 
 1. **Look:** When the menu opens, `dpkg-query --search` finds the package that owns the desktop entry. Remove doesn't show when no package or more than one owns it,
    when the system needs the package, or when the package has the program or the service of the stock launcher.
-2. **Simulate:** `apt-get -s remove` says what would go. When that is more than the one package, the job stops and names the others.
+2. **Compare and Simulate:** The job finds the package again. When its name, its version or its other apps aren't what the question said, it stops, and the question comes
+   again with what is there now. `apt-get -s remove` says what would go. When that is more than the one package, the job stops and names the others.
 3. **Copy:** The job makes a copy if the app was there before Qubix OS or isn't in the Store's list (`~/.local/state/qubix/store/registry.json`). dpkg knows the package's files, fields,
    scripts and checksums. `tar` packs the files with owners, modes and links, `gzip` compresses them, and the job writes the `.deb`. The disk needs twice the
    size of the app, and 16 MB more.
 4. **Check the Copy:** `dpkg-deb` reads it back. Name, version and architecture must be right, each file must be in it, and the checksums must match. A
    settings file may differ from its checksum: the copy keeps what you wrote.
-5. **Remove:** `apt-get remove` runs as in the [Store](../4-apps/16-store.md), with [your password](08-password-prompt.md) if `sudo` wants it.
+5. **Remove:** `apt-get remove` runs as in the [Store](../4-apps/16-store.md), with [your password](08-password-prompt.md) if `sudo` wants it. After the copy and after the
+   password the job does step 2 once more, as `apt` has no option that keeps it to one package.
 
-**Bring Back** checks the copy, installs it with `apt-get install` and deletes it. An app that Qubix OS installed is a folder in `~/.local/share/qubix/apps`: it is
-moved out of there and then deleted. When that folder is a link, the job refuses.
+**Bring Back** checks the copy, installs it with `apt-get install --no-remove` and deletes it. `apt` stops when another package would have to go. An app that Qubix OS
+installed is a folder in `~/.local/share/qubix/apps`: it is moved out of there and then deleted. When that folder is a link, the job refuses. The question notes the
+folder, the `app.conf` and the program, each with its number on the disk, and the size, time and content. The job compares them before and after the move, so
+another version that came meanwhile stays, and the question comes again.
 
 **The copies** are in `~/.local/share/qubix/removed`, and only the user can read them:
 
