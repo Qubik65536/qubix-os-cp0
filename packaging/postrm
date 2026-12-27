@@ -3,21 +3,30 @@
 # and the stock launcher starts if nothing has the screen.
 set -e
 root=${DPKG_ROOT:-}
+# postinst and postrm have the same function. A test compares them.
+# Whose the file $1 is: ours as we wrote it, changed by someone, or of somebody else. Ours has our name in the first line, and in the second
+# the checksum of the rest. An older version wrote no checksum, so its file has no trace of one. In any other order someone was there.
+whose() {
+  if ! grep -q '^# By qubix-os' "$1"; then echo other
+  elif ! sed 1q "$1" | grep -q '^# By qubix-os'; then echo changed
+  elif [ "$(sed -n 2p "$1")" = "# Checksum: $(tail -n +3 "$1" | sha256sum | cut -d ' ' -f 1)" ]; then echo ours
+  elif grep -Eiq 'checksum|[0-9a-f]{64}' "$1"; then echo changed
+  else echo ours; fi
+}
 # The command qubix and prerm have this function too. A test compares them.
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
 if [ "$1" = remove ]; then
   ours="$root/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt"
-  if grep -qs '^# By qubix-os' "$ours"; then
-    # The second line has the checksum of what follows, unless an older version wrote it.
-    sum=$(sed -n '2s/^# Checksum: //p' "$ours")
-    if [ -n "$sum" ] && [ "$sum" != "$(tail -n +3 "$ours" | sha256sum | cut -d ' ' -f 1)" ]; then
-      echo "Someone changed $ours, so it stays. Delete it for the settings of Wi-Fi's maker."
-    else
+  if [ -e "$ours" ]; then
+    case "$(whose "$ours")" in
+    ours)
       rm -f "$ours"
       rmdir "${ours%/*}" 2>/dev/null && rmdir "${ours%/brcm/*}" 2>/dev/null || true
-    fi
+      ;;
+    changed) echo "Someone changed $ours, so it stays. Delete it for the settings of Wi-Fi's maker." ;;
+    esac
   fi
   # The sessions here aren't those of a system in another folder.
   if [ -n "$root" ]; then exit 0; fi

@@ -1590,7 +1590,8 @@ let shared_functions () =
       files
   in
   let same name files = check ("one rule: " ^ name) (List.length (List.sort_uniq compare (functions name files)) = 1) in
-  same "test_copy_runs" [ "qubix"; "prerm"; "postrm" ]
+  same "test_copy_runs" [ "qubix"; "prerm"; "postrm" ];
+  same "whose" [ "postinst"; "postrm" ]
 
 (* Who gets the screen when something fails: the launcher comes first, then what is saved about it. *)
 let launchers () =
@@ -2333,6 +2334,35 @@ let firmware () =
       put ours "# By qubix-os: an older version wrote this.\npower=0\n";
       ignore (triggered ());
       check "a file of an older version" (has "power=3\n");
+      ignore (script "postrm" [ "remove" ]);
+      put ours "# By qubix-os: the file of the same name in ../../brcm, with turns for Bluetooth.\npower=0\nbtc_mode=1\n";
+      ignore (script "postrm" [ "remove" ]);
+      check "removing takes that one away too" (not (Sys.file_exists (at ours)));
+      ignore (triggered ());
+      (* Someone wrote into the two lines at the top, or damaged them. With and without a changed setting it isn't ours to replace. *)
+      let first, checksum, rest =
+        match String.split_on_char '\n' (Files.read (at ours)) with first :: checksum :: rest -> (first, checksum, rest) | _ -> failwith "the file is short"
+      in
+      let text lines = String.concat "\n" lines in
+      List.iter
+        (fun (what, lines) ->
+          List.iter
+            (fun changed ->
+              let mine = text lines ^ changed in
+              List.iter
+                (fun (now, name, arguments) ->
+                  put given now;
+                  put ours mine;
+                  check (Printf.sprintf "%s: %s %s" what name (String.concat " " arguments)) (Str_find.contains (script name arguments) "Someone changed" && Files.read (at ours) = mine))
+                [ ("power=8\nbtc_mode=0\n", "postinst", [ "triggered"; "/usr/lib/firmware" ]); ("power=8\nbtc_mode=0\n", "postinst", [ "configure"; "0.1.0" ]);
+                  ("power=8\nbtc_mode=1\n", "postinst", [ "triggered"; "/usr/lib/firmware" ]); ("power=8\n", "postrm", [ "remove" ]) ])
+            [ ""; "mine=1\n" ])
+        [ ("a note above", "# My own." :: first :: checksum :: rest); ("an empty line above", "" :: first :: checksum :: rest); ("a note between", first :: "# My own." :: checksum :: rest);
+          ("the lines swapped", checksum :: first :: rest); ("a checksum at the end", (first :: rest) @ [ checksum; "" ]); ("a short checksum", first :: String.sub checksum 0 20 :: rest);
+          ("no checksum in its line", first :: "# Checksum:" :: rest); ("a checksum without its name", first :: ("# " ^ String.sub checksum 12 64) :: rest) ];
+      Sys.remove (at ours);
+      put given "power=4\nbtc_mode=0\n";
+      ignore (triggered ());
       put given "power=4\nbtc_mode=1\n";
       check "firmware with turns of its own" (Str_find.contains (triggered ()) restart && not (Sys.file_exists (at ours)));
       put ours "power=9\n";

@@ -155,7 +155,7 @@ The package takes 3 MB to download and 55 MB of storage.
 | A **Qubix** Tile in the Stock Launcher | It opens Qubix OS. |
 | Three User Services, and a Small Addition to That of the Stock Launcher | They make sure that only one launcher uses the screen at a time. |
 | A Service and a Script of the System, `qubix-leaving@.service` and `qubix-dark` | They count down the seconds while the device turns off, and make the screen dark when everything is saved. [How to turn off](3-home-screen.md#turn-off-or-restart) says when to use the power switch. The dark screen counts for the stock launcher and for commands too. |
-| One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. When an update brings new settings for Wi-Fi, this file is made again from them. If you change it yourself, it stays as you left it. |
+| One File in `/usr/lib/firmware/updates/brcm` | With it, Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on. When an update brings new settings for Wi-Fi, this file is made again from them. If you change it yourself, it stays as you left it, also when you only add a note at the top. |
 | A Rule in `/usr/share/polkit-1/rules.d/60-qubix.rules` | It lets [some things happen without a password](#what-programs-may-do-without-a-password). |
 
 **It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
