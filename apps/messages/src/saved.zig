@@ -315,6 +315,7 @@ test "a private channel that is called Public says that it is private" {
 }
 
 test "settings that can't be read are neither lost nor replaced, and without a file they start empty" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();

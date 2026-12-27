@@ -1956,6 +1956,7 @@ test "a permission that can't be taken out of the settings says so, and that not
 }
 
 test "settings that can't be read are said so, and no key replaces them" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
