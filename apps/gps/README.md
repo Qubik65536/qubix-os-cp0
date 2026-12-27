@@ -45,12 +45,15 @@ Receivers may also send GLL, VTG and ZDA. They repeat what RMC has, so the app d
 
 The two letters before the name are the system, such as `GP` for GPS or `GB` for BeiDou.
 When RMC is not valid or has no position, or GGA has the quality 0, there is no **fix**, which is a known position, and the live values go away.
+The same happens 5 seconds after the last RMC. Without GGA the values of GGA go away, and the position stays.
+
+A field that can't be right, such as a latitude without `N` or `S`, a quality that is no number, or February 30, counts as missing.
 
 ### Tracks
 
 - The distance is added up from every fix, in metres east and north of the first point. A lost fix starts a new stretch, and the gap adds nothing.
-- The track holds 4,096 points. When it is full, every second point goes, and from then on only half as many new ones are kept. So a long track keeps its shape, and
-  its newest point is always there.
+- The track holds 4,096 points. When it is full, every second point goes, and from then on only half as many new ones are kept, down to one of 64 fixes. So a long track keeps its
+  shape, its newest point is always there, and there is room for each new stretch.
 - The file is **GPX 1.1**, an XML format that map programs read. Each stretch is a `trkseg`, and each point has latitude, longitude, altitude and the time in UTC.
 
 The track is written when the recording stops, also when the app is closed or the system ends. The file has the mode `0600`, so other users of the device can't read it.
@@ -60,6 +63,7 @@ A **draft** covers what goes wrong. It is the same file in the state folder of t
 - **While it records,** GPS writes the draft every 5 minutes. A crash or a power cut costs what came after the last one.
 - **When `~/tracks` can't be written,** GPS writes the draft at once. The track stays on the screen until it is saved or discarded.
 - **At the next start,** GPS moves its drafts to `~/tracks` and says so. A draft that can't go there stays.
+- **Each recording has its own draft.** When the name is taken by a draft that still waits, the new one gets `-2`, and so on up to `-99`.
 
 ### In the Background
 
@@ -74,7 +78,7 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 | `~/.local/state/qubix/gps/` | It has the drafts of tracks that aren't in `~/tracks` yet. |
 | `~/.local/state/qubix/last-fix` | It has the last fix. |
 | `QUBIX_HARDWARE` | With `none`, as in the emulator, GPS neither switches power nor opens `/dev/serial0`, and `--check` says so. |
-| `QUBIX_GPS` | It names another port, or a file of sentences. It counts in the emulator too, as you chose it. GPS doesn't switch the power of such a port. A port keeps the speed that the system has set. A file is played one second at a time, and starts over at its end. |
+| `QUBIX_GPS` | It names another port, or a file of sentences. It counts in the emulator too, as you chose it. GPS doesn't switch the power of such a port. A port is locked too, and keeps the speed that the system has set. A file is played one second at a time, and starts over at its end. |
 
 ## Limits
 
@@ -89,6 +93,8 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 
 - After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If no sentence ever came, it says `The GPS says nothing.`, or `The GPS can't be read.` after
   more than 64 bytes. With `console=` for this port in `/proc/cmdline` it says `The port isn't free.`
+- When no new position comes for 5 s, the live values go away and the track gets a gap, also when other sentences still come.
+- When the port or file in `QUBIX_GPS` isn't there or can't be read, the screen names it. Enter tries again.
 - When the port cannot be opened, it says `There is no GPS.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`, or that another app has the lock.
 - In these cases Enter turns the power off, if no other app needs it, and starts again at step 1.
 - A track that cannot be saved gives a notification with the reason, such as `Not saved. ~/tracks is read-only.` A file that fails part way is removed. The track stays, and Enter tries again.

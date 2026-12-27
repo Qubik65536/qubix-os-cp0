@@ -54,12 +54,14 @@ it away: that is often your home.
 | What You See | What to Do |
 | --- | --- |
 | `Waiting for a Fix` | The receiver works, but doesn't know the position yet. Go outside. |
+| The speed and the position are gone after they were there. | No new position came for five seconds. The way has a gap there, and goes on with the next position. |
 | `The GPS says nothing.` or `No data. Is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
 | `The GPS can't be read.` | A GPS unit has to send at 115200 baud. Use only the cap or only the unit. |
 | `The port isn't free.` | Run `sudo raspi-config` in Terminal. In Interface Options, Serial Port, say no to the login shell and yes to the hardware. Then restart. |
 | `Another app reads the GPS.` | Quit the other app in the App Switcher, such as the official GPS app. Then press **Enter** in GPS. |
 | `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. Then press **Enter** in GPS. |
 | `There is no GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
+| `QUBIX_GPS names`, and that it isn't there or can't be read | You have set `QUBIX_GPS` to a file or port. Correct its path, or press **Enter** once it is there. |
 | `There are no points to save.` | There was no fix while you recorded. |
 | `Not saved.` and a reason | The track is still there, and `Unsaved` stands at the top. Make room or repair the folder `~/tracks`, and press **Enter**. |
 | `A track waits.` and a reason | A track of an earlier run still can't be saved. Remove the reason and open GPS again. |
