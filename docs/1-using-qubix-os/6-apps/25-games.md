@@ -59,7 +59,7 @@ Trace and Bank Shot start with a board called Classic. After it, **Enter** bring
 | **Enter a Code** | It opens the board with this code. |
 
 Each board has a code in the title, such as `H-0427`. Give it to a friend, who gets the same one. You can type `h427` too. The game remembers the board, your
-counts and your best.
+counts and your best. If the menu says `Not Saved` as soon as the game starts, the file with them is there but can't be read. The game leaves it alone and keeps nothing this time.
 
 ## Key Lab
 

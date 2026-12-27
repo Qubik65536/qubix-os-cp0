@@ -66,7 +66,7 @@ same on every computer. **Whoever changes the generator changes what all codes m
 **Enter** goes on to the next number of the tier when a board is done. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
 
 `~/.config/qubix/trace.conf` keeps the board that opens, the fewest steps for it, and for each tier how many are done and where it goes on. It is written only when one of these changes.
-A line that can't be read stays out. When saving fails, the menu and the end of the board say `Not Saved`. Behind other apps the system pauses the game.
+A line that nobody understands stays out. When saving fails, the menu and the end of the board say `Not Saved`, and the next key tries again. When the file is there but can't be read, the game starts anew, says `Not Saved` too and leaves the file alone. Behind other apps the system pauses the game.
 
 ## Limits
 

@@ -197,13 +197,17 @@ pub const File = struct {
     io: std.Io,
     path: []const u8,
 
-    /// The start of a new player when there is no file, or none that can be read.
-    pub fn load(self: File) Progress {
-        var buffer: [Progress.max_file_size]u8 = undefined;
-        return .parse(std.Io.Dir.cwd().readFile(self.io, self.path, &buffer) catch return .{});
+    /// The start of a new player when there is no file. One that can't be read is an error, and so is one that is longer than
+    /// any that the game writes: saving the start of it would lose the rest.
+    pub fn load(self: File) !Progress {
+        var buffer: [Progress.max_file_size + 1]u8 = undefined;
+        const text = std.Io.Dir.cwd().readFile(self.io, self.path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        return if (text.len > Progress.max_file_size) error.FileTooBig else .parse(text);
     }
 
+    /// A file that can't be read stays as it is.
     pub fn save(self: File, about: []const u8, progress: *const Progress) !void {
+        _ = try self.load();
         var buffer: [Progress.max_file_size]u8 = undefined;
         try kit.paths.replaceFile(self.io, self.path, progress.format(about, &buffer));
     }
@@ -214,21 +218,33 @@ pub const Keeper = struct {
     file: ?File = null,
     /// The first line of the file.
     about: []const u8 = "",
+    /// What the file has.
     saved: Progress = .{},
     is_unsaved: bool = false,
 
+    /// Without the file the game starts anew. It then keeps nothing until it is opened again, as nobody knows what is in the
+    /// file.
     pub fn load(self: *Keeper) Progress {
-        if (self.file) |file| self.saved = file.load();
+        const file = self.file orelse return self.saved;
+        self.saved = file.load() catch {
+            self.file = null;
+            self.is_unsaved = true;
+            return .{};
+        };
         return self.saved;
     }
 
-    /// Writes the file when something has changed.
+    /// Writes the file when something has changed, and also when the last time failed.
     pub fn keep(self: *Keeper, progress: *const Progress, is_done: bool) void {
         const file = self.file orelse return;
         const now = progress.kept(is_done);
         if (std.meta.eql(now, self.saved)) return;
+        file.save(self.about, &now) catch {
+            self.is_unsaved = true;
+            return;
+        };
         self.saved = now;
-        self.is_unsaved = if (file.save(self.about, &now)) false else |_| true;
+        self.is_unsaved = false;
     }
 };
 
@@ -316,7 +332,7 @@ test "a broken file gives what can be read, and never stops the game" {
     }
 }
 
-test "the file is saved and loaded, and a missing or wrong one gives a new start" {
+test "the file is saved and loaded, a missing one gives a new start, and one that can't be read stays" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -324,13 +340,23 @@ test "the file is saved and loaded, and a missing or wrong one gives a new start
     const length = try directory.dir.realPathFile(io, ".", &folder);
     var path: [1100]u8 = undefined;
     const file: File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/deep/game.conf", .{folder[0..length]}) };
-    try std.testing.expectEqualDeep(Progress{}, file.load());
+    try std.testing.expectEqualDeep(Progress{}, try file.load());
     const progress: Progress = .{ .level = .{ .tier = .easy, .number = 7 }, .best = 12 };
     try file.save("What a game keeps.", &progress);
-    try std.testing.expectEqualDeep(progress, file.load());
+    try std.testing.expectEqualDeep(progress, try file.load());
+    // One that is longer than any of the game.
+    const long = "hard 12 427\n#" ++ @as([Progress.max_file_size]u8, @splat('x'));
+    try directory.dir.writeFile(io, .{ .sub_path = "deep/game.conf", .data = long });
+    var keeper: Keeper = .{ .file = file };
+    try std.testing.expectEqualDeep(Progress{}, keeper.load());
+    keeper.keep(&progress, false);
+    try std.testing.expect(keeper.is_unsaved);
+    try std.testing.expectError(error.FileTooBig, file.save("What a game keeps.", &progress));
+    var text: [long.len + 1]u8 = undefined;
+    try std.testing.expectEqualStrings(long, try directory.dir.readFile(io, "deep/game.conf", &text));
     // A folder in its place can be neither read nor replaced.
     try directory.dir.createDirPath(io, "taken/inside");
     const taken: File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/taken", .{folder[0..length]}) };
-    try std.testing.expectEqualDeep(Progress{}, taken.load());
+    if (taken.load()) |_| return error.TestUnexpectedResult else |_| {}
     if (taken.save("What a game keeps.", &progress)) return error.TestUnexpectedResult else |_| {}
 }

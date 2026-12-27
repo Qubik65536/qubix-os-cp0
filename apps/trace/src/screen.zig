@@ -182,9 +182,14 @@ pub const Trace = struct {
         if (self.menu) |*menu| {
             self.menuKey(menu, event);
         } else if (event.is(.esc)) {
-            return if (event.repeat) .none else .quit;
+            if (event.repeat) return .none;
+            // A save that failed may work now.
+            self.keeper.keep(&self.progress, self.board.isComplete());
+            return .quit;
         } else self.boardKey(event);
         self.keeper.keep(&self.progress, self.board.isComplete());
+        // It may be saved only now, after a failure.
+        if (self.menu) |*menu| menu.is_unsaved = self.keeper.is_unsaved;
         return .none;
     }
 
@@ -416,6 +421,49 @@ test "the board and the counts are kept, and a broken file or a full disk never 
     try directory.dir.createDirPath(io, "trace.conf/inside");
     solveBoard(&again, .{ .tier = .easy, .number = 3 });
     try std.testing.expect(again.keeper.is_unsaved and again.board.isComplete());
+}
+
+test "scores that can't be read stay in their file, and those that couldn't be saved are saved later" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &folder);
+    var path: [1100]u8 = undefined;
+    const file: levels.File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/trace.conf", .{folder[0..length]}) };
+    const scores = "board H-0427\nbest 0\nhard 12 427\n";
+    var text: [2 * levels.Progress.max_file_size]u8 = undefined;
+    try directory.dir.writeFile(io, .{ .sub_path = "trace.conf", .data = scores });
+    try directory.dir.setFilePermissions(io, "trace.conf", .fromMode(0), .{});
+    // Nothing stops root.
+    if (directory.dir.readFile(io, "trace.conf", &text)) |_| return error.SkipZigTest else |_| {}
+    var trace: Trace = .{};
+    trace.load(file);
+    // M and Enter open the next board, and the game says that it keeps nothing.
+    _ = press(&trace, .{ .character = 'm' });
+    try std.testing.expect(trace.menu.?.is_unsaved);
+    _ = press(&trace, .{ .named = .enter });
+    try std.testing.expect(trace.progress.level.eql(.{ .tier = .easy, .number = 1 }));
+    solveBoard(&trace, .{ .tier = .easy, .number = 1 });
+    try std.testing.expect(trace.keeper.is_unsaved);
+    try directory.dir.setFilePermissions(io, "trace.conf", .fromMode(0o600), .{});
+    // Also when it can be read again: this game never saw what is in it.
+    solveBoard(&trace, .{ .tier = .easy, .number = 2 });
+    try std.testing.expectEqualStrings(scores, try directory.dir.readFile(io, "trace.conf", &text));
+
+    // The next game has them. A save that fails is tried again with the next key.
+    var again: Trace = .{};
+    again.load(file);
+    try std.testing.expectEqual(12, again.progress.done[@backingInt(levels.Tier.hard)]);
+    try directory.dir.setFilePermissions(io, ".", .fromMode(0o500), .{});
+    solveBoard(&again, .{ .tier = .hard, .number = 427 });
+    try directory.dir.setFilePermissions(io, ".", .fromMode(0o700), .{});
+    try std.testing.expect(again.keeper.is_unsaved);
+    try std.testing.expectEqualStrings(scores, try directory.dir.readFile(io, "trace.conf", &text));
+    _ = press(&again, .{ .character = 'm' });
+    try std.testing.expect(!again.keeper.is_unsaved);
+    try std.testing.expectEqual(13, (try file.load()).done[@backingInt(levels.Tier.hard)]);
 }
 
 test "random keys keep the trace on the board, and undo leads back to the start" {

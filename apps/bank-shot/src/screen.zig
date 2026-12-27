@@ -261,6 +261,8 @@ pub const BankShot = struct {
             return .quit;
         } else self.arenaKey(event);
         self.keeper.keep(&self.progress, self.arena.isComplete());
+        // It may be saved only now, after a failure.
+        if (self.menu) |*menu| menu.is_unsaved = self.keeper.is_unsaved;
         return .none;
     }
 
@@ -574,6 +576,51 @@ test "the rover renders facing every way, in both themes" {
             test_bank_shot.render(&test_canvas, context);
         }
     }
+}
+
+test "scores that can't be read stay in their file, and those that couldn't be saved are saved later" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &folder);
+    var path: [1100]u8 = undefined;
+    const file: levels.File = .{ .io = io, .path = try std.fmt.bufPrint(&path, "{s}/bank-shot.conf", .{folder[0..length]}) };
+    const scores = "board H-0427\nbest 0\nhard 12 427\n";
+    var text: [2 * levels.Progress.max_file_size]u8 = undefined;
+    try directory.dir.writeFile(io, .{ .sub_path = "bank-shot.conf", .data = scores });
+    try directory.dir.setFilePermissions(io, "bank-shot.conf", .fromMode(0), .{});
+    // Nothing stops root.
+    if (directory.dir.readFile(io, "bank-shot.conf", &text)) |_| return error.SkipZigTest else |_| {}
+    var bank_shot: BankShot = .{};
+    bank_shot.load(file);
+    // M and Enter open the next board, and the game says that it keeps nothing.
+    _ = press(&bank_shot, .{ .character = 'm' });
+    try std.testing.expect(bank_shot.menu.?.is_unsaved);
+    _ = press(&bank_shot, .{ .named = .enter });
+    try std.testing.expect(bank_shot.progress.level.eql(.{ .tier = .easy, .number = 1 }));
+    solveArena(&bank_shot, .{ .tier = .easy, .number = 1 });
+    try std.testing.expect(bank_shot.keeper.is_unsaved);
+    try directory.dir.setFilePermissions(io, "bank-shot.conf", .fromMode(0o600), .{});
+    // Also when it can be read again: this game never saw what is in it.
+    solveArena(&bank_shot, .{ .tier = .easy, .number = 2 });
+    try std.testing.expectEqualStrings(scores, try directory.dir.readFile(io, "bank-shot.conf", &text));
+
+    // The next game has them. A save that fails is tried again with the next key.
+    var again: BankShot = .{};
+    again.load(file);
+    try std.testing.expectEqual(12, again.progress.done[@backingInt(levels.Tier.hard)]);
+    try directory.dir.setFilePermissions(io, ".", .fromMode(0o500), .{});
+    solveArena(&again, .{ .tier = .hard, .number = 427 });
+    // The last beam lands.
+    while (again.tickInterval()) |interval| again.tick(interval);
+    try directory.dir.setFilePermissions(io, ".", .fromMode(0o700), .{});
+    try std.testing.expect(again.keeper.is_unsaved);
+    try std.testing.expectEqualStrings(scores, try directory.dir.readFile(io, "bank-shot.conf", &text));
+    _ = press(&again, .{ .character = 'm' });
+    try std.testing.expect(!again.keeper.is_unsaved);
+    try std.testing.expectEqual(13, (try file.load()).done[@backingInt(levels.Tier.hard)]);
 }
 
 test "random keys keep the rover on open floor and count each receiver once" {
