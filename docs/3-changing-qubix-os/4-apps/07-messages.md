@@ -19,7 +19,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 
 ## What It Does Now
 
-- **The radio** is that of the cap that is plugged in. Every title names it: `LoRa` or `Sub-GHz`. Without a cap it says `Messages`. In an emulator no
+- **The radio** is that of the cap that is plugged in. Every title names it: `LoRa` or `Sub-GHz`. Without a cap it says `Messages`, and Chat says what to put on. It tells a cap that is missing from one that is busy, has no power, may not be used by this user, or isn't the one that was asked for. In an emulator no
   real radio is used, unless [`QUBIX_HARDWARE`](README.md#samples-for-hardware-that-isnt-there) allows it.
 - **The title** also says `Open` or `Private`, in Chat and in Talk. The name of the channel stands in front of the draft, and in Talk in the first row.
 - **Chat** shows the last five lines of the conversation. `24/120 B` counts the bytes of the text that you write. A Chinese character takes three.

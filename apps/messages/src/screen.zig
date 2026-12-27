@@ -71,6 +71,8 @@ pub const banner_ms = 5000;
 pub const talk_limit_ms = 30_000;
 const notice_ms = 4000;
 
+pub const no_radio_title = "There is no radio.";
+
 /// The notices. Each must fit beside the byte count of a full draft.
 const no_radio = "This needs a radio cap.";
 const radio_failed = "The radio doesn't answer.";
@@ -234,6 +236,7 @@ pub const Messages = struct {
     link: ?links.Link = null,
     /// Why there is no radio, for the screen, when more is known than that.
     problem: ?[]const u8 = null,
+    problem_title: []const u8 = no_radio_title,
     /// The simulated peer, which needs the time as much as the app.
     peer: ?*Peer = null,
     /// The microphone, the codec and the speaker. Null in tests of the rest.
@@ -999,7 +1002,11 @@ pub const Messages = struct {
     fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const column = ui.column().grow().gap(.small).paddingX(.small);
         if (self.totalLines() == 0) {
-            if (self.link == null) return ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap or the CC1101 cap." }).grow();
+            if (self.link == null) return column.children(.{
+                ui.text(self.problem_title).color(.text),
+                // Closer than usual, as a missing permission takes four lines.
+                ui.text(self.problem orelse "Put on the LoRa Cap or the CC1101 Cap.").wrap().color(.name),
+            });
             _ = column.child(ui.text("There are no texts yet."));
             if (self.channel() != channels.open_id) return column.child(ui.text("Only members can read this channel."));
             // An older one is on another frequency, and nothing else would tell why it stays silent.

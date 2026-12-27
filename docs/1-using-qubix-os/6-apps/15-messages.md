@@ -28,6 +28,11 @@ same cap. A **private channel** with a password is only for those who know it. T
 
 ### Connect the Cap
 
+Messages needs one of two caps, and finds out itself which one is on:
+
+- the **LoRa Cap**, `Cap-LoRa-1262`, for LoRa, or
+- the **CC1101 Cap**, `Cap-CC1101`, for Sub-GHz.
+
 1. Check that Messages is made for the place where you are: the USA and Canada, the countries of the EU, Australia, or New Zealand. **Don't send anywhere else.**
 2. Turn the device off.
 3. Screw the right antenna on the cap, as in the table below, and plug the cap in.
@@ -280,7 +285,11 @@ These are rough values from the datasheets of the radios.
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
 | `Radio Stopped: Press Enter`, or `Press Space` | The radio didn't do what it was told. Messages sends nothing until it works again. Press the key to set it up again. Your draft stays. |
 | `The radio still fails.` | Turn the device off, push the cap on, and start again. |
-| `Another app uses the cap.` | Only one app can use the radio at a time. Quit the other one in the [App Switcher](../3-home-screen.md#switch-between-apps), such as Listener or NFC, and open Messages again. |
+| `There is no radio.` | No cap answers. Turn the device off, put on the LoRa Cap (`Cap-LoRa-1262`) or the CC1101 Cap (`Cap-CC1101`), and start again. If a cap is on, push it on firmly. If the screen names `/dev/spidev0.1`, do what it says there instead. |
+| `This is the CC1101 Cap.` | A file such as `.profile` sets `QUBIX_MESSAGES_RADIO` to `lora`. Remove the line, or put on the LoRa Cap. |
+| `The cap has no power.` | Turn the device off, push the cap on, and start again. |
+| `You may not use the radio.` | Your user may not open the file that the screen names. `ls -l` with its name says for which group it is. Type `sudo usermod -aG`, that group and your user name in Terminal, and restart. |
+| `The cap is busy.`, and `Another app uses the cap.` | Only one app can use the radio at a time. Quit the other one in the [App Switcher](../3-home-screen.md#switch-between-apps), such as Listener or NFC, and open Messages again. |
 | `Your settings can't be read.`, or `Can't Read Settings: Unsaved` | Messages opened without your channels, your name and your region. They are still in their file, and nothing is saved over them. What you change now is gone when you close Messages. Open it again. If it still says so, type `sudo chown $USER ~/.config/qubix/messages.conf` in Terminal: the file may belong to another user of the device. |
 | `Your last word wasn't sent.` | You left the channel, changed the region or closed Talk while the end of your turn was still waiting. It only goes to those whom you spoke to, so Messages threw it away. Go back and say it again. |
 | `Region Changed: Not Sent` | The text waited while you chose another region. Write it again. |
@@ -302,7 +311,7 @@ These are rough values from the datasheets of the radios.
 | `Wait, 8 texts are going out.` | Wait until some have arrived. |
 | You see `Wait`, a number of minutes and `for airtime.` | You have sent as long as the rules allow. Wait. Closing Messages doesn't make it shorter. |
 | `2 Lost` | Two pieces of speech of 0.16 seconds each didn't arrive. Go nearer. |
-| You see a message about GPIO22 or GPIO26. | You used NFC before. Restart the device. |
+| `The cap is busy.`, and a message about GPIO22 or GPIO26 | You used NFC before. Restart the device. |
 
 `/usr/lib/qubix/qubix-messages --check` in Terminal says what it finds.
 
@@ -326,7 +335,7 @@ These are rough values from the datasheets of the radios.
 - **The same region:** Devices only hear each other when they have the same region.
 - **Limits:** A text has up to 120 letters in a private channel, or 40 Chinese characters. In Public it has 116 with LoRa, whatever your name is. With Sub-GHz it has 56 without a name, and a
   name takes its letters and one more: as Maker you have 50. Letters with an accent, Chinese and emoji count as two to four. The number over the text field shows it. You can be in 8 private channels.
-- **Hardware:** Messages needs a [cap](../../glossary.md#on-the-device): the LoRa cap or the CC1101 cap. Without one you can only look at it.
+- **Hardware:** Messages needs a [cap](../../glossary.md#on-the-device): the LoRa Cap (`Cap-LoRa-1262`) or the CC1101 Cap (`Cap-CC1101`). Without one you can only look at it.
 
 ## Not Yet
 

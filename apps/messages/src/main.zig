@@ -32,14 +32,15 @@ const cc1101 = @import("cc1101.zig");
 const codec = @import("codec.zig");
 const ledger = @import("ledger.zig");
 const links = @import("link.zig");
-const Messages = @import("screen.zig").Messages;
 const Peer = @import("peer.zig").Peer;
 const Radio = @import("radio.zig").Radio;
 const relays = @import("relay.zig");
 const saved = @import("saved.zig");
+const screen = @import("screen.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
 const Sound = @import("voice.zig").Sound;
+const Messages = screen.Messages;
 
 // Too large for the stack, with the conversation. The radios must stay in place, since the
 // links point to them.
@@ -56,6 +57,8 @@ var lora_found: sx1262.Found = .{};
 var sub_ghz_found: cc1101.Found = .{};
 var problem_buffer: [200]u8 = undefined;
 
+const no_cap_in_emulator = "QUBIX_LORA_SIM=peer tries Messages without a cap.";
+const no_simulation = "The simulated radio can't use its folder. See QUBIX_LORA_SIM.";
 const unknown_radio = "QUBIX_MESSAGES_RADIO is lora or sub-ghz. With another word no radio is used.";
 /// For the screen of the app and of a game, which have no room for all words.
 const unknown_region = "QUBIX_LORA_REGION names no region, so nothing is sent. qubix-messages --check lists all.";
@@ -207,11 +210,24 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
         error.Unsupported => null,
         error.InUse => kit.caps.in_use,
         error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
-        error.NoRadio, error.RadioStuckBusy => "No radio answers. Turn the device off, push the LoRa cap or the CC1101 cap on and start again.",
-        error.OtherCap => "This is the CC1101 cap, and QUBIX_MESSAGES_RADIO asks for LoRa. Leave it out, or turn the device off and change the cap.",
-        error.PinTaken => "GPIO22 or GPIO26 is in use. After an NFC app, sudo dtoverlay -r spi0-spidev2-gpio22-overlay frees it.",
+        error.NoRadio, error.RadioStuckBusy => "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).",
+        error.OtherCap => "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262). QUBIX_MESSAGES_RADIO asks for it.",
+        error.PinTaken => "Restart the device. An app such as NFC has left GPIO22 or GPIO26 in use.",
         error.GpioUnavailable => kit.caps.deviceProblem(io, "/dev/gpiochip0", "", &problem_buffer),
         else => kit.caps.deviceProblem(io, path, kit.caps.spi_missing, &problem_buffer),
+    };
+}
+
+/// What is wrong, in a few words above `problemOf`. A cap that is there but busy isn't missing.
+fn titleOf(err: anyerror, problem: ?[]const u8) []const u8 {
+    const text = problem orelse return "An emulator has no radio.";
+    if (std.mem.eql(u8, text, kit.caps.in_use)) return "The cap is busy.";
+    if (std.mem.startsWith(u8, text, "There is no permission")) return "You may not use the radio.";
+    return switch (err) {
+        error.PinTaken => "The cap is busy.",
+        error.OtherCap => "This is the CC1101 Cap.",
+        error.NoPower => "The cap has no power.",
+        else => screen.no_radio_title,
     };
 }
 
@@ -392,7 +408,10 @@ pub fn main(init: std.process.Init) !void {
         }
         if (simulatedRadio(init.io, environment, place, id, options)) |radio| {
             messages.link = .init(.{ .simulated = radio }, id, options, 0);
-        } else |err| std.log.info("can't use {s} for the simulated radio: {t}", .{ place, err });
+        } else |err| {
+            std.log.info("can't use {s} for the simulated radio: {t}", .{ place, err });
+            messages.problem = no_simulation;
+        }
     } else if (openRadio(init.io, environment, path, wanted, options.region orelse options.listens_in)) |radio| {
         if (radio == .sub_ghz) options.kind = .sub_ghz;
         // Without a place for it the record can't be kept, which counts as a full hour.
@@ -401,7 +420,9 @@ pub fn main(init: std.process.Init) !void {
         messages.now_ms = steadyClock(init.io);
         messages.link = .init(radio, id, options, messages.now_ms);
     } else |err| {
-        messages.problem = problemOf(init.io, path, err);
+        const problem = problemOf(init.io, path, err);
+        messages.problem_title = titleOf(err, problem);
+        messages.problem = problem orelse no_cap_in_emulator;
         // Nothing is there that needs it.
         power.off();
     }
@@ -438,6 +459,36 @@ test "about a word that is no region the check names all of them, and the screen
     messages = .{ .problem = unknown_region };
     defer messages = .{};
     try std.testing.expect(messages.fits());
+}
+
+test "a radio that isn't there says what is wrong, what to put on, and fits the screen" {
+    defer messages = .{};
+    const title = struct {
+        fn of(err: anyerror) []const u8 {
+            const problem = problemOf(std.testing.io, "/dev/spidev9.9", err);
+            messages = .{ .problem = problem orelse no_cap_in_emulator, .problem_title = titleOf(err, problem) };
+            return messages.problem_title;
+        }
+    }.of;
+    for ([_]struct { anyerror, []const u8, []const u8 }{
+        .{ error.NoRadio, "There is no radio.", "(Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101)" },
+        .{ error.FileNotFound, "There is no radio.", "/dev/spidev9.9 is missing." },
+        .{ error.InUse, "The cap is busy.", "Quit it in the App Switcher" },
+        .{ error.PinTaken, "The cap is busy.", "Restart the device." },
+        .{ error.OtherCap, "This is the CC1101 Cap.", "put on the LoRa Cap (Cap-LoRa-1262)" },
+        .{ error.Unsupported, "An emulator has no radio.", "QUBIX_LORA_SIM=peer" },
+    }) |case| {
+        const err, const expected, const part = case;
+        try std.testing.expectEqualStrings(expected, title(err));
+        try std.testing.expect(std.mem.indexOf(u8, messages.problem.?, part) != null);
+        try std.testing.expect(messages.fits());
+    }
+    const no_permission = "There is no permission for /dev/spidev0.1. See its group with ls -l and add yours with sudo usermod.";
+    try std.testing.expectEqualStrings("You may not use the radio.", titleOf(error.AccessDenied, no_permission));
+    for ([_][]const u8{ unknown_radio, no_simulation, no_permission }) |problem| {
+        messages = .{ .problem = problem };
+        try std.testing.expect(messages.fits());
+    }
 }
 
 test "a radio of the environment that isn't known is an error, and no radio is looked for" {
