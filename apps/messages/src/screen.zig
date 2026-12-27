@@ -1173,6 +1173,18 @@ pub const Messages = struct {
         kit.ui.draw(self, canvas, context);
     }
 
+    /// Whether every part has its room on the screen now, for the tests.
+    pub fn fits(self: *const Messages) bool {
+        const Screen = struct {
+            var canvas: kit.Canvas = .{};
+        };
+        const theme = kit.BuiltInTheme.default.load();
+        var ui: kit.Ui = .begin(&Screen.canvas, .{ .theme = &theme, .status = .{} });
+        self.view(&ui);
+        ui.end();
+        return ui.problem == null and !ui.overflowed;
+    }
+
     /// Puts the app in the state of a design sketch, for the pictures of the documents. The
     /// radio is simulated and hears nothing.
     pub fn showExample(self: *Messages, example: Example) void {

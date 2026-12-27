@@ -257,6 +257,7 @@ These are rough values from the datasheets of the radios.
 | `Old` beside a text, or `Old Text: Is It a Copy?` | It was written more than 10 minutes ago. Someone may have recorded it and sent it again, or a clock is wrong. |
 | `The radio doesn't answer.` | Turn the device off, push the cap on, and start again. If you pressed **L**, Messages only listens all the same. |
 | `This needs a radio cap.` | Connect a cap, as above. |
+| You see a message about `QUBIX_LORA_REGION`. | A file such as `.profile` sets this variable to a word that Messages doesn't know. Remove the line, or write one of the words that `/usr/lib/qubix/qubix-messages --check` lists. |
 | You see a message about `QUBIX_MESSAGES_RADIO`. | A file such as `.profile` sets this variable to a word that Messages doesn't know. Remove the line, or write `lora` or `sub-ghz`. |
 | Someone with the official app doesn't get your texts, or you don't get theirs. | Their app is probably too old. [Update it](#write-with-the-official-apps), and compare the region with the table there. Go nearer: Public has to send with little power in North America. |
 | `Private channels are paused.`, or `Public texts are paused.` | Here Messages hears [either Public or the private channels](#good-to-know). From now on it hears the kind that you have open. |

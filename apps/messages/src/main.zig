@@ -9,8 +9,9 @@
 //!     QUBIX_LORA_SIM=<folder>    copies of the app that share the folder hear each other
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
 //!     QUBIX_LORA_SPI=/dev/spidev0.1    where the radio is
-//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe or australia. With a real radio the user
-//!                                still confirms it, and with any other word nothing is sent
+//!     QUBIX_LORA_REGION=europe    the region for this run: north-america, europe, australia, new-zealand or
+//!                                north-america-amateur. With a real radio the user still confirms it, and with any other
+//!                                word nothing is sent
 //!     QUBIX_LORA_SETTINGS=sf9-125    for the private channels of the simulated radio alone: the spreading factor
 //!                                and the bandwidth in kHz
 //!
@@ -56,7 +57,15 @@ var sub_ghz_found: cc1101.Found = .{};
 var problem_buffer: [200]u8 = undefined;
 
 const unknown_radio = "QUBIX_MESSAGES_RADIO is lora or sub-ghz. With another word no radio is used.";
-const unknown_region = "QUBIX_LORA_REGION is north-america, europe or australia. With another word nothing is sent.";
+/// For the screen of the app and of a game, which have no room for all words.
+const unknown_region = "QUBIX_LORA_REGION names no region, so nothing is sent. qubix-messages --check lists all.";
+/// It names every word that is known, so a new region can't be missing here.
+const known_regions = blk: {
+    const all = std.enums.values(airtime.Region);
+    var words: []const u8 = all[0].key();
+    for (all[1..], 2..) |region, count| words = words ++ (if (count == all.len) " or " else ", ") ++ region.key();
+    break :blk "QUBIX_LORA_REGION is " ++ words ++ ". With another word nothing is sent.";
+};
 const unreadable_settings = "The settings of Messages can't be read. It saves nothing over them, and has no channels, name or region until it can.";
 
 /// The radio that the environment asks for, or null when it leaves the choice to the app. A word that isn't a radio is an error:
@@ -254,7 +263,7 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
     const programs = environment.get("PATH") orelse "";
     const asked = regionFor(environment, kept);
     if (messages.file.is_unreadable) out.line("settings", "{s}", .{unreadable_settings});
-    if (std.meta.isError(asked)) out.line("region", "{s}", .{unknown_region});
+    if (std.meta.isError(asked)) out.line("region", "{s}", .{known_regions});
     const chosen = asked catch null;
     // This only receives, so without a region it listens somewhere.
     const region = chosen orelse airtime.Region.default;
@@ -415,6 +424,20 @@ test "a region of the environment is for one run, and one that isn't known is an
         try environment.put("QUBIX_LORA_REGION", name);
         try std.testing.expectError(error.UnknownRegion, regionFor(&environment, .europe));
     }
+}
+
+test "about a word that is no region the check names all of them, and the screen says where" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    for (std.enums.values(airtime.Region)) |region| {
+        try std.testing.expect(std.mem.indexOf(u8, known_regions, region.key()) != null);
+        try environment.put("QUBIX_LORA_REGION", region.key());
+        try std.testing.expectEqual(region, (try regionFor(&environment, null)).?);
+    }
+    try std.testing.expectEqualStrings("QUBIX_LORA_REGION is north-america, europe, australia, new-zealand or north-america-amateur. With another word nothing is sent.", known_regions);
+    messages = .{ .problem = unknown_region };
+    defer messages = .{};
+    try std.testing.expect(messages.fits());
 }
 
 test "a radio of the environment that isn't known is an error, and no radio is looked for" {
