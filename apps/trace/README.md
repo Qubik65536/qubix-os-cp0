@@ -25,10 +25,30 @@ end of the trace flashes for 150 ms, the only time that the app asks for [ticks]
 **Space** takes the last cell back, and a contact with it. The title counts the contacts, such as `Trace H-0427 1/5`. After the last one the board takes no more moves, but Space still works. The bar then shows
 your steps and **par**, the steps of the shortest trace, as in `Done in 40. Par 31.`
 
-## The Generator
+## How the Boards Are Made
 
-It lays chips in groups of up to three, and then the start and the contacts. **The solver** looks for the shortest trace that touches all contacts and never crosses itself, a chip or the edge. It tries every trace of the
-least possible length, then those that are a step longer, and so on. So each board has a solution, and par is exact. If a board isn't good enough for its tier, the next attempt makes another one.
+Classic is the only board made by hand. [generator.zig](src/generator.zig) makes all others when they are opened, 9,999 for each tier. Trace has no computer player. All that is random is in the making of a board, and nothing is random while you play.
+
+### From a Code to a Board
+
+`make` gets a `Level`, which is a tier and a number. It makes one attempt after the other, until a board is good enough for the tier. `Random.init` in [levels.zig](src/levels.zig) builds the seed of each attempt from the letter of the tier,
+the number of the board and the number of the attempt, and takes nothing from the clock. One attempt, `attemptAt`, has these steps:
+
+1. `placeChips` lays chips in groups of up to three, in eight shapes, at random places.
+2. `placeContacts` chooses free cells for the start and the contacts. Up to 3 free cells that the start can't reach become chips too. With more of them the attempt fails.
+3. `greedy` draws a trace that always goes to the nearest contact. If that works too well for the tier, the attempt fails.
+4. **The solver**, `Search`, looks for the shortest trace. Its length is **par**.
+5. The board is measured, and compared with the `Recipe` of its tier.
+
+### The Solver
+
+It looks for the shortest trace that touches all contacts and never crosses itself, a chip or the edge. It tries every trace of the least possible length, then those that are a step longer, and so on. This is called iterative deepening. The first
+trace that it finds is a shortest one, so par is exact. **Only a board with such a trace is used, so each one can be solved.**
+
+`Field` keeps the search short. It knows the way from each cell to each contact around the chips, and the shortest tour through each set of contacts, as if the trace could cross itself. The real trace is never shorter.
+So the solver leaves a cell at once when even this tour would be too long from there.
+
+### What Makes a Board Hard
 
 | What a Board Must Have | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
@@ -39,7 +59,8 @@ least possible length, then those that are a step longer, and so on. So each boa
 | Steps That It Loses by Not Crossing Itself | 0 | 0 | 2 | 3 |
 | Steps Lost by Going to the Nearest Contact | It must work. | 2, or it gets stuck. | 6, or it gets stuck. | 12, or it gets stuck. |
 
-In every tier the start and the contacts are at least 3 cells apart, the contacts aren't in one line, and no free cell is closed off. These are the averages of all 9999 boards of each tier:
+In every tier the start and the contacts are at least 3 cells apart, the contacts aren't in one line, and no free cell is closed off. The numbers of a tier aren't sorted: `H-0006` has a par of 41, and `H-0008` one of 30.
+These are the averages of all 9999 boards of each tier (Dec 27, 2026):
 
 | Measured | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
@@ -47,9 +68,30 @@ In every tier the start and the contacts are at least 3 cells apart, the contact
 | Corners | 6.7 | 10.4 | 14.3 | 17.4 |
 | Steps Lost by Not Crossing Itself | 0.2 | 0.7 | 2.9 | 4.6 |
 | Boards Where the Nearest Contact Leads Nowhere | 0% | 68% | 97% | 99.9% |
+| Attempts for One Board | 1.7 | 3.3 | 22 | 116 |
 
-**The work has a limit**, so that a board never keeps you waiting. The solver tries at most 1,500 cells in one attempt and 400,000 for one board, in at most 900 attempts. If that isn't enough, the code gets one of 16 boards that
-are known to be good. That happens to 8 of the 9999 Expert boards, and to none of the others.
+**An example** is `H-0427`. Its first attempt was good. `s` is the start:
+
+```text
+##........s....
+...#...#....##.
+.o.##..#.......
+.....o.#o......
+...o..##..###o.
+......#######..
+.#...#######...
+```
+
+The solver needed 194 cells for it. Par is 31, with 15 corners, and 2 of the steps are lost by not crossing itself. Who always goes to the nearest contact gets stuck. This is the solution:
+`↓↓→→→→↓↓←↑←←←←←↑↑↑←←↓↓↓←↓←←↑←↑←`
+
+### When the Work Reaches Its Limit
+
+The solver tries at most 1,500 cells in one attempt and 400,000 for one board, in at most 900 attempts. A board that needs more in one attempt is given up, and the next attempt makes another one. The work is counted and not timed, so
+a slow device stops at the same place as a fast computer, and a code means the same board on both.
+
+When all of this isn't enough, `fallback` takes one of 16 boards of the tier, which are listed in `good_numbers` and good at the first attempt. The number of the board chooses it. That happens to 8 of the 9999 Expert boards, and to none of the
+others. So `X-0831` is the same board as `X-1471`. Whoever changes a recipe must find new good numbers. A test makes them all, and fails if one isn't good.
 
 | Time for One Board on a Mac | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
@@ -60,10 +102,10 @@ This is a release build with safety checks. On the device 60 boards of the tier 
 
 ## Codes, the Menu and the File
 
-A code such as `H-0427` is a tier and a number from 1 to 9999: `E` is Easy, `N` Normal, `H` Hard and `X` Expert. A board comes from its code alone, with random numbers of our own (SplitMix64), so it is the
-same on every computer. **Whoever changes the generator changes what all codes mean.** A test with known codes says so.
+A code such as `H-0427` is a tier and a number from 1 to 9999: `E` is Easy, `N` Normal, `H` Hard and `X` Expert. A board comes from its code alone, with random numbers of our own (SplitMix64), as those of a
+standard library may change. So it is the same on every computer. **Whoever changes the generator changes what all codes mean.** A test with known codes says so.
 
-**Enter** goes on to the next number of the tier when a board is done. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
+**Enter** goes on to the next number of the tier when a board is done, and after 9999 comes 1. Everyone begins a tier with number 1. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
 
 `~/.config/qubix/trace.conf` keeps the board that opens, the fewest steps for it, and for each tier how many are done and where it goes on. It is written only when one of these changes.
 A line that nobody understands stays out. When saving fails, the menu and the end of the board say `Not Saved`, and the next key tries again. When the file is there but can't be read, the game starts anew, says `Not Saved` too and leaves the file alone. Behind other apps the system pauses the game.
