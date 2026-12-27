@@ -74,6 +74,8 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 | The snake slides from tile to tile, and its pattern moves along with it. | Steps of a whole tile look rough at the slow speed. |
 | The eyes look to the next turn. | You see that your key counted before the snake turns. |
 | Two turns can wait. A third one, or one straight back, is ignored. | A quick turn around works within one step, and turning straight back by mistake never ends the game. |
+| The snake waits 0.45 s before it goes, and a turn ends the wait. | You see where it starts, and who is ready isn't held up. |
+| After a full field the snake starts small again, and the points go on. | A good game has no end that you didn't cause. The field stays, as the best score is for it. |
 | The snake stops for 80 ms before a crash. | A turn that comes a moment late still counts. |
 | Holding the direction hurries. | A long way to the food isn't boring. Space stays for the pause. |
 | The star loses a point with each step, not with time. | It is as fair at Slow as at Fast, and a hurry costs nothing. |

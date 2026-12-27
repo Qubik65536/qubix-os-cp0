@@ -19,6 +19,8 @@ const BONUS_EVERY: u32 = 5;
 pub const BONUS_STEPS: u32 = 45;
 /// What a bonus is worth at least. Each step that is left adds a point.
 const BONUS_POINTS: u32 = 15;
+/// More rounds than this have no room in the title.
+const MOST_ROUNDS: u32 = 999;
 /// Turns that wait for their step. With two, a quick turn around fits into one step.
 const MAX_TURNS: usize = 2;
 
@@ -45,7 +47,7 @@ impl Bonus {
 pub enum End {
     Wall,
     Itself,
-    /// No tile is left: the game is won.
+    /// No tile is left: the round is won, and the next one can begin.
     Full,
 }
 
@@ -69,6 +71,9 @@ pub struct Game {
     vacated: Option<Cell>,
     food: Option<Food>,
     bonus: Option<Bonus>,
+    /// Counts from 1. A full field ends a round.
+    round: u32,
+    /// In all rounds.
     eaten: u32,
     score: u32,
     steps: u32,
@@ -87,18 +92,14 @@ impl Game {
             vacated: None,
             food: None,
             bonus: None,
+            round: 1,
             eaten: 0,
             score: 0,
             steps: 0,
             end: None,
             random,
         };
-        for back in 0..START_LENGTH as i32 {
-            let cell = Cell::new(START.x - back, START.y);
-            game.body.push_back(cell);
-            game.covered[cell.index()] = true;
-        }
-        game.place_food();
+        game.begin_round();
         game
     }
 
@@ -135,6 +136,10 @@ impl Game {
         self.bonus
     }
 
+    pub fn round(&self) -> u32 {
+        self.round
+    }
+
     pub fn eaten(&self) -> u32 {
         self.eaten
     }
@@ -164,6 +169,27 @@ impl Game {
     fn place_food(&mut self) {
         let look = self.random.below(FOOD_LOOKS);
         self.food = self.free_cell().map(|cell| Food { cell, look });
+    }
+
+    /// Puts a small snake on the start of an empty field.
+    fn begin_round(&mut self) {
+        self.body.clear();
+        self.covered = [false; TILES];
+        for back in 0..START_LENGTH as i32 {
+            let cell = Cell::new(START.x - back, START.y);
+            self.body.push_back(cell);
+            self.covered[cell.index()] = true;
+        }
+        self.heading = Direction::Right;
+        self.turns.clear();
+        (self.vacated, self.food, self.bonus, self.end) = (None, None, None, None);
+        self.place_food();
+    }
+
+    /// Goes on after a full field: the snake is small again, and the score and the speed stay.
+    pub fn next_round(&mut self) {
+        self.round = (self.round + 1).min(MOST_ROUNDS);
+        self.begin_round();
     }
 
     /// Asks for a turn. True when it counts: the same way again and straight back don't, seen from the turn that
@@ -203,7 +229,7 @@ impl Game {
                 return Event::Ended(end);
             }
         };
-        self.steps += 1;
+        self.steps = self.steps.saturating_add(1);
         let food = self.food.filter(|food| food.cell == next);
         let bonus = self.bonus.filter(|bonus| bonus.cell == next);
         self.vacated = if food.is_some() { None } else { self.body.pop_back() };
@@ -218,11 +244,11 @@ impl Game {
             (left > 0).then_some(Bonus { left, ..bonus })
         });
         if let Some(bonus) = bonus {
-            self.score += bonus.points();
+            self.score = self.score.saturating_add(bonus.points());
         }
         if food.is_some() {
-            self.eaten += 1;
-            self.score += FOOD_POINTS;
+            self.eaten = self.eaten.saturating_add(1);
+            self.score = self.score.saturating_add(FOOD_POINTS);
             if self.body.len() == self.field.free_tiles() {
                 self.food = None;
                 self.end = Some(End::Full);
@@ -247,10 +273,9 @@ impl Game {
 
 #[cfg(test)]
 pub mod tests {
-    use super::{Bonus, End, Event, Food, Game, BONUS_EVERY, BONUS_STEPS, FOOD_POINTS, START, START_LENGTH};
+    use super::*;
     use crate::field::tests::all_fields;
-    use crate::field::{Cell, Edge, Field, Layout, COLUMNS, ROWS, TILES};
-    use arcade::{Direction, Random};
+    use crate::field::{Edge, Layout, COLUMNS, ROWS};
 
     const OPEN: Field = Field { edge: Edge::Walls, layout: Layout::Open };
 
@@ -284,7 +309,9 @@ pub mod tests {
     /// Every rule that holds after each step.
     pub fn check(game: &Game) {
         let body = game.body();
-        assert_eq!(body.len(), START_LENGTH + game.eaten() as usize, "the length fits the food");
+        if game.round() == 1 && game.eaten() < 1000 {
+            assert_eq!(body.len(), START_LENGTH + game.eaten() as usize, "the length fits the food");
+        }
         let mut seen = [false; TILES];
         for (index, cell) in body.iter().enumerate() {
             assert!(!std::mem::replace(&mut seen[cell.index()], true), "the snake overlaps at {cell:?}");
@@ -458,7 +485,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_full_field_is_a_win() {
+    fn after_a_full_field_the_snake_starts_small_and_the_score_goes_on() {
         let mut game = Game::new(OPEN, Random::new(5));
         let mut steps = 0;
         while game.end().is_none() {
@@ -472,6 +499,36 @@ pub mod tests {
         assert_eq!(game.body().len(), TILES);
         assert_eq!(game.eaten() as usize, TILES - START_LENGTH);
         assert!(game.score() > game.eaten() * FOOD_POINTS, "it took bonuses on the way");
+
+        for round in 2..5 {
+            let (score, eaten) = (game.score(), game.eaten());
+            game.turn(Direction::Up);
+            game.next_round();
+            check(&game);
+            assert_eq!((game.round(), game.score(), game.eaten(), game.end()), (round, score, eaten, None));
+            assert_eq!((game.head(), game.heading(), game.body().len()), (START, Direction::Right, START_LENGTH));
+            assert!(!game.has_turns() && game.field == OPEN);
+            while game.end().is_none() {
+                game.turn(round_trip(game.head()));
+                game.step();
+                check(&game);
+            }
+            assert_eq!(game.end(), Some(End::Full));
+            assert_eq!(game.eaten() as usize, round as usize * (TILES - START_LENGTH));
+            assert!(game.score() > score);
+        }
+    }
+
+    #[test]
+    fn counters_stop_at_their_highest_number() {
+        let mut game = game(OPEN);
+        (game.score, game.eaten, game.steps, game.round) = (u32::MAX - 3, u32::MAX, u32::MAX, MOST_ROUNDS);
+        for ahead in 1..4 {
+            put_food(&mut game, Cell::new(START.x + ahead, START.y));
+            assert!(matches!(game.step(), Event::Ate(_)));
+        }
+        game.next_round();
+        assert_eq!((game.score, game.eaten, game.steps, game.round), (u32::MAX, u32::MAX, u32::MAX, MOST_ROUNDS));
     }
 
     #[test]

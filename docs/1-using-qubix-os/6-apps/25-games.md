@@ -97,9 +97,9 @@ In the menu, **F** and **X** choose a row, and **Z** and **C** change it:
 
 - **Food** gives 10 points. Every fifth meal brings a **star**. It is worth 60 points at first, and one less with each step of the snake. The title counts down, such as `Bonus 43`, and the line
   around the star gets shorter. The star doesn't make the snake longer.
-- **Two quick turns** both count, one after the other. A turn straight back does nothing.
+- **Two quick turns** both count, one after the other. A turn straight back does nothing. The snake waits for a moment before it goes, and your first turn ends the wait.
 - **Each mix** of speed, edge and field has its own best score. The menu shows it. A score counts even if you leave the game early.
-- **You win** when the snake fills the whole field.
+- **A full field** is not the end. The next round begins on the same field with a short snake, and your points go on. From then on the title shows the round, such as `Round 2`.
 - The game pauses by itself when you go to another app.
 
 ## Tank Battle

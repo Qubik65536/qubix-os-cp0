@@ -28,6 +28,8 @@ into the queue. The tail leaves its tile in the same step in which the head come
 from the line, and how far behind the head. From them come the pattern, the thin tail, and the meal that moves down the snake. So the pattern moves along with the snake, and
 nothing jumps in a turn.
 
+**A round** ends when the snake fills the field. After 1.5 s the next one begins with a short snake at the start. The points, the number of meals and so the speed go on.
+
 **The time of a step** gets shorter with each food, by 4 percent of what is left to the limit.
 
 | Speed | First Step | Limit |

@@ -38,6 +38,8 @@ const SAMPLE_ROW: i32 = 7;
 /// The sentence at the bottom of the menu and of the keys.
 const SENTENCE_LEFT: i32 = 8;
 const SENTENCE_TOP: i32 = 137;
+/// Letters that the title has room for, before the signal and the clock.
+const TITLE_ROOM: usize = 22;
 const PANEL_WIDTH: i32 = 184;
 const PANEL_HEIGHT: i32 = 57;
 /// The same for every key, so that the texts line up.
@@ -247,7 +249,7 @@ impl App {
                     self.go_on();
                 }
                 if let Some(play) = &mut self.play {
-                    play.game.turn(direction);
+                    play.turn(direction);
                 }
             }
             Screen::Over => {}
@@ -333,8 +335,15 @@ impl App {
         if let Some(end) = news.ended {
             self.held.clear();
             self.keep_best();
-            self.screen = Screen::Over;
+            // After a full field the next round begins by itself.
+            if end != End::Full {
+                self.screen = Screen::Over;
+            }
             self.sound.play(if end == End::Full || self.is_new_best() { &BEST_SOUND } else { &END_SOUND });
+        }
+        if news.new_round {
+            self.notice = "Next Round";
+            self.notice_ms = NOTICE_MS;
         }
     }
 
@@ -445,13 +454,19 @@ impl App {
         canvas.hint_bar(&CARD_HINTS, 0, 0);
     }
 
-    /// The score as the title has it, and what a bonus is worth now.
+    /// The score as the title has it, and what a bonus is worth now, or else the round after the first one.
     fn write_title(&mut self) {
         self.text.clear();
-        let Some(play) = &self.play else { return };
-        let _ = write!(self.text, "Snake {}", play.game.score());
-        if let Some(bonus) = play.game.bonus() {
-            let _ = write!(self.text, "  Bonus {}", bonus.points());
+        let Some(game) = self.play.as_ref().map(|play| &play.game) else { return };
+        // Writing to a string never fails.
+        let _ = write!(self.text, "Snake {}", game.score());
+        let _ = match (game.bonus(), game.round()) {
+            (Some(bonus), _) => write!(self.text, "  Bonus {}", bonus.points()),
+            (None, 1) => Ok(()),
+            (None, round) => write!(self.text, "  Round {round}"),
+        };
+        if self.text.len() > TITLE_ROOM {
+            self.text.drain(.."Snake ".len());
         }
     }
 
@@ -587,8 +602,6 @@ mod tests {
     use crate::scene::tests::themes;
     use std::path::PathBuf;
 
-    /// Letters that the title has room for, before the signal and the clock.
-    const TITLE_ROOM: usize = 22;
     const FIRST_KEY: &str = "best-normal-walls-open";
 
     fn app() -> App {
@@ -888,13 +901,19 @@ mod tests {
         let mut full = App::new(Store::at(None, ""), Sound::silent(), Random::new(1));
         full.play = Some(nearly_full());
         full.screen = Screen::Play;
-        while full.tick_interval().is_some() {
+        let mut was_full = false;
+        while game(&mut full).game.round() == 1 {
             let play = game(&mut full);
             play.game.turn(round_trip(play.game.head()));
             full.tick(33);
+            was_full |= game(&mut full).game.end() == Some(End::Full);
+            assert_eq!((full.screen, full.tick_interval()), (Screen::Play, Some(FRAME_MS)));
             render(&mut full);
         }
-        assert_eq!(game(&mut full).game.end(), Some(End::Full));
+        assert!(was_full && full.notice == "Next Round" && full.best() == game(&mut full).game.score());
+        full.write_title();
+        assert!(full.text.ends_with("  Round 2"), "{}", full.text);
+        render(&mut full);
     }
 
     #[test]
@@ -910,9 +929,9 @@ mod tests {
     #[test]
     fn every_text_fits() {
         let mut app = started();
-        // More points than a full field can give.
-        for score in ["Snake 9999  Bonus 60", "Snake Keys"] {
-            assert!(score.len() <= TITLE_ROOM);
+        // The highest numbers that there are.
+        for text in ["4294967295  Bonus 60", "4294967295  Round 999", "Snake 999999  Bonus 60", "Snake Keys"] {
+            assert!(text.len() <= TITLE_ROOM);
         }
         put_bonus(&mut game(&mut app).game, Cell::new(1, 1));
         app.write_title();

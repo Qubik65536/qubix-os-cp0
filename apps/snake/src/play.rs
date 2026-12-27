@@ -13,7 +13,7 @@ use crate::rules::{Bonus, End, Event, Food, Game};
 pub const TILE: i32 = 12;
 /// More time than this at once is dropped, so that nothing jumps after a delay.
 const MAX_ELAPSED_MS: u32 = 100;
-/// The snake waits before it goes, at the start and after a pause.
+/// The snake waits before it goes, at the start, after a pause and in a new round. A turn ends the wait.
 const WAIT_MS: u32 = 450;
 /// Before a crash the snake stops for a moment, and a turn still saves it.
 const LATE_MS: f32 = 80.0;
@@ -80,6 +80,7 @@ pub struct News {
     pub bonus_came: bool,
     pub took_bonus: bool,
     pub ended: Option<End>,
+    pub new_round: bool,
 }
 
 pub struct Play {
@@ -151,9 +152,24 @@ impl Play {
         (self.end_ms as f32 / whole as f32).min(1.0)
     }
 
-    /// True once the game is over and nothing moves any more.
+    /// True once the game is over and nothing moves any more. After a full field the next round comes instead.
     pub fn is_still(&self) -> bool {
         self.end_part() >= 1.0
+    }
+
+    /// Asks for a turn. Who turns, or presses the way that the snake goes, is ready, so the wait is over.
+    pub fn turn(&mut self, direction: Direction) {
+        if self.game.turn(direction) || direction == self.game.next_heading() {
+            self.wait_ms = 0;
+        }
+    }
+
+    fn next_round(&mut self) {
+        self.game.next_round();
+        self.meals.clear();
+        (self.part, self.late_ms) = (0.0, 0.0);
+        (self.end_ms, self.food_ms, self.bonus_ms) = (0, 0, 0);
+        self.rest();
     }
 
     /// Whether the mouth is open for what is in front of it.
@@ -265,6 +281,10 @@ impl Play {
                 self.part = (self.part + elapsed as f32 / 150.0).min(1.0);
             } else {
                 self.swallow();
+            }
+            if self.game.end() == Some(End::Full) && self.is_still() {
+                self.next_round();
+                news.new_round = true;
             }
             return news;
         }
@@ -428,11 +448,42 @@ pub mod tests {
             news = full.advance(33, None);
         }
         assert_eq!(news.ended, Some(End::Full));
-        for _ in 0..WIN_MS / 10 {
-            full.advance(10, None);
+        let score = full.game.score();
+        for _ in 0..WIN_MS / 10 - 1 {
+            assert!(!full.advance(10, None).new_round);
         }
-        assert!(full.is_still() && full.bite.is_none() && full.moved() == TILE);
+        assert!(full.bite.is_none() && full.moved() == TILE);
         assert!(full.crumbs.is_empty() && full.label.is_none());
+        full.turn(Direction::Up);
+        assert_eq!(full.advance(10, None), News { new_round: true, ..News::default() });
+        assert_eq!((full.game.round(), full.game.score(), full.moved()), (2, score, 0));
+        // It waits as at the start, and then it goes on.
+        full.advance(100, None);
+        assert_eq!((full.moved(), full.meals().count(), full.end_part()), (0, 0, 0.0));
+        put_food(&mut full.game, Cell::new(0, 0));
+        until(&mut full, |play, _| play.game.head() != START);
+        assert!(!full.is_still() && full.game.end().is_none());
+    }
+
+    #[test]
+    fn a_turn_ends_the_wait_and_two_quick_ones_both_count() {
+        for (first, second) in [(Direction::Up, Direction::Left), (Direction::Right, Direction::Up)] {
+            let mut play = play();
+            play.turn(Direction::Left);
+            assert_eq!(play.wait_ms, WAIT_MS, "straight back is no turn");
+            play.turn(first);
+            play.turn(second);
+            // The first step comes after the time of one step, and no later.
+            let step = play.step_ms() as u32 + 1;
+            for _ in 0..step {
+                play.advance(1, None);
+            }
+            assert_eq!(play.game.steps(), 1);
+            for _ in 0..step {
+                play.advance(1, None);
+            }
+            assert_eq!((play.game.steps(), play.game.heading()), (2, second));
+        }
     }
 
     #[test]

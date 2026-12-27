@@ -20,7 +20,8 @@ impl Speed {
             Speed::Normal => (170.0, 100.0),
             Speed::Fast => (125.0, 75.0),
         };
-        last + (first - last) * 0.96f32.powi(eaten as i32)
+        // Long before the limit nothing changes any more.
+        last + (first - last) * 0.96f32.powi(eaten.min(1000) as i32)
     }
 }
 
@@ -127,6 +128,7 @@ mod tests {
                 assert!(next <= now && now - next < 4.0, "{speed:?} {eaten}: no sudden change");
             }
             assert!(speed.step_ms(300) >= 75.0);
+            assert_eq!(speed.step_ms(u32::MAX), speed.step_ms(1000));
         }
         assert!(Speed::Slow.step_ms(0) > Speed::Normal.step_ms(0) && Speed::Normal.step_ms(0) > Speed::Fast.step_ms(0));
     }

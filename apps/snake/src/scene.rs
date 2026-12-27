@@ -414,7 +414,6 @@ impl Scene {
         let whole = body.len() as f32 * TILE as f32;
         let mood = match game.end() {
             None => Mood::Fine,
-            Some(End::Full) if play.is_still() => Mood::Fine,
             Some(End::Full) => Mood::Glad(play.end_part() * 288.0),
             Some(_) => Mood::Pale(play.end_part() * whole),
         };
