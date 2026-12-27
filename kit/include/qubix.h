@@ -520,7 +520,7 @@ enum { QUBIX_LIST_NONE = 0, QUBIX_LIST_SELECT = 1, QUBIX_LIST_CONFIRM = 2, QUBIX
 qubix_list_state qubix_list_init(void);
 uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count);
 uint32_t qubix_list_first(const qubix_list_state *state, size_t count);
-/* Keeps the selection on a list of count rows, such as one that a filter made shorter. */
+/* Keeps the selection on a list of count rows, such as one that a filter made shorter, and in view. */
 void qubix_list_clamp(qubix_list_state *state, size_t count);
 /* Moves the selection by a number of rows, such as a page of them, stopping at the first and the
  * last row: QUBIX_LIST_SELECT, or QUBIX_LIST_NONE when it was there already. */

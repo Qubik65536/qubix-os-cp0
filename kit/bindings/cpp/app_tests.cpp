@@ -129,6 +129,22 @@ void a_page_moves_a_list_and_stops_at_its_ends() {
     check(!list.move_by(1, 0), test, "an empty list moved");
 }
 
+void a_shorter_list_keeps_its_selection_and_its_view() {
+    const char *test = "a list or tabs that got shorter go on from the last row or tab there is";
+    qubix::ListState list{.selected = 14, .rows = 3, .scroll = qubix::ListState::Scroll::as_needed, .top = 12};
+    list.clamp(5);
+    check(list.selected == 4 && list.top == 2, test, "selection " + std::to_string(list.selected) + ", first row " + std::to_string(list.top));
+    list.clamp(18);
+    check(list.selected == 4 && list.top == 2, test, "longer again");
+    list.selected = 4;
+    check(list.move_by(-1, 2) && list.selected == 0, test, "a step back from the last of two");
+    qubix::TabsState tabs{.selected = 4, .wrap = false};
+    check(!tabs.next(2) && tabs.selected == 1, test, "the last tab");
+    tabs.selected = 4;
+    tabs.wrap = true;
+    check(tabs.next(2) && tabs.selected == 0, test, "around to the first tab");
+}
+
 void controls_stay_in_their_limits() {
     const char *test = "controls stay in their limits and say what changed";
     auto volume = qubix::RangeState::of(0, 100, 10, 95);
@@ -142,6 +158,28 @@ void controls_stay_in_their_limits() {
     qubix::ChoiceState mode{.labels = modes};
     check(mode.handle_key(typed('z')) == qubix::Outcome::changed && mode.label() == "Media", test, "choice goes round");
     check(badges(mode.hints()) == std::vector<std::string>{"Z/C Choose"}, test, "choice hints");
+}
+
+void a_choice_with_fewer_options_goes_on_from_the_one_that_shows() {
+    const char *test = "a choice whose options get fewer goes on from the one that shows";
+    constexpr std::string_view all[] = {"A", "B", "C", "D", "E"};
+    const std::span<const std::string_view> names = all;
+    for (bool wrap : {true, false}) {
+        qubix::ChoiceState mode{.labels = names.first(2), .value = 4, .wrap = wrap};
+        check(mode.label() == "B" && mode.handle_key(typed('z')) == qubix::Outcome::changed && mode.label() == "A", test, "z");
+        mode.value = 4;
+        check(mode.handle_key(typed('c')) == (wrap ? qubix::Outcome::changed : qubix::Outcome::used) && mode.label() == (wrap ? "A" : "B"), test, "c");
+        for (size_t count : {size_t{1}, size_t{0}}) {
+            mode.value = 4;
+            mode.labels = names.first(count);
+            check(mode.label() == (count > 0 ? "A" : "") && mode.handle_key(typed('c')) == qubix::Outcome::used, test, "nothing to choose");
+        }
+        mode.labels = names;
+        check(mode.label() == "E", test, "all options are back");
+        mode.labels = names.first(2);
+        mode.disabled = true;
+        check(mode.handle_key(typed('z')) == qubix::Outcome::used && mode.label() == "B", test, "disabled");
+    }
 }
 
 enum class Setting { volume, brightness };
@@ -306,8 +344,10 @@ int stand_ins::run_app_tests() {
     bindings_act_and_name_their_keys();
     a_question_takes_every_key_and_names_its_answer();
     a_page_moves_a_list_and_stops_at_its_ends();
+    a_shorter_list_keeps_its_selection_and_its_view();
     pages_turn_as_on_home();
     controls_stay_in_their_limits();
+    a_choice_with_fewer_options_goes_on_from_the_one_that_shows();
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();
     a_menu_tells_its_page_that_the_app_left_the_front();

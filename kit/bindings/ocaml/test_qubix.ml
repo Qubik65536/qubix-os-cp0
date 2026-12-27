@@ -111,6 +111,21 @@ let test_controls () =
   let mode, _ = Choice.update (Choice.make [| "Type"; "Mouse"; "Media" |]) (typed 'z') in
   check "a choice goes round" (Choice.label mode = "Media" && badges (Choice.hints mode) = [ "Z/C Choose" ])
 
+let test_fewer_options () =
+  let all = [| "A"; "B"; "C"; "D"; "E" |] in
+  List.iter
+    (fun wrap ->
+      let choice count = Choice.make ~chosen:4 ~wrap (Array.sub all 0 count) in
+      check "the last option shows when there are fewer" (Choice.label (choice 2) = "B" && Choice.label (choice 0) = "" && Choice.label (choice 5) = "E");
+      let back, outcome = Choice.update (choice 2) (typed 'z') in
+      check "z goes on from the option that shows" (Choice.label back = "A" && outcome = Changed);
+      let on, outcome = Choice.update (choice 2) (typed 'c') in
+      check "so does c" ((Choice.label on, on.chosen, outcome) = if wrap then ("A", 0, Changed) else ("B", 1, Used));
+      List.iter (fun count -> check "with one option or none nothing changes" (snd (Choice.update (choice count) (typed 'c')) = Used)) [ 1; 0 ];
+      let still, outcome = Choice.update { (choice 2) with disabled = true } (typed 'z') in
+      check "nor while disabled" (Choice.label still = "B" && outcome = Used))
+    [ true; false ]
+
 type setting = Volume | Brightness
 
 let test_form () =
@@ -260,16 +275,33 @@ let test_move_by () =
   check "at the end it stays" (List_state.move_by list 1 10 = None);
   check "an empty list stays" (List_state.move_by list 1 0 = None)
 
+let test_shorter_list () =
+  let list = List_state.make ~rows:3 ~scroll:As_needed () in
+  list.selected <- 14;
+  list.top <- 12;
+  List_state.clamp list 5;
+  List_state.clamp list 18;
+  check "a shorter list keeps as many rows in view as it can" (list.selected = 4 && list.top = 2);
+  check "it goes on from the last row there is" (List_state.move_by list (-1) 2 = Some (List_state.Select 0));
+  List.iter
+    (fun (wrap, moved, selected) ->
+      let tabs = Tabs_state.make ~wrap () in
+      tabs.selected <- 4;
+      check "so do tabs" (Tabs_state.next tabs 2 = moved && tabs.selected = selected))
+    [ (true, Some (Tabs_state.Select 0), 0); (false, None, 1) ]
+
 let () =
   test_bindings ();
   test_mount ();
   test_time_and_focus ();
   test_move_by ();
+  test_shorter_list ();
   test_limits ();
   test_pages ();
   test_counter ();
   test_question ();
   test_controls ();
+  test_fewer_options ();
   test_form ();
   test_menu ();
   test_menu_focus ();

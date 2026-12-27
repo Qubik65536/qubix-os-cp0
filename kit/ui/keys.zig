@@ -126,9 +126,9 @@ pub const ListState = struct {
     /// Moves the selection by a number of rows, such as a page of them, stopping at the first
     /// and the last row. Null when it was there already.
     pub fn moveBy(self: *ListState, steps: isize, count: usize) ?Event {
-        if (count == 0) return null;
         self.clamp(count);
-        const target: usize = @intCast(std.math.clamp(@as(isize, @intCast(self.selected)) + steps, 0, @as(isize, @intCast(count - 1))));
+        if (count == 0) return null;
+        const target: usize = @intCast(std.math.clamp(@as(isize, @intCast(self.selected)) +| steps, 0, @as(isize, @intCast(count - 1))));
         if (target == self.selected) return null;
         self.selected = target;
         self.top = self.first(count);
@@ -238,6 +238,7 @@ pub const TabsState = struct {
 
     /// The next tab, as Ctrl+Tab gives in Editor.
     pub fn next(self: *TabsState, count: usize) ?Event {
+        self.selected = @min(self.selected, count -| 1);
         return self.move(true, self.wrap, count);
     }
 
@@ -475,4 +476,26 @@ test "a page moves by the rows in view and stops at the ends; reset goes back to
     try std.testing.expectEqual(0, list.selected);
     try std.testing.expect(list.typing and list.rows == 4);
     try std.testing.expectEqual(null, list.moveBy(1, 0));
+}
+
+test "a selection past the end is put right before it moves, also by next and by a page" {
+    for ([_]bool{ true, false }) |wrap| {
+        var tabs: TabsState = .{ .selected = 4, .wrap = wrap };
+        try std.testing.expectEqual(if (wrap) TabsState.Event{ .select = 0 } else null, tabs.next(2));
+        try std.testing.expectEqual(@as(usize, if (wrap) 0 else 1), tabs.selected);
+        tabs.selected = 4;
+        tabs.disabled = true;
+        try std.testing.expectEqual(TabsState.Event.disabled, tabs.next(2).?);
+        try std.testing.expectEqual(1, tabs.selected);
+        try std.testing.expectEqual(null, tabs.next(0));
+        try std.testing.expectEqual(0, tabs.selected);
+    }
+    var list: ListState = .{ .selected = 4, .top = 2, .rows = 3, .scroll = .as_needed };
+    try std.testing.expectEqual(null, list.moveBy(-1, 0));
+    try std.testing.expectEqual(0, list.selected);
+    try std.testing.expectEqual(0, list.top);
+    list.selected = 4;
+    try std.testing.expectEqual(ListState.Event{ .select = 0 }, list.moveBy(-1, 2).?);
+    list.selected = 1;
+    try std.testing.expectEqual(null, list.moveBy(std.math.maxInt(isize), 2));
 }

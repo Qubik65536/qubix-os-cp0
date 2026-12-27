@@ -1133,21 +1133,25 @@ module Choice = struct
     Bindings.group (Bindings.make [ Binding.repeatable Previous Trigger.Left ""; Binding.repeatable Next Trigger.Right "" ]) Previous Next "Choose"
   let make ?(chosen = 0) ?(wrap = true) ?(disabled = false) labels = { labels; chosen; wrap; disabled; keys = default_keys }
 
+  (* The option that shows: the last one when there are fewer now. *)
+  let shown choice = max 0 (min choice.chosen (Array.length choice.labels - 1))
+
   let update choice key =
     let count = Array.length choice.labels in
     match Bindings.match_key choice.keys key with
     | None -> (choice, Ignored)
     | Some _ when choice.disabled || count < 2 -> (choice, Used)
     | Some action ->
+        let before = shown choice in
         let next =
           match action with
-          | Previous -> if choice.chosen > 0 then choice.chosen - 1 else if choice.wrap then count - 1 else 0
-          | Next -> if choice.chosen + 1 < count then choice.chosen + 1 else if choice.wrap then 0 else count - 1
+          | Previous -> if before > 0 then before - 1 else if choice.wrap then count - 1 else 0
+          | Next -> if before + 1 < count then before + 1 else if choice.wrap then 0 else before
         in
-        if next = choice.chosen then (choice, Used) else ({ choice with chosen = next }, Changed)
+        ({ choice with chosen = next }, if next = before then Used else Changed)
 
   let hints choice = if choice.disabled || Array.length choice.labels < 2 then [] else Bindings.hints choice.keys
-  let label choice = if Array.length choice.labels = 0 then "" else choice.labels.(min choice.chosen (Array.length choice.labels - 1))
+  let label choice = if Array.length choice.labels = 0 then "" else choice.labels.(shown choice)
 end
 
 (* Fields declared once, each with a name, a label and a control. The form keeps the focus, gives

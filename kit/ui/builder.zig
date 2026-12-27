@@ -373,7 +373,7 @@ pub const Builder = struct {
 
     /// The options of a kit.ChoiceState as a segmented control, the chosen one filled.
     pub fn choice(self: Builder, state: *const controls.ChoiceState) Element {
-        const focus: keys.TabsState = .{ .selected = state.value, .disabled = state.disabled };
+        const focus: keys.TabsState = .{ .selected = @min(state.value, state.labels.len -| 1), .disabled = state.disabled };
         return components.tabs(self.frame, &focus, state.labels, .{ .style = .segmented });
     }
 

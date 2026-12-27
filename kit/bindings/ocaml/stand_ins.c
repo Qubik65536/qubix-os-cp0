@@ -213,9 +213,18 @@ value qubix_ml_nav(value key) {
     return Val_int(Int_val(Field(key, 0)) == 1 ? 5 : Int_val(Field(key, 0)) == 2 ? 6 : 0);
 }
 
+/* The selection stays on the list, and a shorter list shows as many rows as it can. */
+value qubix_ml_list_clamp(value state, value count) {
+    long hidden = Long_val(count) - Long_val(Field(state, 1));
+    if (Long_val(Field(state, 0)) >= Long_val(count)) Store_field(state, 0, Val_long(Long_val(count) > 0 ? Long_val(count) - 1 : 0));
+    if (Long_val(Field(state, 2)) > hidden) Store_field(state, 2, Val_long(hidden > 0 ? hidden : 0));
+    return Val_unit;
+}
+
 /* Enter confirms the selected row and Esc cancels; other keys move as above, the letters only
  * while no field types. */
 value qubix_ml_list_key(value state, value key, value count) {
+    qubix_ml_list_clamp(state, count);
     long selected = Long_val(Field(state, 0));
     int named = Int_val(Field(key, 0)), typing = Bool_val(Field(state, 5));
     if (!Bool_val(Field(key, 2))) return Val_int(0);
@@ -228,12 +237,8 @@ value qubix_ml_list_key(value state, value key, value count) {
     return Val_int(1);
 }
 
-value qubix_ml_list_clamp(value state, value count) {
-    if (Long_val(Field(state, 0)) >= Long_val(count)) Store_field(state, 0, Val_long(Long_val(count) > 0 ? Long_val(count) - 1 : 0));
-    return Val_unit;
-}
-
 value qubix_ml_list_move_by(value state, value steps, value count) {
+    qubix_ml_list_clamp(state, count);
     long selected = Long_val(Field(state, 0)), last = Long_val(count) - 1;
     long target = selected + Long_val(steps);
     if (Long_val(count) == 0) return Val_int(0);
@@ -250,8 +255,14 @@ value qubix_ml_list_first(value state, value count) {
 }
 
 static value tabs_move(value state, int by, long count) {
+    long selected = Long_val(Field(state, 0)), to;
+    if (count == 0) return Val_int(0);
+    if (selected >= count) selected = count - 1;
+    Store_field(state, 0, Val_long(selected));
     if (Bool_val(Field(state, 3))) return Val_int(2);
-    Store_field(state, 0, Val_long((Long_val(Field(state, 0)) + by + count) % count));
+    to = selected + by;
+    if ((to < 0 || to >= count) && !Bool_val(Field(state, 1))) return Val_int(0);
+    Store_field(state, 0, Val_long((to + count) % count));
     return Val_int(1);
 }
 
@@ -260,7 +271,7 @@ static value tabs_move(value state, int by, long count) {
 value qubix_ml_tabs_key(value state, value key, value count) {
     int named = Int_val(Field(key, 0)), character = Int_val(Field(key, 1)), by = 0;
     int pages = Bool_val(Field(state, 4)), typing = Bool_val(Field(state, 5));
-    long to = Long_val(Field(state, 0));
+    long to = Long_val(Field(state, 0)) < Long_val(count) ? Long_val(Field(state, 0)) : Long_val(count) - 1;
     if (!Bool_val(Field(key, 2)) || Long_val(count) == 0) return Val_int(0);
     if (!typing && (forward(key) || (pages && character == 'm'))) by = 1;
     if (!typing && (back(key) || (pages && character == 'l'))) by = -1;

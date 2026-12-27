@@ -3322,9 +3322,12 @@ pub mod stand_ins {
     extern "C" fn qubix_list_clamp(state: *mut ListState, count: usize) {
         let state = unsafe { &mut *state };
         state.selected = state.selected.min((count as u32).saturating_sub(1));
+        // A shorter list shows as many rows as it can.
+        state.top = state.top.min((count as u32).saturating_sub(state.rows));
     }
     #[no_mangle]
     extern "C" fn qubix_list_move_by(state: *mut ListState, steps: i32, count: usize) -> u32 {
+        qubix_list_clamp(state, count);
         let state = unsafe { &mut *state };
         if count == 0 {
             return 0;
@@ -3375,6 +3378,7 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_tabs_next(state: *mut TabsState, count: usize) -> u32 {
         let state = unsafe { &mut *state };
+        state.selected = state.selected.min((count as u32).saturating_sub(1));
         tabs_move(state, true, state.wrap, count as u32)
     }
 
@@ -4013,6 +4017,17 @@ mod tests {
         let mut state = ListState { selected: 7, ..ListState::new() };
         state.clamp(3);
         assert_eq!(state.selected, 2);
+        // A shorter list keeps as many rows in view as it can, also when it gets longer again.
+        let mut state = ListState { selected: 14, top: 12, rows: 3, scroll: Scroll::AsNeeded, ..ListState::new() };
+        state.clamp(5);
+        state.clamp(18);
+        assert_eq!((state.selected, state.top), (4, 2));
+        state.selected = 4;
+        assert_eq!(state.move_by(-1, 2), Some(ListEvent::Select(0)));
+        for (wrap, moved, selected) in [(true, Some(TabsEvent::Select(0)), 0), (false, None, 1)] {
+            let mut tabs = TabsState { selected: 4, wrap, ..TabsState::new() };
+            assert_eq!((tabs.next(2), tabs.selected), (moved, selected));
+        }
         let rect = Rect::new(10, 20, 30, 40);
         assert!(rect.contains(10, 20) && !rect.contains(40, 20) && !rect.contains(10, 60));
         let mut context = context(&THEME);

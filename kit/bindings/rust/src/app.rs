@@ -1021,14 +1021,15 @@ impl ChoiceState {
         if self.disabled || count < 2 {
             return FieldOutcome::Used;
         }
-        let before = self.value;
+        // The options may be fewer since the last key. It goes on from the one that shows.
+        let before = self.value.min(count - 1);
         self.value = match action {
-            ChoiceKey::Previous if self.value > 0 => self.value - 1,
+            ChoiceKey::Previous if before > 0 => before - 1,
             ChoiceKey::Previous if self.wrap => count - 1,
             ChoiceKey::Previous => 0,
-            ChoiceKey::Next if self.value + 1 < count => self.value + 1,
+            ChoiceKey::Next if before + 1 < count => before + 1,
             ChoiceKey::Next if self.wrap => 0,
-            ChoiceKey::Next => count - 1,
+            ChoiceKey::Next => before,
         };
         if self.value == before {
             FieldOutcome::Used
@@ -1045,9 +1046,9 @@ impl ChoiceState {
         }
     }
 
-    /// The name of the chosen option.
+    /// The name of the chosen option: the last one when there are fewer now, and "" when there are none.
     pub fn label(&self) -> &'static str {
-        self.labels.get(self.value).copied().unwrap_or("")
+        self.labels.get(self.value).or(self.labels.last()).copied().unwrap_or("")
     }
 }
 
@@ -1645,6 +1646,30 @@ mod tests {
         assert_eq!(mode.handle_key(&Key::typed('z')), FieldOutcome::Changed);
         assert_eq!(mode.label(), "Media");
         assert_eq!(badges(&mode.hints()), ["Z/C Choose"]);
+    }
+
+    #[test]
+    fn a_choice_whose_options_get_fewer_goes_on_from_the_one_that_shows() {
+        const ALL: &[&str] = &["A", "B", "C", "D", "E"];
+        for wrap in [true, false] {
+            let mut mode = ChoiceState { value: 4, wrap, ..ChoiceState::new(&ALL[..2]) };
+            assert_eq!(mode.label(), "B");
+            assert_eq!(mode.handle_key(&Key::typed('z')), FieldOutcome::Changed);
+            assert_eq!(mode.label(), "A");
+            mode.value = 4;
+            let (outcome, value) = if wrap { (FieldOutcome::Changed, 0) } else { (FieldOutcome::Used, 1) };
+            assert_eq!((mode.handle_key(&Key::typed('c')), mode.value), (outcome, value));
+            for (count, label) in [(1, "A"), (0, "")] {
+                mode.value = 4;
+                mode.labels = &ALL[..count];
+                assert_eq!((mode.label(), mode.handle_key(&Key::typed('c'))), (label, FieldOutcome::Used));
+            }
+            mode.labels = ALL;
+            assert_eq!(mode.label(), "E");
+            mode.labels = &ALL[..2];
+            mode.disabled = true;
+            assert_eq!((mode.handle_key(&Key::typed('z')), mode.label()), (FieldOutcome::Used, "B"));
+        }
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

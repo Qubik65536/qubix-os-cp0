@@ -509,6 +509,7 @@ value qubix_ml_list_clamp(value state, value count) {
     qubix_list_state list = list_state_of(state);
     qubix_list_clamp(&list, (size_t)Long_val(count));
     Store_field(state, 0, Val_long(list.selected));
+    Store_field(state, 2, Val_long(list.top));
     return Val_unit;
 }
 

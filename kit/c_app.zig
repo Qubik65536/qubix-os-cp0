@@ -1041,6 +1041,7 @@ export fn qubix_list_clamp(state: *ListState, count: usize) void {
     var list = listStateOf(state);
     list.clamp(count);
     state.selected = @intCast(list.selected);
+    state.top = @intCast(list.top);
 }
 
 export fn qubix_list_move_by(state: *ListState, steps: i32, count: usize) u32 {
@@ -2134,6 +2135,22 @@ test "line heights, a point in a rect and a clamped list through the C interface
     try std.testing.expectEqual(2, state.selected);
     qubix_list_clamp(&state, 0);
     try std.testing.expectEqual(0, state.selected);
+}
+
+test "a list that gets shorter and longer again through the C interface shows the rows that it does in Zig" {
+    var state = qubix_list_init();
+    state.rows = 3;
+    state.scroll = @backingInt(kit.ListState.Scroll.as_needed);
+    state.top = 12;
+    state.selected = 14;
+    var list: kit.ListState = .{ .rows = 3, .scroll = .as_needed, .top = 12, .selected = 14 };
+    for ([_]usize{ 18, 5, 18, 1, 0, 18 }) |count| {
+        qubix_list_clamp(&state, count);
+        list.clamp(count);
+        try std.testing.expectEqual(list.selected, state.selected);
+        try std.testing.expectEqual(list.top, state.top);
+        try std.testing.expectEqual(list.first(18), qubix_list_first(&state, 18));
+    }
 }
 
 test "a list moved by a page through the C interface stops at its ends, as ListState.moveBy does" {

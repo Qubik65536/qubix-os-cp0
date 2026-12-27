@@ -157,11 +157,12 @@ pub const ChoiceState = struct {
         const action = self.keys.match(event) orelse return .ignored;
         const count = self.labels.len;
         if (self.disabled or count < 2) return .used;
-        const before = self.value;
-        switch (action) {
-            .previous => self.value = if (self.value > 0) self.value - 1 else if (self.wrap) count - 1 else 0,
-            .next => self.value = if (self.value + 1 < count) self.value + 1 else if (self.wrap) 0 else count - 1,
-        }
+        // The options may be fewer since the last key. It goes on from the one that shows.
+        const before = @min(self.value, count - 1);
+        self.value = switch (action) {
+            .previous => if (before > 0) before - 1 else if (self.wrap) count - 1 else 0,
+            .next => if (before + 1 < count) before + 1 else if (self.wrap) 0 else before,
+        };
         return if (self.value == before) .used else .changed;
     }
 
@@ -169,8 +170,9 @@ pub const ChoiceState = struct {
         return if (self.disabled or self.labels.len < 2) .{} else self.keys.hints();
     }
 
-    /// The name of the chosen option.
+    /// The name of the chosen option: the last one when there are fewer now, and "" when there are none.
     pub fn label(self: *const ChoiceState) []const u8 {
+        if (self.labels.len == 0) return "";
         return self.labels[@min(self.value, self.labels.len - 1)];
     }
 };
@@ -252,4 +254,32 @@ test "a choice goes round, or stops at its ends" {
     try std.testing.expectEqual(2, mode.value);
     var buffer: [8]u8 = undefined;
     try std.testing.expectEqualStrings("Z/C", bindings.badge(mode.hints().slice()[0].keys, &buffer));
+}
+
+test "a choice whose options get fewer goes on from the one that shows" {
+    const all: []const []const u8 = &.{ "A", "B", "C", "D", "E" };
+    for ([_]bool{ true, false }) |wrap| {
+        var mode: ChoiceState = .{ .labels = all, .value = 4, .wrap = wrap };
+        mode.labels = all[0..2];
+        try std.testing.expectEqualStrings("B", mode.label());
+        try std.testing.expectEqual(Outcome.changed, mode.handleKey(z));
+        try std.testing.expectEqualStrings("A", mode.label());
+        mode.value = 4;
+        try std.testing.expectEqual(if (wrap) Outcome.changed else Outcome.used, mode.handleKey(c));
+        try std.testing.expectEqual(@as(usize, if (wrap) 0 else 1), mode.value);
+        // One option or none: there is nothing to choose, and the old choice comes back with its options.
+        for ([_]usize{ 1, 0 }) |count| {
+            mode.value = 4;
+            mode.labels = all[0..count];
+            try std.testing.expectEqualStrings(if (count > 0) "A" else "", mode.label());
+            try std.testing.expectEqual(Outcome.used, mode.handleKey(c));
+            try std.testing.expectEqual(0, mode.hints().len);
+        }
+        mode.labels = all;
+        try std.testing.expectEqualStrings("E", mode.label());
+        mode.labels = all[0..2];
+        mode.disabled = true;
+        try std.testing.expectEqual(Outcome.used, mode.handleKey(z));
+        try std.testing.expectEqualStrings("B", mode.label());
+    }
 }

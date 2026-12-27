@@ -505,11 +505,12 @@ struct ListState {
         return ListEvent{static_cast<ListEvent::Kind>(happened - QUBIX_LIST_SELECT), selected};
     }
 
-    /// Keeps the selection on a row of a list that has count rows now.
+    /// Keeps the selection on a row of a list that has count rows now, and in view.
     void clamp(size_t count) {
         qubix_list_state state = raw();
         qubix_list_clamp(&state, count);
         selected = state.selected;
+        top = state.top;
     }
 
     /// The first row in view.
@@ -1264,12 +1265,14 @@ struct ChoiceState {
         if (!action) return Outcome::ignored;
         size_t count = labels.size();
         if (disabled || count < 2) return Outcome::used;
-        size_t before = value;
-        if (*action == Command::previous) value = value > 0 ? value - 1 : wrap ? count - 1 : 0;
-        else value = value + 1 < count ? value + 1 : wrap ? 0 : count - 1;
+        // The options may be fewer since the last key. It goes on from the one that shows.
+        size_t before = std::min(value, count - 1);
+        if (*action == Command::previous) value = before > 0 ? before - 1 : wrap ? count - 1 : 0;
+        else value = before + 1 < count ? before + 1 : wrap ? 0 : before;
         return value == before ? Outcome::used : Outcome::changed;
     }
     Hints hints() const { return disabled || labels.size() < 2 ? Hints{} : keys.hints(); }
+    /// The name of the chosen option: the last one when there are fewer now, and "" when there are none.
     std::string_view label() const { return labels.empty() ? "" : labels[std::min(value, labels.size() - 1)]; }
 };
 

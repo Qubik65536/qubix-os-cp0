@@ -355,6 +355,7 @@ uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count) {
     if (!key.down) return QUBIX_LIST_NONE;
     uint32_t to = state->typing && key.named == QUBIX_KEY_CHARACTER ? QUBIX_NAV_NONE : qubix_nav(key);
     if (to == QUBIX_NAV_BACK) return QUBIX_LIST_CANCEL;
+    qubix_list_clamp(state, count);
     if (to == QUBIX_NAV_ENTER) return count > 0 ? QUBIX_LIST_CONFIRM : QUBIX_LIST_NONE;
     if (to == QUBIX_NAV_UP && state->selected > 0) state->selected--;
     else if (to == QUBIX_NAV_DOWN && state->selected + 1 < count) state->selected++;
@@ -364,8 +365,11 @@ uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count) {
 uint32_t qubix_list_first(const qubix_list_state *, size_t) { return 0; }
 void qubix_list_clamp(qubix_list_state *state, size_t count) {
     if (state->selected >= count) state->selected = count > 0 ? static_cast<uint32_t>(count - 1) : 0;
+    // A shorter list shows as many rows as it can.
+    if (state->top + size_t{state->rows} > count) state->top = count > state->rows ? static_cast<uint32_t>(count - state->rows) : 0;
 }
 uint32_t qubix_list_move_by(qubix_list_state *state, int32_t steps, size_t count) {
+    qubix_list_clamp(state, count);
     if (count == 0) return QUBIX_LIST_NONE;
     auto target = static_cast<uint32_t>(std::clamp<int64_t>(int64_t{state->selected} + steps, 0, static_cast<int64_t>(count) - 1));
     if (target == state->selected) return QUBIX_LIST_NONE;
@@ -377,6 +381,7 @@ qubix_tabs_state qubix_tabs_init(void) { return {0, true, false, false}; }
 uint32_t qubix_tabs_next(qubix_tabs_state *state, size_t count) {
     if (count == 0) return QUBIX_TABS_NONE;
     if (state->disabled) return QUBIX_TABS_DISABLED;
+    if (state->selected >= count) state->selected = static_cast<uint32_t>(count - 1);
     if (state->selected + 1 < count) state->selected++;
     else if (state->wrap) state->selected = 0;
     else return QUBIX_TABS_NONE;
