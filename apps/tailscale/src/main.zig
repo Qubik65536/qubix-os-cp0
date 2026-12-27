@@ -18,6 +18,7 @@ pub fn main(init: std.process.Init) !void {
     // Terminal lies beside this app, as every built-in app lies beside the system.
     const folder = std.process.executableDirPathAlloc(init.io, init.arena.allocator()) catch null;
     tailscale.init(init.io, sourceOf(init.environ_map), folder);
+    defer tailscale.close();
     try kit.run(init, &tailscale);
 }
 

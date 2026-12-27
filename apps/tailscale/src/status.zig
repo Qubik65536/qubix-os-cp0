@@ -7,6 +7,8 @@ pub const max_devices = 128;
 /// The longest name that DNS allows for a device.
 pub const max_name = 63;
 pub const max_address = 40;
+/// Room for the ID of a device, and for its key where an ID is missing.
+pub const max_id = 80;
 
 pub const Path = enum {
     /// Packets go straight to the device.
@@ -44,6 +46,8 @@ pub const State = enum {
 };
 
 pub const Device = struct {
+    id_buffer: [max_id]u8 = undefined,
+    id_len: usize = 0,
     name_buffer: [max_name]u8 = undefined,
     name_len: usize = 0,
     address_buffer: [max_address]u8 = undefined,
@@ -51,6 +55,11 @@ pub const Device = struct {
     online: bool = false,
     /// The path that Tailscale reports, before any check of our own.
     path: Path = .unknown,
+
+    /// What stays the same when the device gets another name or address, and is never that of another device.
+    pub fn id(self: *const Device) []const u8 {
+        return self.id_buffer[0..self.id_len];
+    }
 
     pub fn name(self: *const Device) []const u8 {
         return self.name_buffer[0..self.name_len];
@@ -88,7 +97,14 @@ pub const Tailnet = struct {
         return total;
     }
 
+    /// The place of the device with the ID.
     pub fn find(self: *const Tailnet, wanted: []const u8) ?usize {
+        for (self.all(), 0..) |*device, index| if (std.mem.eql(u8, device.id(), wanted)) return index;
+        return null;
+    }
+
+    /// The place of the first device with the name, for the samples and the tests.
+    pub fn findName(self: *const Tailnet, wanted: []const u8) ?usize {
         for (self.all(), 0..) |*device, index| if (std.mem.eql(u8, device.name(), wanted)) return index;
         return null;
     }
@@ -96,6 +112,7 @@ pub const Tailnet = struct {
 
 /// The fields we read; Tailscale writes many more.
 const Node = struct {
+    ID: []const u8 = "",
     HostName: []const u8 = "",
     DNSName: []const u8 = "",
     TailscaleIPs: ?[]const []const u8 = null,
@@ -144,12 +161,13 @@ pub fn parse(text: []const u8, scratch: []u8, tailnet: *Tailnet) !void {
     const title = if (status.CurrentTailnet) |current| current.Name else status.MagicDNSSuffix;
     tailnet.name_len = copyInto(&tailnet.name_buffer, title);
     const peers = status.Peer orelse return;
-    for (peers.map.values()) |node| {
+    for (peers.map.keys(), peers.map.values()) |key, node| {
         // In a larger tailnet the devices that are online go first, as those can be used.
         const place = if (tailnet.count < max_devices) tailnet.count else for (tailnet.all(), 0..) |*kept, index| {
             if (node.Online and !kept.online) break index;
         } else continue;
         var device: Device = .{ .online = node.Online };
+        device.id_len = copyInto(&device.id_buffer, if (node.ID.len > 0) node.ID else key);
         device.name_len = copyInto(&device.name_buffer, nameOf(node));
         device.address_len = copyInto(&device.address_buffer, addressOf(node));
         device.path = pathOf(node);
@@ -192,7 +210,19 @@ test "a status lists the other devices, online ones first" {
     try std.testing.expectEqualStrings("nas", nas.name());
     try std.testing.expectEqual(Path.relay, nas.path);
     try std.testing.expect(!tailnet.devices[2].online);
-    try std.testing.expectEqual(2, tailnet.find("pi").?);
+    try std.testing.expectEqual(2, tailnet.findName("pi").?);
+}
+
+test "a device is known by its ID, and by its key when it has none" {
+    var tailnet: Tailnet = .{};
+    try parse(
+        \\{ "BackendState": "Running", "Peer": {
+        \\  "nodekey:01": { "ID": "n1", "DNSName": "nas.home.example.", "Online": true },
+        \\  "nodekey:02": { "DNSName": "pi.home.example.", "Online": true } } }
+    , &test_scratch, &tailnet);
+    try std.testing.expectEqualStrings("nas", tailnet.devices[tailnet.find("n1").?].name());
+    try std.testing.expectEqualStrings("pi", tailnet.devices[tailnet.find("nodekey:02").?].name());
+    try std.testing.expectEqual(null, tailnet.find("nas"));
 }
 
 test "a tailnet larger than the list keeps the devices that are online, by their whole names" {
@@ -210,7 +240,7 @@ test "a tailnet larger than the list keeps the devices that are online, by their
     try std.testing.expectEqual(max_devices, tailnet.value.count);
     try std.testing.expectEqual(8, tailnet.value.online());
     try std.testing.expectEqualStrings("a-device-with-a-rather-long-name-128", tailnet.value.devices[0].name());
-    try std.testing.expectEqual(1, tailnet.value.find("a-device-with-a-rather-long-name-129").?);
+    try std.testing.expectEqual(1, tailnet.value.findName("a-device-with-a-rather-long-name-129").?);
 }
 
 test "a stopped Tailscale has a state and no devices" {

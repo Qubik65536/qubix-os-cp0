@@ -32,7 +32,7 @@ Requests wait in a queue, and one command runs at a time. The app looks every 10
 From the JSON the app reads the state of the service, the name of the tailnet, and for each other device its name, addresses, and whether it is online. The name is the first part of the DNS name. An IPv4
 address is preferred. The state decides what the screen says when there is no list, such as `Tailscale is off.`
 
-Until a device is checked, its path comes from the status. It is direct when `CurAddr` has an address, and a relay when only `Relay` is set. A new list keeps the selection and the checks, which it finds again by the name. A device that
+Until a device is checked, its path comes from the status. It is direct when `CurAddr` has an address, and a relay when only `Relay` is set. A new list keeps the selection and the checks, which it finds again by the `ID` that Tailscale gives each device, or by its key when there is none. A name can go to another device. A device that
 goes offline loses its checks.
 
 ### Checks
@@ -43,6 +43,8 @@ as no answer. The tallest bar of the chart is the slowest answer, but at least 2
 ### Switching
 
 The list of saved networks has columns for the ID, the tailnet and the account, with a star after the active account. After a switch the app forgets all devices, reads the status again and checks each online device once.
+
+When the app closes, it ends the command that runs. Only a switch that was confirmed goes on alone.
 
 ### SSH
 
@@ -78,12 +80,13 @@ The memory is fixed, so each of these has a limit:
 | Waiting Requests | 40 |
 | Output of a Command | 512 KiB |
 
-A request is dropped while the queue is full. So in a tailnet with more than 41 online devices the others are not checked by themselves, and P does it.
+Checks that start by themselves leave four places free, so in a tailnet with more than 37 online devices the others are not checked by themselves. P does it, and may use one of these places. When that is taken too, a message says `Other checks still run. Try later.`
 
 ## When Something Fails
 
 - **`tailscale` is missing:** `Tailscale isn't installed.`
-- **The status cannot be read:** The screen shows the first line of the error. The next status is asked for after 15 seconds.
+- **The status cannot be read:** The screen shows the first line of the error. The next status is asked for after 15 seconds. Details that are open give way to the error meanwhile, and P and S do nothing.
+- **The device of the details is gone:** The list comes back with a message, and the next key only takes the message away, so that it acts on no other device.
 - **A switch fails:** The list of networks comes back, with the reason in a message.
 - **A device does not answer:** It shows `No Reply`, and two dashes in the chart.
 

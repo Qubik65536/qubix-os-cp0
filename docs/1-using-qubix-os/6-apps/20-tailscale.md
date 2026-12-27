@@ -45,6 +45,8 @@ In the list, `Direct` means that the two devices talk straight to each other. `R
 | `Tailscale isn't installed.` | Install its program first. |
 | `Tailscale is off.` | Type `tailscale up` in Terminal. |
 | `This network needs a login.` | Type `tailscale login` in Terminal. |
+| `nas isn't here anymore.` | The device whose details were open has gone. Choose another one. The next key only closes the message. |
+| `Other checks still run. Try later.` | Many devices are being checked. Wait a moment, then press **P** again. |
 | `This network has no other devices.` | Install Tailscale on another device of yours. |
 
 If Terminal answers that you may not do this, put `sudo` in front.

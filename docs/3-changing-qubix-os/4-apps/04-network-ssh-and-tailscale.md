@@ -83,6 +83,7 @@ Tailscale shows the devices of a [Tailscale](https://tailscale.com) network, cal
 - The details show the path, direct or over a relay, and the time of the last six checks as bars. A taller bar took longer.
 - A device that is offline shows no live values, and P and S say that it is offline.
 - The list has room for 128 devices. In a larger tailnet the ones that are online go first.
+- The details, the checks and SSH belong to one device, also when its name or address changes. When it is gone, the list comes back and a message says so. While the status can't be read, the details show why, and P and S do nothing.
 - A question about switching closes if its network is gone from the list.
 - When there are no devices to show, a note says why, such as `Tailscale is off.`
 
