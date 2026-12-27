@@ -15,7 +15,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 | --- | --- | --- |
 | ![Channels lists Public, Friends with a code, Family with a new text, Add a Channel, Your Name and Region.](../../pictures/messages-channels.png) | ![The form has a name and a password that shows as stars.](../../pictures/messages-add-channel.png) | ![Region starts with Not Chosen, and lists North America, Europe and Australia with the limits of the app.](../../pictures/messages-region.png) |
 
-**With real caps only texts in Public were tried:** they arrive between Messages and the official apps, over LoRa and over Sub-GHz (Dec 24, 2026). Private channels and voice between two devices are still to try. Both drivers were tested with made-up chips. Everything below works with a simulated radio.
+**With real caps only texts in Public were tried:** they arrived between Messages and new versions of the official apps, over LoRa and over Sub-GHz (Dec 24, 2026). Private channels and voice between two devices are still to try. Both drivers were tested with made-up chips. Everything below works with a simulated radio.
 
 ## What It Does Now
 
@@ -232,10 +232,10 @@ The private channels are our own design, and no other app has them.
 - **Failures** were tested with made-up chips that fail at each step of the setup, at the signal reading, at the start and at the end of a transmission.
 - **The rules** of each region are written down with their source, and every plan is checked against them: power, density, width, time and the edges of the band.
   These are calculations with the antenna of the cap. Nothing was measured.
-- **The official formats** were compared with the code of the official apps, as above. Texts between them and Messages arrive over real caps, over LoRa and over Sub-GHz.
+- **The official formats** were compared with the code of the official apps, as above. Texts in Public arrived between them and Messages with real caps, over LoRa and over Sub-GHz (Dec 24, 2026).
 - **Speech in Public and over Sub-GHz** was tested between two simulated devices in every region, and with a made-up CC1101 that is looked at every 20 ms.
-- **A real LoRa cap** took the settings and gave them back, changed between Public and private in 23 ms, and sent one packet of 67 bytes. Nobody received it.
-- Listening to speech on the device, the caps, and two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- **A real LoRa cap** took the settings and gave them back, changed between Public and private in 23 ms, and sent one packet of 67 bytes. Nobody received it (Dec 26, 2026).
+- Listening to speech on the device, and private channels and speech between two devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 ## Ideas
 

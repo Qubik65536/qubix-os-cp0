@@ -29,7 +29,7 @@ it. The [user guide](https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/1
 
 ## What Nobody Has Tried Yet
 
-- The apps for the caps and for a USB radio receiver ran mostly with simulated hardware. Texts in Public arrive between Messages and the official chat apps. Private channels and voice weren't tried between two devices. How strongly Messages sends was calculated for
+- The apps for the caps and for a USB radio receiver ran mostly with simulated hardware. Texts in Public arrived between Messages and new versions of the official chat apps (Dec 24, 2026). Private channels and voice weren't tried between two devices. How strongly Messages sends was calculated for
   the antennas that come with the caps, and not measured. The certificates of the LoRa cap cover other frequencies and less power than its private channels use. In North America and Australia
   these channels send with less power, to keep to an estimate of the limits, so they are for chatting nearby. Nobody has tested the cap near a person at the power of Messages. **L** in Region lets Messages only listen.
 - Tank Battle for two was played between a device and a computer over Wi-Fi. Over Bluetooth, a cap or infrared nobody has played it with two devices.

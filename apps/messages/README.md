@@ -424,6 +424,7 @@ holds one packet, so the app reads it before the next one can come. For speech i
 | LoRa: Sync Word 0x34, Coding Rate and Preamble | [cap_lora_1262.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/cap_lora_1262.hpp#L45-L49) |
 | SubG Chat: Text, Acknowledgement and Damaged Packets | [chat_protocol.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.cpp#L10-L115) |
 | SubG Chat: 56 Bytes for a Text and 10 for a Name | [chat_protocol.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.hpp#L12-L13) |
+| SubG Chat: A Dot for Each Byte That Isn't Printable ASCII | [chat_model.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/models/chat_model.cpp#L236-L247) |
 | SubG Chat: 240 ms before an Answer, and Five Attempts | [radio_worker.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_worker.cpp#L23-L27) |
 | LoRa: 22 dBm in `US`, `EU_868` and `ANZ` | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L67-L95) |
 | LoRa: It Counts Its Airtime and Keeps to a Tenth of the Hour in `EU_868`, from 1.0.3 On, in Memory and from Zero at Each Start. Nothing Like It Is in SubG Chat. | [lora_duty_cycle.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_duty_cycle.hpp) |
@@ -461,7 +462,7 @@ the version, because the setting of another region would be wrong. The empty Pub
 **Tried with their code:** The files with the formats were built on a computer, and packets went both ways. Theirs read 12,000 public packets of ours, and ours
 read 5,901 of theirs, all exactly as they were written. SubG Chat's code dropped all 13,433 parts of private packets as damaged.
 
-**Tried over the air** (Dec 24, 2026): Texts arrive between Messages and the official apps, over LoRa and over Sub-GHz. With version 1.0.1 on the other side it was tried, and neither heard the other: that is what 868.0 MHz leads to.
+**Tried over the air** (Dec 24, 2026): Texts in Public arrived between Messages and new versions of the official apps, over LoRa and over Sub-GHz. The region and the exact versions weren't noted. With version 1.0.1 on the other side it was tried, and neither heard the other: that is what 868.0 MHz leads to.
 
 **Our own:** the private channels, their packets, the voice, and their radio settings. The limits of power and time come from [the law](#regions), not from the official apps.
 

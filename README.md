@@ -21,7 +21,8 @@ Rust or OCaml.
 
 > [!IMPORTANT]
 > **Qubix OS is young. [Version 0.1.0](https://github.com/Qubik65536/qubix-os-cp0/releases/latest) is its first release.** It first ran on a CardputerZero on Dec 21, 2026, and has been used on one device.
-> The apps for caps, tags and remotes have only run with simulated hardware. The page of each app says what was tried and what
+> The apps for caps, tags and remotes ran mostly with simulated hardware. With real caps, a tag was read, and texts in Public of Messages
+> arrived between it and the official chat apps. Private channels and voice weren't tried between two devices. The page of each app says what was tried and what
 > doesn't work yet.
 
 |  |  |

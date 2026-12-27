@@ -141,7 +141,8 @@ one left.
 - **The orange keys** were tested headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
 - **The radios and 5 V outputs** were tested headless with stand-ins. Turning them off is still to try on the device, in
   [test 9](../6-hardware-tests.md#9-settings).
-- **Power for a cap** and the lock of its device were tested with simulated files only, also on Linux in a container. No cap has been tried.
+- **Power for a cap** and the lock of its device were tested with simulated files only, also on Linux in a container. A real LoRa cap got its power, answered, and left
+  the pins [as they were](../5-hardware.md#checked-on-a-device) (Dec 26, 2026). Two apps that want one cap, and every failure, are still to try with a real one.
 - **The USB port of Keyboard** was tested with a stand-in for the kernel's files that fails at every step in turn, and with the real helper as root on plain
   files in a Linux container, ended by its pipe, by a signal and by a kill. In a first try on the device the computer took the
   gadget only after the cable was plugged in again. Steps 2 to 4 are from after that and still to try.

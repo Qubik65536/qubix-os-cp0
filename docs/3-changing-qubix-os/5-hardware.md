@@ -15,7 +15,7 @@
 | [Found in Other CardputerZero Software](#found-in-other-cardputerzero-software) | These facts are not official and not checked. |
 | [To Check](#to-check) | It has what somebody has to try. |
 
-Qubix OS first ran on a CardputerZero on Dec 21, 2026. No cap has been tried yet.
+Qubix OS first ran on a CardputerZero on Dec 21, 2026. Both caps have been tried on it in part. What was found is in [Checked on a Device](#checked-on-a-device), and what is open in the [Hardware Tests](6-hardware-tests.md#what-is-still-open).
 
 ## Official
 

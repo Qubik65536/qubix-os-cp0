@@ -6,7 +6,7 @@ right after it is built.
 
 Each test stands alone: do them in any order, and stop after any of them.
 
-**Hardly any test with a cap has been done yet.** The owner has read a tag with NFC, and tried the public channel of Messages with the official apps. No text arrived on either side, because [their old version](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) only knows another frequency. In the rest, simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
+**Few tests with a cap have been done yet.** The owner has read a tag with NFC, and tried Public of Messages with the official apps. With [their old version](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) 1.0.1 no text arrived on either side, because it only knows another frequency. With new versions texts arrived, over LoRa and over Sub-GHz (Dec 24, 2026). A LoRa cap has also answered to `--check`, and its GPS has sent sentences without a fix (Dec 26, 2026). In the rest, simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
 
 ## What Is Still Open
 
@@ -16,7 +16,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [2. GPS](#2-gps) | It is open. | You need the LoRa cap with its antenna, or a GPS unit for the Grove port, and open sky. |
 | [3. Listener](#3-listener) | It is open. | You need the CC1101 cap, and something that sends at 433.92 MHz. |
 | [4. NFC](#4-nfc) | It is partly done. Reading a tag was tried. Writing, and sharing by tap with a phone, are open. | You need the CC1101 cap, two NTAG tags that you may overwrite, and a phone that reads tags. |
-| [5. Messages](#5-messages) | It is partly done. Public works with the official apps, over LoRa and over Sub-GHz. Private channels and talk between two devices are open. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
+| [5. Messages](#5-messages) | It is partly done. Texts in Public arrived between Messages and the official apps, over LoRa and over Sub-GHz (Dec 24, 2026). Nobody noted the region and the version for each step, so those stay open. Private channels and talk between two devices are open. | You need the LoRa cap with its antenna or the CC1101 cap, and a second device with the same one for the main part. For the voice you only need headphones. |
 | [6. Keyboard](#6-keyboard), over USB | It is open. A first try failed, and the app was changed since. | You need a computer, a USB data cable, and SSH as a second way in. |
 | [6. Keyboard](#over-bluetooth), over Bluetooth | It is partly done. It works with a Mac, also with Music at the same time. An iPhone connects if it pairs with Keyboard before Music. | You need a laptop and a phone. |
 | [7. Installing in the Store](#7-installing-in-the-store) | It is partly done. Two steps are open. | You need a network, and your password. |
@@ -195,8 +195,8 @@ Note the supply, and the lines of the log with `nfc:`.
 
 ## 5. Messages
 
-**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **As far as we know, no other radio has
-received a packet of Qubix OS yet.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
+**You need** the LoRa cap **with its antenna**, or the CC1101 cap **with its antenna** for the parts over Sub-GHz. The steps from 14 on need a second CardputerZero with the same cap and its antenna. **The official apps have
+received texts of Public (Dec 24, 2026). As far as we know, nobody has received a private channel or speech yet.** Keep the devices at least a metre apart. Put them on a table, and [stay away from the antennas](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) while they may send.
 
 **What isn't known:** Nobody has measured what these caps send. The power is [calculated](../../apps/messages/README.md#what-nobody-has-measured), and a calculation can be wrong. The LoRa cap has certificates, but they [cover less power and other frequencies](../../apps/messages/README.md#what-the-certificates-cover) than private channels use. In North America and Australia
 they send with [as much power as an estimate allows](../../apps/messages/README.md#the-power-in-3-khz). If a calculation isn't enough for you, stop before step 5 over LoRa, where the first packet goes out: do steps 1 to 4 over LoRa, 1 and 2 over Sub-GHz, and the voice without the radio. The emulator has a simulated peer for the rest.
@@ -242,6 +242,8 @@ first,** because it answers by itself with the settings of last time as soon as 
 official app also sends, with a frequency and a power of its own, so not every step is for every region. [The guide](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) says why. Compared were the
 [LoRa app](https://github.com/CardputerZero/Cap-LoRa-1262/releases) 1.0.3 and 1.0.5, and the [Sub-GHz chat](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/releases) 1.0.2 and 1.0.3. Use one of these, and write its version into the Result
 column.
+
+**Write only with the letters, digits and marks of an English keyboard** in these steps. SubG Chat shows a dot for each byte of anything else, so a text can have `OK` and nobody can read it. Try `Zoë 你好` between two devices with Messages: there it has to look the same on both.
 
 | Your Region | LoRa App | Sub-GHz Chat |
 | --- | --- | --- |
@@ -293,7 +295,7 @@ timeout 10 parec --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
     pacat --playback --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
 ```
 
-Then try the app with a simulated peer, as an app of its own on Home. It has settings of its own, so your channels of Messages aren't in it. **Voice works only in a private channel, so you add one first**: Public has none. There the peer talks aloud in a made-up voice, also when you haven't said anything, so turn the volume down first:
+Then try the app with a simulated peer, as an app of its own on Home. It has settings of its own, so your channels of Messages aren't in it. Add a private channel first, so that you try the voice there and in Public. The peer talks aloud in a made-up voice, also when you haven't said anything, so turn the volume down first:
 
 ```sh
 app=~/qubix-dev/home/.local/share/qubix/apps/voice-try

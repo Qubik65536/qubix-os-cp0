@@ -9,7 +9,7 @@ Messages is for short texts and voice between devices, without a network or a ph
 same cap. A **private channel** with a password is only for those who know it. The title always says which one you are in: `Open` or `Private`.
 
 > [!NOTE]
-> **Sending with a cap is new.** Texts between Messages and a new version of the official apps arrive. With an old version they don't, so [update theirs first](#write-with-the-official-apps). Private channels and voice haven't been tried between two devices yet.
+> **Sending with a cap is new.** Texts in Public arrived between Messages and new versions of the official apps on Dec 24, 2026, with both caps. With an old version nothing arrives, so [update theirs first](#write-with-the-official-apps). Private channels and voice haven't been tried between two devices yet.
 
 ## Keys
 
@@ -109,6 +109,7 @@ is made for allows. LoRa 1.0.2 has 19 frequencies, and none of them fits. So the
 5. Both of you turn your devices off, screw [the right antenna](#connect-the-cap) on your caps, and plug them in.
 6. In LoRa, they choose the region of the table before they write. You choose the same place in **Region**.
 7. You open **Public** and write. While it is empty, it shows what the other person needs, and whether they should only read. The setting shows as soon as you have confirmed your region, because it is different in each one.
+8. When they use SubG Chat, write only with the letters, digits and marks of an English keyboard. It shows a dot for each byte of anything else, so nobody can read Chinese or `é` there, although you see `OK`.
 
 ![An empty Public in North America names the app LoRa 1.0.3 or newer and the region US, and says to only read with it, as its 22 dBm need a licence.](../../pictures/messages-public-empty.png)
 
