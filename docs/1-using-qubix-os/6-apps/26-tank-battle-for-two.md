@@ -35,6 +35,12 @@ Two people play [Tank Battle](25-games.md#tank-battle) together, each on a devic
 
 **Don't go to another app.** That ends the game for both. Esc asks before it does.
 
+### Leave a Game
+
+Press **Esc**, and then **Enter**. Over the network and Bluetooth the other player sees it at once, or after ten seconds at most.
+
+**In rounds the other player may see it later.** The radio may have to be silent just then, and light can miss. Whoever waits for a plan sees how long that can still take. After two minutes the game ends by itself, and Esc leaves it at any time.
+
 ### Pair the Two Devices
 
 1. On one device open **Settings**, **Wireless** and then **Bluetooth Devices**. Press **C** on **Visible to Others**. It lasts three minutes.
@@ -56,7 +62,7 @@ Plan six orders. Each takes half a second. Squares on the field show where your 
 | **Backspace**, Shown as `del` | Take the last order back. |
 | **Enter** | Send the plan. You don't have to use all six. |
 
-When both plans are there, both devices show the same three seconds.
+When both plans are there, both devices show the same three seconds. **When the other plan is there before yours, you have two minutes** to send your own.
 
 ## Over the Radio
 
@@ -73,6 +79,9 @@ When both plans are there, both devices show the same three seconds.
 | Sub-GHz in Europe | 8 Seconds |
 | Sub-GHz Elsewhere | 3 Seconds |
 
+It takes longer when others use the channel, or when a plan has to be sent again.
+
+- **Set the clocks of both devices.** They may differ by up to ten minutes. Otherwise a plan looks like an old one that somebody sends again, and is dropped. [Set the Clock](../5-settings.md#set-the-clock) says how.
 - **The code isn't a secret.** It only keeps games apart. Others with a receiver can follow a game over the radio.
 
 ## Over Infrared
@@ -89,10 +98,15 @@ Infrared is light, as from a remote control. It doesn't go through walls, hands 
 | What You See | What to Do |
 | --- | --- |
 | `Nobody has answered. Is a game hosted there?` | Press Enter to ask again. The host must still wait on its screen. |
+| `The host heard you, but no game began. Look at its screen.` | The host says why, such as a wrong clock. If it says nothing, go closer and press Enter. |
+| `The clocks differ by more than 10 minutes. Set both in Settings.` | [Set the clock](../5-settings.md#set-the-clock) of both devices, and start again. The device that shows this isn't always the one with the wrong clock. |
+| `Waiting for 80 s more at most.` | The other player is still planning, or has left. You can wait, or leave with Esc. |
+| `No plan came for 2 minutes. The other player may have left.` | Start a new game. |
 | The host isn't in the list. | Some networks, such as those for guests, keep devices apart. Try **Join by Address**, or Tailscale. |
 | `The other player is gone.` | Nothing came for ten seconds. Go closer together, and start a new game. |
 | `No answer. Enter tries again.` | The plan didn't arrive. Go closer or point better, and press Enter. |
 | `No airtime is left in this hour.` | The region allows only so much sending in an hour. Play later, or over the network. |
+| `This device can't send infrared light. Try it in the app Infrared.` | Your own device has the problem, not the other one. [Infrared](10-infrared.md) says what is missing. |
 | `The two games no longer agree.` | This is a fault. Start a new game, and please [report it](https://github.com/Qubik65536/qubix-os-cp0/issues). |
 
 **Who can see it?** Over your own network the game isn't encrypted, so others there could follow it. Tailscale and Bluetooth encrypt everything. The other player sees the name of your device.

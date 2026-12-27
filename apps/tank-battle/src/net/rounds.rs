@@ -22,6 +22,9 @@ const TRIES: u32 = 30;
 /// An answer waits until the light of the packet has ended.
 const ANSWER_MS: i32 = 60;
 const MAX_ELAPSED_MS: u32 = 250;
+/// A player waits for the other one's plan for so long. The word that somebody has left may be lost, or may not go out
+/// at all, as the radio has to keep its pace. It is shorter than the time after which the relay ends by itself.
+pub const PATIENCE_MS: u32 = 2 * 60 * 1000;
 
 pub type Orders = [Order; ROUND_ORDERS];
 
@@ -56,8 +59,11 @@ pub struct Rounds {
     repeats: bool,
     until_repeat_ms: i32,
     tries: u32,
-    is_on_its_way: bool,
+    /// The round whose plan a radio has now.
+    on_its_way: Option<u16>,
     has_stopped: bool,
+    /// How long one player has a plan and the other one hasn't.
+    waited_ms: u32,
     /// A round whose plan has to be answered, and when.
     answer: Option<(u16, i32)>,
     random: Random,
@@ -84,8 +90,9 @@ impl Rounds {
             repeats,
             until_repeat_ms: 0,
             tries: 0,
-            is_on_its_way: false,
+            on_its_way: None,
             has_stopped: false,
+            waited_ms: 0,
             answer: None,
             random,
             has_diverged: false,
@@ -129,8 +136,19 @@ impl Rounds {
         self.theirs.is_some()
     }
 
+    /// How long the one who has a plan still waits for the other one.
+    pub fn patience_ms(&self) -> u32 {
+        PATIENCE_MS.saturating_sub(self.waited_ms)
+    }
+
     pub fn problem(&self) -> Option<&'static str> {
-        self.has_diverged.then_some("The two games no longer agree. Please start a new one.")
+        if self.has_diverged {
+            Some("The two games no longer agree. Please start a new one.")
+        } else if self.phase() == Phase::Waiting && self.patience_ms() == 0 {
+            Some("No plan came for 2 minutes. The other player may have left.")
+        } else {
+            None
+        }
     }
 
     /// Adds an order to the plan.
@@ -219,7 +237,8 @@ impl Rounds {
     fn confirm(&mut self, number: u16) {
         if self.outbox.front().is_some_and(|front| front.number == number) {
             self.outbox.pop_front();
-            self.is_on_its_way = false;
+            // What the radio says about that packet comes later, and is for no other one.
+            self.on_its_way = None;
             self.retry();
         }
     }
@@ -245,18 +264,27 @@ impl Rounds {
         self.confirm(number);
     }
 
-    /// The other side has the packet that went out last.
-    pub fn delivered(&mut self) {
-        if self.is_on_its_way {
+    /// The other side has the plan of that round. A plan that it has shown to have by its own next one is done already.
+    pub fn delivered(&mut self, number: u16) {
+        if self.on_its_way == Some(number) {
             self.outbox.pop_front();
-            self.is_on_its_way = false;
+            self.on_its_way = None;
         }
     }
 
-    /// The packet that went out last had no answer.
-    pub fn lost(&mut self) {
-        self.is_on_its_way = false;
-        self.has_stopped = !self.outbox.is_empty();
+    /// The plan of that round had no answer.
+    pub fn lost(&mut self, number: u16) {
+        if self.on_its_way == Some(number) {
+            self.on_its_way = None;
+            self.has_stopped = true;
+        }
+    }
+
+    /// The connection had no room for the plan of that round. It goes out a little later.
+    pub fn refused(&mut self, number: u16) {
+        if self.on_its_way == Some(number) {
+            self.on_its_way = None;
+        }
     }
 
     /// The round whose plan has to be answered now.
@@ -273,7 +301,7 @@ impl Rounds {
     /// The plan that has to go out now.
     pub fn next_packet(&mut self) -> Option<packet::Round> {
         let round = *self.outbox.front()?;
-        if self.has_stopped || self.is_on_its_way || self.until_repeat_ms > 0 {
+        if self.has_stopped || self.on_its_way.is_some() || self.until_repeat_ms > 0 {
             return None;
         }
         if self.repeats {
@@ -281,13 +309,14 @@ impl Rounds {
             self.has_stopped = self.tries >= TRIES;
             self.until_repeat_ms = REPEAT_MS + self.random.between(0, REPEAT_SPREAD_MS);
         } else {
-            self.is_on_its_way = true;
+            self.on_its_way = Some(round.number);
         }
         Some(round)
     }
 
     fn end_round(&mut self) {
         self.playing = None;
+        self.waited_ms = 0;
         self.number = self.number.wrapping_add(1);
         self.plan.clear();
         self.mine = None;
@@ -305,6 +334,9 @@ impl Rounds {
         self.until_repeat_ms = (self.until_repeat_ms - elapsed as i32).max(0);
         if let Some((_, wait)) = &mut self.answer {
             *wait -= elapsed as i32;
+        }
+        if self.phase() == Phase::Waiting || self.phase() == Phase::Planning && self.is_other_ready() {
+            self.waited_ms += elapsed;
         }
         let (Some(mine), Some(theirs)) = (self.mine, self.theirs) else { return };
         self.due += elapsed * STEPS_PER_SECOND;
@@ -373,9 +405,9 @@ mod tests {
                     }
                     if !repeats {
                         if arrives && !random.chance(loss) {
-                            games[side].delivered()
+                            games[side].delivered(round.number)
                         } else {
-                            games[side].lost()
+                            games[side].lost(round.number)
                         }
                     }
                 }
@@ -425,7 +457,7 @@ mod tests {
                 if game.next_packet().is_some() {
                     sent += 1;
                     if !repeats {
-                        game.lost();
+                        game.lost(0);
                     }
                 }
             }
@@ -450,8 +482,36 @@ mod tests {
         assert!(game.commit() && !game.commit() && !game.add(right) && !game.toggle_fire() && !game.take_back());
         assert_eq!(game.phase(), Phase::Sending);
         assert_eq!(game.next_packet().unwrap().orders[5], Order::default());
-        game.delivered();
+        game.delivered(0);
         assert_eq!(game.phase(), Phase::Waiting);
+    }
+
+    #[test]
+    fn nobody_waits_for_a_plan_without_an_end() {
+        let [mut host, mut guest] = pair(Mode::Duel, false);
+        host.commit();
+        guest.hear(&host.next_packet().unwrap());
+        host.delivered(0);
+        let mut waited = 0;
+        while host.problem().is_none() {
+            assert_eq!(host.patience_ms(), guest.patience_ms());
+            host.tick(100, &mut |_| ());
+            guest.tick(100, &mut |_| ());
+            waited += 100;
+        }
+        assert_eq!(waited, PATIENCE_MS);
+        // The other one can still plan, and hears that nobody is there.
+        assert!(guest.problem().is_none() && guest.commit());
+        // The next round starts anew.
+        let [mut host, mut guest] = pair(Mode::Duel, false);
+        host.commit();
+        host.tick(100, &mut |_| ());
+        guest.hear(&host.next_packet().unwrap());
+        guest.tick(200, &mut |_| ());
+        assert_eq!(guest.patience_ms(), PATIENCE_MS - 200);
+        guest.commit();
+        (0..40).for_each(|_| guest.tick(100, &mut |_| ()));
+        assert_eq!((guest.number(), guest.patience_ms()), (2, PATIENCE_MS));
     }
 
     #[test]

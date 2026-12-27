@@ -323,11 +323,12 @@ impl Transport for Ip {
         Pace::Live
     }
 
-    fn send(&mut self, bytes: &[u8]) {
+    fn send(&mut self, bytes: &[u8]) -> bool {
         // A packet that is lost, here or on the way, is made up for by the next one.
         if let Some(other) = self.other {
             let _ = self.socket.send_to(bytes, other);
         }
+        true
     }
 
     fn next(&mut self) -> Option<News> {

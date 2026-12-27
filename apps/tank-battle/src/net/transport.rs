@@ -10,6 +10,8 @@ pub enum News {
     Delivered,
     /// It hasn't, after every try.
     Lost(Loss),
+    /// The other side sent something, but the clocks differ by too much, so nobody can tell it from an old packet.
+    WrongClock,
     /// It is over, with a sentence for the screen.
     Closed(String),
 }
@@ -35,9 +37,16 @@ pub enum Pace {
 pub trait Transport {
     fn pace(&self) -> Pace;
 
-    fn send(&mut self, bytes: &[u8]);
+    /// False when too many packets wait already. Then this one is gone, and no news comes about it.
+    fn send(&mut self, bytes: &[u8]) -> bool;
 
     fn next(&mut self) -> Option<News>;
+
+    /// Hands over the last packet, before the connection is dropped. It goes out if the rules allow that soon, and
+    /// nobody waits for it here.
+    fn leave(&mut self, last: &[u8]) {
+        self.send(last);
+    }
 
     /// How long the packets wait before the radio may send again, in milliseconds.
     fn wait_ms(&self) -> u32 {

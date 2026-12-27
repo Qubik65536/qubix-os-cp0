@@ -19,6 +19,8 @@ const JOIN_TRIES: u32 = 30;
 /// The radio has brought the question, and the answer should be here by then, even if the host has just sent something.
 const START_MS: i32 = 15_000;
 const NO_AIRTIME: &str = "No airtime is left in this hour.";
+const WRONG_CLOCK: &str = "The clocks differ by more than 10 minutes. Set both in Settings.";
+const HEARD_ONLY: &str = "The host heard you, but no game began. Look at its screen.";
 /// More news than this in one tick wait for the next one.
 const MOST_NEWS: usize = 64;
 
@@ -70,12 +72,18 @@ impl Game {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sent {
     Join,
-    Round,
+    /// The plan of a round, in the game with that number.
+    Round {
+        session: u16,
+        number: u16,
+    },
     Other,
 }
 
 pub struct Duo {
-    transport: Box<dyn Transport>,
+    /// None as soon as the game is over, so that no socket and no radio is held behind the last screen.
+    transport: Option<Box<dyn Transport>>,
+    pace: Pace,
     role: Role,
     random: Random,
     is_open: bool,
@@ -95,7 +103,8 @@ impl Duo {
         let token = random.bits() as u16;
         let session = random.bits() as u16;
         Duo {
-            transport,
+            pace: transport.pace(),
+            transport: Some(transport),
             role,
             random,
             is_open: false,
@@ -115,12 +124,12 @@ impl Duo {
     }
 
     pub fn about(&self) -> String {
-        self.transport.about()
+        self.transport.as_ref().map_or(String::new(), |transport| transport.about())
     }
 
     /// How long the radio holds the next packet back.
     pub fn wait_ms(&self) -> u32 {
-        self.transport.wait_ms()
+        self.transport.as_ref().map_or(0, |transport| transport.wait_ms())
     }
 
     /// Something that the player should know, though the game goes on.
@@ -176,16 +185,38 @@ impl Duo {
         }
     }
 
-    fn send(&mut self, packet: &Packet, what: Sent) {
-        if self.transport.pace() == Pace::Answered {
+    /// False when the connection didn't take it.
+    fn send(&mut self, packet: &Packet, what: Sent) -> bool {
+        let is_taken = self.transport.as_mut().is_some_and(|transport| transport.send(&packet.encode()));
+        // News comes only about what was taken.
+        if is_taken && self.pace == Pace::Answered {
             self.sent.push_back(what);
         }
-        self.transport.send(&packet.encode());
+        is_taken
+    }
+
+    /// The game is over, and the connection ends with it.
+    fn close(&mut self, why: String) {
+        self.closed.get_or_insert(why);
+        self.transport = None;
+    }
+
+    /// Tells the other side that this one goes, and lets go of the connection.
+    pub fn leave(&mut self) {
+        if let Some(mut transport) = self.transport.take().filter(|_| self.game.is_some()) {
+            transport.leave(&Packet::Leave { session: self.session }.encode());
+        }
+    }
+
+    /// This side ends the game, so the other one should hear it.
+    fn give_up(&mut self, why: &str) {
+        self.leave();
+        self.close(why.into());
     }
 
     fn begin(&mut self, setup: Setup) {
         let player = self.player();
-        self.game = Some(match self.transport.pace() {
+        self.game = Some(match self.pace {
             Pace::Live => Game::Live(Box::new(Live::new(setup, player))),
             pace => Game::Rounds(Box::new(Rounds::new(
                 setup,
@@ -217,6 +248,7 @@ impl Duo {
     }
 
     fn ask(&mut self) {
+        self.notice = None;
         self.joining = Some(0);
         self.tries = 0;
     }
@@ -280,7 +312,7 @@ impl Duo {
                 }
             }
             Packet::Leave { session } if self.game.is_some() && session == self.session => {
-                self.closed = Some("The other player has left the game.".into());
+                self.close("The other player has left the game.".into());
             }
             _ => {}
         }
@@ -294,12 +326,13 @@ impl Duo {
         match (sent, loss) {
             (Some(Sent::Join), None) => self.joining = self.joining.map(|_| START_MS),
             (Some(Sent::Join), Some(_)) => self.tries = JOIN_TRIES + 1,
-            (Some(Sent::Round), loss) => {
+            // Not that of a game before this one.
+            (Some(Sent::Round { session, number }), loss) if session == self.session => {
                 if let Some(rounds) = self.rounds() {
                     if loss.is_none() {
-                        rounds.delivered()
+                        rounds.delivered(number)
                     } else {
-                        rounds.lost()
+                        rounds.lost(number)
                     }
                 }
             }
@@ -309,7 +342,8 @@ impl Duo {
 
     fn listen(&mut self) {
         for _ in 0..MOST_NEWS {
-            match self.transport.next() {
+            // It may end in the middle of the news.
+            match self.transport.as_mut().and_then(|transport| transport.next()) {
                 Some(News::Open) => self.is_open = true,
                 Some(News::Heard(bytes)) => {
                     if let Some(packet) = Packet::decode(&bytes) {
@@ -318,7 +352,10 @@ impl Duo {
                 }
                 Some(News::Delivered) => self.settle(None),
                 Some(News::Lost(loss)) => self.settle(Some(loss)),
-                Some(News::Closed(why)) => self.closed = self.closed.take().or(Some(why)),
+                // What was in that packet is lost for good, as the other side takes it for delivered.
+                Some(News::WrongClock) if self.game.is_some() => self.give_up(WRONG_CLOCK),
+                Some(News::WrongClock) => self.notice = Some(WRONG_CLOCK),
+                Some(News::Closed(why)) => self.close(why),
                 None => return,
             }
         }
@@ -331,10 +368,11 @@ impl Duo {
         if wait > 0 {
             return;
         }
-        if self.transport.pace() == Pace::Answered {
+        if self.pace == Pace::Answered {
             // The first time it goes out. After that the answer hasn't come in time.
             if self.tries > 0 {
                 self.tries = JOIN_TRIES + 1;
+                self.notice = self.notice.or(Some(HEARD_ONLY));
                 return;
             }
             self.tries = 1;
@@ -344,8 +382,9 @@ impl Duo {
             self.tries += 1;
             self.joining = Some(JOIN_MS + self.random.between(0, JOIN_SPREAD_MS));
         }
-        if self.tries <= JOIN_TRIES {
-            self.send(&Packet::Join { token: self.token }, Sent::Join);
+        let is_due = self.tries <= JOIN_TRIES;
+        if is_due && !self.send(&Packet::Join { token: self.token }, Sent::Join) && self.pace == Pace::Answered {
+            self.ask();
         }
     }
 
@@ -365,13 +404,21 @@ impl Duo {
                 // One at a time: the light of the first has to end before the next.
                 let plan = if answer.is_none() { rounds.next_packet() } else { None };
                 out.extend(answer);
-                out.extend(plan.map(|round| (Packet::Round { session, by_guest, round }, Sent::Round)));
+                out.extend(plan.map(|round| {
+                    let what = Sent::Round { session, number: round.number };
+                    (Packet::Round { session, by_guest, round }, what)
+                }));
             }
             None => {}
         }
-        out.iter().for_each(|(packet, what)| self.send(packet, *what));
+        for (packet, what) in &out {
+            let is_taken = self.send(packet, *what);
+            if let (false, Sent::Round { number, .. }, Some(rounds)) = (is_taken, what, self.rounds()) {
+                rounds.refused(*number);
+            }
+        }
         if let Some(problem) = self.game.as_ref().and_then(Game::problem) {
-            self.closed = Some(problem.into());
+            self.give_up(problem);
         }
     }
 
@@ -381,15 +428,11 @@ impl Duo {
             return;
         }
         self.listen();
+        if self.closed.is_some() {
+            return;
+        }
         self.join(elapsed_ms);
         self.play(elapsed_ms, order, seen);
-    }
-
-    /// Tells the other side that this one goes.
-    pub fn leave(&mut self) {
-        if self.closed.is_none() && self.game.is_some() {
-            self.send(&Packet::Leave { session: self.session }, Sent::Other);
-        }
     }
 }
 
@@ -423,7 +466,9 @@ pub mod tests {
             Pace::Live
         }
 
-        fn send(&mut self, _: &[u8]) {}
+        fn send(&mut self, _: &[u8]) -> bool {
+            true
+        }
 
         fn next(&mut self) -> Option<News> {
             None
@@ -450,7 +495,7 @@ pub mod tests {
             self.pace
         }
 
-        fn send(&mut self, bytes: &[u8]) {
+        fn send(&mut self, bytes: &[u8]) -> bool {
             let mut air = self.air.borrow_mut();
             air.sent += 1;
             let loss = air.loss;
@@ -461,6 +506,7 @@ pub mod tests {
             if self.pace == Pace::Answered {
                 air.to[self.side].push_back(if is_lost { News::Lost(Loss::NoAnswer) } else { News::Delivered });
             }
+            true
         }
 
         fn next(&mut self) -> Option<News> {
@@ -468,14 +514,17 @@ pub mod tests {
         }
     }
 
-    /// Two devices with a wire between them, for the screens' tests too.
-    pub fn wired(pace: Pace, loss: u32) -> [Duo; 2] {
-        let air = Rc::new(RefCell::new(Air { loss, ..Air::default() }));
+    fn wired_through(air: &Rc<RefCell<Air>>, pace: Pace) -> [Duo; 2] {
         air.borrow_mut().to.iter_mut().for_each(|news| news.push_back(News::Open));
         [Role::Host(SETUP), Role::Guest].map(|role| {
             let side = (role == Role::Guest) as usize;
             Duo::new(Box::new(Wire { air: air.clone(), side, pace }), role, Random::new(side as u64 + 5))
         })
+    }
+
+    /// Two devices with a wire between them, for the screens' tests too.
+    pub fn wired(pace: Pace, loss: u32) -> [Duo; 2] {
+        wired_through(&Rc::new(RefCell::new(Air { loss, ..Air::default() })), pace)
     }
 
     fn run(duos: &mut [Duo; 2], ms: u32, random: &mut Random) {
@@ -540,6 +589,40 @@ pub mod tests {
     }
 
     #[test]
+    fn a_receipt_that_comes_late_counts_for_its_own_plan_only() {
+        let air = Rc::new(RefCell::new(Air::default()));
+        let mut duos = wired_through(&air, Pace::Answered);
+        let tick = |duos: &mut [Duo; 2], ms: u32| {
+            for _ in (0..ms).step_by(20) {
+                duos.iter_mut().for_each(|duo| duo.tick(20, Order::default(), &mut |_| ()));
+            }
+        };
+        // What the radio of the host says about its own packets is taken away here, and comes later.
+        let take_receipts = || air.borrow_mut().to[0].retain(|news| matches!(news, News::Heard(_)));
+        tick(&mut duos, 200);
+        assert!(duos[0].rounds().unwrap().commit());
+        duos[0].tick(20, Order::default(), &mut |_| ());
+        take_receipts();
+        assert!(duos[1].rounds().unwrap().commit());
+        tick(&mut duos, 4000);
+        assert_eq!((duos[0].rounds().unwrap().number(), duos[1].rounds().unwrap().number()), (2, 2));
+        // The second plan of the guest says that it has the first one of the host.
+        assert!(duos[1].rounds().unwrap().commit());
+        tick(&mut duos, 100);
+        air.borrow_mut().loss = 100;
+        assert!(duos[0].rounds().unwrap().commit());
+        duos[0].tick(20, Order::default(), &mut |_| ());
+        take_receipts();
+        air.borrow_mut().loss = 0;
+        air.borrow_mut().to[0].extend([News::Delivered, News::Lost(Loss::NoAnswer)]);
+        tick(&mut duos, 4000);
+        assert!(duos[0].rounds().unwrap().has_stopped());
+        duos[0].retry();
+        tick(&mut duos, 4000);
+        assert_eq!((duos[0].rounds().unwrap().number(), duos[1].rounds().unwrap().number()), (3, 3));
+    }
+
+    #[test]
     fn who_leaves_says_so() {
         let mut duos = wired(Pace::Live, 0);
         run(&mut duos, 1000, &mut Random::new(1));
@@ -547,6 +630,54 @@ pub mod tests {
         run(&mut duos, 100, &mut Random::new(1));
         assert_eq!(duos[1].status(), Status::Closed("The other player has left the game.".into()));
         assert_eq!(duos[1].tick_interval(), None);
+    }
+
+    #[test]
+    fn a_game_that_is_over_holds_no_connection() {
+        let ends: [fn(&mut Air); 3] = [
+            |air| air.to[1].push_back(News::Closed("It broke.".into())),
+            |air| air.to[1].push_back(News::WrongClock),
+            |air| air.to[1].push_back(News::Heard(Packet::Leave { session: 0 }.encode())),
+        ];
+        for pace in [Pace::Live, Pace::Answered] {
+            for end in ends {
+                let air = Rc::new(RefCell::new(Air::default()));
+                let mut duos = wired_through(&air, pace);
+                duos.iter_mut().for_each(|duo| duo.session = u16::MAX);
+                run(&mut duos, 1000, &mut Random::new(1));
+                assert_eq!((duos[1].status(), Rc::strong_count(&air)), (Status::Playing, 3));
+                end(&mut air.borrow_mut());
+                duos[1].tick(20, Order::default(), &mut |_| ());
+                // The last screen is still open.
+                assert!(matches!(duos[1].status(), Status::Closed(_)));
+                assert_eq!((Rc::strong_count(&air), duos[1].about()), (2, String::new()));
+                duos[0].leave();
+                assert_eq!(Rc::strong_count(&air), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_clock_that_is_wrong_is_said_where_the_packets_arrive() {
+        let air = Rc::new(RefCell::new(Air { loss: 100, ..Air::default() }));
+        let mut duos = wired_through(&air, Pace::Answered);
+        duos.iter_mut().for_each(|duo| duo.tick(20, Order::default(), &mut |_| ()));
+        // The program of the radio answers the question of the guest, and passes on that its time is wrong.
+        air.borrow_mut().to = [[News::WrongClock].into(), [News::Delivered].into()];
+        for _ in 0..START_MS / 20 + 2 {
+            duos.iter_mut().for_each(|duo| duo.tick(20, Order::default(), &mut |_| ()));
+        }
+        assert_eq!((duos[0].status(), duos[0].notice()), (Status::Waiting, Some(WRONG_CLOCK)));
+        assert_eq!((duos[1].status(), duos[1].notice()), (Status::NoAnswer, Some(HEARD_ONLY)));
+        // With the clocks set, the same two screens go on.
+        air.borrow_mut().loss = 0;
+        duos[1].retry();
+        run(&mut duos, 200, &mut Random::new(1));
+        assert!(duos.iter().all(|duo| duo.status() == Status::Playing && duo.notice().is_none()));
+        air.borrow_mut().to[1].push_back(News::WrongClock);
+        run(&mut duos, 100, &mut Random::new(1));
+        assert_eq!(duos[1].status(), Status::Closed(WRONG_CLOCK.into()));
+        assert!(matches!(duos[0].status(), Status::Closed(_)));
     }
 
     #[test]

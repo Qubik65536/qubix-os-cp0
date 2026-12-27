@@ -54,12 +54,12 @@ Both devices compute the same battle, and only the orders go between them.
 | [relay.rs](src/net/relay.rs) | It starts Messages or Infrared with `--relay`, and passes packets through them. |
 | [airtime.rs](src/net/airtime.rs) | It holds packets back until the radio may send, and refuses a game that doesn't fit the rules. |
 
-**A new connection** implements the trait `Transport`: `send` for a packet, `next` for what has happened, and `pace`, which says whether the game runs live or in rounds. None of them waits. Then it gets a line in [connect.rs](src/connect.rs).
+**A new connection** implements the trait `Transport`: `send` for a packet, `next` for what has happened, and `pace`, which says whether the game runs live or in rounds. None of them waits. `leave` hands over the last packet, and dropping the connection has to free its socket or its program. Then it gets a line in [connect.rs](src/connect.rs).
 
 **The packets** have a head, the number of the game, the fields and a checksum. The longest one of a round has 12 bytes. A packet of another version, another game or something else on the same port is passed over.
 
 **The radio and infrared** belong to the programs beside this one. [kit/relay.zig](../../kit/relay.zig) describes the lines that go through the pipe. Messages decides about the region, the power and the airtime. When the game ends or crashes, the pipe
-closes, and the other program turns its radio off.
+closes, and the other program turns its radio off. A goodbye may wait there for the pace, for 2.5 s at most.
 
 **The host sends nothing** before a guest asks. Nothing is sent either while the players plan.
 

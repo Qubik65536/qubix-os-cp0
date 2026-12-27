@@ -11,12 +11,14 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Everyone who plays has the same name for the channel. The code in it tells the games apart.
 const CHANNEL: &str = "tank-battle-game";
 /// A code has so many digits. It keeps two games apart, and is no secret.
 pub const CODE_LENGTH: usize = 6;
+/// The other program ends by itself soon after its input has closed. One that hangs is ended after this long.
+const END: Duration = Duration::from_secs(10);
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,8 @@ fn decode(text: &str) -> Option<Vec<u8>> {
 enum Line {
     Ready(Option<Airtime>),
     Heard(Vec<u8>),
+    /// A packet came whose time is too far from this clock.
+    Old,
     Delivered,
     Failed(String),
     Problem(String),
@@ -69,6 +73,7 @@ fn read_line(line: &str, kind: Kind) -> Option<Line> {
             None => Line::Problem("Messages is of another version than this game.".into()),
         }),
         "heard" => decode(rest).map(Line::Heard),
+        "old" => Some(Line::Old),
         "delivered" => Some(Line::Delivered),
         "failed" => Some(Line::Failed(rest.split(' ').next().unwrap_or("").into())),
         "problem" => Some(Line::Problem(rest.into())),
@@ -190,8 +195,13 @@ impl Relay {
                 Some(News::Open)
             }
             Line::Heard(bytes) => Some(News::Heard(bytes)),
+            Line::Old => Some(News::WrongClock),
             Line::Problem(why) => Some(self.close(why)),
-            // Infrared only says it when the other side was sending, and the game repeats its packets anyway.
+            // The other side was sending. The game repeats its packets over infrared anyway.
+            Line::Failed(why) if self.kind == Kind::Infrared && why == "busy" => None,
+            Line::Failed(_) if self.kind == Kind::Infrared => {
+                Some(self.close("This device can't send infrared light. Try it in the app Infrared.".into()))
+            }
             _ if !self.is_sending => None,
             Line::Delivered => self.finish(News::Delivered),
             Line::Failed(why) => match why.as_str() {
@@ -217,12 +227,14 @@ impl Transport for Relay {
         }
     }
 
-    fn send(&mut self, bytes: &[u8]) {
-        // Light that nobody took must not pile up.
-        if self.queue.len() < 4 {
+    fn send(&mut self, bytes: &[u8]) -> bool {
+        // Packets that can't go out must not pile up.
+        let has_room = !self.is_over && self.queue.len() < 4;
+        if has_room {
             self.queue.push_back(bytes.to_vec());
         }
         self.push();
+        has_room
     }
 
     fn next(&mut self) -> Option<News> {
@@ -239,6 +251,13 @@ impl Transport for Relay {
             }
         }
         None
+    }
+
+    /// The other program keeps the pace itself, also with this packet. So it gets it at once, in place of all that wait.
+    fn leave(&mut self, last: &[u8]) {
+        self.queue.clear();
+        self.say(&format!("send {}", encode(last)));
+        self.input = None;
     }
 
     fn wait_ms(&self) -> u32 {
@@ -262,16 +281,22 @@ impl Drop for Relay {
     /// it happens beside the game.
     fn drop(&mut self) {
         self.input = None;
-        if let Some(mut child) = self.child.take() {
-            std::thread::spawn(move || child.wait());
-        }
+        let Some(mut child) = self.child.take() else { return };
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            while matches!(child.try_wait(), Ok(None)) && start.elapsed() < END {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            // One that has ended already takes no notice.
+            let _ = child.kill();
+            child.wait()
+        });
     }
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn wait_for(relay: &mut Relay) -> News {
         for _ in 0..500 {
@@ -337,41 +362,103 @@ pub mod tests {
             "echo ready infrared 295650; while read packet; do echo sent; echo failed busy; echo heard AAEC; done",
         );
         assert_eq!(wait_for(&mut relay), News::Open);
-        (0..10).for_each(|_| relay.send(&[0, 1, 2]));
+        (0..10).for_each(|_| _ = relay.send(&[0, 1, 2]));
         assert_eq!(wait_for(&mut relay), News::Heard(vec![0, 1, 2]));
         assert!(relay.queue.is_empty());
         assert_eq!((relay.pace(), relay.wait_ms()), (Pace::Repeated, 0));
+    }
+
+    #[test]
+    fn a_broken_transmitter_is_a_problem_of_this_device_and_a_busy_receiver_is_none() {
+        let mut relay = scripted(
+            Kind::Infrared,
+            "echo ready infrared 295650; read packet; echo failed busy; echo heard AAEC; read packet; echo failed light; read more",
+        );
+        assert_eq!(wait_for(&mut relay), News::Open);
+        relay.send(&[1]);
+        assert_eq!(wait_for(&mut relay), News::Heard(vec![0, 1, 2]));
+        relay.send(&[1]);
+        let News::Closed(why) = wait_for(&mut relay) else { panic!("It went on.") };
+        assert!(why.contains("This device"), "{why}");
+        assert_eq!(relay.next(), None);
+    }
+
+    const RUNS: [(Kind, &str, &str); 4] = [
+        (Kind::Infrared, "", ""),
+        (Kind::Radio, "lora", "north-america"),
+        (Kind::Radio, "lora", "europe"),
+        (Kind::Radio, "sub-ghz", "australia"),
+    ];
+
+    /// Two games with the real programs between them, and the folder that stands for the air.
+    fn real_pair(test: &str, kind: Kind, radio: &str, region: &str) -> (PathBuf, [crate::net::duo::Duo; 2]) {
+        use crate::battle::{Mode, Setup};
+        use crate::net::duo::{Duo, Role};
+        let programs = PathBuf::from(std::env::var("QUBIX_PROGRAMS").expect("QUBIX_PROGRAMS names the folder."));
+        let app = if kind == Kind::Radio { "messages" } else { "infrared" };
+        let name = format!("qubix-tank-relay-{test}-{}-{app}-{radio}-{region}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let setup = Setup { mode: Mode::Duel, map: 1, seed: 0 };
+        let duos = [Role::Host(setup), Role::Guest].map(|role| {
+            let home = folder.join(if role == Role::Guest { "b" } else { "a" });
+            std::fs::create_dir_all(&home).unwrap();
+            let mut command = Command::new(programs.join(format!("qubix-{app}")));
+            command.arg("--relay").env("QUBIX_HOME", home).env("QUBIX_AUDIO_OUT", "none");
+            command.env("QUBIX_LORA_SIM", &folder).env("QUBIX_IR_SIM", &folder);
+            command.env("QUBIX_MESSAGES_RADIO", radio).env("QUBIX_LORA_REGION", region);
+            let relay = Relay::start(kind, &mut command, "271828").unwrap();
+            Duo::new(Box::new(relay), role, arcade::Random::from_clock())
+        });
+        (folder, duos)
+    }
+
+    /// As the next one. Somebody leaves while the pace still holds the host's packets back. Over Sub-GHz the pace is longer
+    /// than the program waits after the end, so there the goodbye only goes out when the last packet is a while ago.
+    #[test]
+    #[ignore = "It needs the programs of Messages and Infrared."]
+    fn a_goodbye_goes_through_the_real_programs() {
+        use crate::battle::Order;
+        use crate::net::duo::{Duo, Status};
+        for (kind, radio, region) in RUNS {
+            let (folder, [mut host, mut guest]) = real_pair("goodbye", kind, radio, region);
+            let start = Instant::now();
+            let tick = |duo: &mut Duo| duo.tick(20, Order::default(), &mut |_| ());
+            while [&host, &guest].iter().any(|duo| duo.status() != Status::Playing) {
+                assert!(start.elapsed().as_secs() < 20, "{kind:?} {radio} {region}: they never met");
+                [&mut host, &mut guest].into_iter().for_each(tick);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let pause = Duration::from_millis(if radio == "sub-ghz" { 2000 } else { 200 });
+            let since = Instant::now();
+            while since.elapsed() < pause {
+                [&mut host, &mut guest].into_iter().for_each(tick);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            host.leave();
+            drop(host);
+            let left = Instant::now();
+            while guest.status() == Status::Playing && left.elapsed().as_secs() < 8 {
+                tick(&mut guest);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            println!("{kind:?} {radio} {region}: {:?} after {:?}", guest.status(), left.elapsed());
+            assert!(matches!(guest.status(), Status::Closed(why) if why.contains("has left")), "{kind:?} {radio}");
+            drop(guest);
+            let _ = std::fs::remove_dir_all(folder);
+        }
     }
 
     /// The real programs with their simulated radio and light: QUBIX_PROGRAMS=<folder> cargo test -- --ignored programs.
     #[test]
     #[ignore = "It needs the programs of Messages and Infrared."]
     fn a_game_runs_through_the_real_programs() {
-        use crate::battle::{Mode, Order, Setup};
-        use crate::net::duo::{Duo, Role, Status};
+        use crate::battle::Order;
+        use crate::net::duo::{Duo, Status};
         use crate::net::rounds::Phase;
-        use arcade::{Direction, Random};
-        let programs = PathBuf::from(std::env::var("QUBIX_PROGRAMS").expect("QUBIX_PROGRAMS names the folder."));
-        let runs = [
-            (Kind::Infrared, "infrared", "", ""),
-            (Kind::Radio, "messages", "lora", "north-america"),
-            (Kind::Radio, "messages", "lora", "europe"),
-            (Kind::Radio, "messages", "sub-ghz", "australia"),
-        ];
-        for (index, (kind, app, radio, region)) in runs.into_iter().enumerate() {
-            let folder = std::env::temp_dir().join(format!("qubix-tank-relay-{}-{index}", std::process::id()));
-            std::fs::create_dir_all(&folder).unwrap();
-            let setup = Setup { mode: Mode::Duel, map: 1, seed: 0 };
-            let mut duos = [Role::Host(setup), Role::Guest].map(|role| {
-                let home = folder.join(if role == Role::Guest { "b" } else { "a" });
-                std::fs::create_dir_all(&home).unwrap();
-                let mut command = Command::new(programs.join(format!("qubix-{app}")));
-                command.arg("--relay").env("QUBIX_HOME", home).env("QUBIX_AUDIO_OUT", "none");
-                command.env("QUBIX_LORA_SIM", &folder).env("QUBIX_IR_SIM", &folder);
-                command.env("QUBIX_MESSAGES_RADIO", radio).env("QUBIX_LORA_REGION", region);
-                let relay = Relay::start(kind, &mut command, "271828").unwrap();
-                Duo::new(Box::new(relay), role, Random::from_clock())
-            });
+        use arcade::Direction;
+        for (kind, radio, region) in RUNS {
+            let (folder, mut duos) = real_pair("rounds", kind, radio, region);
             let start = Instant::now();
             let steps = |duo: &Duo| duo.game().map_or(0, |game| game.battle().steps());
             while start.elapsed().as_secs() < 90 && duos.iter().any(|duo| steps(duo) < 270) {
@@ -387,10 +474,10 @@ pub mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            println!("{app} {radio} {region}: three rounds in {:?}, {}", start.elapsed(), duos[0].about());
+            println!("{kind:?} {radio} {region}: three rounds in {:?}, {}", start.elapsed(), duos[0].about());
             assert!(
                 duos.iter().all(|duo| steps(duo) >= 270),
-                "{app} {radio} {region}: {:?}",
+                "{kind:?} {radio} {region}: {:?}",
                 duos.each_ref().map(Duo::status)
             );
             drop(duos);

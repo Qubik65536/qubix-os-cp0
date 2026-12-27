@@ -280,10 +280,11 @@ impl Transport for Bluetooth {
         Pace::Live
     }
 
-    fn send(&mut self, bytes: &[u8]) {
+    fn send(&mut self, bytes: &[u8]) -> bool {
         if let Stage::Connected(socket) = &self.stage {
             socket::write(socket, bytes);
         }
+        true
     }
 
     fn next(&mut self) -> Option<News> {

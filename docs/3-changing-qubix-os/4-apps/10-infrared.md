@@ -30,7 +30,7 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 | In the emulator nothing is sent or received without `QUBIX_HARDWARE=real`. | That computer may have a transmitter. |
 | A held Tab switches once, and an Enter held after learning doesn't send. | One press does one thing. |
 | The page key N has no hint, only a line in the help. | The bar has room for four keys, and Z C turn the page too. |
-| Infrared also sends and hears the packets of [Tank Battle](24-tank-battle-for-two.md), when that game starts it with `--relay` (Dec 26, 2026). | One program knows the LIRC devices. The packets start with a pulse that no remote has here, so a television doesn't take one for a command. |
+| Infrared also sends and hears the packets of [Tank Battle](24-tank-battle-for-two.md), when that game starts it with `--relay` (Dec 26, 2026). | One program knows the LIRC devices. The packets start with a pulse that no remote has here, so a television doesn't take one for a command. When a packet can't be sent, the game says that this device has the problem, and ends. |
 
 **The Menu on M** (Dec 20, 2026):
 

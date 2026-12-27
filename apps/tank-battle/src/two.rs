@@ -11,7 +11,7 @@ use crate::draw::{FIELD, FIELD_HEIGHT, FIELD_WIDTH};
 use crate::menu::Menu;
 use crate::net::duo::{Duo, Game, Status};
 use crate::net::packet::ROUND_ORDERS;
-use crate::net::rounds::Phase;
+use crate::net::rounds::{Phase, PATIENCE_MS};
 use crate::screen::{Next, Screen};
 use crate::shared::Shared;
 use crate::ui;
@@ -21,6 +21,10 @@ use crate::view::{Pace, View, FRAME};
 const LAST_LOOK_MS: u32 = 1200;
 /// A shorter wait isn't worth a word.
 const LONG_WAIT_MS: u32 = 700;
+/// Whoever waits for a plan is told after this time how long that can still take.
+const PATIENT_MS: u32 = 10_000;
+/// The one who still plans is told so long before the other one stops waiting.
+const HURRY_MS: u32 = 60_000;
 const SLOT: i32 = 17;
 const CLICK: [Note; 1] = [Note::new(Wave::Triangle, 700.0, 760.0, 30, 0.2)];
 const JOINED: [Note; 2] =
@@ -207,6 +211,9 @@ impl Match {
                 (live.waiting_ms() >= LONG_WAIT_MS && live.battle().outcome().is_none()).then_some(waiting)
             }
             Game::Rounds(rounds) => match rounds.phase() {
+                Phase::Planning if rounds.patience_ms() <= HURRY_MS => {
+                    Some((format!("The other one waits {} s more.", rounds.patience_ms() / 1000), true))
+                }
                 Phase::Planning => rounds.is_other_ready().then(|| ("The other player is ready.".into(), false)),
                 Phase::Sending if self.duo.notice().is_some() => self.duo.notice().map(|notice| (notice.into(), true)),
                 Phase::Sending if rounds.has_stopped() => Some(("No answer. Enter tries again.".into(), true)),
@@ -214,6 +221,10 @@ impl Match {
                     0 | 1 => ("Sending your plan.".into(), false),
                     seconds => (format!("The radio may send in {seconds} s."), false),
                 }),
+                // The word that the other player has left may be lost. So it is said that this has an end.
+                Phase::Waiting if PATIENCE_MS - rounds.patience_ms() >= PATIENT_MS => {
+                    Some((format!("Waiting for {} s more at most.", rounds.patience_ms().div_ceil(1000)), false))
+                }
                 Phase::Waiting => Some(waiting),
                 Phase::Playing | Phase::Over => None,
             },
@@ -278,11 +289,14 @@ impl Match {
             ui::card(canvas, &theme, &self.result(&theme));
             hints = vec![Hint { key: "Ent", action: "Play Again" }, Hint { key: "Esc", action: "Leave" }];
         } else if asks {
-            ui::card(
-                canvas,
-                &theme,
-                &[("Leave the Game?".to_string(), theme.highlight), ("It ends for both.".to_string(), theme.text)],
-            );
+            let mut lines =
+                vec![("Leave the Game?".to_string(), theme.highlight), ("It ends for both.".to_string(), theme.text)];
+            // The radio may have to be silent now, and light may miss.
+            if matches!(self.duo.game(), Some(Game::Rounds(_))) {
+                lines.push(("The other one may see it".to_string(), theme.text));
+                lines.push(("up to 2 minutes later.".to_string(), theme.text));
+            }
+            ui::card(canvas, &theme, &lines);
             hints = vec![Hint { key: "Ent", action: "Leave" }, Hint { key: "Esc", action: "Go On" }];
         }
         canvas.hint_bar(&hints, 0, 0);
@@ -301,16 +315,21 @@ impl Match {
             Status::Closed(why) => ("The Game Has Ended", why.as_str()),
             _ => ("Two Devices", "Asking to join."),
         };
+        // Why nobody comes, if this side knows more.
+        let notice = self.duo.notice();
+        let sentence = notice.filter(|_| status == Status::NoAnswer).unwrap_or(sentence);
         let is_closed = matches!(status, Status::Closed(_));
         let about = if is_closed { String::new() } else { self.duo.about() };
         let code = self.code.as_ref().filter(|_| !is_closed);
-        let notes: &[String] = if is_closed { &[] } else { &self.notes };
+        let warning = notice.filter(|_| status == Status::Waiting);
+        let notes: &[String] = if is_closed || warning.is_some() { &[] } else { &self.notes };
         Ui::frame(canvas, context, |ui| {
             ui.title(title);
             let mut column = ui.column().fill_width().padding(Space::Medium).gap(Space::Medium);
             column =
                 column.child(ui.text(sentence).wrap().color(if is_closed { Paint::Highlight } else { Paint::Name }));
             column = column.child(code.map(|code| ui.text(code).font(qubix::Font::Clock).color(Paint::Highlight)));
+            column = column.child(warning.map(|text| ui.text(text).wrap().color(Paint::Highlight)));
             for note in notes {
                 column = column.child(ui.text(note).wrap().color(Paint::Text));
             }
@@ -533,6 +552,27 @@ mod tests {
     }
 
     #[test]
+    fn whoever_waits_for_a_plan_knows_how_long_and_can_leave() {
+        let mut both = pair(Kind::Answered);
+        let word = |two: &Two| two.game.as_ref().unwrap().word().unwrap().0;
+        run(&mut both, 1000);
+        press(&mut both[0], Key::named(key::ENTER));
+        run(&mut both, 1000);
+        assert_eq!(word(&both[0]), "Waiting for the other player.");
+        run(&mut both, 70_000);
+        assert!(word(&both[0]).starts_with("Waiting for ") && word(&both[1]).starts_with("The other one waits "));
+        press(&mut both[0], Key::named(key::ESC));
+        both.iter_mut().for_each(show);
+        press(&mut both[0], Key::named(key::ESC));
+        run(&mut both, 60_000);
+        both.iter_mut().for_each(show);
+        let status = |two: &Two| two.game.as_ref().unwrap().duo.status();
+        assert!(matches!(status(&both[0]), Status::Closed(why) if why.contains("2 minutes")));
+        // The one who still planned hears it.
+        assert!(matches!(status(&both[1]), Status::Closed(why) if why.contains("has left")));
+    }
+
+    #[test]
     fn after_the_end_both_see_the_result_and_can_play_again() {
         let mut both = pair(Kind::Live);
         let mut random = Random::new(6);
@@ -580,8 +620,13 @@ mod tests {
 
     #[test]
     fn every_line_fits_on_the_field() {
-        for text in ["No answer. Enter tries again.", "The radio may send in 12 s.", "No airtime is left in this hour."]
-        {
+        for text in [
+            "No answer. Enter tries again.",
+            "The radio may send in 12 s.",
+            "No airtime is left in this hour.",
+            "Waiting for 110 s more at most.",
+            "The other one waits 60 s more.",
+        ] {
             assert!(text.len() as i32 * 8 + 16 <= FIELD_WIDTH, "{text}");
         }
     }
