@@ -49,6 +49,8 @@ These are all from Dec 22, 2026.
 | **Tab** opens the menu of a network or a device. | It is the key for the menu of a tile on Home. |
 | Networks and devices look for new ones by themselves. | There is no extra key to learn. |
 | The password of a network shows as stars, and Ctrl+P shows it. | Someone may look over your shoulder. It works like [every other password](../3-system/08-password-prompt.md). |
+| Two networks with one name and another protection are two rows, each with its protection. | Anybody can give an open network the name of yours. In one row, Enter could join that one. |
+| When the selected network goes, its row stays and says `Away`. | Another network would come under the same key. |
 | A new network that can't be joined is taken away again. | A typing mistake leaves nothing behind. |
 | A saved network is only deleted by Forget, after its question. | When joining fails, the network may just be far away, and its password would be gone. |
 | Restart, Turn Off, Forget, and turning ADB off ask first, and the answer that changes nothing is selected. | You can't undo them from where you are. |

@@ -54,6 +54,24 @@ const Security = enum {
         return .open;
     }
 
+    /// Reads the protection that a saved network asks for. One without a line for it is open.
+    fn ofSaved(management: []const u8) Security {
+        const known = [_]struct { []const u8, Security }{ .{ "wpa-psk", .wpa }, .{ "sae", .wpa3 }, .{ "owe", .enhanced }, .{ "wpa-eap", .login }, .{ "wpa-eap-suite-b-192", .login }, .{ "none", .wep }, .{ "ieee8021x", .wep } };
+        for (known) |pair| if (std.mem.eql(u8, management, pair[0])) return pair[1];
+        return .open;
+    }
+
+    /// What tells two networks with the same name apart.
+    fn label(self: Security) []const u8 {
+        return switch (self) {
+            .open, .enhanced => "Open ",
+            .wpa => "WPA2 ",
+            .wpa3 => "WPA3 ",
+            .login => "Login ",
+            .wep => "Old ",
+        };
+    }
+
     /// What nmcli calls it for a new network, or null for none.
     fn keyManagement(self: Security) ?[]const u8 {
         return switch (self) {
@@ -81,6 +99,15 @@ pub const Network = struct {
 
     fn isKnown(self: *const Network) bool {
         return self.uuid.length > 0;
+    }
+
+    /// Anyone can give a network the name of another one. So the protection belongs to it as well.
+    fn isSame(self: *const Network, other: *const Network) bool {
+        return self.security == other.security and std.mem.eql(u8, self.ssid.get(), other.ssid.get());
+    }
+
+    fn takeSignal(self: *Network, signal: ?u8) void {
+        self.signal = @max(self.signal orelse 0, signal orelse 0);
     }
 
     /// The network that is in use first, then the known ones in range, the others by their signal, and
@@ -119,6 +146,27 @@ const Fields = struct {
     }
 };
 
+/// The access points in range that have a name. The menu joins a hidden one.
+const Nearby = struct {
+    text: []const u8,
+
+    fn next(self: *Nearby) ?Network {
+        while (self.text.len > 0) {
+            const end = std.mem.indexOfScalar(u8, self.text, '\n') orelse self.text.len;
+            var fields: Fields = .{ .line = self.text[0..end] };
+            self.text = self.text[@min(end + 1, self.text.len)..];
+            var buffer: [64]u8 = undefined;
+            _ = fields.next(&buffer) orelse continue;
+            const signal = std.fmt.parseInt(u8, fields.next(&buffer) orelse continue, 10) catch continue;
+            const security: Security = .parse(fields.next(&buffer) orelse continue);
+            const ssid = fields.next(&buffer) orelse continue;
+            if (ssid.len == 0 or ssid.len > 32) continue;
+            return .{ .ssid = .init(ssid), .security = security, .signal = @min(signal, 100) };
+        }
+        return null;
+    }
+};
+
 pub const List = struct {
     networks: [max_networks]Network = undefined,
     count: usize = 0,
@@ -127,15 +175,21 @@ pub const List = struct {
         return self.networks[0..self.count];
     }
 
-    fn find(self: *List, ssid: []const u8) ?*Network {
-        for (self.networks[0..self.count]) |*network| if (std.mem.eql(u8, network.ssid.get(), ssid)) return network;
+    fn find(self: *List, wanted: *const Network) ?*Network {
+        for (self.networks[0..self.count]) |*network| if (network.isSame(wanted)) return network;
         return null;
     }
 
-    fn findOrAdd(self: *List, ssid: []const u8) ?*Network {
-        if (self.find(ssid)) |network| return network;
+    /// Whether another network has the same name.
+    fn hasTwin(self: *const List, wanted: *const Network) bool {
+        for (self.all()) |*network| if (!network.isSame(wanted) and std.mem.eql(u8, network.ssid.get(), wanted.ssid.get())) return true;
+        return false;
+    }
+
+    fn findOrAdd(self: *List, wanted: *const Network) ?*Network {
+        if (self.find(wanted)) |network| return network;
         if (self.count == max_networks) return null;
-        self.networks[self.count] = .{ .ssid = .init(ssid) };
+        self.networks[self.count] = .{ .ssid = wanted.ssid, .security = wanted.security };
         self.count += 1;
         return &self.networks[self.count - 1];
     }
@@ -170,7 +224,7 @@ pub const List = struct {
         if (state == .active) for (self.networks[0..self.count]) |*network| {
             network.is_active = false;
         };
-        const network = self.findOrAdd(changed.ssid.get()) orelse return;
+        const network = self.findOrAdd(changed) orelse return;
         network.uuid.set(if (state == .unknown) "" else changed.uuid.get());
         network.is_active = state == .active;
     }
@@ -188,14 +242,16 @@ pub const List = struct {
                 } else null;
             } else if (std.mem.eql(u8, line[0..colon], "802-11-wireless.ssid")) {
                 if (current) |network| network.ssid.set(value);
+            } else if (std.mem.eql(u8, line[0..colon], "802-11-wireless-security.key-mgmt")) {
+                if (current) |network| network.security = .ofSaved(value);
             }
         }
-        // One without a name can't be shown, and of two with the same name the active one counts.
+        // One without a name can't be shown, and of two that are the same the active one counts.
         var kept: usize = 0;
         for (self.networks[0..self.count]) |network| {
             if (network.ssid.length == 0) continue;
             const twin = for (self.networks[0..kept]) |*other| {
-                if (std.mem.eql(u8, other.ssid.get(), network.ssid.get())) break other;
+                if (other.isSame(&network)) break other;
             } else null;
             if (twin) |other| {
                 if (network.is_active) other.* = network;
@@ -211,19 +267,23 @@ pub const List = struct {
     /// line for each of its access points, and the strongest one counts.
     fn takeNearby(self: *List, text: []const u8) void {
         for (self.networks[0..self.count]) |*network| network.signal = null;
-        var lines = std.mem.tokenizeScalar(u8, text, '\n');
-        while (lines.next()) |line| {
-            var fields: Fields = .{ .line = line };
-            var buffer: [64]u8 = undefined;
-            _ = fields.next(&buffer) orelse continue;
-            const signal = std.fmt.parseInt(u8, fields.next(&buffer) orelse continue, 10) catch continue;
-            const security: Security = .parse(fields.next(&buffer) orelse continue);
-            const ssid = fields.next(&buffer) orelse continue;
-            // A hidden one has no name here. The menu joins it.
-            if (ssid.len == 0 or ssid.len > 32) continue;
-            const network = self.findOrAdd(ssid) orelse continue;
-            network.security = security;
-            network.signal = @max(network.signal orelse 0, @min(signal, 100));
+        var lines: Nearby = .{ .text = text };
+        while (lines.next()) |seen| if (self.find(&seen)) |network| network.takeSignal(seen.signal);
+        // A saved WPA network joins one with WPA3 alone as well, unless its own kind is here.
+        var takes_wpa3: [max_networks]bool = undefined;
+        for (takes_wpa3[0..self.count], self.all()) |*takes, *network| takes.* = network.isKnown() and network.security == .wpa and network.signal == null;
+        const known = self.count;
+        lines = .{ .text = text };
+        while (lines.next()) |seen| {
+            if (self.find(&seen)) |network| {
+                network.takeSignal(seen.signal);
+                continue;
+            }
+            const joins = if (seen.security == .wpa3) for (self.networks[0..known], takes_wpa3[0..known]) |*network, takes| {
+                if (takes and std.mem.eql(u8, network.ssid.get(), seen.ssid.get())) break network;
+            } else null else null;
+            const network = joins orelse self.findOrAdd(&seen) orelse continue;
+            network.takeSignal(seen.signal);
         }
         std.mem.sort(Network, self.networks[0..self.count], {}, Network.comesBefore);
     }
@@ -294,6 +354,8 @@ pub const Wifi = struct {
     hidden: Hidden = .{},
     question: kit.Confirmation = undefined,
     question_text: kit.Text(96) = .{},
+    /// The network that the menu is about, a copy, as the list may change meanwhile. Null in an empty list.
+    menu_network: ?Network = null,
     change: Change = .{},
     doing: enum { nothing, adding, joining, keeping, undoing, leaving, forgetting } = .nothing,
     /// The network that is being changed, a copy, as the list may change meanwhile.
@@ -366,7 +428,7 @@ pub const Wifi = struct {
             .known => self.start(&(before ++ .{ "UUID,TYPE,ACTIVE", "connection", "show" }), read_ms),
             .names => {
                 var arguments: [before.len + 3 + 2 * max_known][]const u8 = undefined;
-                const all = before ++ [_][]const u8{ "connection.uuid,802-11-wireless.ssid", "connection", "show" };
+                const all = before ++ [_][]const u8{ "connection.uuid,802-11-wireless.ssid,802-11-wireless-security.key-mgmt", "connection", "show" };
                 @memcpy(arguments[0..all.len], &all);
                 var count = all.len;
                 for (self.fresh.networks[0..self.fresh.count]) |*network| {
@@ -384,13 +446,19 @@ pub const Wifi = struct {
 
     /// Shows the list that was read, with the same network selected.
     fn show(self: *Wifi) void {
-        const ssid: kit.Text(32) = if (self.selected()) |network| network.ssid else .{};
+        const last: ?Network = if (self.selected()) |network| network.* else null;
         self.list = self.fresh;
         self.has_read = true;
-        for (self.list.all(), 0..) |*network, index| {
-            if (std.mem.eql(u8, network.ssid.get(), ssid.get())) self.state.selected = index;
-        }
+        if (last) |*network| self.select(network);
         self.state.clamp(self.list.count);
+    }
+
+    /// Selects a network. One that has gone stays in the list as away: Enter would join the one that comes into its place, which can
+    /// be an open one with the same name.
+    fn select(self: *Wifi, wanted: *const Network) void {
+        const has_gone = self.list.count > 0 and (wanted.signal != null or self.list.hasTwin(wanted));
+        const network = self.list.find(wanted) orelse if (has_gone) self.list.findOrAdd(wanted) orelse return self.state.reset() else return;
+        self.state.selected = network - &self.list.networks[0];
     }
 
     /// Takes what nmcli answered and asks for the next part.
@@ -482,7 +550,7 @@ pub const Wifi = struct {
     fn begin(self: *Wifi) void {
         if (self.is_sample) {
             for (self.list.networks[0..self.list.count]) |*network| {
-                network.is_active = std.mem.eql(u8, network.ssid.get(), self.target.ssid.get());
+                network.is_active = network.isSame(&self.target);
                 if (network.is_active) network.uuid.set("sample");
             }
             std.mem.sort(Network, self.list.networks[0..self.list.count], {}, Network.comesBefore);
@@ -505,7 +573,7 @@ pub const Wifi = struct {
 
     fn forget(self: *Wifi) void {
         if (self.is_sample) {
-            if (self.list.find(self.target.ssid.get())) |network| {
+            if (self.list.find(&self.target)) |network| {
                 network.uuid.length = 0;
                 network.is_active = false;
             }
@@ -516,7 +584,7 @@ pub const Wifi = struct {
 
     fn entries(self: *const Wifi, buffer: *[5]Entry) []const Entry {
         var count: usize = 0;
-        const network = self.selected();
+        const network: ?*const Network = if (self.menu_network) |*network| network else null;
         const offered = [_]struct { Entry, bool }{
             .{ .leave, if (network) |each| each.is_active else false },
             .{ .join, if (network) |each| !each.is_active and each.signal != null else false },
@@ -552,16 +620,21 @@ pub const Wifi = struct {
 
     fn openMenu(self: *Wifi) void {
         self.menu.selected = 0;
+        self.menu_network = if (self.selected()) |network| network.* else null;
         self.mode = .menu;
     }
 
     fn act(self: *Wifi, entry: Entry) void {
         self.mode = .list;
-        if (self.selected()) |network| self.target = network.*;
+        if (self.menu_network) |network| self.target = network;
         switch (entry) {
-            .join => self.choose(),
+            .join => {
+                if (self.list.find(&self.target) == null) return self.say("{s} isn't in range.", .{self.target.ssid.get()});
+                self.select(&self.target);
+                self.choose();
+            },
             .leave => if (self.is_sample) {
-                self.list.networks[self.state.selected].is_active = false;
+                if (self.list.find(&self.target)) |network| network.is_active = false;
             } else self.run(.leaving, &.{ self.nmcli, "connection", "down", "uuid", self.target.uuid.get() }, .{ .purpose = self.purposeText("Disconnecting") }),
             .forget => self.ask(),
             .hidden => {
@@ -725,16 +798,14 @@ pub const Wifi = struct {
         self.change.leave();
     }
 
-    fn valueOf(b: kit.Builder, network: *const Network) []const u8 {
-        if (network.is_active) return "Connected";
-        const signal = network.signal orelse return "Away";
-        const kind = if (network.isKnown()) "Saved " else switch (network.security) {
-            .open, .enhanced => "Open ",
-            .login => "Login ",
-            .wep => "Old ",
-            .wpa, .wpa3 => "",
-        };
-        return b.format("{s}{d}%", .{ kind, signal });
+    /// The protection shows where it matters: for one that anybody can read, and where two networks have the same name.
+    fn valueOf(self: *const Wifi, b: kit.Builder, network: *const Network) []const u8 {
+        const has_twin = self.list.hasTwin(network);
+        const protection = if (has_twin) network.security.label() else "";
+        if (network.is_active) return b.format("{s}Connected", .{protection});
+        const signal = network.signal orelse return b.format("{s}Away", .{protection});
+        const kind = if (has_twin or (!network.isKnown() and !network.security.needsPassword())) network.security.label() else "";
+        return b.format("{s}{s}{d}%", .{ if (network.isKnown()) "Saved " else "", kind, signal });
     }
 
     fn rows(self: *const Wifi, b: kit.Builder) kit.Element {
@@ -744,7 +815,7 @@ pub const Wifi = struct {
         const shown = self.list.all()[first..@min(first + items.len, self.list.count)];
         for (items[0..shown.len], shown) |*item, *network| item.* = .{
             .label = b.format("{s}", .{network.ssid.get()}),
-            .value = valueOf(b, network),
+            .value = self.valueOf(b, network),
             .value_color = if (network.is_active) .highlight else null,
         };
         return b.listWindow(&self.state, items[0..shown.len], self.list.count, .{ .density = .compact, .scroll_bar = true });
@@ -790,7 +861,7 @@ pub const Wifi = struct {
                 const offered = self.entries(&buffer);
                 for (labels[0..offered.len], offered) |*label, entry| label.* = entry.label();
                 break :menu .{
-                    .title = if (self.selected()) |network| b.format("Networks / {s}", .{network.ssid.get()}) else "Networks",
+                    .title = if (self.menu_network) |*network| b.format("Networks / {s}", .{network.ssid.get()}) else "Networks",
                     .body = b.menu(&self.menu, labels[0..offered.len]),
                     .hints = .of(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "Back" } }),
                 };
@@ -814,7 +885,7 @@ pub const Wifi = struct {
 test "nmcli's lines become one list" {
     var list: List = .{};
     list.takeKnown("aaaaaaaa-0000-0000-0000-000000000001:802-11-wireless:yes\nbbbb:loopback:no\naaaaaaaa-0000-0000-0000-000000000002:802-11-wireless:no\n");
-    list.takeNames("connection.uuid:aaaaaaaa-0000-0000-0000-000000000001\n802-11-wireless.ssid:My: Cafe\\2\n\nconnection.uuid:aaaaaaaa-0000-0000-0000-000000000002\n802-11-wireless.ssid:Away\n");
+    list.takeNames("connection.uuid:aaaaaaaa-0000-0000-0000-000000000001\n802-11-wireless.ssid:My: Cafe\\2\n802-11-wireless-security.key-mgmt:wpa-psk\n\nconnection.uuid:aaaaaaaa-0000-0000-0000-000000000002\n802-11-wireless.ssid:Away\n");
     // Two access points of one network, one without a name, and a broken line.
     list.takeNearby("*:60:WPA2:My\\: Cafe\\\\2\n :80:WPA2:My\\: Cafe\\\\2\n :90:WPA2:\n :70:WPA3:New\n :99:WPA2 802.1X:Office\nnonsense\n :20::Free\n");
     try std.testing.expectEqual(5, list.count);
@@ -827,6 +898,63 @@ test "nmcli's lines become one list" {
     try std.testing.expectEqual(null, list.networks[4].signal);
 }
 
+test "two networks with one name stay apart, whichever comes first" {
+    for ([_][]const u8{ " :92:WPA2:Cafe\n :18::Cafe\n :94:WPA3:Dock\n :27:WPA2:Dock\n", " :27:WPA2:Dock\n :94:WPA3:Dock\n :18::Cafe\n :60:WPA1 WPA2:Cafe\n :92:WPA2:Cafe\n" }) |text| {
+        var list: List = .{};
+        list.takeNearby(text);
+        try std.testing.expectEqual(4, list.count);
+        for ([_][]const u8{ "Dock", "Cafe", "Dock", "Cafe" }, [_]Security{ .wpa3, .wpa, .wpa, .open }, [_]u8{ 94, 92, 27, 18 }, list.all()) |name, security, signal, *network| {
+            try std.testing.expectEqualStrings(name, network.ssid.get());
+            try std.testing.expect(network.security == security and network.signal.? == signal and list.hasTwin(network));
+        }
+    }
+}
+
+test "a saved network is only the one with its protection" {
+    const uuid = "aaaaaaaa-0000-0000-0000-000000000001";
+    var list: List = .{};
+    list.takeKnown(uuid ++ ":802-11-wireless:no\n");
+    list.takeNames("connection.uuid:" ++ uuid ++ "\n802-11-wireless.ssid:Cafe\n802-11-wireless-security.key-mgmt:wpa-psk\n");
+    list.takeNearby(" :90::Cafe\n");
+    try std.testing.expectEqual(2, list.count);
+    try std.testing.expect(list.networks[0].security == .open and !list.networks[0].isKnown());
+    try std.testing.expect(list.networks[1].isKnown() and list.networks[1].signal == null);
+    // It joins one with WPA3 alone as well, unless its own kind is there.
+    list.takeNearby(" :70:WPA3:Cafe\n :80:WPA3:Cafe\n");
+    try std.testing.expect(list.networks[0].isKnown() and list.networks[0].signal.? == 80);
+    list.takeNearby(" :70:WPA3:Cafe\n :40:WPA2:Cafe\n");
+    try std.testing.expect(list.networks[0].isKnown() and list.networks[0].signal.? == 40);
+    try std.testing.expect(!list.networks[1].isKnown() and list.networks[1].security == .wpa3);
+}
+
+test "Enter never joins an open network in place of the protected one that was selected" {
+    test_wifi = .{};
+    test_wifi.open(std.testing.io, true);
+    const wifi = &test_wifi;
+    wifi.list.count = 0;
+    wifi.list.takeNearby(" :92:WPA2:Cafe\n :18::Cafe\n");
+    try std.testing.expectEqual(0, wifi.state.selected);
+    // The list is read again, and the protected one has gone.
+    wifi.fresh = .{};
+    wifi.fresh.takeNearby(" :95::Cafe\n");
+    wifi.show();
+    press(wifi, "\n");
+    try std.testing.expectEqualStrings("Cafe isn't in range.", wifi.message.get());
+    try std.testing.expectEqual(.list, wifi.mode);
+    for (wifi.list.all()) |*network| try std.testing.expect(!network.is_active);
+    // The menu is about the network that it was opened for.
+    wifi.state.selected = 0;
+    press(wifi, "\t");
+    wifi.fresh = .{};
+    wifi.fresh.takeNearby(" :95:WPA2:Cafe\n :20::Dock\n");
+    wifi.show();
+    press(wifi, "\n");
+    try std.testing.expect(wifi.list.networks[wifi.state.selected].security == .open);
+    try std.testing.expectEqualStrings("Cafe isn't in range.", wifi.message.get());
+    const theme = kit.BuiltInTheme.default.load();
+    kit.ui.draw(wifi, &test_canvas, .{ .theme = &theme, .status = .{} });
+}
+
 test "the id of a new network is found in nmcli's words" {
     try std.testing.expectEqualStrings("874f91d7-396c-4d8f-a470-7be2514095e2", addedId("Connection 'My (old) Cafe' (874f91d7-396c-4d8f-a470-7be2514095e2) successfully added.\n").?);
     try std.testing.expectEqual(null, addedId("Error"));
@@ -837,8 +965,8 @@ const fake_nmcli =
     \\#!/bin/sh
     \\cd "$(dirname "$0")"
     \\case "$*" in
-    \\  *"connection show uuid"*) [ -e nameless ] && exit 10; echo connection.uuid:00000000-0000-0000-0000-000000000001; echo 802-11-wireless.ssid:Home
-    \\      [ -e cafe ] && echo connection.uuid:00000000-0000-0000-0000-000000000002 && echo 802-11-wireless.ssid:Cafe; exit 0;;
+    \\  *"connection show uuid"*) [ -e nameless ] && exit 10; echo connection.uuid:00000000-0000-0000-0000-000000000001; echo 802-11-wireless.ssid:Home; echo 802-11-wireless-security.key-mgmt:wpa-psk
+    \\      [ -e cafe ] && echo connection.uuid:00000000-0000-0000-0000-000000000002 && echo 802-11-wireless.ssid:Cafe && echo 802-11-wireless-security.key-mgmt:wpa-psk; exit 0;;
     \\  *"connection show"*) [ -e lost ] && exit 8; echo "00000000-0000-0000-0000-000000000001:802-11-wireless:$([ -e joined ] || [ -e away ] && echo no || echo yes)"
     \\      [ -e cafe ] && echo "00000000-0000-0000-0000-000000000002:802-11-wireless:$([ -e joined ] && echo yes || echo no)"; exit 0;;
     \\  *"rescan yes"*) [ -e slow ] && exec sleep 20; echo '*:90:WPA2:Home'; echo ' :50:WPA2:Cafe'; exit 0;;
@@ -862,6 +990,11 @@ fn press(wifi: *Wifi, text: []const u8) void {
         '\x1b' => .{ .named = .esc },
         else => .{ .character = character },
     }, .down = true });
+}
+
+/// The network with this name and WPA, as the stand-in has them.
+fn savedAs(wifi: *Wifi, ssid: []const u8) ?*Network {
+    return wifi.list.find(&.{ .ssid = .init(ssid), .security = .wpa });
 }
 
 /// Goes on until what is done or read is this.
@@ -914,7 +1047,7 @@ test "a new network is joined with its password, which is in no argument, and fo
     changes.typePassword(&wifi.change, "open");
     try pass(wifi);
     try std.testing.expectEqualStrings("The password doesn't fit.", wifi.message.get());
-    try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
+    try std.testing.expect(!savedAs(wifi, "Cafe").?.isKnown());
     try std.testing.expect(std.mem.allEqual(u8, &wifi.secret.bytes, 0) and wifi.secret.length == 0);
 
     press(wifi, "\nopen sesame\n");
@@ -935,7 +1068,7 @@ test "a new network is joined with its password, which is in no argument, and fo
     try passTo(wifi, .nothing, null);
     // The list is read again at once.
     try std.testing.expectEqual(.known, wifi.reading);
-    try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
+    try std.testing.expect(!savedAs(wifi, "Cafe").?.isKnown());
     try std.testing.expectEqualStrings("Forgot Cafe.", wifi.message.get());
 
     var text: [4096]u8 = undefined;
@@ -976,9 +1109,9 @@ test "a join that fails deletes the network that it added, and never a saved one
         if (fault) |name| try folder.writeFile(io, .{ .sub_path = name, .data = "" });
         wifi.open(io, false);
         try passTo(wifi, null, .scan);
-        try std.testing.expect(wifi.list.find("Home").?.isKnown());
+        try std.testing.expect(savedAs(wifi, "Home").?.isKnown());
         // Without a fault the new one is seen as saved, for as long as it is tried.
-        try std.testing.expectEqual(is_new and fault == null, wifi.list.find("Cafe").?.isKnown());
+        try std.testing.expectEqual(is_new and fault == null, savedAs(wifi, "Cafe").?.isKnown());
         try std.testing.expectEqual(fault != null, std.mem.eql(u8, "Saved networks couldn't be read.", wifi.message.get()));
         try folder.deleteFile(io, "slow");
         if (is_cancelled) {
@@ -991,8 +1124,8 @@ test "a join that fails deletes the network that it added, and never a saved one
             press(wifi, "\x1b");
         }
         try pass(wifi);
-        try std.testing.expect(wifi.list.find("Home").?.isKnown());
-        try std.testing.expect(!wifi.list.find("Cafe").?.isKnown());
+        try std.testing.expect(savedAs(wifi, "Home").?.isKnown());
+        try std.testing.expect(!savedAs(wifi, "Cafe").?.isKnown());
 
         var text: [4096]u8 = undefined;
         const asked = try folder.readFile(io, "asked", &text);

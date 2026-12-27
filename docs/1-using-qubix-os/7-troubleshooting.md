@@ -85,6 +85,7 @@ These are in Settings, Wireless, Networks. See [Join a Wi-Fi Network](5-settings
 | `Wi-Fi is off.` | Turn it on in Wireless. Airplane Mode turns it off too. |
 | `The password doesn't fit.` | Type it again. It has at least 8 characters. |
 | `It isn't in range.` | Go nearer to the router. |
+| `Cafe isn't in range.`, or another name | The network that you chose has gone. One with the same name and another protection isn't the same, so it wasn't joined. |
 | `It gives this device no address.` or `It doesn't answer.` | Try again. If it stays, the fault may be in the router. |
 | `It needs a user name: use nmcli in Terminal.` | It is a network as in offices. Settings can't join it. |
 | `Its protection, WEP, is too old.` | Set the router to a newer protection. |

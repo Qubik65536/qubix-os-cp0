@@ -37,6 +37,7 @@ saved one keeps its password until you choose **Forget**.
 | `Login` | It needs a user name, as in offices. Join it with `nmcli` in Terminal. |
 | `Old` | Its protection, WEP, is too old to join. |
 | `Away` | It is saved, but not in range. |
+| `WPA2`, `WPA3` or another protection | There is another network with the same name, and each has its own row. `Saved WPA2` is the one that you joined before. `Open` beside it is another one, which anybody can set up. |
 
 **Tab** opens a menu with Join or Disconnect, Forget, **Join a Hidden Network** for one that doesn't show its name, and Look
 Again.

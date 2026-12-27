@@ -39,10 +39,12 @@ No program is waited for: `kit.Job` starts it, and the app looks every 100 ms wh
 
 | Task | Command |
 | --- | --- |
-| Known Networks | `nmcli -t -f UUID,TYPE,ACTIVE connection show` |
+| Known Networks | `nmcli -t -f UUID,TYPE,ACTIVE connection show`, then `connection show uuid …` for their names and their protection |
 | Networks in Range | `nmcli … device wifi list --rescan no`, then with `--rescan yes` |
 | Joining a New One | `nmcli connection add type wifi …`, then `nmcli --wait 40 connection up uuid … passwd-file /dev/stdin` |
 | Leaving, Forgetting | `nmcli connection down uuid …`, `nmcli connection delete uuid …` |
+
+A network is known by its name and its protection together, as anybody can give an open network the name of yours. Two with one name are two rows, which show their protection, and only the one with the protection of the saved network counts as saved. A saved network with WPA2 also stands for one with WPA3 alone, as long as no network with WPA2 and that name is in range, because NetworkManager joins both. When the selected network goes, its row stays as `Away`, so that Enter never joins another one in its place.
 
 The password goes to the standard input of `nmcli`, never into its arguments, which other programs can read. A new network starts without connecting by itself. That is switched on after it has worked once. When joining fails or is cancelled, only the network that this try added is deleted, by its id. One that was saved before stays, with its password. The app remembers which of the two it is when joining starts, as the list on the screen is read again meanwhile. The security can be none, WPA with a password (`wpa-psk`, `sae`) or `owe`. WEP and logins with a user name (802.1X) are refused with a message.
 
