@@ -29,6 +29,9 @@ const call_ms = 5000;
 const change_ms = 10_000;
 /// How long to wait before the bus or BlueZ is tried again.
 const retry_ms = 5000;
+/// How often the settings of before are put back again when BlueZ has refused one, and how long to wait until then.
+const max_restores = 4;
+const restore_ms = 50;
 /// How long the end of the app may take.
 const farewell_ms = 400;
 /// How long sound comes against the word of the player until it counts as sound from another app:
@@ -198,13 +201,54 @@ const Before = struct {
     pairable: bool = false,
     discoverable_seconds: u32 = 180,
     pairable_seconds: u32 = 0,
+    /// The address of the adapter, unless it isn't known. Another one that is plugged in has settings of its own.
+    adapter: ?[17]u8 = null,
+
+    fn isOf(self: *const Before, adapter: ?[17]u8) bool {
+        return std.mem.eql(u8, &(self.adapter orelse return true), &(adapter orelse return true));
+    }
 
     fn parse(text: []const u8) ?Before {
         var words = std.mem.tokenizeAny(u8, text, " \n");
         var numbers: [4]u32 = undefined;
         for (&numbers) |*number| number.* = std.fmt.parseInt(u32, words.next() orelse return null, 10) catch return null;
+        var before: Before = .{ .discoverable = numbers[0] == 1, .pairable = numbers[1] == 1, .discoverable_seconds = numbers[2], .pairable_seconds = numbers[3] };
+        // An older version wrote no address.
+        if (words.next()) |word| before.adapter = if (word.len == 17) word[0..17].* else return null;
         if (numbers[0] > 1 or numbers[1] > 1 or words.next() != null) return null;
-        return .{ .discoverable = numbers[0] == 1, .pairable = numbers[1] == 1, .discoverable_seconds = numbers[2], .pairable_seconds = numbers[3] };
+        return before;
+    }
+};
+
+/// Several settings of the adapter that count only together.
+const Changes = struct {
+    asked: [4]u32 = @splat(0),
+    left: usize = 0,
+    has_failed: bool = false,
+
+    fn of(asked: [4]u32) Changes {
+        var changes: Changes = .{ .asked = asked };
+        // One that couldn't be asked for gets no answer.
+        for (asked) |serial| if (serial == 0) {
+            changes.has_failed = true;
+        } else {
+            changes.left += 1;
+        };
+        return changes;
+    }
+
+    /// Takes the answer to one of them. False when it is about something else.
+    fn take(self: *Changes, message: *const dbus.Message) bool {
+        for (&self.asked) |*asked| if (message.answers(asked.*)) {
+            asked.* = 0;
+            self.left -= 1;
+            if (message.type == .failure) {
+                std.log.info("bluetooth: {s}", .{message.problem});
+                self.has_failed = true;
+            }
+            return true;
+        };
+        return false;
     }
 };
 
@@ -245,8 +289,11 @@ pub const Receiver = struct {
     is_powered: bool = false,
     is_blocked: bool = false,
     has_sink: bool = false,
-    /// The settings of before, until they are back.
+    /// The settings of before, until all of them are back.
     before: ?Before = null,
+    /// How often they have been put back in vain, and when to try again.
+    restores: u32 = 0,
+    restore_left_ms: ?u32 = null,
     /// The device that the user has allowed, until it has paired.
     allowed: Path = .{},
     /// Those that the user has refused since others can see this device: they don't ask again.
@@ -255,8 +302,8 @@ pub const Receiver = struct {
 
     asked_owner: u32 = 0,
     asked_objects: u32 = 0,
-    asked_change: u32 = 0,
-    asked_restore: u32 = 0,
+    change: Changes = .{},
+    restoring: Changes = .{},
     retry_left_ms: u32 = 0,
     /// How long the invented device has been connecting.
     sample_ms: u32 = 0,
@@ -308,7 +355,8 @@ pub const Receiver = struct {
     fn writeState(self: *Receiver, before: Before) void {
         const path = self.state_path orelse return;
         var buffer: [64]u8 = undefined;
-        const text = std.fmt.bufPrint(&buffer, "{d} {d} {d} {d}\n", .{ @intFromBool(before.discoverable), @intFromBool(before.pairable), before.discoverable_seconds, before.pairable_seconds }) catch unreachable;
+        const adapter: []const u8 = if (before.adapter) |*address| address else "";
+        const text = std.fmt.bufPrint(&buffer, "{d} {d} {d} {d} {s}\n", .{ @intFromBool(before.discoverable), @intFromBool(before.pairable), before.discoverable_seconds, before.pairable_seconds, adapter }) catch unreachable;
         kit.paths.makeParent(self.io, path) catch {};
         std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = path, .data = text }) catch |err| std.log.info("can't write {s}: {t}", .{ path, err });
     }
@@ -316,11 +364,26 @@ pub const Receiver = struct {
     /// Puts the adapter back to what it was, once it can be reached.
     fn restore(self: *Receiver) void {
         const before = self.before orelse return;
-        if (self.asked_restore != 0 or self.adapter.length == 0) return;
-        _ = self.set("Discoverable", .{ .on = before.discoverable });
-        _ = self.set("DiscoverableTimeout", .{ .seconds = before.discoverable_seconds });
-        _ = self.set("PairableTimeout", .{ .seconds = before.pairable_seconds });
-        self.asked_restore = self.set("Pairable", .{ .on = before.pairable });
+        if (self.restoring.left != 0 or self.adapter.length == 0 or !before.isOf(self.now.adapter)) return;
+        self.restore_left_ms = null;
+        self.restoring = .of(.{
+            self.set("Discoverable", .{ .on = before.discoverable }),
+            self.set("DiscoverableTimeout", .{ .seconds = before.discoverable_seconds }),
+            self.set("PairableTimeout", .{ .seconds = before.pairable_seconds }),
+            self.set("Pairable", .{ .on = before.pairable }),
+        });
+    }
+
+    /// BlueZ has answered about each setting. As long as one isn't back, what it was stays known, also for the next start.
+    fn finishRestore(self: *Receiver) void {
+        if (self.restoring.has_failed) {
+            self.restores += 1;
+            if (self.restores < max_restores) self.restore_left_ms = restore_ms;
+            return;
+        }
+        self.restores = 0;
+        self.before = null;
+        self.deleteState();
     }
 
     fn forgetAll(self: *Receiver) void {
@@ -331,8 +394,11 @@ pub const Receiver = struct {
         self.visible_left_ms = null;
         self.allowed = .{};
         self.asked_objects = 0;
-        self.asked_change = 0;
-        self.asked_restore = 0;
+        self.change = .{};
+        self.restoring = .{};
+        self.restores = 0;
+        self.restore_left_ms = null;
+        self.now = .{};
         self.is_powered = false;
         self.is_blocked = false;
         self.has_sink = false;
@@ -417,6 +483,10 @@ pub const Receiver = struct {
         if (std.mem.eql(u8, name, "Pairable")) self.now.pairable = value.boolean() orelse return;
         if (std.mem.eql(u8, name, "DiscoverableTimeout")) self.now.discoverable_seconds = @truncate(value.number() orelse return);
         if (std.mem.eql(u8, name, "PairableTimeout")) self.now.pairable_seconds = @truncate(value.number() orelse return);
+        if (std.mem.eql(u8, name, "Address")) {
+            const address = value.string() orelse return;
+            if (address.len == 17) self.now.adapter = address[0..17].*;
+        }
         if (std.mem.eql(u8, name, "Alias")) self.name.set(value.string() orelse return);
         if (std.mem.eql(u8, name, "UUIDs")) self.has_sink = hasService(value, sink_service);
     }
@@ -557,6 +627,7 @@ pub const Receiver = struct {
             const interface = try interfaces.string();
             if (std.mem.eql(u8, interface, adapter_interface) and self.adapter.is(path)) {
                 self.adapter = .{};
+                self.now = .{};
                 self.is_powered = false;
                 self.visible_left_ms = null;
                 // Another one may be there.
@@ -672,20 +743,13 @@ pub const Receiver = struct {
             if (self.visible_left_ms == null) self.restore();
             return;
         }
-        if (message.answers(self.asked_change)) {
-            self.asked_change = 0;
+        if (self.change.take(message)) {
             if (!is_failure) return;
-            std.log.info("bluetooth: {s}", .{message.problem});
+            self.change = .{};
             self.problem = "Bluetooth didn't allow it.";
             return self.endVisible();
         }
-        if (message.answers(self.asked_restore)) {
-            self.asked_restore = 0;
-            // Tried again at the next start.
-            if (is_failure) return;
-            self.before = null;
-            self.deleteState();
-        }
+        if (self.restoring.take(message) and self.restoring.left == 0) self.finishRestore();
     }
 
     fn updateState(self: *Receiver) void {
@@ -752,18 +816,22 @@ pub const Receiver = struct {
         self.refused_count = 0;
         self.visible_left_ms = visible_ms;
         if (self.is_sample) return;
-        if (self.before == null) {
+        if (self.before == null or !self.before.?.isOf(self.now.adapter)) {
             self.before = self.now;
             self.writeState(self.now);
         }
         // A restore that is on its way would delete what is needed again.
-        self.asked_restore = 0;
+        self.restoring = .{};
+        self.restores = 0;
+        self.restore_left_ms = null;
         _ = self.callWithPath("/org/bluez", manager_interface, "RequestDefaultAgent", agent_path);
         const seconds = visible_ms / 1000;
-        _ = self.set("DiscoverableTimeout", .{ .seconds = seconds });
-        _ = self.set("PairableTimeout", .{ .seconds = seconds });
-        _ = self.set("Pairable", .{ .on = true });
-        self.asked_change = self.set("Discoverable", .{ .on = true });
+        self.change = .of(.{
+            self.set("DiscoverableTimeout", .{ .seconds = seconds }),
+            self.set("PairableTimeout", .{ .seconds = seconds }),
+            self.set("Pairable", .{ .on = true }),
+            self.set("Discoverable", .{ .on = true }),
+        });
     }
 
     pub fn stopVisible(self: *Receiver) void {
@@ -818,6 +886,10 @@ pub const Receiver = struct {
             if (left.* == 0 and self.question == null) self.endVisible();
         }
         if (self.is_sample) return sample_device.work(self, elapsed_ms);
+        if (self.restore_left_ms) |*left| {
+            left.* -|= elapsed_ms;
+            if (left.* == 0) self.restore();
+        }
         while (self.bus.next()) |message| {
             const result = switch (message.type) {
                 .reply, .failure => self.answered(&message),
@@ -837,7 +909,7 @@ pub const Receiver = struct {
 
     /// When work wants to be called again, in milliseconds.
     pub fn interval(self: *const Receiver) u32 {
-        return if (self.visible_left_ms != null or self.question != null or self.state == .asking) 100 else 500;
+        return if (self.visible_left_ms != null or self.question != null or self.state == .asking or self.restore_left_ms != null) 100 else 500;
     }
 
     /// Puts everything back and leaves the bus. Waits a moment for BlueZ, and no longer.
@@ -848,8 +920,8 @@ pub const Receiver = struct {
         self.restore();
         self.unregister();
         const until = std.Io.Clock.awake.now(self.io).toMilliseconds() + farewell_ms;
-        while (self.asked_restore != 0 and self.bus.state != .closed and std.Io.Clock.awake.now(self.io).toMilliseconds() < until) {
-            self.work(0);
+        while ((self.restoring.left != 0 or self.restore_left_ms != null) and self.bus.state != .closed and std.Io.Clock.awake.now(self.io).toMilliseconds() < until) {
+            self.work(2);
             self.io.sleep(.fromMilliseconds(2), .awake) catch break;
         }
         self.bus.settle(50);
@@ -882,6 +954,9 @@ const FakeBluez = if (!builtin.is_test) void else struct {
     has_adapter: bool = true,
     has_sink: bool = true,
     refuses: bool = false,
+    /// Refuses this setting so many times.
+    refused_name: []const u8 = "",
+    refusals: usize = 0,
     is_registered: bool = false,
     is_default: bool = false,
     removed: usize = 0,
@@ -969,6 +1044,12 @@ const FakeBluez = if (!builtin.is_test) void else struct {
         }
         if (std.mem.eql(u8, member, "Set")) {
             if (self.refuses) return self.bus.refuse(message.serial, "org.bluez.Error.Failed");
+            var asked = try message.body("ssv");
+            _ = try asked.string();
+            if (self.refusals > 0 and std.mem.eql(u8, try asked.string(), self.refused_name)) {
+                self.refusals -= 1;
+                return self.bus.refuse(message.serial, "org.bluez.Error.Failed");
+            }
             try self.setProperty(message);
             // As BlueZ does, it says what has changed.
             var values = try message.body("ssv");
@@ -1261,6 +1342,57 @@ test "leaving puts the settings back, and after a crash the next start does" {
     try std.testing.expect(fake.hasStateFile());
 }
 
+test "what BlueZ refuses to put back is tried again, and stays known until all of it is back" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    const before = fake.adapter;
+    const receiver = &fake.receiver;
+    try fake.start();
+    for ([_][]const u8{ "Discoverable", "DiscoverableTimeout", "PairableTimeout", "Pairable" }) |name| {
+        errdefer std.debug.print("{s}\n", .{name});
+        receiver.makeVisible();
+        try fake.pass(0);
+        fake.refused_name = name;
+        fake.refusals = 1;
+        receiver.stopVisible();
+        try fake.pass(0);
+        try std.testing.expect(receiver.before != null and fake.hasStateFile());
+        try fake.pass(restore_ms);
+        try std.testing.expectEqual(before, fake.adapter);
+        try std.testing.expect(receiver.before == null and !fake.hasStateFile());
+    }
+    // It doesn't go on for ever, and the file stays for the next start.
+    receiver.makeVisible();
+    try fake.pass(0);
+    fake.refusals = 100;
+    receiver.stopVisible();
+    for (0..10) |_| try fake.pass(restore_ms);
+    try std.testing.expectEqual(100 - max_restores, fake.refusals);
+    try std.testing.expect(receiver.before != null and fake.hasStateFile());
+    // One setting that can't be made for others to see this device takes all of them back.
+    fake.refusals = 0;
+    receiver.stopVisible();
+    fake.refused_name = "DiscoverableTimeout";
+    fake.refusals = 1;
+    receiver.makeVisible();
+    try fake.pass(0);
+    try std.testing.expect(receiver.visible_left_ms == null and receiver.problem != null);
+    try std.testing.expectEqual(before, fake.adapter);
+    try std.testing.expect(!fake.hasStateFile());
+    // What was is that of one adapter, and another one keeps its own.
+    receiver.before = .{ .discoverable = true, .adapter = "02:00:00:00:00:01".* };
+    receiver.now.adapter = "02:00:00:00:00:02".*;
+    receiver.restore();
+    try fake.pass(0);
+    try std.testing.expectEqual(before, fake.adapter);
+    try std.testing.expect(receiver.before != null);
+    receiver.now.adapter = "02:00:00:00:00:01".*;
+    receiver.restore();
+    try fake.pass(0);
+    try std.testing.expect(fake.adapter.discoverable and receiver.before == null);
+}
+
 test "an invented device leaves the bus and the settings of a crash alone" {
     fake = .{};
     try fake.begin();
@@ -1400,6 +1532,7 @@ test "sound without a name counts as playing, also when the player tells of a pa
 
 test "a settings file that makes no sense is the safe side" {
     try std.testing.expectEqual(Before{ .discoverable = true, .pairable_seconds = 9 }, Before.parse("1 0 180 9\n").?);
+    try std.testing.expectEqualStrings("02:00:00:00:00:01", &Before.parse("1 0 180 9 02:00:00:00:00:01\n").?.adapter.?);
     for ([_][]const u8{ "", "1 0 180", "2 0 180 0", "1 0 180 0 5", "x" }) |text| try std.testing.expectEqual(null, Before.parse(text));
     try std.testing.expect(!(Before{}).discoverable);
 }

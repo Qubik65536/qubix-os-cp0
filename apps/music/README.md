@@ -62,11 +62,11 @@ converts the others to PPM, a format without compression, one at a time.
 **The sound never passes through Music.** The phone sends it with A2DP, the Bluetooth profile for stereo sound. The phone and the sound service agree on the codec, and WirePlumber
 plays it. Music asks BlueZ for the rest over D-Bus, the socket on which services of Linux take calls:
 
-1. **Visible.** Enter saves four values of BlueZ in a file, then makes the device discoverable and pairable for 180 seconds.
+1. **Visible.** Enter saves four values of BlueZ in a file, with the address of the adapter, then makes the device discoverable and pairable for 180 seconds. If BlueZ refuses one of these, everything is put back.
 2. **Pairing.** The app is an **agent**, the program that BlueZ asks. BlueZ calls `/qubix/music/agent` with the code, and the user has 55 seconds to answer.
 3. **Services.** The agent allows only those for sound and remote control, `110a` to `110f`.
 4. **Playing.** `MediaPlayer1` gives the title and the time, and takes the keys. `MediaTransport1` tells whether sound arrives.
-5. **The end.** The four values are put back when a device connects, and when you stop, leave or quit. A file that is still there at the next start means a crash, and is put back first.
+5. **The end.** The four values are put back when a device connects, and when you stop, leave or quit. One that BlueZ refuses is tried again, four times in all. The file goes only when all four are back. One that is still there at the next start is put back first, on the same adapter.
 
 ### The Cover from the Phone
 
@@ -87,8 +87,8 @@ the device has one is still to be checked. Without it nothing pauses.
 | Path | What It Is |
 | --- | --- |
 | `~/Music` | It has the songs. `XDG_MUSIC_DIR` or `~/.config/user-dirs.dirs` can name another folder, and `QUBIX_MUSIC` wins over both. |
-| `~/.local/state/qubix/music/songs` | It is the cache of the list. |
-| `~/.local/state/qubix/music/bluetooth` | It has the four values of BlueZ while the device is visible. |
+| `~/.local/state/qubix/music/songs` | It is the cache of the list. One that makes no sense, or has a path that is too long for this system, is left out, and the folder is read again. |
+| `~/.local/state/qubix/music/bluetooth` | It has the four values of BlueZ until all of them are back. |
 | `~/.config/qubix/music.conf` | It has the look, such as `look = record`. |
 | `$XDG_RUNTIME_DIR/qubix/phone-cover-N.jpg` | It is the last cover of the phone. Only the user can read it, and it is deleted at the end. |
 

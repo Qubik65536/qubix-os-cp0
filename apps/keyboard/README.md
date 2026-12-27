@@ -63,7 +63,7 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 | Step | What Happens |
 | --- | --- |
 | Start | The app reads all adapters and devices with `GetManagedObjects`. |
-| Only for a New Computer | It saves the adapter's `Pairable` settings, registers an agent, which BlueZ asks about pairing, and allows pairing for 180 s. |
+| Only for a New Computer | It saves the adapter's address and its `Pairable` settings, registers an agent, which BlueZ asks about pairing, and allows pairing for 180 s. |
 | The Service | It calls `RegisterApplication` for `/qubix/keyboard`: HID, the battery if there is one, and the device information if BlueZ has none. |
 | Being Found | It calls `RegisterAdvertisement`. For a new computer the name ends in `Keyboard` and has at most 29 bytes. For a saved one it gives no name. |
 | Reading | BlueZ passes on each call with the computer's path. Only the chosen computer gets an answer. While the user is asked, a call waits up to 24 s. |
@@ -84,7 +84,7 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 | --- | --- |
 | `~/.config/qubix/keyboard.conf` | It has a line for each computer, such as `usb linux` or `computer macos 02:00:00:00:00:01 Laptop`. |
 | `~/.config/qubix/keyboard-macros.txt` | It has the kind, name and action of each macro, separated by tabs. `\n`, `\t` and `\\` stand for a new line, a tab and a backslash. |
-| `~/.local/state/qubix/keyboard/bluetooth` | It has the `Pairable` settings from before, only while a computer can pair. |
+| `~/.local/state/qubix/keyboard/bluetooth` | It has the `Pairable` settings from before, until both are back. |
 
 `QUBIX_HOME` replaces the home folder.
 
