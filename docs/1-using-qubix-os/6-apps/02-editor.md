@@ -75,7 +75,11 @@ If the file was deleted, **Save It Again** writes it.
 | What You See | What to Do |
 | --- | --- |
 | Letters move the cursor. | You are in View. Press Enter. |
-| You see `Unsaved Draft of` and a name. | Editor closed before you saved, or a second Editor has the file open. **Enter** brings your text back, and Esc throws it away. |
+| You see `Unsaved Draft of` and a name. | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
+| You see `Older Draft of` and a name. | The same, but the file was saved after that. **Enter** brings the older text back, and Ctrl+S then lets you keep both. Esc throws it away. |
+| `Another Editor has unsaved changes.` | The file is open in a second Editor too. Go there with [Fn+Tab](../3-home-screen.md#switch-between-apps), and save. |
+| `Recovered. 1 more for the next start.` | There were several drafts. Save this one, then open the file again. |
+| `An unsaved draft of it is kept.` | The file can't be opened now, but your unsaved text is safe. It is offered when the file opens again. |
 | `It is larger than 256 KiB.` | The file is too large for Editor. |
 | `It has NUL bytes, so it isn't text.` | Editor opens only text, not pictures or songs. |
 | `6 files are open already.` | Leave Editor and open the file again. |

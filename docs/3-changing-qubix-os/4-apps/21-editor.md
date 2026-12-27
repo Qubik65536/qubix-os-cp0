@@ -39,7 +39,8 @@ start of a line moves the line back one level, and one undo takes back both.
 | A save writes only files whose names it has just created. | A file that looks like a leftover may be someone's backup. |
 | A held Esc only warns about unsaved changes. A new press discards them, and the hint says so. | The Esc that leaves Edit would otherwise throw work away. |
 | A copy of unsaved work, a **draft**, is written 3 seconds after the last change, and at once when Editor leaves the front. | A crash, an empty battery or closing Editor in the [App Switcher](../3-system/04-app-switcher.md) loses little. |
-| A second Editor with the same file keeps a draft of its own. An Editor deletes only the draft that it wrote, or that you discarded. | Closing one Editor must not lose the work in another. |
+| A second Editor with the same file keeps a draft of its own. An Editor deletes only the draft that it wrote, or that you discarded. The draft of an Editor that still runs is named, but not offered. | Closing one Editor must not lose the work in another. |
+| A draft from before the last save of its file is offered too, as an **older draft**. Saving it asks whether to keep both. | Another program may have saved the file, and then the draft is the only copy of your text. |
 | What you copy goes to the clipboard of all apps. | You can paste it in [Terminal](03-terminal.md). |
 
 ## How It Works

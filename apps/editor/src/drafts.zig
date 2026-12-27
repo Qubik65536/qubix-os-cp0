@@ -1,18 +1,20 @@
 //! Drafts: a copy of each unsaved document, written a few seconds after its last change, so
-//! that a crash or a power cut loses little. The next start offers to recover a draft while
-//! its file is as it was when the draft was written.
+//! that a crash or a power cut loses little. The next start offers to recover it.
 //!
 //! Drafts lie in the folder that kit.paths.state("editor") finds: ~/.local/state/qubix/editor,
 //! or $XDG_STATE_HOME/qubix/editor, or the one in QUBIX_HOME when that is set. Each is named
 //! after a hash of its file's absolute path, and starts with a header that names the file, so
 //! that a draft is never applied to another file, and records the file's time and size.
 //! Comparing those, not the times of the draft and the file, works on file systems whose clock
-//! is coarse. It also records what Editor knew of the file, so that saving a recovered draft still
-//! notices what another program wrote before the crash.
+//! is coarse, and tells whether the file was saved after the draft. It also records what Editor
+//! knew of the file, so that saving a recovered draft still notices what another program wrote.
 //!
 //! Two Editors can have the same file open. Each then has a draft of its own, the second one with
-//! "-2" after the hash, and deletes or replaces only the version that it wrote or asked about.
+//! "-2" after the hash. While an Editor runs, its drafts are locked, so another one leaves them
+//! alone. The system gives the lock back when the Editor ends, however it does. A draft is never
+//! written over by another one: it goes when its text is saved or the user discards it.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const files = @import("files.zig");
 const text = @import("text.zig");
@@ -30,12 +32,24 @@ const max_header = header_start.len + max_path + 1 + max_state + max_base + 1;
 /// The largest draft: the longest text and its header.
 pub const max_draft = text.max_bytes + max_header;
 
-/// How many Editors can keep a draft of the same file.
+/// How many drafts of the same file can be there.
 const max_drafts = 9;
+/// On Windows nobody else can read a locked file. There every draft counts as left behind.
+pub const can_lock = builtin.os.tag != .windows;
 
 /// A version of a draft that a document answers for: which of the file's drafts it is, and what
 /// was in it. When the disk has something else there, it is the draft of another Editor.
-pub const Kept = struct { number: usize, content: files.Content };
+pub const Kept = struct {
+    number: usize,
+    content: files.Content,
+    /// The draft, open and locked, so that others can tell that it is in use.
+    lock: ?std.Io.File = null,
+
+    /// As if the Editor ended: the draft stays, and the next one may have it.
+    pub fn release(self: Kept, io: std.Io) void {
+        if (self.lock) |lock| lock.close(io);
+    }
+};
 
 /// The absolute form of a path, so that the same file has the same draft from any folder.
 fn absolute(io: std.Io, path: []const u8, buffer: []u8) ?[]const u8 {
@@ -87,8 +101,10 @@ fn parseBase(record: []const u8) ?files.Content {
     } };
 }
 
-/// The text and the base in what a draft has, or null when it isn't one of this file as it is now.
-fn parse(io: std.Io, file_path: []const u8, content: []const u8) ?struct { bytes: []const u8, base: ?files.Content } {
+const Parsed = struct { bytes: []const u8, base: ?files.Content, is_older: bool };
+
+/// What a draft has, or null when it isn't one of this file.
+fn parse(io: std.Io, file_path: []const u8, content: []const u8) ?Parsed {
     var header_buffer: [max_header]u8 = undefined;
     const name = header(io, file_path, &header_buffer) orelse return null;
     if (!std.mem.startsWith(u8, content, name)) return null;
@@ -96,22 +112,33 @@ fn parse(io: std.Io, file_path: []const u8, content: []const u8) ?struct { bytes
     const end = std.mem.findScalar(u8, rest, '\n') orelse return null;
     var state_buffer: [max_state]u8 = undefined;
     const state = std.mem.find(u8, rest[0..end], base_start) orelse end;
-    if (!std.mem.eql(u8, rest[0..state], fileState(io, file_path, &state_buffer))) return null;
-    return .{ .bytes = rest[end + 1 ..], .base = if (state == end) null else parseBase(rest[state + base_start.len .. end]) };
+    return .{
+        .bytes = rest[end + 1 ..],
+        .base = if (state == end) null else parseBase(rest[state + base_start.len .. end]),
+        .is_older = !std.mem.eql(u8, rest[0..state], fileState(io, file_path, &state_buffer)),
+    };
 }
 
-/// Whether a draft may be written over: there is none, or the next start wouldn't offer it.
-fn isFree(io: std.Io, path: []const u8, file_path: []const u8) bool {
-    const file = std.Io.Dir.cwd().openFile(io, path, .{}) catch |err| return err == error.FileNotFound;
-    defer file.close(io);
-    var start: [max_header]u8 = undefined;
-    const length = file.readPositionalAll(io, &start, 0) catch return false;
-    return parse(io, file_path, start[0..length]) == null;
+/// Takes a draft that no running Editor has. Null where files can't be locked, and error.InUse
+/// when another one has it.
+fn take(io: std.Io, path: []const u8) !?std.Io.File {
+    if (!can_lock) return null;
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    errdefer file.close(io);
+    const is_locked = file.tryLock(io, .exclusive) catch |err| {
+        if (err != error.FileLocksUnsupported) return err;
+        file.close(io);
+        return null;
+    };
+    if (!is_locked) return error.InUse;
+    // Its Editor may have replaced it between the two steps, and has the lock on the new one.
+    if ((try file.stat(io)).inode != (try std.Io.Dir.cwd().statFile(io, path, .{})).inode) return error.InUse;
+    return file;
 }
 
 /// Writes the draft of a file, replacing the last one of this document only once the new one is
-/// whole. The draft of another Editor stays, and this one gets another number. The base is the
-/// content of the file that the edits started from, when it is known.
+/// whole. Every other draft stays, and this one gets another number. The base is the content of the
+/// file that the edits started from, when it is known. The last one stays kept after an error.
 pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []const u8, base: ?files.Content, last: ?Kept) !Kept {
     var header_buffer: [max_header]u8 = undefined;
     const name = header(io, file_path, &header_buffer) orelse return error.NameTooLong;
@@ -124,58 +151,111 @@ pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []con
     const start = header_buffer[0 .. name.len + writer.end];
     try std.Io.Dir.cwd().createDirPath(io, drafts);
     var path_buffer: [max_path + 32]u8 = undefined;
+    var lock: ?std.Io.File = null;
+    const held = if (can_lock) &lock else null;
     if (last) |own| {
         const path = draftPath(io, drafts, file_path, own.number, &path_buffer) orelse return error.NameTooLong;
-        if (files.save(io, path, start, bytes, false, .{ .content = own.content })) |content| {
-            return .{ .number = own.number, .content = content };
+        if (files.saveHeld(io, path, start, bytes, false, .{ .content = own.content }, held)) |content| {
+            own.release(io);
+            return .{ .number = own.number, .content = content, .lock = lock };
         } else |err| if (err != error.Changed) return err;
     }
     for (1..max_drafts + 1) |number| {
         const path = draftPath(io, drafts, file_path, number, &path_buffer) orelse return error.NameTooLong;
-        // Looked at before, so that a draft that comes in between isn't written over.
-        const there = files.contentAt(io, path) catch continue;
-        if (!isFree(io, path, file_path)) continue;
-        const content = files.save(io, path, start, bytes, false, .{ .content = there }) catch |err| if (err == error.Changed) continue else return err;
-        return .{ .number = number, .content = content };
+        const content = files.saveHeld(io, path, start, bytes, false, .nothing, held) catch |err| if (err == error.PathAlreadyExists) continue else return err;
+        if (last) |own| own.release(io);
+        return .{ .number = number, .content = content, .lock = lock };
     }
     return error.TooManyDrafts;
 }
 
-/// Deletes a draft of a file, if it is still this version.
-pub fn remove(io: std.Io, drafts: []const u8, file_path: []const u8, kept: Kept) void {
+/// Whether the disk still has this version of a draft.
+pub fn isThere(io: std.Io, drafts: []const u8, file_path: []const u8, kept: Kept) bool {
     var path_buffer: [max_path + 32]u8 = undefined;
-    const path = draftPath(io, drafts, file_path, kept.number, &path_buffer) orelse return;
-    const there = files.contentAt(io, path) catch return;
-    if (there.eql(kept.content)) std.Io.Dir.cwd().deleteFile(io, path) catch {};
+    const path = draftPath(io, drafts, file_path, kept.number, &path_buffer) orelse return false;
+    const there = files.contentAt(io, path) catch return false;
+    return there.eql(kept.content);
 }
 
-pub const Draft = struct { bytes: []const u8, base: ?files.Content, kept: Kept };
+/// Deletes a draft of a file, if it is still this version, and lets go of it.
+pub fn remove(io: std.Io, drafts: []const u8, file_path: []const u8, kept: Kept) void {
+    defer kept.release(io);
+    if (!isThere(io, drafts, file_path, kept)) return;
+    var path_buffer: [max_path + 32]u8 = undefined;
+    const path = draftPath(io, drafts, file_path, kept.number, &path_buffer) orelse return;
+    std.Io.Dir.cwd().deleteFile(io, path) catch {};
+}
 
-/// One of the drafts of a file, read into the buffer, or null when there is none or when the file
-/// changed after the draft was written, such as by a save.
-pub fn readNewer(io: std.Io, drafts: []const u8, file_path: []const u8, number: usize, buffer: *[max_draft]u8) ?Draft {
+pub const Draft = struct {
+    bytes: []const u8,
+    base: ?files.Content,
+    content: files.Content,
+    /// The file changed after the draft was written, such as by a save.
+    is_older: bool,
+};
+
+/// One of the drafts of a file, read into the buffer, or null when there is none.
+pub fn read(io: std.Io, drafts: []const u8, file_path: []const u8, number: usize, buffer: *[max_draft]u8) ?Draft {
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, number, &path_buffer) orelse return null;
     const content = std.Io.Dir.cwd().readFile(io, path, buffer) catch return null;
     const found = parse(io, file_path, content) orelse return null;
-    return .{ .bytes = found.bytes, .base = found.base, .kept = .{ .number = number, .content = .of(content) } };
+    return .{ .bytes = found.bytes, .base = found.base, .content = .of(content), .is_older = found.is_older };
 }
 
-/// The last written draft of a file that has something else than the file, to ask about.
-pub fn findNewer(io: std.Io, drafts: []const u8, file_path: []const u8, text_now: []const u8, buffer: *[max_draft]u8) ?Kept {
-    var newest: ?Kept = null;
+/// The drafts of a file that have something else than the file.
+pub const Found = struct {
+    /// The last written one that no running Editor has, to ask about. It is locked now.
+    newest: ?Kept = null,
+    newest_is_older: bool = false,
+    /// How many there are beside it that no running Editor has.
+    waiting: usize = 0,
+    /// How many belong to an Editor that runs.
+    in_use: usize = 0,
+};
+
+/// Looks for the unsaved texts of a file.
+pub fn find(io: std.Io, drafts: []const u8, file_path: []const u8, text_now: ?[]const u8, buffer: *[max_draft]u8) Found {
+    var found: Found = .{};
     var written: i96 = 0;
     for (1..max_drafts + 1) |number| {
-        const draft = readNewer(io, drafts, file_path, number, buffer) orelse continue;
-        if (std.mem.eql(u8, draft.bytes, text_now)) continue;
         var path_buffer: [max_path + 32]u8 = undefined;
         const path = draftPath(io, drafts, file_path, number, &path_buffer) orelse continue;
-        const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch continue;
-        if (newest != null and stat.mtime.nanoseconds <= written) continue;
-        newest = draft.kept;
-        written = stat.mtime.nanoseconds;
+        var is_in_use = false;
+        const lock = take(io, path) catch |err| blk: {
+            if (err == error.FileNotFound) continue;
+            // In doubt it isn't touched.
+            is_in_use = true;
+            break :blk null;
+        };
+        const draft = read(io, drafts, file_path, number, buffer) orelse {
+            if (lock) |file| file.close(io);
+            continue;
+        };
+        const kept: Kept = .{ .number = number, .content = draft.content, .lock = lock };
+        if (text_now != null and std.mem.eql(u8, draft.bytes, text_now.?)) {
+            // The file has it all, so it only takes a place.
+            if (lock != null) remove(io, drafts, file_path, kept);
+            continue;
+        }
+        if (is_in_use) {
+            found.in_use += 1;
+            continue;
+        }
+        const time = if (std.Io.Dir.cwd().statFile(io, path, .{})) |stat| stat.mtime.nanoseconds else |_| 0;
+        if (found.newest) |other| {
+            found.waiting += 1;
+            if (time <= written) {
+                kept.release(io);
+                continue;
+            }
+            other.release(io);
+        }
+        found.newest = kept;
+        found.newest_is_older = draft.is_older;
+        written = time;
     }
-    return newest;
+    return found;
 }
 
 var test_draft: [max_draft]u8 = undefined;
@@ -184,7 +264,7 @@ fn testFolder(directory: *const std.testing.TmpDir, name: []const u8, buffer: []
     return std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/{s}", .{ directory.sub_path, name });
 }
 
-test "a draft is read back while it is newer than its file, and only for that file" {
+test "a draft is read back only for its file, and says whether the file was saved after it" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -197,24 +277,24 @@ test "a draft is read back while it is newer than its file, and only for that fi
 
     // A file that doesn't exist yet: any draft is newer.
     const one = try write(io, drafts, file_path, "draft one", null, null);
-    try std.testing.expectEqualStrings("draft one", readNewer(io, drafts, file_path, 1, &test_draft).?.bytes);
-    try std.testing.expectEqual(null, readNewer(io, drafts, other, 1, &test_draft));
-    // A file saved after the draft wins.
+    try std.testing.expectEqualStrings("draft one", read(io, drafts, file_path, 1, &test_draft).?.bytes);
+    try std.testing.expect(!read(io, drafts, file_path, 1, &test_draft).?.is_older);
+    try std.testing.expectEqual(null, read(io, drafts, other, 1, &test_draft));
     try directory.dir.writeFile(io, .{ .sub_path = "notes.md", .data = "saved" });
-    try std.testing.expectEqual(null, readNewer(io, drafts, file_path, 1, &test_draft));
+    try std.testing.expect(read(io, drafts, file_path, 1, &test_draft).?.is_older);
     // What the edits are based on comes back too.
     var last = one;
     for ([_]?files.Content{ null, .missing, .{ .bytes = .{ .size = std.math.maxInt(u64), .hash = std.math.maxInt(u64) } } }) |base| {
         last = try write(io, drafts, file_path, "draft two", base, last);
-        const draft = readNewer(io, drafts, file_path, 1, &test_draft).?;
+        const draft = read(io, drafts, file_path, 1, &test_draft).?;
         try std.testing.expectEqualStrings("draft two", draft.bytes);
         try std.testing.expectEqual(base, draft.base);
     }
-    // Only this version goes.
-    remove(io, drafts, file_path, one);
-    try std.testing.expectEqualStrings("draft two", readNewer(io, drafts, file_path, 1, &test_draft).?.bytes);
+    // Only this version goes. The first write has let go of its own already.
+    remove(io, drafts, file_path, .{ .number = one.number, .content = one.content });
+    try std.testing.expectEqualStrings("draft two", read(io, drafts, file_path, 1, &test_draft).?.bytes);
     remove(io, drafts, file_path, last);
-    try std.testing.expectEqual(null, readNewer(io, drafts, file_path, 1, &test_draft));
+    try std.testing.expectEqual(null, read(io, drafts, file_path, 1, &test_draft));
 }
 
 test "a full disk keeps the last draft whole" {
@@ -226,13 +306,15 @@ test "a full disk keeps the last draft whole" {
     var file_buffer: [256]u8 = undefined;
     const file_path = try testFolder(&directory, "notes.md", &file_buffer);
     const kept = try write(io, drafts, file_path, "kept", null, null);
+    defer kept.release(io);
     files.simulated_room = 10;
     defer files.simulated_room = null;
     try std.testing.expectError(error.NoSpaceLeft, write(io, drafts, file_path, "this one doesn't fit", null, kept));
-    try std.testing.expectEqualStrings("kept", readNewer(io, drafts, file_path, 1, &test_draft).?.bytes);
+    try std.testing.expectEqualStrings("kept", read(io, drafts, file_path, 1, &test_draft).?.bytes);
 }
 
-test "two Editors keep a draft each, and the last written one is found first" {
+test "an Editor that runs keeps its draft, and one that ended leaves it to the next" {
+    if (!can_lock) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -249,14 +331,28 @@ test "two Editors keep a draft each, and the last written one is found first" {
     io.sleep(.fromMilliseconds(20), .awake) catch {};
     one = try write(io, drafts, file_path, "first again", null, one);
     try std.testing.expectEqual(1, one.number);
-    try std.testing.expectEqual(one, findNewer(io, drafts, file_path, "saved", &test_draft).?);
-    // A draft with the text of the file isn't one to ask about.
-    try std.testing.expectEqual(two, findNewer(io, drafts, file_path, "first again", &test_draft).?);
-    remove(io, drafts, file_path, one);
-    try std.testing.expectEqualStrings("second", readNewer(io, drafts, file_path, two.number, &test_draft).?.bytes);
-    // After a save nobody asks about the old one, so its place is free.
+    try std.testing.expectEqual(Found{ .in_use = 2 }, find(io, drafts, file_path, "saved", &test_draft));
+    // Both end. The last written one is found first, and is in use from then on.
+    one.release(io);
+    two.release(io);
+    const found = find(io, drafts, file_path, "saved", &test_draft);
+    try std.testing.expectEqual(one.content, found.newest.?.content);
+    try std.testing.expectEqual(1, found.waiting);
+    try std.testing.expect(!found.newest_is_older);
+    const beside = find(io, drafts, file_path, null, &test_draft);
+    beside.newest.?.release(io);
+    try std.testing.expectEqual(1, beside.in_use);
+    // A save changes nothing about them, and no other draft takes their place.
     try directory.dir.writeFile(io, .{ .sub_path = "notes.md", .data = "saved again" });
-    try std.testing.expectEqual(null, findNewer(io, drafts, file_path, "saved again", &test_draft));
-    try std.testing.expectEqual(1, (try write(io, drafts, file_path, "third", null, null)).number);
-    try std.testing.expectEqual(2, (try write(io, drafts, file_path, "fourth", null, null)).number);
+    const three = try write(io, drafts, file_path, "third", null, null);
+    defer three.release(io);
+    try std.testing.expectEqual(3, three.number);
+    remove(io, drafts, file_path, found.newest.?);
+    const older = find(io, drafts, file_path, "saved again", &test_draft);
+    try std.testing.expectEqual(two.content, older.newest.?.content);
+    try std.testing.expect(older.newest_is_older);
+    older.newest.?.release(io);
+    // One with the text of the file has nothing to lose.
+    try std.testing.expectEqual(null, find(io, drafts, file_path, "second", &test_draft).newest);
+    try std.testing.expectEqual(null, read(io, drafts, file_path, 2, &test_draft));
 }

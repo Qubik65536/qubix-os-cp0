@@ -209,7 +209,8 @@ fn place(io: std.Io, folder: std.Io.Dir, temporary: []const u8, name: []const u8
 /// Writes the text to a temporary file next to the original, then renames it over the
 /// original. A save that fails at any point leaves the original file as it was. The header comes
 /// before the text, such as the one that says whose draft it is. Returns what the disk has now.
-pub fn save(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8, crlf: bool, over: Over) !Content {
+/// With `held` the new file stays open there, locked from before it has its name.
+pub fn saveHeld(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8, crlf: bool, over: Over, held: ?*?std.Io.File) !Content {
     const cwd = std.Io.Dir.cwd();
     // Through a symbolic link, the file it points to changes and the link stays.
     var real_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -225,8 +226,10 @@ pub fn save(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8,
     var temporary: [temporary_length]u8 = undefined;
     const file = try createTemporary(io, folder, old orelse .default_file, &temporary);
     errdefer folder.deleteFile(io, &temporary) catch {};
+    const is_locked = held != null and (file.tryLock(io, .exclusive) catch false);
+    errdefer if (is_locked) file.close(io);
     {
-        defer file.close(io);
+        defer if (!is_locked) file.close(io);
         // A new file loses the permissions that the umask holds back.
         if (old) |permissions| file.setPermissions(io, permissions) catch {};
         var buffer: [4096]u8 = undefined;
@@ -242,7 +245,12 @@ pub fn save(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8,
     }
     const written = try contentOf(io, folder, &temporary);
     try place(io, folder, &temporary, name, over);
+    if (held) |there| there.* = if (is_locked) file else null;
     return written;
+}
+
+pub fn save(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8, crlf: bool, over: Over) !Content {
+    return saveHeld(io, path, header, bytes, crlf, over, null);
 }
 
 /// The path of a copy beside a file, such as "notes 2.md" for "notes.md". Null when it doesn't fit.

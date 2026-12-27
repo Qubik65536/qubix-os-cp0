@@ -45,9 +45,11 @@ To notice a change, Editor keeps the size and a **hash** of the file, a short nu
 
 ### Drafts
 
-A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. It also has the size and the hash that Editor knew, so that saving a recovered draft still notices a change from before the crash. When the document is opened again, the draft is offered only if the file still has that time and size. Saving, discarding and quitting delete it.
+A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. It also has the size and the hash that Editor knew, so that saving a recovered draft still notices a change from before the crash. When the document is opened again, the draft is offered. If the file has another time or size by then, the question calls it an older draft, and saving it asks before it replaces the file. Saving, discarding and quitting delete a draft. One with the same text as the file goes at the next start.
 
-Two Editors can have the same file open, for example one that Files opened. Each keeps a draft of its own, up to nine for a file, and the names of the others end in `-2` to `-9`. An Editor notes the content of the draft that it wrote or asked about, and deletes or replaces only that version. The draft that was written last is offered first. If a draft can't be written, Editor says so and tries again every 3 seconds, and when it leaves the front.
+Two Editors can have the same file open, for example one that Files opened. Each keeps a draft of its own, up to nine for a file, and the names of the others end in `-2` to `-9`. A draft stays **locked** while its Editor runs, and Linux gives the lock back when the program ends, however it does. So another Editor doesn't offer that draft, and only says that there are unsaved changes. No draft is ever written over by another Editor, also after the file was saved.
+
+An Editor notes the content of the draft that it wrote or asked about, and deletes or replaces only that version. When it leaves the front, it looks whether the draft is still there, and writes it again if not. Of several drafts the one that was written last is offered first. Esc goes on to the next one, and after Enter the message counts those that are left. If a draft can't be written, Editor says so and tries again every 3 seconds, and when it leaves the front.
 
 ### The Clipboard
 
@@ -83,7 +85,7 @@ The ending of the name, or a first line such as `#!/bin/sh`, chooses the languag
 - A save that fails, such as on a full disk, leaves the old file and the changes in memory. The message names the reason.
 - If another program changed or deleted the file, nothing is written before you choose. Saving all files to leave asks about each of them.
 - A power cut in the middle of a save can leave a `.qubix-editor-<number>.new` file. Editor never deletes it.
-- After a crash or a power cut the draft is offered at the next start.
+- After a crash or a power cut the draft is offered at the next start. If the file itself can't be opened then, Editor says that the draft is kept.
 
 ## Run and Test
 
