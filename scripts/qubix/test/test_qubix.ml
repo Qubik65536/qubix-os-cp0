@@ -72,7 +72,30 @@ let kit_paths () =
   | Ok text -> check "starter" (text = "(copy %{env:QUBIX_KIT=../../k}/bindings)")
   | Error message -> failwith message);
   check "only the kit" (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"Cargo.toml" "path = \"../../kitchen\""));
-  check "no kit" (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"Cargo.toml" "[package]\n"))
+  check "no kit" (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"Cargo.toml" "[package]\n"));
+  (* Each file has its own way to write a quote, a backslash and a control character, and all keep UTF-8. *)
+  let odd = "../开发 \"kit\"\\\t%{x}" in
+  let written control percent = {|../开发 \"kit\"\\|} ^ control ^ percent ^ "{x}" in
+  check "a path for Zig" (Zig.zig_text odd = written {|\x09|} "%");
+  check "a path for Cargo" (Zig.toml_text odd = written ({|\|} ^ "u0009") "%");
+  check "a path for dune" (Zig.dune_text odd = written {|\x09|} {|\%|});
+  let rule = "; Before.\n(rule\n (copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/qubix.ml qubix.ml))\n\n(library)\n" in
+  check "a rule for a path that a variable can't hold"
+    (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../my kit" ~path:"qubix/dune" rule
+    = Ok
+        {|; Before.
+(rule
+ (enabled_if (= "%{env:QUBIX_KIT=}" ""))
+ (action (copy "../../my kit/bindings/ocaml/qubix.ml" qubix.ml)))
+
+(rule
+ (enabled_if (<> "%{env:QUBIX_KIT=}" ""))
+ (action (copy "%{env:QUBIX_KIT=}/bindings/ocaml/qubix.ml" qubix.ml)))
+
+(library)
+|});
+  check "a rule of another form"
+    (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../my kit" ~path:"qubix/dune" "(copy  %{env:QUBIX_KIT=../../../kit}/a a)"))
 
 let package () =
   check "package name" (Zig.package_name ".{\n    .name = .pixel_pet,\n" = Some "pixel_pet");
@@ -271,7 +294,7 @@ let new_apps () =
                 check (label ^ " conf size") (String.length conf < App.max_conf)
               end;
               let kit = Files.relative ~from:folder (Filename.concat root "kit") in
-              check (label ^ " manifest") (names folder "build.zig.zon" (Printf.sprintf ".kit = .{ .path = %S }," kit));
+              check (label ^ " manifest") (names folder "build.zig.zon" (Printf.sprintf ".kit = .{ .path = \"%s\" }," (Zig.zig_text kit)));
               check (label ^ " name") (names folder "app.conf" ("name = " ^ label));
               if language = "rust" then check (label ^ " crate") (names folder "Cargo.toml" (kit ^ "/bindings/rust\""));
               if language = "ocaml" then
@@ -297,6 +320,31 @@ let new_apps_in_apps () =
           guides_of_new_app ~repository ~root folder)
     [ "zig"; "cpp"; "rust"; "ocaml" ];
   Files.remove root
+
+(* The kit in a folder with a name that no build file can take as it is, and the app beside that folder. *)
+let new_apps_with_odd_paths () =
+  let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-odd-%d" (Unix.getpid ())) in
+  let root = Filename.concat base "a \"开发\" kit" in
+  Files.make_folder (Filename.concat root "kit");
+  Files.copy_tree ~source:(Filename.concat (repository ()) "templates/starter") ~destination:(Filename.concat root "templates/starter")
+    ~change:(fun _ text -> text);
+  List.iter
+    (fun language ->
+      match Commands.create ~root ~cwd:base ~language ~catalogue:false ("./odd-" ^ language) with
+      | Error message -> failwith message
+      | Ok folder ->
+          let has path text = check (Printf.sprintf "%s %s" language path) (Str_find.contains (Files.read (Filename.concat folder path)) text) in
+          has "build.zig.zon" {|.kit = .{ .path = "../a \"开发\" kit/kit" },|};
+          if language = "rust" then has "Cargo.toml" {|qubix = { path = "../a \"开发\" kit/kit/bindings/rust" }|};
+          if language = "ocaml" then
+            List.iter (fun path -> has path {|(copy "../../a \"开发\" kit/kit/bindings/ocaml/|}) [ "qubix/dune"; "test/dune" ])
+    [ "zig"; "cpp"; "rust"; "ocaml" ];
+  (* A template with too long an app.conf makes no app that Home would miss. *)
+  let conf = Filename.concat root "templates/starter/zig/app.conf" in
+  Files.write conf (Files.read conf ^ "# " ^ String.make App.max_conf 'x' ^ "\n");
+  check "a new app with a long app.conf"
+    (match Commands.create ~root ~cwd:base ~language:"zig" ~catalogue:false "./long" with Error text -> Str_find.contains text "reads 2048 at most" | Ok _ -> false);
+  Files.remove base
 
 (* A line such as <!-- from ../kit/examples/tools/app.zig --> just before a code sample in a guide
    names the file it comes from, relative to docs. *)
@@ -1450,6 +1498,7 @@ let () =
   guide_with_spaces ();
   new_apps ();
   new_apps_in_apps ();
+  new_apps_with_odd_paths ();
   sample_rules ();
   List.iter
     (fun page -> samples ("2-making-apps/" ^ page))
