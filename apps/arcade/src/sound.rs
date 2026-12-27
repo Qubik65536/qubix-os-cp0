@@ -2,13 +2,14 @@
 //! Linux, and play of SoX on macOS. QUBIX_AUDIO_OUT chooses one of them, and none or off is silence.
 //!
 //! The player starts with the first sound and ends after a short silence, so a quiet game costs nothing. A game never
-//! waits for it.
+//! waits for it. When the game ends, the player ends too, also one that hangs.
 
 use std::io::{self, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::place;
 
@@ -18,6 +19,8 @@ const RATE: u32 = 22_050;
 const CHUNK: usize = (RATE / 50) as usize;
 /// The player ends after so many chunks of silence, a second and a half.
 const QUIET_CHUNKS: u32 = 75;
+/// A player that was killed is gone after a moment. Nobody waits longer for it.
+const LONGEST_STOP: Duration = Duration::from_millis(200);
 /// How loud all sounds are at most, of 1. They go along with a game and don't startle.
 const LOUDEST: f32 = 0.22;
 /// More sounds at once than these are left out.
@@ -162,46 +165,95 @@ fn players(wanted: Option<&str>, system: &str) -> Vec<Vec<String>> {
     }
 }
 
-/// Starts the first player that is there.
-fn start(players: &[Vec<String>]) -> Option<Child> {
-    players.iter().find_map(|words| {
-        Command::new(&words[0])
-            .args(&words[1..])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()
-    })
+#[derive(Default)]
+struct Running {
+    /// The game has ended, so no player starts any more.
+    is_over: bool,
+    child: Option<Child>,
 }
 
-fn hand_over(child: &mut Child, chunk: &[i16]) -> io::Result<()> {
-    let bytes: Vec<u8> = chunk.iter().flat_map(|sample| sample.to_le_bytes()).collect();
-    child.stdin.as_mut().ok_or(io::ErrorKind::BrokenPipe)?.write_all(&bytes)
-}
+/// The program that plays. The thread that makes the sounds may hang while it writes to it, so the game can end the
+/// program without that thread.
+#[derive(Clone, Default)]
+struct Player(Arc<Mutex<Running>>);
 
-/// Lets the player finish what it has, or ends it when it doesn't.
-fn finish(child: Option<Child>) {
-    let Some(mut child) = child else { return };
-    drop(child.stdin.take());
-    for _ in 0..20 {
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
-        thread::sleep(Duration::from_millis(25));
+impl Player {
+    fn lock(&self) -> MutexGuard<'_, Running> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    let _ = child.kill();
-    let _ = child.wait();
+
+    /// Starts the first program that is there, and returns its input.
+    fn start(&self, players: &[Vec<String>]) -> Option<ChildStdin> {
+        let mut running = self.lock();
+        if running.is_over {
+            return None;
+        }
+        let mut child = players.iter().find_map(|words| {
+            Command::new(&words[0])
+                .args(&words[1..])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+        })?;
+        let input = child.stdin.take();
+        running.child = Some(child);
+        input
+    }
+
+    /// Whether the program has ended. Then nothing is left of it.
+    fn has_ended(&self) -> bool {
+        let mut running = self.lock();
+        let has_ended = running.child.as_mut().is_none_or(|child| !matches!(child.try_wait(), Ok(None)));
+        if has_ended {
+            running.child = None;
+        }
+        has_ended
+    }
+
+    fn kill(&self) {
+        if let Some(child) = &mut self.lock().child {
+            let _ = child.kill();
+        }
+        let start = Instant::now();
+        while !self.has_ended() && start.elapsed() < LONGEST_STOP {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Lets the program finish what it has, or ends it when it doesn't.
+    fn finish(&self, input: Option<ChildStdin>) {
+        drop(input);
+        for _ in 0..20 {
+            if self.has_ended() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        self.kill();
+    }
+
+    /// Ends the program at once, for good.
+    fn stop(&self) {
+        self.lock().is_over = true;
+        self.kill();
+    }
+}
+
+fn hand_over(input: &mut ChildStdin, chunk: &[i16]) -> io::Result<()> {
+    let bytes: Vec<u8> = chunk.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    input.write_all(&bytes)
 }
 
 /// Plays what the game sends, until the game ends.
-fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>) {
+fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>, player: Player) {
     let mut voices: Vec<Voice> = Vec::new();
     let mut chunk = [0i16; CHUNK];
-    let mut child: Option<Child> = None;
+    let mut input: Option<ChildStdin> = None;
     let mut quiet = 0;
     loop {
-        if child.is_none() && voices.is_empty() {
+        if input.is_none() && voices.is_empty() {
             match sounds.recv() {
                 Ok(notes) => voices.push(Voice::new(notes)),
                 Err(_) => return,
@@ -212,13 +264,13 @@ fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>) {
                 Ok(notes) if voices.len() < MAX_VOICES => voices.push(Voice::new(notes)),
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return finish(child),
+                Err(TryRecvError::Disconnected) => return player.finish(input),
             }
         }
-        if child.is_none() {
-            child = start(&players);
+        if input.is_none() {
+            input = player.start(&players);
             quiet = 0;
-            if child.is_none() {
+            if input.is_none() {
                 // There is no player, and there won't be one: swallow what comes.
                 while sounds.recv().is_ok() {}
                 return;
@@ -227,9 +279,9 @@ fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>) {
         quiet = if voices.is_empty() { quiet + 1 } else { 0 };
         mix(&mut voices, &mut chunk);
         // The player takes samples as fast as it plays them, once its buffer is full. That paces this loop.
-        let is_lost = child.as_mut().is_some_and(|child| hand_over(child, &chunk).is_err());
+        let is_lost = input.as_mut().is_some_and(|input| hand_over(input, &chunk).is_err());
         if is_lost || quiet >= QUIET_CHUNKS {
-            finish(child.take());
+            player.finish(input.take());
             voices.clear();
         }
         // A player that ends at once must not be started again without a pause.
@@ -246,23 +298,29 @@ fn play_all(sounds: Receiver<Vec<Note>>, players: Vec<Vec<String>>) {
 pub struct Sound {
     pub is_on: bool,
     sender: Option<Sender<Vec<Note>>>,
+    player: Player,
 }
 
 impl Sound {
     /// Sounds through the player of this system.
     pub fn open(is_on: bool) -> Sound {
-        let players = players(place::environment("QUBIX_AUDIO_OUT").as_deref(), std::env::consts::OS);
+        Sound::through(players(place::environment("QUBIX_AUDIO_OUT").as_deref(), std::env::consts::OS), is_on)
+    }
+
+    fn through(players: Vec<Vec<String>>, is_on: bool) -> Sound {
+        let player = Player::default();
         if players.is_empty() {
-            return Sound { is_on, sender: None };
+            return Sound { is_on, sender: None, player };
         }
         let (sender, receiver) = channel();
-        let thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players));
-        Sound { is_on, sender: thread.is_ok().then_some(sender) }
+        let own = player.clone();
+        let thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players, own));
+        Sound { is_on, sender: thread.is_ok().then_some(sender), player }
     }
 
     /// No sound at all, for a test.
     pub fn silent() -> Sound {
-        Sound { is_on: true, sender: None }
+        Sound { is_on: true, sender: None, player: Player::default() }
     }
 
     /// Starts a sound beside those that play already.
@@ -271,11 +329,23 @@ impl Sound {
             let _ = sender.send(notes.to_vec());
         }
     }
+
+    /// Ends the player at once. A game calls this before it quits, as nothing else is sure to run after that.
+    pub fn stop(&mut self) {
+        self.sender = None;
+        self.player.stop();
+    }
+}
+
+impl Drop for Sound {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{mix, play_all, players, Note, Sound, Voice, Wave, CHUNK, LOUDEST};
+    use super::{mix, play_all, players, Note, Player, Sound, Voice, Wave, CHUNK, LOUDEST};
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
@@ -313,7 +383,7 @@ mod tests {
     fn a_player_that_ends_or_is_missing_stops_nothing() {
         for words in [vec!["true".to_string()], vec!["/no/such/player".to_string()]] {
             let (sender, receiver) = channel();
-            let thread = std::thread::spawn(move || play_all(receiver, vec![words]));
+            let thread = std::thread::spawn(move || play_all(receiver, vec![words], Player::default()));
             for _ in 0..3 {
                 sender.send(vec![BEEP]).unwrap();
                 std::thread::sleep(Duration::from_millis(30));
@@ -324,5 +394,33 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(3));
         }
         Sound::silent().play(&[BEEP]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_end_of_the_game_ends_the_player_at_once_also_one_that_hangs() {
+        let folder = std::env::temp_dir().join(format!("qubix-arcade-sound-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // One takes the sound and then doesn't end, one never reads, and one has ended already.
+        for (name, last) in [("takes", "exec cat"), ("hangs", "exec sleep 60"), ("ended", "exit 0")] {
+            let file = folder.join(name);
+            let script = format!("echo $$ > {0}.new; mv {0}.new {0}; {last}", file.display());
+            let mut sound = Sound::through(vec![vec!["/bin/sh".into(), "-c".into(), script]], true);
+            // Long enough to fill the pipe, so that the thread hangs in its write.
+            sound.play(&[Note { ms: 20_000, ..BEEP }]);
+            let start = Instant::now();
+            while !file.exists() || start.elapsed() < Duration::from_millis(400) {
+                assert!(start.elapsed() < Duration::from_secs(10), "{name} didn't start");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let process = std::fs::read_to_string(&file).unwrap();
+            let stopping = Instant::now();
+            sound.stop();
+            assert!(stopping.elapsed() < Duration::from_millis(250), "{name}: {:?}", stopping.elapsed());
+            let is_there = std::process::Command::new("/bin/kill").args(["-0", process.trim()]).output().unwrap();
+            assert!(!is_there.status.success(), "{name} is still there");
+            sound.play(&[BEEP]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
