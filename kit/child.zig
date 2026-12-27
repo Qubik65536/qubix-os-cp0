@@ -49,8 +49,11 @@
 //! keyboard and draws by itself, gets no pipe, and can't show a notice or drop a key. So
 //! `frontForeign` has rules of its own: holding Esc ends it, holding Tab and Fn+Tab pause it. While
 //! it is paused behind another app, the keys typed there would wait in its queue and act when it
-//! continues. So opening any other program ends it first. Behind the lock screen and the
-//! switcher this app has grabbed the keyboard, and nothing waits.
+//! continues. So opening any other program ends it, before that one goes on. Behind the lock screen and
+//! the switcher this app has grabbed the keyboard, and nothing waits.
+//!
+//! No program ends for one that can't start. So the new one starts first, and is stopped at once until those that
+//! end for it have gone: see `open`. For that moment one more is there than may stay open.
 //!
 //! Other apps run one program at a time. Holding Esc ends it, as the sticker on the device says.
 //!
@@ -378,6 +381,13 @@ const Slot = struct {
         return isSameText(self.argumentText(), program.argument);
     }
 
+    /// Whether it ends when this program opens: a foreign one would get the keys of the new one later, one that
+    /// practises belongs to another lesson, and an app is open only once.
+    fn givesWay(self: *const Slot, program: Program) bool {
+        if (self.practises and (program.lesson == null or self.lesson != program.lesson)) return true;
+        return if (self.isSameApp(program)) !self.isProgram(program) else self.foreign;
+    }
+
     /// Whether signals go to its whole group also when it ends. A kit app ends the programs it
     /// runs by itself; what a foreign one leaves running could still draw.
     fn endsAsGroup(self: *const Slot) bool {
@@ -385,12 +395,15 @@ const Slot = struct {
     }
 };
 
+/// One more than stay open, for a new program while another one ends for it.
+const max_slots = max_open + 1;
+
 // The open programs, their previews, and room to read a whole frame: too large for the stack.
-var slots: [max_open]?Slot = @splat(null);
-var previews: [max_open][preview_size]u8 = undefined;
+var slots: [max_slots]?Slot = @splat(null);
+var previews: [max_slots][preview_size]u8 = undefined;
 var frame: [canvases.max_frame_size]u8 = undefined;
-var listed: [max_open]OpenProgram = undefined;
-var waitings: [max_open]Waiting = @splat(.{});
+var listed: [max_slots]OpenProgram = undefined;
+var waitings: [max_slots]Waiting = @splat(.{});
 var next_id: u32 = 1;
 var uses: u64 = 0;
 
@@ -734,15 +747,26 @@ fn proceed(io: std.Io, host: *Host, environment: *const Environment, slot: *Slot
     passEvent(io, slot, .{ .focus = true });
 }
 
-/// Makes room for one more program by ending the one used longest ago.
-fn freeSlot(io: std.Io) usize {
-    for (slots, 0..) |entry, index| if (entry == null) return index;
+/// Which programs end when this one opens. For a new one that is also the one used longest ago, when too many would stay.
+fn leaving(program: Program, is_new: bool) [max_slots]bool {
+    var leaves: [max_slots]bool = @splat(false);
+    var staying: usize = 0;
     var oldest: usize = 0;
-    for (slots, 0..) |entry, index| if (entry.?.used < slots[oldest].?.used) {
-        oldest = index;
+    for (&slots, &leaves, 0..) |*entry, *leaves_now, index| if (entry.*) |*slot| {
+        leaves_now.* = slot.givesWay(program);
+        if (leaves_now.*) continue;
+        if (staying == 0 or slot.used < slots[oldest].?.used) oldest = index;
+        staying += 1;
     };
-    end(io, &slots[oldest].?);
-    return oldest;
+    if (is_new and staying >= max_open) leaves[oldest] = true;
+    return leaves;
+}
+
+/// Ends these programs. All are asked at once, so that the new one waits no longer for several than for one.
+fn endThese(io: std.Io, leaves: *const [max_slots]bool) void {
+    for (&slots, leaves) |*entry, leaves_now| if (leaves_now) ask(io, &entry.*.?);
+    var waited: i64 = 0;
+    for (&slots, leaves) |*entry, leaves_now| if (leaves_now) awaitEnd(io, &entry.*.?, &waited, quit_ms);
 }
 
 fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
@@ -783,12 +807,14 @@ fn practiceEnvironment(allocator: std.mem.Allocator, from: *const std.process.En
     return map;
 }
 
-fn start(io: std.Io, host: *Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
-    // First, so that no other program ends for one that can't open.
+/// Starts a program in a free place. `is_held` stops it at once, until `open` lets it go on.
+fn start(io: std.Io, host: *Host, environment: *const Environment, program: Program, keeps_open: bool, is_held: bool) !*Slot {
     const shared_environment = try environmentMap(host);
     // Without variables it would use the real hardware.
     if (program.practice != null and shared_environment == null) return error.NoPractice;
-    const index = freeSlot(io);
+    const index = for (slots, 0..) |entry, index| {
+        if (entry == null) break index;
+    } else return error.NoRoom;
     const own_group = can_pause and keeps_open;
     // On Linux the program reads the keyboard itself, and its input says only where it is.
     const gets_events = host.* == .emulator;
@@ -850,12 +876,20 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .environ_map = child_environment,
     });
     slot.pid = slot.watch.child.id;
+    // Before anything else: it has only begun to load, and hasn't drawn, read a key or opened a file of the one that ends for it.
+    if (is_held) signal(slot.pid, own_group, .stop);
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
     slot.pipe = slot.watch.child.stdin;
     slot.watch.child.stdin = null;
+    slot.waiting = io.concurrent(Watch.wait, .{ &slot.watch, io }) catch |err| {
+        // Without a task that waits, nothing would notice its end, and waiting here would stop the whole system.
+        signal(slot.pid, own_group, .kill);
+        if (slot.pipe) |pipe| pipe.close(io);
+        slot.watch.child.kill(io);
+        return err;
+    };
     passState(io, slot, environment);
-    slot.waiting = io.concurrent(Watch.wait, .{ &slot.watch, io }) catch null;
     return slot;
 }
 
@@ -1074,11 +1108,6 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     const pid = slot.watch.child.id;
     // The keys are the program's again, also when another one was paused last.
     grabKeyboard(host, false);
-    // Without a task that waits, nothing would notice the end: run it on its own.
-    if (slot.waiting == null) {
-        slot.watch.wait(io);
-        return quit(io, slot);
-    }
     if (slot.foreign) return frontForeign(io, host, environment, slot, controls);
     var held: ?Hold = null;
     // When the program was last told of the hold, for its notice.
@@ -1212,7 +1241,7 @@ const Asked = struct {
     }
 };
 
-/// Refuses a program that can't start, as far as that shows before, so that no other one ends for it.
+/// Refuses a program that can't start, as far as that shows before. The error of the start itself says less about a folder.
 fn checkProgram(io: std.Io, program: Program) !void {
     if (program.arguments.len > max_arguments) return error.TooManyArguments;
     // Windows has no such permission, and a name alone is looked up in PATH.
@@ -1227,27 +1256,33 @@ fn checkProgram(io: std.Io, program: Program) !void {
 /// does one opened for another example (see Slot.isProgram). A paused foreign program ends when
 /// any other one opens, before that one gets the keys. `controls` belong to an app that
 /// takes the keys for the volume and the brightness.
+///
+/// Whether a program starts is only known when it has, such as one whose interpreter is missing. So the others end after that. The new
+/// one is stopped meanwhile: it takes hardly any memory, and draws or reads nothing while one of the others still ends.
 pub fn open(io: std.Io, host: *Host, environment: *Environment, wanted: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
     var asked: Asked = .{};
     const program = try asked.copy(wanted);
     // One that has ended by itself can't come back, and its place is free.
     _ = reap(io);
-    const is_open = for (&slots) |*entry| {
-        if (entry.*) |*slot| if (slot.isProgram(program)) break true;
-    } else false;
-    if (!is_open) try checkProgram(io, program);
-    _ = endPractice(io, program.lesson);
-    for (&slots) |*entry| if (entry.*) |*slot| {
-        if (slot.foreign and !slot.isSameApp(program)) end(io, slot);
-    };
-    for (&slots) |*entry| if (entry.*) |*slot| {
-        if (!slot.isSameApp(program)) continue;
-        if (slot.isProgram(program)) return bringBack(io, host, environment, slot, controls);
-        end(io, slot);
-    };
-    const slot = try start(io, host, environment, program, keeps_open and can_pause);
+    const is_open: ?*Slot = for (&slots) |*entry| {
+        if (entry.*) |*slot| if (slot.isProgram(program) and !slot.givesWay(program)) break slot;
+    } else null;
+    const leaves = leaving(program, is_open == null);
+    if (is_open) |slot| {
+        endThese(io, &leaves);
+        return bringBack(io, host, environment, slot, controls);
+    }
+    try checkProgram(io, program);
+    const is_held = std.mem.indexOfScalar(bool, &leaves, true) != null;
+    const slot = try start(io, host, environment, program, keeps_open and can_pause, is_held);
     uses += 1;
     slot.used = uses;
+    if (is_held) {
+        endThese(io, &leaves);
+        // It runs only from here on, and one that fails soon after its start says so.
+        slot.started_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+        signal(slot.pid, slot.own_group, .@"continue");
+    }
     return front(io, host, environment, slot, keeps_open and can_pause, controls);
 }
 
@@ -1385,7 +1420,7 @@ test "a program opened for an example comes back for it also when it can't repor
     var host: Host = .{ .emulator = .{ .framebuffer = undefined, .input = undefined } };
     var environment: Environment = .init();
     const program: Program = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" };
-    const slot = try start(io, &host, &environment, program, true);
+    const slot = try start(io, &host, &environment, program, true, false);
     defer end(io, slot);
     try std.testing.expect(slot.isProgram(program));
     try std.testing.expect(!slot.isProgram(.{ .path = "/bin/sh", .argument = script, .example = "files-rename" }));
@@ -1476,7 +1511,7 @@ const Bench = if (!builtin.is_test) void else struct {
 
     /// Starts a program and waits for the script to say that it runs.
     fn begin(self: *Bench, program: Program, sign: []const u8) !*Slot {
-        const slot = try start(io, &self.host, &self.environment, program, true);
+        const slot = try start(io, &self.host, &self.environment, program, true, false);
         errdefer end(io, slot);
         try self.waitFor(sign);
         return slot;
@@ -1806,7 +1841,7 @@ test "a named program is open beside another with the same path" {
     try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "shell.sh", .data = "while read -r line; do :; done\n" });
     try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "app.sh", .data = "exit 0\n" });
     var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
-    const shell = try start(Bench.io, &bench.host, &bench.environment, .{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[0], "{s}/shell.sh", .{bench.folder}) }, true);
+    const shell = try start(Bench.io, &bench.host, &bench.environment, .{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[0], "{s}/shell.sh", .{bench.folder}) }, true, false);
     _ = try bench.run(.{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[1], "{s}/app.sh", .{bench.folder}), .name = "app" });
     try std.testing.expectEqual(1, list().len);
     try std.testing.expectEqual(shell.id, list()[0].id);
@@ -1862,15 +1897,14 @@ test "a program that practises has variables of its own, and ends with its lesso
     try std.testing.expectError(error.NoPractice, bench.begin(practising, "said"));
 }
 
-test "on Linux no program opens without its own environment, no other one ends for it, and the next try opens it" {
+test "on Linux no program opens without its own environment, and the next try opens it" {
     if (!can_pause) return error.SkipZigTest;
     const io = Bench.io;
     var bench: Bench = undefined;
     try bench.init();
     defer bench.deinit();
     var arguments: [1][]const u8 = undefined;
-    // There is no room for one more, so one of these would end.
-    for (0..slots.len) |_| _ = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    for (0..max_open) |_| _ = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
     var environment: std.process.Environ.Map = .init(std.testing.allocator);
     defer environment.deinit();
     try environment.put("PATH", "/usr/bin:/bin");
@@ -1888,11 +1922,11 @@ test "on Linux no program opens without its own environment, no other one ends f
     var program = try bench.script("own.sh", "printenv QUBIX_CONTROL > told; read -r line; echo \"$line\" >> told; exec sleep 20\n", &own_arguments);
     program.foreign = false;
     for (0..2) |_| {
-        try std.testing.expectError(error.OutOfMemory, start(io, &host, &bench.environment, program, true));
-        try std.testing.expectEqual(slots.len, list().len);
+        try std.testing.expectError(error.OutOfMemory, start(io, &host, &bench.environment, program, true, false));
+        try std.testing.expectEqual(max_open, list().len);
     }
     memory.fail_index = std.math.maxInt(usize);
-    const slot = try start(io, &host, &bench.environment, program, true);
+    const slot = try start(io, &host, &bench.environment, program, true, false);
     // It hears from this program, and knows from whom.
     try std.testing.expect(slot.pipe != null);
     passEvent(io, slot, .{ .focus = false });
@@ -2118,10 +2152,128 @@ test "no other program ends for one that can't start, and a path stays whole whe
     try std.testing.expectError(error.FileNotFound, bench.run(.{ .path = "/no/such/program" }));
     try std.testing.expectError(error.NotAFile, bench.run(.{ .path = bench.folder }));
     try std.testing.expectEqual(max_open, list().len);
+    // Linux sees only at the start that what runs it isn't there.
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "broken", .data = "#!/no/such/program\n", .flags = .{ .permissions = .fromMode(0o755) } });
+    var broken_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const broken = try std.fmt.bufPrint(&broken_buffer, "{s}/broken", .{bench.folder});
+    for ([_]bool{ false, true }) |is_foreign| try std.testing.expectError(error.FileNotFound, bench.run(.{ .path = broken, .foreign = is_foreign }));
+    // Each of the eight is still there and comes to the front.
+    try std.testing.expectEqual(max_open, list().len);
+    for (&names, 1..) |*name, count| {
+        const kept = list()[count - 1];
+        try std.testing.expectEqualStrings(name, kept.name.?);
+        try bench.send("key down fn+tab\n");
+        try std.testing.expectEqual(Outcome{ .leave = .switcher, .id = kept.id }, try bench.run(.{ .path = "/bin/sh", .name = name }));
+    }
     // The path is that of the program used longest ago, whose place this one gets.
     const outcome = try bench.run(.{ .path = list()[0].path, .arguments = &.{ "-c", "exit 0" }, .name = "new", .foreign = true });
     try std.testing.expectEqual(Leave.quit, outcome.leave);
     try std.testing.expectEqual(max_open - 1, list().len);
+}
+
+test "an open app and a paused foreign program stay when what would end them can't start" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    const Script = struct {
+        fn write(to: *Bench, name: []const u8, text: []const u8) !void {
+            try to.directory.dir.writeFile(io, .{ .sub_path = name, .data = text, .flags = .{ .permissions = .fromMode(0o755) } });
+        }
+    };
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/own", .{bench.folder});
+    // The same app for another file, after an update took away what runs it.
+    try Script.write(&bench, "own", "#!/bin/sh\necho up > \"$0.up\"\nwhile read -r line; do :; done\n");
+    const first = (try bench.begin(.{ .path = path, .argument = "one" }, "own.up")).id;
+    try Script.write(&bench, "own", "#!/no/such/program\n");
+    try bench.send("key down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.run(.{ .path = path, .argument = "one" })).leave);
+    try std.testing.expectError(error.FileNotFound, bench.run(.{ .path = path, .argument = "two" }));
+    try std.testing.expectEqual(1, list().len);
+    try std.testing.expectEqualStrings("one", list()[0].argument.?);
+    try bench.send("key down fn+tab\n");
+    try std.testing.expectEqual(Outcome{ .leave = .switcher, .id = first }, try bench.run(.{ .path = path, .argument = "one" }));
+
+    // Any other program that opens ends a foreign one, but only when it runs.
+    var arguments: [1][]const u8 = undefined;
+    const foreign = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    const second = foreign.id;
+    pause(io, &bench.host, foreign, false);
+    try std.testing.expectError(error.FileNotFound, bench.run(.{ .path = path, .argument = "two" }));
+    try std.testing.expectEqual(0, bench.size("ended"));
+    try bench.send("key down tab\n");
+    try std.testing.expectEqual(Outcome{ .leave = .lock, .id = second }, try bench.run(.{ .path = "/bin/sh", .name = "app.sh", .foreign = true }));
+}
+
+test "a ninth program does nothing until the one that ends for it has gone, also when that one hangs" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    // The first saves for a while, and the second reads nothing.
+    for ([_][]const u8{ "0", "1", "2", "3", "4", "5", "6", "7" }) |name| {
+        var program = try bench.script("wait.sh", "echo up > up; while read -r line; do :; done; sleep 0.3; echo saved > saved\n", &arguments);
+        if (name[0] == '1') program = try bench.script("hang.sh", "echo $$ > hangs; echo up > up; while :; do sleep 0.05; done\n", &arguments);
+        program.name = name;
+        program.foreign = false;
+        const slot = try bench.begin(program, "up");
+        try bench.directory.dir.deleteFile(io, "up");
+        uses += 1;
+        slot.used = uses;
+        pause(io, &bench.host, slot, false);
+    }
+    var ninth = try bench.script("new.sh", "cat saved > seen; while read -r line; do :; done\n", &arguments);
+    ninth.foreign = false;
+    try bench.send("key down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.run(ninth)).leave);
+    try std.testing.expectEqual(max_open, list().len);
+    try std.testing.expectEqualStrings("1", list()[0].name.?);
+
+    var tenth = try bench.script("newer.sh", "kill -0 $(cat hangs) 2> /dev/null; echo $? > gone; while read -r line; do :; done\n", &arguments);
+    tenth.foreign = false;
+    const before = std.Io.Clock.awake.now(io).toMilliseconds();
+    try bench.send("key down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.run(tenth)).leave);
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 5 * quit_ms);
+    try std.testing.expectEqual(max_open, list().len);
+    try std.testing.expectEqualStrings("2", list()[0].name.?);
+    // They were asked to leave as soon as they went on, so what they saw may come only now.
+    endAll(io);
+    try bench.expectText("seen", "saved\n");
+    try bench.expectText("gone", "1\n");
+}
+
+test "without a task that waits for it no program opens, none ends for it, and the next try opens it" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    const none = threaded.io();
+    var arguments: [1][]const u8 = undefined;
+    for ([_][]const u8{ "0", "1", "2", "3", "4", "5", "6", "7" }) |name| {
+        var program = try bench.script("wait.sh", "echo up > up; while read -r line; do :; done\n", &arguments);
+        program.name = name;
+        program.foreign = false;
+        _ = try bench.begin(program, "up");
+        try bench.directory.dir.deleteFile(Bench.io, "up");
+    }
+    var program = try bench.script("slow.sh", "sleep 1.6; echo late > late\n", &arguments);
+    for ([_]bool{ false, true }) |is_foreign| {
+        program.foreign = is_foreign;
+        const before = std.Io.Clock.awake.now(none).toMilliseconds();
+        try std.testing.expectError(error.ConcurrencyUnavailable, open(none, &bench.host, &bench.environment, program, true, null));
+        try std.testing.expect(std.Io.Clock.awake.now(none).toMilliseconds() - before < 1000);
+        try std.testing.expectEqual(max_open, list().len);
+    }
+    try std.testing.expectEqual(0, bench.size("late"));
+    try std.testing.expectEqual(Leave.quit, (try bench.run(program)).leave);
+    try std.testing.expect(bench.size("late") > 0);
 }
 
 test "all programs are asked to quit at once, and the one in front hears that it leaves" {

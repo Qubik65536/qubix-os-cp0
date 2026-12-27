@@ -39,8 +39,8 @@
 //! programs are open. Opening the same program with the same argument brings it back, and
 //! `.{ .end = .{ .program = id } }` closes one. See child.zig.
 //!
-//! The list changes without a program leaving the front too: one out of the front ends by itself, or one that
-//! can't start took the place of another. `pub fn openChanged(self: *App, open: []const kit.OpenProgram) void` hears of
+//! The list changes without a program leaving the front too: one out of the front ends by itself, also while another
+//! one fails to start. `pub fn openChanged(self: *App, open: []const kit.OpenProgram) void` hears of
 //! that. While the list is on the screen, `pub fn showsOpen(self: *const App) bool` says so. Then the runtime looks
 //! more often, and the press of a key that was meant for the old list does nothing.
 //!
@@ -337,7 +337,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
                 // The app says it on its screen.
                 std.log.warn("can't run {s}: {t}", .{ program.path, err });
                 if (@hasDecl(App, "failed")) app.failed(.start);
-                // Another one may have ended to make room for it.
+                // None ends for it, but one may have ended by itself meanwhile.
                 if (keeps_open) {
                     _ = child.reap(io);
                     tellOpen(app);
@@ -2509,7 +2509,7 @@ test "a program that ends by itself leaves the list at once, and a key that was 
     try std.testing.expectEqual(0, shown.keys);
 }
 
-test "a program that can't start after another one ended for it leaves a true list" {
+test "no other program ends for one that can't start, and the list stays true" {
     if (!child.can_pause) return error.SkipZigTest;
     const io = std.testing.io;
     const Lister = struct {
@@ -2560,6 +2560,6 @@ test "a program that can't start after another one ended for it leaves a true li
     }
     _ = try act(io, &host, &environment, &held, &lister, .{ .open = .{ .path = broken } });
     try std.testing.expectEqual(1, lister.failures);
-    try std.testing.expectEqual(child.max_open - 1, lister.open);
+    try std.testing.expectEqual(child.max_open, lister.open);
     try std.testing.expectEqual(lister.open, child.list().len);
 }

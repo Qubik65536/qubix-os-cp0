@@ -7,8 +7,8 @@ Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig)
 ## What It Does Now
 
 - Each app is a program of its own. The system starts it and gives it the screen.
-- **Up to eight apps stay open.** Opening a ninth ends the one that you used longest ago. If the ninth is missing or may not run, it is
-  refused first, and nothing ends for it.
+- **Up to eight apps stay open.** Opening a ninth ends the one that you used longest ago, but only once the ninth has started. Nothing ends
+  for an app that can't start.
 - **Most apps pause** when they leave the front. An app that works in the background keeps running.
 - **[Official apps](19-official-apps.md)** read keys and draw by themselves, and end when you go Home.
 - **All apps share one clipboard** for text.
@@ -25,6 +25,8 @@ Aircraft does so only to let go of its receiver. Tank Battle does so only to end
 | Esc and Tab are held back in the app's kit too. | On the device each app reads the keyboard itself, and must not act on a key that the system takes. |
 | A key belongs to whoever got its press. | The Enter that opens an app must not also press a button in it. |
 | The system never waits for an app that reads nothing. | One app that hangs would else stop the system, and couldn't be left or closed. |
+| An app ends for another one only after that one has started. | A script can have the right to run and still fail, such as one whose interpreter is missing. You would be left with neither app. |
+| Without a thread that waits for its end, an app doesn't open. | The system would have to wait for it itself, and couldn't take it out of the front. |
 
 ## How It Works
 
@@ -40,6 +42,17 @@ Closing an app closes its input, which ends an app of the kit. One that takes lo
 asked at once and have 5 seconds together: see [From Turn Off to No Power](07-screen-lock-and-battery.md#from-turn-off-to-no-power).
 
 In the emulator the system passes ticks and the state of the device to an app in the background, but never keys.
+
+### An App That Takes the Place of Another
+
+A ninth app takes the place of the one used longest ago. The same app with another file, an official app that waits, and an app of an earlier
+example of the [tour](11-first-start.md) also end when another app opens.
+
+1. The system starts the new app. If Linux refuses, Home says `X can't start.` and every other app stays as it was.
+2. The new app is stopped with `SIGSTOP` as soon as its start has worked. Then it has only begun to load, so it hasn't drawn or read anything, and
+   takes hardly any memory.
+3. The apps that end are asked all at once, and have a second together.
+4. The new app gets `SIGCONT`, and then the keys. So nine apps are there for about a second at most, and only one has the screen and the keys.
 
 ### An App That Reads Nothing
 
