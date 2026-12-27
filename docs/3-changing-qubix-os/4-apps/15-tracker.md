@@ -21,6 +21,8 @@ Tracker makes a loop of chip music on one screen. [Source](../../../apps/tracker
 | The pattern is a small text file. | You can read it and change it by hand. |
 | A file that can't be read whole stays as it is, and `--export` then writes nothing. | The app shows its sample then, and an export of another tune is no export. |
 | `--export` refuses a name that is taken, unless `--replace` follows. | The file may be a recording that exists only once. A script that exports again says so in one word. |
+| Tracker reads the file again when it comes to the front. If the file changes while you edit, your pattern goes into `p01-2.txt`. | The tempo is changed in Editor. Neither that change nor a note may get lost, and a question would stop the music. |
+| `--replace` puts the new file in place only when it is complete. | A full card must not cost the old recording. |
 | The pattern file is made by the first change, not by looking at the sample. | The home folder stays free of files that nobody asked for. |
 
 ## How It Works

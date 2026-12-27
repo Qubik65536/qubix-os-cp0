@@ -15,6 +15,8 @@ const Pattern = patterns.Pattern;
 /// Where the pattern is kept, in the home folder.
 pub const folder_name = "tracker";
 pub const file_name = "p01.txt";
+/// The names for a copy go from p01-2.txt up to this number.
+const last_copy = 99;
 
 // The grid's own measures, from the top left of its box.
 const label_left = 2;
@@ -68,12 +70,6 @@ fn movement(event: kit.KeyEvent) ?[2]i32 {
     };
 }
 
-/// Replaces the file in one step, so a failed save leaves the old one.
-fn saveFile(io: std.Io, path: []const u8, pattern: *const Pattern) !void {
-    var text: [patterns.max_file_size]u8 = undefined;
-    try kit.paths.replaceFile(io, path, pattern.format(&text));
-}
-
 /// The states that the documentation shows.
 pub const Example = enum {
     /// The sample with E5 selected on the first step of Lead, as in the design's sketch.
@@ -94,11 +90,16 @@ pub const Tracker = struct {
     /// Where the pattern is saved. Null when there is no home folder.
     path: ?[]const u8 = null,
     path_buffer: [1024]u8 = undefined,
+    /// What the file held when it was last read or saved. Null when there was none.
+    known_length: ?usize = null,
+    known_buffer: [patterns.max_file_size]u8 = undefined,
+    /// The pattern has changes that are in no file.
+    is_unsaved: bool = false,
     /// False when the file has an error: saving would lose what the user wrote.
     can_save: bool = true,
     /// Why the pattern isn't saved, for the line below the grid.
     file_problem: ?[]const u8 = null,
-    problem_buffer: [24]u8 = undefined,
+    problem_buffer: [32]u8 = undefined,
 
     /// Opens the pattern in home/tracker, or the sample when there is none yet.
     pub fn init(self: *Tracker, io: std.Io, output: kit.audio.Output, home: ?[]const u8) void {
@@ -108,21 +109,34 @@ pub const Tracker = struct {
         self.load();
     }
 
+    fn know(self: *Tracker, text: []const u8) void {
+        @memcpy(self.known_buffer[0..text.len], text);
+        self.known_length = text.len;
+        self.is_unsaved = false;
+    }
+
+    /// Reads the pattern. Without a file, the one that is shown stays.
     fn load(self: *Tracker) void {
         const path = self.path orelse return;
+        self.can_save = true;
+        self.file_problem = null;
+        self.known_length = null;
         var text: [patterns.max_file_size]u8 = undefined;
         const read = std.Io.Dir.cwd().readFile(self.io, path, &text) catch |err| {
             if (err != error.FileNotFound) {
                 std.log.info("can't read {s}: {t}", .{ path, err });
                 self.can_save = false;
                 self.file_problem = "Can't Read File";
+                self.pattern = patterns.sample();
             }
             return;
         };
+        self.know(read);
         // Only the start of it was read, so saving would lose the rest.
         if (read.len == text.len) {
             self.can_save = false;
             self.file_problem = "File Too Long";
+            self.pattern = patterns.sample();
             return;
         }
         var line: usize = 0;
@@ -136,20 +150,77 @@ pub const Tracker = struct {
         };
     }
 
+    /// What another program has done to the file. One that is gone can be made again, and is news only when it had a mistake.
+    fn onDisk(self: *const Tracker, path: []const u8) enum { same, changed, unreadable } {
+        var text: [patterns.max_file_size]u8 = undefined;
+        const read = std.Io.Dir.cwd().readFile(self.io, path, &text) catch |err| return if (err != error.FileNotFound) .unreadable else if (self.can_save) .same else .changed;
+        const known = self.known_buffer[0 .. self.known_length orelse return .changed];
+        return if (std.mem.eql(u8, read, known)) .same else .changed;
+    }
+
+    /// Puts the pattern into a new file beside its own one, and gives the number in its name.
+    fn saveCopy(self: *const Tracker, path: []const u8) !u8 {
+        var text: [patterns.max_file_size]u8 = undefined;
+        const contents = self.pattern.format(&text);
+        const stem = path[0 .. path.len - std.fs.path.extension(path).len];
+        for (2..last_copy + 1) |number| {
+            var buffer: [1024]u8 = undefined;
+            const copy = try std.fmt.bufPrint(&buffer, "{s}-{d}.txt", .{ stem, number });
+            std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = copy, .data = contents, .flags = .{ .exclusive = true } }) catch |err| {
+                if (err == error.PathAlreadyExists) continue;
+                // It was made, and holds only a part.
+                std.Io.Dir.cwd().deleteFile(self.io, copy) catch {};
+                return err;
+            };
+            return @intCast(number);
+        }
+        return error.PathAlreadyExists;
+    }
+
+    fn cantSave(self: *Tracker, path: []const u8, problem: anyerror) void {
+        std.log.info("can't save {s}: {t}", .{ path, problem });
+        self.file_problem = "Can't Save";
+    }
+
+    /// Shows the file that another program has changed. Changes that are in no file go into a copy first.
+    fn takeOver(self: *Tracker, path: []const u8) void {
+        const copy = if (self.is_unsaved) self.saveCopy(path) catch |err| return self.cantSave(path, err) else null;
+        self.load();
+        // A mistake in the file comes first, as nothing is saved until it is gone.
+        if (copy) |number| if (self.file_problem == null) {
+            self.file_problem = std.fmt.bufPrint(&self.problem_buffer, "File Changed, Yours Is P01-{d}", .{number}) catch unreachable;
+        };
+        self.player.edited(&self.pattern);
+    }
+
     fn save(self: *Tracker) void {
         const path = self.path orelse return;
         if (!self.can_save) return;
-        saveFile(self.io, path, &self.pattern) catch |err| {
-            std.log.info("can't save {s}: {t}", .{ path, err });
-            self.file_problem = "Can't Save";
-            return;
-        };
+        self.is_unsaved = true;
+        switch (self.onDisk(path)) {
+            .same => {},
+            .changed => return self.takeOver(path),
+            .unreadable => {
+                self.file_problem = "Can't Read File";
+                return;
+            },
+        }
+        var text: [patterns.max_file_size]u8 = undefined;
+        const contents = self.pattern.format(&text);
+        kit.paths.replaceFile(self.io, path, contents) catch |err| return self.cantSave(path, err);
+        self.know(contents);
         self.file_problem = null;
     }
 
     fn edited(self: *Tracker) void {
         self.save();
         self.player.edited(&self.pattern);
+    }
+
+    /// The app is in front again. Editor may have changed the file meanwhile.
+    pub fn focused(self: *Tracker, on: bool) void {
+        const path = self.path orelse return;
+        if (on and self.onDisk(path) == .changed) self.takeOver(path);
     }
 
     fn toggle(self: *Tracker) void {
@@ -372,6 +443,89 @@ test "a broken file is left alone and the line below the grid says where" {
     typeKeys(tracker, "\n");
     var text: [64]u8 = undefined;
     try std.testing.expectEqualStrings("tempo 120\nlead E5\n", try directory.dir.readFile(std.testing.io, folder_name ++ "/" ++ file_name, &text));
+}
+
+test "a file that Editor changed behind the app is read again, and nothing goes over it" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const name = folder_name ++ "/" ++ file_name;
+    const tracker = try startInFolder(&directory);
+    typeKeys(tracker, "+");
+    const mine = tracker.pattern;
+    try std.testing.expectEqual(120, mine.tempo);
+    // As the guide says it: the tempo is changed in the file.
+    tracker.focused(false);
+    var buffer: [patterns.max_file_size]u8 = undefined;
+    var faster = mine;
+    faster.tempo = 200;
+    try directory.dir.writeFile(io, .{ .sub_path = name, .data = faster.format(&buffer) });
+    tracker.focused(true);
+    try std.testing.expectEqualDeep(faster, tracker.pattern);
+    try std.testing.expectEqual(null, tracker.file_problem);
+    typeKeys(tracker, "\n");
+    try std.testing.expectEqual(200, (try savedPattern(tracker)).tempo);
+    // A mistake shows, and the app goes on once it is gone.
+    try directory.dir.writeFile(io, .{ .sub_path = name, .data = "tempo 120\nlead E5\n" });
+    tracker.focused(true);
+    try std.testing.expectEqualStrings("Error on Line 2", tracker.file_problem.?);
+    typeKeys(tracker, "\n");
+    try std.testing.expectEqualStrings("tempo 120\nlead E5\n", try directory.dir.readFile(io, name, &buffer));
+    try directory.dir.writeFile(io, .{ .sub_path = name, .data = faster.format(&buffer) });
+    tracker.focused(true);
+    try std.testing.expectEqualDeep(faster, tracker.pattern);
+    try std.testing.expect(tracker.can_save and tracker.file_problem == null);
+    // No copy was needed.
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, folder_name ++ "/p01-2.txt", .{}));
+}
+
+test "a file that changes while the app is in front stays, and the app's own pattern goes into a copy" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const name = folder_name ++ "/" ++ file_name;
+    const tracker = try startInFolder(&directory);
+    // Also a file that wasn't there before counts.
+    for ([_][]const u8{ "p01-2.txt", "p01-3.txt" }, [_]u16{ 200, 90 }) |copy_name, tempo| {
+        var mine = tracker.pattern;
+        mine.shift(.lead, 0, 1);
+        var theirs = patterns.sample();
+        theirs.tempo = tempo;
+        var buffer: [patterns.max_file_size]u8 = undefined;
+        try directory.dir.createDirPath(io, folder_name);
+        try directory.dir.writeFile(io, .{ .sub_path = name, .data = theirs.format(&buffer) });
+        typeKeys(tracker, "+");
+        try std.testing.expectEqualDeep(theirs, tracker.pattern);
+        try std.testing.expectEqualDeep(theirs, try savedPattern(tracker));
+        var line: usize = undefined;
+        var path: [64]u8 = undefined;
+        const kept = try directory.dir.readFile(io, try std.fmt.bufPrint(&path, "{s}/{s}", .{ folder_name, copy_name }), &buffer);
+        try std.testing.expectEqualDeep(mine, try Pattern.parse(kept, &line));
+        try std.testing.expect(std.mem.startsWith(u8, tracker.file_problem.?, "File Changed, Yours Is P01-"));
+        // The next change is saved as always.
+        typeKeys(tracker, "++");
+        try std.testing.expectEqual(null, tracker.file_problem);
+        try std.testing.expectEqualDeep(tracker.pattern, try savedPattern(tracker));
+    }
+}
+
+test "a file that can't be read any more isn't replaced" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const name = folder_name ++ "/" ++ file_name;
+    const tracker = try startInFolder(&directory);
+    typeKeys(tracker, "+");
+    // A folder in its place can't be read as a file.
+    try directory.dir.deleteFile(io, name);
+    try directory.dir.createDirPath(io, name);
+    typeKeys(tracker, "+");
+    const mine = tracker.pattern;
+    try std.testing.expectEqualStrings("Can't Read File", tracker.file_problem.?);
+    // The next change saves both once it can be read, or is gone.
+    try directory.dir.deleteDir(io, name);
+    typeKeys(tracker, "-+");
+    try std.testing.expectEqualDeep(mine, try savedPattern(tracker));
 }
 
 test "a file too long to read whole is left alone" {

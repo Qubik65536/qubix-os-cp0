@@ -36,7 +36,11 @@ drum kick  --    hat   --    snare --    hat   kick  kick  --    hat   --    sna
 - **A step** is a note from `C1` to `C7`, with `#` for sharp or `b` for flat, a drum (`kick`, `snare`, `hat` or `tom`), or `--` for a rest. It lasts a sixteenth note, so 125 ms at 120 beats a minute.
 - **A line with `#`** at its start is a comment. The app does not keep your comments when it saves.
 
-Each change is saved at once, into `p01.txt.new`, which then takes the place of `p01.txt`.
+Each change is saved at once, into a new file that then takes the place of `p01.txt`. Before that the app compares `p01.txt` with what it last read or saved:
+
+- **It has changed, and the app comes to the front:** The app reads it again.
+- **It has changed since then:** The app puts its own pattern into `p01-2.txt`, or the next free number, and shows the file.
+- **It can't be read:** Nothing is saved.
 
 ### The Synthesizer
 
@@ -59,7 +63,7 @@ add up to 1, and the sum is made a tenth quieter, so the mix never clips. The sa
 While the app plays, a [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) comes every 20 ms. It writes samples until they are 60 ms ahead of the clock, so a change is heard almost at once. If the app falls behind, it skips to now. The
 marker on the grid stands on the step that you hear: the clock less the delay of the player.
 
-[kit/audio.zig](../../kit/audio.zig) starts the player, `pacat` or `aplay` on Linux. `afplay` on macOS takes only files, so there the app writes clips of 16 seconds.
+[kit/audio.zig](../../kit/audio.zig) starts the player, `pacat` or `aplay` on Linux. `afplay` on macOS takes only files, so there the app writes clips of 16 seconds. Each has a new name, only you can read it, and it goes when the sound ends.
 
 It plays on behind other apps, and only stops drawing.
 
@@ -70,14 +74,14 @@ qubix-tracker --export song.wav 8
 ```
 
 This writes the loop 8 times, or 4 times without a number, and opens no screen. Without a pattern file it writes the sample.
-A file that is already there stays as it is, and the export ends with exit code 1. With `--replace` at the end it is written over.
+A file that is already there stays as it is, and the export ends with exit code 1. With `--replace` at the end the new file is written beside it and takes its place once it is complete. An export that fails leaves the old file, and no part of the new one.
 
 ## Files and Settings
 
 | Path or Variable | What It Is |
 | --- | --- |
 | `~/tracker/p01.txt` | It is the pattern. The first change of a note makes it. |
-| `$TMPDIR/qubix-tracker.wav` | It is the clip for `afplay`. |
+| `$TMPDIR/.qubix-clip-<number>.wav` | It is the clip for `afplay`, while it plays. |
 | `QUBIX_HOME` | It gives another home folder. |
 | `QUBIX_AUDIO_OUT` | It chooses the player: `pacat`, `aplay`, `play`, `afplay`, or `off` for silence. |
 
@@ -91,7 +95,7 @@ A file that is already there stays as it is, and the export ends with exit code 
 ## When Something Fails
 
 - A file with a mistake gives `Error on Line 3`, with its line, below the grid. The app shows the sample then, and saves nothing, so your file stays as it is.
-- Other faults of the file are `Can't Read File`, `File Too Long` and `Can't Save`.
+- Other faults of the file are `Can't Read File`, `File Too Long` and `Can't Save`. `File Changed, Yours Is P01-2` names the copy of your pattern.
 - `--export` writes nothing when the pattern file has a problem. It says why and ends with exit code 1.
 
 ## Run and Test
