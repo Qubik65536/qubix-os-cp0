@@ -75,7 +75,7 @@ cd templates/zig && zig build test          # the catalogue in Zig; cpp, rust an
 cd templates/starter/rust && zig build test # one starter; the others are beside it
 ```
 
-`zig build test` prints nothing when all is well. Add `--summary all` to see each step. It also compares every screen with a saved picture in `system/snapshots`. When you changed a screen on purpose, run
+`zig build test` ends without `error:` when all is well. A few tests print a line all the same, such as a warning that they ask for or the times that they measured, and Zig then adds `failed command`, although nothing failed. Add `--summary all` to see each step. It also compares every screen with a saved picture in `system/snapshots`. When you changed a screen on purpose, run
 `zig build snapshots` and look at the new pictures before you commit.
 
 Before a commit also run `zig fmt build.zig kit system templates apps`, and in `emulator/` `cargo fmt` and `cargo clippy --all-targets -- -D warnings`.

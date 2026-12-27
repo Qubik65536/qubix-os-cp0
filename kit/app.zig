@@ -1194,8 +1194,48 @@ test "a steady interval keeps its schedule while the work fits, and gives no bur
     try std.testing.expectEqual(490, pace.dueIn(500, 90));
 }
 
+/// An Io whose clock moves only while somebody sleeps or waits, and then by exactly that time. So a test of times doesn't depend on
+/// how busy the computer is. Nothing arrives while it waits.
+const StillClock = struct {
+    var now_ns: i96 = 0;
+    var table: std.Io.VTable = undefined;
+
+    fn pass(timeout: std.Io.Timeout) void {
+        switch (timeout) {
+            .none => {},
+            .duration => |duration| now_ns += duration.raw.nanoseconds,
+            .deadline => |deadline| now_ns = @max(now_ns, deadline.raw.nanoseconds),
+        }
+    }
+
+    fn now(_: ?*anyopaque, _: std.Io.Clock) std.Io.Timestamp {
+        return .{ .nanoseconds = now_ns };
+    }
+
+    fn sleep(_: ?*anyopaque, timeout: std.Io.Timeout) std.Io.Cancelable!void {
+        pass(timeout);
+    }
+
+    fn wait(_: ?*anyopaque, _: *std.Io.Batch, timeout: std.Io.Timeout) std.Io.Batch.AwaitConcurrentError!void {
+        pass(timeout);
+        return error.Timeout;
+    }
+
+    /// Starts at 0. All but the time is as in other tests.
+    fn start() std.Io {
+        now_ns = 0;
+        table = std.testing.io.vtable.*;
+        table.now = now;
+        table.sleep = sleep;
+        table.batchAwaitConcurrent = wait;
+        return .{ .userdata = std.testing.io.userdata, .vtable = &table };
+    }
+};
+
 /// An app with a steady interval whose frames take long, for the tests of its pace and its keys.
 const Slow = struct {
+    /// Its clock, which runSlow gives.
+    io: std.Io = undefined,
     draw_ms: i64 = 0,
     key_ms: i64 = 0,
     ends_after: usize,
@@ -1204,19 +1244,18 @@ const Slow = struct {
     /// Whether every key came as it was sent: down, then up.
     in_order: bool = true,
     keys_before_tick: usize = 0,
-    started: i64 = 0,
-    took_ms: i64 = 0,
+    /// The time from the first tick to the last one, as the loop told it.
+    passed_ms: u32 = 0,
+    /// When each tick came.
+    at: [most_ticks]i64 = @splat(0),
 
+    const most_ticks = 11;
     var frames: usize = 0;
-
-    fn time() i64 {
-        return std.Io.Clock.awake.now(std.testing.io).toMilliseconds();
-    }
 
     pub fn handleKey(self: *Slow, event: events.KeyEvent) Action {
         if (event.down != (self.keys % 2 == 0)) self.in_order = false;
         self.keys += 1;
-        if (self.key_ms > 0) std.testing.io.sleep(.fromMilliseconds(self.key_ms), .awake) catch {};
+        if (self.key_ms > 0) self.io.sleep(.fromMilliseconds(self.key_ms), .awake) catch {};
         return .none;
     }
 
@@ -1224,27 +1263,24 @@ const Slow = struct {
         // Another frame each time, so that each one is sent.
         frames += 1;
         target.clear(.{ .r = @truncate(frames *% 64), .g = 0, .b = 0 });
-        if (self.draw_ms > 0) std.testing.io.sleep(.fromMilliseconds(self.draw_ms), .awake) catch {};
+        if (self.draw_ms > 0) self.io.sleep(.fromMilliseconds(self.draw_ms), .awake) catch {};
     }
 
     pub fn tickInterval(_: *const Slow) ?u32 {
         return 40;
     }
 
-    pub fn tick(self: *Slow, _: u32) Action {
-        if (self.ticks == 0) {
-            self.started = time();
-            self.keys_before_tick = self.keys;
-        }
-        self.took_ms = time() - self.started;
+    pub fn tick(self: *Slow, elapsed_ms: u32) Action {
+        if (self.ticks == 0) self.keys_before_tick = self.keys else self.passed_ms += elapsed_ms;
+        self.at[self.ticks] = std.Io.Clock.awake.now(self.io).toMilliseconds();
         self.ticks += 1;
         return if (self.ticks == self.ends_after) .quit else .none;
     }
 };
 
 /// Runs a Slow on event lines that all wait when it looks.
-fn runSlow(slow: *Slow, lines: []const u8) !void {
-    const io = std.testing.io;
+fn runSlow(io: std.Io, slow: *Slow, lines: []const u8) !void {
+    slow.io = io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
@@ -1263,15 +1299,29 @@ fn runSlow(slow: *Slow, lines: []const u8) !void {
 
 test "the time that a frame takes isn't added to the interval" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
-    // 40 ms each, and not 70. A busy computer can be late now and then, but not each time.
-    for (0..5) |_| {
-        var slow: Slow = .{ .draw_ms = 30, .ends_after = 11 };
-        try runSlow(&slow, "");
-        // The first tick may be late by less than an interval. The others keep their time all the same.
-        try std.testing.expect(slow.took_ms > 360);
-        if (slow.took_ms < 550) return;
+    for ([_]struct { draw_ms: i64, at: [5]i64 }{
+        .{ .draw_ms = 0, .at = .{ 40, 80, 120, 160, 200 } },
+        // 40 ms each, and neither 70 nor 80.
+        .{ .draw_ms = 30, .at = .{ 40, 80, 120, 160, 200 } },
+        // A frame that doesn't fit costs its own time, and nothing on top.
+        .{ .draw_ms = 50, .at = .{ 50, 100, 150, 200, 250 } },
+    }) |case| {
+        var slow: Slow = .{ .draw_ms = case.draw_ms, .ends_after = case.at.len };
+        try runSlow(StillClock.start(), &slow, "");
+        try std.testing.expectEqualSlices(i64, &case.at, slow.at[0..slow.ticks]);
     }
-    return error.TooSlow;
+}
+
+test "a steady interval keeps its time by the clock of the computer too" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var slow: Slow = .{ .draw_ms = 30, .ends_after = Slow.most_ticks };
+    try runSlow(std.testing.io, &slow, "");
+    // A busy computer is late, which is no mistake of the loop. So the times are only told, and a tick that comes early is the mistake.
+    var after: [Slow.most_ticks]i64 = undefined;
+    for (&after, slow.at) |*ms, at| ms.* = at - slow.at[0];
+    std.debug.print("Ten intervals of 40 ms took {d} ms. The ticks came after {any} ms.\n", .{ slow.passed_ms, after });
+    // The first tick may be late by less than an interval, and the others keep their time all the same.
+    try std.testing.expect(slow.passed_ms > 360);
 }
 
 test "all keys that wait come in order before the next tick, and take one frame" {
@@ -1281,13 +1331,13 @@ test "all keys that wait come in order before the next tick, and take one frame"
     var taps: [100 * tap.len]u8 = undefined;
     for (&taps, 0..) |*byte, index| byte.* = tap[index % tap.len];
     var slow: Slow = .{ .ends_after = 2 };
-    try runSlow(&slow, &taps);
+    try runSlow(std.testing.io, &slow, &taps);
     try std.testing.expect(slow.in_order);
     try std.testing.expectEqual(200, slow.keys_before_tick);
     try std.testing.expectEqual(2, Slow.frames);
     // Keys that take long don't keep the app from its time and its frames.
     slow = .{ .key_ms = 5, .ends_after = 3 };
-    try runSlow(&slow, &taps);
+    try runSlow(std.testing.io, &slow, &taps);
     try std.testing.expect(slow.in_order);
     try std.testing.expect(slow.keys < 200);
 }
