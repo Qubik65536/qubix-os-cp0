@@ -148,7 +148,7 @@ The private channels are our own design, and no other app has them.
 | After **L** an empty Public names the setting of the place where it listens, and says that you answer nobody. | The user has just chosen that place. "Both of you can write" would be wrong. |
 | `--check` with an unknown word in `QUBIX_LORA_REGION` touches no cap. | The word is a mistake, and it was meant to change something. The app does the same. |
 | A word in `QUBIX_MESSAGES_RADIO` that isn't a radio stops the app from using any. | It was taken as if nothing had been asked for. Whoever writes it wants one radio, and the other one could be switched on. |
-| The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
+| The used airtime is kept across restarts, for each radio. It counts before a transmission starts. A damaged record counts as a full hour, and everything that Messages doesn't write itself is damage. | Otherwise closing the app would start the hour again. An error may only lead to less sending. |
 | The record uses the clock that runs since the system started. What was sent before a restart counts as sent at its start. | Nobody can set that clock back. |
 | When the record can't be written, the app sends nothing in a region with a limit. | The next start couldn't know what was used. |
 | With a region of the environment a real radio only listens until the user confirms it on the screen. An unknown one sends nothing. A simulation has settings of its own. | A variable can stay in a start file and travel along, and nobody can tell it from one that was just typed. |

@@ -20,7 +20,16 @@ const boot_length = 36;
 pub const Start = [boot_length]u8;
 const ahead_us = 2_000_000;
 const max_size = 256 + Budget.slots * 48;
+/// No minute has as much as a year of airtime, and all of them together still fit in a number.
+const most_us = 365 * 24 * airtime.hour_ms * 1000;
+const last_line = "end\n";
 const header = "# Messages keeps its airtime here, for the limit of an hour.\n";
+
+/// A number as `write` writes it, so without a sign and other marks that Zig would take.
+fn numberOf(word: []const u8) error{Damaged}!u64 {
+    for (word) |byte| if (!std.ascii.isDigit(byte)) return error.Damaged;
+    return std.fmt.parseInt(u64, word, 10) catch error.Damaged;
+}
 
 pub const Ledger = struct {
     io: std.Io,
@@ -44,32 +53,34 @@ pub const Ledger = struct {
         return if (text.len < boot_length) null else text[0..boot_length].*;
     }
 
+    /// Takes only what `write` writes. Anything else may be the rest of a record that had more airtime.
     fn take(self: *Ledger, text: []const u8, budget: *Budget, now_minute: u64) error{Damaged}!void {
-        var lines = std.mem.tokenizeScalar(u8, text, '\n');
-        var is_same_boot: ?bool = null;
+        if (text.len == max_size or !std.mem.endsWith(u8, text, "\n" ++ last_line)) return error.Damaged;
+        const rows = text[if (std.mem.startsWith(u8, text, header)) header.len else 0 .. text.len - last_line.len];
+        var lines = std.mem.splitScalar(u8, rows[0..rows.len -| 1], '\n');
+        const first = lines.first();
+        if (first.len != "boot ".len + boot_length or !std.mem.startsWith(u8, first, "boot ")) return error.Damaged;
+        const found = first["boot ".len..];
+        for (found) |byte| if (!std.ascii.isHex(byte) and byte != '-') return error.Damaged;
+        const is_same_boot = if (self.boot) |*boot| std.mem.eql(u8, found, boot) else false;
+        // There is a record only when something was sent.
+        if (lines.peek() == null) return error.Damaged;
+        var is_taken: [Budget.slots]bool = @splat(false);
         while (lines.next()) |line| {
-            if (line[0] == '#') continue;
             var words = std.mem.splitScalar(u8, line, ' ');
-            const name = words.first();
-            if (std.mem.eql(u8, name, "end")) return if (is_same_boot == null or lines.next() != null) error.Damaged;
-            const value = words.next() orelse return error.Damaged;
-            if (std.mem.eql(u8, name, "boot")) {
-                if (value.len != boot_length) return error.Damaged;
-                is_same_boot = if (self.boot) |*boot| std.mem.eql(u8, value, boot) else false;
-                continue;
-            }
-            if (!std.mem.eql(u8, name, "used")) return error.Damaged;
-            const same = is_same_boot orelse return error.Damaged;
-            const minute = std.fmt.parseInt(u64, value, 10) catch return error.Damaged;
-            const used = std.fmt.parseInt(u64, words.next() orelse return error.Damaged, 10) catch return error.Damaged;
+            if (!std.mem.eql(u8, words.first(), "used")) return error.Damaged;
+            const minute = try numberOf(words.next() orelse return error.Damaged);
+            const used = try numberOf(words.next() orelse return error.Damaged);
+            if (words.next() != null or used == 0 or used > most_us) return error.Damaged;
+            const slot: usize = @intCast(minute % Budget.slots);
+            if (is_taken[slot]) return error.Damaged;
+            is_taken[slot] = true;
             // Without an ID nothing is known of the time since, so it counts from now.
-            const counts_from = if (same) minute else if (self.boot == null) now_minute else 0;
+            const counts_from = if (is_same_boot) minute else if (self.boot == null) now_minute else 0;
             // The last one may end in the next minute.
             if (counts_from > now_minute + 1) return error.Damaged;
             budget.put(counts_from, used);
         }
-        // The end is missing, so something else may be too.
-        return error.Damaged;
     }
 
     /// Adds what was sent before this start of the app. Call it once, before the radio sends.
@@ -101,7 +112,7 @@ pub const Ledger = struct {
             slot.us = if (minute >= now_minute) (std.math.divCeil(u64, used, ahead) catch unreachable) * ahead else used;
             try out.print("used {d} {d}\n", .{ minute, slot.us });
         }
-        try out.writeAll("end\n");
+        try out.writeAll(last_line);
         var file = try std.Io.Dir.cwd().createFileAtomic(self.io, self.path, .{ .make_path = true, .replace = true });
         defer file.deinit(self.io);
         try file.file.writeStreamingAll(self.io, out.buffered());
@@ -250,12 +261,59 @@ test "after a restart of the system everything counts from the start" {
     try std.testing.expectEqual(11_000_000, after.used(900 * minute_ms));
 }
 
+test "a record keeps more than an hour after restarts, and none of it is lost" {
+    var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
+    defer folder.directory.cleanup();
+    // Without a limit the hours before each restart add up in the first minute.
+    for ("abcdef", 1..) |boot, starts| {
+        var budget: Budget = .init(.new_zealand);
+        var ledger = try folder.ledger(boot);
+        ledger.load(&budget, 0);
+        for (1..51) |minute| {
+            budget.spend(minute * minute_ms - 1, 60_000_000);
+            try ledger.keep(&budget, minute * minute_ms - 1);
+        }
+        ledger.finish(&budget, 50 * minute_ms);
+        try std.testing.expectEqual(starts * 50 * 60_000_000, budget.used(50 * minute_ms));
+    }
+}
+
+const test_boot = "boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
+/// Each has all its lines, and one thing that this program never writes.
+const damaged_rows = [_][]const u8{
+    test_boot ++ "used 100 1 7\nend\n",
+    test_boot ++ "used 100 1 \nend\n",
+    test_boot ++ "used 100  1\nend\n",
+    test_boot ++ "used 100 +1\nend\n",
+    test_boot ++ "used 100 1_0\nend\n",
+    test_boot ++ "used 100 0\nend\n",
+    test_boot ++ "used 100 1\nend",
+    test_boot ++ "used 100 1\nend \n",
+    test_boot ++ "used 100 1\nend\n\n",
+    test_boot ++ "used 100 1\n\nend\n",
+    test_boot ++ "used 100 1\r\nend\n",
+    test_boot ++ "#sed 100 1\nused 99 1\nend\n",
+    test_boot ++ "end\n",
+    // Two starts of the system. The second one would let the first row count from another minute.
+    test_boot ++ "used 100 1\nboot bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nend\n",
+    test_boot ++ test_boot ++ "used 100 300000000\nend\n",
+    "boot bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb 1\nused 100 1\nend\n",
+    "boot bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbzz\nused 100 1\nend\n",
+    // The same minute twice, and two minutes that would take each other's place.
+    test_boot ++ "used 100 1\nused 100 1\nend\n",
+    test_boot ++ "used 100 300000000\nused 38 1\nend\n",
+    // More than a minute can have, and together or rounded up more than a number holds.
+    test_boot ++ "used 99 18446744073709551615\nused 100 18446744073709551615\nend\n",
+    test_boot ++ "used 40 18446744073709551615\nend\n",
+    test_boot ++ "used 100 18446744073709551616\nend\n",
+};
+
 test "a damaged record counts as an hour that is used up, until it has passed" {
     var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
     defer folder.directory.cleanup();
     try folder.directory.dir.createDirPath(std.testing.io, "qubix");
     const boot = "boot aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
-    for ([_][]const u8{ "", "end\n", boot, boot ++ "used 5 1\n", boot ++ "used 5\nend\n", boot ++ "used -5 1\nend\n", "used 5 1\n" ++ boot ++ "end\n", boot ++ "used 5 1\nend\nused 6 1\n", boot ++ "used 900 1\nend\n", "boot b\nend\n", "\x00\x00\x00" }) |text| {
+    for ([_][]const u8{ "", "end\n", boot, boot ++ "used 5 1\n", boot ++ "used 5\nend\n", boot ++ "used -5 1\nend\n", "used 5 1\n" ++ boot ++ "end\n", boot ++ "used 5 1\nend\nused 6 1\n", boot ++ "used 900 1\nend\n", "boot b\nend\n", "\x00\x00\x00" } ++ damaged_rows) |text| {
         try folder.put(text);
         var budget: Budget = .init(.europe);
         var ledger = try folder.ledger('a');
