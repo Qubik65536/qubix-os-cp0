@@ -151,6 +151,8 @@ pub const Camera = struct {
     list: photos.List = .{},
     thumbnail_pixels: [thumbnail_box.w * thumbnail_box.h * 3]u8 = undefined,
     thumbnail: ?image.Image = null,
+    /// The photo that the thumbnail shows.
+    thumbnail_of: photos.Name = .{},
     /// Time left of the shutter's flash.
     flash_left: u32 = 0,
     /// One photo at a time: until it is saved, a press takes no other.
@@ -187,13 +189,7 @@ pub const Camera = struct {
         const shrunk = thumbnail_shrink.image();
         @memcpy(self.thumbnail_pixels[0..shrunk.rgb.len], shrunk.rgb);
         self.thumbnail = .{ .width = shrunk.width, .height = shrunk.height, .rgb = self.thumbnail_pixels[0..shrunk.rgb.len] };
-    }
-
-    /// Reads the names in the photos folder. The next tick reads the latest shot.
-    pub fn readFolder(self: *Camera) void {
-        self.list.read(self.io, self.home);
-        self.thumbnail = null;
-        self.wants_latest = self.list.count > 0;
+        self.thumbnail_of = .init(latest);
     }
 
     fn now(self: *const Camera) i64 {
@@ -231,6 +227,29 @@ pub const Camera = struct {
         };
         self.shown = gallery_shrink.image();
         if (self.showsZoomed()) self.reachExample();
+    }
+
+    /// Reads the names in the photos folder, which Files may have changed. The next tick reads the latest shot, when it is
+    /// another one. Gallery stays on its photo, or goes to the next one when that is gone.
+    pub fn readFolder(self: *Camera) void {
+        const was_shown: ?photos.Name = if (self.gallery) |index| if (index < self.list.count) self.list.names[index] else null else null;
+        self.list.read(self.io, self.home);
+        const latest = self.list.latest() orelse "";
+        if (!std.mem.eql(u8, latest, self.thumbnail_of.slice())) {
+            self.thumbnail = null;
+            self.thumbnail_of = .{};
+        }
+        self.wants_latest = self.list.count > 0 and self.thumbnail == null;
+        if (self.gallery == null) return;
+        self.gallery = self.list.count -| 1;
+        if (was_shown) |name| for (self.list.names[0..self.list.count], 0..) |*listed, index| {
+            if (photos.isOlder(listed.slice(), name.slice())) continue;
+            self.gallery = index;
+            // Its picture is there already.
+            if (self.shown != null and std.mem.eql(u8, listed.slice(), name.slice())) return;
+            break;
+        };
+        self.showPhoto();
     }
 
     /// Puts a photo that was just saved on the list. Gallery, when it shows the latest photo,
@@ -271,11 +290,14 @@ pub const Camera = struct {
                     std.log.info("photo not saved: {t}", .{err});
                     return self.say(if (err == error.NoSpaceLeft) "The card is full. No photo was saved." else "The photo can't be saved.");
                 };
+                // It was removed before this app came to see that it was saved.
+                if (!photos.exists(self.io, self.home, saver.name.slice())) return;
                 const area = saver.area;
                 const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
                 self.wants_latest = false;
                 image.scale(saver.picture, area, &self.thumbnail_pixels, size.w, size.h);
                 self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
+                self.thumbnail_of = saver.name;
                 self.flash_left = flash_ms;
                 if (self.shot_framing.zoom > image.min_zoom) self.zoomed = saver.name;
                 self.addPhoto(saver.name.slice());
@@ -306,9 +328,9 @@ pub const Camera = struct {
         self.source.close();
     }
 
-    /// Opens Gallery on the latest photo. The folder is read again: Files may have changed it.
+    /// Opens Gallery on the latest photo.
     fn openGallery(self: *Camera) void {
-        self.list.read(self.io, self.home);
+        self.readFolder();
         self.gallery = self.list.count -| 1;
         self.showPhoto();
     }
@@ -364,6 +386,7 @@ pub const Camera = struct {
     /// The kit tells when the app leaves the front and comes back.
     pub fn focused(self: *Camera, on: bool) void {
         self.source.focused(on);
+        if (on) self.readFolder();
     }
 
     fn signs(self: *const Camera) Signs {
@@ -851,6 +874,76 @@ test "the screen is drawn for a new picture, and not for each look at the camera
     // Behind Gallery the camera goes on, so that no old picture waits.
     _ = camera.handleKey(.{ .key = .{ .character = '4' }, .down = true });
     try std.testing.expectEqual(behind_gallery_ms, camera.tickInterval().?);
+}
+
+/// Removes a photo, as Files does while Camera is out of the front.
+fn removePhoto(home: *TestHome, camera: *const Camera, index: usize) !void {
+    var buffer: [64]u8 = undefined;
+    try home.dir.dir.deleteFile(std.testing.io, try std.fmt.bufPrint(&buffer, "photos/{s}", .{camera.list.names[index].slice()}));
+}
+
+test "back in front the count, the latest shot and Gallery follow the files" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    for (0..4) |index| {
+        // Each has another part of the scene, so that the thumbnails differ.
+        camera.framing.zoom = @intCast(10 + 5 * index);
+        _ = press(camera, .{ .named = .enter });
+        camera.now_ms.? += 1000;
+    }
+    const fourth = camera.thumbnail_pixels;
+    // Nothing has changed: the latest shot isn't read again.
+    camera.focused(false);
+    camera.focused(true);
+    try std.testing.expect(camera.thumbnail != null and !camera.wants_latest);
+    // The latest one is gone.
+    camera.focused(false);
+    try removePhoto(&home, camera, 3);
+    camera.focused(true);
+    try std.testing.expectEqual(3, camera.list.total);
+    try std.testing.expectEqual(null, camera.thumbnail);
+    camera.tick(0);
+    try std.testing.expect(camera.changed());
+    try std.testing.expect(camera.thumbnail != null and !std.mem.eql(u8, &fourth, &camera.thumbnail_pixels));
+
+    // Gallery stays on its photo when an older one is gone, and goes to the next one when its own is.
+    _ = press(camera, .{ .character = '4' });
+    _ = press(camera, .{ .character = 'z' });
+    try std.testing.expectEqual(1, camera.gallery.?);
+    const second = camera.list.names[1];
+    try removePhoto(&home, camera, 0);
+    camera.focused(true);
+    try std.testing.expectEqual(0, camera.gallery.?);
+    try std.testing.expectEqualStrings(second.slice(), camera.list.names[0].slice());
+    try std.testing.expect(camera.shown != null);
+    const third = camera.list.names[1];
+    try removePhoto(&home, camera, 0);
+    camera.focused(true);
+    try std.testing.expectEqualStrings(third.slice(), camera.list.names[camera.gallery.?].slice());
+    try std.testing.expect(camera.shown != null);
+    // The only one is gone.
+    try removePhoto(&home, camera, 0);
+    camera.focused(true);
+    camera.tick(0);
+    try std.testing.expectEqual(0, camera.list.total);
+    try std.testing.expectEqual(null, camera.thumbnail);
+    try std.testing.expectEqual(null, camera.shown);
+    const theme = kit.BuiltInTheme.default.load();
+    renderTest(camera, &theme);
+    _ = press(camera, .{ .named = .esc });
+
+    // A photo that is removed before the app sees that it was saved.
+    _ = camera.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqual(Step.saving, camera.step);
+    while (!saver.done.load(.acquire)) std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    camera.list.read(std.testing.io, home.path);
+    try removePhoto(&home, camera, 0);
+    camera.focused(true);
+    settle(camera);
+    try std.testing.expectEqual(0, camera.list.total);
+    try std.testing.expectEqual(null, camera.thumbnail);
 }
 
 test "presses while a photo is saved take no other, and the app ends with it saved" {

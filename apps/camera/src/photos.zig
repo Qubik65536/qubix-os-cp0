@@ -196,6 +196,14 @@ pub const Saver = struct {
     }
 };
 
+/// Whether a photo of the folder in `home` is still there. Files may have removed it.
+pub fn exists(io: std.Io, home: []const u8, name: []const u8) bool {
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = std.fmt.bufPrint(&buffer, "{s}/" ++ folder_name ++ "/{s}", .{ home, name }) catch return false;
+    std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+    return true;
+}
+
 /// Reads a picture file at `path` and hands its rows to `sink`.
 pub fn readPicture(io: std.Io, dir: std.Io.Dir, path: []const u8, work: *Work, sink: anytype) !void {
     const stat = try dir.statFile(io, path, .{});

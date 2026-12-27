@@ -69,7 +69,8 @@ compression, near 640 x 480 pixels. When several frames wait, the older ones go 
 
 ### Behind Other Apps
 
-The app finishes a photo in progress and then lets go of the camera. It starts the viewfinder again when it is back in front.
+The app finishes a photo in progress and then lets go of the camera. It starts the viewfinder again when it is back in front. It also reads the names in `~/photos` again, as Files may have
+removed some: the count, the small picture and Gallery follow them.
 
 ### Gallery
 

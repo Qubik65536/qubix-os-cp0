@@ -12,7 +12,8 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
 - A held key takes one photo.
 - The shutter is lit while a photo is saved, which takes the device a few seconds. **Enter** takes the next photo once it is done.
 - The viewfinder shows the newest picture of the camera, about 25 a second.
-- The count and the small picture above `4` change only after a photo is saved. If that fails, a notification says why, such as
+- The count and the small picture above `4` follow the photos in the folder, also when Files has deleted some meanwhile. A new photo counts
+  only after it is saved. If that fails, a notification says why, such as
   `The card is full. No photo was saved.`
 - Gallery opens on the newest photo. Z goes to older ones, C to newer ones, and both go around at the ends. Esc returns to
   the same zoom and the same part of the frame.
