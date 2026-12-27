@@ -22,8 +22,9 @@ pub const Radio = union(enum) {
         }
     }
 
-    /// The next packet heard by now, copied into `buffer`.
-    pub fn receive(self: Radio, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+    /// The next packet heard by now, copied into `buffer`. A radio that misses a look or two hears nothing meanwhile. An error says
+    /// that it goes on failing, so nothing may be sent until `restart` succeeds.
+    pub fn receive(self: Radio, now_ms: u64, buffer: *[frame.max_packet]u8) error{RadioFailed}!?[]const u8 {
         return switch (self) {
             inline else => |radio| radio.receive(now_ms, buffer),
         };

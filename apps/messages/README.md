@@ -23,6 +23,7 @@ Messages sends short texts and voice between devices, over the LoRa cap or the C
 | [sx1262.zig](src/sx1262.zig) | It is the driver of the radio chip on the LoRa cap. |
 | [cc1101.zig](src/cc1101.zig), [parts.zig](src/parts.zig) | They are the driver of the radio chip on the CC1101 cap, and split long packets for it. |
 | [radio.zig](src/radio.zig) | It is one of the two chips or the simulated radio, for the link. |
+| [trouble.zig](src/trouble.zig) | It tells a chip that misses one look from one that has failed. |
 | [relay.zig](src/relay.zig) | It sends and hears the packets of a [game for two](../../docs/3-changing-qubix-os/4-apps/24-tank-battle-for-two.md), with `--relay`. They are texts of a private channel, so every rule for texts holds for them. |
 | [sim.zig](src/sim.zig), [peer.zig](src/peer.zig) | They are the simulated radio, and a peer that writes, talks, and says back what you say. |
 
@@ -52,10 +53,10 @@ The app looks at the radio every 50 ms, every 20 ms during speech or while a pac
 | `Sent` | The chip says that it has sent the packet. The SX1262 reports it, and the CC1101 is idle again at the end of the time. |
 | `OK` | An acknowledgement came. |
 | `No Reply` | At least one copy was sent, and no acknowledgement came. |
-| `Cut Off` | The first copy was on the air when the user changed the region, or when a change failed and stopped the radio. Nobody knows how much was heard. |
+| `Cut Off` | The first copy was on the air when the user changed the region, or when the radio stopped. Nobody knows how much was heard. |
 | `Fail` | No copy was sent. |
 
-**When the radio fails** in its setup, at the start of a transmission or when it reads the signal, the link stops. Nothing is sent, also no acknowledgement and no
+**When the radio fails** in its setup, at the start of a transmission or when it reads the signal, the link stops. It also stops when the looks at the chip go on [failing for a second](#when-the-chip-doesnt-answer). Nothing is sent, also no acknowledgement and no
 repeat, until the user presses a key and the whole setup, with the reset of the chip, has succeeded. Texts wait meanwhile. Each belongs to the region
 where it was written, and fails when the region changes. A text of Public over LoRa that was on the air just then isn't sent again and gets the mark `Cut Off`: nobody there acknowledges it, and the others
 would see it twice. A private one waits, because its receivers know a second copy (`Link.cutOff`).
@@ -417,6 +418,18 @@ holds one packet, so the app reads it before the next one can come. For speech i
 
 **Tried with a real LoRa cap** (Dec 26, 2026): `--check` read the sync word 0x12 or 0x34, the high gain and the clamp back. A change between Public and private channels took 23 ms. One packet of 67 bytes went out at 915.0 MHz with 11 dBm, the chip said that it was sent, and listened again. No other radio received it, and its power wasn't measured.
 
+#### When the Chip Doesn't Answer
+
+One look at a chip can fail, and the next one tries again without a word. Until it has worked the channel counts as busy, so nothing is sent. When every look fails for a second, and at least five of them, `receive` returns an error and the link stops. After that the driver leaves the chip alone until the whole setup
+has succeeded (`Trouble`). These count as a failure:
+
+- Linux couldn't pass a command on, or the SX1262 stays busy.
+- All bits of the answer are the same. The line is like that when no chip is there.
+- The chip has other settings than those of the driver, or rests while it should listen. It was reset then, such as by a cap that had no power for a moment. It would send on a frequency that nobody chose.
+
+A packet over LoRa counts as heard only once its flag in the chip is cleared. Otherwise the next look would take it for a second one, and in Public nothing tells the two apart. When a look at the CC1101 fails while it reads the packet, the app goes on only if nothing has left the memory of the chip, and drops the rest otherwise.
+One look takes eight packets at most, so that the keys never wait.
+
 ## Where This Comes From
 
 "The official apps" are the two chat apps that M5Stack made for the caps. Both have the MIT licence, and none of their code is here.
@@ -516,7 +529,7 @@ The first lines of [main.zig](src/main.zig) show the values.
 - **The end of a turn** that waits for a clear channel is for those who could hear it when Space went down. When the channel, the membership, the region or the settings of the radio change before it is out, it is thrown away, and a notice says so.
 - **Speech of a channel that the user leaves** ends at once, with all that waits for the codec and the player. Back in the channel, the same turn goes on with its next packet.
 - **A chip that doesn't finish** a packet is set to listen again after its time, and the text counts as not sent.
-- **A chip that doesn't answer** stops everything that sends, as [above](#texts).
+- **A chip that doesn't answer** for a second stops everything that sends, as [above](#when-the-chip-doesnt-answer). Chat and Talk name the key that sets it up again. In a game the relay ends and says why.
 - **An antenna switch that doesn't turn on** opens no radio, in the app, in `--check` and in the relay. `--check` shows its registers before and after.
 - **An unknown region** in `QUBIX_LORA_REGION` opens no radio, in the app and in `--check`. Without any region `--check` does look for the cap, and only receives.
 - **A record of the airtime that can't be written** stops sending in a region with a limit.

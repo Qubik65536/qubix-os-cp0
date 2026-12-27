@@ -256,7 +256,7 @@ pub const Sim = struct {
     /// For the tests: the radio fails at this, as a real one can.
     broken: Broken = .{},
 
-    pub const Broken = struct { tune: bool = false, restart: bool = false, signal: bool = false, send: bool = false, end: bool = false };
+    pub const Broken = struct { tune: bool = false, restart: bool = false, signal: bool = false, send: bool = false, end: bool = false, receive: bool = false };
 
     pub fn init(transport: Transport, faults: Faults, seed: u64) Sim {
         return .{ .transport = transport, .faults = faults, .seed = seed, .prng = .init(seed) };
@@ -331,7 +331,8 @@ pub const Sim = struct {
     }
 
     /// The earliest frame that has been heard by now, if any.
-    pub fn receive(self: *Sim, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+    pub fn receive(self: *Sim, now_ms: u64, buffer: *[frame.max_packet]u8) error{RadioFailed}!?[]const u8 {
+        if (self.broken.receive) return error.RadioFailed;
         self.pump(now_ms);
         var earliest: ?*?Delivery = null;
         for (&self.deliveries) |*slot| {
@@ -372,10 +373,10 @@ test "a frame is heard when its time on air ends, and the channel is busy meanwh
     try std.testing.expect(radios[0].transmitting(1000));
     try std.testing.expectError(error.Transmitting, radios[0].send("again", 1010));
     try std.testing.expect(try radios[1].channelBusy(1000));
-    try std.testing.expectEqual(null, radios[1].receive(1023, &buffer));
-    try std.testing.expectEqualStrings("Hello, radio!", radios[1].receive(1024, &buffer).?);
+    try std.testing.expectEqual(null, try radios[1].receive(1023, &buffer));
+    try std.testing.expectEqualStrings("Hello, radio!", (try radios[1].receive(1024, &buffer)).?);
     try std.testing.expect(!try radios[1].channelBusy(1024));
-    try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
+    try std.testing.expectEqual(null, try radios[1].receive(5000, &buffer));
 }
 
 test "a radio hears only what has its own settings" {
@@ -385,11 +386,11 @@ test "a radio hears only what has its own settings" {
     try radios[0].tune(airtime.Region.europe.plan(.lora, .public));
     try radios[0].send("Hello", 0);
     try std.testing.expect(!try radios[1].channelBusy(0));
-    try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
+    try std.testing.expectEqual(null, try radios[1].receive(5000, &buffer));
     try radios[1].tune(airtime.Region.europe.plan(.lora, .public));
     try radios[0].send("Hello", 5000);
     try std.testing.expect(try radios[1].channelBusy(5000));
-    try std.testing.expectEqualStrings("Hello", radios[1].receive(8000, &buffer).?);
+    try std.testing.expectEqualStrings("Hello", (try radios[1].receive(8000, &buffer)).?);
 }
 
 test "loss drops about the share asked for" {
@@ -401,7 +402,7 @@ test "loss drops about the share asked for" {
     for (0..1000) |_| {
         try radios[0].send("ping", now);
         now += 100;
-        if (radios[1].receive(now, &buffer) != null) heard += 1;
+        if (try radios[1].receive(now, &buffer) != null) heard += 1;
     }
     try std.testing.expect(heard > 640 and heard < 760);
 }
@@ -420,7 +421,7 @@ test "late frames can overtake earlier ones, and every one still arrives once" {
     var in_order = true;
     var last: u8 = 0;
     while (now < 5000) : (now += 10) {
-        while (radios[1].receive(now, &buffer)) |bytes| {
+        while (try radios[1].receive(now, &buffer)) |bytes| {
             try std.testing.expect(!seen[bytes[0]]);
             seen[bytes[0]] = true;
             if (bytes[0] < last) in_order = false;
@@ -450,8 +451,8 @@ test "a frame that arrives while sending is lost" {
     var buffer: [frame.max_packet]u8 = undefined;
     try radios[0].send("one", 0);
     try radios[1].send("two", 0);
-    try std.testing.expectEqual(null, radios[1].receive(1000, &buffer));
-    try std.testing.expectEqual(null, radios[0].receive(1000, &buffer));
+    try std.testing.expectEqual(null, try radios[1].receive(1000, &buffer));
+    try std.testing.expectEqual(null, try radios[0].receive(1000, &buffer));
 }
 
 test "a folder serves any number of copies, one after another, and never brings old frames back" {
@@ -475,16 +476,16 @@ test "a folder serves any number of copies, one after another, and never brings 
             _ = try to.channelBusy(now);
             now += 1000;
             errdefer std.debug.print("round {d}\n", .{round});
-            try std.testing.expectEqualStrings(&text, to.receive(now, &buffer) orelse "nothing");
-            try std.testing.expectEqual(null, to.receive(now, &buffer));
-            try std.testing.expectEqual(null, from.receive(now, &buffer));
+            try std.testing.expectEqualStrings(&text, try to.receive(now, &buffer) orelse "nothing");
+            try std.testing.expectEqual(null, try to.receive(now, &buffer));
+            try std.testing.expectEqual(null, try from.receive(now, &buffer));
         }
         // What it sends as it leaves still arrives.
         try guest.send("bye", now);
         folder.close();
         _ = try host.channelBusy(now);
         now += 1000;
-        try std.testing.expectEqualStrings("bye", host.receive(now, &buffer).?);
+        try std.testing.expectEqualStrings("bye", (try host.receive(now, &buffer)).?);
     }
 }
 
@@ -537,16 +538,16 @@ test "two copies talk through a folder" {
     // app does with every tick.
     try a.send("over the folder", 0);
     _ = try b.channelBusy(0);
-    try std.testing.expectEqualStrings("over the folder", b.receive(1000, &buffer).?);
+    try std.testing.expectEqualStrings("over the folder", (try b.receive(1000, &buffer)).?);
     try b.send("and back", 2000);
     _ = try a.channelBusy(2000);
-    try std.testing.expectEqualStrings("and back", a.receive(3000, &buffer).?);
-    try std.testing.expectEqual(null, a.receive(4000, &buffer));
+    try std.testing.expectEqualStrings("and back", (try a.receive(3000, &buffer)).?);
+    try std.testing.expectEqual(null, try a.receive(4000, &buffer));
     // A third copy starts later and hears only what is sent after it.
     var third_folder = try Folder.open(io, path, 0x7777);
     var c: Sim = .init(.{ .folder = &third_folder }, .{}, 3);
-    try std.testing.expectEqual(null, c.receive(5000, &buffer));
+    try std.testing.expectEqual(null, try c.receive(5000, &buffer));
     try a.send("all", 6000);
     _ = try c.channelBusy(6000);
-    try std.testing.expectEqualStrings("all", c.receive(7000, &buffer).?);
+    try std.testing.expectEqualStrings("all", (try c.receive(7000, &buffer)).?);
 }

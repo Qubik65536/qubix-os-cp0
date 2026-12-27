@@ -2928,6 +2928,15 @@ test "a radio that stopped says so, and Enter or Space sets it up again without 
     try std.testing.expectEqualStrings("And this", app.draftText());
     runPair(1000);
     try std.testing.expectEqual(1, test_apps[1].received_total);
+    // It fails while it only listens.
+    test_radios[0].broken.receive = true;
+    runPair(100);
+    try std.testing.expect(app.isStopped());
+    renderBoth(app);
+    test_radios[0].broken = .{};
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqualStrings(radio_works, noticeOf(app));
+    try std.testing.expectEqualStrings("And this", app.draftText());
     // The region page says it too.
     test_radios[0].broken.tune = true;
     app.chooseRegion(.australia);

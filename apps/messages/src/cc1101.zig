@@ -8,6 +8,8 @@
 //! It listens all the time, except while it sends. Its memory holds 64 bytes, which is one packet, so the app looks
 //! more often while something comes in. A longer packet goes out in parts: see parts.zig.
 //!
+//! A look that fails is tried again at the next one, as in sx1262.zig.
+//!
 //! `Traffic` sends and receives with any chip that has `exchange`, so the tests run it with a made-up one.
 
 const builtin = @import("builtin");
@@ -16,6 +18,7 @@ const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const frame = @import("frame.zig");
 const parts = @import("parts.zig");
+const Trouble = @import("trouble.zig").Trouble;
 
 /// What the cap needs while the app runs. Pin 1 of the header, POWER_EN, turns on the 3.3 V of its chips. GPIO14 is
 /// also the serial port's TXD, which gets its pin back at the end.
@@ -45,6 +48,7 @@ const burst_flag = 0x40;
 
 const register = struct {
     const gdo2 = 0x00;
+    const sync = 0x04;
     const frequency = 0x0D;
     const part = 0x30;
     const version = 0x31;
@@ -58,11 +62,13 @@ const register = struct {
 /// The states of the chip that matter here, from its register MARCSTATE.
 const state_idle = 0x01;
 const state_receive = 0x0D;
+/// The first half of the mark at the start of each packet. After a reset the chip has another one.
+const sync_mark = 0x12;
 
 /// What differs from the chip's own values after a reset.
 const settings = [_][2]u8{
     .{ 0x02, 0x2E }, // IOCFG0: GDO0 does nothing
-    .{ 0x04, 0x12 }, // SYNC1 and SYNC0: the mark at the start of each packet, which the official app has too
+    .{ register.sync, sync_mark }, // SYNC1 and SYNC0: the mark at the start of each packet, which the official app has too
     .{ 0x05, 0xAD },
     .{ 0x06, parts.max_size }, // PKTLEN: the longest packet
     .{ 0x07, 0x64 }, // PKTCTRL1: needs 12 good bits of preamble, and adds the signal and the check to a packet
@@ -182,6 +188,9 @@ pub const Traffic = struct {
     id: u8 = 0,
     /// The part that is on the air is gone then.
     sending_until_ms: ?u64 = null,
+    /// The chip has to be told to listen before anything that it says counts.
+    must_listen: bool = false,
+    trouble: Trouble = .{},
     /// The length of the packet that comes in, and since when.
     coming: ?u8 = null,
     coming_since_ms: u64 = 0,
@@ -207,6 +216,28 @@ pub const Traffic = struct {
         var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
         try chip.exchange(&bytes);
         return bytes[1];
+    }
+
+    /// What the chip does. Without a chip the line stays at one level, so all bits are the same, and that is no state.
+    fn stateOf(chip: anytype) !u8 {
+        const state = try status(chip, register.state);
+        return if (state == 0x00 or state == 0xFF) error.NoAnswer else state & 0x1F;
+    }
+
+    /// A chip that was reset, such as by a cap that lost its power for a moment, has lost its frequency and its power too. So it must
+    /// not simply go on.
+    fn expectSettings(chip: anytype) !void {
+        if (try status(chip, register.sync) != sync_mark) return error.SettingsLost;
+    }
+
+    /// Reads from the memory, which takes the bytes out of it.
+    fn takeBytes(self: *Traffic, chip: anytype, bytes: []u8, available: u8) !void {
+        chip.exchange(bytes) catch |err| {
+            // Nobody knows how many are gone. If one is, the rest would be read in the wrong places.
+            const left = waiting(chip) catch null;
+            if (left == null or left.? < available) self.must_listen = true;
+            return err;
+        };
     }
 
     /// How many bytes came in. While one arrives the answer can be wrong, says the chip's errata, so two answers have
@@ -237,15 +268,18 @@ pub const Traffic = struct {
     fn listen(self: *Traffic, chip: anytype) !void {
         self.sending_until_ms = null;
         self.coming = null;
+        self.must_listen = true;
         try strobe(chip, .idle);
         try strobe(chip, .flush_receive);
         try strobe(chip, .receive);
+        self.must_listen = false;
     }
 
     /// Puts a part on the air. Its time is longer than the part needs, so the chip is done when it has passed.
     fn sendPart(self: *Traffic, chip: anytype, bytes: []const u8, now_ms: u64) !void {
         // Listening is what the chip goes back to, whatever fails.
-        errdefer self.sending_until_ms = now_ms;
+        self.sending_until_ms = null;
+        self.must_listen = true;
         var content: [1 + parts.max_size]u8 = undefined;
         content[0] = @intCast(bytes.len);
         @memcpy(content[1..][0..bytes.len], bytes);
@@ -268,32 +302,49 @@ pub const Traffic = struct {
         try self.sendPart(chip, if (self.is_whole) bytes else parts.write(bytes, self.id, 0, &buffer), now_ms);
     }
 
+    /// Looks whether the part is gone. Then it starts the next one, or listens again.
+    fn finishSending(self: *Traffic, chip: anytype, now_ms: u64) !void {
+        if (self.sending_until_ms) |until| {
+            // The chip is idle when it has sent a part. Anything else means that the part didn't go out whole.
+            const is_gone = try stateOf(chip) == state_idle;
+            // After a reset it is idle too.
+            try expectSettings(chip);
+            if (is_gone and !self.is_whole and self.next_part < parts.countOf(self.outgoing_len)) {
+                self.trouble = .{};
+                if (now_ms < until + between_parts_ms) return;
+                var buffer: [parts.max_size]u8 = undefined;
+                const part = parts.write(self.outgoing[0..self.outgoing_len], self.id, self.next_part, &buffer);
+                self.next_part += 1;
+                // Without one part the others are no use.
+                if (self.sendPart(chip, part, now_ms)) return else |_| {}
+            } else self.was_sent = is_gone;
+            self.sending_until_ms = null;
+            self.must_listen = true;
+        }
+        try expectSettings(chip);
+        try self.listen(chip);
+        self.trouble = .{};
+    }
+
     /// Whether a packet still goes out. It starts the next part, and at the end the chip listens again.
     pub fn transmitting(self: *Traffic, chip: anytype, now_ms: u64) bool {
-        const until = self.sending_until_ms orelse return false;
-        if (now_ms < until) return true;
-        // The chip is idle when it has sent a part. Anything else means that the part didn't go out whole.
-        const is_gone = (status(chip, register.state) catch 0) & 0x1F == state_idle;
-        if (is_gone and !self.is_whole and self.next_part < parts.countOf(self.outgoing_len)) {
-            if (now_ms < until + between_parts_ms) return true;
-            var buffer: [parts.max_size]u8 = undefined;
-            const part = parts.write(self.outgoing[0..self.outgoing_len], self.id, self.next_part, &buffer);
-            self.next_part += 1;
-            // Without one part the others are no use.
-            if (self.sendPart(chip, part, now_ms)) return true else |_| self.is_whole = true;
-        } else self.was_sent = self.was_sent or is_gone;
-        self.listen(chip) catch {
-            // Tried again at the next look.
-            self.sending_until_ms = now_ms;
-        };
-        return false;
+        if (self.trouble.isLasting() or (self.sending_until_ms == null and !self.must_listen)) return false;
+        if (self.sending_until_ms) |until| if (now_ms < until) return true;
+        if (!self.trouble.hasFailedAt(now_ms)) self.finishSending(chip, now_ms) catch self.trouble.note(now_ms);
+        return self.sending_until_ms != null and !self.trouble.isLasting();
     }
 
     /// Whether a packet comes in, or something else is loud on the channel. A chip that doesn't answer is an error, not a
-    /// free channel.
+    /// free channel. After a look that failed the channel isn't free either, until the next one works.
     pub fn channelBusy(self: *Traffic, chip: anytype) !bool {
-        if (self.sending_until_ms != null or self.coming != null) return true;
+        if (self.trouble.isLasting()) return error.RadioFailed;
+        if (self.sending_until_ms != null or self.must_listen or self.coming != null or self.trouble.isOpen()) return true;
         return try signal(chip) > busy_dbm;
+    }
+
+    /// A part of a packet is in the memory.
+    fn isHearing(self: *const Traffic) bool {
+        return self.coming != null;
     }
 
     pub fn signal(chip: anytype) !i16 {
@@ -303,16 +354,23 @@ pub const Traffic = struct {
     /// The packet that has come in, if it is whole and undamaged.
     fn take(self: *Traffic, chip: anytype, now_ms: u64, buffer: *[parts.max_size + 2]u8) !?[]const u8 {
         const count = try waiting(chip) orelse {
+            // Without a chip it looks like that too.
+            try expectSettings(chip);
             try self.listen(chip);
             return null;
         };
         if (self.coming == null) {
             // The last byte in the memory may not be read while more arrive.
             if (count < 2) {
-                if (count == 0 and try status(chip, register.state) & 0x1F == state_idle) try self.listen(chip);
+                if (count == 0 and try stateOf(chip) == state_idle) {
+                    try expectSettings(chip);
+                    try self.listen(chip);
+                }
                 return null;
             }
-            const length = try status(chip, register.fifo & ~@as(u8, burst_flag));
+            var first = [_]u8{ register.fifo | read_flag | burst_flag, 0 };
+            try self.takeBytes(chip, &first, count);
+            const length = first[1];
             if (length == 0 or length > parts.max_size) {
                 try self.listen(chip);
                 return null;
@@ -324,23 +382,36 @@ pub const Traffic = struct {
         // Two more bytes are the signal and the result of the check.
         const whole = @as(usize, self.coming.?) + 2;
         if (count < whole) {
+            // The rest never comes from a chip that is gone or was reset.
+            try expectSettings(chip);
             if (now_ms - self.coming_since_ms > longest_ms) try self.listen(chip);
             return null;
         }
-        self.coming = null;
         var bytes: [1 + parts.max_size + 2]u8 = @splat(0);
         bytes[0] = register.fifo | read_flag | burst_flag;
-        try chip.exchange(bytes[0 .. 1 + whole]);
+        try self.takeBytes(chip, bytes[0 .. 1 + whole], count);
+        self.coming = null;
         if (bytes[whole] & 0x80 == 0) return null;
         self.signal_dbm = dbmOf(bytes[whole - 1]);
         @memcpy(buffer[0 .. whole - 2], bytes[1 .. whole - 1]);
         return buffer[0 .. whole - 2];
     }
 
-    pub fn receive(self: *Traffic, chip: anytype, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+    /// The next packet. A look that fails brings nothing, and the next one tries again. An error says that the chip has failed for too
+    /// long, and has to be set up again.
+    pub fn receive(self: *Traffic, chip: anytype, now_ms: u64, buffer: *[frame.max_packet]u8) error{RadioFailed}!?[]const u8 {
         if (self.transmitting(chip, now_ms)) return null;
+        if (self.trouble.isLasting()) return error.RadioFailed;
+        if (self.must_listen) return null;
         var one: [parts.max_size + 2]u8 = undefined;
-        while (self.take(chip, now_ms, &one) catch return null) |bytes| {
+        // The memory has room for no more parts than these.
+        for (0..8) |_| {
+            const taken = self.take(chip, now_ms, &one) catch {
+                self.trouble.note(now_ms);
+                return if (self.trouble.isLasting()) error.RadioFailed else null;
+            };
+            self.trouble = .{};
+            const bytes = taken orelse return null;
             const packet = if (parts.isPart(bytes)) self.collector.take(bytes, now_ms) orelse continue else bytes;
             @memcpy(buffer[0..packet.len], packet);
             return buffer[0..packet.len];
@@ -419,7 +490,7 @@ pub const Device = struct {
     }
 
     pub fn isHearing(self: *const Device) bool {
-        return self.traffic.coming != null;
+        return self.traffic.isHearing();
     }
 
     pub fn transmitting(self: *Device, now_ms: u64) bool {
@@ -435,7 +506,7 @@ pub const Device = struct {
         self.traffic.send(self.spi, bytes, now_ms) catch return error.RadioFailed;
     }
 
-    pub fn receive(self: *Device, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+    pub fn receive(self: *Device, now_ms: u64, buffer: *[frame.max_packet]u8) error{RadioFailed}!?[]const u8 {
         return self.traffic.receive(self.spi, now_ms, buffer);
     }
 };
@@ -455,6 +526,12 @@ const FakeChip = struct {
     is_broken: bool = false,
     /// It fails at this access, counted from now.
     fails_in: ?usize = null,
+    /// It fails after it has done what it was told.
+    fails_late: bool = false,
+    /// Nobody is there, and the line stays at this level.
+    line: ?u8 = null,
+    /// How many accesses it got.
+    accesses: usize = 0,
 
     fn hear(self: *FakeChip, bytes: []const u8, is_good: bool) void {
         const whole = [_][]const u8{ &.{@intCast(bytes.len)}, bytes, &.{ 0xD4, if (is_good) 0x9F else 0x1F } };
@@ -479,15 +556,35 @@ const FakeChip = struct {
         return byte;
     }
 
-    pub fn exchange(self: *FakeChip, bytes: []u8) !void {
-        if (self.is_broken) return error.TransferFailed;
+    /// The cap had no power for a moment.
+    fn reset(self: *FakeChip) void {
+        self.registers = @splat(0);
+        self.registers[register.sync] = 0xD3;
+        self.state = state_idle;
+        self.received_len = 0;
+    }
+
+    fn fails(self: *FakeChip) bool {
+        self.accesses += 1;
+        if (self.is_broken) return true;
         if (self.fails_in) |*left| {
             if (left.* == 0) {
                 self.fails_in = null;
-                return error.TransferFailed;
+                return true;
             }
             left.* -= 1;
         }
+        return false;
+    }
+
+    pub fn exchange(self: *FakeChip, bytes: []u8) !void {
+        const has_failed = self.fails();
+        if (has_failed and !self.fails_late) return error.TransferFailed;
+        if (self.line) |level| @memset(bytes, level) else self.obey(bytes);
+        if (has_failed) return error.TransferFailed;
+    }
+
+    fn obey(self: *FakeChip, bytes: []u8) void {
         const address = bytes[0] & 0x3F;
         if (bytes.len == 1) switch (address) {
             0x34 => self.state = state_receive,
@@ -577,16 +674,16 @@ test "a short packet goes out whole, and the radio listens again" {
     try traffic.send(&chip, "Got it", 1000);
     try std.testing.expectEqualStrings("\x06Got it", chip.sent[0..chip.sent_len]);
     try std.testing.expect(traffic.transmitting(&chip, 1050) and try traffic.channelBusy(&chip));
-    try std.testing.expectEqual(null, traffic.receive(&chip, 1050, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 1050, &buffer));
     chip.state = state_idle;
     try std.testing.expect(!traffic.transmitting(&chip, 1200) and traffic.was_sent);
     try std.testing.expectEqual(state_receive, chip.state);
     try std.testing.expect(!try traffic.channelBusy(&chip));
     chip.hear("Thanks", true);
-    try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 1300, &buffer).?);
+    try std.testing.expectEqualStrings("Thanks", (try traffic.receive(&chip, 1300, &buffer)).?);
     // 0xD4 is -44 half decibels, and the chip says 74 too much.
     try std.testing.expectEqual(-96, traffic.signal_dbm);
-    try std.testing.expectEqual(null, traffic.receive(&chip, 1300, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 1300, &buffer));
     chip.signal = 0x10;
     try std.testing.expect(try traffic.channelBusy(&chip));
     chip.fails_in = 0;
@@ -632,7 +729,7 @@ test "a long packet goes from one radio to another in parts" {
                 chips[0].state = state_idle;
             }
             _ = sender.transmitting(&chips[0], now);
-            if (receiver.receive(&chips[1], now, &buffer)) |bytes| heard = bytes;
+            if (try receiver.receive(&chips[1], now, &buffer)) |bytes| heard = bytes;
         }
         try std.testing.expectEqual(parts.countOf(length), seen);
         try std.testing.expect(sender.was_sent);
@@ -665,7 +762,7 @@ test "speech goes out in time, with a radio that is looked at every 20 ms" {
                 }
                 if (now % 20 == 0) {
                     _ = sender.transmitting(&chips[0], now);
-                } else if (receiver.receive(&chips[1], now, &buffer) != null) heard += 1;
+                } else if (try receiver.receive(&chips[1], now, &buffer) != null) heard += 1;
             }
         }
         try std.testing.expectEqual(10, heard);
@@ -678,27 +775,27 @@ test "a packet that comes slowly is waited for, and damage is dropped" {
     var buffer: [frame.max_packet]u8 = undefined;
     for ("\x05Hel") |byte| {
         chip.arrive(byte);
-        try std.testing.expectEqual(null, traffic.receive(&chip, 10, &buffer));
+        try std.testing.expectEqual(null, try traffic.receive(&chip, 10, &buffer));
     }
     try std.testing.expect(traffic.coming != null and try traffic.channelBusy(&chip));
     for ("lo\xD4\x9F") |byte| chip.arrive(byte);
-    try std.testing.expectEqualStrings("Hello", traffic.receive(&chip, 30, &buffer).?);
+    try std.testing.expectEqualStrings("Hello", (try traffic.receive(&chip, 30, &buffer)).?);
     chip.hear("Hello", false);
-    try std.testing.expectEqual(null, traffic.receive(&chip, 40, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 40, &buffer));
     // The rest never comes.
     for ("\x05Hel") |byte| chip.arrive(byte);
-    try std.testing.expectEqual(null, traffic.receive(&chip, 50, &buffer));
-    try std.testing.expectEqual(null, traffic.receive(&chip, 1000, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 50, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 1000, &buffer));
     try std.testing.expectEqual(null, traffic.coming);
     // More than it holds, and a length that nobody sends.
     chip.hear("A text that is quite long, for a radio like this one", true);
     chip.hear("A text that is quite long, for a radio like this one", true);
-    try std.testing.expectEqual(null, traffic.receive(&chip, 1100, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 1100, &buffer));
     chip.hear(&@as([62]u8, @splat('x')), true);
     chip.has_overflow = false;
-    try std.testing.expectEqual(null, traffic.receive(&chip, 1200, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 1200, &buffer));
     chip.hear("Still here", true);
-    try std.testing.expectEqualStrings("Still here", traffic.receive(&chip, 1300, &buffer).?);
+    try std.testing.expectEqualStrings("Still here", (try traffic.receive(&chip, 1300, &buffer)).?);
 }
 
 test "a cap that fails for a moment doesn't stop the radio" {
@@ -707,9 +804,132 @@ test "a cap that fails for a moment doesn't stop the radio" {
     var buffer: [frame.max_packet]u8 = undefined;
     chip.is_broken = true;
     try std.testing.expectError(error.TransferFailed, traffic.send(&chip, "Got it", 0));
-    try std.testing.expectEqual(null, traffic.receive(&chip, 10, &buffer));
+    try std.testing.expectEqual(null, try traffic.receive(&chip, 10, &buffer));
     chip.is_broken = false;
     try std.testing.expect(!traffic.transmitting(&chip, 500));
     chip.hear("Thanks", true);
-    try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 510, &buffer).?);
+    try std.testing.expectEqualStrings("Thanks", (try traffic.receive(&chip, 510, &buffer)).?);
+}
+
+/// How many packets with these words come out at a look every 20 ms, and none with others.
+fn countHeard(traffic: *Traffic, chip: *FakeChip, now: *u64, words: []const u8) !usize {
+    var buffer: [frame.max_packet]u8 = undefined;
+    var count: usize = 0;
+    for (0..5) |_| {
+        now.* += 20;
+        const bytes = try traffic.receive(chip, now.*, &buffer) orelse continue;
+        try std.testing.expectEqualStrings(words, bytes);
+        count += 1;
+    }
+    return count;
+}
+
+test "whichever access fails, a packet is heard once, and an equal one after it once more" {
+    // How much there is, asked twice, the length, how much there is again, and the rest. More steps see an empty memory.
+    for (0..12) |step| for ([_]bool{ false, true }) |fails_late| for ([_]usize{ 0, 4 }) |already| {
+        errdefer std.debug.print("step {d}, late {}, after {d} bytes\n", .{ step, fails_late, already });
+        var chip: FakeChip = .{ .fails_late = fails_late };
+        var traffic = try testTraffic(&chip, .north_america);
+        var now: u64 = 0;
+        const packet = "\x05Hello\xD4\x9F";
+        // It may be there at once, or a part of it at the look before.
+        for (packet[0..already]) |byte| chip.arrive(byte);
+        try std.testing.expectEqual(0, try countHeard(&traffic, &chip, &now, ""));
+        chip.fails_in = step;
+        for (packet[already..]) |byte| chip.arrive(byte);
+        const heard = try countHeard(&traffic, &chip, &now, "Hello");
+        // One that was taken out of the memory and lost can't come back. Its rest never counts as another packet.
+        try std.testing.expect(heard == 1 or (heard == 0 and fails_late and step < 6));
+        chip.fails_in = null;
+        chip.hear("Hello", true);
+        try std.testing.expectEqual(1, try countHeard(&traffic, &chip, &now, "Hello"));
+        try std.testing.expect(!try traffic.channelBusy(&chip));
+    };
+}
+
+const Fault = enum { broken, low, high, reset };
+
+fn breakDown(chip: *FakeChip, fault: Fault) void {
+    switch (fault) {
+        .broken => chip.is_broken = true,
+        .low => chip.line = 0x00,
+        .high => chip.line = 0xFF,
+        .reset => chip.reset(),
+    }
+}
+
+/// The fault shows within a bit more than a second. Until then the channel is never free, and after it nothing touches the chip
+/// until it is set up anew.
+fn expectFault(traffic: *Traffic, chip: *FakeChip, start_ms: u64) !void {
+    var buffer: [frame.max_packet]u8 = undefined;
+    var now = start_ms;
+    while (true) : (now += 50) {
+        try std.testing.expect(now <= start_ms + 1100);
+        const accesses = chip.accesses;
+        if (traffic.receive(chip, now, &buffer)) |heard| try std.testing.expectEqual(null, heard) else |_| break;
+        _ = traffic.transmitting(chip, now);
+        try std.testing.expect(try traffic.channelBusy(chip));
+        try std.testing.expect(chip.accesses - accesses <= 5);
+    }
+    const accesses = chip.accesses;
+    // Also when the chip is back.
+    chip.is_broken = false;
+    chip.line = null;
+    try std.testing.expect(!traffic.transmitting(chip, now + 50));
+    try std.testing.expectError(error.RadioFailed, traffic.receive(chip, now + 50, &buffer));
+    try std.testing.expectError(error.RadioFailed, traffic.channelBusy(chip));
+    try std.testing.expectEqual(accesses, chip.accesses);
+    traffic.* = try testTraffic(chip, .north_america);
+    chip.hear("Hello", true);
+    try std.testing.expectEqualStrings("Hello", (try traffic.receive(chip, now + 100, &buffer)).?);
+    try std.testing.expect(!try traffic.channelBusy(chip));
+}
+
+test "a chip that goes on failing is a fault, while it listens, in the middle of a packet and after it has sent" {
+    for (std.enums.values(Fault)) |fault| {
+        errdefer std.debug.print("{t}\n", .{fault});
+        var chip: FakeChip = .{};
+        var traffic = try testTraffic(&chip, .north_america);
+        breakDown(&chip, fault);
+        try expectFault(&traffic, &chip, 0);
+        for ("\x05Hel") |byte| chip.arrive(byte);
+        var now: u64 = 0;
+        try std.testing.expectEqual(0, try countHeard(&traffic, &chip, &now, ""));
+        try std.testing.expect(traffic.isHearing());
+        breakDown(&chip, fault);
+        try expectFault(&traffic, &chip, now);
+        try traffic.send(&chip, "Got it", 1000);
+        chip.state = state_idle;
+        breakDown(&chip, fault);
+        try expectFault(&traffic, &chip, 1500);
+        try std.testing.expect(!traffic.was_sent);
+    }
+}
+
+test "one failure after a packet or between two parts doesn't matter, and a lost part ends the packet" {
+    var packet: [120]u8 = @splat('x');
+    packet[0..2].* = .{ frame.magic, frame.locked_version << 4 };
+    // The state, the settings, and then the way to listening or the next part.
+    for ([_][]const u8{ "Got it", &packet }) |bytes| for (0..12) |step| {
+        errdefer std.debug.print("{d} bytes, step {d}\n", .{ bytes.len, step });
+        var chip: FakeChip = .{};
+        var traffic = try testTraffic(&chip, .north_america);
+        try traffic.send(&chip, bytes, 0);
+        chip.fails_in = step;
+        var now: u64 = 0;
+        while (now < 3000) : (now += 5) {
+            // Each part has left when its time is over.
+            if (traffic.sending_until_ms) |until| if (now >= until and chip.state == 0x13) {
+                chip.state = state_idle;
+            };
+            _ = traffic.transmitting(&chip, now);
+        }
+        const is_whole = chip.count == if (bytes.len > 100) parts.countOf(bytes.len) else 1;
+        try std.testing.expectEqual(is_whole, traffic.was_sent);
+        if (step < 2 or bytes.len < 100) try std.testing.expect(is_whole);
+        try std.testing.expectEqual(state_receive, chip.state);
+        chip.fails_in = null;
+        chip.hear("Thanks", true);
+        try std.testing.expectEqual(1, try countHeard(&traffic, &chip, &now, "Thanks"));
+    };
 }

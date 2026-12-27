@@ -18,7 +18,8 @@
 //! times in all, after a random pause so that two senders don't keep colliding.
 //!
 //! When the radio fails while it is set up or used, nobody knows which frequency and power it has. Then the link
-//! stops: it sends nothing more, not even an acknowledgement, until `restart` has set up the radio from its reset.
+//! stops: it sends nothing more, not even an acknowledgement, until `restart` has set up the radio from its reset. One look
+//! at the radio may fail while it listens. The driver only says so when that goes on.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -49,6 +50,8 @@ const backoff_ms = 300;
 pub const max_outgoing = 8;
 /// Private channels that the link hears at once.
 pub const max_channels = 8;
+/// Packets taken from the radio at one time, so that keys are never kept waiting. The rest comes at the next look.
+const max_heard = 8;
 /// A packet whose time differs by more than this many seconds from the clock here is marked as old.
 const old_after_s = 10 * 60;
 
@@ -709,7 +712,10 @@ pub const Link = struct {
     pub fn update(self: *Link, now_ms: u64) void {
         if (self.is_stopped) return;
         var buffer: [frame.max_packet]u8 = undefined;
-        while (self.radio.receive(now_ms, &buffer)) |bytes| self.handle(bytes, now_ms);
+        for (0..max_heard) |_| {
+            const heard = self.radio.receive(now_ms, &buffer) catch return self.stop();
+            self.handle(heard orelse break, now_ms);
+        }
         if (self.radio.transmitting(now_ms)) return;
         self.finishSending();
         self.retune();
@@ -1168,7 +1174,7 @@ test "the official Sub-GHz chat can answer in its own time, and send the same te
     for (0..200) |_| {
         test_pair.now += 10;
         link.update(test_pair.now);
-        if (official.receive(test_pair.now, &buffer)) |bytes| {
+        if (try official.receive(test_pair.now, &buffer)) |bytes| {
             token = public.decode(.sub_ghz, bytes).?.text.token;
             answer_at = test_pair.now + 240;
         }
@@ -1187,7 +1193,7 @@ test "the official Sub-GHz chat can answer in its own time, and send the same te
         for (0..180) |_| {
             test_pair.now += 10;
             link.update(test_pair.now);
-            if (official.receive(test_pair.now, &buffer)) |bytes| answers += @intFromBool(public.decode(.sub_ghz, bytes).?.answer == 7);
+            if (try official.receive(test_pair.now, &buffer)) |bytes| answers += @intFromBool(public.decode(.sub_ghz, bytes).?.answer == 7);
         }
     }
     try std.testing.expectEqual(2, answers);
@@ -1327,7 +1333,7 @@ test "over Sub-GHz Public hears the official app and is heard by it, in every re
         for (0..300) |_| {
             test_pair.now += 10;
             link.update(test_pair.now);
-            if (official.receive(test_pair.now, &heard)) |bytes| switch (public.decode(.sub_ghz, bytes).?) {
+            if (try official.receive(test_pair.now, &heard)) |bytes| switch (public.decode(.sub_ghz, bytes).?) {
                 .text => texts += 1,
                 .answer => {},
             };
@@ -1489,6 +1495,57 @@ test "a text that the radio didn't send fails, and one without an answer did go 
     test_pair.run(1000);
     try expectEvents(link, &.{.{ .failed = .{ .sequence = sequence, .failure = .radio, .was_sent = false } }});
     try std.testing.expect(link.is_stopped);
+}
+
+test "a radio that goes on failing stops the link, and what it has sent stays counted" {
+    for ([_]channels.Id{ open, home }) |id| {
+        test_pair = .{};
+        test_pair.setUp(.{}, 41);
+        test_pair.use(id);
+        const sender = &test_pair.links[0];
+        const receiver = &test_pair.links[1];
+        _ = try sender.sendText(id, "Got it", test_pair.now);
+        test_pair.run(20);
+        const used = sender.budget.used(test_pair.now);
+        try std.testing.expect(used > 0);
+        test_pair.radios[0].broken.receive = true;
+        test_pair.run(20);
+        try std.testing.expect(sender.is_stopped);
+        try std.testing.expectError(error.RadioFailed, sender.sendText(id, "And this", test_pair.now));
+        try std.testing.expectError(error.RadioFailed, sender.sendVoice(home, &test_packet, test_pair.now));
+        // Nothing goes out while it is stopped, also no answer to someone else.
+        _ = try receiver.sendText(id, "Are you there?", test_pair.now);
+        test_pair.run(10_000);
+        try std.testing.expectEqual(used, sender.budget.used(test_pair.now));
+        try std.testing.expectEqual(@as(usize, if (id == home) 1 else 0), sender.pending());
+        test_pair.radios[0].broken = .{};
+        try std.testing.expect(sender.restart());
+        try std.testing.expectEqual(used, sender.budget.used(test_pair.now));
+        test_pair.run(10_000);
+        // In Public nobody could tell a second copy from a new text.
+        try std.testing.expectEqual(@as(usize, if (id == home) 0 else 1), TestPair.count(sender, .failed));
+        try std.testing.expectEqual(1, TestPair.count(receiver, .received));
+        try std.testing.expect(sender.budget.used(test_pair.now) >= used);
+    }
+}
+
+test "one look takes only some of the packets that wait, and all of them arrive, also equal ones" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 42);
+    test_pair.use(open);
+    const receiver = &test_pair.links[1];
+    var buffer: [public.max_packet]u8 = undefined;
+    const bytes = public.encodeText(.lora, 1, .{ .name = "Ada", .text = "Got it" }, &buffer);
+    for (0..12) |_| {
+        try test_pair.radios[0].send(bytes, test_pair.now);
+        test_pair.now += 5000;
+    }
+    receiver.update(test_pair.now);
+    try std.testing.expectEqual(0, TestPair.count(receiver, .received));
+    receiver.update(test_pair.now + 10_000);
+    try std.testing.expectEqual(max_heard, TestPair.count(receiver, .received));
+    receiver.update(test_pair.now + 10_050);
+    try std.testing.expectEqual(12 - max_heard, TestPair.count(receiver, .received));
 }
 
 test "a link whose airtime can't be kept sends nothing where there is a limit" {

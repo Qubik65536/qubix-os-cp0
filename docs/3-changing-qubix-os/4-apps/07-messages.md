@@ -25,7 +25,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **Chat** shows the last five lines of the conversation. `24/120 B` counts the bytes of the text that you write. A Chinese character takes three.
 - **A text** is acknowledged, except in Public over LoRa. Without an answer it is sent again, up to four times in all, and it shows only once on the other side. Up to 8 texts wait
   while the channel is busy. Its mark goes from `Wait` over `Sending` and `Sent` to `OK` or `No Reply`. `Fail` means that it was never sent, and `Cut Off` that the region changed or the radio stopped while it went out.
-- **A radio that fails** stops everything that sends, and the screen offers to set it up again.
+- **A radio that fails** for a second stops everything that sends, and the screen offers to set it up again. One look at the chip that fails is tried again without a word.
 - **The antenna of the LoRa Cap** has to be on before the radio opens. If its switch is there and doesn't turn on, Chat says so and nothing is sent. The older cap has no switch and works without one.
 - **A text that arrives** has its signal strength beside it, such as `-97 dBm`. Talk shows that of the speech while it plays.
 - **Talk** shows who talks, the time left, and the airtime left. A text that arrives there shows for 5 seconds, with a bar for the time. A newer one
@@ -138,6 +138,8 @@ The private channels are our own design, and no other app has them.
 | No new private channel can be called Public. An older one shows as `Public (Private)` and keeps its key. | The name would say the opposite of what it is, and nobody should lose a channel. |
 | The marks are `Wait`, `Sending`, `Sent`, `OK`, `No Reply`, `Cut Off` and `Fail`. | Each says what the device knows. `Sent` only comes when the chip says that it has sent. Without an answer a text may still have arrived, so that isn't a failure. The same holds for one that a change of the region cut off, also when the radio failed at that change: `Fail` would invite the user to send it twice. For the same reason the app itself doesn't repeat it in Public over LoRa. |
 | After a failed setup, a failed transmission or a failed signal reading, the radio stops. Only the whole setup, from the reset on, starts it again, when the user presses a key. | Nobody knows which frequency and power it has. A signal that can't be read isn't a free channel. |
+| A radio that doesn't answer any more stops after a second in which every look at the chip failed. Until then the channel counts as busy. | It looked like a quiet channel before, or like one that is never free, and the key that sets it up again stayed hidden. One look that fails is no reason to stop. |
+| A cap that has lost its power for a moment counts as failed too. | Its chip has forgotten the frequency and the power that belong to the region. |
 | An antenna switch that is there and can't be read back as on stops the start. A cap without that switch works. | The radio would send without an antenna, also its answers. The older cap has none, and nothing answers there. |
 | A text that waits belongs to the region where it was written. After a change of the region it fails. | It would go out by another place's rules, or never reach the one it was for. |
 | Over Sub-GHz in Europe everything is on 433.92 MHz. | Public has to work in both directions with the official app. Its other frequency, 868.000 MHz, is where two bands meet, and a channel has to lie completely inside one (EN 300 220-2, clause 4.2.3), so there Messages could only listen. At 433.92 MHz the EU allows 10 mW for a tenth of the time. The chip sends with less than the 10 dBm of before, but the signal loses 6 dB less on the way, and the hour has ten times the room. |
@@ -236,7 +238,7 @@ The private channels are our own design, and no other app has them.
 - **On the device**, with the simulated radio, a turn of the peer played without a gap, and one from the microphone came back.
 - **Private channels** were tested between two simulated devices, with the right password, a wrong one and none. Packets were changed bit by bit, and sent again.
 - **The CC1101** was tested with a made-up chip: long packets in parts, slow and damaged packets, and one that fails for a moment.
-- **Failures** were tested with made-up chips that fail at each step of the setup, at the signal reading, at the start and at the end of a transmission.
+- **Failures** were tested with made-up chips that fail at each step of the setup, at the signal reading, at the start and at the end of a transmission, and at each command while they receive. Others are gone, or were reset, while they listen, in the middle of a packet and after one. The antenna switch was tested with a made-up chip too.
 - **The rules** of each region are written down with their source, and every plan is checked against them: power, density, width, time and the edges of the band.
   These are calculations with the antenna of the cap. Nothing was measured.
 - **The official formats** were compared with the code of the official apps, as above. Texts in Public arrived between them and Messages with real caps, over LoRa and over Sub-GHz (Dec 24, 2026).

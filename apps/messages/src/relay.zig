@@ -438,6 +438,33 @@ test "without the other player the game hears that nobody answers" {
     return error.TestUnexpectedResult;
 }
 
+test "a radio that stops ends the relay, and the game hears why" {
+    test_game = .{};
+    test_game.setUp(.lora, .europe, .{});
+    test_game.radios[0].broken.receive = true;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // The game is still there: without the end of the relay this line would be read.
+    try directory.dir.writeFile(io, .{ .sub_path = "asked", .data = "send AAEC\n" });
+    const asked = try directory.dir.openFile(io, "asked", .{});
+    defer asked.close(io);
+    const said = try directory.dir.createFile(io, "said", .{});
+    defer said.close(io);
+    var lines: kit.relay.Lines = .{ .io = io, .input = .{ .file = asked }, .out = said };
+    const still = struct {
+        fn clock(_: std.Io) u64 {
+            return 0;
+        }
+    }.clock;
+    try run(&test_game.relays[0], &lines, still);
+    var buffer: [400]u8 = undefined;
+    const text = try directory.dir.readFile(io, "said", &buffer);
+    try std.testing.expect(std.mem.startsWith(u8, text, "ready lora europe "));
+    try std.testing.expect(std.mem.endsWith(u8, text, "\nproblem The radio stopped. Leave the game and start it again.\n"));
+    try std.testing.expectEqual(0, test_game.links[0].budget.used(0));
+}
+
 test "the line that joins has a name and a password" {
     for ([_][]const u8{ "", "join", "join ", "join tank", "join tank ", "join a b c", "send AAEC", "join abcdefghijklmnopq K7QM2X" }) |bad|
         try std.testing.expectEqual(null, try channelOf(std.testing.io, bad));

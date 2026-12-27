@@ -381,6 +381,7 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
                 if (found.has_high_gain) "high" else "not set",
                 if (found.has_clamp) "set" else "not set",
             }) else |err| out.line("registers", "{t}", .{err});
+            if (radio.lora.status()) |status| out.line("listening", "status 0x{X:0>2}, 0x5X or 0xDX is an SX1262 that listens", .{status}) else |err| out.line("listening", "{t}", .{err});
         },
         .sub_ghz => out.line("chip", "CC1101, version 0x{X:0>2}", .{sub_ghz_found.version}),
     }
@@ -773,5 +774,6 @@ test {
     _ = @import("screen.zig");
     _ = @import("sim.zig");
     _ = @import("sx1262.zig");
+    _ = @import("trouble.zig");
     _ = @import("voice.zig");
 }

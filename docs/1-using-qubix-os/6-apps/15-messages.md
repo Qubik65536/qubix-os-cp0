@@ -283,7 +283,7 @@ These are rough values from the datasheets of the radios.
 | Nobody answers in a private channel. | Compare the codes in Channels. If they differ, leave the channel and add it again. Compare the region too. |
 | `No Reply` beside a text | Nobody has answered. Go nearer, or compare the codes. |
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
-| `Radio Stopped: Press Enter`, or `Press Space` | The radio didn't do what it was told. Messages sends nothing until it works again. Press the key to set it up again. Your draft stays. |
+| `Radio Stopped: Press Enter`, or `Press Space` | The radio didn't do what it was told, or hasn't answered for a second. Messages sends nothing until it works again. Press the key to set it up again. Your draft stays. |
 | `The radio still fails.` | Turn the device off, push the cap on, and start again. |
 | `There is no radio.` | No cap answers. Turn the device off, put on the LoRa Cap (`Cap-LoRa-1262`) or the CC1101 Cap (`Cap-CC1101`), and start again. If a cap is on, push it on firmly. When the screen names only one cap, a file such as `.profile` sets `QUBIX_MESSAGES_RADIO`, and Messages uses no other. Remove the line to use either cap. If the screen names `/dev/spidev0.1`, do what it says there instead. |
 | `This is the CC1101 Cap.` | A file such as `.profile` sets `QUBIX_MESSAGES_RADIO` to `lora`. Remove the line, or turn the device off and put on the LoRa Cap (`Cap-LoRa-1262`). |
