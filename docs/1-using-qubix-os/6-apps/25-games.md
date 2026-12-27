@@ -59,14 +59,21 @@ Trace and Bank Shot start with a board called Classic. After it, **Enter** bring
 | **Classic**, **Easy**, **Normal**, **Hard**, **Expert** | They change the difficulty. Beside them is how many you have done. |
 | **Enter a Code** | It opens the board with this code. |
 
-Each board has a code in the title, such as `H-0427`. Give it to a friend, who gets the same one. You can type `h427` too. The game remembers the board, your
+| Difficulty | Trace | Bank Shot |
+| --- | --- | --- |
+| Easy | There are three contacts. It works to go to the nearest one each time. | There are two receivers. |
+| Normal | There are four contacts. Going to the nearest one costs you steps, or you get stuck. | There are three receivers, and at least one of them can only be hit over a mirror. |
+| Hard | There are five contacts, and longer ways around your own line. | There are three receivers, and each one can only be hit over a mirror. |
+| Expert | There are six contacts, and the ways are the longest. | There are four receivers, and each one can only be hit over a mirror. |
+
+Each board has a code in the title, such as `H-0427`. The letter is the difficulty: `E`, `N`, `H`, or `X` for Expert. The number goes from 1 to 9999, and higher ones aren't harder. After the last board comes the first again. Give the code to a friend, who gets the same board. You can type `h427` too. The game remembers the board, your
 counts and your best. If the menu says `Not Saved` as soon as the game starts, the file with them is there but can't be read. The game leaves it alone and keeps nothing this time.
 
 ## Key Lab
 
 Computers keep each letter as a number, the **ASCII** code. Press a letter or a digit to see its number.
 For a letter it is the number of the capital that is printed on the key, such as 65 for `A`. A small letter has another one, 32
-higher: `a` is 97. Key Lab doesn't show that one.
+higher: `a` is 97. Key Lab doesn't show that one. It is no game, so it has no levels and no points.
 
 | Key | What It Does |
 | --- | --- |
@@ -96,11 +103,12 @@ In the menu, **F** and **X** choose a row, and **Z** and **C** change it:
 | Field | Open is empty. Pillars has six blocks to go around, and Rooms has three rooms with wide doors. |
 | Sound | On or Off. |
 
-- **Food** gives 10 points. Every fifth meal brings a **star**. It is worth 60 points at first, and one less with each step of the snake. The title counts down, such as `Bonus 43`, and the line
+- **Food** gives 10 points. Every fifth meal brings a **star**. It is worth 60 points at first, and one less with each step of the snake. After 45 steps it goes. The title counts down, such as `Bonus 43`, and the line
   around the star gets shorter. The star doesn't make the snake longer.
 - **Two quick turns** both count, one after the other. A turn straight back does nothing. The snake waits for a moment before it goes, and your first turn ends the wait.
 - **Each mix** of speed, edge and field has its own best score. The menu shows it. A score counts even if you leave the game early.
-- **A full field** is not the end. The next round begins on the same field with a short snake, and your points go on. From then on the title shows the round, such as `Round 2`.
+- **A full field** is not the end. The next round begins on the same field with a short snake, and your points and your speed go on. From then on the title shows the round, such as `Round 2`. The rounds have no end.
+- **Food and stars** can come on any free tile, and each game is a new one.
 - The game pauses by itself when you go to another app.
 
 ## Tank Battle
@@ -198,7 +206,7 @@ The race pauses by itself when you go to another app.
 
 ## Christmas Tree
 
-A tree of lights turns in the snow, beside the words Merry Christmas and the year. Until Jan 5 that is still the year before. If there is no year, the device doesn't know the date. The tree remembers what you choose. Home shows it from Dec 10 to Jan 5.
+A tree of lights turns in the snow, beside the words Merry Christmas and the year. Until Jan 5 that is still the year before. If there is no year, the device doesn't know the date. The tree itself is the same each time, and it remembers what you choose. Home shows it from Dec 10 to Jan 5.
 
 | Key | What It Does |
 | --- | --- |
@@ -212,8 +220,7 @@ A tree of lights turns in the snow, beside the words Merry Christmas and the yea
 
 ![Rockets burst over a city by the water in slate blue and orange, one of them as a heart, under the words Happy New Year 2027.](../../pictures/firework.png)
 
-Fireworks burst over a city by the water and wish you a happy new year. The show runs by itself, with a finale every minute or
-so. Launch your own rockets from the small boat, at any time of the year. Firework remembers what you choose, but not where the
+Fireworks burst over a city by the water and wish you a happy new year. The show runs by itself and is never the same twice, with a finale about every 80 seconds. Launch your own rockets from the small boat, at any time of the year. Firework remembers what you choose, but not where the
 boat was. Home shows it from Dec 20 to Jan 20.
 
 | Key | What It Does |
@@ -237,7 +244,7 @@ boat was. Home shows it from Dec 20 to Jan 20.
 | **4** | Ring | **9** | Heart |
 | **5** | Palm | **0** | Two Stages, the Second in Another Colour |
 
-**On Dec 31** open Firework before midnight. It counts down the last ten seconds, and a grand finale writes the new year into
+**On Dec 31** open Firework before midnight. It counts down the last ten seconds, and a grand finale of about half a minute writes the new year into
 the sky. In December the greeting names the coming year, and else the current one. If it names no year, the device doesn't know the date.
 
 ## Catalogue
