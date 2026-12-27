@@ -35,6 +35,11 @@ pub const Info = struct {
     }
 };
 
+/// The highest rate that a header can have: it also says the bytes of a second, in 32 bits. `parse` gives none above it.
+fn highestRate(channels: u16) u32 {
+    return std.math.maxInt(u32) / (2 * @as(u32, channels));
+}
+
 /// The header of a mono 16-bit file with this many bytes of samples.
 pub fn header(rate: u32, data_size: u32) [header_size]u8 {
     return headerOf(rate, 1, data_size);
@@ -78,6 +83,8 @@ pub fn parse(head: []const u8, file_size: u64) Error!Info {
             const rate = std.mem.readInt(u32, head[body + 4 ..][0..4], .little);
             const bits = std.mem.readInt(u16, head[body + 14 ..][0..2], .little);
             if (tag != 1 or bits != 16 or channels == 0 or channels > 2 or rate == 0) return error.NotPcm;
+            // Only a damaged file has such a rate, and no copy of it could say the same.
+            if (rate > highestRate(channels)) return error.NotPcm;
             format = .{ .rate = rate, .channels = channels };
         } else if (std.mem.eql(u8, id, "data")) {
             const found = format orelse return error.NotWav;
@@ -167,6 +174,44 @@ test "a header never patched means the samples run to the end" {
     file[0..header_size].* = header(16000, 0);
     const info = try parse(&file, file.len);
     try std.testing.expectEqual(3, info.frames());
+}
+
+test "a rate whose bytes of a second don't fit in the header is refused" {
+    for ([_]u16{ 1, 2 }) |channels| {
+        const highest = highestRate(channels);
+        var file: [header_size + 4]u8 = @splat(0);
+        file[0..header_size].* = headerOf(highest, channels, 4);
+        const info = try parse(&file, file.len);
+        try std.testing.expectEqual(highest, info.rate);
+        try std.testing.expectEqualSlices(u8, file[0..header_size], &headerOf(info.rate, info.channels, 4));
+        // One more, and a good rate with its top bit set.
+        for ([_]u32{ highest + 1, 16000 | 1 << 31, std.math.maxInt(u32) }) |rate| {
+            std.mem.writeInt(u32, file[24..28], rate, .little);
+            try std.testing.expectError(error.NotPcm, parse(&file, file.len));
+        }
+    }
+}
+
+test "a damaged file in place of the microphone is said, and gives no samples" {
+    const audio = @import("audio.zig");
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var file = header(16000, 4) ++ [4]u8{ 1, 0, 2, 0 };
+    var path_buffer: [std.Io.Dir.max_path_bytes + 16]u8 = undefined;
+    var folder: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root = folder[0..try directory.dir.realPathFile(io, ".", &folder)];
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/sound.wav", .{root});
+    for ([_]u8{ 0, 0x80 }) |top| {
+        file[27] = top;
+        try directory.dir.writeFile(io, .{ .sub_path = "sound.wav", .data = &file });
+        var room: [128]u8 = undefined;
+        var input = audio.openSpec(io, path, null, 16000, &room);
+        defer input.close();
+        var samples: [16]i16 = undefined;
+        try std.testing.expectEqual(top == 0, input.problem == null);
+        try std.testing.expectEqual(if (top == 0) samples.len else 0, input.read(1, &samples));
+    }
 }
 
 test "a file of samples is written and reads back" {

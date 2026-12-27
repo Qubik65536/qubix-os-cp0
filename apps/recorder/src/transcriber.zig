@@ -28,7 +28,7 @@ fn pieceEnd(io: std.Io, file: std.Io.File, info: wav.Info, first: usize, longest
     const longest: usize = @intCast(longest_ms * info.rate / 1000);
     // A short rest goes along.
     if (frames - first <= longest + longest / 10) return frames;
-    const block = @max(1, info.rate * block_ms / 1000);
+    const block = @max(1, @as(usize, info.rate) * block_ms / 1000);
     const count = @min(search_ms / block_ms, longest / 2 / block);
     const start = first + longest - count * block;
     const frame_size = 2 * @as(usize, info.channels);
@@ -307,9 +307,14 @@ pub const Transcriber = struct {
             const got = file.readPositionalAll(self.io, &head, 0) catch 0;
             break :info wav.parse(head[0..got], size) catch {
                 file.close(self.io);
-                return .failed;
+                return .unreadable;
             };
         };
+        // The times of a text have 32 bits, which is 49 days. A longer recording has a damaged rate.
+        if (self.info.durationMs() > std.math.maxInt(u32)) {
+            file.close(self.io);
+            return .unreadable;
+        }
         self.file = file;
         self.sound = sound;
         self.has_saved = false;
@@ -894,6 +899,29 @@ test "a recording that is a pipe ends the work at once" {
     try std.testing.expectEqual(speeches.Outcome.failed, outcome.?);
 }
 
+test "a recording with a damaged rate can't be read, and the program doesn't start" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\n: > \"$0.started\"\ncat > /dev/null\n");
+    defer talk.directory.cleanup();
+    const file = try talk.directory.dir.openFile(io, "talk.wav", .{ .mode = .read_write });
+    defer file.close(io);
+    // One that is too high for the header, and one that makes the times of the recording too long.
+    for ([_]struct { u32, u64 }{ .{ recordings.rate | 1 << 31, 320_044 }, .{ 1, 9_000_044 } }) |case| {
+        var bytes: [4]u8 = undefined;
+        std.mem.writeInt(u32, &bytes, case[0], .little);
+        try file.writePositionalAll(io, &bytes, 24);
+        // Without a size in the header the samples go to the end.
+        try file.writePositionalAll(io, &@as([4]u8, @splat(0)), 40);
+        try file.setLength(io, case[1]);
+        try std.testing.expectEqual(speeches.Outcome.unreadable, test_transcriber.start(talk.folder(), "talk", .{}).?);
+        try std.testing.expectEqual(null, test_transcriber.name());
+        try std.testing.expectError(error.FileNotFound, talk.directory.dir.access(io, "whisper.started", .{}));
+        try std.testing.expect(!talk.load());
+    }
+}
+
 test "a recording that gets shorter ends the work, and isn't taken for silence" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -940,6 +968,10 @@ test "a piece ends in the quietest moment, and a short rest goes along" {
     try std.testing.expectEqual(2850 * 16, pieceEnd(io, file, info, 0, 3000));
     try std.testing.expectEqual(info.frames(), pieceEnd(io, file, info, 0, 10_000));
     try std.testing.expectEqual(info.frames(), pieceEnd(io, file, info, 0, 9_500));
+    // No real recording has this rate, but its header can say so.
+    var fast = info;
+    fast.rate = 100_000_000;
+    try std.testing.expectEqual(100_000, pieceEnd(io, file, fast, 0, 1));
     // Always further, also where nothing is quiet and where a piece is shorter than a block.
     var at: usize = 0;
     while (at < info.frames()) {

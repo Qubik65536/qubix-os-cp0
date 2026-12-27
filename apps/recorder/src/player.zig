@@ -104,6 +104,8 @@ fn writeClip(io: std.Io, folder: Dir, clip: std.Io.File, name: []const u8, from_
     while (true) {
         const piece = source.next(&samples);
         if (piece.len == 0) break;
+        // The header has 32 bits for the size of the samples, and for that of all after its first 8 bytes.
+        if (size + 2 * piece.len > std.math.maxInt(u32) - (wav.header_size - 8)) return error.FileTooBig;
         try clip.writePositionalAll(io, wav.encode(piece, &bytes), wav.header_size + size);
         size += 2 * piece.len;
     }
@@ -371,6 +373,21 @@ test "each player has a clip of its own, and a file of the user stays" {
     try std.testing.expectEqual(1, try countClips(directory.dir));
     var read: [8]u8 = undefined;
     try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, ".playing.wav", &read));
+}
+
+test "a recording with a damaged rate can't be read, and leaves no clip" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try recordings.testFolder(&directory, &path_buffer);
+    var file = wav.header(recordings.rate, 4) ++ [4]u8{ 1, 0, 2, 0 };
+    file[27] |= 0x80;
+    try directory.dir.writeFile(io, .{ .sub_path = "damaged.wav", .data = &file });
+    var player: Player = .init(.{ .io = io, .rate = recordings.rate, .choice = .{ .player = .afplay }, .stand_in = &.{"none"} });
+    player.play(folder, "damaged", 0);
+    try std.testing.expectEqualStrings("The recording can't be read.", player.problem.?);
+    try std.testing.expectEqual(0, try countClips(directory.dir));
 }
 
 test "none plays silently, and a missing player says so" {

@@ -118,7 +118,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 | A text file has up to 180,480 bytes, for reading and for writing. | The memory for it is fixed. That is twice the longest transcript, so there is as much room again for notes. |
 | The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. With more, the text counts as cut short. |
 | The program has 5 seconds to end after it has closed its output. | Then it is stopped, as nothing more can come of it. |
-| WAV files with 16-bit PCM are shown, with one or two channels. | [kit/wav.zig](../../kit/wav.zig) reads no other format. The guide says how to [convert those of the official app](../../docs/1-using-qubix-os/6-apps/06-recorder.md#bring-recordings-from-the-official-app). |
+| WAV files with 16-bit PCM are shown, with one or two channels. | [kit/wav.zig](../../kit/wav.zig) reads no other format, and no header with an impossible sample rate. The guide says how to [convert those of the official app](../../docs/1-using-qubix-os/6-apps/06-recorder.md#bring-recordings-from-the-official-app). |
 | A new name has up to 200 bytes. | A file name has up to 255, and an ending and a number may follow. |
 
 ## When Something Fails

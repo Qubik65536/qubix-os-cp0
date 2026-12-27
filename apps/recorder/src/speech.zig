@@ -129,6 +129,11 @@ pub const Sound = struct {
     info: wav.Info,
     first: usize,
     frames: usize,
+
+    /// The bytes of its samples.
+    fn size(self: *const Sound) u64 {
+        return @as(u64, self.frames) * 2 * self.info.channels;
+    }
 };
 
 /// How much goes to the program at a time: a write as large as the room that a pipe has for sure
@@ -310,6 +315,8 @@ pub const Speech = struct {
     pub fn start(self: *Speech, sound: Sound) ?Outcome {
         self.cancel();
         const model_path = self.model() orelse return .missing_model;
+        // The program gets a header, which has 32 bits for this. No real sound of some minutes needs more.
+        if (sound.size() > std.math.maxInt(u32)) return .unreadable;
         self.sound = sound;
         self.sent = 0;
         self.has_all = false;
@@ -347,7 +354,7 @@ pub const Speech = struct {
         if (command.child.stdin == null) return;
         const info = self.sound.info;
         const frame_size = 2 * @as(usize, info.channels);
-        const size = self.sound.frames * frame_size;
+        const size: usize = @intCast(self.sound.size());
         const header = wav.headerOf(info.rate, info.channels, @intCast(size));
         while (self.sent < header.len + size) {
             switch (command.room()) {
@@ -563,6 +570,11 @@ test "the program gets the part of the sound, and the language only for a model 
     try std.testing.expect(std.mem.startsWith(u8, test_speech.text(), "-f - -of /dev/null -np -bs 1\n"));
     // Two samples from the second on, after a header that says so.
     try std.testing.expect(std.mem.indexOf(u8, test_speech.text(), " 100 97 116 97 4 0 0 0 2 0 3 0") != null);
+    // A header can't say this many.
+    const part = try place.sound();
+    defer part.file.close(io);
+    try std.testing.expectEqual(Outcome.unreadable, test_speech.start(.{ .file = part.file, .info = part.info, .first = 0, .frames = 1 << 31 }).?);
+    try std.testing.expect(!test_speech.isRunning());
     // English alone doesn't do for German.
     var places = place.places();
     places.settings = "speech-language de\n";

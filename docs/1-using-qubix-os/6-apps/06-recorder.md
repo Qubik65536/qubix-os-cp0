@@ -173,7 +173,7 @@ The originals stay as they are. `-n` leaves out a file whose name is already tak
 | `Cut short: the old text stays.` | You had a whole text already, and the new one isn't whole. Press **T** to try again. |
 | `No speech found: the old text stays.` | The program heard nothing this time. Try another model. |
 | `The end is left out: it is too long.` | A text has room for about an hour of speech, and its file for 180 KB with your notes. The rest of the recording still plays. If you have long notes in the file, move them to another one and press **T** to go on. |
-| `The recording can't be read.` | The file got shorter, or the card has a fault. Copy your recordings to a computer. |
+| `The recording can't be read.` | The file is damaged or got shorter, or the card has a fault. Copy your recordings to a computer. |
 | `The card is full: the take was saved.` | Recording has stopped, and what you had is saved. Delete files you don't need. |
 | `Recorder can't write to ~/recordings.` | Your user has to be able to write in this folder. |
 
