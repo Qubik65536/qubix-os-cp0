@@ -148,10 +148,10 @@ The signal of Public is narrow, so all of that power is in one small part of the
 | --- | --- | --- | --- |
 | The USA and Canada | A strong signal has to be wide, at least 500 kHz. A narrower one may only be very weak. | It sends Public with -8 dBm. | It is about a thousand times too strong, unless its user has an amateur radio licence. |
 | Australia | No narrow part may be stronger than 25 mW. | It sends Public with 7 dBm. | It is about 15 dB, or thirty times, too strong by our estimate. |
-| The EU | 500 mW may be sent in this part of the band, for 6 minutes an hour. | It sends with 22 dBm. | It fits. |
-| New Zealand | 1 W may be sent. | It sends with 22 dBm. | It fits. |
+| The EU | 500 mW may be sent in this part of the band, for 6 minutes an hour. | It sends with 22 dBm. | Its power fits. |
+| New Zealand | 1 W may be sent. | It sends with 22 dBm. | Its power fits. |
 
-Nobody has measured that app for us, and its makers may know more. Whoever sends has to decide.
+The table compares only the power inside the band. New Zealand also limits what a sender lets out beside the band, and nobody has measured that for the cap. Nobody has measured the app LoRa for us either, and its makers may know more. Whoever sends has to decide.
 
 **What you can do** in the USA, Canada and Australia:
 
@@ -173,10 +173,22 @@ So after 5 minutes in the app LoRa, Messages would still let you send for 6. **W
 
 An amateur radio licence of the USA or Canada allows much more power, for anyone who has passed its exam. Messages has a region for that: `N. America, Amateur`. **Choose it only when you have the licence.** Messages can't check it.
 
+**Check first whether Messages gives your call sign in a way that the rules accept.** It writes your name in plain letters in front of each text in Public, and does nothing else. Nobody has established that this is enough. If you aren't sure, stay in the region North America.
+
+| | The USA | Canada |
+| --- | --- | --- |
+| When | At the End of a Contact, and at Least Every 10 Minutes during It | At the Beginning, at the End, and at Least Every 30 Minutes |
+| How | In Morse code, in English speech, or, when the contact is in data or images, in one of the forms that the rules describe for these. | In English or French. |
+| Where It Stands | [97.119](https://www.law.cornell.edu/cfr/text/47/97.119) (b), and [97.309](https://www.law.cornell.edu/cfr/text/47/97.309) for the Codes of Data | [RBR-4](https://ised-isde.canada.ca/site/spectrum-management-telecommunications/en/licences-and-certificates/regulations-reference-rbr/rbr-4-standards-operation-radio-stations-amateur-radio-service), Section 9 |
+
+Neither rule mentions packets of LoRa. If you write to someone in another country, check that too: the USA limits such contacts for some kinds of signal, such as spread spectrum ([97.311](https://www.law.cornell.edu/cfr/text/47/97.311)).
+
+When you have checked all that:
+
 - **Public over LoRa** sends with 22 dBm instead of -8 dBm. In open air that reaches up to thirty times as far, and the official app fits too.
 - **Write only to other amateurs in Public.** They need a licence even when they answer with little power. Someone who writes to you with the app LoRa needs one too, also while you only listen. In the region North America two people without a licence can write to each other: that is another rule, with very little power.
 - **Your name has to start with your call sign,** such as `W1ABC` or `W1ABC Ada`. It goes out with each text, also with one that waits while you change your name. Without one Messages says `Your name needs a call sign.` It only looks whether the name has the form of a call sign. That gives nobody a licence, and doesn't check whose it is.
-- **When you have to give your call sign** depends on the country. In the USA it is at the end of a contact, and at least every 10 minutes during it. In Canada it is at the beginning, at the end, and at least every 30 minutes. Messages puts it in front of every text in Public. Whether that is enough is for you to decide: neither rule mentions texts like these.
+- **Messages doesn't remind you** when your call sign is due. It only goes out with a text.
 - **Use no more power than the contact needs.** That is a rule in the USA. Messages and the app LoRa have only 22 dBm here, so where less is enough, choose the region North America. Then Public sends with -8 dBm, and both of you use Messages.
 - **Private channels, voice and Sub-GHz stay as in North America.** Amateurs may not hide what they say, and private channels are encrypted. So they keep to the rules for everyone.
 - Amateurs have to accept others on this band, and may not disturb its first users. Around White Sands in New Mexico and Texas they may not use it.
