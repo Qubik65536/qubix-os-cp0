@@ -1865,7 +1865,7 @@ if [ "$1" = -tqq ]; then [ ! -e "$2/damaged" ]; exit; fi
 from=$2; shift 2; status=0
 while [ "$1" != -d ]; do
   found=no
-  for file in $(cd "$from" && ls -d $1 2>/dev/null); do found=yes; mkdir -p "$FAKE/out/$(dirname "$file")"; cp "$from/$file" "$FAKE/out/$file"; done
+  for file in $(cd "$from" && ls -d $1 2>/dev/null); do found=yes; mkdir -p "$FAKE/out/$(dirname "$file")"; cp -R "$from/$file" "$FAKE/out/$file"; done
   [ $found = yes ] || status=11
   shift
 done
@@ -1995,6 +1995,53 @@ exec /bin/mv "$@"|} );
       Files.remove (at (folder @ [ "build" ]));
       ignore (ice [ "install"; at [ "nothing" ] ]);
       version "it is moved away" "2";
+      (* A list that was cut would give files of the dictionary to the user, and then the user's to the dictionary. *)
+      let list = at (folder @ [ "rime-ice.files" ]) in
+      let whole = Files.read list in
+      let lines = String.split_on_char '\n' (String.trim whole) in
+      let of_older = String.concat "\n" (List.filter (fun line -> line.[0] <> '#') lines) ^ "\n" in
+      check "the list says how long it is" (List.nth lines (List.length lines - 1) = Printf.sprintf "# These are all %d files." (List.length lines - 1));
+      let without_schema text = Commands.replace_all [ ("build/rime_ice.schema.yaml\n", "") ] text in
+      List.iter
+        (fun (what, text) ->
+          Files.write list text;
+          List.iter
+            (fun arguments ->
+              let label = Printf.sprintf "%s, %s" what (List.hd arguments) in
+              let said, status = ice arguments in
+              check (Printf.sprintf "%s: %S" label said) (status = 1 && Str_find.contains said "rime-ice.files" && Str_find.contains said "is damaged" && Str_find.contains said "Nothing has changed.");
+              version label "2";
+              stays label;
+              check (label ^ ": the list stays") (Files.read list = text))
+            [ [ "remove" ]; [ "remove" ]; [ "install"; at [ "one" ] ] ])
+        [
+          ("an empty list", ""); ("a list without its end", String.sub whole 0 (String.length whole / 2)); ("a list without the schema", without_schema whole);
+          ("an older list without the schema", without_schema of_older); ("an older list without its end", String.sub of_older 0 (String.length of_older - 4));
+        ];
+      Sys.remove list;
+      Unix.symlink "nowhere" list;
+      is "a list that leads nowhere" "it isn't clear which of them you added" (ice [ "remove" ]);
+      stays "and the user's files stay";
+      Sys.remove list;
+      (* Rime-ice has a folder where the user has a file, and the other way round. *)
+      Files.write list of_older;
+      put [ "one"; "lua"; "completion"; "words.lua" ] "1";
+      put (folder @ [ "lua"; "completion" ]) "mine";
+      fails "a folder in the place of a file" "in the place of your file lua/completion";
+      check "the file is where it was" (read [ "lua"; "completion" ] = "mine");
+      Sys.remove (at (folder @ [ "lua"; "completion" ]));
+      Files.remove (at [ "one"; "lua"; "completion" ]);
+      put [ "one"; "lua"; "extra" ] "1";
+      put (folder @ [ "lua"; "extra"; "deep"; "mine.lua" ]) "mine";
+      fails "a file in the place of a folder" "in the place of your file lua/extra/deep/mine.lua";
+      check "the folder is where it was" (read [ "lua"; "extra"; "deep"; "mine.lua" ] = "mine");
+      Files.remove (at (folder @ [ "lua"; "extra" ]));
+      Sys.remove (at [ "one"; "lua"; "extra" ]);
+      (* A whole list of an older version is as good. *)
+      is "an update with an older list" "Rime-ice is in use now." (install "one");
+      version "after the older list" "1";
+      stays "after the older list";
+      is "back to the second" "Rime-ice is in use now." (install "two");
       is "remove" "Rime-ice is gone." (ice [ "remove" ]);
       check "it is gone" (read [ "build"; "default.yaml" ] = "nothing" && read [ "LICENSE" ] = "nothing" && read [ "lua"; "2.lua" ] = "nothing");
       stays "what the user added is still there";

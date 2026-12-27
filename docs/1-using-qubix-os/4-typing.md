@@ -142,7 +142,8 @@ type it once more: the command first brings the dictionary from before back.
 
 The dictionary is in `~/.local/share/qubix/rime`. Its folders `build`, `lua`, `opencc` and `en_dicts` are replaced by an update, and changes in their files are
 lost. Files that you add there stay, and so do `custom_phrase.txt` and the words that you taught it. If the command can't tell which files are yours, it says so
-and changes nothing. If you installed Rime-ice with the
+and changes nothing. That happens when its list `rime-ice.files` is damaged, or when the new dictionary has a folder where you have a file. The message says what to do.
+If you installed Rime-ice with the
 first release of Qubix OS, 0.1.0, copy your own files out of the four folders before you update it.
 
 ### With a Computer

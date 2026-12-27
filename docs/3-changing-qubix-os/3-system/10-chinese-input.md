@@ -107,13 +107,14 @@ Rime-ice is in `~/.local/share/qubix/rime`. `qubix rime-ice` manages these place
 
 | Place | What Happens to It |
 | --- | --- |
-| `build`, `lua`, `opencc`, `en_dicts` and `LICENSE` | They are replaced as a whole. `rime-ice.files` lists which files came with the dictionary. Any other file there is the user's, and is taken along. A Rime-ice from before this list has none, so its first update replaces these folders completely. |
+| `build`, `lua`, `opencc`, `en_dicts` and `LICENSE` | They are replaced as a whole. `rime-ice.files` lists which files came with the dictionary, and says at its end how many they are. Any other file there is the user's, and is taken along. A Rime-ice from before this list has none, so its first update replaces these folders completely. |
 | `custom_phrase.txt` | It comes with the first installation, and is never changed after that. |
 | `*.userdb`, with the Learned Words, and Everything Else | It isn't touched. |
 
 An installation prepares the new dictionary in a folder beside this one. Then the old parts move to `rime-ice.old` there, and the new ones to their places. The
 file `moved-out` marks the moment in between and names the old parts, so the script knows after an interruption which of them to put back, also when
-putting them back was interrupted. If the list or a folder can't be read, it isn't clear which files are the user's, and the script stops before anything moves. A change that the user made *in* a file of the dictionary is lost with an update.
+putting them back was interrupted. If the list or a folder can't be read, it isn't clear which files are the user's, and the script stops before anything moves.
+It does the same when the list isn't whole, that is without the schema of Rime-ice or without its last line, and when a file of the user and a folder of the new dictionary have the same place. A change that the user made *in* a file of the dictionary is lost with an update.
 
 On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
 and the Chinese font are listed in the [README](../../../README.md#licence).

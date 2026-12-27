@@ -46,20 +46,49 @@ files_in() {
 # The lines of the file $2 that aren't in the file $1. grep answers 1 when there is none, and more when it couldn't read or write.
 lines_beside() { grep -vxF -f "$1" "$2" || [ $? = 1 ]; }
 
+# The last line of a list with this many files. A list that was cut can't have it.
+end_of_list() { echo "# These are all $1 files."; }
+
+# Whether nothing is missing from the list. Rime-ice always has this schema, so a list without it was damaged. A list from an
+# older version of this script has no last line of its own, and ends with the licence.
+is_whole() {
+  grep -qxF build/rime_ice.schema.yaml "$list" || return 1
+  last=$(tail -n 1 "$list") || return 1
+  [ "$last" = LICENSE ] || [ "$last" = "$(end_of_list $(($(wc -l <"$list") - 1)))" ]
+}
+
 # The files there that the user added. A Rime-ice without a list is from an older version of this script, which can't tell.
 added() {
-  if [ -e "$list" ]; then files_in "$folder" >"$work/there" && lines_beside "$list" "$work/there"
+  if [ -e "$list" ] || [ -L "$list" ]; then files_in "$folder" >"$work/there" && lines_beside "$list" "$work/there"
   elif ! is_there; then files_in "$folder"; fi
 }
 
 # Whoever doesn't know which files are the user's must not move any.
 find_added() {
   added >"$work/added" || fail "The files in $folder, or the list rime-ice.files there, can't be read, so it isn't clear which of them you added. Nothing has changed."
+  if { [ -e "$list" ] || [ -L "$list" ]; } && ! is_whole; then
+    fail "The list rime-ice.files in $folder is damaged, so it isn't clear which of the files there you added. Nothing has changed. Copy your own files from $folder to another place, delete the list, and try again. Everything in build, lua, opencc and en_dicts counts as Rime-ice then."
+  fi
+}
+
+# Whether the folder $1 has a folder in the place of the file $2, or a file in the place of a folder above it.
+collides() {
+  if [ -d "$1/$2" ]; then return 0; fi
+  above=$(dirname "$2")
+  while [ "$above" != . ]; do
+    if { [ -e "$1/$above" ] || [ -L "$1/$above" ]; } && [ ! -d "$1/$above" ]; then return 0; fi
+    above=$(dirname "$above")
+  done
+  return 1
 }
 
 # Copies the files of the user from the managed places into the same places of another folder.
 take_along() {
   while IFS= read -r path; do
+    # cp would put the file into the folder, where nothing looks for it.
+    if collides "$1" "$path"; then
+      fail "Rime-ice has a folder in the place of your file $path, or a file in the place of its folder. Nothing has changed. Move yours to another place, and try again."
+    fi
     { mkdir -p "$1/$(dirname "$path")" && cp -pP "$folder/$path" "$1/$path"; } || return 1
   done <"$work/added"
 }
@@ -153,6 +182,7 @@ install_from() {
   take_along "$new" || fail "The files that you added couldn't be copied. The disk may be full. Nothing has changed."
   # A file of the user with the name of one of the dictionary stays the user's.
   lines_beside "$work/added" "$work/files" >"$new/rime-ice.files" || fail "The list of the new files couldn't be written. The disk may be full. Nothing has changed."
+  end_of_list $(($(wc -l <"$new/rime-ice.files"))) >>"$new/rime-ice.files" || fail "The list of the new files couldn't be written. The disk may be full. Nothing has changed."
   swap "$new" || fail "The new dictionary couldn't be put in place, so the one from before is back."
   if ! [ -e "$folder/custom_phrase.txt" ] && [ -e "$new/custom_phrase.txt" ]; then
     mv "$new/custom_phrase.txt" "$folder/"
