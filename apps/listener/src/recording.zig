@@ -37,6 +37,8 @@ pub const Pulses = struct {
     khz: u32 = 0,
     durations: [max_pulses]u16 = undefined,
     count: usize = 0,
+    /// The line has more of them.
+    is_cut: bool = false,
 
     pub fn slice(self: *const Pulses) []const u16 {
         return self.durations[0..self.count];
@@ -80,8 +82,12 @@ pub fn parseLine(raw: []const u8) error{BadLine}!?Line {
     if (std.mem.eql(u8, kind, "pulses")) {
         var pulses: Pulses = .{ .khz = parseMhz(words.next() orelse return error.BadLine) orelse return error.BadLine };
         while (words.next()) |word| {
-            if (pulses.count == max_pulses) break;
-            pulses.durations[pulses.count] = std.fmt.parseInt(u16, word, 10) catch return error.BadLine;
+            const duration = std.fmt.parseInt(u16, word, 10) catch return error.BadLine;
+            if (pulses.count == max_pulses) {
+                pulses.is_cut = true;
+                continue;
+            }
+            pulses.durations[pulses.count] = duration;
             pulses.count += 1;
         }
         return .{ .pulses = .{ .ms = ms, .pulses = pulses } };
@@ -105,6 +111,8 @@ pub const Recording = struct {
     /// How long one pass takes: the last time and one step more, which together can be longer than
     /// the largest time of a row.
     duration_ms: u64 = 0,
+    /// Bursts with more pulses than are kept.
+    cut_bursts: usize = 0,
 
     /// Checks every line, so that playback never meets a broken one.
     pub fn init(text: []const u8) error{ BadLine, NoChannels, TimeGoesBack, Empty }!Recording {
@@ -129,6 +137,7 @@ pub const Recording = struct {
                         else => unreachable,
                     };
                     if (last) |previous| if (ms < previous) return error.TimeGoesBack;
+                    if (line == .pulses and line.pulses.pulses.is_cut) recording.cut_bursts += 1;
                     if (line == .rssi) {
                         if (line.rssi.count != recording.channel_count) return error.BadLine;
                         if (last != ms) before_last = last;

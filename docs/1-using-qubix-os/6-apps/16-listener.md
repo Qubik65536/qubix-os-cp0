@@ -18,7 +18,7 @@ there. It only receives.
 
 ### See Whether Something Is Sending
 
-1. Turn the device off. Screw the 433 MHz antenna to the CC1101 cap, plug the cap in, and turn the device on.
+1. Turn the device off. Screw the 433 MHz antenna to the CC1101 Cap (`Cap-CC1101`), put the cap on, and turn the device on.
 2. Open Listener. **Levels** shows six channels. A longer bar is a stronger signal. The mark is the strongest
    signal of the last 10 seconds.
 3. Let something harmless of your own send beside the device, such as a wireless doorbell or a weather sensor for 433 MHz. The bar of its channel
@@ -34,9 +34,11 @@ Press **Enter**. The file is in `~/sub-ghz`.
 
 | What You See | What to Do |
 | --- | --- |
-| `There is no radio.` | Turn the device off, plug in the CC1101 cap, and start again. |
-| `The radio doesn't answer.` | See whether the cap sits firmly, then open Listener again. |
-| `Another app uses the cap.` | Only one app at a time can use the radio. Quit Messages in the [App Switcher](../3-home-screen.md#switch-between-apps), then open Listener again. |
+| `The CC1101 Cap isn't there.` | Turn the device off, put the cap on firmly, and start again. |
+| `This isn't the CC1101 Cap.` | Another cap is on the device. Turn the device off, and change it. |
+| `The cap has no power.` or `The cap can't be reached.` | The line below says why, and what to do. |
+| `The radio doesn't answer.` | Turn the device off, push the cap on firmly, and open Listener again. |
+| `The cap is in use.` | Only one app at a time can use the radio. Quit Messages in the [App Switcher](../3-home-screen.md#switch-between-apps), then open Listener again. |
 | `There are no bursts yet.` | No signal has been strong enough since you opened it. |
 | Scope has empty places. | Nothing was measured there, such as while another app was in front. |
 
@@ -45,7 +47,7 @@ Press **Enter**. The file is in `~/sub-ghz`.
 ## Good to Know
 
 - **Strength** is in dBm. The numbers are below zero: −50 is strong, and −95 is nearly nothing.
-- **Hardware:** Listener needs a [cap](../../glossary.md#on-the-device), the CC1101 cap. The name on the screen is `Sub-GHz`: radio below 1 GHz.
+- **Hardware:** Listener needs a [cap](../../glossary.md#on-the-device), the CC1101 Cap (`Cap-CC1101`). The name on the screen is `Sub-GHz`: radio below 1 GHz.
 - **It doesn't read** what the signals say.
 
 ## Not Yet

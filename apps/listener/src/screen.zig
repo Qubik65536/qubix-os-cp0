@@ -81,11 +81,18 @@ fn drawBar(bar: Bar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "listener-bursts";
 
+/// Why there is no radio: what is missing, what to do, and last a detail for who wants to look further.
+pub const Problem = struct {
+    title: []const u8 = "There is no radio.",
+    advice: []const u8 = "Turn the device off, then put on the CC1101 Cap (Cap-CC1101) with its antenna.",
+    detail: []const u8 = "",
+};
+
 pub const Listener = struct {
     io: std.Io,
     radio: Radio = .none,
-    /// Why there is no radio, for the screen, when more is known than that.
-    problem: ?[]const u8 = null,
+    /// Why there is no radio, for the screen.
+    problem: Problem = .{},
     /// The home folder, where readings are saved.
     home: []const u8 = "",
     real_clock: bool = false,
@@ -110,6 +117,9 @@ pub const Listener = struct {
     saved_len: usize = 0,
     save_error: ?anyerror = null,
     saved_left_ms: u32 = 0,
+    /// That only a part of the recording is played, for a moment.
+    part: []const u8 = "",
+    part_left_ms: u32 = 0,
     /// Ticks in a row in which the radio gave no sample.
     silent_ticks: u32 = 0,
     /// The result of the tour's example was seen, for the tests.
@@ -176,6 +186,12 @@ pub const Listener = struct {
         return self.radio == .cc1101 and self.silent_ticks >= lost_ticks;
     }
 
+    /// Says that something of the recording is left out.
+    pub fn sayPart(self: *Listener, text: []const u8) void {
+        self.part = text;
+        self.part_left_ms = saved_ms;
+    }
+
     pub fn tickInterval(self: *const Listener) ?u32 {
         return if (self.radio == .none) null else tick_ms;
     }
@@ -212,6 +228,7 @@ pub const Listener = struct {
             self.burst = null;
         };
         self.saved_left_ms -|= elapsed_ms;
+        self.part_left_ms -|= elapsed_ms;
     }
 
     fn writeReading(self: *const Listener, writer: *std.Io.Writer) !void {
@@ -392,8 +409,10 @@ pub const Listener = struct {
         if (self.channels().len == 0) {
             ui.title("Sub-GHz");
             ui.hint("Esc", "Back");
-            return ui.add(ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one." }));
+            const problem = self.problem;
+            return ui.add(ui.emptyState(problem.title, .{ .detail = problem.advice }).child(if (problem.detail.len > 0) ui.text(problem.detail).font(.small) else null));
         }
+        if (self.part_left_ms > 0) ui.notification(self.part);
         ui.title(switch (self.current) {
             .levels => "Sub-GHz / Levels",
             .scope => "Sub-GHz / Scope",
@@ -414,7 +433,7 @@ pub const Listener = struct {
         }
         // The log of bursts stays, whatever happened to the radio.
         if (self.isLost() and self.current != .bursts) {
-            return ui.add(ui.emptyState("The radio doesn't answer.", .{ .detail = "Check the CC1101 cap, then open Listener again." }));
+            return ui.add(ui.emptyState("The radio doesn't answer.", .{ .detail = "Turn the device off, and push the CC1101 Cap (Cap-CC1101) on firmly." }));
         }
         switch (self.current) {
             .levels => self.levels(ui),

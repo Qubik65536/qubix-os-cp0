@@ -15,9 +15,9 @@ Listener shows how strong radio signals are on six channels near 433 MHz. [Sourc
 - **Enter** saves what you see as a text file such as `reading-20261219-140730.txt`. If that fails, the line at the bottom says why,
   such as `Not Saved: ~/sub-ghz Is Read-Only`.
 - The time inside a file is in UTC. The name of the file and the list have the local time.
-- Without a radio the screen says what is missing: the power, the device file, or the right chip. A radio that is silent for 2
+- Without a radio the screen says what is missing and what to connect: the cap, another cap in its place, the power, or the device file. What the chip answered stands below, smaller. A radio that is silent for 2
   seconds gives `The radio doesn't answer.`. While another app has the cap it says so, and changes nothing on the cap.
-- In the emulator it doesn't look for a cap. A recording or `QUBIX_HARDWARE=real` changes that.
+- In the emulator it doesn't look for a cap. A recording or `QUBIX_HARDWARE=real` changes that. When a recording is too long to be played whole, the screen says so.
 
 ## Decisions
 

@@ -49,8 +49,8 @@ the driver reads levels and no data.
 
 ### Recordings
 
-A recording is a text file with `channels`, then lines such as `rssi <ms> …` and `pulses <ms> <MHz> …`. The app checks the whole file first, and plays it again
-from the start at its end.
+A recording is a text file with `channels`, then lines such as `rssi <ms> …` and `pulses <ms> <MHz> …`. The app checks the file first, and plays it again
+from the start at its end. When it is longer than the limits below, the app plays what fits, and the screen and `--check` say what is left out.
 
 ## Files and Settings
 
@@ -72,7 +72,8 @@ from the start at its end.
 
 ## When Something Fails
 
-- The screen says what is missing: the power, the SPI device, or the right chip, for example `Put dtparam=spi=on in /boot/firmware/config.txt and restart.`
+- The screen says what is missing: the cap, its power, or the SPI device, for example `Put dtparam=spi=on in /boot/firmware/config.txt and restart.` The versions `0x00` and `0xFF` mean that no cap is there, and
+  another one that it is another cap.
 - After 20 ticks without a sample, which is 2 s, it says `The radio doesn't answer.` and stops asking. The list of bursts stays.
 - A file that cannot be saved gives a line such as `Not Saved: ~/sub-ghz Is Read-Only`.
 - Behind other apps Listener is paused and measures nothing, but keeps the cap. Another app for a radio cap then says that it is in use. At the end the chip is switched off and the pins get their old values, also after a crash.
