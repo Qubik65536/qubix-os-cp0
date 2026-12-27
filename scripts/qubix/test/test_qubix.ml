@@ -1666,6 +1666,14 @@ esac|} );
       check "it says so, and nothing else" (Str_find.contains said "The default couldn't be saved" && not (Str_find.contains said "The default is"));
       ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
 
+      (* One word too many, or an empty one, changes nothing. *)
+      List.iter
+        (fun arguments ->
+          let said = is "too many words" [ "" ] 2 (asked arguments) in
+          check "it says how it is used" (Str_find.contains said "Usage: qubix");
+          check "nothing has changed" (there marker && there (config @ [ "launcher" ])))
+        [ [ "set"; "stock"; "--now"; "--help" ]; [ "set"; "stock"; "--now"; "" ]; [ "set"; "stock"; "" ]; [ "open"; "stock"; "" ]; [ "open"; "stock"; ""; "x" ]; [ "status"; ""; ""; "x" ]; [ "return"; "" ]; [ "begin"; ""; ""; "" ] ];
+
       let status state = is "status" [ "" ] 0 (asked ~state [ "status" ]) in
       check "status" (status "active" = "Running    Qubix\nNext Boot  Qubix\n" && status "ended" = "Running    None\nNext Boot  Qubix\n");
       List.iter

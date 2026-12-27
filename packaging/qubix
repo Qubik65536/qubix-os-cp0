@@ -214,13 +214,14 @@ if [ "${1:-}" = rime-ice ]; then
 fi
 if [ "${1:-}" != launcher ]; then usage; if [ $# = 0 ] || [ "$1" = help ]; then exit 0; else exit 2; fi; fi
 
-case "${2:-} ${3:-} ${4:-}" in
-"status  ")
+# With the number of words, so that one too many is refused before anything changes.
+case "$# ${2:-} ${3:-} ${4:-}" in
+"2 status  ")
   echo "Running    $(running)"
   echo "Next Boot  $(name_of "$(starts_with)")"
   cat "$reason" 2>/dev/null || true
   ;;
-"set qubix " | "set stock " | "set qubix --now" | "set stock --now")
+"3 set qubix " | "3 set stock " | "4 set qubix --now" | "4 set stock --now")
   if [ "$3" = stock ]; then need_stock; fi
   saved=no
   if begin_session; then
@@ -234,12 +235,12 @@ case "${2:-} ${3:-} ${4:-}" in
   elif [ $saved = yes ]; then echo "It applies on the next boot."; fi
   if [ $saved = no ]; then exit 1; fi
   ;;
-"open qubix " | "open stock ")
+"3 open qubix " | "3 open stock ")
   begin_session || no_session "$3"
   open_launcher "$3"
   ;;
 # For the services: at the start of a session, and at the end of Qubix.
-"begin  ")
+"2 begin  ")
   if [ "$(starts_with)" = qubix ]; then
     : >"$now"
     restore_light
@@ -247,7 +248,7 @@ case "${2:-} ${3:-} ${4:-}" in
     rm -f "$now"
   fi
   ;;
-"return  ") give_back ;;
+"2 return  ") give_back ;;
 *)
   usage >&2
   exit 2

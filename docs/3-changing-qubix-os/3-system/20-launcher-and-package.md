@@ -28,6 +28,8 @@ It applies on the next boot.
 | `qubix launcher set qubix` or `set stock` | It chooses the one that starts with the device. With `--now` it also opens it. |
 | `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. While a [test copy](#the-test-copy) has the screen, it refuses. |
 
+With a word too many, the command shows its usage and changes nothing.
+
 ## Decisions
 
 ### Switching the Default Launcher
