@@ -44,7 +44,7 @@ const Source = struct {
         const first: usize = @intCast(@min(from_ms * info.rate / 1000, info.frames()));
         return .{
             .io = io,
-            .file = try folder.openFile(io, wav_name, .{}),
+            .file = try kit.paths.openFile(io, folder, wav_name, .{}),
             .info = info,
             .gain = manner.gain,
             .frame = first,

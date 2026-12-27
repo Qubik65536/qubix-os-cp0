@@ -124,7 +124,7 @@ pub const Entry = struct {
 
 /// Reads the header of a recording. Null when it is not one this app can play.
 pub fn readInfo(io: std.Io, folder: Dir, file_name: []const u8) ?wav.Info {
-    const file = folder.openFile(io, file_name, .{}) catch return null;
+    const file = kit.paths.openFile(io, folder, file_name, .{}) catch return null;
     defer file.close(io);
     const size = file.length(io) catch return null;
     var head: [4096]u8 = undefined;
@@ -326,6 +326,8 @@ pub fn recover(io: std.Io, folder_path: []const u8) usize {
     while (iterator.next(io) catch null) |found| {
         const name = found.name;
         if (found_count == names.len or takeName(name) == null) continue;
+        // One that can't be a take needs no place.
+        if (found.kind != .file and found.kind != .unknown) continue;
         @memcpy(names[found_count][0..name.len], name);
         lengths[found_count] = name.len;
         found_count += 1;
@@ -334,9 +336,7 @@ pub fn recover(io: std.Io, folder_path: []const u8) usize {
     for (names[0..found_count], lengths[0..found_count]) |*name_buffer, length| {
         const part_name = name_buffer[0..length];
         // A link has the name, but it isn't a take.
-        const stat = folder.statFile(io, part_name, .{ .follow_symlinks = false }) catch continue;
-        if (stat.kind != .file) continue;
-        const file = folder.openFile(io, part_name, .{ .mode = .read_write, .follow_symlinks = false }) catch continue;
+        const file = kit.paths.openFile(io, folder, part_name, .{ .mode = .read_write, .follow_symlinks = false }) catch continue;
         defer file.close(io);
         if (!(file.tryLock(io, .exclusive) catch false)) continue;
         // The Recorder that had the lock may have saved the take before it let go.
@@ -450,7 +450,7 @@ pub fn readOutline(io: std.Io, folder_path: []const u8, name: []const u8, bars: 
     var file_name: [max_name + 8]u8 = undefined;
     const wav_name = std.fmt.bufPrint(&file_name, "{s}.wav", .{name}) catch return null;
     const info = readInfo(io, folder, wav_name) orelse return null;
-    const file = folder.openFile(io, wav_name, .{}) catch return null;
+    const file = kit.paths.openFile(io, folder, wav_name, .{}) catch return null;
     defer file.close(io);
     const frames = info.frames();
     if (frames == 0) return info;
@@ -1040,6 +1040,49 @@ test "all of a text says whose it is, and it then follows its recording or stays
         } else try std.testing.expectEqualStrings(text, try directory.dir.readFile(io, now, &Static.read));
         directory.dir.deleteFile(io, "a.txt") catch {};
     }
+}
+
+test "pipes in the folder keep nobody waiting, and the recordings beside them are listed" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const sound = wav.header(rate, 2) ++ [2]u8{ 1, 0 };
+    for ([_][]const u8{ "talk.wav", "note.wav", ".2026-12-20-140712.wav.part" }) |name| try directory.dir.writeFile(io, .{ .sub_path = name, .data = &sound });
+    try saveSample(folder, "note");
+    var paths: [3][160]u8 = undefined;
+    var pipes: [3][]const u8 = undefined;
+    for (&paths, &pipes, [_][]const u8{ "feed.wav", "talk.txt", ".2026-12-20-140711.wav.part" }) |*path, *pipe, name| pipe.* = try std.fmt.bufPrint(path, "{s}/{s}", .{ folder, name });
+    var test_pipes: kit.paths.TestPipes = try .make(io, &pipes);
+    try directory.dir.symLink(io, "feed.wav", "link.wav", .{});
+    try directory.dir.symLink(io, "talk.txt", "feed.txt", .{});
+    const Static = struct {
+        var transcript: transcripts.Transcript = .{};
+        var room: TextRoom = undefined;
+    };
+    const recovered = recover(io, folder);
+    test_list.read(io, folder);
+    const loaded = loadText(io, folder, "talk", &Static.transcript, &Static.room);
+    var bars: [outline_bars]u8 = undefined;
+    const outline = readOutline(io, folder, "feed", &bars);
+    const saved = saveText(io, folder, "talk", "new", null);
+    const renamed = rename(io, folder, "note", "talk", try look(io, folder, "note"), null);
+    try rename(io, folder, "talk", "speech", try look(io, folder, "talk"), null);
+    try test_pipes.expectNoWait();
+    try std.testing.expectEqual(1, recovered);
+    try std.testing.expectEqual(3, test_list.count);
+    for ([_][]const u8{ "talk", "note", "2026-12-20-140712" }) |name| {
+        const entry = &test_list.entries[test_list.find(name) orelse return error.NotListed];
+        try std.testing.expectEqual(std.mem.eql(u8, name, "note"), entry.has_transcript);
+    }
+    try std.testing.expectEqual(.other, loaded.kind);
+    try std.testing.expectEqual(null, outline);
+    try std.testing.expectError(error.TextChanged, saved);
+    try std.testing.expectError(error.PathAlreadyExists, renamed);
+    // The pipe is no text of the recording, so it stays.
+    try std.testing.expectEqual(.named_pipe, (try directory.dir.statFile(io, "talk.txt", .{})).kind);
 }
 
 test "a typed name loses its ending, and one that can't be a file is refused" {

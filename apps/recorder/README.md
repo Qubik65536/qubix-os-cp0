@@ -130,6 +130,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 - A `.txt` file is a transcript if one of its lines has times or the mark of an unfinished one, wherever that line is. An empty file is one too. Only this decides whether the list calls it notes, and whether T, N and D use it.
 - Any other `.txt` file of the user with the name of a recording is never touched. The screen says so, and asks for another name.
 - A `.txt` file over the limit isn't touched either. N and D then change only the recording, and a message says that the file stays.
+- Something else than an ordinary file, such as a named pipe or a link to one, is no recording and no transcript. It is never opened, as that could wait for ever.
 - Delete and a new name are for one certain recording and its text. If another program replaces or changes either of them before the answer, both stay and the folder is read again. The number, the size and the times of the sound's file are compared, and the content of the text. The text that Recorder itself saves meanwhile counts as the same.
 - A rename never replaces a file. If the transcript can't follow, the recording gets its old name back.
 - Without a player the time still runs, and a message says why there is no sound.

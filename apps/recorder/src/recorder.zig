@@ -1922,6 +1922,28 @@ test "long notes follow their recording, and a text file that is too large stays
     try std.testing.expectEqual(Static.text.len, (try folder.statFile(io, "a23.txt", .{})).size);
 }
 
+test "a pipe in the folder doesn't hold up the start, and the newest recording opens" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{"a"});
+    var paths: [2][300]u8 = undefined;
+    try directory.dir.deleteFile(io, "recordings/a.txt");
+    var pipes: kit.paths.TestPipes = try .make(io, &.{
+        try std.fmt.bufPrint(&paths[0], "{s}/feed.wav", .{recorder.folder()}),
+        try std.fmt.bufPrint(&paths[1], "{s}/a.txt", .{recorder.folder()}),
+    });
+    recorder.reopen();
+    // Something else can get the name of a recording that is open.
+    recorder.player.play(recorder.folder(), "feed", 0);
+    try pipes.expectNoWait();
+    try std.testing.expectEqualStrings("a", recorder.name().?);
+    try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
+}
+
 test "S plays faster, and Ctrl+C copies the text without its times" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});

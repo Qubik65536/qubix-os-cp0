@@ -75,7 +75,7 @@ const model_magic = 0x67676d6c;
 const many_languages_words = 51865;
 
 fn readModel(io: std.Io, path: []const u8) ?Model {
-    const file = Dir.cwd().openFile(io, path, .{}) catch return null;
+    const file = kit.paths.openFile(io, .cwd(), path, .{}) catch return null;
     defer file.close(io);
     var model: Model = .{ .size = file.length(io) catch return null };
     // The magic, and the numbers of words, of places, of states, of heads and of layers.

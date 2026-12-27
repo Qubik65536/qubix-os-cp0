@@ -295,7 +295,7 @@ pub const Transcriber = struct {
         self.is_replaced = false;
         if (self.speech.prepare(options.insist)) |outcome| return outcome;
         var path: [Dir.max_path_bytes]u8 = undefined;
-        const file = Dir.cwd().openFile(self.io, recordings.pathOf(folder_path, wanted, ".wav", &path) catch return .failed, .{}) catch return .failed;
+        const file = kit.paths.openFile(self.io, .cwd(), recordings.pathOf(folder_path, wanted, ".wav", &path) catch return .failed, .{}) catch return .failed;
         var head: [4096]u8 = undefined;
         // Before the first read, so that a change since then shows.
         const sound = recordings.soundOfFile(self.io, file) catch {
@@ -880,6 +880,18 @@ test "a text that goes on never gets longer than Recorder can read again" {
         try std.testing.expect(talk.load());
         try std.testing.expectEqual(before, test_version);
     }
+}
+
+test "a recording that is a pipe ends the work at once" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    try talk.init(says_length);
+    defer talk.directory.cleanup();
+    var path: [160]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(std.testing.io, &.{try std.fmt.bufPrint(&path, "{s}/feed.wav", .{talk.folder()})});
+    const outcome = test_transcriber.start(talk.folder(), "feed", .{});
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(speeches.Outcome.failed, outcome.?);
 }
 
 test "a recording that gets shorter ends the work, and isn't taken for silence" {
