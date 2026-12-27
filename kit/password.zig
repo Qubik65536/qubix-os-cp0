@@ -405,8 +405,8 @@ pub const Password = struct {
             if (count == 0) return .pending;
             if (room.ptr != &spill) self.said_length += count;
         }
-        const code = command.wait();
-        command.stop();
+        // Esc still works while sudo has said all and hasn't ended.
+        const code = command.ended() orelse return .pending;
         self.command = null;
         return self.finish(code);
     }
@@ -649,6 +649,28 @@ test "cancelling, leaving the front and closing overwrite what was typed" {
     try testing.expect(std.Io.Clock.awake.now(testing.io).toMilliseconds() - start < 3000);
     try expectWiped(&prompt);
     try testing.expectEqual(null, prompt.command);
+}
+
+test "sudo that has said all and doesn't end holds up neither a frame nor the end of the app" {
+    if (!supported) return error.SkipZigTest;
+    try fake.init("read line; exec 2>&-; touch started; exec sleep 9");
+    defer fake.directory.cleanup();
+    var prompt: Password = .{};
+    fake.open(&prompt);
+    typeText(&prompt, "some");
+    _ = press(&prompt, .enter);
+    const start = std.Io.Clock.awake.now(testing.io).toMilliseconds();
+    for (0..2000) |_| {
+        try testing.expectEqual(Password.Progress.pending, prompt.tick(5));
+        if (fake.directory.dir.access(testing.io, "started", .{})) |_| break else |_| try testing.io.sleep(.fromMilliseconds(5), .awake);
+    } else return error.TestTimedOut;
+    for (0..10) |_| {
+        try testing.expectEqual(Password.Progress.pending, prompt.tick(5));
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    try testing.expect(prompt.isChecking());
+    try testing.expectEqual(Password.Outcome.cancelled, press(&prompt, .esc));
+    try testing.expect(std.Io.Clock.awake.now(testing.io).toMilliseconds() - start < 5000);
 }
 
 test "a password as long as PAM takes goes through whole, and a longer one doesn't fit" {

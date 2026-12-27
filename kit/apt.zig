@@ -9,6 +9,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const exitCode = @import("command.zig").exitCode;
 const hardware = @import("hardware.zig");
 
 /// Runs a program as root, with its errors in English for reasonIn. sudo starts a program with few
@@ -192,33 +193,6 @@ pub fn spaceOf(folder: std.Io.Dir) ?Space {
 /// The bytes free on the disk of a folder, or null where the system doesn't say.
 pub fn freeSpace(folder: std.Io.Dir) ?u64 {
     return if (spaceOf(folder)) |space| space.free else null;
-}
-
-/// The browser and Windows have no waitpid.
-const has_signals = switch (builtin.os.tag) {
-    .windows, .freestanding, .wasi => false,
-    else => true,
-};
-
-/// How a program ended, or null while it runs: its exit code, or 255 after a signal.
-fn exitCode(pid: std.process.Child.Id) ?u8 {
-    if (!has_signals) return 255;
-    const W = std.posix.W;
-    var status: c_int = 0;
-    if (builtin.os.tag == .linux) {
-        const result = std.os.linux.waitpid(pid, &status, W.NOHANG);
-        switch (std.os.linux.errno(result)) {
-            .SUCCESS => if (result == 0) return null,
-            .INTR => return null,
-            else => return 255,
-        }
-    } else {
-        const result = std.c.waitpid(pid, &status, W.NOHANG);
-        if (result == 0 or (result < 0 and std.c.errno(result) == .INTR)) return null;
-        if (result < 0) return 255;
-    }
-    const bits: u32 = @bitCast(status);
-    return if (W.IFEXITED(bits)) W.EXITSTATUS(bits) else 255;
 }
 
 /// Whether a program still holds the lock on a job's log.

@@ -5,6 +5,9 @@
 //! A `Job` runs a command to its end within a time limit and keeps its output, for commands
 //! that answer once, such as `iw dev wlan0 scan`. Neither allocates nor starts a thread.
 //!
+//! The end of a program's output and the end of the program are two events. A program can close its
+//! output and go on, so `read` tells the one, and `ended` the other.
+//!
 //! The program's standard output never goes to the app's own: in the emulator that carries
 //! the app's protocol. What is not asked for goes to /dev/null.
 
@@ -15,6 +18,60 @@ const File = std.Io.File;
 
 /// Windows has no poll for pipes, so a read there waits up to this long for data.
 const windows_wait_ms = 1;
+
+/// Windows ends a program at once, and the browser runs none.
+const has_signals = switch (builtin.os.tag) {
+    .windows, .freestanding, .wasi => false,
+    else => true,
+};
+
+/// How long a program has to end once it was asked to, before it is killed. The system gives an app
+/// that it closes one second, and what the app runs must end within that.
+const patience_ms = 700;
+/// How long a killed program is waited for. One that waits for the hardware goes only after that.
+const killed_ms = 100;
+
+/// How a program ended, or null while it runs: its exit code, or 255 after a signal. The system
+/// forgets the program with the first answer, so ask no more after that.
+pub fn exitCode(pid: std.process.Child.Id) ?u8 {
+    if (!has_signals) return 255;
+    const W = std.posix.W;
+    var status: c_int = 0;
+    if (builtin.os.tag == .linux) {
+        const result = std.os.linux.waitpid(pid, &status, W.NOHANG);
+        switch (std.os.linux.errno(result)) {
+            .SUCCESS => if (result == 0) return null,
+            .INTR => return null,
+            else => return 255,
+        }
+    } else {
+        const result = std.c.waitpid(pid, &status, W.NOHANG);
+        if (result == 0 or (result < 0 and std.c.errno(result) == .INTR)) return null;
+        if (result < 0) return 255;
+    }
+    const bits: u32 = @bitCast(status);
+    return if (W.IFEXITED(bits)) W.EXITSTATUS(bits) else 255;
+}
+
+/// The programs that nobody waits for any more, or 0. Linux keeps the entry of an ended program until
+/// this one asks for it.
+var left_behind: [16]std.atomic.Value(i32) = @splat(.init(0));
+
+fn leaveBehind(pid: std.process.Child.Id) void {
+    if (!has_signals) return;
+    for (&left_behind) |*slot| if (slot.cmpxchgStrong(0, pid, .acq_rel, .monotonic) == null) return;
+}
+
+/// Asks for those that have ended meanwhile.
+fn clearLeftBehind() void {
+    if (!has_signals) return;
+    for (&left_behind) |*slot| {
+        const pid = slot.load(.monotonic);
+        // Another thread may have taken it.
+        if (pid == 0 or slot.cmpxchgStrong(pid, 0, .acq_rel, .monotonic) != null) continue;
+        if (exitCode(pid) == null) leaveBehind(pid);
+    }
+}
 
 /// Whether a read from the pipe would return at once: with data, or with its end.
 fn isReadable(file: File) bool {
@@ -66,6 +123,8 @@ fn readNow(io: std.Io, file: File, buffer: []u8) error{EndOfStream}!usize {
 pub const Command = struct {
     io: std.Io,
     child: std.process.Child,
+    /// How it ended, once `ended` or `wait` knows.
+    code: u8 = 255,
 
     pub const Options = struct {
         /// A pipe to the program's standard input, for `write`.
@@ -82,6 +141,7 @@ pub const Command = struct {
     /// Starts a program. error.FileNotFound says that no program has that name, so that the
     /// screen can say what to install.
     pub fn start(io: std.Io, argv: []const []const u8, options: Options) std.process.SpawnError!Command {
+        clearLeftBehind();
         return .{
             .io = io,
             .child = try std.process.spawn(io, .{
@@ -138,28 +198,95 @@ pub const Command = struct {
         self.child.stdin = null;
     }
 
-    /// Ends the program at once and closes its pipes. Doing it twice is harmless.
-    pub fn stop(self: *Command) void {
-        self.closeInput();
-        // Before the signal: a program such as ffmpeg looks at that only after its write, and into a
-        // full pipe that nobody reads the write never ends.
-        for ([_]*?File{ &self.child.stdout, &self.child.stderr }) |pipe| {
+    fn closePipes(self: *Command) void {
+        for ([_]*?File{ &self.child.stdin, &self.child.stdout, &self.child.stderr }) |pipe| {
             if (pipe.*) |open| open.close(self.io);
             pipe.* = null;
         }
-        self.child.kill(self.io);
     }
 
-    /// Waits for the program to end, once its output has ended, and returns its exit code:
-    /// 255 when a signal ended it.
+    /// How the program ended, or null while it runs: its exit code, or 255 when a signal ended it. This
+    /// never waits. It closes the pipes of a program that has ended, so read the output to its end first.
+    pub fn ended(self: *Command) ?u8 {
+        const id = self.child.id orelse return self.code;
+        if (builtin.os.tag == .windows) {
+            const no_time: std.os.windows.LARGE_INTEGER = 0;
+            if (std.os.windows.ntdll.NtWaitForSingleObject(id, .FALSE, &no_time) != std.os.windows.NTSTATUS.WAIT_0) return null;
+            return self.wait();
+        }
+        self.code = exitCode(id) orelse return null;
+        self.child.id = null;
+        self.closePipes();
+        return self.code;
+    }
+
+    /// Lets go of a program that ends by itself, and closes its pipes. Nobody waits for it.
+    pub fn leave(self: *Command) void {
+        self.closePipes();
+        if (self.ended() != null) return;
+        // Windows can't ask later, so the program ends there.
+        if (!has_signals) return self.child.kill(self.io);
+        leaveBehind(self.child.id.?);
+        self.child.id = null;
+    }
+
+    fn endsWithin(self: *Command, limit_ms: i64) bool {
+        const end_ms = std.Io.Clock.awake.now(self.io).toMilliseconds() + limit_ms;
+        while (self.ended() == null) {
+            if (std.Io.Clock.awake.now(self.io).toMilliseconds() >= end_ms) return false;
+            self.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        }
+        return true;
+    }
+
+    /// Closes the pipes and asks the program to end, without waiting. False when it can't be asked, as
+    /// it runs as another user.
+    fn askToEnd(self: *Command) bool {
+        // Before the signal: a program such as ffmpeg looks at that only after its write, and into a
+        // full pipe that nobody reads the write never ends.
+        self.closePipes();
+        const pid = self.child.id orelse return true;
+        if (!has_signals) {
+            self.child.kill(self.io);
+            return true;
+        }
+        std.posix.kill(pid, .TERM) catch |err| return err != error.PermissionDenied;
+        return true;
+    }
+
+    /// Kills the program without waiting for it.
+    fn killAndLeave(self: *Command) void {
+        if (has_signals) if (self.child.id) |pid| std.posix.kill(pid, .KILL) catch {};
+        self.leave();
+    }
+
+    /// Kills the program, which leaves it no time to put anything back.
+    pub fn kill(self: *Command) void {
+        self.closePipes();
+        const pid = self.child.id orelse return;
+        if (!has_signals) return self.child.kill(self.io);
+        std.posix.kill(pid, .KILL) catch {};
+        if (!self.endsWithin(killed_ms)) self.leave();
+    }
+
+    /// Ends the program and closes its pipes. One that doesn't end within `patience_ms` is killed. Doing
+    /// it twice is harmless.
+    pub fn stop(self: *Command) void {
+        if (!self.askToEnd()) return self.leave();
+        if (!self.endsWithin(patience_ms)) self.kill();
+    }
+
+    /// Waits for the program to end, however long that takes, and returns its exit code: 255 when a
+    /// signal ended it. A frame asks `ended` instead, also after the end of the output.
     pub fn wait(self: *Command) u8 {
-        if (!self.isRunning()) return 255;
+        if (!self.isRunning()) return self.code;
         self.closeInput();
         const term = self.child.wait(self.io) catch return 255;
-        return switch (term) {
+        self.code = switch (term) {
             .exited => |code| code,
             else => 255,
         };
+        return self.code;
     }
 };
 
@@ -178,8 +305,10 @@ pub const Job = struct {
     command: ?Command = null,
     /// See the same option of a command.
     own_group: bool = false,
-    /// When the command is stopped, in milliseconds of the awake clock.
+    /// When the command is stopped, or killed once it was asked to end, in milliseconds of the awake clock.
     deadline_ms: i64 = 0,
+    /// The outcome of a command that was asked to end and hasn't yet.
+    given_up: ?Outcome = null,
     has_output: bool = false,
     has_errors: bool = false,
     /// The outcome is known and not yet reported by `finished`.
@@ -232,6 +361,7 @@ pub const Job = struct {
         self.errors_length = 0;
         self.code = 0;
         self.is_done = false;
+        self.given_up = null;
         self.command = Command.start(self.io, argv, .{ .input = input != null, .errors = true, .own_group = self.own_group }) catch |err| {
             self.end(if (err == error.FileNotFound) .missing else .failed);
             return true;
@@ -248,12 +378,15 @@ pub const Job = struct {
     }
 
     fn end(self: *Job, outcome: Outcome) void {
-        if (self.command) |*command| {
-            if (outcome == .exited) self.code = command.wait() else command.stop();
-        }
         self.command = null;
         self.outcome = outcome;
         self.is_done = true;
+    }
+
+    /// Asks the command to end. `finished` looks for that, as a frame must not wait for it.
+    fn giveUp(self: *Job, outcome: Outcome) void {
+        self.given_up = outcome;
+        self.deadline_ms = if (self.command.?.askToEnd()) self.now() + patience_ms else 0;
     }
 
     /// Reads what the command has written, without waiting.
@@ -267,7 +400,7 @@ pub const Job = struct {
                     self.has_output = false;
                     break;
                 };
-                if (extra > 0) return self.end(.failed);
+                if (extra > 0) return self.giveUp(.failed);
                 break;
             }
             const count = command.read(self.buffer[self.length..]) catch {
@@ -292,13 +425,18 @@ pub const Job = struct {
 
     /// True once, when the command has ended and its output can be read.
     pub fn finished(self: *Job) bool {
-        if (self.command != null) {
-            self.collect();
-            if (self.command != null) {
-                if (!self.has_output and !self.has_errors) {
-                    self.end(.exited);
-                } else if (self.now() >= self.deadline_ms) self.end(.timed_out);
-            }
+        if (self.command) |*command| {
+            if (self.given_up == null) self.collect();
+            const is_late = self.now() >= self.deadline_ms;
+            if (self.given_up) |outcome| {
+                if (command.ended() != null) self.end(outcome) else if (is_late) {
+                    command.killAndLeave();
+                    self.end(outcome);
+                }
+            } else if (if (self.has_output or self.has_errors) null else command.ended()) |code| {
+                self.code = code;
+                self.end(.exited);
+            } else if (is_late) self.giveUp(.timed_out);
         }
         if (!self.is_done) return false;
         self.is_done = false;
@@ -354,6 +492,84 @@ test "a job that takes too long is stopped, and one that says too much fails" {
     try std.testing.expectEqual(Job.Outcome.failed, job.outcome);
 }
 
+/// Asks until the job is finished, and gives the longest time that one question took.
+fn longestAnswer(job: *Job) !i64 {
+    var longest: i64 = 0;
+    for (0..2000) |_| {
+        const start = job.now();
+        const is_finished = job.finished();
+        longest = @max(longest, job.now() - start);
+        if (is_finished) return longest;
+        try job.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+test "a program that closes its output goes on, and its end is another event" {
+    if (!has_signals) return error.SkipZigTest;
+    var job: Job = .init(std.testing.io, &test_buffer);
+    // Its exit code comes later.
+    try std.testing.expect(job.start(&.{ "sh", "-c", "echo said; exec >&- 2>&-; sleep 1.5; exit 7" }, 10_000));
+    try std.testing.expect(try longestAnswer(&job) < 1000);
+    try std.testing.expectEqual(Job.Outcome.exited, job.outcome);
+    try std.testing.expectEqual(7, job.code);
+    try std.testing.expectEqualStrings("said\n", job.output());
+    // The limit holds for it too.
+    const start = job.now();
+    try std.testing.expect(job.start(&.{ "sh", "-c", "exec >&- 2>&-; exec sleep 5" }, 90));
+    try std.testing.expect(try longestAnswer(&job) < 1000);
+    try std.testing.expectEqual(Job.Outcome.timed_out, job.outcome);
+    try std.testing.expect(job.now() - start < 4000);
+    // So does the end of the app, or another choice of the user.
+    try std.testing.expect(job.start(&.{ "sh", "-c", "exec >&- 2>&-; exec sleep 5" }, 10_000));
+    try std.testing.io.sleep(.fromMilliseconds(50), .awake);
+    try std.testing.expect(!job.finished());
+    const cancelled = job.now();
+    job.cancel();
+    try std.testing.expect(job.now() - cancelled < 2000);
+    try std.testing.expect(!job.isRunning() and !job.finished());
+}
+
+test "a program that ignores the question to end is killed, and holds nobody up for long" {
+    if (!has_signals) return error.SkipZigTest;
+    const io = std.testing.io;
+    const deaf = [_][]const u8{ "sh", "-c", "trap '' TERM; echo ready; exec sleep 9" };
+    var job: Job = .init(io, &test_buffer);
+    try std.testing.expect(job.start(&deaf, 300));
+    const start = job.now();
+    try std.testing.expect(try longestAnswer(&job) < 1000);
+    try std.testing.expectEqual(Job.Outcome.timed_out, job.outcome);
+    try std.testing.expect(job.now() - start < 6000);
+
+    var command: Command = try .start(io, &deaf, .{});
+    const pid = command.child.id.?;
+    var buffer: [16]u8 = undefined;
+    while (try command.read(&buffer) == 0) try io.sleep(.fromMilliseconds(5), .awake);
+    const asked = job.now();
+    command.stop();
+    try std.testing.expect(job.now() - asked < 5000);
+    try std.testing.expectEqual(255, command.ended());
+    // It was waited for, so the system doesn't know it any more.
+    try std.testing.expectError(error.ProcessNotFound, std.posix.kill(pid, .CONT));
+}
+
+test "a program that is left ends by itself, and is waited for later" {
+    if (!has_signals) return error.SkipZigTest;
+    const io = std.testing.io;
+    var command: Command = try .start(io, &.{ "sleep", "0.05" }, .{});
+    const pid = command.child.id.?;
+    command.leave();
+    try std.testing.expect(!command.isRunning());
+    for (0..1000) |_| {
+        try io.sleep(.fromMilliseconds(5), .awake);
+        clearLeftBehind();
+        for (&left_behind) |*slot| {
+            if (slot.load(.monotonic) == pid) break;
+        } else break;
+    } else return error.TestTimedOut;
+    try std.testing.expectError(error.ProcessNotFound, std.posix.kill(pid, .CONT));
+}
+
 test "a program that waits to write and doesn't end on the signal is stopped too" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -387,6 +603,7 @@ test "a command is read without waiting, written to, and stopped" {
     try std.testing.expectEqual(0, command.wait());
     try std.testing.expect(!command.isRunning());
     command.stop();
+    try std.testing.expectEqual(0, command.ended());
 }
 
 test "a full pipe is told apart from one with room and from a closed one" {

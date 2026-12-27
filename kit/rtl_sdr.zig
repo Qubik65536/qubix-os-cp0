@@ -29,11 +29,12 @@ const max_errors = 1024;
 /// before it starts.
 const look_ms = 250;
 const hand_over_ms = 1200;
-/// How long a program has to end, less than the system gives an app that it closes, and how often it
-/// is asked.
+/// How long a program has to end, also after it has closed its output, less than the system gives an
+/// app that it closes, and how often it is asked.
 const patience_ms = 700;
 const ask_again_ms = 100;
 const max_name = 32;
+const has_signals = builtin.os.tag != .windows and builtin.os.tag != .freestanding;
 
 pub const Problem = enum {
     /// The program isn't installed.
@@ -107,6 +108,8 @@ pub const Receiver = struct {
     is_wanted: bool = false,
     has_data: bool = false,
     running_ms: u32 = 0,
+    /// For how long the output of a program that hasn't ended has been closed.
+    closed_ms: ?u32 = null,
     retry_left_ms: u32 = 0,
     errors: [max_errors]u8 = undefined,
     errors_length: usize = 0,
@@ -162,12 +165,10 @@ pub const Receiver = struct {
         if (std.mem.eql(u8, name, self.name)) std.Io.Dir.cwd().deleteFile(self.io, self.claim_buffer[0..self.claim_length]) catch {};
     }
 
-    /// Reads and drops what the program still writes. True once it has closed its output, as when it
-    /// ended.
-    fn hasEnded(command: *Command) bool {
+    /// Reads and drops what the program still writes, so that it can end.
+    fn drain(command: *Command) void {
         var buffer: [4096]u8 = undefined;
-        for (0..256) |_| if ((command.read(&buffer) catch return true) == 0) return false;
-        return false;
+        for (0..256) |_| if ((command.read(&buffer) catch return) == 0) return;
     }
 
     /// Ends the program and waits for it, so that the receiver is free afterwards. It is asked more
@@ -176,19 +177,16 @@ pub const Receiver = struct {
     fn halt(self: *Receiver) void {
         const command = if (self.command) |*running| running else return;
         defer self.command = null;
-        if (builtin.os.tag == .windows or builtin.os.tag == .freestanding) return command.stop();
+        if (!has_signals) return command.stop();
         const pid = command.child.id orelse return command.stop();
         var waited: u32 = 0;
         while (waited < patience_ms) : (waited += 10) {
             if (waited % ask_again_ms == 0) std.posix.kill(pid, .TERM) catch break;
-            if (hasEnded(command)) {
-                _ = command.wait();
-                return;
-            }
+            drain(command);
+            if (command.ended() != null) return;
             self.io.sleep(.fromMilliseconds(10), .awake) catch break;
         }
-        std.posix.kill(pid, .KILL) catch {};
-        command.stop();
+        command.kill();
     }
 
     /// Looks whether another app wants the receiver, or has let go of it.
@@ -212,6 +210,7 @@ pub const Receiver = struct {
     fn launch(self: *Receiver) void {
         self.errors_length = 0;
         self.running_ms = 0;
+        self.closed_ms = null;
         self.has_data = false;
         if (builtin.os.tag == .freestanding) return;
         self.command = Command.start(self.io, self.argv, .{ .errors = true }) catch |err| {
@@ -254,11 +253,14 @@ pub const Receiver = struct {
         return self.command != null and self.problem == null;
     }
 
-    /// The program has ended by itself: finds out why.
+    /// The program has closed its output, and so has ended by itself or is about to: finds out why.
     fn end(self: *Receiver) void {
         const command = if (self.command) |*running| running else return;
         self.collectErrors();
-        const code = command.wait();
+        const code = command.ended() orelse {
+            if (self.closed_ms == null) self.closed_ms = 0;
+            return;
+        };
         self.command = null;
         self.retry_left_ms = retry_ms;
         const worked = self.has_data or self.running_ms >= settled_ms;
@@ -295,6 +297,15 @@ pub const Receiver = struct {
         return count;
     }
 
+    /// A program that has closed its output and goes on gives nothing more. It is asked to end, and killed
+    /// after as much time again. `read` then notices the end.
+    fn hurry(self: *Receiver, elapsed_ms: u32) void {
+        const closed_ms = &(self.closed_ms orelse return);
+        closed_ms.* +|= elapsed_ms;
+        if (!has_signals or closed_ms.* < patience_ms) return;
+        std.posix.kill(self.command.?.child.id orelse return, if (closed_ms.* < 2 * patience_ms) .TERM else .KILL) catch {};
+    }
+
     pub fn tick(self: *Receiver, elapsed_ms: u32) void {
         if (!self.is_wanted) return;
         self.look(elapsed_ms);
@@ -307,6 +318,7 @@ pub const Receiver = struct {
         }
         self.running_ms +|= elapsed_ms;
         self.collectErrors();
+        self.hurry(elapsed_ms);
         if (self.running_ms >= settled_ms) self.problem = null;
     }
 };
@@ -381,6 +393,34 @@ test "it reads the output, notices the end and starts again" {
     receiver.stop();
     receiver.tick(retry_ms);
     try std.testing.expect(receiver.command == null);
+}
+
+test "a program that closes its output and goes on holds up no frame, and is ended" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // The second one doesn't hear the question.
+    for ([_][:0]const u8{ "exec >&- 2>&-; exec sleep 9", "trap '' TERM; exec >&- 2>&-; exec sleep 9" }) |script| {
+        var receiver: Receiver = .init(io, &.{ "sh", "-c", script });
+        receiver.start();
+        var buffer: [16]u8 = undefined;
+        for (0..1000) |_| {
+            const start = std.Io.Clock.awake.now(io).toMilliseconds();
+            receiver.tick(20);
+            _ = receiver.read(&buffer);
+            try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - start < 1000);
+            if (receiver.command == null) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+        } else return error.TestTimedOut;
+        try std.testing.expect(receiver.problem != null);
+        // Letting go of it takes no longer than a second either.
+        receiver.start();
+        receiver.stop();
+        receiver.start();
+        try io.sleep(.fromMilliseconds(100), .awake);
+        const start = std.Io.Clock.awake.now(io).toMilliseconds();
+        receiver.stop();
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - start < 5000);
+    }
 }
 
 test "the app that asked last has the receiver, and the other goes on after it" {

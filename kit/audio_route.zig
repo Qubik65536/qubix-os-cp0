@@ -155,7 +155,8 @@ pub const Route = struct {
         const command = if (self.asking) |*running| running else return;
         while (self.length < self.answer.len) {
             const count = command.read(self.answer[self.length..]) catch {
-                const code = command.wait();
+                // The programs may go on after their last word, and then the time for the answer counts.
+                const code = command.ended() orelse break;
                 self.asking = null;
                 self.known_ms = self.asked_ms;
                 self.sink = if (code == 0) .of(self.answer[0..self.length]) else .unknown;
@@ -316,11 +317,14 @@ test "an output that changes while something plays is noticed, and so is an answ
     try follow(&route, .own);
     try directory.dir.deleteFile(io, "answer");
     try follow(&route, .unknown);
-    // One that never answers.
-    route.sink = .own;
-    route.giveUp();
-    route.question = "exec sleep 9";
-    route.ask();
-    route.sink = .own;
-    try follow(&route, .unknown);
+    // One that never answers, and one that closes its output and stays.
+    for ([_][]const u8{ "exec sleep 9", "exec >&-; exec sleep 9" }) |stuck| {
+        route.giveUp();
+        route.question = stuck;
+        route.ask();
+        route.sink = .own;
+        const start = std.Io.Clock.awake.now(io).toMilliseconds();
+        try follow(&route, .unknown);
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - start < 5000);
+    }
 }

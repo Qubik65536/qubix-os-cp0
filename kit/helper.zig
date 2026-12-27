@@ -97,11 +97,8 @@ pub const Helper = struct {
     /// Starts a step. One that is still putting back what it changed is left to finish; steps
     /// that must not run at once hold a lock (see Keeper.lock).
     pub fn start(self: *Helper, io: std.Io, step: []const u8, options: Options) void {
-        if (self.command) |*command| {
-            command.closeInput();
-            // Its way back must not hold up the screen, and it needs nobody to wait for it.
-            if (command.child.stdout) |output| output.close(io);
-        }
+        // Its way back must not hold up the screen, and it needs nobody to wait for it.
+        if (self.command) |*command| command.leave();
         self.* = .{ .root = options.root, .given = options.given };
         if (!supported) return self.fail("This system can't do that.");
         var own: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -139,7 +136,8 @@ pub const Helper = struct {
         const command = if (self.command) |*running| running else return self.state;
         while (true) {
             const count = command.read(self.line[self.line_length..]) catch {
-                const code = command.wait();
+                // One that has said its last word can still be putting things back.
+                const code = command.ended() orelse return self.state;
                 self.command = null;
                 switch (self.state) {
                     .ending => self.state = .idle,

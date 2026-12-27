@@ -17,8 +17,8 @@ names are those of Zig. Each links to its source, which starts with an explanati
 
 | Helper | What It Does |
 | --- | --- |
-| [`kit.Job`](../../kit/command.zig) | It runs a command to its end within a time limit and keeps its output, such as `iw dev wlan0 scan`. `finished` says once that it has ended. |
-| [`kit.Command`](../../kit/command.zig) | It runs a program beside the app, such as `arecord`. Read and write a little on each tick. `stop` ends it. `room` says whether a write would wait, for a player that takes sound at its own speed. |
+| [`kit.Job`](../../kit/command.zig) | It runs a command to its end within a time limit and keeps its output, such as `iw dev wlan0 scan`. `finished` says once that it has ended. It never waits, also when the command closes its output and goes on. |
+| [`kit.Command`](../../kit/command.zig) | It runs a program beside the app, such as `arecord`. Read and write a little on each tick. `stop` asks it to end, and kills it after 700 ms. The end of its output isn't its own end: `ended` gives the exit code once it has gone, and never waits. `room` says whether a write would wait, for a player that takes sound at its own speed. |
 | [`kit.audio_route`](../../kit/audio_route.zig) | It says whether the sound comes from the device's own speaker or goes to headphones, so that your app can play more quietly there. Call `tick` while you play, as it can change. When it doesn't know, as with a USB sound card, treat it like headphones. |
 | [`kit.audio`](../../kit/audio.zig) | `Input` reads the microphone, and `Output` plays samples or a WAV file. Both use a program of the system: `parec` or `arecord`, and `pacat` or `aplay` on the device. `QUBIX_AUDIO_IN` and `QUBIX_AUDIO_OUT` choose another source or player, [for tries and tests](06-qubix-command.md#sample-hardware). |
 | [`kit.wav`](../../kit/wav.zig) | It reads and writes WAV files (16-bit PCM). |
