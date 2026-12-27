@@ -75,9 +75,10 @@ pub fn installArguments(apt: []const []const u8, path: []const u8) Arguments {
     return .init(&.{ apt, &.{ "install", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{path} });
 }
 
-/// Fetches the lists of packages again.
+/// Fetches the lists of packages again. Without this option apt says that all is well when it could
+/// fetch only some of them, or none, and goes on with the old ones.
 pub fn updateArguments(apt: []const []const u8) Arguments {
-    return .init(&.{ apt, &.{"update"}, &status_option });
+    return .init(&.{ apt, &.{ "update", "-o", "APT::Update::Error-Mode=any" }, &status_option });
 }
 
 /// Installs the newer versions of what is installed, and keeps the settings files that the user changed.
@@ -136,7 +137,7 @@ pub fn reasonIn(log: []const u8) anyerror {
     if (hasAny(log, &.{"Read-only file system"})) return error.ReadOnlyFileSystem;
     if (hasAny(log, &.{"dpkg was interrupted"})) return error.AptInterrupted;
     if (hasAny(log, &.{"does not match system"})) return error.WrongArchitecture;
-    if (hasAny(log, &.{ "Failed to fetch", "Unable to fetch", "Temporary failure resolving", "Could not resolve", "Could not connect" })) return error.CantFetch;
+    if (hasAny(log, &.{ "Failed to fetch", "Unable to fetch", "index files failed to download", "Temporary failure resolving", "Could not resolve", "Could not connect" })) return error.CantFetch;
     if (hasAny(log, &.{ "unmet dependencies", "held broken packages", "Unable to correct problems", "dependency problems" })) return error.BrokenDependencies;
     return error.AptFailed;
 }
@@ -296,6 +297,9 @@ test "the commands are lists of arguments, with root in one place" {
     const remove = removeArguments(&program, "pocket-dice");
     try testing.expectEqualStrings("remove", remove.slice()[5]);
     try testing.expectEqualStrings("pocket-dice", remove.slice()[remove.count - 1]);
+    const update = updateArguments(&program);
+    try testing.expectEqualStrings("update", update.slice()[5]);
+    try testing.expectEqualStrings("APT::Update::Error-Mode=any", update.slice()[7]);
 }
 
 test "no test and no emulator starts the real sudo or apt-get" {
@@ -339,6 +343,7 @@ test "apt's errors in plain words" {
         .{ "E: You don't have enough free space in /var/cache/apt/archives/.\n", error.NoSpaceLeft },
         .{ "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\n", error.AptInterrupted },
         .{ "Err:1 http://deb.example.org stable InRelease\n  Temporary failure resolving 'deb.example.org'\nE: Unable to fetch some archives, maybe run apt-get update\n", error.CantFetch },
+        .{ "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", error.CantFetch },
         .{ "The following packages have unmet dependencies:\n dice : Depends: libdice1 but it is not installable\nE: Unable to correct problems, you have held broken packages.\n", error.BrokenDependencies },
         .{ "dpkg: error processing archive x.deb (--unpack):\n package architecture (arm64) does not match system (armhf)\n", error.WrongArchitecture },
         .{ "E: Something new\n", error.AptFailed },

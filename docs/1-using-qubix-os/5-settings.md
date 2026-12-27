@@ -118,6 +118,11 @@ Some users need their password for this, such as a second one that you added. Se
 Don't turn the device off until they have ended. You may leave Settings meanwhile. A newer Qubix OS comes as a package:
 see [Update](1-install.md#update).
 
+- **`The lists are old. R tries again.`** Some lists of packages couldn't be fetched, so newer updates can be missing. Check the network, then press
+  **R**. You can still install what is listed.
+- **`The package lists are old.`** Nothing is listed, but that doesn't mean that everything is up to date. Check the network, then press **Enter**.
+- **`The First 200 of 205 Updates`** The list has room for 200. **Update All** installs all of them.
+
 ## Use the Device from a Computer
 
 ADB is a program on your computer that copies files to the device and runs commands there.

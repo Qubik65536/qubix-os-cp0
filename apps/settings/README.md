@@ -56,7 +56,8 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 
 ### Updates
 
-1. `apt-get update` runs as root and fetches the lists.
+1. `apt-get update` runs as root and fetches the lists. With `APT::Update::Error-Mode=any` it fails when it can't fetch one of them. Otherwise it would report success
+   and go on with the old ones.
 2. `apt-get -s upgrade` runs as the user. It only simulates, and each line `Inst <name>` is an update.
 3. After a question, `apt-get upgrade` or `apt-get install --only-upgrade <name>` runs as root.
 
@@ -77,7 +78,7 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 | --- | --- |
 | Networks in Range, Known Networks | 48, 40 |
 | Bluetooth Devices | 48 |
-| Updates in the List | 200 |
+| Updates in the List | 200, and the Title Says How Many There Are |
 | Password of a Network | 8 to 64 Characters |
 | Reading Networks, Scanning, Joining | 10, 20 and 45 Seconds |
 | Pairing, Connecting | 65 and 30 Seconds, Because a Person Must Answer |
@@ -89,6 +90,7 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 - A program that is missing, fails or takes too long ends the change, and the page says why.
 - Three wrong passwords or Esc end a change that needs root.
 - When the saved networks can't be read, Networks says so and keeps the ones it knew. Otherwise each would look new, and ask for its password again.
+- When some lists of packages can't be fetched, Updates still shows what the old ones have, says that they are old, and offers another try. It never says then that everything is up to date.
 - Without BlueZ the page of the devices says so. When the connection to D-Bus is lost, it is tried again every 5 seconds.
 - A value that cannot be saved says why, such as `The disk is full, so it isn't saved.`.
 

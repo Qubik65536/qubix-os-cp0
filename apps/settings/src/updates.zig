@@ -13,6 +13,7 @@ const log_name = stem ++ ".log";
 const poll_ms = 250;
 const count_ms = 60_000;
 const max_listed = 200;
+const old_text = "The lists are old. R tries again.";
 
 const Stage = enum {
     /// Nothing was looked for yet.
@@ -76,6 +77,8 @@ pub const Updates = struct {
     question_text: kit.Text(96) = .{},
     names: [max_listed]kit.Text(max_name) = undefined,
     total: usize = 0,
+    /// Some lists couldn't be fetched, so newer packages can be missing here.
+    is_old: bool = false,
     /// The number of the package to install, or null for all of them.
     chosen: ?usize = null,
     /// The first row is Update All, and the packages follow.
@@ -192,8 +195,16 @@ pub const Updates = struct {
         var tail: [4096]u8 = undefined;
         const text = self.run.said(&tail);
         self.closeLog();
-        if (code == 0) return self.count();
+        if (code == 0) {
+            if (self.stage == .fetching) self.is_old = false;
+            return self.count();
+        }
         const problem = kit.apt.reasonIn(text);
+        // One source that is gone must not keep the updates of the others away.
+        if (self.stage == .fetching and problem == error.CantFetch) {
+            self.is_old = true;
+            return self.count();
+        }
         if (problem == error.NoRoot and kit.apt.isOnlySudo(text)) {
             if (self.stage == .fetching) {
                 self.password.open(self.io, .{}, "Looking for updates needs your password.", .{});
@@ -264,7 +275,12 @@ pub const Updates = struct {
             self.ask();
             return .none;
         }
-        if (self.stage == .ready) _ = self.list.handleKey(event, self.rows());
+        if (self.stage != .ready) return .none;
+        if (self.is_old and event.key == .character and std.ascii.toLower(event.key.character) == 'r') {
+            if (!event.repeat) self.look();
+            return .none;
+        }
+        _ = self.list.handleKey(event, self.rows());
         return .none;
     }
 
@@ -291,6 +307,7 @@ pub const Updates = struct {
             .failed => return b.emptyState(b.format("{s}", .{self.message.get()}), .{ .detail = b.format("{s}", .{self.note.get()}) }),
             .ready => {},
         }
+        if (self.total == 0 and self.is_old) return b.emptyState("The package lists are old.", .{ .detail = "Some couldn't be fetched, so there can be updates. Check the network, then try again." });
         if (self.total == 0) return b.emptyState("Everything is up to date.", .{});
         var items: [5]kit.ui.ListItem = undefined;
         const all = self.rows();
@@ -301,8 +318,12 @@ pub const Updates = struct {
         else
             .{ .label = b.format("{s}", .{self.names[row - 1].get()}) };
         return b.column(.{
-            b.textf("{d} Update{s}", .{ self.total, if (self.total == 1) "" else "s" }).color(.highlight).paddingLeft(.small),
+            (if (self.total > max_listed)
+                b.textf("The First {d} of {d} Updates", .{ max_listed, self.total })
+            else
+                b.textf("{d} Update{s}", .{ self.total, if (self.total == 1) "" else "s" })).color(.highlight).paddingLeft(.small),
             b.listWindow(&self.list, shown, all, .{ .density = .compact, .scroll_bar = true }),
+            if (self.is_old) b.text(old_text).color(.highlight).paddingLeft(.small) else null,
         }).gap(.screen);
     }
 
@@ -318,7 +339,7 @@ pub const Updates = struct {
             .hints = if (asks) self.password.hints() else .of(switch (self.stage) {
                 .fetching, .counting, .installing, .elsewhere => &.{back},
                 .start, .failed => &.{ .{ .key = "Ent", .action = "Look" }, back },
-                .ready => if (self.total == 0) &.{ .{ .key = "Ent", .action = "Look Again" }, back } else &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = if (self.list.selected == 0) "Update All" else "Update" }, back },
+                .ready => if (self.total == 0) &.{ .{ .key = "Ent", .action = if (self.is_old) "Try Again" else "Look Again" }, back } else &.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = if (self.list.selected == 0) "Update All" else "Update" }, back },
             }),
         };
     }
@@ -349,7 +370,8 @@ test "updates are looked for, listed and installed after a question" {
         \\cd "$(dirname "$0")"
         \\case "$*" in
         \\  "-s upgrade") [ -e installed ] || { printf 'NOTE\nInst libc6 [2.41-12] (2.41-13 Debian [arm64])\nInst --yes [1]\n'; [ -e curl ] || printf 'Inst curl [8] (9 Debian [arm64])\n'; echo 'Conf libc6'; };;
-        \\  update*) echo 'dlstatus:1:50.0:Retrieving';;
+        \\  update*) echo 'dlstatus:1:50.0:Retrieving'
+        \\    if [ -e offline ]; then printf 'E: Failed to fetch https://example.org/InRelease\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n' >&2; exit 100; fi;;
         \\  "install --only-upgrade"*" curl") touch curl;;
         \\  upgrade*) [ -e broken ] && { echo 'E: Something new' >&2; exit 100; }; echo 'pmstatus:libc6:60.0:Unpacking'; touch installed;;
         \\esac
@@ -397,6 +419,50 @@ test "updates are looked for, listed and installed after a question" {
     try std.testing.expectEqual(Stage.installing, updates.stage);
     try pass(updates);
     try std.testing.expect(updates.stage == .ready and updates.total == 0);
+
+    // Nothing is newer in the old lists, which says nothing about today. Enter looks again.
+    try directory.dir.writeFile(io, .{ .sub_path = "offline", .data = "" });
+    _ = updates.handleKey(enter);
+    try pass(updates);
+    try std.testing.expect(updates.stage == .ready and updates.total == 0 and updates.is_old);
+    kit.ui.draw(updates, &test_canvas, .{ .theme = &theme, .status = .{} });
+    // What the old lists have can still be installed, and R looks again.
+    try directory.dir.deleteFile(io, "installed");
+    _ = updates.handleKey(enter);
+    try pass(updates);
+    try std.testing.expect(updates.total == 1 and updates.is_old);
+    kit.ui.draw(updates, &test_canvas, .{ .theme = &theme, .status = .{} });
+    for (confirm) |event| _ = updates.handleKey(event);
+    try pass(updates);
+    try std.testing.expect(updates.total == 0 and updates.is_old);
+    try directory.dir.deleteFile(io, "installed");
+    try directory.dir.deleteFile(io, "offline");
+    _ = updates.handleKey(enter);
+    try pass(updates);
+    try std.testing.expect(updates.total == 1 and !updates.is_old);
+    // With new lists R does nothing.
+    const retry: kit.KeyEvent = .{ .key = .{ .character = 'r' }, .down = true };
+    _ = updates.handleKey(retry);
+    try std.testing.expect(!updates.isRunning());
+    updates.is_old = true;
+    _ = updates.handleKey(retry);
+    try std.testing.expectEqual(Stage.fetching, updates.stage);
+    try pass(updates);
+    try std.testing.expect(updates.stage == .ready and !updates.is_old);
+}
+
+test "more updates than the list holds are counted, and it says how many it shows" {
+    var text: [16 * 1024]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&text);
+    for (0..max_listed + 5) |number| try writer.print("Inst package-{d} [1]\n", .{number});
+    test_updates = .{ .stage = .counting, .is_old = true };
+    test_updates.takeNames(writer.buffered());
+    try std.testing.expectEqual(max_listed + 5, test_updates.total);
+    try std.testing.expectEqual(max_listed + 1, test_updates.rows());
+    try std.testing.expectEqualStrings("package-199", test_updates.names[max_listed - 1].get());
+    const theme = kit.BuiltInTheme.default.load();
+    kit.ui.draw(&test_updates, &test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expect(kit.mono.measure(old_text) <= kit.width - 16);
 }
 
 test "without the device the real sudo and apt never start, and the page says why" {

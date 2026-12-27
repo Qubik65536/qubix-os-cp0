@@ -60,6 +60,7 @@ These are all from Dec 22, 2026.
 | Airplane Mode is only for Wi-Fi and Bluetooth, and its line says so. | The name promises more. Each app with a cap is in charge of its own radio, and no switch reaches all of them. |
 | Others see this device for three minutes at most, and only while the page is open. A device that wants to pair needs your yes. | Nobody pairs unseen. |
 | The first row of the updates is Update All, and Enter on a package updates that one. | A list with one key for everything looked as if it installed the selected package (asked for by the owner). |
+| When some package lists can't be fetched, the page says that the lists are old. What they have can still be installed. | `Everything is up to date.` would hide missing security updates. One broken source mustn't hold up the updates of the others. |
 | Updates go on when Settings closes. | Half an update breaks a system. |
 | There is no way to rename the device in the network or to change the user. | A name that `/etc/hosts` doesn't have makes every `sudo` wait and complain. |
 | Settings can't calibrate the battery. | It takes a whole day of charging, and a mistake makes the gauge worse. |
