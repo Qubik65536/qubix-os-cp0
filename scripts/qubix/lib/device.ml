@@ -445,6 +445,9 @@ let push ~root ~cwd app =
   Sys.remove local;
   let* _ = sent in
   let* _ = adb [ "push"; "--sync"; Filename.concat prefix "bin"; dir ] in
+  (* A build without Rust leaves out some apps. ADB deletes nothing, so those of the last push would still be there. *)
+  let left_out = List.filter (fun name -> not (Sys.file_exists (List.fold_left Filename.concat prefix [ "bin"; "qubix-" ^ name ]))) (App.names_of_system ~root) in
+  let* _ = if left_out = [] then Ok "" else adb ([ "shell"; "rm"; "-f" ] @ List.map (fun name -> Filename.quote (dir ^ "/bin/qubix-" ^ name)) left_out) in
   let* _ = adb [ "shell"; "chown"; "-R"; user ^ ":"; dir ] in
   let* () = if files = [] then Ok () else send_app ~test_copy:true ~apps:(dir ^ "/home/.local/share/qubix/apps") app files |> Result.map ignore in
   let* said = adb [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in

@@ -136,7 +136,7 @@ script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/d
 
 1. It finds [whose session is meant](#whose-session-is-meant). This is the user Qubix OS runs as, and the service of the program that
    has the display is the launcher to come back to: the stock one, or an installed Qubix OS. So no user or service name is written in the repository.
-2. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files.
+2. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files. Then the built-in apps that this build doesn't have are deleted there.
 3. The script stops that service and starts `qubix-system` in a service of its own (`systemd-run`), because the device ends
    everything that ADB started when ADB disconnects. `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and
    messages go to `~/qubix-dev/qubix.log`.

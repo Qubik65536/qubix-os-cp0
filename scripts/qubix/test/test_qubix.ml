@@ -669,7 +669,7 @@ let fake_programs =
       {|case "$1" in
 devices) printf 'List of devices attached\n'; cat "$FAKE/devices" ;;
 shell) shift; echo "$*" >>"$FAKE/calls"; exec sh -c "$*" ;;
-push) [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
+push) [ "$2" != --sync ] || { cp -R "$3" "$4"; exit; }; [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
 *) exit 1 ;;
 esac|} );
     (* The test copy may start or end during a build. *)
@@ -689,6 +689,7 @@ case "$2" in
 esac|} );
     ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
+    ("systemd-run", {|echo "$*" >"$FAKE/started"|});
   ]
 
 let device_apps () =
@@ -869,6 +870,17 @@ let device_apps () =
   is "its log" "the log of the installed one" (Device.log ());
   check "its folder" (Device.apps () = Ok (Device.Installed, at [ "user"; ".local"; "share"; "qubix"; "apps" ], [ "pet" ]));
   is "a built-in app of the package" "calculator comes with Qubix OS" (install "calculator");
+  (* A push without Rust takes its apps out of the test copy, and nothing else. *)
+  let bin = [ "user"; "qubix-dev"; "bin" ] and built = [ "zig-out"; "device"; "bin" ] in
+  Files.make_folder (at [ "system" ]);
+  Files.write (at [ "system"; "apps.zig" ]) "    .{ .kind = .tools, .icon = .files, .name = \"calculator\" },\n    .{ .kind = .games, .icon = .files, .name = \"snake\" },\n";
+  Files.make_folder (at built);
+  List.iter (fun name -> Files.write (at (built @ [ name ])) "new") [ "qubix-system"; "qubix-pinyin"; "qubix-calculator" ];
+  List.iter (fun name -> Files.write (at (bin @ [ name ])) "old") [ "qubix-snake"; "mine" ];
+  is "a push" "A test copy of Qubix OS runs on the device" (Device.push ~root:fake ~cwd:fake None);
+  check "an app that the build left out goes" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ]);
+  check "the others are new" (Files.read (at (bin @ [ "qubix-calculator" ])) = "new");
+  check "an installed app stays" (Sys.file_exists (at (there @ [ "app" ])));
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package deb);

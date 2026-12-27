@@ -246,7 +246,8 @@ Stopped Qubix. The launcher from before comes back.
 ```
 
 `push` builds Qubix OS and all its apps for the device, copies the files that changed, stops the
-launcher that runs, and starts the test copy in its place. The first build takes several minutes.
+launcher that runs, and starts the test copy in its place. A built-in app that this build has left out, as those in Rust on a computer without
+Rust, also goes from the test copy. The first build takes several minutes.
 The test copy keeps running after you unplug the cable.
 
 **With an app open.** `./qubix push calculator` opens a built-in app at once. `./qubix push my-app`

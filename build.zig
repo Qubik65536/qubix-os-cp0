@@ -201,15 +201,27 @@ fn isForHere(query: std.Target.Query) bool {
     return query.cpu_arch == null and query.os_tag == null and query.abi == null;
 }
 
+/// Takes the apps in Rust of an earlier build out of the folder of the programs. Home, the emulator and ./qubix push take
+/// what is there, so they would pass for apps of this build. The apps that a user installed are in another folder.
+fn removeRustApps(b: *std.Build) void {
+    // Windows has never built one, and no rm.
+    if (b.graph.host.result.os.tag == .windows) return;
+    const remove = b.addSystemCommand(&.{ "rm", "-f" });
+    remove.setName("remove the apps in Rust of an earlier build");
+    for (rust_apps) |name| remove.addDirectoryArg(b.graph.path(.install_bin, b.fmt("qubix-{s}", .{name})));
+    remove.has_side_effects = true;
+    b.getInstallStep().dependOn(&remove.step);
+}
+
 /// The apps in Rust, beside the system. Cargo builds them, so a computer without Rust, or without its
 /// library for the device, leaves them out, and Home doesn't show them.
 fn addRustApps(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, strip: bool) void {
     const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64 and !isForHere(target.query);
     // Windows names the library of the Rust code differently.
-    if (target.result.os.tag == .windows or (!is_device and !isForHere(target.query))) return;
+    if (target.result.os.tag == .windows or (!is_device and !isForHere(target.query))) return removeRustApps(b);
     if (!hasRust(b, if (is_device) "aarch64-unknown-linux-gnu" else null)) {
         std.log.info("left out the apps in Rust, as this computer {s}", .{if (is_device) "needs Rust and: rustup target add aarch64-unknown-linux-gnu" else "has no Rust"});
-        return;
+        return removeRustApps(b);
     }
     // Rust's library for the device needs glibc.
     const wanted = if (is_device) b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu }) else target;

@@ -19,6 +19,7 @@ They are the same on macOS, Linux and Windows. The first build of each takes som
 `cargo run`.
 
 `left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are written in Rust. Without it the build goes on, and Home leaves their tiles out.
+The build then also deletes these five from its `bin` folder, so that none from an earlier build passes for a new one.
 
 ### One Program Alone
 
