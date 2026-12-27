@@ -445,8 +445,9 @@ pub const GpioLineRequest = extern struct {
 
 pub const GpioLineValues = extern struct { bits: u64, mask: u64 };
 
-/// What the cap needs while the app runs: 5 V, and pins 1 and 3 of the header as GPIO.
-pub const need: []const kit.caps.Item = &.{ .header_pins, .power };
+/// What the cap needs while the app runs: 5 V, and pins 1 and 3 of the header as GPIO. The reset pin gets its direction back
+/// when the cap has no power any more.
+pub const need: []const kit.caps.Item = &.{ .header_pins, .reset_pin, .power };
 
 /// Where the radio is wired.
 pub const Wiring = struct {
@@ -627,7 +628,7 @@ const LinuxDevice = struct {
         return self.traffic.was_sent;
     }
 
-    /// Leaves the radio asleep and the pins as inputs.
+    /// Leaves the radio asleep. Linux keeps the reset pin driven, until the helper of the power puts it back.
     pub fn close(self: *LinuxDevice) void {
         _ = self.command(commands.setStandby()) catch {};
         _ = self.command(commands.setSleep()) catch {};

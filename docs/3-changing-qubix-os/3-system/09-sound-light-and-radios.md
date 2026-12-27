@@ -104,6 +104,8 @@ if (power.problem()) |why| ...
 - GPIO26 turns on the chips of some caps. When it goes low while the cap still has 5 V, [the display can
   freeze](../5-hardware.md). So it and the switch that puts it on the connector stay as they are while the 5 V stay on, such as for another app or because
   they were on before. Whoever turns the 5 V off puts them back.
+- On the LoRa cap GPIO26 is the reset of the radio. The driver sets it, and Linux leaves it as an output when the driver ends. So the helper only
+  remembers how it was (`Item.reset_pin`), and puts that back once the 5 V are off, also when the radio didn't open.
 - In the emulator and on other systems it does nothing.
 
 ### One App at a Time
@@ -145,8 +147,8 @@ one left.
 - **The orange keys** were tested headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
 - **The radios and 5 V outputs** were tested headless with stand-ins. Turning them off is still to try on the device, in
   [test 9](../6-hardware-tests.md#9-settings).
-- **Power for a cap** and the lock of its device were tested with simulated files only, also on Linux in a container. A real LoRa cap got its power, answered, and left
-  the pins [as they were](../5-hardware.md#checked-on-a-device) (Dec 26, 2026). Two apps that want one cap, and every failure, are still to try with a real one.
+- **Power for a cap** and the lock of its device were tested with simulated files only, also on Linux in a container. A real LoRa cap got its power, answered, and
+  had no power afterwards (Dec 26, 2026). Its reset pin [stayed driven](../5-hardware.md#checked-on-a-device), and the repair is still to try with a real one. Two apps that want one cap, and every failure, are still to try with a real one.
 - **The USB port of Keyboard** was tested with a stand-in for the kernel's files that fails at every step in turn, and with the real helper as root on plain
   files in a Linux container, ended by its pipe, by a signal and by a kill. In a first try on the device the computer took the
   gadget only after the cable was plugged in again. Steps 2 to 4 are from after that and still to try.

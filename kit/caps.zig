@@ -9,7 +9,9 @@
 //!
 //! GPIO26 turns on the chips of some caps. When it goes low while the cap still has 5 V, the display
 //! can freeze. So GPIO26 keeps its value for as long as the 5 V stay on, such as for another app or
-//! because they were on before. Whoever turns the 5 V off puts it back.
+//! because they were on before. Whoever turns the 5 V off puts it back. On the LoRa cap it is the reset
+//! of the radio, which the driver of the chip moves. Linux leaves a pin as its last program had it, so
+//! the helper remembers it there too, without setting it.
 //!
 //! The items are set in their order, so the pin comes before the power:
 //!
@@ -37,8 +39,8 @@ pub const Item = union(enum) {
     /// A switch of the board, such as ext_5v_out, by its name in the LED class.
     switched: struct { name: []const u8, on: bool = true, optional: bool = false },
     /// A pin of the header, and its state as the program pinctrl says it, such as "op dh": an
-    /// output that drives high. For pins that the chip's own driver doesn't use.
-    pin: struct { number: []const u8, state: []const u8 },
+    /// output that drives high. Without a state the chip's own driver sets the pin, and it is only put back.
+    pin: struct { number: []const u8, state: ?[]const u8 },
     /// A device tree overlay, and the device that is there once it is loaded.
     overlay: struct { name: []const u8, device: []const u8 },
 
@@ -48,6 +50,8 @@ pub const Item = union(enum) {
     pub const header_pins: Item = .{ .switched = .{ .name = "ext_usb_gpio_fun", .on = false, .optional = true } };
     /// Pin 1 of the header, GPIO26, which is POWER_EN of the caps that have one.
     pub const enable_pin: Item = .{ .pin = .{ .number = "26", .state = "op dh" } };
+    /// The same pin where it is the reset of a chip, for the driver of that chip.
+    pub const reset_pin: Item = .{ .pin = .{ .number = enable_pin.pin.number, .state = null } };
 
     /// Whether the chips of a cap need it for as long as the cap has 5 V.
     fn followsPower(self: Item) bool {
@@ -68,13 +72,18 @@ pub const Item = union(enum) {
 };
 
 /// Keeps the words of a pin's state that pinctrl also takes: "26: ip    -- | lo // GPIO26" is
-/// "ip".
+/// "ip". For some chips pinctrl doesn't name the drive of an output, as in "26: op -- -- | hi". Its
+/// level is that drive.
 fn pinState(line: []const u8, buffer: []u8) ![]const u8 {
     const colon = std.mem.indexOfScalar(u8, line, ':') orelse return error.UnknownAnswer;
     const bar = std.mem.indexOfScalarPos(u8, line, colon, '|') orelse return error.UnknownAnswer;
     var length: usize = 0;
+    var is_output = false;
+    var has_drive = false;
     var words = std.mem.tokenizeScalar(u8, line[colon + 1 .. bar], ' ');
     while (words.next()) |word| {
+        is_output = is_output or std.mem.eql(u8, word, "op");
+        has_drive = has_drive or std.mem.eql(u8, word, "dh") or std.mem.eql(u8, word, "dl");
         const known = for ([_][]const u8{ "ip", "op", "dh", "dl", "pu", "pd", "pn", "a0", "a1", "a2", "a3", "a4", "a5" }) |one| {
             if (std.mem.eql(u8, word, one)) break true;
         } else false;
@@ -86,6 +95,14 @@ fn pinState(line: []const u8, buffer: []u8) ![]const u8 {
         }
         @memcpy(buffer[length..][0..word.len], word);
         length += word.len;
+    }
+    if (is_output and !has_drive) {
+        var levels = std.mem.tokenizeScalar(u8, line[bar + 1 ..], ' ');
+        const level = levels.next() orelse return error.UnknownAnswer;
+        const drive = if (std.mem.eql(u8, level, "hi")) " dh" else if (std.mem.eql(u8, level, "lo")) " dl" else return error.UnknownAnswer;
+        if (length + drive.len > buffer.len) return error.UnknownAnswer;
+        @memcpy(buffer[length..][0..drive.len], drive);
+        length += drive.len;
     }
     return if (length > 0) buffer[0..length] else error.UnknownAnswer;
 }
@@ -174,7 +191,8 @@ const Board = struct {
         }
     }
 
-    fn wanted(item: Item) []const u8 {
+    /// The value that an app needs, or null when the driver of its chip sets it.
+    fn wanted(item: Item) ?[]const u8 {
         return switch (item) {
             .switched => |one| if (one.on) "1" else "0",
             .pin => |one| one.state,
@@ -247,7 +265,7 @@ const Hold = struct {
                 self.count -= 1;
                 self.putBack(item, record);
             }
-            try self.board.set(item, Board.wanted(item));
+            if (Board.wanted(item)) |value| try self.board.set(item, value);
             try record.downgradeLock(io);
             return;
         }
@@ -255,7 +273,7 @@ const Hold = struct {
         self.items[self.count] = item;
         self.records[self.count] = record;
         self.count += 1;
-        try self.board.set(item, Board.wanted(item));
+        if (Board.wanted(item)) |value| try self.board.set(item, value);
     }
 
     fn putBack(self: *Hold, item: Item, record: std.Io.File) void {
@@ -456,6 +474,13 @@ pub const in_use = "Another app uses the cap. Quit it in the App Switcher, then 
 /// What to do without the SPI device of the header.
 pub const spi_missing = "Put dtparam=spi=on in /boot/firmware/config.txt and restart.";
 
+/// What there is to say about the power of a cap, or null when nobody has asked for it yet.
+fn describePower(power: *const Power, can_switch: bool) ?[]const u8 {
+    if (!can_switch) return "not on this system";
+    if (power.helper.state == .idle) return null;
+    return power.problem() orelse "on";
+}
+
 /// The lines of `--check`: a name and what was found.
 pub const Check = struct {
     io: std.Io,
@@ -484,8 +509,10 @@ pub const Check = struct {
         self.line(name, "{s} is there, may be used", .{path});
     }
 
+    /// Whether the cap got its power. Without a word when nobody asked for it, such as because another app has the cap: the
+    /// next line says why.
     pub fn powered(self: Check, power: *const Power) void {
-        self.line("power", "{s}", .{power.problem() orelse if (power.helper.state == .ready) "on" else "not on this system"});
+        if (describePower(power, builtin.os.tag == .linux)) |words| self.line("power", "{s}", .{words});
     }
 };
 
@@ -545,6 +572,11 @@ const FakeBoard = struct {
         try std.testing.expectStringStartsWith(text, start);
     }
 
+    /// What the driver of the LoRa cap does with the reset pin, as pinctrl says it after that.
+    fn driveReset(self: *FakeBoard) !void {
+        try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = "pin", .data = "op -- -- | hi // GPIO26 = output" });
+    }
+
     /// As the board was before.
     fn expectUntouched(self: *FakeBoard) !void {
         try self.expect("leds/ext_5v_out/brightness", "0");
@@ -566,6 +598,10 @@ test "a pin's state is read without what can't be set" {
     try std.testing.expectEqualStrings("ip", try pinState("26: ip    -- | lo // GPIO26 = input", &buffer));
     try std.testing.expectEqualStrings("a5 pn", try pinState("14: a5    pn | hi // GPIO14 = TXD1", &buffer));
     try std.testing.expectEqualStrings("op dh pd", try pinState("26: op dh pd | hi // GPIO26 = output", &buffer));
+    // The drive of an output is its level, where pinctrl doesn't name it.
+    try std.testing.expectEqualStrings("op dh", try pinState("26: op -- -- | hi // GPIO26 = output", &buffer));
+    try std.testing.expectEqualStrings("op dl", try pinState("26: op -- -- | lo // GPIO26 = output", &buffer));
+    try std.testing.expectError(error.UnknownAnswer, pinState("26: op -- -- | -- // GPIO26 = output", &buffer));
     try std.testing.expectError(error.UnknownAnswer, pinState("no such pin", &buffer));
 }
 
@@ -624,6 +660,78 @@ test "the pin of a cap stays high for as long as the cap has 5 V" {
     try gps.takeAll(&.{.power}, &failed);
     gps.release();
     try fake.expectUntouched();
+}
+
+test "the reset pin of the LoRa cap gets its direction back once the cap has no power" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    const io = board.io;
+    const lora = [_]Item{ .header_pins, .reset_pin, .power };
+    var failed: Item = undefined;
+    for ([_][2][]const u8{ .{ "ip -- | lo // GPIO26 = input", "ip" }, .{ "op -- -- | lo // GPIO26 = output", "op dl" }, .{ "op -- -- | hi // GPIO26 = output", "op dh" } }) |case| {
+        errdefer std.debug.print("before: {s}\n", .{case[0]});
+        for ([_]enum { alone, before_gps, after_gps, unopened, killed }{ .alone, .before_gps, .after_gps, .unopened, .killed }) |way| {
+            errdefer std.debug.print("way: {t}\n", .{way});
+            try fake.directory.dir.writeFile(io, .{ .sub_path = "pin", .data = case[0] });
+            var radio: Hold = .{ .board = board, .folder = fake.directory.dir };
+            var gps: Hold = .{ .board = board, .folder = fake.directory.dir };
+            if (way == .after_gps) try gps.takeAll(&.{.power}, &failed);
+            try radio.takeAll(&lora, &failed);
+            // The helper leaves the pin to the driver, which may not come as far as that.
+            try fake.expect("pin", case[0]);
+            if (way == .before_gps) try gps.takeAll(&.{.power}, &failed);
+            if (way != .unopened) try fake.driveReset();
+            if (way == .killed) {
+                for (radio.records[0..radio.count]) |record| record.close(io);
+                radio.count = 0;
+                try radio.takeAll(&lora, &failed);
+            }
+            radio.release();
+            if (way == .before_gps or way == .after_gps) {
+                // It stays while the cap has power, and the last app puts it back.
+                try fake.expect("leds/ext_5v_out/brightness", "1");
+                try fake.expect("pin", "op -- -- | hi");
+                gps.release();
+            }
+            try fake.expect("leds/ext_5v_out/brightness", "0");
+            try fake.expect("leds/ext_usb_gpio_fun/brightness", "1");
+            try fake.expect("pin", case[1]);
+        }
+    }
+    // The 5 V were on before and stay on. Then nothing moves the pin.
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "leds/ext_5v_out/brightness", .data = "255\n" });
+    var radio: Hold = .{ .board = board, .folder = fake.directory.dir };
+    try radio.takeAll(&lora, &failed);
+    try fake.driveReset();
+    radio.release();
+    try fake.expect("pin", "op -- -- | hi");
+}
+
+test "the look for a CC1101 before the LoRa chip leaves no trace in the reset pin" {
+    if (!helpers.supported) return error.SkipZigTest;
+    var fake: FakeBoard = undefined;
+    const board = try fake.init();
+    defer fake.directory.cleanup();
+    var failed: Item = undefined;
+    for ([_][]const Item{ &.{ .header_pins, .enable_pin, .power }, &.{ .header_pins, .reset_pin, .power } }) |need| {
+        var held: Hold = .{ .board = board, .folder = fake.directory.dir };
+        try held.takeAll(need, &failed);
+        try fake.driveReset();
+        held.release();
+        try fake.expectUntouched();
+    }
+}
+
+test "the check says nothing about a power that nobody asked for" {
+    var power: Power = .{};
+    try std.testing.expectEqual(null, describePower(&power, true));
+    try std.testing.expectEqualStrings("not on this system", describePower(&power, false).?);
+    power.helper.state = .ready;
+    try std.testing.expectEqualStrings("on", describePower(&power, true).?);
+    power.helper.state = .working;
+    try std.testing.expectEqualStrings("The cap's power takes too long.", describePower(&power, true).?);
 }
 
 test "the value found is kept when a helper was killed" {
