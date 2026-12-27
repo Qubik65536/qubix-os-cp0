@@ -122,7 +122,7 @@ Steps 1 to 3 worked with an iPhone, which showed the name without `Keyboard`. We
 | `It stopped when you left.` | You left Keyboard while it waited. Start again and stay in it. |
 | No phone or computer lists this device. | It only shows while Keyboard waits. Choose **Bluetooth LE** and press **Enter** again. |
 | `The connection is lost.` | Choose the computer in the list again. |
-| `The USB port is in use.` or `USB setup failed.` | Use Bluetooth instead. |
+| `The USB port is in use.`, `The USB driver doesn't answer.` or `USB setup failed.` | Use Bluetooth instead. |
 | An iPhone doesn't list the keyboard, or you see `is connected for Music only.` | [Pair Keyboard first](#pair-an-iphone-that-plays-music-here). |
 | The mouse does nothing on an iPhone. | Turn AssistiveTouch on there. |
 | `The macros can't be read.` | Your file is still there, and Keyboard changes nothing in it. Repair [`keyboard-macros.txt`](#good-to-know), such as its permissions, and come back to Keyboard. Macros that you added meanwhile are lost then. |

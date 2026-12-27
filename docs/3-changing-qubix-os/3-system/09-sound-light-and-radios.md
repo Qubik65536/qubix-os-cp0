@@ -135,6 +135,8 @@ what Linux calls the device that a computer sees. There is only one controller f
 4. The device's own service starts ADB's daemon over soon after a computer has taken the gadget, which unbinds it for a moment. The step
    leaves that alone for three seconds before it binds the gadget itself.
 
+When Linux hasn't loaded its driver for gadgets yet, the step starts `modprobe` before it changes anything. It gives up after ten seconds, or when Keyboard has gone meanwhile.
+
 It works from what is there, not from what was done. So it also ends a change that failed half way, and the next helper puts right what a killed
 one left.
 

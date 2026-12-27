@@ -12,6 +12,7 @@
 //! change is tried again as a whole, and the way back works from what is there, not from what
 //! was done. A helper that was killed leaves the rest to the next one, which looks first.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const hid = @import("hid.zig");
@@ -41,6 +42,8 @@ const functions = [_]Function{
 const join_attempts = 20;
 const return_attempts = 60;
 const attempt_ms = 100;
+/// How long the driver may take to load. It takes less than a second.
+const driver_ms = 10_000;
 /// How long the gadget stays unbound between two binds. A computer has to see the unplugging, and
 /// ADB's daemon has to finish with the endpoints it had.
 const unplugged_ms = 500;
@@ -89,6 +92,10 @@ const Name = struct {
 /// The files of the kernel.
 pub const KernelFiles = struct {
     io: std.Io,
+    /// Says whether the app still runs. Without one no driver is loaded.
+    keeper: ?*kit.helper.Keeper = null,
+    /// The program that loads a driver. Tests name another one.
+    modprobe: []const u8 = "/usr/sbin/modprobe",
 
     fn exists(self: *KernelFiles, path: []const u8) bool {
         std.Io.Dir.cwd().access(self.io, path, .{}) catch return false;
@@ -145,9 +152,17 @@ pub const KernelFiles = struct {
     }
 
     /// Loads the part of the kernel that has gadgets, on a system where nothing did yet.
-    fn loadDriver(self: *KernelFiles) void {
-        var child = std.process.spawn(self.io, .{ .argv = &.{ "/usr/sbin/modprobe", "libcomposite" }, .stdin = .ignore, .stdout = .ignore }) catch return;
-        _ = child.wait(self.io) catch {};
+    /// Nothing else has been changed by then, so it is no harm to give up: when it takes too long, or when the app has gone meanwhile.
+    fn loadDriver(self: *KernelFiles) !void {
+        const keeper = self.keeper orelse return;
+        var said: [256]u8 = undefined;
+        var job: kit.Job = .init(self.io, &said);
+        defer job.cancel();
+        _ = job.start(&.{ self.modprobe, "libcomposite" }, driver_ms);
+        while (!job.finished()) if (!keeper.wait(attempt_ms / 2)) return error.AppLeft;
+        if (!keeper.wait(0)) return error.AppLeft;
+        if (job.outcome != .exited or job.code != 0) std.log.info("usb: modprobe: {t}, {s}", .{ job.outcome, job.reason() });
+        if (job.outcome == .timed_out) return error.NoAnswer;
     }
 
     fn giveTo(self: *KernelFiles, path: []const u8, uid: std.posix.uid_t) !void {
@@ -485,7 +500,7 @@ pub fn Gadget(comptime Files: type) type {
         pub fn setUp(self: *Self) !void {
             self.gadget.length = 0;
             try self.findController();
-            if (!self.files.exists(self.gadgets)) self.files.loadDriver();
+            if (!self.files.exists(self.gadgets)) try self.files.loadDriver();
             if (!self.files.exists(self.gadgets)) return error.NoGadgets;
             try self.repair();
             self.was_configured = self.isConfigured();
@@ -523,6 +538,7 @@ pub fn reasonFor(err: anyerror) []const u8 {
         error.AccessDenied, error.PermissionDenied => "This needs root.",
         error.NoController => "No USB Device Port",
         error.NoGadgets => "No USB Gadget Driver",
+        error.NoAnswer => "The USB driver doesn't answer.",
         error.DeviceBusy, error.InUse => "The USB port is in use.",
         else => "USB setup failed.",
     };
@@ -545,6 +561,7 @@ pub fn keep(keeper: *kit.helper.Keeper) void {
     const look_ms = 500;
     var files: KernelFiles = .{ .io = keeper.io };
     var gadget: Gadget(KernelFiles) = .{ .files = &files };
+    files.keeper = keeper;
     // The last session may still be on its way back.
     const lock = keeper.lock(lock_path, 60_000) catch |err| return keeper.failed("{s}", .{reasonFor(err)});
     defer lock.close(keeper.io);
@@ -833,7 +850,7 @@ const FakeKernel = struct {
         self.restarts -= 1;
         self.unbound(self.find(root ++ "/g1").?);
     }
-    fn loadDriver(_: *FakeKernel) void {}
+    fn loadDriver(_: *FakeKernel) !void {}
     fn giveTo(_: *FakeKernel, _: []const u8, _: std.posix.uid_t) !void {}
 
     /// ADB's gadget is as it was: bound, with its one function, and nothing else is left.
@@ -1053,6 +1070,30 @@ test "without another gadget there is one of our own, which goes again" {
     try std.testing.expect(!gadget.isShared() and gadget.isBound());
     gadget.takeDown();
     for (kernel.nodes) |slot| if (slot) |*node| try std.testing.expectEqualStrings(FakeKernel.root, node.path.slice());
+}
+
+test "an app that goes while the driver loads isn't waited for, and nothing is set up" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffers: [3][std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffers[0][0..try directory.dir.realPathFile(io, ".", &buffers[0])];
+    try directory.dir.createDirPath(io, "udc/sample.usb");
+    // A driver that never answers.
+    try directory.dir.writeFile(io, .{ .sub_path = "modprobe", .data = "#!/bin/sh\nexec sleep 60\n", .flags = .{ .permissions = .executable_file } });
+    var app: kit.Command = try .start(io, &.{ "sleep", "0.3" }, .{});
+    defer app.stop();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    // The end of this pipe is that of the app.
+    var keeper: kit.helper.Keeper = .{ .io = io, .environment = &environment, .input = app.child.stdout.?, .output = .stdout() };
+    var files: KernelFiles = .{ .io = io, .keeper = &keeper, .modprobe = try std.fmt.bufPrint(&buffers[1], "{s}/modprobe", .{folder}) };
+    var gadget: Gadget(KernelFiles) = .{ .files = &files, .controllers = try std.fmt.bufPrint(&buffers[2], "{s}/udc", .{folder}), .gadgets = "/no/such/folder" };
+    const start = std.Io.Clock.awake.now(io).toMilliseconds();
+    try std.testing.expectError(error.AppLeft, gadget.setUp());
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - start < driver_ms / 2);
+    try std.testing.expectEqual(0, gadget.gadget.length);
 }
 
 test "a missing controller or driver changes nothing and says so" {
