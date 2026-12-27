@@ -250,6 +250,8 @@ These are rough values from the datasheets of the radios.
 | `Radio Stopped: Press Enter`, or `Press Space` | The radio didn't do what it was told. Messages sends nothing until it works again. Press the key to set it up again. Your draft stays. |
 | `The radio still fails.` | Turn the device off, push the cap on, and start again. |
 | `Another app uses the cap.` | Only one app can use the radio at a time. Quit the other one in the [App Switcher](../3-home-screen.md#switch-between-apps), such as Listener or NFC, and open Messages again. |
+| `Your settings can't be read.`, or `Can't Read Settings: Unsaved` | Messages opened without your channels, your name and your region. They are still in their file, and nothing is saved over them. What you change now is gone when you close Messages. Open it again. If it still says so, type `sudo chown $USER ~/.config/qubix/messages.conf` in Terminal: the file may belong to another user of the device. |
+| `Your last word wasn't sent.` | You left the channel, changed the region or closed Talk while the end of your turn was still waiting. It only goes to those whom you spoke to, so Messages threw it away. Go back and say it again. |
 | `Region Changed: Not Sent` | The text waited while you chose another region. Write it again. |
 | `Airtime can't be saved.` | Messages can't write down how long it has sent, so it sends nothing. Free some space on the device. |
 | `Old` beside a text, or `Old Text: Is It a Copy?` | It was written more than 10 minutes ago. Someone may have recorded it and sent it again, or a clock is wrong. |

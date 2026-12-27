@@ -267,6 +267,11 @@ pub const Link = struct {
         return self.tuned == self.speechUse();
     }
 
+    /// Whether speech can still go out: the radio has its settings, or gets them next.
+    pub fn takesSpeech(self: *const Link) bool {
+        return self.region != null and (self.hearsSpeech() or self.wantedUse() == self.speechUse());
+    }
+
     /// Whether others hear speech in the channel only while they have Talk open too.
     pub fn bothOpenTalk(self: *const Link, id: channels.Id) bool {
         return self.useOf(id) != self.speechUse();

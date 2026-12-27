@@ -98,6 +98,8 @@ const outbox_full = "Wait, 8 texts are going out.";
 const airtime_failed = "Airtime Spent: Not Sent";
 const airtime_unanswered = "Airtime Spent: No Repeat";
 const codec_stopped = "The voice codec stopped.";
+/// The user has gone to other people before the end of a turn was on the air.
+const turn_dropped = "Your last word wasn't sent.";
 const too_long = "This text is too long here.";
 /// Over LoRa the radio hears either the public channel or the private ones.
 const private_paused = "Private channels are paused.";
@@ -112,6 +114,12 @@ const talk_waits = "Talk waits for your text.";
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "messages-radio";
 
+/// The settings are there but can't be read, so the app has none, and saves nothing over them.
+const settings_unread = "Your settings can't be read.";
+const settings_kept = "Can't Read Settings: Unsaved";
+
+/// Whom a turn is for: those who could hear it when Space went down.
+const Audience = struct { channel: channels.Id, region: airtime.Region };
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
 
@@ -258,6 +266,10 @@ pub const Messages = struct {
     notice: ?Notice = null,
     /// How long Space has been down for my turn. Null when nobody talks here.
     talk_ms: ?u32 = null,
+    /// Those of the last turn. What is left of it goes to them, or to nobody.
+    audience: ?Audience = null,
+    /// The end of a turn was thrown away, and no notice says so yet.
+    has_dropped_turn: bool = false,
     session: u8 = 0,
     /// Which start of the system this is, for the region. Null when nobody knows.
     start: ?Start = null,
@@ -302,6 +314,10 @@ pub const Messages = struct {
         var notice: Notice = .{ .bytes = undefined, .len = 0, .left_ms = notice_ms };
         notice.len = (std.fmt.bufPrint(&notice.bytes, format, arguments) catch return).len;
         self.notice = notice;
+    }
+
+    fn isSaying(self: *const Messages, text: []const u8) bool {
+        return if (self.notice) |*notice| std.mem.eql(u8, notice.bytes[0..notice.len], text) else false;
     }
 
     fn sayAirtimeSpent(self: *Messages, link: *const links.Link, cost_us: u64) void {
@@ -414,6 +430,31 @@ pub const Messages = struct {
         };
     }
 
+    /// Ends the turn with a reason, and sends nothing more of it.
+    fn abortTurn(self: *Messages) void {
+        self.talk_ms = null;
+        self.sound.?.endTurn();
+    }
+
+    /// Whether the channel, the region and the radio are still those that the turn was for.
+    fn reachesAudience(self: *const Messages) bool {
+        const audience = self.audience orelse return false;
+        const link = if (self.link) |*link| link else return false;
+        const is_member = audience.channel == channels.open_id or self.saved.find(audience.channel) != null;
+        return is_member and self.channel() == audience.channel and link.region == audience.region and link.takesSpeech();
+    }
+
+    /// Throws away what is left of a turn once it would reach others. That is done as soon as something changes, so that it
+    /// doesn't go out after all when the user comes back.
+    fn checkTurn(self: *Messages) void {
+        const sound = self.sound orelse return;
+        const talker = &(sound.talker orelse return);
+        if (self.reachesAudience()) return;
+        // A radio that has failed has its own notice, and the last packet may be out already.
+        if (!talker.isDone() and !self.isStopped()) self.has_dropped_turn = true;
+        self.abortTurn();
+    }
+
     /// Tells the link which channels there are, and which one is in use. The simulated peer and the draft follow.
     pub fn joinAll(self: *Messages) void {
         self.showDraft();
@@ -423,6 +464,14 @@ pub const Messages = struct {
             link.current = self.channel();
         };
         if (self.link) |*link| link.name = self.saved.name;
+        self.checkTurn();
+    }
+
+    /// Reads the settings. Those that can't be read stay as they are, and the user is told.
+    pub fn openSettings(self: *Messages, file: saved_file.File) void {
+        self.file = file;
+        self.saved = self.file.load();
+        if (self.file.is_unreadable) self.say(settings_unread, .{});
     }
 
     /// Writes the settings down. Returns false when that fails, which the screen then says.
@@ -497,6 +546,7 @@ pub const Messages = struct {
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
         if (self.link) |*link| link.setRegion(chosen) catch return self.say(radio_failed, .{});
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
+        self.checkTurn();
         self.saved.region = chosen;
         // Without a radio it is a preference. One that is there later asks, before it answers anyone.
         self.saved.confirmed = if (self.link != null) self.start else null;
@@ -520,6 +570,7 @@ pub const Messages = struct {
         };
         // The simulated peer is where the user is, and goes on sending there.
         if (self.peer) |peer| peer.link.setRegion(chosen) catch {};
+        self.checkTurn();
         self.saved.region = chosen;
         self.saved.confirmed = null;
         // The user has just said something else.
@@ -622,7 +673,7 @@ pub const Messages = struct {
         if (self.talk_ms != null) return;
         const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         if (link.is_stopped) return self.restart(link);
-        if (link.region == null) return self.askRegion();
+        const here = link.region orelse return self.askRegion();
         if (!link.hasVoice()) return self.say(too_slow, .{});
         if (link.finishesFirst()) return self.say(talk_waits, .{});
         const sound = self.sound orelse return;
@@ -638,6 +689,7 @@ pub const Messages = struct {
         if (!link.budget.allows(self.now_ms, cost)) return self.sayAirtimeSpent(link, cost);
         self.session +%= 1;
         sound.startTurn(self.session) catch return self.say(codec_stopped, .{});
+        self.audience = .{ .channel = self.channel(), .region = here };
         self.talk_ms = 0;
         self.notice = null;
     }
@@ -651,14 +703,9 @@ pub const Messages = struct {
         talker.finish() catch self.sound.?.endTurn();
     }
 
-    /// Ends the turn with a reason, and sends nothing more of it.
-    fn abortTurn(self: *Messages) void {
-        self.talk_ms = null;
-        self.sound.?.endTurn();
-    }
-
-    /// Sends the packet of my turn that is ready, if the channel is clear.
+    /// Sends the packet of my turn that is ready, if the channel is clear and it reaches those whom it is for.
     fn sendSpeech(self: *Messages, sound: *voices.Sound, elapsed_ms: u32) void {
+        self.checkTurn();
         const talker = &(sound.talker orelse return);
         const link = &(self.link orelse return);
         const ready = talker.next(elapsed_ms) catch {
@@ -666,7 +713,7 @@ pub const Messages = struct {
             return self.say(codec_stopped, .{});
         };
         if (ready) |packet| {
-            if (link.sendVoice(self.channel(), packet, self.now_ms)) {
+            if (link.sendVoice(self.audience.?.channel, packet, self.now_ms)) {
                 self.has_talked = true;
                 talker.sent();
             } else |err| switch (err) {
@@ -764,7 +811,8 @@ pub const Messages = struct {
         self.tuneForView();
         self.updateMicrophone();
         self.banner = null;
-        self.notice = null;
+        // The user goes on to other people when this shows, and has to see it there.
+        if (!self.isSaying(turn_dropped)) self.notice = null;
     }
 
     /// A talk was sent, and Tab went back to Chat. Only when the system's tour opened
@@ -860,6 +908,11 @@ pub const Messages = struct {
             self.watchRadio(link);
         }
         self.talkFor(elapsed_ms);
+        // After what is said already, which may be a warning.
+        if (self.has_dropped_turn and self.notice == null) {
+            self.has_dropped_turn = false;
+            self.say(turn_dropped, .{});
+        }
         if (self.sound) |sound| sound.listener.tick(elapsed_ms);
         if (self.banner) |*banner| {
             banner.left_ms -|= elapsed_ms;
@@ -1591,6 +1644,68 @@ test "speech goes from one copy to the other, also through a bad link, and is ne
         try std.testing.expectEqual(0, app.total + other.total);
         try std.testing.expectEqual(null, app.sound.?.talker);
     }
+}
+
+/// The second app hears one channel and is in no other, with Talk open.
+fn listenAlone(name: []const u8, byte: u8) void {
+    const other = &test_apps[1];
+    other.saved = .{};
+    if (byte > 0) {
+        _ = other.saved.add(saved_file.example(name, byte));
+        other.saved.current = other.saved.joined[0].id();
+    }
+    other.joinAll();
+    other.switchView(.radio);
+}
+
+test "the end of a turn reaches the people it was for, or nobody" {
+    const Way = enum { stays, opens_chat, opens_public, opens_project, leaves_channel, changes_region, only_listens };
+    const Listener = struct { name: []const u8, byte: u8 };
+    for (std.enums.values(airtime.Kind)) |radio_kind| for (std.enums.values(Way)) |way| for ([_]Listener{ .{ .name = "Friends", .byte = 1 }, .{ .name = "Project", .byte = 2 }, .{ .name = "", .byte = 0 } }) |who| {
+        errdefer std.debug.print("{t}, {t}, a listener in '{s}'\n", .{ radio_kind, way, who.name });
+        setUpPairWith(radio_kind, null, .{}, 0x9b30);
+        const app = &test_apps[0];
+        _ = app.saved.add(saved_file.example("Project", 2));
+        app.joinAll();
+        listenAlone(who.name, who.byte);
+        _ = press(app, .{ .named = .tab });
+        runPair(100);
+        // Nothing can go out while Space is down.
+        test_radios[0].faults.busy_percent = 100;
+        _ = press(app, .{ .named = .space });
+        runPair(160);
+        release(app, .{ .named = .space });
+        runPair(20);
+        var is_said = false;
+        const keys: []const @FieldType(kit.KeyEvent, "key") = switch (way) {
+            .stays, .changes_region, .only_listens => &.{},
+            .opens_chat => &.{.{ .named = .tab }},
+            .opens_public => &.{ .{ .named = .esc }, .{ .named = .esc }, .{ .named = .up }, .{ .named = .enter }, .{ .named = .tab } },
+            .opens_project => &.{ .{ .named = .esc }, .{ .named = .esc }, .{ .named = .down }, .{ .named = .enter }, .{ .named = .tab } },
+            .leaves_channel => &.{ .{ .named = .esc }, .{ .named = .esc }, .{ .named = .backspace }, .{ .character = 'c' }, .{ .named = .enter }, .{ .named = .enter }, .{ .named = .tab } },
+        };
+        for (keys) |key| {
+            tap(app, key, false);
+            runPair(40);
+            is_said = is_said or std.mem.eql(u8, noticeOf(app), turn_dropped);
+        }
+        if (way == .changes_region) for (&test_apps) |*each| each.chooseRegion(.north_america);
+        if (way == .only_listens) app.listenIn(.europe);
+        runPair(20);
+        test_radios[0].faults.busy_percent = 0;
+        for (0..300) |_| {
+            runPair(20);
+            is_said = is_said or std.mem.eql(u8, noticeOf(app), turn_dropped);
+        }
+        // Only in a private channel over LoRa the radio stays as it is when Talk is closed.
+        const goes_out = way == .stays or (way == .opens_chat and radio_kind == .lora);
+        const is_heard = goes_out and who.byte == 1;
+        try std.testing.expectEqual(is_heard, heardPeak(&test_apps[1]) > 0);
+        try std.testing.expectEqual(goes_out, app.link.?.budget.used(app.now_ms) > 0);
+        // Whatever isn't sent is said, also after the warnings of a new region.
+        try std.testing.expectEqual(!goes_out, is_said);
+        try std.testing.expectEqual(null, app.sound.?.talker);
+    };
 }
 
 test "the peer says back what it heard" {

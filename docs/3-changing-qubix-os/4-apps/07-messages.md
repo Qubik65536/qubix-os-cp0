@@ -29,7 +29,7 @@ private ones have a password. [Source](../../../apps/messages) · [How to Use It
 - **A text that arrives** has its signal strength beside it, such as `-97 dBm`. Talk shows that of the speech while it plays.
 - **Talk** shows who talks, the time left, and the airtime left. A text that arrives there shows for 5 seconds, with a bar for the time. A newer one
   replaces it. All stay in Chat.
-- **A turn** ends on release, after 30 seconds, on Tab, and when the app leaves the front. After the limit, Space must come up before the next one.
+- **A turn** ends on release, after 30 seconds, on Tab, and when the app leaves the front. After the limit, Space must come up before the next one. What still waits for a clear channel then goes only to those whom the turn was for.
 - It goes on receiving behind other apps.
 - **The draft** stays when you change between Chat and Talk, and each channel has its own. It takes Pinyin; while you spell a word, Enter, Esc and Tab belong
   to the word.
@@ -142,6 +142,9 @@ The private channels are our own design, and no other app has them.
 | Messages doesn't use 868.0 MHz for the first versions of the official apps. | No region allows it. Listening alone would work one way, which looks like a fault. An empty Public says which version and which setting the other side needs, and `--check` looks at the version on this device. |
 | The advice to only read with the official app stands on the screen, not just in the guide. | Whoever helps a friend to set up the official app reads the screen first. Without it, the screen would lead them to send with 22 dBm where we think that is too much. |
 | `--check` and an empty Public name no setting as long as no region is chosen or confirmed. They still name the app and its version, and Chat says `Choose Your Region to Send`. | A setting for the wrong region would send people to a frequency that they may not use, and SubG Chat answers there by itself. The radio always listens somewhere, but that isn't what the user has said. |
+| A text keeps the name that it was written with. | The name was checked for a call sign at that moment. A text can wait for minutes, and would otherwise go out with whatever stands in Your Name by then. |
+| The end of a turn belongs to the channel and the region where Space went down. If one of them changes, or the radio leaves the settings for speech, it is thrown away at once, and `Your last word wasn't sent.` says so. | It waits up to 0.4 s for a clear channel. In that time a few quick keys lead to another channel, and people there would hear what wasn't for them. It doesn't go out either when the user comes back, as nobody could tell. |
+| When the settings can't be read, the app starts without them, says so, and saves nothing until the next start. | They are still there, with the keys of the channels. A new name would otherwise replace them all. Reading them again later in the same run would mix two sets of settings. |
 | After **L** an empty Public names the setting of the place where it listens, and says that you answer nobody. | The user has just chosen that place. "Both of you can write" would be wrong. |
 | `--check` with an unknown word in `QUBIX_LORA_REGION` touches no cap. | The word is a mistake, and it was meant to change something. The app does the same. |
 | A word in `QUBIX_MESSAGES_RADIO` that isn't a radio stops the app from using any. | It was taken as if nothing had been asked for. Whoever writes it wants one radio, and the other one could be switched on. |

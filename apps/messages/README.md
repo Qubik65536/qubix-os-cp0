@@ -497,6 +497,8 @@ The first lines of [main.zig](src/main.zig) show the values.
 - **No codec or microphone:** Talk says so. Texts still work.
 - **No key:** With too little memory the channel isn't added, and a notice says it.
 - **A damaged settings file** loses only its damaged lines.
+- **A settings file that can't be read** stays as it is. The app starts without channels, name and region, says so, and saves nothing until it opens again and can read the file. So it can only send after the user has confirmed a region, for this run. `--check` and the relay say it too.
+- **The end of a turn** that waits for a clear channel is for those who could hear it when Space went down. When the channel, the membership, the region or the settings of the radio change before it is out, it is thrown away, and a notice says so.
 - **A chip that doesn't finish** a packet is set to listen again after its time, and the text counts as not sent.
 - **A chip that doesn't answer** stops everything that sends, as [above](#texts).
 - **An unknown region** in `QUBIX_LORA_REGION` opens no radio, in the app and in `--check`. Without any region `--check` does look for the cap, and only receives.
@@ -514,4 +516,4 @@ Voice needs `codec2` on your computer; on macOS, `brew install codec2` has it. `
 `QUBIX_LORA_FAULTS=loss=20,late=100,busy=10` adds trouble. **The peer talks aloud in a made-up voice,** also when nobody has said anything. `QUBIX_AUDIO_OUT=none` keeps it silent. Two copies hear each other when `QUBIX_LORA_SIM` names the same folder for both.
 
 The tests join channels with keys, send through a lossy link, replay recorded packets, and flip each bit of a locked one. The lock is checked with the example
-of RFC 8439, and one key was compared with that of OpenSSL. Made-up chips answer both drivers, and fail at each step of their setup. **No device has received speech from another one over real caps yet.**
+of RFC 8439, and one key was compared with that of OpenSSL. Made-up chips answer both drivers, and fail at each step of their setup. The end of a turn is followed to listeners in every other channel, over both radios. **No device has received speech from another one over real caps yet.**
