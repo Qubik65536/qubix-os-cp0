@@ -150,6 +150,8 @@ before official:camera
   the page of its kind when that has room. Unknown names and broken lines are passed over. So a damaged file costs the order and never an app.
 - **It is written** when the order changes or an app is new, under a temporary name that is then renamed. Without the file, Home starts with the order in
   [apps.zig](../../../system/apps.zig). There is room for 32 pages.
+- **A file that can't be read** is never replaced, and nor is one longer than any that Home writes. Home says `The order of Home can't be read.` and shows the first order. You can change it, but it lasts only until
+  Qubix OS ends: each change says `The order of Home isn't saved.` The same line comes when the disk is full. Then the next change saves all of them.
 - **The seasonal page** isn't in the file. Only a hidden app of it is, in the line `hidden`. So the file is the same in every season, and an older Qubix OS can read it.
 - **The line `before`** names the official apps that were there before Qubix OS. A missing line means that nobody looked yet: then the system takes all official apps that it finds as
   there before, takes them off Home and writes the line, also when it names none. So this happens once. The line can name only official apps, so a broken one never hides another.

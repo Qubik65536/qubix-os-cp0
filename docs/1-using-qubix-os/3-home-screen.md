@@ -54,6 +54,9 @@ Select a tile and tap **Tab**. Then choose:
 - An app has one favourite key at most. An app with a space in its name, or a name longer than 32 characters, can't have
   one.
 - Settings can't be hidden.
+- **`The order of Home can't be read.`** Home shows its first order for now, and leaves the file with yours alone. Restart the device. If the line comes again, the file `~/.config/qubix/home.conf` is too long or
+  can't be read by your user. Repair it, or delete it to begin with the first order.
+- **`The order of Home isn't saved.`** Your change lasts until Qubix OS ends. The disk may be full, or the file can't be read.
 
 ### All Apps
 

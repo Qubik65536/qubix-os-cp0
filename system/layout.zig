@@ -433,15 +433,24 @@ pub fn pathBeside(settings_path: []const u8, buffer: []u8) ?[]const u8 {
     return std.fmt.bufPrint(buffer, "{s}/home.conf", .{folder}) catch null;
 }
 
-/// Orders the apps as the file says. Without one they come in the order Home starts with.
-pub fn load(io: std.Io, path: []const u8, list: []const App) Layout.Arranged {
-    var buffer: [max_text]u8 = undefined;
-    return Layout.arrange(list, std.Io.Dir.cwd().readFile(io, path, &buffer) catch "");
+/// The text of the file, or none when there is no file. One that can't be read is an error, and so is one that is longer than
+/// any that Home writes: whoever took its start for the whole would lose the rest with the next save.
+fn read(io: std.Io, path: []const u8, buffer: *[max_text + 1]u8) ![]const u8 {
+    const text = std.Io.Dir.cwd().readFile(io, path, buffer) catch |err| return if (err == error.FileNotFound) "" else err;
+    return if (text.len > max_text) error.FileTooBig else text;
 }
 
-/// Replaces the file in one step, so a failed save never leaves half a file.
+/// Orders the apps as the file says. Without one they come in the order Home starts with. After an error the file must stay as
+/// it is.
+pub fn load(io: std.Io, path: []const u8, list: []const App) !Layout.Arranged {
+    var buffer: [max_text + 1]u8 = undefined;
+    return Layout.arrange(list, try read(io, path, &buffer));
+}
+
+/// Replaces the file in one step, so a failed save never leaves half a file. A file that can't be read stays.
 pub fn save(io: std.Io, path: []const u8, layout: *const Layout) !void {
-    var buffer: [max_text]u8 = undefined;
+    var buffer: [max_text + 1]u8 = undefined;
+    _ = try read(io, path, &buffer);
     var writer: std.Io.Writer = .fixed(&buffer);
     try layout.write(&writer);
     try kit.paths.replaceFile(io, path, writer.buffered());

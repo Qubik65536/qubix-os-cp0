@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     const settings = kit.settings.path(init.environ_map, &settings_path);
     if (settings) |path| {
         system.saved = .{ .io = init.io, .path = path };
-        system.values = kit.settings.load(init.io, path);
+        system.loadValues();
         if (layouts.pathBeside(path, &order_path)) |order| system.loadOrder(installed.all(), .{ .io = init.io, .path = order });
     }
     removing = .{ .place = .{ .io = init.io, .environment = init.environ_map, .apps_folder = appsFolder(arena, init.environ_map) } };
@@ -123,7 +123,7 @@ pub fn main(init: std.process.Init) !void {
     system.controls = &controls;
     // The greeting on the first launch, OS setup on a fresh image, and the tour's offer until
     // it is answered.
-    if (walkthrough.statePath(init.environ_map, settings, &walkthrough_path)) |path| {
+    if (walkthrough.statePath(init.environ_map, settings, &walkthrough_path)) |path| if (walkthrough.State.load(init.io, path)) |state| {
         system.walkthrough_saved = .{ .io = init.io, .path = path };
         // OS setup is simulated: it scans a sample and writes what it would do beside the state
         // file. Its places come from the time zone database.
@@ -132,11 +132,11 @@ pub fn main(init: std.process.Init) !void {
         const fresh_image = walkthrough.isFreshImage(init.io, init.environ_map);
         const root = init.environ_map.get("QUBIX_LINUX_ROOT") orelse "";
         const has_database = fresh_image and database.load(init.io, root, &zone_folder);
-        system.walkthrough = .atLaunch(.load(init.io, path), fresh_image, .{
+        system.walkthrough = .atLaunch(state, fresh_image, .{
             .linux = simulation.linux(),
             .database = if (has_database) &database else null,
         });
-    }
+    } else |err| std.log.info("can't read {s}: {t}", .{ path, err });
     // The lessons of the tour work with samples, in a folder of their own.
     if (kit.paths.state(init.environ_map, "practice", &practice_folder)) |place| {
         practice = .{ .io = init.io, .folder = place, .settings_path = settings };

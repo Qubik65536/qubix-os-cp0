@@ -158,7 +158,7 @@ two, Esc opens the summary, which leads to Home, All Topics or the Keyboard Guid
 
 ### The Walkthrough on the Device
 
-**What was seen** is in `setup.conf` beside the settings file, or in the file that `QUBIX_SETUP` names. It has the lines `greeted`, `tour-offered` and `os-setup`, each `yes` or `no`. Without the file the system starts with the greeting. To see it in the emulator:
+**What was seen** is in `setup.conf` beside the settings file, or in the file that `QUBIX_SETUP` names. It has the lines `greeted`, `tour-offered` and `os-setup`, each `yes` or `no`. Without the file the system starts with the greeting. One that can't be read stays as it is, and nothing of the walkthrough shows by itself: only a file that isn't there means a new device. To see it in the emulator:
 
 ```sh
 cd emulator

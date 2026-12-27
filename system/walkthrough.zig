@@ -51,11 +51,11 @@ pub const State = struct {
         }) catch unreachable;
     }
 
-    /// A missing file is a first launch.
-    pub fn load(io: std.Io, path: []const u8) State {
-        var buffer: [max_size]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch return .{};
-        return .parse(text);
+    /// A missing file is a first launch. One that is there and can't be read whole is an error, and must stay as it is.
+    pub fn load(io: std.Io, path: []const u8) !State {
+        var buffer: [max_size + 1]u8 = undefined;
+        const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        return if (text.len > max_size) error.FileTooBig else .parse(text);
     }
 
     /// Replaces the file in one step, so a failed save never leaves half a file.
@@ -409,9 +409,15 @@ test "the state file is saved and read again" {
     const length = try directory.dir.realPathFile(io, ".", &buffer);
     var path_buffer: [1100]u8 = undefined;
     const path = try std.fmt.bufPrint(&path_buffer, "{s}/qubix/setup.conf", .{buffer[0..length]});
-    try std.testing.expectEqual(State{}, State.load(io, path));
+    try std.testing.expectEqual(State{}, try State.load(io, path));
     try (State{ .greeted = true }).save(io, path);
-    try std.testing.expectEqual(State{ .greeted = true }, State.load(io, path));
+    try std.testing.expectEqual(State{ .greeted = true }, try State.load(io, path));
+    // A device that was set up isn't taken for a new one when its file can't be read.
+    try directory.dir.writeFile(io, .{ .sub_path = "qubix/setup.conf", .data = "greeted yes\n#" ++ @as([State.max_size]u8, @splat('x')) });
+    try std.testing.expectError(error.FileTooBig, State.load(io, path));
+    try directory.dir.deleteFile(io, "qubix/setup.conf");
+    try directory.dir.createDirPath(io, "qubix/setup.conf");
+    if (State.load(io, path)) |_| return error.TestUnexpectedResult else |_| {}
 }
 
 test "the state file is beside the settings, and the emulator needs QUBIX_SETUP" {

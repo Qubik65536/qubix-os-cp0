@@ -154,8 +154,12 @@ const WalkthroughFrame = struct {
 pub const System = struct {
     home: Home = .{},
     saved: ?Saved = null,
+    /// The settings file is there and couldn't be read the last time. Then nothing is saved, as the values on the screen aren't its own.
+    values_unread: bool = false,
     /// Where the order of Home is: home.conf.
     order_saved: ?Saved = null,
+    /// The file is there and couldn't be read. Nothing replaces it then, as nobody knows what it has.
+    order_unread: bool = false,
     /// Reads the installed apps again when an app quits, as the Store may have changed them.
     /// The list before must last until Home shows the new one.
     reload_apps: ?*const fn () []const App = null,
@@ -389,12 +393,21 @@ pub const System = struct {
         if (self.controls) |controls| controls.levels.put(&self.values);
     }
 
+    /// Reads the settings. When their file is there and can't be read, the values stay as they are.
+    pub fn loadValues(self: *System) void {
+        const saved = self.saved orelse return;
+        self.values_unread = if (std.Io.Dir.cwd().access(saved.io, saved.path, .{ .read = true })) false else |err| err != error.FileNotFound;
+        if (self.values_unread) return std.log.info("can't read {s}, so no setting is saved", .{saved.path});
+        self.values = kit.settings.load(saved.io, saved.path);
+    }
+
     /// Keeps a change of the settings. A failed save leaves the change on screen, and says so.
     fn saveValues(self: *System) void {
         // The browser catalogue runs the system without files.
         if (builtin.os.tag == .freestanding) return;
         const saved = self.saved orelse return;
-        kit.settings.save(saved.io, saved.path, &self.values) catch |err| {
+        const result = if (self.values_unread) error.NeverRead else kit.settings.save(saved.io, saved.path, &self.values);
+        result catch |err| {
             std.log.info("can't save {s}: {t}", .{ saved.path, err });
             // Why the change itself failed says more.
             if (self.message == null) self.message = .say("The change isn't saved.", "");
@@ -457,20 +470,28 @@ pub const System = struct {
         self.saveValues();
     }
 
-    /// Keeps the order of Home. A failed save leaves it as it is on screen.
+    /// Keeps the order of Home. A failed save leaves it as it is on screen, and says so.
     fn saveOrder(self: *System) void {
         if (builtin.os.tag == .freestanding) return;
         const saved = self.order_saved orelse return;
-        layouts.save(saved.io, saved.path, &self.home.layout) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
+        const result = if (self.order_unread) error.NeverRead else layouts.save(saved.io, saved.path, &self.home.layout);
+        result catch |err| {
+            std.log.info("can't save {s}: {t}", .{ saved.path, err });
+            self.message = .say("The order of Home isn't saved.", "");
+        };
     }
 
-    /// Shows the apps in the order that home.conf has, and adds those that are new to it.
+    /// Shows the apps in the order that home.conf has, and adds those that are new to it. When the file can't be read, the order
+    /// that Home starts with shows, and lasts until Qubix OS ends.
     pub fn loadOrder(self: *System, list: []const App, saved: Saved) void {
         self.order_saved = saved;
-        const arranged = layouts.load(saved.io, saved.path, list);
-        const today = self.home.layout.today;
-        self.home.layout = arranged.layout;
-        self.home.layout.setDate(today);
+        const arranged = layouts.load(saved.io, saved.path, list) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ saved.path, err });
+            self.order_unread = true;
+            self.message = .say("The order of Home can't be read.", "");
+            return self.home.arrange(layouts.Layout.arrange(list, "").layout);
+        };
+        self.home.arrange(arranged.layout);
         if (arranged.is_new) self.saveOrder();
     }
 
@@ -490,10 +511,11 @@ pub const System = struct {
             self.watch();
         }
         self.reloadApps(self.all.app(&self.home.layout).key());
-        const saved = self.saved orelse return;
-        const values = kit.settings.load(saved.io, saved.path);
-        if (values.theme != self.values.theme) environment.apply(.{ .theme = values.theme });
-        self.values = values;
+        if (self.saved == null) return;
+        const theme = self.values.theme;
+        self.loadValues();
+        const values = self.values;
+        if (values.theme != theme) environment.apply(.{ .theme = values.theme });
         // An app may have changed the volume itself, as a command in Terminal can.
         const controls = self.controls orelse return;
         self.asked = null;
@@ -816,8 +838,8 @@ pub const System = struct {
             .returned => |key| {
                 self.reloadApps(key);
                 self.home.takeBefore(key);
-                self.saveOrder();
                 self.message = .say(removing.name.get(), " is back.");
+                self.saveOrder();
             },
             .deleted => |name| self.message = .say(name, "'s copy is deleted."),
         }
@@ -831,9 +853,9 @@ pub const System = struct {
             .none => {},
             .ordered => self.saveOrder(),
             .hidden => {
-                self.saveOrder();
                 self.message = .say("It is hidden.", " Press A for All Apps.");
             },
+                self.saveOrder();
             .remove => {
                 if (self.removing) |removing| removing.ask(self.home.app(), self.home.wasBefore());
                 self.home.cancel();
@@ -2148,6 +2170,84 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
 }
 
 test "Quick Controls and the orange keys act on the device, whose own levels show" {
+test "an order that can't be read stays in its file, and Home says that it saves none" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const saved: Saved = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, "{s}/home.conf", .{buffer[0..length]}) };
+    const order = "page files, settings\nhidden gps\nbefore\n";
+    var text: [2 * layouts.max_text]u8 = undefined;
+    // One that nobody may read, and one of which Home would only get the start.
+    const long = order ++ "#" ++ @as([layouts.max_text]u8, @splat('x')) ++ "\n";
+    for ([_][]const u8{ order, long }, [_]bool{ true, false }) |kept, is_forbidden| {
+        try directory.dir.writeFile(io, .{ .sub_path = "home.conf", .data = kept });
+        if (is_forbidden) {
+            try directory.dir.setFilePermissions(io, "home.conf", .fromMode(0), .{});
+            // Nothing stops root.
+            if (directory.dir.readFile(io, "home.conf", &text)) |_| {
+                try directory.dir.setFilePermissions(io, "home.conf", .fromMode(0o600), .{});
+                continue;
+            } else |_| {}
+        }
+        reloaded = &apps.bundled;
+        var system: System = .{ .reload_apps = reloadSample };
+        system.loadOrder(&apps.bundled, saved);
+        try std.testing.expectEqualStrings("The order of Home can't be read.", system.message.?.text());
+        // It can be changed all the same, until Qubix OS ends.
+        try std.testing.expect(system.home.select("gps"));
+        inMenu(&system, "xx");
+        try std.testing.expect(!system.home.select("gps"));
+        try std.testing.expectEqualStrings("The order of Home isn't saved.", system.message.?.text());
+        // Nor does a new app write the file, also when it can be read again.
+        if (is_forbidden) try directory.dir.setFilePermissions(io, "home.conf", .fromMode(0o600), .{});
+        const more = apps.bundled ++ [_]App{.{ .name = "zebra" }};
+        reloaded = &more;
+        var environment: kit.Environment = .init();
+        system.resumed(&environment);
+        try std.testing.expect(system.home.select("zebra") and !system.home.select("gps"));
+        try std.testing.expectEqualStrings(kept, try directory.dir.readFile(io, "home.conf", &text));
+        // The next start has the order of the file.
+        if (!is_forbidden) continue;
+        var again: System = .{};
+        again.loadOrder(&apps.bundled, saved);
+        try std.testing.expect(again.message == null);
+        try std.testing.expectEqualStrings("files", again.home.app().name);
+    }
+}
+
+test "an order that couldn't be saved is saved with the next change" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const saved: Saved = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, "{s}/qubix/home.conf", .{buffer[0..length]}) };
+    var system: System = .{};
+    system.loadOrder(&apps.bundled, saved);
+    try std.testing.expect(system.message == null);
+    // A folder that takes no file, and one whose file can't be read any more.
+    for ([_][]const u8{ "qubix", "qubix/home.conf" }, [_]std.posix.mode_t{ 0o500, 0 }, [_]std.posix.mode_t{ 0o700, 0o600 }, [_][]const u8{ "gps", "nfc" }) |path, closed, open, key| {
+        try directory.dir.setFilePermissions(io, path, .fromMode(closed), .{});
+        try std.testing.expect(system.home.select(key));
+        inMenu(&system, "xx");
+        // Nothing stops root.
+        const has_failed = system.message != null and std.mem.eql(u8, system.message.?.text(), "The order of Home isn't saved.");
+        try directory.dir.setFilePermissions(io, path, .fromMode(open), .{});
+        if (!has_failed) return error.SkipZigTest;
+    }
+    try std.testing.expect(system.home.select("music"));
+    inMenu(&system, "xx");
+    var again: System = .{};
+    again.loadOrder(&apps.bundled, saved);
+    for ([_][]const u8{ "gps", "nfc", "music" }) |key| try std.testing.expect(!again.home.select(key));
+}
+
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -2279,6 +2379,38 @@ test "a theme changed in Settings applies when the app quits" {
 }
 
 /// A tap of Esc or Tab, short enough not to count as held.
+test "settings that can't be read stay as they are on the screen, and in their file" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{buffer[0..length]});
+    try kit.settings.save(io, path, &.{ .theme = .orange, .brightness = 40 });
+    var system: System = .{ .saved = .{ .io = io, .path = path } };
+    var environment: kit.Environment = .init();
+    system.resumed(&environment);
+    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0), .{});
+    // Nothing stops root.
+    if (directory.dir.access(io, "settings.conf", .{ .read = true })) |_| return error.SkipZigTest else |_| {}
+    system.resumed(&environment);
+    try std.testing.expect(system.values.theme == .orange and environment.theme_name == .orange);
+    // A start finds nothing but the values that a new device has. They never take the place of the file.
+    system = .{ .saved = .{ .io = io, .path = path } };
+    system.loadValues();
+    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0o600), .{});
+    system.saveValues();
+    try std.testing.expectEqualStrings("The change isn't saved.", system.message.?.text());
+    try std.testing.expectEqual(40, kit.settings.load(io, path).brightness);
+    // Once it was read, changes are saved again.
+    system.resumed(&environment);
+    system.values.brightness = 50;
+    system.saveValues();
+    try std.testing.expect(kit.settings.load(io, path).brightness == 50 and kit.settings.load(io, path).theme == .orange);
+}
+
 fn tapShort(system: *System, named: kit.NamedKey) void {
     send(system, named, true);
     system.tick(tap_ms / 2);
