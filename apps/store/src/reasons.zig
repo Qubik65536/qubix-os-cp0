@@ -23,6 +23,7 @@ pub fn describe(problem: anyerror) []const u8 {
         error.StoreIsBusy => "Another Store is changing apps.",
         error.TooManyOldCopies => "Too many old copies of it wait.",
         error.NotACatalogue => "It isn't a catalogue.",
+        error.ConcurrencyUnavailable => "The system is busy. Close some apps.",
         error.TlsInitializationFailed, error.CertificateBundleLoadFailure => "Can't connect securely.",
         error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.TooManyHttpRedirects, error.HttpStatus => "Can't reach the store.",
         else => @errorName(problem),

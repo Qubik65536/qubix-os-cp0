@@ -625,7 +625,7 @@ fn beginTestRemoval() !void {
 }
 
 test "every failure is short enough for a line of the screen" {
-    for ([_]anyerror{ error.NotTheDevice, error.NoApt, error.NoRoot, error.TooLarge, error.WrongPackage, error.HttpStatus, error.NotRemovable, error.TooManyGo, error.ChangedPackage, error.UnreadableStatus }) |problem| {
+    for ([_]anyerror{ error.NotTheDevice, error.NoApt, error.NoRoot, error.TooLarge, error.WrongPackage, error.HttpStatus, error.NotRemovable, error.TooManyGo, error.ChangedPackage, error.UnreadableStatus, error.ConcurrencyUnavailable }) |problem| {
         const reason = describe(problem);
         try testing.expect(reason.message.len <= 38 and reason.note.len <= 38);
     }
@@ -706,6 +706,23 @@ test "a download that isn't what the catalogue lists never reaches apt" {
         try testing.expectError(error.FileNotFound, fake.directory.dir.statFile(testing.io, "ran", .{}));
         try testing.expectEqual(0, try fake.workFiles());
     }
+}
+
+test "without room for a second task nothing is installed or left, and the next try works" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    try fake.init("touch ran", "pocket-dice");
+    defer fake.deinit();
+    var threaded: std.Io.Threaded = .init(testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    const entry = testEntry(try sources.test_server.start(testing.io, test_answer));
+    defer sources.test_server.stop();
+    test_job.begin(threaded.io(), fake.tools(), fake.workPath(), &entry, .install, null);
+    try testing.expectEqual(Phase.failed, test_job.phase);
+    try testing.expectEqualStrings("The system is busy. Close some apps.", test_job.message.get());
+    try testing.expectEqual(0, try fake.workFiles());
+    test_job.begin(testing.io, fake.tools(), fake.workPath(), &entry, .install, null);
+    try finish(&test_job);
+    try testing.expectEqual(Phase.done, test_job.phase);
 }
 
 test "a disk without room for the package says how much it needs" {

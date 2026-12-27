@@ -167,17 +167,14 @@ pub const Transfer = struct {
         self.result = self.get();
     }
 
-    /// Starts the download. Without a second task it runs here and now.
+    /// Starts the download. It fails without room for a second task: here a silent server would stop the whole app.
     pub fn start(self: *Transfer, io: std.Io, address: []const u8, sink: Sink, limit: u64) !void {
         if (self.future != null) return error.Busy;
         if (address.len > max_place) return error.AddressTooLong;
         self.* = .{ .io = io, .sink = sink, .limit = limit, .address_length = address.len };
         if (sink == .memory) self.limit = @min(limit, sink.memory.len);
         @memcpy(self.address[0..address.len], address);
-        self.future = io.concurrent(work, .{self}) catch blk: {
-            self.work();
-            break :blk .{ .any_future = null, .result = {} };
-        };
+        self.future = try io.concurrent(work, .{self});
     }
 
     pub fn isRunning(self: *const Transfer) bool {
@@ -316,6 +313,28 @@ test "a download from a server that doesn't answer stops at once" {
     transfer.cancel();
     try std.testing.expect(before.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 5_000);
     try std.testing.expect(!transfer.isRunning());
+}
+
+test "without room for a second task a download fails at once, and the next one works" {
+    const io = std.testing.io;
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    const silent = try test_server.start(io, "");
+    var memory: [64]u8 = undefined;
+    var transfer: Transfer = .{};
+    {
+        defer test_server.stop();
+        const before = std.Io.Clock.awake.now(io);
+        try std.testing.expectError(error.ConcurrencyUnavailable, transfer.start(threaded.io(), silent, .{ .memory = &memory }, memory.len));
+        try std.testing.expect(before.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 5_000);
+        try std.testing.expect(!transfer.isRunning() and !transfer.finished());
+    }
+    const address = try test_server.start(io, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    defer test_server.stop();
+    try transfer.start(io, address, .{ .memory = &memory }, memory.len);
+    while (!transfer.finished()) try std.Io.sleep(io, .fromMilliseconds(5), .awake);
+    try transfer.result;
+    try std.testing.expectEqualStrings("ok", transfer.bytes());
 }
 
 test "a server that stays silent is noticed, and a pause of the app isn't silence" {

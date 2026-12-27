@@ -139,11 +139,12 @@ const Task = struct {
         return self.future != null;
     }
 
-    /// Without a second thread it runs here and now.
+    /// Without room for a second thread it fails, as the next `finished` finds out. A registry takes too long for the screen.
     fn start(self: *Task, io: std.Io, work: Work, dpkg_status: []const u8) void {
         self.* = .{ .io = io, .work = work, .dpkg_status = dpkg_status };
-        self.future = io.concurrent(run, .{self}) catch blk: {
-            self.run();
+        self.future = io.concurrent(run, .{self}) catch |err| blk: {
+            self.result = err;
+            self.done.store(true, .release);
             break :blk .{ .any_future = null, .result = {} };
         };
     }
@@ -392,8 +393,17 @@ pub const Shelf = struct {
         return self.wants_installed or self.task.isRunning();
     }
 
+    fn readKept(self: *Shelf) bool {
+        const path = self.options.file orelse self.options.cache orelse return false;
+        self.task.start(self.io, .{ .file = path }, self.options.dpkg_status);
+        return true;
+    }
+
     /// Downloads the catalogue again when it is old, as when the Store comes back to the front.
     pub fn refresh(self: *Shelf) void {
+        // The kept list may be there, but nothing could read it.
+        const was_unread = self.catalogue == null and if (self.problem) |problem| problem == error.ConcurrencyUnavailable else false;
+        if (was_unread and !self.isBusy() and self.readKept()) return;
         if (self.isBusy() or self.options.file != null or (self.catalogue != null and !self.isOld())) return;
         self.problem = null;
         self.address = 0;
@@ -409,7 +419,7 @@ pub const Shelf = struct {
     /// Reads the kept list, or the file that a variable names, or else downloads one.
     pub fn start(self: *Shelf, io: std.Io, options: Options) void {
         self.* = .{ .io = io, .options = options };
-        if (options.file orelse options.cache) |path| self.task.start(io, .{ .file = path }, options.dpkg_status) else self.refresh();
+        if (!self.readKept()) self.refresh();
     }
 
     fn finishTask(self: *Shelf) ?Event {
@@ -423,7 +433,7 @@ pub const Shelf = struct {
             return .changed;
         } else |err| switch (work) {
             .file => {
-                if (self.options.file == null) {
+                if (self.options.file == null and err != error.ConcurrencyUnavailable) {
                     // There is no kept list yet, or a broken one.
                     std.log.info("no kept catalogue: {t}", .{err});
                     self.address = 0;
@@ -433,7 +443,10 @@ pub const Shelf = struct {
                 return .failed;
             },
             .download => return self.tryNext(err),
-            .installed => return .changed,
+            .installed => {
+                self.versions.problem = err;
+                return .changed;
+            },
         }
     }
 
@@ -685,6 +698,37 @@ test "a new list keeps the category and the selected app" {
     try testing.expectEqualStrings("Games", test_shelf.categoryName(test_shelf.category));
     try testing.expectEqual(4, test_shelf.of(.browse).len);
     try testing.expectEqualStrings("dice", test_shelf.entries()[test_shelf.of(.browse)[test_shelf.selection().selected]].package);
+}
+
+test "without room for a second task the Store says so, and reads the kept list when it is back" {
+    try folder.init();
+    defer folder.directory.cleanup();
+    var threaded: std.Io.Threaded = .init(testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    try folder.directory.dir.createDirPath(testing.io, "kept");
+    try folder.write("kept/registry.json", try testRegistry(&registry_buffer, .{}, &.{.{ "dice", "1.2", "Games", 3 }}));
+    var status: [256]u8 = undefined;
+    try folder.write("status", try testStatus(&status, &.{.{ "dice", "1.2" }}));
+    test_shelf.start(threaded.io(), folder.options);
+    defer test_shelf.close();
+    try testing.expectEqual(Event.failed, (try settle(&test_shelf)).?);
+    try testing.expectEqual(error.ConcurrencyUnavailable, test_shelf.problem.?);
+    test_shelf.io = testing.io;
+    test_shelf.refresh();
+    try testing.expectEqual(Event.changed, (try settle(&test_shelf)).?);
+    try testing.expectEqual(null, test_shelf.problem);
+    try testing.expectEqual(1, test_shelf.of(.installed).len);
+
+    // What is installed isn't known when nothing can read it, and the versions stay for the next time.
+    test_shelf.io = threaded.io();
+    test_shelf.rescan();
+    try testing.expectEqual(Event.changed, (try settle(&test_shelf)).?);
+    try testing.expectEqual(error.ConcurrencyUnavailable, test_shelf.unknown().?);
+    test_shelf.io = testing.io;
+    test_shelf.rescan();
+    try testing.expectEqual(Event.changed, (try settle(&test_shelf)).?);
+    try testing.expectEqual(null, test_shelf.unknown());
+    try testing.expectEqual(1, test_shelf.of(.installed).len);
 }
 
 test "quitting stops a download at once" {
