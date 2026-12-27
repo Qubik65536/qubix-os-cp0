@@ -87,11 +87,14 @@ const Source = struct {
     }
 };
 
-/// Creates a file for a clip that wasn't there before.
+/// Creates a file for a clip that wasn't there before. Only this user can read it, as the recording may be for nobody else.
 fn createClip(io: std.Io, folder: Dir, name: *[clip_name_size]u8) !std.Io.File {
     var number: u64 = undefined;
     io.random(std.mem.asBytes(&number));
-    return folder.createFile(io, std.fmt.bufPrint(name, clip_name, .{number}) catch unreachable, .{ .exclusive = true });
+    return folder.createFile(io, std.fmt.bufPrint(name, clip_name, .{number}) catch unreachable, .{
+        .exclusive = true,
+        .permissions = if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file,
+    });
 }
 
 /// Writes what is to be played from a time on into the clip file.
@@ -337,14 +340,19 @@ test "the clip starts at the time asked for" {
     try std.testing.expectEqual(2 * recordings.rate, recordings.readInfo(io, directory.dir, "count.wav").?.frames());
 }
 
-/// How many hidden files with sound are in a folder.
+/// How many hidden files with sound are in a folder. Nobody else can read a clip.
 fn countClips(folder: Dir) !usize {
     const io = std.testing.io;
     var listed = try folder.openDir(io, ".", .{ .iterate = true });
     defer listed.close(io);
     var count: usize = 0;
     var entries = listed.iterate();
-    while (try entries.next(io)) |entry| count += @intFromBool(entry.name[0] == '.' and std.mem.endsWith(u8, entry.name, ".wav"));
+    while (try entries.next(io)) |entry| {
+        if (entry.name[0] != '.' or !std.mem.endsWith(u8, entry.name, ".wav")) continue;
+        count += 1;
+        if (!std.Io.File.Permissions.has_executable_bit or !std.mem.startsWith(u8, entry.name, ".playing-")) continue;
+        try std.testing.expectEqual(0o600, (try folder.statFile(io, entry.name, .{})).permissions.toMode() & 0o777);
+    }
     return count;
 }
 
