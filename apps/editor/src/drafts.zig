@@ -16,6 +16,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 const files = @import("files.zig");
 const text = @import("text.zig");
 
@@ -123,7 +124,7 @@ fn parse(io: std.Io, file_path: []const u8, content: []const u8) ?Parsed {
 /// when another one has it.
 fn take(io: std.Io, path: []const u8) !?std.Io.File {
     if (!can_lock) return null;
-    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    const file = try kit.paths.openFile(io, .cwd(), path, .{});
     errdefer file.close(io);
     const is_locked = file.tryLock(io, .exclusive) catch |err| {
         if (err != error.FileLocksUnsupported) return err;
@@ -198,7 +199,7 @@ pub const Draft = struct {
 pub fn read(io: std.Io, drafts: []const u8, file_path: []const u8, number: usize, buffer: *[max_draft]u8) ?Draft {
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, number, &path_buffer) orelse return null;
-    const content = std.Io.Dir.cwd().readFile(io, path, buffer) catch return null;
+    const content = kit.paths.readFile(io, .cwd(), path, buffer) catch return null;
     const found = parse(io, file_path, content) orelse return null;
     return .{ .bytes = found.bytes, .base = found.base, .content = .of(content), .is_older = found.is_older };
 }
@@ -311,6 +312,27 @@ test "a full disk keeps the last draft whole" {
     defer files.simulated_room = null;
     try std.testing.expectError(error.NoSpaceLeft, write(io, drafts, file_path, "this one doesn't fit", null, kept));
     try std.testing.expectEqualStrings("kept", read(io, drafts, file_path, 1, &test_draft).?.bytes);
+}
+
+test "a pipe with the name of a draft isn't waited for, and the next draft is found" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var drafts_buffer: [256]u8 = undefined;
+    const drafts = try testFolder(&directory, "drafts", &drafts_buffer);
+    var file_buffer: [256]u8 = undefined;
+    const file_path = try testFolder(&directory, "notes.md", &file_buffer);
+    try directory.dir.createDirPath(io, "drafts");
+    var path_buffer: [max_path + 32]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(io, &.{draftPath(io, drafts, file_path, 1, &path_buffer).?});
+    const kept = try write(io, drafts, file_path, "kept", null, null);
+    kept.release(io);
+    const found = find(io, drafts, file_path, null, &test_draft);
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(2, kept.number);
+    try std.testing.expectEqual(kept.content, found.newest.?.content);
+    found.newest.?.release(io);
 }
 
 test "an Editor that runs keeps its draft, and one that ended leaves it to the next" {

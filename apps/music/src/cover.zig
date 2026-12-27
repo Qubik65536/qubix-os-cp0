@@ -270,11 +270,11 @@ pub const Covers = struct {
         const path = self.pathOf(entry, "", &buffer) orelse return null;
         const bytes = &self.storage.file;
         if (!is_inside) {
-            const read = std.Io.Dir.cwd().readFile(self.io, path, bytes) catch return null;
+            const read = kit.paths.readFile(self.io, .cwd(), path, bytes) catch return null;
             return if (read.len == bytes.len) null else bytes[0..read.len];
         }
         if (entry.cover_length > bytes.len) return null;
-        const file = std.Io.Dir.cwd().openFile(self.io, path, .{}) catch return null;
+        const file = kit.paths.openFile(self.io, .cwd(), path, .{}) catch return null;
         defer file.close(self.io);
         const count = file.readPositionalAll(self.io, bytes[0..entry.cover_length], entry.cover_offset) catch return null;
         return bytes[0..count];
@@ -469,6 +469,26 @@ test "a PNG in the song and one beside it keep their colours, and a song without
     }
     (Art{}).draw(&test_canvas, .{ .x = 0, .y = 0, .w = 96, .h = 96 }, &theme);
     try std.testing.expectEqual(theme.tile, test_canvas.pixels[0]);
+}
+
+test "a pipe that took the name of a song or a cover isn't waited for" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var root_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root = root_buffer[0..try directory.dir.realPathFile(io, ".", &root_buffer)];
+    var paths: [2][std.Io.Dir.max_path_bytes]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(io, &.{ try std.fmt.bufPrint(&paths[0], "{s}/song.mp3", .{root}), try std.fmt.bufPrint(&paths[1], "{s}/cover.png", .{root}) });
+    var covers: Covers = .{ .io = io, .storage = &test_storage, .root = root, .has_ffmpeg = false };
+    defer covers.close();
+    var inside = testEntry("song.mp3", "");
+    inside.cover = .png;
+    inside.cover_length = 100;
+    const entries = [_]Entry{ inside, testEntry("song.mp3", "cover.png") };
+    for (entries) |entry| _ = covers.work(&entry, &.{});
+    try pipes.expectNoWait();
+    for (entries) |entry| try std.testing.expectEqual(0, covers.ofPlayer(&entry, 96).size.w);
 }
 
 test "the list keeps the covers it saw last" {

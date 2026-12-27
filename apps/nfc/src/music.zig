@@ -9,6 +9,7 @@
 //! Starting the album in Music isn't built yet.
 
 const std = @import("std");
+const kit = @import("kit");
 
 pub const links_file = "cards.txt";
 const audio_extensions = [_][]const u8{ ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav" };
@@ -93,7 +94,7 @@ pub fn lookUp(io: std.Io, library_path: []const u8, uid: Uid) ?Card {
     var library = std.Io.Dir.cwd().openDir(io, library_path, .{}) catch return null;
     defer library.close(io);
     var buffer: [8192]u8 = undefined;
-    const text = library.readFile(io, links_file, &buffer) catch return null;
+    const text = kit.paths.readFile(io, library, links_file, &buffer) catch return null;
     const link = findLink(text, uid) orelse return null;
     var card: Card = .{};
     card.number_len = @min(link.number.len, card.number_buffer.len);
@@ -136,4 +137,17 @@ test "albums are counted in a library folder, and a missing one changes nothing"
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 8 }).?.tracks);
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 9 }));
     try std.testing.expectEqual(null, lookUp(io, "", .{ 4, 0, 0, 0, 0, 0, 6 }));
+}
+
+test "a pipe in place of the links isn't waited for" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var library = std.testing.tmpDir(.{});
+    defer library.cleanup();
+    var paths: [2][256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}", .{library.sub_path});
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], "{s}/" ++ links_file, .{path})});
+    const card = lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 6 });
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(null, card);
 }

@@ -7,6 +7,7 @@
 //! with the settings that it has itself.
 
 const std = @import("std");
+const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const frame = @import("frame.zig");
 
@@ -119,7 +120,7 @@ pub const Folder = struct {
 
     /// Whether the copy that writes a file has ended.
     fn hasLeft(self: *Folder, name: *const [8]u8) bool {
-        const file = self.dir.openFile(self.io, name, .{}) catch return true;
+        const file = kit.paths.openFile(self.io, self.dir, name, .{}) catch return true;
         defer file.close(self.io);
         return file.tryLock(self.io, .shared) catch false;
     }
@@ -132,7 +133,7 @@ pub const Folder = struct {
     }
 
     fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
-        const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
+        const file = kit.paths.openFile(self.io, self.dir, &peer.name, .{}) catch return null;
         defer file.close(self.io);
         const mark = self.markOf(file) orelse return null;
         // Another copy has started with the same number, and began its file anew.
@@ -181,7 +182,7 @@ pub const Folder = struct {
 
     /// A file as it is now, with all that was said in it already heard.
     fn present(self: *Folder, name: *const [8]u8) ?Peer {
-        const file = self.dir.openFile(self.io, name, .{}) catch return null;
+        const file = kit.paths.openFile(self.io, self.dir, name, .{}) catch return null;
         defer file.close(self.io);
         // The mark comes before the size: if the file begins anew in between, the mark is an old one, and all of it is news.
         const mark = self.markOf(file);
@@ -520,6 +521,23 @@ test "a copy that starts again with the same number is heard from its first fram
     late.put("new", 7);
     const packet = reader.take() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("new", packet.bytes[0..packet.len]);
+}
+
+test "a pipe in the shared folder isn't waited for" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var paths: [2][128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], "{s}/pipe.air", .{path})});
+    var folder = try Folder.open(io, path, 0xA11C);
+    defer folder.close();
+    folder.scan(false);
+    const packet = if (folder.peer_count > 0) folder.takeFrom(&folder.peers[0]) else null;
+    const has_left = folder.hasLeft("pipe.air");
+    try pipes.expectNoWait();
+    try std.testing.expect(packet == null and has_left);
 }
 
 test "two copies talk through a folder" {

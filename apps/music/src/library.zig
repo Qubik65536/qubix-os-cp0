@@ -485,7 +485,7 @@ pub const Library = struct {
     fn readSong(self: *Library, name: []const u8, kind: tags.Kind, song: *Song) error{Full}!void {
         const found = self.fresh();
         const before: Song = if (found.count > 0) found.songs[found.count - 1] else .{};
-        const file = self.folder.?.openFile(self.io, name, .{}) catch null;
+        const file = kit.paths.openFile(self.io, self.folder.?, name, .{ .follow_symlinks = false }) catch null;
         defer if (file) |open| open.close(self.io);
         const read: tags.Tags = if (file) |open| tags.read(.{ .file = .{ .io = self.io, .file = open, .size = song.size } }, kind) else .{};
         const by_name, const number = titleOf(name);

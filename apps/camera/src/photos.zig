@@ -209,7 +209,7 @@ pub fn exists(io: std.Io, home: []const u8, name: []const u8) bool {
 pub fn readPicture(io: std.Io, dir: std.Io.Dir, path: []const u8, work: *Work, sink: anytype) !void {
     const stat = try dir.statFile(io, path, .{});
     if (stat.size > work.file.len) return error.TooLarge;
-    const bytes = try dir.readFile(io, path, &work.file);
+    const bytes = try kit.paths.readFile(io, dir, path, &work.file);
     try work.decoder.decode(bytes, sink);
 }
 
@@ -288,6 +288,22 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     while (try entries.next(io)) |_| count += 1;
     try std.testing.expectEqual(4, count);
     try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
+}
+
+test "a pipe that took the name of a photo isn't waited for" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDirPath(io, folder_name);
+    var paths: [2][256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}", .{home.sub_path});
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], "{s}/" ++ folder_name ++ "/photo-20261220-141502.png", .{path})});
+    var copied: [3]u8 = undefined;
+    var sink: image.Copy = .{ .out = &copied };
+    const loaded = load(io, path, "photo-20261220-141502.png", &test_work, &sink);
+    try pipes.expectNoWait();
+    try std.testing.expectError(error.NotAFile, loaded);
 }
 
 var test_saver: Saver = .{};

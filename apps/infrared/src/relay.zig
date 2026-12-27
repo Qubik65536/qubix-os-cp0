@@ -107,7 +107,7 @@ pub const Folder = struct {
             const place = for (&self.others) |*place| {
                 if (place.* == null) break place;
             } else return;
-            const found = self.dir.openFile(self.io, entry.name, .{}) catch continue;
+            const found = kit.paths.openFile(self.io, self.dir, entry.name, .{}) catch continue;
             const stat = found.stat(self.io) catch null;
             if (stat == null or self.isKnown(stat.?.inode) or !self.isAlive(entry.name, found)) {
                 found.close(self.io);
@@ -267,6 +267,22 @@ test "two copies in a folder see each other's packets, and not their own" {
     try std.testing.expectEqual(null, relays[0].send("AQ", 200));
     try std.testing.expectEqualSlices(u8, &.{1}, relays[1].next(0).?);
     try std.testing.expectEqualStrings("packet", relays[1].send("not a packet", 0).?);
+}
+
+test "a pipe in the shared folder isn't waited for" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var paths: [2][128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}", .{directory.sub_path});
+    const name: [Folder.name_len]u8 = @splat('0');
+    var pipes: kit.paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&paths[1], "{s}/{s}.ir", .{ path, name[0 .. Folder.name_len - ".ir".len] })});
+    var folder: Folder = try .open(io, path);
+    defer folder.close();
+    folder.findOthers(false);
+    try pipes.expectNoWait();
+    for (folder.others) |other| try std.testing.expect(other == null);
 }
 
 test "a game that is over isn't heard again, and a new one is heard from its first packet to its last" {
