@@ -209,7 +209,7 @@ memory each one takes.
 | **Esc** | Go back to where you were. |
 
 - **These keep running** while another app is in front: Files, Terminal, Keyboard, GPS, Messages, Music, Camera, Recorder,
-  Tracker, Radio and Aircraft. But Aircraft stops listening. The other apps pause.
+  Tracker, Radio and Aircraft. But Aircraft stops listening. The other apps pause. Tank Battle pauses a game for one, but it ends a [game for two](6-apps/26-tank-battle-for-two.md): the other player can't wait for you.
 - **Up to eight apps stay open.** Opening one more closes the one you haven't used for the longest time.
 - **An official app** that waits in the background closes when you open another app.
 

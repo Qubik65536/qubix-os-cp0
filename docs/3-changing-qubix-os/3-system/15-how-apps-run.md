@@ -14,8 +14,8 @@ Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig)
 
 ### Apps in the Background
 
-These keep running behind another app: Files, Terminal, Keyboard, GPS, Messages, Music, Camera, Recorder, Tracker, Aircraft and Radio.
-Aircraft does so only to let go of its receiver. Your app does so with `background = yes` in its `app.conf`.
+These keep running behind another app: Files, Terminal, Keyboard, GPS, Messages, Music, Camera, Recorder, Tracker, Aircraft, Radio and Tank Battle.
+Aircraft does so only to let go of its receiver. Tank Battle does so only to end a [game for two](../4-apps/24-tank-battle-for-two.md) and let go of its connection. It pauses a game for one. Your app does so with `background = yes` in its `app.conf`.
 
 ## Decisions
 
