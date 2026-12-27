@@ -11,6 +11,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const exitCode = @import("command.zig").exitCode;
 const hardware = @import("hardware.zig");
+const paths = @import("paths.zig");
 
 /// Runs a program as root, with its errors in English for reasonIn. sudo starts a program with few
 /// variables, so they are named here.
@@ -206,9 +207,10 @@ pub fn freeSpace(folder: std.Io.Dir) ?u64 {
 pub fn isLocked(io: std.Io, folder: std.Io.Dir, stem: []const u8) bool {
     var buffer: [80]u8 = undefined;
     const name = std.fmt.bufPrint(&buffer, "{s}.log", .{stem}) catch return true;
-    const log = folder.openFile(io, name, .{ .lock = .exclusive, .lock_nonblocking = true }) catch |err| return err != error.FileNotFound;
-    log.close(io);
-    return false;
+    // Something else than an ordinary file is no log.
+    const log = paths.openFile(io, folder, name, .{}) catch |err| return err != error.FileNotFound and err != error.NotAFile;
+    defer log.close(io);
+    return !(log.tryLock(io, .exclusive) catch return true);
 }
 
 /// apt-get while it runs. It has a process group of its own, so pausing the app doesn't pause it,
@@ -347,6 +349,23 @@ test "apt's errors in plain words" {
     }
     try testing.expectEqual(null, describe(error.HttpStatus));
     try testing.expectEqualStrings("Something new", lastError("E: First\nE: Something new\nW: a warning\n"));
+}
+
+test "the lock of a log says that apt runs, and a pipe is no log" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = testing.io;
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    const log = try directory.dir.createFile(io, "job-1.log", .{ .lock = .exclusive });
+    try testing.expect(isLocked(io, directory.dir, "job-1"));
+    log.close(io);
+    try testing.expect(!isLocked(io, directory.dir, "job-1"));
+    try testing.expect(!isLocked(io, directory.dir, "job-2"));
+    var path: [128]u8 = undefined;
+    var pipes: paths.TestPipes = try .make(io, &.{try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/job-3.log", .{directory.sub_path})});
+    const is_locked = isLocked(io, directory.dir, "job-3");
+    try pipes.expectNoWait();
+    try testing.expect(!is_locked);
 }
 
 test "Linux says how much of the disk is free" {

@@ -229,7 +229,7 @@ const Info = struct {
     /// Reads the info in a copy's folder. The folder has the name of the package.
     fn read(io: std.Io, folder: std.Io.Dir, package: []const u8) !Info {
         var buffer: [2048]u8 = undefined;
-        const text = try folder.readFile(io, info_name, &buffer);
+        const text = try kit.paths.readFile(io, folder, info_name, &buffer);
         const version = valueIn(text, "version") orelse return error.DamagedCopy;
         const digest = valueIn(text, "sha256") orelse return error.DamagedCopy;
         if (!std.mem.eql(u8, valueIn(text, "package") orelse "", package) or !debian.isValidVersion(version)) return error.DamagedCopy;
@@ -1692,9 +1692,13 @@ test "folders that aren't whole copies are left out, and an app that is there ag
         "mkdir removed/noise; head -c 3000 /dev/urandom > removed/noise/info",
         "mkdir 'removed/Not a package'; echo x > removed/file",
         "ln -s tide-table removed/link",
+        "mkdir removed/pipe",
     };
     for (damage) |script| try fake.shell(script);
+    var path: [std.fs.max_path_bytes]u8 = undefined;
+    var pipes: kit.paths.TestPipes = try .make(testing.io, &.{try std.fmt.bufPrint(&path, "{s}/pipe/" ++ info_name, .{fake.copiesPath()})});
     test_copies.load(testing.io, &fake.tools, fake.copiesPath());
+    try pipes.expectNoWait();
     try testing.expectEqual(1, test_copies.count);
     try fake.shell("cp info/stanza status");
     test_copies.load(testing.io, &fake.tools, fake.copiesPath());
