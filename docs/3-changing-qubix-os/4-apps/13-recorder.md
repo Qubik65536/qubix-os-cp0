@@ -41,6 +41,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | The text is saved after every piece of about 5 minutes. | A flat battery costs minutes, not the work of an hour. |
 | A finished text is replaced only after a question, and only by a whole one with words. | The user may have corrected it. |
 | A text is replaced only while it is exactly the version that the user saw. If another one is there, the new text gets a number after its name, and the screen says so. | Another app may write in the same folder, and neither text can be made again for sure. |
+| Delete and a new name are only for the recording and the text that were there when D or N was pressed. If either has changed, nothing is touched and the list is read again. | A question about one take must not delete another that has got its name. |
 | What the user wrote between the sentences stays when T goes on. | The new sentences only follow it. |
 | Output that is cut short, or a recording that gives less sound than it should, isn't taken for silence. | A text without its end looks like a whole one. |
 | A `.txt` file that isn't a transcript is never written, renamed or deleted. | It belongs to the user. |

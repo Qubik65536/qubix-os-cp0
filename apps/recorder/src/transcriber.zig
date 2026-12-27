@@ -128,6 +128,11 @@ pub const Transcriber = struct {
         return self.unsaved and std.mem.eql(u8, self.lastName(), wanted);
     }
 
+    /// The version that the text of a recording has from this work, or null.
+    pub fn savedText(self: *const Transcriber, wanted: []const u8) ?recordings.Version {
+        return if (std.mem.eql(u8, self.lastName(), wanted) and std.mem.eql(u8, self.textName(), wanted)) self.seen else null;
+    }
+
     /// The name of the text's file, without its ending.
     pub fn textName(self: *const Transcriber) []const u8 {
         return self.text_name_buffer[0..self.text_name_len];

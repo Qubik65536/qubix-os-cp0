@@ -126,6 +126,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 - Without the program or a model, the recording still plays, and the screen says which one is missing. T looks for both again.
 - A transcript that fails or is stopped with Esc keeps its text so far, and T goes on. A finished one that is written again stays until the new one is whole and has words.
 - A `.txt` file of the user with the name of a recording is never touched. The screen says so, and asks for another name.
+- Delete and a new name are for one certain recording and its text. If another program replaces or changes either of them before the answer, both stay and the folder is read again. The number, the size and the times of the sound's file are compared, and the content of the text. The text that Recorder itself saves meanwhile counts as the same.
 - A rename never replaces a file. If the transcript can't follow, the recording gets its old name back.
 - Without a player the time still runs, and a message says why there is no sound.
 

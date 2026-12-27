@@ -49,6 +49,7 @@ A quiet recording is played louder. The file stays as it is.
 
 - Press **N**, type a name and press **Enter**. The text of the recording gets the new name too.
 - Press **D**, choose **Delete** with **C** and press **Enter**. The recording and its text are gone for good.
+- If another program changes the recording or its text before you answer, Recorder touches neither. It shows what is there now, and you can press the key again.
 
 ### Read the Text
 
@@ -149,6 +150,11 @@ The originals stay as they are. `-n` leaves out a file whose name is already tak
 | `Another text has this name.` | A file of yours has the name that the text would get. Rename the recording with **N**, then press **T**. If your file came while the text was being written, both are kept, and the screen says where the new one is. |
 | `Another text is there. Both are kept.` | The same happened to a recording that isn't open. The new text is in `~/recordings`, with a number after the name. |
 | `The text has changed.` | Another app changed the text since you opened the recording. You see the new version now. Press **T** again to go on. |
+| `The recording has changed.` | Another program changed or replaced the file since Recorder showed it. You see what is there now. Look at it, then press **N** or **D** again. |
+| `The recording has gone.` | Another program deleted or renamed it. |
+| `It has changed. Nothing is deleted.` | The recording or its text became another one while the question was open. Look at it, then press **D** again if you still want to delete it. |
+| `It has changed. It keeps its name.` | The same happened while you typed a name. Press **N** again. |
+| `Another text is there.` | Another program wrote a text for this recording while Recorder has a new one. If **Esc** shows, stop the work with it, else press **T**. The new text then gets a file of its own, and **D** and **N** work again. |
 | `The text isn't saved. T tries again.` | The card may be full, or `~/recordings` can't be written. The text is still on the screen: press **T** to save it, or **Ctrl + C** to copy it. It is lost when you leave Recorder. |
 | `Not saved: the text of Dec 20, 14:07.` | The same, for another recording. Open that one and press **T**. |
 | `The text is cut short. T goes on.` | The speech program ended in the middle. What came before is kept, and **T** goes on from there. |

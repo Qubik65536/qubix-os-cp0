@@ -249,6 +249,8 @@ pub const Recorder = struct {
     /// The recording that is renamed or may be deleted, and where that began.
     target: [recordings.max_name]u8 = undefined,
     target_len: usize = 0,
+    /// What it was when that began. Something else that has its name since is left alone.
+    target_seen: recordings.Seen = undefined,
     came_from: Screen = .notes,
     name_field: kit.TextField = .init(recordings.max_new_name),
     /// Why the typed name can't be used.
@@ -281,11 +283,6 @@ pub const Recorder = struct {
 
     fn targetName(self: *const Recorder) []const u8 {
         return self.target[0..self.target_len];
-    }
-
-    fn setTarget(self: *Recorder, wanted: []const u8) void {
-        @memcpy(self.target[0..wanted.len], wanted);
-        self.target_len = wanted.len;
     }
 
     /// The text to show: what has come so far while the open recording is written down, and what
@@ -708,9 +705,57 @@ pub const Recorder = struct {
         self.question = .init(.{ .message = message, .confirm_label = confirm, .cancel_label = "Keep", .default_choice = .cancel });
     }
 
-    fn askDelete(self: *Recorder, wanted: []const u8) void {
-        self.setTarget(wanted);
+    /// Reads the folder again after the target has changed or gone. The recording after it opens in
+    /// place of an open one that has gone.
+    fn showChange(self: *Recorder) void {
+        const wanted = self.targetName();
+        const old_place = self.list.find(wanted) orelse 0;
+        self.list.read(self.io, self.folder());
+        const new_place = self.list.find(wanted);
+        const is_open = if (self.name()) |current| std.mem.eql(u8, current, wanted) else false;
+        if (is_open) {
+            self.stopPlaying();
+            self.name_len = 0;
+            if (new_place != null) {
+                self.open(wanted);
+            } else if (self.list.count > 0) self.open(self.list.entries[@min(old_place, self.list.count - 1)].name());
+        }
+        if (self.came_from == .list or self.name() == null) self.showList(new_place orelse old_place);
+    }
+
+    /// Takes a recording to delete or rename as it is now. False, with a message, when that isn't
+    /// what the user sees: then it shows first.
+    fn setTarget(self: *Recorder, wanted: []const u8) bool {
+        @memcpy(self.target[0..wanted.len], wanted);
+        self.target_len = wanted.len;
         self.came_from = self.screen;
+        const shown = if (self.list.find(wanted)) |place| self.list.entries[place].sound else null;
+        const seen = recordings.look(self.io, self.folder(), wanted) catch |err| {
+            if (err == error.FileNotFound) self.showChange();
+            self.say(if (err == error.FileNotFound) "The recording has gone." else "The recording can't be read.");
+            return false;
+        };
+        if (shown != null and !std.meta.eql(shown.?, seen.sound)) {
+            self.showChange();
+            self.say("The recording has changed.");
+            return false;
+        }
+        const is_open = if (self.name()) |current| std.mem.eql(u8, current, wanted) else false;
+        // The text of the work that goes on is newer than its file.
+        const has_own = self.transcription == .running or self.transcription == .unsaved;
+        const known = if (has_own) self.transcriber.savedText(wanted) else self.version;
+        if (is_open and !std.meta.eql(known, seen.version)) {
+            // The new text gets a file of its own beside that one, and then both can be seen.
+            if (!has_own) self.loadText();
+            self.say(if (has_own) "Another text is there." else "The text has changed.");
+            return false;
+        }
+        self.target_seen = seen;
+        return true;
+    }
+
+    fn askDelete(self: *Recorder, wanted: []const u8) void {
+        if (!self.setTarget(wanted)) return;
         var title_buffer: [recordings.max_name]u8 = undefined;
         var fitted: [4 * question_name_room]u8 = undefined;
         const label = kit.fit(recordings.title(wanted, &title_buffer), question_name_room, .{}, &fitted);
@@ -723,25 +768,19 @@ pub const Recorder = struct {
         const wanted = self.targetName();
         const is_open = if (self.name()) |current| std.mem.eql(u8, current, wanted) else false;
         if (is_open) self.stopPlaying();
-        if (self.transcriber.isBusyWith(wanted) or self.transcriber.hasUnsaved(wanted)) self.transcriber.abandon();
-        recordings.delete(self.io, self.folder(), wanted) catch {
-            if (is_open) self.loadText();
-            return self.say("The recording can't be deleted.");
+        recordings.delete(self.io, self.folder(), wanted, self.target_seen, self.transcriber.savedText(wanted)) catch |err| {
+            if (err != error.Changed) return self.say("The recording can't be deleted.");
+            self.showChange();
+            return self.say("It has changed. Nothing is deleted.");
         };
+        if (self.transcriber.isBusyWith(wanted) or self.transcriber.hasUnsaved(wanted)) self.transcriber.abandon();
         self.deleted += 1;
-        const place = self.list.find(wanted) orelse 0;
-        self.list.read(self.io, self.folder());
-        if (is_open) {
-            self.name_len = 0;
-            if (self.list.count > 0) self.open(self.list.entries[@min(place, self.list.count - 1)].name());
-        }
-        if (self.came_from == .list or self.name() == null) self.showList(place);
+        self.showChange();
         self.say("The recording is deleted.");
     }
 
     fn openRename(self: *Recorder, wanted: []const u8) void {
-        self.setTarget(wanted);
-        self.came_from = self.screen;
+        if (!self.setTarget(wanted)) return;
         self.name_problem = null;
         // A name from the time says nothing that one would keep.
         self.name_field.setText(if (recordings.isTimeName(wanted)) "" else wanted);
@@ -759,7 +798,12 @@ pub const Recorder = struct {
         if (self.name_problem != null) return;
         const old = self.targetName();
         if (std.mem.eql(u8, wanted, old)) return self.closeRename();
-        recordings.rename(self.io, self.folder(), old, wanted) catch |err| {
+        recordings.rename(self.io, self.folder(), old, wanted, self.target_seen, self.transcriber.savedText(old)) catch |err| {
+            if (err == error.Changed) {
+                self.closeRename();
+                self.showChange();
+                return self.say("It has changed. It keeps its name.");
+            }
             self.name_problem = if (err == error.PathAlreadyExists) "That name is taken." else "The recording can't be renamed.";
             return;
         };
@@ -1683,6 +1727,73 @@ test "D asks before it deletes, and opens the next recording" {
     try std.testing.expect(recorder.asked == null and recorder.screen == .list);
 }
 
+test "only the recording and the text that were asked about are deleted or renamed" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    const other_text = "[00:00:00.000 --> 00:00:02.000]  Another take.\n";
+    const Change = enum { both, text, no_text, gone };
+    for ([_]u8{ 'd', 'n' }) |key| for ([_]Screen{ .notes, .list }) |from| for (std.enums.values(Change)) |change| {
+        try addRecordings(recorder, &.{ "a", "b" });
+        var folder = try Dir.cwd().openDir(io, recorder.folder(), .{});
+        defer folder.close(io);
+        recorder.open("b");
+        if (from == .list) recorder.openList();
+        tap(recorder, key);
+        // Another program gives the name to another take, or writes a text, before the answer.
+        switch (change) {
+            .both => {
+                try folder.rename("a.wav", folder, "b.wav", io);
+                try folder.writeFile(io, .{ .sub_path = "b.txt", .data = other_text });
+            },
+            .text => try folder.writeFile(io, .{ .sub_path = "b.txt", .data = other_text }),
+            .no_text => try folder.deleteFile(io, "b.txt"),
+            .gone => for ([_][]const u8{ "b.wav", "b.txt" }) |file_name| try folder.deleteFile(io, file_name),
+        }
+        if (key == 'd') _ = press(recorder, .{ .character = 'c' }) else typeText(recorder, "2");
+        _ = press(recorder, .{ .named = .enter });
+        try std.testing.expectEqualStrings(if (key == 'd') "It has changed. Nothing is deleted." else "It has changed. It keeps its name.", recorder.message.?);
+        try std.testing.expectEqual(from, recorder.screen);
+        if (folder.statFile(io, "b2.wav", .{})) |_| return error.Renamed else |_| {}
+        if (change == .gone) {
+            try std.testing.expectEqualStrings("a", recorder.name().?);
+        } else {
+            _ = try folder.statFile(io, "b.wav", .{});
+            // The screen has what is there now.
+            try std.testing.expectEqualStrings("b", recorder.name().?);
+            var read: [128]u8 = undefined;
+            if (change != .no_text) {
+                try std.testing.expectEqualStrings(other_text, try folder.readFile(io, "b.txt", &read));
+                try std.testing.expectEqualStrings("Another take.", recorder.transcript.sentenceText(0));
+            } else try std.testing.expect(!recorder.hasLines());
+        }
+        // Asked again, it is about that one.
+        if (change != .gone) {
+            tap(recorder, key);
+            if (key == 'd') _ = press(recorder, .{ .character = 'c' }) else typeText(recorder, "2");
+            _ = press(recorder, .{ .named = .enter });
+            if (folder.statFile(io, "b.wav", .{})) |_| return error.Kept else |_| {}
+        }
+        for ([_][]const u8{ "a.wav", "a.txt", "b2.wav", "b2.txt" }) |file_name| folder.deleteFile(io, file_name) catch {};
+    };
+    // What changed before the question shows first.
+    try addRecordings(recorder, &.{ "a", "b" });
+    recorder.open("b");
+    try directory.dir.writeFile(io, .{ .sub_path = "recordings/b.txt", .data = other_text });
+    tap(recorder, 'd');
+    try std.testing.expectEqual(null, recorder.asked);
+    try std.testing.expectEqualStrings("The text has changed.", recorder.message.?);
+    try std.testing.expectEqualStrings("Another take.", recorder.transcript.sentenceText(0));
+    try directory.dir.rename("recordings/a.wav", directory.dir, "recordings/b.wav", io);
+    tap(recorder, 'n');
+    try std.testing.expectEqual(Screen.notes, recorder.screen);
+    try std.testing.expectEqualStrings("The recording has changed.", recorder.message.?);
+    tap(recorder, 'n');
+    try std.testing.expectEqual(Screen.rename, recorder.screen);
+}
+
 test "S plays faster, and Ctrl+C copies the text without its times" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -1839,6 +1950,51 @@ const says_whole = "#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02
 fn expectMessage(recorder: *const Recorder, wanted: []const u8) !void {
     try std.testing.expectEqualStrings(wanted, recorder.message orelse return error.NoMessage);
     try std.testing.expect(kit.cells(wanted) <= 37);
+}
+
+test "the text that Recorder writes meanwhile is no change, and a delete that fails doesn't stop it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    var program: [256]u8 = undefined;
+    const recorder = try startSpeaking(&directory, &buffer, &program, says_whole);
+    for ([_]u8{ 'n', 'd' }) |key| {
+        tap(recorder, 'r');
+        ticks(recorder, 30, 100);
+        tap(recorder, 'r');
+        try std.testing.expectEqual(Transcription.running, recorder.transcription);
+        tap(recorder, key);
+        try waitForText(recorder);
+        try std.testing.expectEqual(Transcription.done, recorder.transcription);
+        if (key == 'd') _ = press(recorder, .{ .character = 'c' }) else typeText(recorder, "talk");
+        _ = press(recorder, .{ .named = .enter });
+        try std.testing.expectEqual(1, try expectWholeRecordings(recorder));
+        if (recorder.list.count == 1) try std.testing.expectEqualStrings("talk", recorder.list.entries[0].name());
+        try std.testing.expectEqual(.transcript, recordings.textFileIn(io, recorder.folder(), "talk"));
+    }
+    // Written down again, while another app writes a text that nobody has seen.
+    tap(recorder, 'r');
+    ticks(recorder, 30, 100);
+    tap(recorder, 'r');
+    var file_name: [recordings.max_name + 32]u8 = undefined;
+    const text_name = try std.fmt.bufPrint(&file_name, "recordings/{s}.txt", .{recorder.name().?});
+    try directory.dir.writeFile(io, .{ .sub_path = text_name, .data = transcripts.sample });
+    tap(recorder, 'd');
+    try std.testing.expectEqual(null, recorder.asked);
+    try std.testing.expectEqualStrings("Another text is there.", recorder.message.?);
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    try directory.dir.deleteFile(io, text_name);
+    // And while the recording becomes another one.
+    tap(recorder, 'd');
+    try directory.dir.copyFile("recordings/talk.wav", directory.dir, try std.fmt.bufPrint(&file_name, "recordings/{s}.wav", .{recorder.name().?}), io, .{});
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqualStrings("It has changed. Nothing is deleted.", recorder.message.?);
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    try waitForText(recorder);
+    try std.testing.expectEqual(2, try expectWholeRecordings(recorder));
 }
 
 test "notes of the user beside a recording stay, before T and after it" {

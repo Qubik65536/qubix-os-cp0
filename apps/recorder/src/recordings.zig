@@ -76,12 +76,33 @@ pub fn writeClock(ms: u64, buffer: *[16]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}:{d:0>2}", .{ seconds / 60, seconds % 60 }) catch unreachable;
 }
 
+/// What tells the file of a recording from another one that got its name, and from itself after a
+/// change.
+pub const Sound = struct {
+    inode: std.Io.File.INode,
+    kind: std.Io.File.Kind,
+    size: u64,
+    modified: i96,
+    /// A new file can get the number of one that is gone, and the size and the time are easy to copy.
+    changed: i96,
+};
+
+fn soundOf(io: std.Io, folder: Dir, file_name: []const u8) !Sound {
+    const stat = try folder.statFile(io, file_name, .{});
+    return .{ .inode = stat.inode, .kind = stat.kind, .size = stat.size, .modified = stat.mtime.nanoseconds, .changed = stat.ctime.nanoseconds };
+}
+
 pub const Entry = struct {
     name_buffer: [max_name]u8 = undefined,
     name_len: usize = 0,
     duration_ms: u64 = 0,
     has_transcript: bool = false,
-    modified: i96 = 0,
+    /// Null when it can't be told.
+    sound: ?Sound = null,
+
+    fn modified(self: *const Entry) i96 {
+        return if (self.sound) |sound| sound.modified else 0;
+    }
 
     pub fn name(self: *const Entry) []const u8 {
         return self.name_buffer[0..self.name_len];
@@ -126,7 +147,7 @@ pub const List = struct {
     count: usize = 0,
 
     fn newerFirst(_: void, a: Entry, b: Entry) bool {
-        if (a.modified != b.modified) return a.modified > b.modified;
+        if (a.modified() != b.modified()) return a.modified() > b.modified();
         return std.mem.order(u8, a.name(), b.name()) == .gt;
     }
 
@@ -141,9 +162,8 @@ pub const List = struct {
             const stem = name[0 .. name.len - 4];
             if (stem.len > max_name - 4) continue;
             const info = readInfo(io, folder, name) orelse continue;
-            var entry: Entry = .{ .duration_ms = info.durationMs(), .name_len = stem.len };
+            var entry: Entry = .{ .duration_ms = info.durationMs(), .name_len = stem.len, .sound = soundOf(io, folder, name) catch null };
             @memcpy(entry.name_buffer[0..stem.len], stem);
-            if (folder.statFile(io, name, .{})) |stat| entry.modified = stat.mtime.nanoseconds else |_| {}
             var place = self.count;
             if (self.count == max_recordings) {
                 // Full: the new one takes the place of the oldest, or is older still.
@@ -446,30 +466,6 @@ fn renameFile(io: std.Io, folder: Dir, old: []const u8, new: []const u8, ending:
     try renameNew(io, folder, from, to);
 }
 
-/// Gives a recording and its transcript another name, both or neither.
-pub fn rename(io: std.Io, folder_path: []const u8, old: []const u8, new: []const u8) !void {
-    var folder = try Dir.cwd().openDir(io, folder_path, .{});
-    defer folder.close(io);
-    // Any text with the new name would then look like the transcript.
-    if (textFileOf(io, folder, new) != .none) return error.PathAlreadyExists;
-    try renameFile(io, folder, old, new, ".wav");
-    if (textFileOf(io, folder, old) != .transcript) return;
-    renameFile(io, folder, old, new, ".txt") catch |err| {
-        renameFile(io, folder, new, old, ".wav") catch {};
-        return err;
-    };
-}
-
-/// Deletes a recording and its transcript. A text of the user with the same name stays.
-pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8) !void {
-    var folder = try Dir.cwd().openDir(io, folder_path, .{});
-    defer folder.close(io);
-    var file_name: [max_name + 8]u8 = undefined;
-    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}));
-    if (textFileOf(io, folder, name) != .transcript) return;
-    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}));
-}
-
 /// Tells one version of a text from another.
 pub const Version = [Sha256.digest_length]u8;
 
@@ -491,6 +487,67 @@ fn versionOfFile(io: std.Io, folder: Dir, file_name: []const u8) !Version {
         at += got;
         if (got < bytes.len) return hash.finalResult();
     }
+}
+
+/// A recording and the text with its name, as they were at one time.
+pub const Seen = struct {
+    sound: Sound,
+    text: TextFile,
+    /// Of a transcript.
+    version: ?Version,
+};
+
+fn seenIn(io: std.Io, folder: Dir, name: []const u8) !Seen {
+    var file_name: [max_name + 8]u8 = undefined;
+    const sound = try soundOf(io, folder, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}));
+    const text = textFileOf(io, folder, name);
+    const text_name = try std.fmt.bufPrint(&file_name, "{s}.txt", .{name});
+    return .{ .sound = sound, .text = text, .version = if (text == .transcript) try versionOfFile(io, folder, text_name) else null };
+}
+
+/// Looks at a recording that the user may delete or rename.
+pub fn look(io: std.Io, folder_path: []const u8, name: []const u8) !Seen {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    return seenIn(io, folder, name);
+}
+
+/// Checks that a recording and its text are still what was seen, and returns what the text is.
+/// Recorder itself may have saved the text `own` since. error.Changed says that they aren't.
+fn expectSeen(io: std.Io, folder: Dir, name: []const u8, seen: Seen, own: ?Version) !TextFile {
+    const now = seenIn(io, folder, name) catch |err| return if (err == error.FileNotFound) error.Changed else err;
+    const is_own = own != null and now.version != null and std.mem.eql(u8, &own.?, &now.version.?);
+    if (!std.meta.eql(now.sound, seen.sound)) return error.Changed;
+    if (!is_own and (now.text != seen.text or !std.meta.eql(now.version, seen.version))) return error.Changed;
+    return now.text;
+}
+
+/// Gives a recording and its transcript another name, both or neither. Only what was seen is
+/// renamed, or error.Changed says that something else is there.
+pub fn rename(io: std.Io, folder_path: []const u8, old: []const u8, new: []const u8, seen: Seen, own: ?Version) !void {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    const text = try expectSeen(io, folder, old, seen, own);
+    // Any text with the new name would then look like the transcript.
+    if (textFileOf(io, folder, new) != .none) return error.PathAlreadyExists;
+    try renameFile(io, folder, old, new, ".wav");
+    if (text != .transcript) return;
+    renameFile(io, folder, old, new, ".txt") catch |err| {
+        renameFile(io, folder, new, old, ".wav") catch {};
+        return err;
+    };
+}
+
+/// Deletes a recording and its transcript. A text of the user with the same name stays. Only what
+/// was seen is deleted, or error.Changed says that something else is there.
+pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8, seen: Seen, own: ?Version) !void {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    const text = try expectSeen(io, folder, name, seen, own);
+    var file_name: [max_name + 8]u8 = undefined;
+    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}));
+    if (text != .transcript) return;
+    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}));
 }
 
 pub const Loaded = struct {
@@ -857,30 +914,30 @@ test "a recording and its transcript get a new name together, and nothing is rep
     try directory.dir.writeFile(io, .{ .sub_path = "a.txt", .data = transcripts.sample });
     try directory.dir.writeFile(io, .{ .sub_path = "taken.wav", .data = "kept" });
     try directory.dir.writeFile(io, .{ .sub_path = "notes.txt", .data = "mine" });
-    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "taken"));
-    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "notes"));
+    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "taken", try look(io, folder, "a"), null));
+    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "notes", try look(io, folder, "a"), null));
     try std.testing.expectEqual(.transcript, textFileIn(io, folder, "a"));
-    try rename(io, folder, "a", "talk 1");
+    try rename(io, folder, "a", "talk 1", try look(io, folder, "a"), null);
     try std.testing.expect(readInfo(io, directory.dir, "talk 1.wav") != null);
     try std.testing.expectEqual(.transcript, textFileIn(io, folder, "talk 1"));
     try std.testing.expectEqual(.none, textFileIn(io, folder, "a"));
     var read: [16]u8 = undefined;
     try std.testing.expectEqualStrings("kept", try directory.dir.readFile(io, "taken.wav", &read));
     // A text of the user stays with its own name, also when the recording goes.
-    try rename(io, folder, "talk 1", "b");
+    try rename(io, folder, "talk 1", "b", try look(io, folder, "talk 1"), null);
     try directory.dir.writeFile(io, .{ .sub_path = "b.txt", .data = "mine" });
-    try rename(io, folder, "b", "c");
+    try rename(io, folder, "b", "c", try look(io, folder, "b"), null);
     try std.testing.expectEqual(.other, textFileIn(io, folder, "b"));
-    try rename(io, folder, "c", "b2");
+    try rename(io, folder, "c", "b2", try look(io, folder, "c"), null);
     try directory.dir.writeFile(io, .{ .sub_path = "b2.txt", .data = "mine" });
-    try delete(io, folder, "b2");
+    try delete(io, folder, "b2", try look(io, folder, "b2"), null);
     try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "b2.wav", .{}));
     try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, "b2.txt", &read));
-    try std.testing.expectError(error.FileNotFound, delete(io, folder, "b2"));
+    try std.testing.expectError(error.FileNotFound, look(io, folder, "b2"));
     // Its own transcript goes with it.
     try directory.dir.writeFile(io, .{ .sub_path = "d.wav", .data = &sound });
     try directory.dir.writeFile(io, .{ .sub_path = "d.txt", .data = transcripts.sample });
-    try delete(io, folder, "d");
+    try delete(io, folder, "d", try look(io, folder, "d"), null);
     try std.testing.expectEqual(.none, textFileIn(io, folder, "d"));
 }
 
