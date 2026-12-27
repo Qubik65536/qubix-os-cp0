@@ -4,7 +4,6 @@ const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const Installed = @import("installed.zig").Installed;
-const appsFolder = @import("installed.zig").appsFolder;
 const ExternalKeyboards = @import("external_keyboards.zig").ExternalKeyboards;
 const layouts = @import("layout.zig");
 const leaving = @import("leaving.zig");
@@ -107,7 +106,7 @@ pub fn main(init: std.process.Init) !void {
         system.loadValues();
         if (layouts.pathBeside(path, &order_path)) |order| system.loadOrder(installed.all(), .{ .io = init.io, .path = order });
     }
-    removing = .{ .place = .{ .io = init.io, .environment = init.environ_map, .apps_folder = appsFolder(arena, init.environ_map) } };
+    removing = .{ .place = .{ .io = init.io, .environment = init.environ_map, .apps_folder = kit.paths.installedApps(arena, init.environ_map) } };
     // In the emulator nothing touches the computer's own packages.
     const may_use_hardware = kit.hardware.mayUse(init.environ_map);
     if (!may_use_hardware) removing.place.tools.is_device = false;

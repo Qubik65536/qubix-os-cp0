@@ -3,12 +3,19 @@
 
 let ( let* ) = Result.bind
 
+(* The home folder of the user: HOME, else USERPROFILE on Windows. A relative path would be another folder for each program,
+   so it counts as none, as in kit/paths.zig. *)
+let home () =
+  List.filter_map Sys.getenv_opt ("HOME" :: (if Sys.win32 then [ "USERPROFILE" ] else []))
+  |> List.find_opt (fun path -> path <> "" && not (Filename.is_relative path))
+
 (* Where installed apps live, for Qubix OS in the emulator: QUBIX_APPS, or the same folder as
    on the device. *)
 let folder () =
-  match Sys.getenv_opt "QUBIX_APPS" with
-  | Some folder when folder <> "" -> folder
-  | _ -> List.fold_left Filename.concat (Sys.getenv "HOME") [ ".local"; "share"; "qubix"; "apps" ]
+  match (Sys.getenv_opt "QUBIX_APPS", home ()) with
+  | Some folder, _ when folder <> "" -> folder
+  | _, Some home -> List.fold_left Filename.concat home [ ".local"; "share"; "qubix"; "apps" ]
+  | _, None -> failwith "There is no folder for installed apps, as HOME isn't the whole path of a folder. Set HOME or QUBIX_APPS."
 
 (* The program's name in an installed app's folder; Qubix OS looks for it. *)
 let program = if Sys.win32 then "app.exe" else "app"

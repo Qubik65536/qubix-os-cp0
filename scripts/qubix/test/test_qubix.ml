@@ -720,7 +720,7 @@ let guide () =
       "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
       "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
       "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
-      " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
+      "There is no folder for installed apps, "; " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
     ]
 
 let device () =
@@ -1122,6 +1122,25 @@ let emulator_apps () =
   Installed.anchor ~cwd:base;
   check "an empty one is the usual folder" (Installed.folder () = List.fold_left Filename.concat (Sys.getenv "HOME") [ ".local"; "share"; "qubix"; "apps" ]);
   check "and stays empty" (Sys.getenv "QUBIX_APPS" = "" && Sys.getenv "QUBIX_HOME" = "");
+  (* Without a home folder nothing lands in the folder where the command runs. *)
+  let home = Sys.getenv_opt "HOME" and profile = Sys.getenv_opt "USERPROFILE" in
+  Unix.putenv "USERPROFILE" "";
+  List.iter
+    (fun none ->
+      Unix.putenv "HOME" none;
+      let refuses label act =
+        check (Printf.sprintf "%s with HOME=%s" label none)
+          (match act () with _ -> false | exception Failure text -> String.starts_with ~prefix:"There is no folder for installed apps, " text)
+      in
+      refuses "apps" (fun () -> ignore (Installed.apps ()));
+      refuses "install" (fun () -> ignore (Installed.replace "pet" (fun _ -> failwith "it went on")));
+      refuses "uninstall" (fun () -> ignore (Installed.remove "pet"));
+      Unix.putenv "QUBIX_APPS" "try/apps";
+      check "a folder that is named still counts" (Installed.folder () = "try/apps");
+      Unix.putenv "QUBIX_APPS" "")
+    [ ""; "ada" ];
+  Unix.putenv "USERPROFILE" (Option.value profile ~default:"");
+  Unix.putenv "HOME" (Option.value home ~default:"");
   Unix.putenv "QUBIX_HOME" (Option.value homes ~default:"");
   Unix.putenv "QUBIX_APPS" apps;
   let is label expected result =

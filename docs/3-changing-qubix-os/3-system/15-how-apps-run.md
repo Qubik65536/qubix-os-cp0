@@ -113,7 +113,8 @@ app. A text field that loses focus drops its unfinished word.
 
 ### Where Installed Apps Are
 
-They live in `QUBIX_APPS`, or when that is empty or not set in `~/.local/share/qubix/apps`, on the device and on a computer. Each has a folder with `app.conf`, `icon.txt` and the
+They live in `QUBIX_APPS`, or when that is empty or not set in `~/.local/share/qubix/apps`, on the device and on a computer. The home folder is `HOME`, or else
+`USERPROFILE` on Windows, and only a whole path counts. Without one, Home and the emulator show no installed app, and `./qubix` says so and ends. Each app has a folder with `app.conf`, `icon.txt` and the
 program, called `app`. Home shows only a **complete** app: the `app.conf` has the name of the folder and up to 2,048 bytes, and the program is a file that isn't
 empty and may be run. A link in the place of the folder, the `app.conf` or the program doesn't count. The Store and `./qubix` ask the same, so a damaged app never takes the
 place of one that works. [installed.zig](../../../system/installed.zig) reads up to 96 of them, together with the

@@ -99,13 +99,6 @@ fn byName(_: void, a: App, b: App) bool {
     return std.mem.lessThan(u8, a.name, b.name);
 }
 
-pub fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
-    // An empty one counts as none, as in ./qubix.
-    if (environment.get("QUBIX_APPS")) |folder| if (folder.len > 0) return folder;
-    const home = environment.get("HOME") orelse environment.get("USERPROFILE") orelse return null;
-    return std.fs.path.join(gpa, &.{ home, ".local", "share", "qubix", "apps" }) catch null;
-}
-
 fn indexOf(list: []const App, name: []const u8) ?usize {
     for (list, 0..) |*app, index| if (std.mem.eql(u8, app.name, name)) return index;
     return null;
@@ -157,7 +150,7 @@ pub const Installed = struct {
 
     /// Adds the apps in the apps folder.
     fn addOwn(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
-        const path = appsFolder(scratch, environment) orelse return;
+        const path = kit.paths.installedApps(scratch, environment) orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
         defer folder.close(io);
         var entries = folder.iterate();
@@ -241,18 +234,6 @@ pub const Installed = struct {
         return self.lists[self.current][0..self.count];
     }
 };
-
-test "an empty QUBIX_APPS is the usual folder" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    var environment: std.process.Environ.Map = .init(arena.allocator());
-    try environment.put("HOME", "home");
-    const usual = appsFolder(arena.allocator(), &environment).?;
-    try environment.put("QUBIX_APPS", "");
-    try std.testing.expectEqualStrings(usual, appsFolder(arena.allocator(), &environment).?);
-    try environment.put("QUBIX_APPS", "try/apps");
-    try std.testing.expectEqualStrings("try/apps", appsFolder(arena.allocator(), &environment).?);
-}
 
 /// A folder of installed apps for a test, and the environment that names it.
 const Sample = struct {
@@ -399,6 +380,19 @@ test "an app that isn't complete is left out" {
     installed.findBundled(sample.arena.allocator(), io, null);
     sample.load(&installed);
     try expectNames(&installed, &.{"whole"});
+}
+
+test "without a home folder no app is installed" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    try sample.install("pet", "");
+    try sample.environment.put("QUBIX_APPS", "");
+    try sample.environment.put("HOME", "");
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    try expectNames(&installed, &.{});
 }
 
 test "an app.conf may give the app a title, which changes nothing of its name" {

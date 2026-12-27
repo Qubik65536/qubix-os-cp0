@@ -173,6 +173,8 @@ let install ~root ~cwd argument =
   if is_built_in ~root folder conf then
     Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix run %s opens it." conf.name (shell argument))
   else
+    (* Known before the build, which takes a while. *)
+    let place = Filename.concat (Installed.folder ()) conf.name in
     let* () = run_in folder language.build in
     let* note =
       Installed.replace conf.name (fun into ->
@@ -183,7 +185,7 @@ let install ~root ~cwd argument =
           let icon = Filename.concat folder conf.icon in
           if Sys.file_exists icon then Files.write (Filename.concat into "icon.txt") (Files.read icon))
     in
-    Ok (conf.name, Filename.concat (Installed.folder ()) conf.name, note)
+    Ok (conf.name, place, note)
 
 (* Installs the app and starts Qubix OS in the emulator with the app open. Esc at its top
    level, or holding Esc, brings Home back with the app on its own page. An app of Qubix OS is built with it, so it

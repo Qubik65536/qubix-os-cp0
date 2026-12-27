@@ -413,7 +413,7 @@ Commands that you type in Terminal still see the user's own home folder in `$HOM
 
 | Variable | What It Changes |
 | --- | --- |
-| `QUBIX_APPS` | It names the folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. Empty is the same as not set. |
+| `QUBIX_APPS` | It names the folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. Empty is the same as not set. Then it is `.local/share/qubix/apps` in the home folder: `HOME`, or else `USERPROFILE` on Windows. That has to be a whole path. |
 | `ANDROID_SERIAL` | It says which device a command uses when there are several, by its name in `adb devices`. |
 | `QUBIX_HOME` | It gives the apps in the emulator another home folder. |
 | `QUBIX_SETUP` | It names the file that remembers the greeting and the tour. The emulator shows them only when it is set. |
@@ -486,6 +486,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
 | `There is no app in ….` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
 | `… has no app.conf.` | The folder isn't an app. Make one with `./qubix new`. |
+| `There is no folder for installed apps, …` | `HOME` is empty, not set, or no whole path. Set it to your home folder, or name another folder with `QUBIX_APPS`. Nothing has changed. |
 | `… isn't a valid name.` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
 | `Qubix OS uses the name … itself` | Choose another name for the app. With `app.conf:` in front, change the name in that file. |
 | `… already exists.` | Choose another name for the new app. |

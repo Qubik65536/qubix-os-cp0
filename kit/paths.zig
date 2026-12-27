@@ -26,6 +26,19 @@ pub fn home(environment: *const Map) ?[]const u8 {
         nonEmpty(environment.get("USERPROFILE"));
 }
 
+/// The folder of the installed apps: QUBIX_APPS, else the one in HOME, or in USERPROFILE on Windows. QUBIX_HOME
+/// doesn't move it. Null without one: then no app is installed. ./qubix and the emulator look in the same place.
+pub fn installedApps(allocator: std.mem.Allocator, environment: *const Map) ?[]const u8 {
+    if (nonEmpty(environment.get("QUBIX_APPS"))) |folder| return folder;
+    const names: []const []const u8 = if (builtin.os.tag == .windows) &.{ "HOME", "USERPROFILE" } else &.{"HOME"};
+    for (names) |name| {
+        const folder = environment.get(name) orelse continue;
+        // A relative one would be another folder for each program, so it counts as none.
+        if (std.fs.path.isAbsolute(folder)) return std.fs.path.join(allocator, &.{ folder, ".local", "share", "qubix", "apps" }) catch null;
+    }
+    return null;
+}
+
 /// A file or folder in one of the user's base folders: `variable`'s folder when set, else
 /// `fallback` in the home folder. QUBIX_HOME wins over both.
 fn inBase(environment: *const Map, variable: []const u8, fallback: []const u8, name: []const u8, buffer: []u8) ?[]const u8 {
@@ -166,6 +179,32 @@ test "settings go to the configuration folder, and QUBIX_HOME wins" {
     try std.testing.expectEqualStrings("/home/pi", home(&environment).?);
     var small: [8]u8 = undefined;
     try std.testing.expectEqual(null, config(&environment, "infrared.conf", &small));
+}
+
+test "the installed apps are in QUBIX_APPS, or in a home folder with a whole path" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var environment: Map = .init(allocator);
+    const usual = try std.fs.path.join(allocator, &.{ "/home/ada", ".local", "share", "qubix", "apps" });
+    try std.testing.expectEqual(null, installedApps(allocator, &environment));
+    try environment.put("USERPROFILE", "/home/ada");
+    // Only Windows names the home folder like this.
+    for ([_][]const u8{ "", "ada" }) |none| {
+        try environment.put("HOME", none);
+        if (builtin.os.tag == .windows) {
+            try std.testing.expectEqualStrings(usual, installedApps(allocator, &environment).?);
+        } else {
+            try std.testing.expectEqual(null, installedApps(allocator, &environment));
+        }
+    }
+    try environment.put("HOME", "/home/ada");
+    try environment.put("QUBIX_HOME", "sample");
+    try std.testing.expectEqualStrings(usual, installedApps(allocator, &environment).?);
+    try environment.put("QUBIX_APPS", "");
+    try std.testing.expectEqualStrings(usual, installedApps(allocator, &environment).?);
+    try environment.put("QUBIX_APPS", "try/apps");
+    try std.testing.expectEqualStrings("try/apps", installedApps(allocator, &environment).?);
 }
 
 test "state goes to the state folder" {
