@@ -18,9 +18,6 @@ In Snake you steer a snake to its food. It grows with each meal, and must hit ne
 
 ## How It Works
 
-**The field** has 26 x 11 tiles of 12 pixels. The layouts Pillars and Rooms are text at the top of `field.rs`, so you can change them there: `#` is a wall and `.` a free tile. A
-test checks that every free tile can be reached and left again.
-
 **A step** moves the snake by one tile. The rules know no time and no screen. Turns wait in a short queue of two, and each step takes one. A turn straight back doesn't get
 into the queue. The tail leaves its tile in the same step in which the head comes, so the snake may follow its own tail.
 
@@ -28,19 +25,60 @@ into the queue. The tail leaves its tile in the same step in which the head come
 from the line, and how far behind the head. From them come the pattern, the thin tail, and the meal that moves down the snake. So the pattern moves along with the snake, and
 nothing jumps in a turn.
 
-**A round** ends when the snake fills the field. After 1.5 s the next one begins with a short snake at the start. The points, the number of meals and so the speed go on.
-
-**The time of a step** gets shorter with each food, by 4 percent of what is left to the limit.
-
-| Speed | First Step | Limit |
-| --- | --- | --- |
-| Slow | 230 ms | 140 ms |
-| Normal | 170 ms | 100 ms |
-| Fast | 125 ms | 75 ms |
-
-Holding the direction in which the snake goes halves that time, down to 55 ms. Before a crash the snake stops for 80 ms, and a turn still saves it.
+**Before a crash** the snake stops for 80 ms, and a turn still saves it.
 
 **Ticks** come every 33 ms while the snake moves and until the end has come to rest. The menu, a pause, the keys and the result ask for none.
+
+## How a Game Is Made
+
+Snake has no computer player. Its three fields are made by hand. Only the places of the food and the stars, and the look of the food, are random.
+
+### The Fields
+
+A field has 26 x 11 tiles of 12 pixels. Pillars and Rooms are text at the top of [field.rs](src/field.rs), so you can change them there: `#` is a wall and `.` a free tile.
+
+| Field | What Stands in It | Free Tiles |
+| --- | --- | --- |
+| Open | Nothing | 286 |
+| Pillars | Six Blocks of 2 x 2 Tiles | 262 |
+| Rooms | Two Walls, Each with a Door of Five Tiles | 274 |
+
+A test checks that every free tile can be reached, and that two ways or more lead from it. So food never lies in a dead end of the walls. The other choice, Edge, decides what `Field::beside` finds behind the last tile: nothing, or the tile on the
+other side.
+
+### The Food and the Stars
+
+`Game::free_cell` in [rules.rs](src/rules.rs) counts the tiles without a wall, the snake, food or a star, and chooses one of them. Each has the same chance, also one just in front of the snake. It doesn't look for a way there, so
+a long snake may have to make room first.
+
+- **Food** comes back as soon as it is eaten. It gives 10 points and makes the snake one tile longer. The snake starts with four tiles.
+- **A star**, called `Bonus` in the code, comes with every fifth meal, unless one is still there. It stays for 45 steps, and gives 15 points and one more for each step that is left: 60 at first, and 16 at last. From one corner of the open field to
+  the other it takes 35 steps.
+- **The last tile:** When a star has the only free tile, the next food waits until the star is gone.
+
+### The Speed
+
+`Speed::step_ms` in [choices.rs](src/choices.rs) gives the time of a step. It gets shorter with each meal, by 4 percent of what is left to the limit. So the first meals change the most:
+
+| Speed | At First | After 10 Meals | After 25 | After 50 | After 100 | Limit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Slow | 230 ms | 200 ms | 172 ms | 152 ms | 142 ms | 140 ms |
+| Normal | 170 ms | 147 ms | 125 ms | 109 ms | 101 ms | 100 ms |
+| Fast | 125 ms | 108 ms | 93 ms | 81 ms | 76 ms | 75 ms |
+
+The speed doesn't change the points. Who holds the direction in which the snake goes for 260 ms halves the time of a step, down to 55 ms.
+
+### Rounds Without an End
+
+A round ends when the snake fills the field. On the open one that takes 282 meals. After 1.5 s `Game::next_round` begins the next one on the same field, with a short snake at the start. The points and the number of meals go on, and
+so does the speed. A new round has no other rules, so from the limit of the speed on nothing gets harder. Only a wall or the snake itself ends a game.
+
+### Chance
+
+The random numbers are those of [Arcade](../arcade/README.md). They begin from the clock when the app starts, so nobody can choose a game or play it again, and there is no code for one. The crumbs that fly at a meal have
+numbers of their own, so what is only for show never moves the food.
+
+Each new game begins one number further on in the same sequence. Food takes two numbers, so the third game after a start of the app has its first food about where the first game had its second.
 
 ## Files and Settings
 
