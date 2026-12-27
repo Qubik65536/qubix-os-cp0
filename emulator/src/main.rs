@@ -14,6 +14,8 @@ mod palette;
 mod panel;
 #[cfg(unix)]
 mod stock_input;
+#[cfg(test)]
+mod test_files;
 
 use std::path::PathBuf;
 

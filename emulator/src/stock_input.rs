@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn a_full_pipe_drops_presses_and_keeps_releases() {
         use std::io::Read;
-        let path = std::env::temp_dir().join(format!("qubix-test-owed-{}.input", std::process::id()));
+        let path = crate::test_files::root().join("owed.input");
         let mut input = StockInput::create(path).expect("a pipe");
         input.send_key("a", KeyState::Down);
         for _ in 0..5000 {
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_pipe_that_nobody_reads_never_blocks() {
-        let path = std::env::temp_dir().join(format!("qubix-test-{}.input", std::process::id()));
+        let path = crate::test_files::root().join("unread.input");
         let mut input = StockInput::create(path.clone()).expect("a pipe");
         for _ in 0..5000 {
             input.send_key("A", KeyState::Down);

@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn only_built_apps_are_offered() {
-        let apps = std::env::temp_dir().join(format!("qubix-apps-{}", std::process::id()));
+        let apps = crate::test_files::folder("apps");
         for (folder, built) in [("tree", true), ("pet", false)] {
             let bin = apps.join(folder).join("zig-out/bin");
             fs::create_dir_all(&bin).unwrap();
@@ -141,14 +141,13 @@ mod tests {
             }
         }
         let choices = built_alone(&apps);
-        fs::remove_dir_all(&apps).unwrap();
         assert_eq!(choices.len(), 1);
         assert_eq!(choices[0].name, "my-tree");
     }
 
     #[test]
     fn an_app_is_offered_once_and_the_one_beside_the_system_first() {
-        let folder = std::env::temp_dir().join(format!("qubix-choices-{}", std::process::id()));
+        let folder = crate::test_files::folder("choices");
         let exe = std::env::consts::EXE_SUFFIX;
         let names = ["system", "pinyin", "emulator", "bank-shot", "files"].map(|name| format!("bin/qubix-{name}{exe}"));
         let own = ["installed/pet/app", "installed/files/app"].map(|path| format!("{path}{exe}"));
@@ -161,7 +160,6 @@ mod tests {
         }
         let choices =
             joined([beside(&folder.join(format!("bin/qubix-system{exe}"))), installed(&folder.join("installed"))]);
-        fs::remove_dir_all(&folder).unwrap();
         let names: Vec<&str> = choices.iter().map(|choice| choice.name.as_str()).collect();
         assert_eq!(names, ["bank-shot", "files", "pet"]);
         assert!(choices[1].path.ends_with(format!("bin/qubix-files{exe}")));

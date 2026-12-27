@@ -310,6 +310,8 @@ impl Emulator {
     /// Starts the app and sends it the state of the device.
     fn start(&mut self, cx: &mut Context<Self>) {
         let mut command = Command::new(&self.path);
+        #[cfg(test)]
+        app_process::without_own_files(&mut command);
         command.env_remove("QUBIX_OPEN");
         if let Some(name) = self.open_at_start.take() {
             command.env("QUBIX_OPEN", name);
@@ -665,6 +667,7 @@ mod tests {
     // No glob import: it would replace the standard `test` attribute with GPUI's.
     use super::{Emulator, KeyAction, Skin, keyboard};
     use crate::app_process::find_system;
+    use crate::test_files;
     use gpui_kit::{
         Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, Point, TestAppContext,
         VisualTestContext, point, px,
@@ -764,8 +767,7 @@ mod tests {
     fn an_app_hears_of_the_charger_and_the_current(cx: &mut TestAppContext) {
         use std::os::unix::fs::PermissionsExt;
         cx.update(gpui_kit::init);
-        let folder = std::env::temp_dir().join(format!("qubix-charger-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = test_files::folder("charger");
         let program = folder.join("app.sh");
         std::fs::write(&program, "#!/bin/sh\nexec cat > \"${0%.sh}.heard\"\n").expect("a program");
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("it can run");
@@ -801,8 +803,6 @@ mod tests {
             emulator.restart(cx);
         });
         hears(&["plugged on", "charging on"]);
-        emulator.update(cx, |emulator, _| emulator.app = None);
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
     }
 
     #[cfg(unix)]
@@ -936,9 +936,8 @@ mod tests {
 
     #[test]
     fn a_second_screenshot_of_a_second_gets_a_number() {
-        let folder = std::env::temp_dir().join(format!("qubix-shots-{}", std::process::id()));
+        let folder = test_files::folder("shots");
         let names = ["a", "a", "a", "b"].map(|name| super::create_screenshot(&folder, name).expect("a file").0);
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
         assert_eq!(names, ["a.png", "a-2.png", "a-3.png", "b.png"]);
     }
 
@@ -948,8 +947,7 @@ mod tests {
     fn an_app_ends_before_the_next_one_starts(cx: &mut TestAppContext) {
         use std::os::unix::fs::PermissionsExt;
         cx.update(gpui_kit::init);
-        let folder = std::env::temp_dir().join(format!("qubix-switch-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = test_files::folder("switch");
         let script = |name: &str, text: &str| {
             let path = folder.join(name);
             std::fs::write(&path, format!("#!/bin/sh\ncd '{}'\n{text}", folder.display())).expect("a script");
@@ -975,7 +973,6 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
         assert_eq!(order, "saved\nstarted\n");
     }
 

@@ -188,6 +188,14 @@ impl Drop for Input {
     }
 }
 
+/// Where the folders of the apps go.
+fn temporary_folder() -> PathBuf {
+    #[cfg(test)]
+    return crate::test_files::root();
+    #[cfg(not(test))]
+    std::env::temp_dir()
+}
+
 /// The files of one start of an app, in a new folder that only this user can open. They show what is
 /// on the screen, which can be personal. They go with this.
 struct Files {
@@ -204,7 +212,7 @@ impl Files {
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         loop {
             let number = COUNT.fetch_add(1, Ordering::Relaxed);
-            let folder = std::env::temp_dir().join(format!("qubix-{}-{number}", std::process::id()));
+            let folder = temporary_folder().join(format!("qubix-{}-{number}", std::process::id()));
             match builder.create(&folder) {
                 // It may be left from a crash, or be somebody else's.
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -318,7 +326,10 @@ impl AppProcess {
             stock_input,
             _files: files,
         };
-        Ok(Self { running: Some(running), input, log, has_exited: false, has_ended: Arc::default() })
+        let app = Self { running: Some(running), input, log, has_exited: false, has_ended: Arc::default() };
+        #[cfg(test)]
+        crate::test_files::wait_for(app.end_flag());
+        Ok(app)
     }
 
     fn running(&self) -> &Running {
@@ -416,9 +427,19 @@ pub fn find_system() -> Option<PathBuf> {
     beside.into_iter().chain(built).find(|path| path.is_file())
 }
 
+/// Starts with no apps, settings or order of Home of the person who runs the tests, and outside the seasons: Home has
+/// one more page around New Year.
+#[cfg(test)]
+pub fn without_own_files(command: &mut Command) {
+    let nowhere = crate::test_files::folder("home");
+    command.env("QUBIX_APPS", nowhere.join("apps")).env("QUBIX_HOME", nowhere);
+    command.env("QUBIX_SEASONAL_DATE", "2026-07-01");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_files;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -444,14 +465,6 @@ mod tests {
                     && expected.enumerate_pixels().all(|(x, y, pixel)| pixel.0 == frame.rgb(x as usize, y as usize))
             })
         })
-    }
-
-    /// Starts with no apps, settings or order of Home of the person who runs the tests, and outside the seasons: Home has
-    /// one more page around New Year.
-    fn without_own_files(command: &mut Command) {
-        let nowhere = std::env::temp_dir().join(format!("qubix-test-home-{}", std::process::id()));
-        command.env("QUBIX_APPS", nowhere.join("apps")).env("QUBIX_HOME", nowhere);
-        command.env("QUBIX_SEASONAL_DATE", "2026-07-01");
     }
 
     fn spawn_system() -> AppProcess {
@@ -510,7 +523,7 @@ mod tests {
         let path = find_system().expect("build the system first: run `zig build` in the folder above");
         // Outside the emulator the system greets a new device first, unless its state says the
         // greeting and the tour's offer were seen.
-        let setup = std::env::temp_dir().join(format!("qubix-setup-{}.conf", std::process::id()));
+        let setup = test_files::root().join("setup.conf");
         std::fs::write(&setup, "greeted yes\ntour-offered yes\n").expect("a state file");
         let mut command = Command::new("env");
         command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(format!("QUBIX_SETUP={}", setup.display())).arg(path);
@@ -527,7 +540,6 @@ mod tests {
             let Some(frame) = app.read_frame() else { return false };
             (19..HEIGHT).all(|y| (0..WIDTH).all(|x| frame.rgb(x, y) == expected.get_pixel(x as u32, y as u32).0))
         }));
-        let _ = std::fs::remove_file(setup);
     }
 
     #[test]
@@ -602,8 +614,7 @@ mod tests {
     /// A script in place of an app, in a folder of its own.
     #[cfg(unix)]
     fn spawn_script(name: &str, script: &str) -> (AppProcess, PathBuf) {
-        let folder = std::env::temp_dir().join(format!("qubix-{name}-{}", std::process::id()));
-        fs::create_dir_all(&folder).expect("a folder");
+        let folder = test_files::folder(name);
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]).current_dir(&folder);
         (AppProcess::spawn_command(command).expect("the script starts"), folder)
@@ -620,7 +631,6 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(200), "the window waited");
         assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
         let heard = fs::read_to_string(folder.join("heard")).expect("what it heard");
-        fs::remove_dir_all(folder).expect("the folder goes");
         assert_eq!(heard, "clock 14:07\nfocus off\ndone\n");
     }
 
@@ -643,8 +653,7 @@ mod tests {
     #[test]
     fn editor_keeps_its_draft_when_the_emulator_ends() {
         for is_paused in [false, true] {
-            let home = std::env::temp_dir().join(format!("qubix-draft-{is_paused}-{}", std::process::id()));
-            fs::create_dir_all(&home).expect("a home folder");
+            let home = test_files::folder(if is_paused { "draft-paused" } else { "draft" });
             fs::write(home.join("notes.md"), "").expect("a file");
             let mut command = Command::new(find_system().expect("build the system first"));
             command.env("QUBIX_HOME", &home).env("HOME", &home).env("QUBIX_APPS", home.join("apps"));
@@ -676,9 +685,7 @@ mod tests {
             let has_ended = app.end_flag();
             drop(app);
             assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
-            let kept = has_draft();
-            fs::remove_dir_all(&home).expect("the folder goes");
-            assert!(kept, "no draft, paused: {is_paused}");
+            assert!(has_draft(), "no draft, paused: {is_paused}");
         }
     }
 
@@ -707,7 +714,6 @@ mod tests {
         drop(app);
         assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
         let heard = fs::read_to_string(folder.join("heard")).expect("what it heard");
-        fs::remove_dir_all(folder).expect("the folder goes");
         let end: Vec<&str> = heard.lines().rev().take(3).collect();
         assert_eq!(end, ["focus off", "key up a", "uptime 19999"]);
         assert!(heard.starts_with("key down a\n"));
@@ -716,7 +722,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_app_that_never_reads_is_stopped_in_time() {
-        let (mut app, folder) = spawn_script("deaf", "exec sleep 60");
+        let (mut app, _) = spawn_script("deaf", "exec sleep 60");
         assert!(flood(&mut app) < Duration::from_millis(500), "the window waited");
         let has_ended = app.end_flag();
         let start = Instant::now();
@@ -724,19 +730,36 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(200), "the window waited");
         assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
         assert!(start.elapsed() >= GRACE && start.elapsed() < GRACE * 2);
-        fs::remove_dir_all(folder).expect("the folder goes");
     }
 
     #[cfg(unix)]
     #[test]
     fn an_app_that_goes_on_is_stopped_after_a_while() {
-        let (app, folder) = spawn_script("stubborn", "exec sleep 60");
+        let (app, _) = spawn_script("stubborn", "exec sleep 60");
         let has_ended = app.end_flag();
         let start = Instant::now();
         drop(app);
         assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
         assert!(start.elapsed() >= GRACE);
-        fs::remove_dir_all(folder).expect("the folder goes");
+    }
+
+    /// This test program runs one test of its own again, which fails on purpose while its app still runs.
+    #[cfg(unix)]
+    #[test]
+    fn a_test_that_fails_leaves_nothing_behind() {
+        const WANTED: &str = "QUBIX_TEST_FAILS";
+        if std::env::var_os(WANTED).is_some() {
+            let (_app, _) = spawn_script("failing", "cat >/dev/null; sleep 0.3");
+            panic!("on purpose");
+        }
+        let empty = test_files::folder("empty");
+        let name = "app_process::tests::a_test_that_fails_leaves_nothing_behind";
+        let program = std::env::current_exe().expect("this program");
+        let ran = Command::new(program).args(["--exact", name]).env(WANTED, "1").env("TMPDIR", &empty).output();
+        assert!(String::from_utf8_lossy(&ran.expect("it runs").stdout).contains("on purpose"));
+        let left: Vec<_> =
+            fs::read_dir(&empty).expect("the folder").map(|entry| entry.expect("an entry").path()).collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[test]
