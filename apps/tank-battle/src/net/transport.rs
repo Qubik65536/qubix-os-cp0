@@ -53,6 +53,9 @@ pub trait Transport {
         0
     }
 
+    /// Changes what a host answers to those who look for one. Only the network has such a list.
+    fn relist(&mut self, _here: &[u8]) {}
+
     /// For the screen: what is used, such as the region and the power.
     fn about(&self) -> String {
         String::new()

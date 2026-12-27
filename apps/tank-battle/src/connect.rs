@@ -100,6 +100,8 @@ pub struct Opened {
     /// The code that the other player has to type.
     pub code: Option<String>,
     pub notes: Vec<String>,
+    /// What is hosted, if the list of the network has it.
+    pub listed: Option<(Mode, u8)>,
 }
 
 pub enum Went {
@@ -168,7 +170,16 @@ fn new_code(random: &mut Random) -> String {
 
 fn guest(transport: impl Transport + 'static, notes: &[&str]) -> Opened {
     let notes = notes.iter().map(|note| note.to_string()).collect();
-    Opened { transport: Box::new(transport), role: Role::Guest, code: None, notes }
+    Opened { transport: Box::new(transport), role: Role::Guest, code: None, notes, listed: None }
+}
+
+#[cfg(test)]
+impl Connect {
+    /// Looks up addresses in another way, as if the player had just opened the network.
+    pub fn stand_in(&mut self, look: impl FnOnce(&Work) -> Addresses + Send + 'static) {
+        self.way = Some(Way::Network);
+        self.looking = Some(Later::new(|work| Known { addresses: look(work), paired: Vec::new() }));
+    }
 }
 
 impl Connect {
@@ -256,20 +267,30 @@ impl Connect {
         });
     }
 
+    /// What a host in the network tells: the packet for those who look for one, and the notes for the own screen. The
+    /// lookup may still run. Then the address of the network is known already, and the rest comes with `learn`.
+    pub fn listing(&self, mode: Mode, map: u8) -> (Packet, Vec<String>) {
+        let addresses = self.known.as_ref().map_or_else(Addresses::at_once, |known| known.addresses.clone());
+        let mut notes = vec![format!("In this network you are listed as {}.", addresses.name)];
+        notes.extend(addresses.network.map(|address| format!("Address: {address}")));
+        notes.extend(addresses.tailscale.map(|address| format!("Tailscale: {address}")));
+        (Packet::Here { mode, map, name: addresses.name }, notes)
+    }
+
+    /// Takes what the lookup has found, also while a game waits for a player. True when it has just come.
+    pub fn learn(&mut self) -> bool {
+        let Some(known) = self.looking.as_ref().and_then(Later::take) else { return false };
+        self.change(|connect| connect.known = Some(known));
+        self.looking = None;
+        true
+    }
+
     fn host(&self, mode: Mode, map: u8) -> Result<Opened, String> {
         // The seed comes when someone joins.
         let role = Role::Host(Setup { mode, map, seed: 0 });
         let (transport, code, notes): (Box<dyn Transport>, _, _) = match self.way {
             Some(Way::Network) => {
-                let mut addresses = self.known.as_ref().map(|known| known.addresses.clone()).unwrap_or_default();
-                if addresses.name.is_empty() {
-                    // Enter was faster than the look at the network.
-                    addresses.name = "a Cardputer".into();
-                }
-                let here = Packet::Here { mode, map, name: addresses.name.clone() };
-                let mut notes = vec![format!("In this network you are listed as {}.", addresses.name)];
-                notes.extend(addresses.network.map(|address| format!("Address: {address}")));
-                notes.extend(addresses.tailscale.map(|address| format!("Tailscale: {address}")));
+                let (here, notes) = self.listing(mode, map);
                 (Box::new(Ip::host(&here)?), None, notes)
             }
             Some(Way::Bluetooth) if !has_bluetooth() => return Err("An emulator has no Bluetooth.".into()),
@@ -287,7 +308,8 @@ impl Connect {
                 (Box::new(Relay::open(Kind::Infrared, "")?), None, notes)
             }
         };
-        Ok(Opened { transport, role, code, notes })
+        let listed = (self.way == Some(Way::Network)).then_some((mode, map));
+        Ok(Opened { transport, role, code, notes, listed })
     }
 
     fn open(&mut self, door: Door, shared: &Shared) -> Result<Went, String> {
@@ -403,10 +425,7 @@ impl Connect {
     }
 
     pub fn tick(&mut self, elapsed_ms: u32) -> Went {
-        if let Some(known) = self.looking.as_ref().and_then(Later::take) {
-            self.change(|connect| connect.known = Some(known));
-            self.looking = None;
-        }
+        self.learn();
         if self.search.is_some() {
             self.since_ask_ms += elapsed_ms;
             if self.since_ask_ms >= ASK_EVERY_MS {

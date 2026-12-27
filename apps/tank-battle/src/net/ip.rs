@@ -121,6 +121,9 @@ pub struct Addresses {
     pub others: Vec<(String, Ipv4Addr)>,
 }
 
+/// A device whose name isn't known, or not yet.
+const NAMELESS: &str = "a Cardputer";
+
 /// Tailscale gives out the addresses from 100.64.0.0 to 100.127.255.255.
 fn is_tailscale(address: Ipv4Addr) -> bool {
     let [first, second, ..] = address.octets();
@@ -145,19 +148,29 @@ fn others_in(status: &str, own: Option<Ipv4Addr>) -> Vec<(String, Ipv4Addr)> {
     status.lines().filter_map(device).collect()
 }
 
+/// This device's address in its own network. It is known at once.
+fn network_address() -> Option<Ipv4Addr> {
+    // A socket that is connected knows its own address, and nothing is sent. The address is one for documents.
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {
+        socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
+        socket.local_addr()
+    });
+    match socket {
+        Ok(SocketAddr::V4(address)) => {
+            Some(*address.ip()).filter(|address| !address.is_unspecified() && !is_tailscale(*address))
+        }
+        _ => None,
+    }
+}
+
 impl Addresses {
+    /// What is known before `look` is done, which waits for other programs.
+    pub fn at_once() -> Addresses {
+        Addresses { name: NAMELESS.into(), network: network_address(), ..Addresses::default() }
+    }
+
     pub fn look(work: &Work) -> Addresses {
-        // A socket that is connected knows its own address, and nothing is sent. The address is one for documents.
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {
-            socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
-            socket.local_addr()
-        });
-        let network = match socket {
-            Ok(SocketAddr::V4(address)) => {
-                Some(*address.ip()).filter(|address| !address.is_unspecified() && !is_tailscale(*address))
-            }
-            _ => None,
-        };
+        let network = network_address();
         // Without the domain.
         let name = work
             .output_of("hostname", &[])
@@ -169,7 +182,7 @@ impl Addresses {
         let tailscale = work.output_of("tailscale", &["ip", "-4"]).lines().find_map(|line| line.trim().parse().ok());
         let others =
             tailscale.map_or(Vec::new(), |own| others_in(&work.output_of("tailscale", &["status"]), Some(own)));
-        Addresses { name: name.unwrap_or("a Cardputer".into()), network, tailscale, others }
+        Addresses { name: name.unwrap_or(NAMELESS.into()), network, tailscale, others }
     }
 }
 
@@ -403,6 +416,10 @@ impl Transport for Ip {
         }
         None
     }
+
+    fn relist(&mut self, here: &[u8]) {
+        self.here = Some(here.to_vec());
+    }
 }
 
 #[cfg(test)]
@@ -523,7 +540,7 @@ pub mod tests {
             });
         };
         answer(&mut host, &mut search, "ada");
-        host.here = Some(Packet::Here { mode: Mode::Coop, map: 1, name: "grace".into() }.encode());
+        host.relist(&Packet::Here { mode: Mode::Coop, map: 1, name: "grace".into() }.encode());
         answer(&mut host, &mut search, "grace");
         assert!(search.found().eq([&Found { name: "grace".into(), address, is_duel: false }]));
         drop(host);

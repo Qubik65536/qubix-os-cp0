@@ -34,6 +34,8 @@ struct Match {
     duo: Duo,
     code: Option<String>,
     notes: Vec<String>,
+    /// What is hosted, if the list of the network has it.
+    listed: Option<(Mode, u8)>,
     /// None until both have met.
     view: Option<View>,
     pace: Pace,
@@ -93,6 +95,7 @@ impl Match {
             duo: Duo::new(opened.transport, opened.role, random),
             code: opened.code,
             notes: opened.notes,
+            listed: opened.listed,
             view: None,
             pace: Pace::default(),
             over_ms: 0,
@@ -359,6 +362,19 @@ impl Two {
         Two { connect: Connect::new(), game: None, is_away: false }
     }
 
+    /// The lookup of Connect may end only now. Then a host that waits gets its name and its other addresses.
+    fn learn(&mut self) {
+        if !self.connect.learn() {
+            return;
+        }
+        if let Some((game, (mode, map))) = self.game.as_mut().and_then(|game| game.listed.map(|listed| (game, listed)))
+        {
+            let (here, notes) = self.connect.listing(mode, map);
+            game.duo.relist(&here);
+            game.notes = notes;
+        }
+    }
+
     fn leave(&mut self) {
         if let Some(mut game) = self.game.take() {
             game.duo.leave();
@@ -405,6 +421,7 @@ impl Two {
     }
 
     pub fn tick(&mut self, elapsed_ms: u32, shared: &mut Shared) -> Next {
+        self.learn();
         match &mut self.game {
             Some(game) => {
                 let was_waiting = game.view.is_none();
@@ -450,6 +467,8 @@ mod tests {
     use crate::battle::tests::simple_player;
     use crate::draw::palette::tests::themes;
     use crate::net::duo::tests::wired;
+    use crate::net::ip::Addresses;
+    use crate::net::packet::Packet;
     use crate::net::transport::Pace as Kind;
     use crate::shared::tests::quiet;
 
@@ -459,6 +478,7 @@ mod tests {
                 duo,
                 code: Some("271828".into()),
                 notes: vec!["A note.".into()],
+                listed: None,
                 view: None,
                 pace: Pace::default(),
                 over_ms: 0,
@@ -606,6 +626,34 @@ mod tests {
         run(&mut both, 1500);
         assert!(both.iter().all(|two| two.game.as_ref().unwrap().duo.status() == Status::Playing));
         assert!(both.iter().all(|two| battle(two).steps() < 60));
+    }
+
+    #[test]
+    fn a_host_that_was_faster_than_the_lookup_still_shows_its_address() {
+        let mut both = pair(Kind::Live);
+        // The guest isn't there yet.
+        both[0].game.as_mut().unwrap().listed = Some((Mode::Duel, 3));
+        let addresses = Addresses {
+            name: "ada".into(),
+            network: Some([192, 0, 2, 7].into()),
+            tailscale: Some([100, 101, 0, 7].into()),
+            others: Vec::new(),
+        };
+        let host = &mut both[0];
+        // The network needs no lookup, and the name can wait.
+        let (here, notes) = host.connect.listing(Mode::Duel, 3);
+        assert!(matches!(here, Packet::Here { name, .. } if name == "a Cardputer") && notes[0].contains("a Cardputer"));
+        host.connect.stand_in(move |_| addresses);
+        for _ in 0..500 {
+            host.tick(FRAME, &mut quiet());
+            if host.game.as_ref().unwrap().notes.len() == 3 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        show(host);
+        let notes = &host.game.as_ref().unwrap().notes;
+        assert!(notes[0].contains("ada") && notes[1].contains("192.0.2.7") && notes[2].contains("100.101.0.7"));
     }
 
     #[test]

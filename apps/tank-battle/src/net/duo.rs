@@ -142,6 +142,13 @@ impl Duo {
         self.notice
     }
 
+    /// Changes what a host answers to those who look for one.
+    pub fn relist(&mut self, here: &Packet) {
+        if let Some(transport) = &mut self.transport {
+            transport.relist(&here.encode());
+        }
+    }
+
     pub fn game(&self) -> Option<&Game> {
         self.game.as_ref()
     }
