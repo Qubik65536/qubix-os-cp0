@@ -211,6 +211,8 @@ pub const tap_ms = event.tap_ms;
 /// Plain Esc or Tab, whose hold the system takes, or null for any other key.
 pub const holdKey = child.holdKey;
 pub const height = canvas.height;
+/// The bytes that `Canvas.image` needs for a rectangle.
+pub const imageSize = canvas.imageSize;
 /// How many `Program.arguments` a program can have.
 pub const max_arguments = child.max_arguments;
 pub const max_frame_size = canvas.max_frame_size;

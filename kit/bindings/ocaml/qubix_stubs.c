@@ -251,7 +251,7 @@ value qubix_ml_blend_pixel(value x, value y, value color, value alpha) {
 /* A buffer shorter than the rectangle needs draws nothing, rather than reading past its end. */
 value qubix_ml_image(value rect, value rgb) {
     qubix_rect area = rect_of(rect);
-    if (area.w > 0 && area.h > 0 && caml_string_length(rgb) >= (size_t)area.w * (size_t)area.h * 3)
+    if (area.w > 0 && area.h > 0 && caml_string_length(rgb) >= (uint64_t)area.w * (uint64_t)area.h * 3)
         qubix_image(canvas, area, (const uint8_t *)Bytes_val(rgb));
     return Val_unit;
 }

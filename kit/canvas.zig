@@ -39,15 +39,22 @@ pub const Rect = struct {
     pub fn intersect(self: Rect, other: Rect) Rect {
         const left = @max(self.x, other.x);
         const top = @max(self.y, other.y);
-        const right = @min(self.x + self.w, other.x + other.w);
-        const bottom = @min(self.y + self.h, other.y + other.h);
-        return .{ .x = left, .y = top, .w = @max(0, right - left), .h = @max(0, bottom - top) };
+        const right = @min(self.x +| self.w, other.x +| other.w);
+        const bottom = @min(self.y +| self.h, other.y +| other.h);
+        return .{ .x = left, .y = top, .w = @max(0, right -| left), .h = @max(0, bottom -| top) };
     }
 
     fn scaled(self: Rect, scale: i32) Rect {
         return .{ .x = self.x * scale, .y = self.y * scale, .w = self.w * scale, .h = self.h * scale };
     }
 };
+
+/// The bytes of an image of RGB triples, one for each logical pixel. Null when it has none, or more than
+/// this computer can address. A product of two sides can be far beyond their own type.
+pub fn imageSize(rect: Rect) ?usize {
+    if (rect.w <= 0 or rect.h <= 0) return null;
+    return std.math.cast(usize, @as(u64, @intCast(rect.w)) * @as(u64, @intCast(rect.h)) * 3);
+}
 
 /// Linear light for each of the 256 values of an sRGB channel (gamma 2.2). Blending must
 /// happen in linear light: blending the stored values makes thin glyphs look too dark.
@@ -169,15 +176,17 @@ pub const Canvas = struct {
     }
 
     /// Draws an image of RGB triples, one for each logical pixel, row by row. Parts outside the
-    /// canvas are clipped.
+    /// canvas are clipped, and too few triples draw nothing.
     pub fn image(self: *Canvas, rect: Rect, rgb: []const u8) void {
-        if (rect.w <= 0 or rect.h <= 0 or rgb.len < @as(usize, @intCast(rect.w * rect.h * 3))) return;
-        var row: i32 = 0;
-        while (row < rect.h) : (row += 1) {
-            var column: i32 = 0;
-            while (column < rect.w) : (column += 1) {
-                const at: usize = @intCast((row * rect.w + column) * 3);
-                self.fill(.{ .x = rect.x + column, .y = rect.y + row, .w = 1, .h = 1 }, .{ .r = rgb[at], .g = rgb[at + 1], .b = rgb[at + 2] });
+        if (rgb.len < imageSize(rect) orelse return) return;
+        const visible = rect.intersect(self.clip);
+        for (0..@intCast(visible.h)) |row| {
+            const y = visible.y + @as(i32, @intCast(row));
+            const line = @as(usize, @intCast(@as(i64, y) - rect.y)) * @as(usize, @intCast(rect.w));
+            for (0..@intCast(visible.w)) |column| {
+                const x = visible.x + @as(i32, @intCast(column));
+                const at = (line + @as(usize, @intCast(@as(i64, x) - rect.x))) * 3;
+                self.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, .{ .r = rgb[at], .g = rgb[at + 1], .b = rgb[at + 2] });
             }
         }
     }
@@ -276,6 +285,15 @@ test "an image fills one logical pixel per triple, clipped at the edge" {
     try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[639]);
     try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[640 + 638]);
     test_canvas.image(.{ .x = 0, .y = 0, .w = 2, .h = 2 }, &rgb); // too few triples: nothing drawn
+    // As many bytes as no i32 counts, and sides at the end of their type.
+    for ([_][2]i32{ .{ 32_000, 24_000 }, .{ std.math.maxInt(i32), std.math.maxInt(i32) }, .{ -32_000, -24_000 }, .{ 0, 4 } }) |sides| {
+        test_canvas.image(.{ .x = 0, .y = 0, .w = sides[0], .h = sides[1] }, &.{});
+        test_canvas.image(.{ .x = 0, .y = 0, .w = sides[0], .h = sides[1] }, &rgb);
+    }
+    // Off both ends of the canvas.
+    const end = std.math.maxInt(i32);
+    test_canvas.image(.{ .x = end, .y = end, .w = 2, .h = 1 }, &rgb);
+    test_canvas.image(.{ .x = -end - 1, .y = -end - 1, .w = 2, .h = 1 }, &rgb);
     try std.testing.expectEqual(Color{ .r = 0, .g = 0, .b = 0 }, test_canvas.pixels[0]);
 }
 

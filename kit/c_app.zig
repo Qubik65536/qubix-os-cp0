@@ -230,8 +230,7 @@ export fn qubix_fill_polygon(canvas: *kit.Canvas, xy: [*]const f32, corners: usi
 }
 
 export fn qubix_image(canvas: *kit.Canvas, area: Rect, rgb: [*]const u8) void {
-    if (area.w <= 0 or area.h <= 0) return;
-    canvas.image(rect(area), rgb[0..@intCast(area.w * area.h * 3)]);
+    canvas.image(rect(area), rgb[0 .. kit.imageSize(rect(area)) orelse return]);
 }
 
 export fn qubix_canvas_scale(canvas: *const kit.Canvas) u32 {
@@ -1522,6 +1521,16 @@ test "a screen built through the C interface draws what the Ui draws" {
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
     }
+}
+
+test "an image larger than the screen through the C interface reads only what is on it" {
+    const canvas = &by_c;
+    canvas.setScale(1);
+    canvas.clear(.{ .r = 0, .g = 0, .b = 0 });
+    // Only its first pixel is on the screen, and its bytes are more than an int32_t counts.
+    qubix_image(canvas, .{ .x = kit.width - 1, .y = kit.height - 1, .w = 32_000, .h = 24_000 }, &.{ 10, 20, 30 });
+    try std.testing.expectEqual(kit.Color{ .r = 10, .g = 20, .b = 30 }, canvas.pixels[kit.width * kit.height - 1]);
+    try std.testing.expectEqual(kit.Color{ .r = 0, .g = 0, .b = 0 }, canvas.pixels[0]);
 }
 
 test "a key keeps its modifiers and its repeat through the C interface" {

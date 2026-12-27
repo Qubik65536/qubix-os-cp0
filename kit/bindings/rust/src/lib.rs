@@ -762,7 +762,7 @@ impl Canvas<'_> {
 
     /// An image of RGB triples, one for each logical pixel of rect, row by row.
     pub fn image(&mut self, rect: Rect, rgb: &[u8]) {
-        if rect.w > 0 && rect.h > 0 && rgb.len() >= (rect.w * rect.h * 3) as usize {
+        if rect.w > 0 && rect.h > 0 && rgb.len() as u64 >= rect.w as u64 * rect.h as u64 * 3 {
             unsafe { qubix_image(self.raw, rect, rgb.as_ptr()) }
         }
     }
@@ -3678,6 +3678,14 @@ mod tests {
 
     fn style_of(element: &Built, name: &str) -> Option<i32> {
         element.style.iter().rev().find(|(style, _)| *style == name).map(|(_, value)| *value)
+    }
+
+    #[test]
+    fn an_image_that_is_too_short_for_a_large_rect_draws_nothing() {
+        let mut canvas = Canvas::new(std::ptr::null_mut());
+        for (w, h) in [(32_000, 24_000), (i32::MAX, i32::MAX), (-32_000, -24_000), (2, 2)] {
+            canvas.image(Rect { x: 0, y: 0, w, h }, &[1, 2, 3]);
+        }
     }
 
     #[test]

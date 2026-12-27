@@ -339,7 +339,8 @@ class Canvas {
     void blend_pixel(int x, int y, Color color, uint8_t alpha) { qubix_blend_pixel(raw_, x, y, color, alpha); }
     /// An image of RGB triples, one for each logical pixel of rect, row by row.
     void image(Rect rect, std::span<const uint8_t> rgb) {
-        if (rgb.size() >= static_cast<size_t>(rect.w) * static_cast<size_t>(rect.h) * 3) qubix_image(raw_, rect, rgb.data());
+        if (rect.w <= 0 || rect.h <= 0) return;
+        if (rgb.size() >= static_cast<uint64_t>(rect.w) * static_cast<uint64_t>(rect.h) * 3) qubix_image(raw_, rect, rgb.data());
     }
 
     void text(int x, int y, std::string_view text, Color color, Font font = Font::mono) {
