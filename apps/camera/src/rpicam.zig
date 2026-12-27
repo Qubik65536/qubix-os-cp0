@@ -6,12 +6,14 @@
 //! On the device the viewfinder runs, and a photo is taken and saved. docs/3-changing-qubix-os/5-hardware.md lists what
 //! is left to check, such as the colour range.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const image = @import("image.zig");
 
-pub const preview_width = 640;
-pub const preview_height = 480;
+/// The smallest size whose third, the largest zoom, still has a pixel for each one of the viewfinder.
+pub const preview_width = 704;
+pub const preview_height = 528;
 pub const photo_width = 1640;
 pub const photo_height = 1232;
 const frame_size = image.i420Size(preview_width, preview_height);
@@ -28,11 +30,12 @@ comptime {
 /// is upside down.
 const sensor_options = [_][]const u8{ "--mode", "1640:1232:10:P", "--rotation", "180" };
 
+/// Without --flush the end of each frame stays in the program until the next one comes, and frames arrive in pairs.
 const preview_command = [_][]const u8{
     "rpicam-vid", "--nopreview",                                   "--timeout",   "0",
     "--codec",    "yuv420",                                        "--width",     std.fmt.comptimePrint("{d}", .{preview_width}),
-    "--height",   std.fmt.comptimePrint("{d}", .{preview_height}), "--framerate", "15",
-    "--output",   "-",
+    "--height",   std.fmt.comptimePrint("{d}", .{preview_height}), "--framerate", "30",
+    "--output",   "-",                                             "--flush",
 } ++ sensor_options;
 
 const photo_command = [_][]const u8{
@@ -43,25 +46,44 @@ const photo_command = [_][]const u8{
 
 const list_command = [_][]const u8{ "rpicam-vid", "--list-cameras" };
 
-/// The time between two frames of the viewfinder, in milliseconds.
-pub const frame_ms = 1000 / 15;
+/// How often to look for a new frame, in milliseconds. This is shorter than the time between two frames, so that none waits long.
+pub const poll_ms = 10;
 
-/// How long a tick may wait for the rest of a frame that has begun to arrive.
-const patience_ms = 20;
+/// How long to wait for more of a frame while it is written, and for all of it.
+const patience_ms = 3;
+const most_waited_ms = 20;
+
+/// What the pipe should hold: a whole frame, so that rpicam-vid doesn't wait for this app in the middle of one. Linux allows this
+/// much to everyone.
+const pipe_size = 1 << 20;
+/// F_SETPIPE_SZ of fcntl.h.
+const set_pipe_size = 1031;
+
+/// At most this much is read at a time: all that the pipe can hold, and the rest of a frame.
+const most_taken = pipe_size + frame_size;
+
+/// Makes room for a whole frame. With a smaller pipe a frame comes in parts, as elsewhere.
+fn widen(command: *const kit.Command) void {
+    if (builtin.os.tag != .linux) return;
+    const output = command.child.stdout orelse return;
+    const linux = std.os.linux;
+    const code = linux.errno(linux.fcntl(output.handle, set_pipe_size, pipe_size));
+    if (code != .SUCCESS) std.log.info("the pipe of the viewfinder keeps its size: {t}", .{code});
+}
 
 pub const Rpicam = struct {
     io: std.Io,
     command: ?kit.Command = null,
-    /// The frame that is arriving, and the last whole one: only the newest is converted.
+    /// The frame that is arriving, and the last whole one.
     frames: [2][frame_size]u8 = undefined,
     arriving: u1 = 0,
     filled: usize = 0,
-    /// Where the viewfinder's frames and the photo are converted to RGB.
-    preview_out: []u8,
+    /// Where the photo is converted to RGB.
     photo_out: []u8,
     /// Where rpicam-still writes the photo: `photo_size` bytes.
     still: []u8,
-    latest: ?image.Image = null,
+    /// The newest whole frame. It stays as it is until the next `poll`.
+    latest: ?image.Frame = null,
     /// rpicam-vid ended by itself, as it does when the camera is busy or missing.
     ended: bool = false,
     /// There is no built-in camera, or no camera tools.
@@ -88,6 +110,7 @@ pub const Rpicam = struct {
             self.ended = true;
             return;
         };
+        widen(&self.command.?);
     }
 
     pub fn stop(self: *Rpicam) void {
@@ -125,14 +148,15 @@ pub const Rpicam = struct {
         return self.ended and self.looking == null;
     }
 
-    /// Reads what has arrived. Returns true when there is a new picture, made of one whole frame.
+    /// Reads all that has arrived, and keeps only the newest whole frame. Returns true when there is a new one.
     pub fn poll(self: *Rpicam) bool {
         self.look();
         const command = if (self.command) |*running| running else return false;
         var complete = false;
+        var taken: usize = 0;
         var waited_ms: u32 = 0;
-        // Up to two frames at a time, so that a slow tick catches up without stalling.
-        for (0..2 * frame_size / 4096 + 2) |_| {
+        var waited_in_all_ms: u32 = 0;
+        while (taken < most_taken) {
             const count = command.read(self.frames[self.arriving][self.filled..]) catch {
                 self.stop();
                 self.ended = true;
@@ -143,13 +167,16 @@ pub const Rpicam = struct {
                 break;
             };
             if (count == 0) {
-                // A pipe holds 64 KB, a seventh of a frame. The rest follows as soon as there is
-                // room; left to later ticks, a frame would take seven of them.
-                if (complete or self.filled == 0 or waited_ms == patience_ms) break;
+                // The rest of a frame that is being written follows at once. One that stays in parts is left to the next
+                // tick, as the keys would wait here too.
+                if (complete or taken == 0 or self.filled == 0 or waited_ms == patience_ms or waited_in_all_ms == most_waited_ms) break;
                 self.io.sleep(.fromMilliseconds(1), .awake) catch break;
                 waited_ms += 1;
+                waited_in_all_ms += 1;
                 continue;
             }
+            waited_ms = 0;
+            taken += count;
             self.filled += count;
             if (self.filled == frame_size) {
                 self.arriving +%= 1;
@@ -157,8 +184,7 @@ pub const Rpicam = struct {
                 complete = true;
             }
         }
-        // The video path gives video levels.
-        if (complete) self.latest = image.fromI420(&self.frames[self.arriving +% 1], preview_width, preview_height, .limited, self.preview_out) catch self.latest;
+        if (complete) self.latest = .{ .width = preview_width, .height = preview_height, .format = .i420, .bytes = &self.frames[self.arriving +% 1] };
         return complete;
     }
 
@@ -184,11 +210,10 @@ pub const Rpicam = struct {
 };
 
 var test_camera: Rpicam = undefined;
-var test_preview: [preview_width * preview_height * 3]u8 = undefined;
 
 /// A camera whose viewfinder is a shell script, in place of rpicam-vid.
 fn startScript(script: []const u8) !*Rpicam {
-    test_camera = .{ .io = std.testing.io, .preview_out = &test_preview, .photo_out = &.{}, .still = &.{} };
+    test_camera = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{} };
     test_camera.command = try .start(std.testing.io, &.{ "sh", "-c", script }, .{});
     return &test_camera;
 }
@@ -226,7 +251,6 @@ test "a photo is taken while the screen goes on, and then the viewfinder starts 
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     test_camera = .{
         .io = std.testing.io,
-        .preview_out = &test_preview,
         .photo_out = &test_photo,
         .still = &test_still,
         .preview_program = &.{ "sleep", "20" },
@@ -281,16 +305,14 @@ test "every picture is one whole frame, and the newest" {
     , .{frame_size});
     const camera = try startScript(script);
     defer camera.stop();
-    var last: [3]u8 = .{ 0, 0, 0 };
+    var last: u8 = 0;
     var pictures: usize = 0;
     for (0..400) |_| {
         const is_new = camera.poll();
         if (camera.latest) |picture| {
-            const first = picture.at(0, 0);
-            for (0..preview_height) |y| for ([_]usize{ 0, preview_width / 2 - 1, preview_width / 2, preview_width - 1 }) |x| {
-                try std.testing.expectEqual(first, picture.at(x, y));
-            };
-            try std.testing.expectEqual(is_new, !std.mem.eql(u8, &first, &last));
+            const first = picture.bytes[0];
+            try std.testing.expect(std.mem.allEqual(u8, picture.bytes, first));
+            try std.testing.expectEqual(is_new, first != last);
             if (is_new) pictures += 1;
             last = first;
         }
@@ -299,10 +321,30 @@ test "every picture is one whole frame, and the newest" {
     try std.testing.expect(pictures > 0);
 }
 
+test "after a stall only the newest frame that has arrived shows" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // Two frames that wait, as after a slow moment, and the beginning of a third one, which doesn't go on.
+    const script = std.fmt.comptimePrint(
+        \\for level in 130 140; do head -c {d} /dev/zero | LC_ALL=C tr '\0' "\\$level"; done; head -c 1000 /dev/zero; sleep 20
+    , .{frame_size});
+    const camera = try startScript(script);
+    defer camera.stop();
+    try pollUntil(camera, struct {
+        fn check(polled: *const Rpicam) bool {
+            return if (polled.latest) |frame| frame.bytes[0] == 0o140 and polled.filled == 1000 else false;
+        }
+    }.check);
+    // The part that waits keeps nobody else waiting.
+    const before = std.Io.Clock.awake.now(std.testing.io).toMilliseconds();
+    for (0..50) |_| try std.testing.expect(!camera.poll());
+    try std.testing.expect(std.Io.Clock.awake.now(std.testing.io).toMilliseconds() - before < 50 * patience_ms);
+    try std.testing.expectEqual(0o140, camera.latest.?.bytes[0]);
+}
+
 test "out of the front the camera is free, and back in front the viewfinder starts again" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const program = [_][]const u8{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{frame_size}) };
-    test_camera = .{ .io = std.testing.io, .preview_out = &test_preview, .photo_out = &test_photo, .still = &test_still, .preview_program = &program };
+    test_camera = .{ .io = std.testing.io, .photo_out = &test_photo, .still = &test_still, .preview_program = &program };
     const camera = &test_camera;
     defer camera.stop();
     camera.start();
@@ -333,7 +375,6 @@ test "without a picture, the list of cameras tells a busy camera from none" {
     }) |case| {
         test_camera = .{
             .io = std.testing.io,
-            .preview_out = &test_preview,
             .photo_out = &.{},
             .still = &.{},
             .preview_program = &.{ "sh", "-c", "exit 255" },

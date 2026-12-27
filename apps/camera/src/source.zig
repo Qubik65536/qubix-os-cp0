@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const image = @import("image.zig");
-const frame_ms = @import("rpicam.zig").frame_ms;
+const poll_ms = @import("rpicam.zig").poll_ms;
 const Rpicam = @import("rpicam.zig").Rpicam;
 const scene = @import("scene.zig");
 const Webcam = @import("v4l2.zig").Webcam;
@@ -39,15 +39,15 @@ pub const Source = union(enum) {
     none,
     simulated: *Simulated,
     rpicam: *Rpicam,
-    /// `photo_out` keeps the frame of a photo while newer ones arrive.
+    /// `photo_out` has the frame of a photo while newer ones arrive.
     /// `path` and `out` open it again when the app is back in front.
-    webcam: struct { device: *Webcam, path: []const u8, out: []u8, photo_out: []u8, latest: ?image.Image = null },
+    webcam: struct { device: *Webcam, path: []const u8, out: []u8, photo_out: []u8, latest: ?image.Frame = null },
 
     /// The newest frame for the viewfinder.
-    pub fn preview(self: Source) ?image.Image {
+    pub fn preview(self: Source) ?image.Frame {
         return switch (self) {
             .none => null,
-            .simulated => |camera| camera.preview,
+            .simulated => |camera| .of(camera.preview),
             .rpicam => |camera| camera.latest,
             .webcam => |camera| camera.latest,
         };
@@ -86,9 +86,8 @@ pub const Source = union(enum) {
             .webcam => |camera| {
                 if (camera.device.ended) return error.CameraFailed;
                 const frame = camera.latest orelse return error.NoFrame;
-                const copy = camera.photo_out[0..frame.rgb.len];
-                @memcpy(copy, frame.rgb);
-                return .{ .width = frame.width, .height = frame.height, .rgb = copy };
+                // Webcams send video levels, Y from 16 to 235.
+                return try image.fromYuyv(frame.bytes, frame.width, frame.height, .limited, camera.photo_out);
             },
         }
     }
@@ -97,9 +96,8 @@ pub const Source = union(enum) {
     pub fn interval(self: Source) ?u32 {
         return switch (self) {
             .none, .simulated => null,
-            // Each tick draws the screen, so there is one for each frame that can come.
-            .rpicam => |camera| if (camera.absent) 0 else if (camera.hasEnded() or !camera.in_front) null else frame_ms,
-            .webcam => |camera| if (camera.device.ended or camera.device.closed) null else 50,
+            .rpicam => |camera| if (camera.absent) 0 else if (camera.hasEnded() or !camera.in_front) null else poll_ms,
+            .webcam => |camera| if (camera.device.ended or camera.device.closed) null else poll_ms,
         };
     }
 

@@ -217,7 +217,69 @@ pub fn i420Size(width: usize, height: usize) usize {
     return width * height + 2 * ((width + 1) / 2) * ((height + 1) / 2);
 }
 
-/// Converts an I420 frame, as rpicam-vid and rpicam-still write it.
+/// A frame as a camera sent it. A viewfinder converts only the part that it shows, and only as large as it shows it.
+pub const Frame = struct {
+    width: usize,
+    height: usize,
+    format: enum { rgb, i420, yuyv },
+    bytes: []const u8,
+
+    pub fn of(picture: Image) Frame {
+        return .{ .width = picture.width, .height = picture.height, .format = .rgb, .bytes = picture.rgb };
+    }
+
+    /// Adds up Y over some pixels, and U and V over the blocks of two that they are in. Returns the averages.
+    fn average(self: Frame, x0: usize, x1: usize, y0: usize, y1: usize) [3]u8 {
+        var sums: [3]u32 = .{ 0, 0, 0 };
+        var chroma_count: u32 = 0;
+        const from = x0 / 2;
+        const to = (x1 + 1) / 2;
+        if (self.format == .i420) {
+            for (y0..y1) |y| for (self.bytes[y * self.width + x0 .. y * self.width + x1]) |luma| {
+                sums[0] += luma;
+            };
+            const chroma_width = (self.width + 1) / 2;
+            const u_plane = self.width * self.height;
+            const v_plane = u_plane + chroma_width * ((self.height + 1) / 2);
+            for (y0 / 2..(y1 + 1) / 2) |y| {
+                const row = y * chroma_width;
+                for (self.bytes[u_plane + row + from .. u_plane + row + to], self.bytes[v_plane + row + from .. v_plane + row + to]) |u, v| {
+                    sums[1] += u;
+                    sums[2] += v;
+                }
+                chroma_count += @intCast(to - from);
+            }
+        } else for (y0..y1) |y| {
+            const row = self.bytes[y * self.width * 2 ..][0 .. self.width * 2];
+            for (x0..x1) |x| sums[0] += row[x * 2];
+            for (from..to) |pair| {
+                sums[1] += row[pair * 4 + 1];
+                sums[2] += row[pair * 4 + 3];
+            }
+            chroma_count += @intCast(to - from);
+        }
+        const count: u32 = @intCast((x1 - x0) * (y1 - y0));
+        return .{ @intCast((sums[0] + count / 2) / count), @intCast((sums[1] + chroma_count / 2) / chroma_count), @intCast((sums[2] + chroma_count / 2) / chroma_count) };
+    }
+
+    /// As `scale`, and in the same blocks. What a camera sends has video levels.
+    pub fn scaled(self: Frame, area: Crop, out: []u8, w: usize, h: usize) void {
+        if (self.format == .rgb) return scale(.{ .width = self.width, .height = self.height, .rgb = self.bytes }, area, out, w, h);
+        std.debug.assert(out.len >= w * h * 3);
+        for (0..h) |oy| {
+            const y0 = area.y + oy * area.h / h;
+            const y1 = @max(y0 + 1, area.y + (oy + 1) * area.h / h);
+            for (0..w) |ox| {
+                const x0 = area.x + ox * area.w / w;
+                const x1 = @max(x0 + 1, area.x + (ox + 1) * area.w / w);
+                const yuv = self.average(x0, x1, y0, y1);
+                out[(oy * w + ox) * 3 ..][0..3].* = toRgb(yuv[0], yuv[1], yuv[2], .limited);
+            }
+        }
+    }
+};
+
+/// Converts an I420 frame, as rpicam-still writes it.
 pub fn fromI420(frame: []const u8, width: usize, height: usize, range: Range, out: []u8) !Image {
     if (frame.len < i420Size(width, height)) return error.ShortFrame;
     if (out.len < width * height * 3) return error.TooLarge;
@@ -346,6 +408,37 @@ test "YUV becomes RGB in both ranges" {
     for (cases) |case| {
         const rgb = toRgb(case.yuv[0], case.yuv[1], case.yuv[2], .full);
         for (rgb, case.rgb) |got, want| try std.testing.expect(@abs(@as(i16, got) - want) <= 2);
+    }
+}
+
+test "the part of a frame that is shown looks as when the whole one is converted first" {
+    const w = 64;
+    const h = 48;
+    // Soft slopes without the ends of the range, where averages of clamped colours would differ.
+    var planar: [i420Size(w, h)]u8 = undefined;
+    var pairs: [w * h * 2]u8 = undefined;
+    for (0..h) |y| for (0..w) |x| {
+        planar[y * w + x] = @intCast(80 + x + y);
+        pairs[(y * w + x) * 2] = planar[y * w + x];
+    };
+    for (0..h / 2) |y| for (0..w / 2) |x| {
+        planar[w * h + y * w / 2 + x] = @intCast(120 + x / 2);
+        planar[w * h + w * h / 4 + y * w / 2 + x] = @intCast(136 - y / 2);
+    };
+    for (0..h) |y| for (0..w / 2) |x| {
+        pairs[y * w * 2 + x * 4 + 1] = @intCast(120 + x / 2);
+        pairs[y * w * 2 + x * 4 + 3] = @intCast(136 - y / 4);
+    };
+    var whole: [w * h * 3]u8 = undefined;
+    var wanted: [w * h * 3]u8 = undefined;
+    var found: [w * h * 3]u8 = undefined;
+    for ([_]Frame{ .{ .width = w, .height = h, .format = .i420, .bytes = &planar }, .{ .width = w, .height = h, .format = .yuyv, .bytes = &pairs } }) |frame| {
+        const picture = try if (frame.format == .i420) fromI420(frame.bytes, w, h, .limited, &whole) else fromYuyv(frame.bytes, w, h, .limited, &whole);
+        for ([_]Crop{ .{ .x = 0, .y = 0, .w = w, .h = h }, .{ .x = 21, .y = 15, .w = 21, .h = 17 }, .{ .x = 43, .y = 32, .w = 21, .h = 16 } }) |area| for ([_]Size{ .{ .w = 23, .h = 17 }, .{ .w = 8, .h = 6 }, .{ .w = 40, .h = 30 } }) |size| {
+            scale(picture, area, &wanted, size.w, size.h);
+            frame.scaled(area, &found, size.w, size.h);
+            for (wanted[0 .. size.w * size.h * 3], found[0 .. size.w * size.h * 3]) |want, got| try std.testing.expect(@abs(@as(i16, want) - got) <= 3);
+        };
     }
 }
 

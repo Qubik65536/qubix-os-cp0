@@ -19,7 +19,7 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
 ## How It Works
 
 ```text
-rpicam-vid ─> pipe ─> I420 frame ─> RGB ─> crop and scale ─> viewfinder
+rpicam-vid ─> pipe ─> newest I420 frame ─> crop and scale ─> RGB ─> viewfinder
 rpicam-still ─> pipe ─> I420 frame ─> RGB ─> crop ─> PNG ─> ~/photos
 ```
 
@@ -33,13 +33,17 @@ that works.
 The app starts a program of Raspberry Pi's camera tools and reads frames from its output:
 
 ```text
-rpicam-vid --nopreview --timeout 0 --codec yuv420 --width 640 --height 480 --framerate 15
-           --output - --mode 1640:1232:10:P --rotation 180
+rpicam-vid --nopreview --timeout 0 --codec yuv420 --width 704 --height 528 --framerate 30
+           --output - --flush --mode 1640:1232:10:P --rotation 180
 ```
 
 - **`--mode`** makes the sensor use its whole area. Without it the viewfinder would show only the middle, and the photo more. **`--rotation`** turns the picture, as the camera is mounted upside down.
-- **The frames are I420**, a format without compression: brightness for each pixel, and colour for each block of 2 x 2. A frame has 460,800 bytes.
-- **Each [tick](../../docs/2-making-apps/07-how-an-app-works.md#time)**, every 66 ms, reads what has arrived. It waits up to 20 ms for the rest of a frame, because a pipe holds only a part of one. Only the newest whole frame is converted, with the standard BT.601.
+- **`--flush`** sends each frame when it is ready. Without it the end of a frame waits for the next one, and frames arrive in pairs.
+- **The size** is the smallest one whose third, the largest zoom, still has a pixel of the camera for each pixel of the viewfinder.
+- **The frames are I420**, a format without compression: brightness for each pixel, and colour for each block of 2 x 2. A frame has 557,568 bytes.
+- **Each [tick](../../docs/2-making-apps/07-how-an-app-works.md#time)**, every 10 ms, reads all that has arrived and keeps only the newest whole frame. The screen is drawn only for a new one. Only the part that shows is converted, at the size of the screen, with the standard BT.601.
+- **The pipe** gets room for a whole frame, 1 MiB instead of 64 KB. While the rest of a frame is being written the tick waits for it, up to 3 ms for each part and 20 ms in all. A frame that stays in parts waits for the next tick, so that no key waits for it.
+- **Behind Gallery** the app goes on reading, every 33 ms. Otherwise an old frame would show on the way back.
 
 ### Taking a Photo
 
@@ -61,7 +65,7 @@ height. The same crop is used for the viewfinder and the photo. A pixel on the s
 ### A USB Webcam
 
 The app uses V4L2, the video interface of Linux, directly through `ioctl` calls and four buffers that it shares with the kernel. It accepts only YUYV, a format without
-compression, near 640 x 480 pixels. A photo is the newest frame. A webcam that sends only MJPEG is refused.
+compression, near 640 x 480 pixels. When several frames wait, the older ones go back to the driver unread. A photo is the newest frame. A webcam that sends only MJPEG is refused.
 
 ### Behind Other Apps
 

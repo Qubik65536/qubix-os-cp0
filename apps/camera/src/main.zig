@@ -34,7 +34,7 @@ fn openPicture(io: std.Io, path: []const u8) !sources.Source {
 
 /// Doesn't wait for the camera: the app shows that it starts, and finds out whether there is one.
 fn openRpicam(io: std.Io) sources.Source {
-    built_in = .{ .io = io, .preview_out = &preview_frame, .photo_out = &photo_frame, .still = &still_frame };
+    built_in = .{ .io = io, .photo_out = &photo_frame, .still = &still_frame };
     built_in.start();
     return .{ .rpicam = &built_in };
 }

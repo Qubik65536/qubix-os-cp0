@@ -116,7 +116,7 @@ const LinuxWebcam = struct {
     count: usize = 0,
     width: usize = 0,
     height: usize = 0,
-    /// Where frames are converted to RGB.
+    /// Where the newest frame is copied, as its buffer goes back to the driver.
     out: []u8,
     /// The device has gone: the webcam was unplugged.
     ended: bool = false,
@@ -154,7 +154,7 @@ const LinuxWebcam = struct {
         if (format.pix.pixelformat != yuyv or format.pix.bytesperline != format.pix.width * 2) return error.UnsupportedFormat;
         self.width = format.pix.width;
         self.height = format.pix.height;
-        if (self.width * self.height * 3 > out.len) return error.UnsupportedFormat;
+        if (self.width % 2 != 0 or self.width * self.height * 2 > out.len) return error.UnsupportedFormat;
 
         var buffers: RequestBuffers = .{ .count = buffer_count, .type = capture_type, .memory = memory_mmap };
         try control(self.fd, request_buffers, &buffers);
@@ -174,24 +174,27 @@ const LinuxWebcam = struct {
         return self;
     }
 
-    /// The newest frame that has arrived since the last call, as RGB, or null.
-    pub fn poll(self: *LinuxWebcam) ?image.Image {
+    /// The newest frame that has arrived since the last call, or null. Older ones go back to the driver as they are.
+    pub fn poll(self: *LinuxWebcam) ?image.Frame {
         if (self.closed) return null;
-        var latest: ?image.Image = null;
+        const size = self.width * self.height * 2;
+        var newest: ?Buffer = null;
         while (true) {
             var buffer: Buffer = .{ .index = 0, .type = capture_type, .memory = memory_mmap };
             control(self.fd, dequeue_buffer, &buffer) catch |err| {
                 if (err == error.DeviceFailed) self.ended = true;
                 break;
             };
-            if (buffer.index < self.count) {
-                const frame = self.maps[buffer.index][0..@min(buffer.bytesused, self.lengths[buffer.index])];
-                // Webcams send video levels, Y from 16 to 235.
-                if (image.fromYuyv(frame, self.width, self.height, .limited, self.out)) |converted| latest = converted else |_| {}
-            }
-            control(self.fd, queue_buffer, &buffer) catch {};
+            // A frame that was cut short shows nothing.
+            const is_whole = buffer.index < self.count and @min(buffer.bytesused, self.lengths[buffer.index]) >= size;
+            var older = if (is_whole) newest else buffer;
+            if (is_whole) newest = buffer;
+            if (older) |*returned| control(self.fd, queue_buffer, returned) catch {};
         }
-        return latest;
+        var found = newest orelse return null;
+        @memcpy(self.out[0..size], self.maps[found.index][0..size]);
+        control(self.fd, queue_buffer, &found) catch {};
+        return .{ .width = self.width, .height = self.height, .format = .yuyv, .bytes = self.out[0..size] };
     }
 
     pub fn close(self: *LinuxWebcam) void {
@@ -215,7 +218,7 @@ const NoWebcam = struct {
         return error.Unsupported;
     }
 
-    pub fn poll(_: *NoWebcam) ?image.Image {
+    pub fn poll(_: *NoWebcam) ?image.Frame {
         return null;
     }
 

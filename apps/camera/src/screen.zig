@@ -124,8 +124,14 @@ fn drawCentred(canvas: *kit.Canvas, box: kit.Rect, picture: image.Image) void {
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "camera-zoom";
 
+/// How often to take the frames of the camera behind Gallery, in milliseconds. Otherwise old ones would wait for the way back.
+const behind_gallery_ms = 33;
+
 /// What is happening to the photo asked for last.
 const Step = enum { idle, taking, saving };
+
+/// What can change on the screen by itself, besides the picture of the camera.
+const Signs = struct { flashes: bool, has_message: bool, step: Step, source: std.meta.Tag(Source), ended: bool, wants_latest: bool };
 
 /// Screens for the documentation.
 pub const Example = enum { full, zoomed, gallery, no_camera };
@@ -163,6 +169,8 @@ pub const Camera = struct {
     zoomed: photos.Name = .{},
     /// The result of the tour's example was seen, for the tests.
     example_reached: bool = false,
+    /// The last tick changed what the screen shows.
+    needs_frame: bool = true,
     /// For tests and pictures: the time of the next photo, instead of the clock.
     now_ms: ?i64 = null,
     /// The time zone that names the photos.
@@ -358,9 +366,26 @@ pub const Camera = struct {
         self.source.focused(on);
     }
 
+    fn signs(self: *const Camera) Signs {
+        return .{
+            .flashes = self.flash_left > 0,
+            .has_message = self.message != null,
+            .step = self.step,
+            .source = self.source,
+            .ended = self.source.ended(),
+            .wants_latest = self.wants_latest,
+        };
+    }
+
+    /// Whether the last tick changed what the screen shows. Most ticks only look for a new picture.
+    pub fn changed(self: *const Camera) bool {
+        return self.needs_frame;
+    }
+
     pub fn tickInterval(self: *const Camera) ?u32 {
         const flash: ?u32 = if (self.flash_left > 0 or self.step != .idle or self.wants_latest) 50 else null;
-        const frames = if (self.gallery == null) self.source.interval() else null;
+        const live = self.source.interval();
+        const frames = if (self.gallery == null) live else if (live) |ms| @max(ms, behind_gallery_ms) else null;
         const message: ?u32 = if (self.message != null) 250 else null;
         var shortest: ?u32 = null;
         for ([_]?u32{ flash, frames, message }) |wanted| if (wanted) |ms| {
@@ -370,16 +395,18 @@ pub const Camera = struct {
     }
 
     pub fn tick(self: *Camera, elapsed_ms: u32) void {
+        const before = self.signs();
         self.flash_left -|= elapsed_ms;
         self.message_left -|= elapsed_ms;
         if (self.message_left == 0) self.message = null;
-        _ = self.source.poll();
+        const has_picture = self.source.poll();
         if (self.source.absent()) {
             self.source.close();
             if (self.fallback) |find| self.source = find();
         }
         self.advance();
         if (self.wants_latest) self.readLatest();
+        self.needs_frame = (has_picture and self.gallery == null) or !std.meta.eql(before, self.signs());
     }
 
     /// The zoom scale, its keys and the marker, in the strip on the left.
@@ -420,7 +447,7 @@ pub const Camera = struct {
         const frame = self.source.preview() orelse return;
         const area = self.framing.crop(frame.width, frame.height);
         const size = image.fit(.{ .w = area.w, .h = area.h }, .{ .w = viewfinder.w, .h = viewfinder.h });
-        image.scale(frame, area, &viewfinder_pixels, size.w, size.h);
+        frame.scaled(area, &viewfinder_pixels, size.w, size.h);
         drawCentred(canvas, box, .{ .width = size.w, .height = size.h, .rgb = &viewfinder_pixels });
     }
 
@@ -775,13 +802,55 @@ fn findNothing() Source {
 }
 
 test "without a built-in camera the app looks for another, and says so when there is none" {
-    var missing: @import("rpicam.zig").Rpicam = .{ .io = std.testing.io, .preview_out = &.{}, .photo_out = &.{}, .still = &.{}, .preview_program = &.{"qubix-no-such-program"} };
+    var missing: @import("rpicam.zig").Rpicam = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_program = &.{"qubix-no-such-program"} };
     missing.start();
     test_camera = .{ .io = std.testing.io, .home = "", .source = .{ .rpicam = &missing }, .fallback = findNothing };
     try std.testing.expect(test_camera.tickInterval() != null);
     test_camera.tick(0);
     try std.testing.expect(test_camera.source == .none);
     try std.testing.expectEqual(null, test_camera.tickInterval());
+}
+
+test "the largest zoom still has a pixel of the camera for each one of the viewfinder" {
+    const rpicam = @import("rpicam.zig");
+    var framing: image.View = .{};
+    framing.zoomBy(image.max_zoom);
+    const area = framing.crop(rpicam.preview_width, rpicam.preview_height);
+    const size = image.fit(.{ .w = area.w, .h = area.h }, viewfinder);
+    try std.testing.expectEqual(image.max_zoom, framing.zoom);
+    try std.testing.expect(area.w >= size.w and area.h >= size.h);
+}
+
+var test_built_in: @import("rpicam.zig").Rpicam = undefined;
+
+test "the screen is drawn for a new picture, and not for each look at the camera" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const rpicam = @import("rpicam.zig");
+    const script = comptime std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{image.i420Size(rpicam.preview_width, rpicam.preview_height)});
+    test_built_in = .{ .io = std.testing.io, .photo_out = &.{}, .still = &.{}, .preview_program = &.{ "sh", "-c", script } };
+    test_built_in.start();
+    test_camera = .{ .io = std.testing.io, .home = "/no/such/home", .source = .{ .rpicam = &test_built_in } };
+    const camera = &test_camera;
+    defer camera.close();
+    for (0..2000) |_| {
+        camera.tick(0);
+        try std.testing.expectEqual(camera.source.preview() != null, camera.changed());
+        if (camera.changed()) break;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    } else return error.NoPicture;
+    for (0..5) |_| {
+        camera.tick(rpicam.poll_ms);
+        try std.testing.expect(!camera.changed());
+    }
+    // A message comes and goes.
+    camera.say("The camera gave no photo.");
+    camera.tick(message_ms - 1);
+    try std.testing.expect(!camera.changed());
+    camera.tick(1);
+    try std.testing.expect(camera.changed());
+    // Behind Gallery the camera goes on, so that no old picture waits.
+    _ = camera.handleKey(.{ .key = .{ .character = '4' }, .down = true });
+    try std.testing.expectEqual(behind_gallery_ms, camera.tickInterval().?);
 }
 
 test "presses while a photo is saved take no other, and the app ends with it saved" {

@@ -11,6 +11,7 @@ Camera takes photos with the built-in camera or a USB webcam, and shows them in 
 - Zoom goes from 1x to 3x. The photo is the part of the frame that the viewfinder shows.
 - A held key takes one photo.
 - The shutter is lit while a photo is saved, which takes the device a few seconds. **Enter** takes the next photo once it is done.
+- The viewfinder shows the newest picture of the camera, about 25 a second.
 - The count and the small picture above `4` change only after a photo is saved. If that fails, a notification says why, such as
   `The card is full. No photo was saved.`
 - Gallery opens on the newest photo. Z goes to older ones, C to newer ones, and both go around at the ends. Esc returns to
@@ -36,6 +37,7 @@ The [README of Camera](../../../apps/camera/README.md) explains the code: the ca
 
 - **On the device, on Dec 21, 2026:** The picture is upright. A photo shows what the viewfinder framed, at 1x and zoomed.
   One press takes one photo. Other programs can use the camera while the app is out of the front.
+- **To check on the device:** The frames of 704 x 528 at 25 a second, and how old a picture is when it shows. The size was 640 x 480 before.
 - It was tested **headless**, without a screen, with stand-ins for the camera programs.
 - A webcam, and a CardputerZero Lite, which has no camera, **haven't been tried**.
 
