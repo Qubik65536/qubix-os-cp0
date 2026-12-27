@@ -64,7 +64,9 @@ A large copy shows how far it is. You can use another app meanwhile. Esc cancels
 | `The disk is full.` | Delete something. The original is still there. |
 | `You have no permission here.` or `Can't read this file.` | The file or folder belongs to the system. Leave it as it is. |
 | `Copied, but the original stays.` | The original couldn't be deleted, or it changed while it was copied. Compare both, then delete the one that you don't need. |
-| `It has changed, so it stays.` | Something else got this name while the question was open. Nothing was deleted or replaced. Look at it, and try again. |
+| `It has changed, so it stays.` | Something else got this name meanwhile. Nothing was deleted, renamed or replaced. Look at it, and try again. |
+| `notes.md changed. Take it again.` | Something else got the name after you pressed Ctrl+X. Nothing was moved. Look at it, and press Ctrl+X again. |
+| `It may be another one now.` or `Is it still notes.md?` | Some USB sticks and cards can't tell two files apart. Esc changes nothing. If you are sure, answer again, or press Ctrl+V once more to move it. |
 | `This folder is outside home.` | You followed a link out of your home folder. You can look and copy there, but Files changes nothing. |
 
 ## Good to Know

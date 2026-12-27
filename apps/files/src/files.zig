@@ -10,11 +10,12 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const kit = @import("kit");
-const Identity = @import("identity.zig").Identity;
+const identity = @import("identity.zig");
 const listing = @import("listing.zig");
 const pastes = @import("paste.zig");
 const paths = @import("paths.zig");
 
+const Identity = identity.Identity;
 const Listing = listing.Listing;
 
 /// The content box of the standard screen: the rows of the list fill it.
@@ -44,7 +45,14 @@ pub const Form = enum { new_file, new_folder, rename, delete };
 const KeySet = enum { browse, change, copy };
 
 /// The entry that Ctrl+C or Ctrl+X took, for Ctrl+V.
-const Taken = struct { folder: pastes.Path, name: pastes.Name, is_folder: bool, is_cut: bool };
+const Taken = struct {
+    folder: pastes.Path,
+    name: pastes.Name,
+    is_folder: bool,
+    is_cut: bool,
+    /// What a cut is about. Nothing else is moved. A copy loses nothing, so it takes what has the name.
+    seen: ?Identity,
+};
 
 /// The question when the name of a paste is taken.
 const Conflict = struct {
@@ -55,6 +63,8 @@ const Conflict = struct {
     in_the_way: pastes.Conflict,
     /// What the question is about. Replace acts on that alone.
     seen: ?Identity = null,
+    /// It is asked again, as the file system can't say whether the entry is still the same.
+    is_doubtful: bool = false,
     /// Keep both starts selected: it loses nothing.
     list: kit.ListState = .{},
 
@@ -115,7 +125,7 @@ pub const Files = struct {
     /// The question before deleting, while the delete form is open. Delete starts selected, so
     /// that D and Enter delete, and Esc or Keep leave the entry.
     question: kit.Confirmation = undefined,
-    /// What the question before deleting is about. Nothing else is deleted.
+    /// What the open form is about. Nothing else is deleted or renamed.
     seen: ?Identity = null,
     /// The question's text, with the entry's name: the question shows it from here.
     question_text: [4 * dialog_name_room + 64]u8 = undefined,
@@ -293,14 +303,25 @@ pub const Files = struct {
 
     /// Writes the question before deleting, with the selected entry's name, into its text. It says
     /// what the entry is now, which the list may not know yet.
-    fn deleteQuestion(self: *Files) []const u8 {
+    fn deleteQuestion(self: *Files, is_doubtful: bool) []const u8 {
         var name: [4 * dialog_name_room]u8 = undefined;
         const is_link = self.seen.?.kind == .sym_link;
         const is_folder = self.seen.?.kind == .directory or (is_link and self.isSelectedFolder());
         const shown = kit.fit(self.selectedName().?, dialog_name_room, .{ .suffix = if (is_folder) "/" else "" }, &name);
         // The text has room for the longest name the question shows.
+        if (is_doubtful) return std.fmt.bufPrint(&self.question_text, "{s} may be another one now. Delete it{s}?", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
         if (is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
         return std.fmt.bufPrint(&self.question_text, "Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
+    }
+
+    /// Asks before deleting. In doubt whether the entry is still the same, Keep starts selected.
+    fn askToDelete(self: *Files, is_doubtful: bool) void {
+        self.question = .init(.{
+            .message = self.deleteQuestion(is_doubtful),
+            .confirm_label = "Delete",
+            .cancel_label = "Keep",
+            .default_choice = if (is_doubtful) .cancel else .confirm,
+        });
     }
 
     fn openForm(self: *Files, form: Form) void {
@@ -310,19 +331,14 @@ pub const Files = struct {
             self.message = "This folder is outside home.";
             return;
         }
-        if (form == .delete) self.seen = self.identify(self.selectedName().?) catch |err| {
+        if (form == .rename or form == .delete) self.seen = self.identify(self.selectedName().?) catch |err| {
             self.message = describeError(err);
             if (err == error.FileNotFound) self.read(null);
             return;
         };
         self.form = form;
         _ = self.held.handOver();
-        if (form == .delete) self.question = .init(.{
-            .message = self.deleteQuestion(),
-            .confirm_label = "Delete",
-            .cancel_label = "Keep",
-            .default_choice = .confirm,
-        });
+        if (form == .delete) self.askToDelete(false);
         // The field keeps its input language from one form to the next.
         self.name_field.setText(if (form == .rename) self.selectedName().? else "");
     }
@@ -361,6 +377,7 @@ pub const Files = struct {
             error.TooDeep => "It has too many folders in folders.",
             error.Cancelled => "Cancelled. Nothing changed.",
             error.Changed => "It has changed, so it stays.",
+            error.Unsure => "It may be another one. Ent renames it.",
             else => "It didn't work.",
         };
     }
@@ -372,7 +389,19 @@ pub const Files = struct {
         switch (form) {
             .new_file => (try parent.createFile(self.io, name, .{ .exclusive = true })).close(self.io),
             .new_folder => try parent.createDir(self.io, name, .default_dir),
-            .rename => try pastes.renameEntry(self.io, parent, self.selectedName().?, parent, name),
+            .rename => {
+                const old = self.selectedName().?;
+                const found: Identity = try .of(self.io, parent, old);
+                switch (self.seen.?.compare(found)) {
+                    .same => try pastes.renameEntry(self.io, parent, old, parent, name),
+                    .other => return error.Changed,
+                    .unsure => {
+                        // The next Enter is about what is there now.
+                        self.seen = found;
+                        return error.Unsure;
+                    },
+                }
+            },
             .delete => unreachable,
         }
     }
@@ -398,6 +427,10 @@ pub const Files = struct {
         const is_renamed_folder = form == .rename and self.isSelectedFolder();
         self.applyName(form, name) catch |err| {
             self.message = describeError(err);
+            if (err == error.Changed) {
+                self.closeForm();
+                self.reread();
+            }
             return;
         };
         self.closeForm();
@@ -426,9 +459,17 @@ pub const Files = struct {
             if (err == error.FileNotFound) self.read(null);
             return;
         };
-        if (!self.seen.?.isSame(found)) {
-            self.message = describeError(error.Changed);
-            return self.reread();
+        switch (self.seen.?.compare(found)) {
+            .same => {},
+            .other => {
+                self.message = describeError(error.Changed);
+                return self.reread();
+            },
+            .unsure => {
+                self.seen = found;
+                self.form = .delete;
+                return self.askToDelete(true);
+            },
         }
         if (found.kind == .directory) {
             var real: [paths.max_path]u8 = undefined;
@@ -484,7 +525,12 @@ pub const Files = struct {
             self.message = "This folder is outside home.";
             return;
         }
-        self.taken = .{ .folder = .{}, .name = .{}, .is_folder = self.isSelectedFolder(), .is_cut = is_cut };
+        const seen: ?Identity = if (!is_cut) null else self.identify(name) catch |err| {
+            self.message = describeError(err);
+            if (err == error.FileNotFound) self.read(null);
+            return;
+        };
+        self.taken = .{ .folder = .{}, .name = .{}, .is_folder = self.isSelectedFolder(), .is_cut = is_cut, .seen = seen };
         // Both fit: the listing and the path have the same limits.
         self.taken.?.folder.set(self.folder()) catch unreachable;
         self.taken.?.name.set(name) catch unreachable;
@@ -499,6 +545,7 @@ pub const Files = struct {
             .name = taken.name.slice(),
             .target_name = name,
             .is_move = taken.is_cut,
+            .source = taken.seen,
             .replaces = replaces,
             .records_folder = self.records.slice(),
         }) catch |err| {
@@ -507,6 +554,30 @@ pub const Files = struct {
         };
         self.paste_ms = 0;
         self.is_cancelling = false;
+    }
+
+    /// Something else has the name of what was cut, so it stays, and has to be taken itself.
+    fn dropTaken(self: *Files) void {
+        self.say("{s} changed. Take it again.", self.taken.?.name.slice());
+        self.taken = null;
+    }
+
+    /// Whether what was cut is still there. In doubt the next Ctrl+V says that it is.
+    fn hasTaken(self: *Files) !bool {
+        const taken = &self.taken.?;
+        const seen = taken.seen orelse return true;
+        var folder_of = try std.Io.Dir.cwd().openDir(self.io, taken.folder.slice(), .{});
+        defer folder_of.close(self.io);
+        const found: Identity = try .of(self.io, folder_of, taken.name.slice());
+        switch (seen.compare(found)) {
+            .same => return true,
+            .other => self.dropTaken(),
+            .unsure => {
+                taken.seen = found;
+                self.say("Is it still {s}? ^V moves it.", taken.name.slice());
+            },
+        }
+        return false;
     }
 
     /// Ctrl+V: pastes into this folder, after a question when the name is taken.
@@ -521,6 +592,11 @@ pub const Files = struct {
             return;
         }
         const name = taken.name.slice();
+        const has_taken = self.hasTaken() catch |err| {
+            if (err == error.FileNotFound) self.say("{s} is gone.", name) else self.message = describeError(err);
+            return;
+        };
+        if (!has_taken) return;
         const conflict = pastes.check(self.io, taken.folder.slice(), name, self.folder()) catch |err| {
             if (err == error.FileNotFound) self.say("{s} is gone.", name) else self.message = describeError(err);
             return;
@@ -580,6 +656,16 @@ pub const Files = struct {
         self.progress = null;
         self.paste.result catch |err| {
             const trouble = self.paste.trouble.slice();
+            if (err == error.SourceChanged) {
+                self.dropTaken();
+                return self.reread();
+            }
+            // The question comes again, about what is there now.
+            if (err == error.Unsure) {
+                self.pasteHere();
+                if (self.conflict) |*question| question.is_doubtful = true;
+                return;
+            }
             if (trouble.len == 0) {
                 self.message = describeError(err);
             } else switch (err) {
@@ -862,7 +948,7 @@ pub const Files = struct {
         };
         ui.add(.{
             ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
-                ui.text("This name is taken.").color(.name),
+                ui.text(if (question.is_doubtful) "It may be another one now." else "This name is taken.").color(.name),
                 ui.pair("Name", ui.keepBytes(taken.name.slice()), .{ .label_width = 4 * kit.mono.advance }),
                 ui.pair("In", ui.keepBytes(paths.title(self.folder(), self.home(), &folder_buffer)), .{ .label_width = 4 * kit.mono.advance }),
             }),
@@ -1383,6 +1469,149 @@ test "an entry that takes the name while the question is open is neither deleted
     _ = files.handleKey(letterKey('d'));
     try std.testing.expectEqual(null, files.form);
     try std.testing.expectEqualStrings("It is gone.", files.message.?);
+}
+
+/// Another entry gets the name and the time of the first one, as after a restore.
+fn takeOver(dir: std.Io.Dir, comptime path: []const u8, data: []const u8) !void {
+    const io = std.testing.io;
+    const old = try dir.statFile(io, path, .{});
+    try dir.rename(path, dir, path ++ ".aside", io);
+    try dir.writeFile(io, .{ .sub_path = path, .data = data });
+    try dir.setTimestamps(io, path, .{ .modify_timestamp = .init(old.mtime) });
+}
+
+test "a file with the size and the time of the first one is another file all the same" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    const dir = directory.dir;
+    var buffer: [16]u8 = undefined;
+    try files.goTo("", "todo.txt");
+    tap(files, letterKey('d'));
+    try takeOver(dir, "home/todo.txt", "- eggs\n");
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqualStrings("- eggs\n", try dir.readFile(io, "home/todo.txt", &buffer));
+    try std.testing.expectEqualStrings("It has changed, so it stays.", files.message.?);
+    // The same for Replace.
+    try dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
+    try pasteInto(files, "notes.md", 'c', "photos");
+    try takeOver(dir, "home/photos/notes.md", "other");
+    tap(files, letterKey('x'));
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqualStrings("other", try dir.readFile(io, "home/photos/notes.md", &buffer));
+    try std.testing.expectEqualStrings("It has changed, so it stays.", files.message.?);
+}
+
+test "Rename and Cut leave an entry alone that got the name later" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    const dir = directory.dir;
+    try files.goTo("", "todo.txt");
+    tap(files, letterKey('r'));
+    try dir.rename("home/todo.txt", dir, "home/aside.txt", io);
+    try dir.createDir(io, "home/todo.txt", .default_dir);
+    try dir.writeFile(io, .{ .sub_path = "home/todo.txt/personal.md", .data = "mine" });
+    typeName(files, "2");
+    tap(files, namedKey(.enter));
+    _ = try dir.statFile(io, "home/todo.txt/personal.md", .{});
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("It has changed, so it stays.", files.message.?);
+    // The list shows the folder now.
+    try std.testing.expect(files.isSelectedFolder());
+    // The same for a cut, whether or not something has the name in the other folder.
+    for ([_]bool{ false, true }) |is_taken| {
+        if (is_taken) try dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
+        try files.goTo("", "notes.md");
+        tap(files, ctrlKey('x'));
+        try dir.deleteFile(io, "home/notes.md");
+        try dir.createDir(io, "home/notes.md", .default_dir);
+        try dir.writeFile(io, .{ .sub_path = "home/notes.md/personal.md", .data = "mine" });
+        try files.goTo("photos", null);
+        tap(files, ctrlKey('v'));
+        settle(files);
+        _ = try dir.statFile(io, "home/notes.md/personal.md", .{});
+        try std.testing.expectEqual(null, files.conflict);
+        try std.testing.expectEqualStrings("notes.md changed. Take it again.", files.message.?);
+        try std.testing.expectEqual(null, files.taken);
+        try dir.deleteTree(io, "home/notes.md");
+        try dir.writeFile(io, .{ .sub_path = "home/notes.md", .data = "# Notes\n" });
+        leaveToHome(files);
+        files.reread();
+    }
+    // A file that was written meanwhile is the same one, with new words in it.
+    try files.goTo("", "notes.md");
+    tap(files, ctrlKey('x'));
+    try dir.writeFile(io, .{ .sub_path = "home/notes.md", .data = "# More Notes\n" });
+    try files.goTo("projects", null);
+    tap(files, ctrlKey('v'));
+    settle(files);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("# More Notes\n", try dir.readFile(io, "home/projects/notes.md", &buffer));
+}
+
+test "where the file system can't tell two files apart, the question comes again" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    const dir = directory.dir;
+    var buffer: [16]u8 = undefined;
+    identity.is_trial_without_numbers = true;
+    defer identity.is_trial_without_numbers = false;
+    // Delete asks with Keep selected.
+    try files.goTo("", "todo.txt");
+    tap(files, letterKey('d'));
+    try takeOver(dir, "home/todo.txt", "- eggs\n");
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(Form.delete, files.form.?);
+    try std.testing.expect(std.mem.startsWith(u8, &files.question_text, "todo.txt may be another one now."));
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("- eggs\n", try dir.readFile(io, "home/todo.txt", &buffer));
+    // Rename keeps the name that was typed, and the next Enter is the answer.
+    tap(files, letterKey('r'));
+    try dir.deleteFile(io, "home/todo.txt.aside");
+    try takeOver(dir, "home/todo.txt", "- figs\n");
+    typeName(files, "2");
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(Form.rename, files.form.?);
+    try std.testing.expectEqualStrings("It may be another one. Ent renames it.", files.message.?);
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqualStrings("- figs\n", try dir.readFile(io, "home/todo.txt2", &buffer));
+    // Cut waits for one more Ctrl+V.
+    try files.goTo("", "notes.md");
+    tap(files, ctrlKey('x'));
+    try takeOver(dir, "home/notes.md", "# Other\n");
+    try dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
+    try files.goTo("photos", null);
+    tap(files, ctrlKey('v'));
+    try std.testing.expectEqualStrings("Is it still notes.md? ^V moves it.", files.message.?);
+    try std.testing.expectEqual(null, files.conflict);
+    tap(files, ctrlKey('v'));
+    // Replace asks about what is there now.
+    try takeOver(dir, "home/photos/notes.md", "other");
+    tap(files, letterKey('x'));
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expect(files.conflict.?.is_doubtful);
+    try std.testing.expectEqualStrings("other", try dir.readFile(io, "home/photos/notes.md", &buffer));
+    tap(files, letterKey('x'));
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqualStrings("# Other\n", try dir.readFile(io, "home/photos/notes.md", &buffer));
 }
 
 test "nothing outside home is deleted: a link goes and not its folder, and a folder seen through a link can't change" {

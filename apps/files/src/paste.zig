@@ -49,6 +49,8 @@ pub const Request = struct {
     name: []const u8,
     target_name: []const u8,
     is_move: bool = false,
+    /// What had the name in the source folder when the user took it. Nothing else is pasted.
+    source: ?Identity = null,
     /// What had the name in the target folder when the user agreed to replace it.
     replaces: ?Identity = null,
     /// Where the records of running copies are, or "" to keep none.
@@ -107,6 +109,22 @@ pub const Name = Text(max_name);
 pub fn isInside(real: []const u8, folder: []const u8) bool {
     if (!std.mem.startsWith(u8, real, folder)) return false;
     return real.len == folder.len or std.mem.endsWith(u8, folder, "/") or real[folder.len] == '/';
+}
+
+/// Fails unless an entry is still the one that the user agreed to replace. error.Unsure when only
+/// the user can say so.
+fn expectSame(agreed: Identity, found: Identity) !void {
+    return switch (agreed.compare(found)) {
+        .same => {},
+        .other => error.Changed,
+        .unsure => error.Unsure,
+    };
+}
+
+/// Holds an entry open where numbers don't last, so that it keeps its number until then.
+fn hold(io: std.Io, folder: Dir, name: []const u8, entry: Identity) ?File {
+    if (entry.has_lasting_number or (entry.kind != .file and entry.kind != .directory)) return null;
+    return folder.openFile(io, name, .{ .follow_symlinks = false }) catch null;
 }
 
 /// Gives an entry a new place without replacing one that is there.
@@ -294,6 +312,7 @@ pub const Paste = struct {
     name: Name = .{},
     target_name: Name = .{},
     is_move: bool = false,
+    source: ?Identity = null,
     replaces: ?Identity = null,
     chunk: [chunk_size]u8 = undefined,
     phase: std.atomic.Value(Phase) = .init(.counting),
@@ -525,7 +544,7 @@ pub const Paste = struct {
 
     /// Gives an entry its final name after the old one went aside, if that is what the user saw.
     fn takePlace(self: *Paste, from: Dir, name: []const u8, to: Dir, aside: []const u8, agreed: Identity) !void {
-        if (!agreed.isSame(try .of(self.io, to, aside))) return error.Changed;
+        try expectSame(agreed, try .of(self.io, to, aside));
         try renameEntry(self.io, from, name, to, self.target_name.slice());
     }
 
@@ -538,7 +557,7 @@ pub const Paste = struct {
             error.FileNotFound => return renameEntry(io, from, name, to, wanted),
             else => return err,
         };
-        if (!agreed.isSame(old)) return error.Changed;
+        try expectSame(agreed, old);
         const new = try from.statFile(io, name, .{ .follow_symlinks = false });
         // The file system does this in one step.
         if (old.kind != .directory and new.kind != .directory) return from.rename(name, to, wanted, io);
@@ -572,12 +591,17 @@ pub const Paste = struct {
         // Without .iterate, Linux gets a handle that names the folder only, and flush fails with it.
         var to = try Dir.cwd().openDir(io, self.target_folder.slice(), .{ .iterate = true });
         defer to.close(io);
+        // The app has asked about a doubt before, so here it is a change.
+        if (self.source) |taken| if (taken.compare(try .of(io, from, name)) != .same) return error.SourceChanged;
         if (self.is_move and !self.trial.is_other_disk) {
             if (self.place(from, name, to)) return else |err| if (err != error.CrossDevice) return err;
         }
         // Said now rather than after minutes of copying. It is looked at again in the end.
+        var held: ?File = null;
+        defer if (held) |file| file.close(io);
         if (self.replaces) |agreed| if (Identity.of(io, to, self.target_name.slice())) |old| {
-            if (!agreed.isSame(old)) return error.Changed;
+            try expectSame(agreed, old);
+            held = hold(io, to, self.target_name.slice(), old);
         } else |err| if (err != error.FileNotFound) return err;
         try self.count(from, name, 0);
         clearLeftovers(io, self.records_folder.slice());
@@ -631,6 +655,7 @@ pub const Paste = struct {
         try self.name.set(request.name);
         try self.target_name.set(request.target_name);
         self.is_move = request.is_move;
+        self.source = request.source;
         self.replaces = request.replaces;
         self.trouble.length = 0;
         self.original_stays = null;

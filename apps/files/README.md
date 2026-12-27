@@ -21,11 +21,11 @@ Files browses the home folder, and copies, moves, renames and deletes what is in
 4. Before a change, the real path of the folder must lie inside the home folder. So you can go through a link that leads out and copy from there, but Files creates, renames, deletes and pastes nothing behind it.
 5. Editor has no such limit. A file that you open behind a link is saved where it really is, and so is a file that is a link itself.
 
-**Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes. The question remembers the kind of the entry, its number in the file system and when it was created. If another entry has the name when you answer, it stays.
+**Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes. When you press D, R or Ctrl+X, Files remembers the kind of the entry, its disk, its number in the file system and when it was created. If another entry has the name when the change comes, that one stays, also with the same size and time. FAT and the like have no lasting numbers. There an entry with a new number but the same size and time may be the same one or not, so Files asks again.
 
 ### Copy and Move
 
-Ctrl+C and Ctrl+X only remember the path. Ctrl+V starts a task beside the screen (`std.Io.concurrent`). The task and the screen share counters and flags that are **atomic**, which means that both can use them at the same time. The screen reads them on its ticks, first after 20 ms and then every 100 ms.
+Ctrl+C remembers the path, and Ctrl+X also which entry it was. Ctrl+V starts a task beside the screen (`std.Io.concurrent`). The task and the screen share counters and flags that are **atomic**, which means that both can use them at the same time. The screen reads them on its ticks, first after 20 ms and then every 100 ms.
 
 | Step | What Happens |
 | --- | --- |
