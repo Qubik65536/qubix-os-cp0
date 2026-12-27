@@ -22,6 +22,7 @@ const max_blocks = 100;
 const squelch_step = 3;
 const list_rows = 6;
 const notice_ms = 3000;
+const unread_text = "radio.conf can't be read.";
 /// The parts of the picture, from top to bottom. The waterfall has what is left, ten rows a second.
 const spectrum_height = 38;
 const scale_height = 12;
@@ -127,6 +128,8 @@ pub const Radio = struct {
     taker: kit.Text(32) = .{},
     /// The line of radio.conf with a mistake. The file is then left alone.
     mistake: usize = 0,
+    /// The file is there, but couldn't be read. It is left alone too.
+    is_unread: bool = false,
     is_changed: bool = true,
 
     pub fn init(self: *Radio, output: kit.audio.Output, emphasis_us: u32) void {
@@ -146,12 +149,16 @@ pub const Radio = struct {
         self.aim(self.settings.hz - dsp.offset_hz);
     }
 
-    /// Reads radio.conf. One with a mistake is left as it is, and changes then last until the app quits.
+    /// Reads radio.conf. One with a mistake, or that can't be read whole, is left as it is, and changes then last until the
+    /// app quits.
     pub fn load(self: *Radio) void {
         const system = self.system orelse return;
-        const text = std.Io.Dir.cwd().readFile(system.io, system.path, &file_text) catch |err| {
-            if (err != error.FileNotFound) std.log.info("can't read {s}: {t}", .{ system.path, err });
-            return;
+        const read = std.Io.Dir.cwd().readFile(system.io, system.path, &file_text);
+        const text = (if (read) |text| if (text.len < file_text.len) text else error.FileTooBig else |err| err) catch |err| {
+            if (err == error.FileNotFound) return;
+            std.log.info("can't read {s}: {t}", .{ system.path, err });
+            self.is_unread = true;
+            return self.say("{s}", .{unread_text});
         };
         var line: usize = 0;
         self.settings.parse(text, &line) catch |err| {
@@ -164,7 +171,7 @@ pub const Radio = struct {
     /// Writes the whole file or nothing.
     pub fn save(self: *Radio) bool {
         const system = self.system orelse return true;
-        if (self.mistake > 0) return false;
+        if (self.mistake > 0 or self.is_unread) return false;
         var writer: std.Io.Writer = .fixed(&file_text);
         self.settings.write(&writer) catch return false;
         const written = write: {
@@ -462,6 +469,7 @@ pub const Radio = struct {
     fn saved(self: *Radio, what: []const u8) void {
         self.page = .stations;
         if (self.save()) return self.say("{s}", .{what});
+        if (self.is_unread) return self.say("Not kept. {s}", .{unread_text});
         if (self.mistake > 0) return self.say("Not kept. See line {d} of radio.conf.", .{self.mistake});
         self.say("{s} It couldn't be kept.", .{what});
     }
@@ -706,7 +714,9 @@ pub const Radio = struct {
         }
         var buffer: [16]u8 = undefined;
         const is_saved = self.list.selected < settings.count;
-        const line = if (self.mistake > 0)
+        const line = if (self.is_unread)
+            unread_text
+        else if (self.mistake > 0)
             b.format("Line {d} of radio.conf has a mistake.", .{self.mistake})
         else if (is_saved and stations.isEmergency(settings.stations[self.list.selected].hz))
             b.format("{s} MHz is the emergency channel.", .{stations.writeHz(settings.stations[self.list.selected].hz, &buffer)})
@@ -717,7 +727,7 @@ pub const Radio = struct {
             .body = b.column(.{
                 b.listWindow(&self.list, items[0..shown], total, .{ .density = .compact, .scroll_bar = true }),
                 b.spacer(),
-                b.text(line).color(if (self.mistake > 0) .highlight else .text),
+                b.text(line).color(if (self.mistake > 0 or self.is_unread) .highlight else .text),
             }).fillHeight(),
             .hints = if (is_saved)
                 kit.Hints.of(&.{ .{ .key = "Ent", .action = "Tune" }, .{ .key = "N", .action = "New" }, .{ .key = "R", .action = "Rename" }, .{ .key = "D", .action = "Delete" } })
@@ -968,6 +978,51 @@ test "stations are saved, renamed and deleted, and the file is left alone when i
     try std.testing.expectEqual(2, app.mistake);
     try std.testing.expect(!app.save());
     try std.testing.expectEqualStrings("tuned 99.1 fm\nstation ninety fm Example\n", try directory.dir.readFile(io, "new/radio.conf", &text));
+}
+
+test "a file that can't be read is left alone, and the screen says so" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try directory.dir.realPath(io, &buffer);
+    const name = "/radio.conf";
+    @memcpy(buffer[length..][0..name.len], name);
+    // Longer than the app reads, so its end isn't known.
+    const long: [stations.max_file + 1]u8 = @splat('#');
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = &long });
+    const app = startTest();
+    app.system = .{ .io = io, .path = buffer[0 .. length + name.len] };
+    app.load();
+    try std.testing.expectEqualStrings(unread_text, app.notice.get());
+    _ = press(app, .{ .named = .enter });
+    typeText(app, "nmine");
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Not kept. radio.conf can't be read.", app.notice.get());
+    try std.testing.expectEqual(1, app.settings.count);
+    const theme = kit.BuiltInTheme.default.load();
+    kit.ui.draw(app, &test_canvas, .{ .theme = &theme, .status = .{} });
+    // It saves in the background and at its end too.
+    app.focused(false);
+    try std.testing.expect(!app.save());
+    try std.testing.expectEqual(long.len, (try directory.dir.statFile(io, "radio.conf", .{})).size);
+    // Radio reads it at its next start.
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = "station 99.1 fm Example\n" });
+    const again = startTest();
+    again.system = .{ .io = io, .path = buffer[0 .. length + name.len] };
+    again.load();
+    try std.testing.expect(!again.is_unread and again.save());
+    // Windows has no Unix modes, and root reads everything.
+    if (@import("builtin").os.tag == .windows) return;
+    try directory.dir.setFilePermissions(io, "radio.conf", .fromMode(0), .{});
+    var text: [1024]u8 = undefined;
+    if (directory.dir.readFile(io, "radio.conf", &text)) |_| return else |_| {}
+    const last = startTest();
+    last.system = .{ .io = io, .path = buffer[0 .. length + name.len] };
+    last.load();
+    try std.testing.expect(last.is_unread and !last.save());
+    try directory.dir.setFilePermissions(io, "radio.conf", .fromMode(0o600), .{});
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "radio.conf", &text), "station 99.100 fm Example\n"));
 }
 
 test "every screen renders in both themes" {

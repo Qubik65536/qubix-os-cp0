@@ -110,6 +110,7 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 - **Without a connection** after 8 seconds, or without samples for 2.5 seconds, the app ends `rtl_tcp`. It tries again every 5 seconds, and the screen says why.
 - **Without a player** the picture goes on. The app tries again every 3 seconds.
 - **With a mistake in `radio.conf`** the app reads up to that line, names it in the list of stations, and never writes the file.
+- **When `radio.conf` can't be read,** or is longer than 5 KiB, the app says so and never writes the file either. A missing file is a first start.
 
 ## Run and Test
 

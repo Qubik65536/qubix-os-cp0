@@ -87,6 +87,7 @@ itself.
 | `There is no strong station here.` | Use a better antenna, or go to a window. |
 | `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |
 | You see `Line`, a number and `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
+| `radio.conf can't be read.` | Your stations are still in the file, and Radio changes nothing in it. Repair it, such as its permissions, and open Radio again. |
 
 `/usr/lib/qubix/qubix-radio --check` in Terminal listens for five seconds and says what it finds.
 

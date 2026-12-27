@@ -38,7 +38,7 @@ These are all from Dec 22, 2026.
 | Four bands come after the saved stations: FM Broadcast, Airband, 2 m Amateur and 433 MHz. | They are the same nearly everywhere. Real stations differ in each town, so none are listed. |
 | Airband opens at 118 MHz, and 121.5 MHz is called `Emergency Channel` wherever it shows, also with a name of your own. | It opened at 121.5 before. Aircraft in danger call there, and a choice in a list mustn't lead to it. |
 | The guide names the local rules before the steps for other bands. | In some countries receiving, using or passing on what isn't meant for everyone is forbidden. |
-| Stations are in `~/.config/qubix/radio.conf`. | Each has one line, which you can read and edit. With a mistake in it the file is left alone, the screen names the line, and changes last until the app quits. |
+| Stations are in `~/.config/qubix/radio.conf`. | Each has one line, which you can read and edit. With a mistake in it, or when it can't be read, the file is left alone, the screen says so, and changes last until the app quits. |
 | It plays on behind other apps, and Space stops it. | A radio is for listening while you do something else. Space also frees the receiver and the processor. |
 | **When two apps want the receiver, the one that came to the front last has it.** | What you look at should work. Radio falls silent when Aircraft opens, and goes on by itself when Aircraft leaves the front. Both say so. |
 | High notes are lowered with 50 µs, or 75 µs in the Americas and South Korea. | Stations raise them so by region, called **emphasis**. The time zone says where you are, so there is nothing to set. |
