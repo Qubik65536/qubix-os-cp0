@@ -2,7 +2,7 @@
 
 | Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
-| ![The snake goes around six pillars. There is an apple, and a star worth 55 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 352 km/h.](../../pictures/road-fighter.png) |
+| ![The snake goes around six pillars. There is an apple, and a star worth 36 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 359 km/h.](../../pictures/road-fighter.png) |
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
@@ -80,7 +80,7 @@ Steer the snake to its food. It grows with each meal, and must hit neither a wal
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Steer. Hold the direction in which the snake goes, and it hurries. |
+| **W A S D** or **F X Z C** | Steer. Hold the direction in which the snake goes, and it hurries. |
 | **Space** or **P** | Pause, or go on. |
 | **Enter** | Start, or start again after the end. |
 | **M** | Turn the sound on or off. |
@@ -196,7 +196,7 @@ A tree of lights turns in the snow, beside the words Merry Christmas and the yea
 
 ## Firework
 
-![Rockets burst over a city by the water, one of them as a heart, under the words Happy New Year 2027.](../../pictures/firework.png)
+![Rockets burst over a city by the water in slate blue and orange, one of them as a heart, under the words Happy New Year 2027.](../../pictures/firework.png)
 
 Fireworks burst over a city by the water and wish you a happy new year. The show runs by itself, with a finale every minute or
 so. Launch your own rockets from the small boat, at any time of the year. Firework remembers what you choose, but not where the

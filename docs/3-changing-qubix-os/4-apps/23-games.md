@@ -4,7 +4,7 @@ There are six games, two shows for the season and the Catalogue. [How to Use The
 
 | Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
-| ![The snake goes around six pillars. There is an apple, and a star worth 55 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 352 km/h.](../../pictures/road-fighter.png) |
+| ![The snake goes around six pillars. There is an apple, and a star worth 36 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 359 km/h.](../../pictures/road-fighter.png) |
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
@@ -123,6 +123,7 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 | Choice | Why |
 | --- | --- |
 | The rules are a simulation in whole numbers with random numbers from a seed. | Two devices see the same battle when they exchange only their orders, which are four bits. |
+| W A S D drives, and so do F Z X C. Space, Enter, L and K fire. In the planner of a game over the radio Enter sends the plan, so there it doesn't fire. | Two thumbs hold the device: the left one drives and the right one fires, wherever it lies. |
 | There are 30 steps a second, whatever the screen does. | The speed is the same everywhere, and it is enough for movement that looks smooth. |
 | A step reports events, and only the drawing and the sounds take them. | Something that is only for show can't make two devices differ. |
 | The field has 34 x 16 cells of 8 pixels, and a panel stands beside it. | Tanks of 16 pixels can be told apart at arm's length, and the title keeps its place for the score. |
