@@ -11,6 +11,9 @@ const sgp4 = @import("sgp4.zig");
 
 const tau = std.math.tau;
 const days_per_minute = 1440.0;
+/// Two-line elements have two digits for the year, which start with this one, the first with a
+/// satellite. A time in CSV has to be in the same hundred years.
+const first_year = 1957;
 
 pub const Name = kit.Text(24);
 
@@ -22,7 +25,20 @@ pub const Entry = struct {
 };
 
 fn number(text: []const u8) !f64 {
-    return std.fmt.parseFloat(f64, std.mem.trim(u8, text, " "));
+    const value = try std.fmt.parseFloat(f64, std.mem.trim(u8, text, " "));
+    // "nan" and "inf" are numbers for the parser, but no orbit has them.
+    return if (std.math.isFinite(value)) value else error.InvalidNumber;
+}
+
+/// A part of a time, which has digits and no sign.
+fn digits(text: []const u8) !i64 {
+    if (text.len == 0) return error.InvalidTime;
+    var value: i64 = 0;
+    for (text) |character| {
+        if (!std.ascii.isDigit(character)) return error.InvalidTime;
+        value = value * 10 + character - '0';
+    }
+    return value;
 }
 
 fn radians(degrees: f64) f64 {
@@ -36,19 +52,32 @@ fn yearStart(year: i64) i64 {
     return ((year - 1970) * 365 + leap_days - 477) * 86400;
 }
 
+fn daysIn(year: i64) i64 {
+    return @divExact(yearStart(year + 1) - yearStart(year), 86400);
+}
+
 /// The seconds of a time such as 2026-12-22T04:07:02.257824, in UTC.
-fn timeOf(text: []const u8) !f64 {
-    if (text.len < 19 or text[4] != '-' or text[7] != '-' or text[10] != 'T') return error.InvalidTime;
-    const year = try std.fmt.parseInt(u16, text[0..4], 10);
-    const month = try std.fmt.parseInt(usize, text[5..7], 10);
-    const day = try std.fmt.parseInt(i64, text[8..10], 10);
-    if (month < 1 or month > 12 or day < 1 or day > 31) return error.InvalidTime;
-    const starts = [_]i64{ 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-    const is_leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0);
-    const days = starts[month - 1] + day - 1 + @as(i64, if (is_leap and month > 2) 1 else 0);
-    const hour = try std.fmt.parseInt(i64, text[11..13], 10);
-    const minute = try std.fmt.parseInt(i64, text[14..16], 10);
-    const second = try std.fmt.parseFloat(f64, std.mem.trimEnd(u8, text[17..], "Z"));
+fn timeOf(whole: []const u8) !f64 {
+    const text = std.mem.trimEnd(u8, whole, "Z");
+    if (text.len < 19 or text[4] != '-' or text[7] != '-' or text[10] != 'T' or text[13] != ':' or text[16] != ':') return error.InvalidTime;
+    const year = try digits(text[0..4]);
+    const month = try digits(text[5..7]);
+    const day = try digits(text[8..10]);
+    if (year < first_year or year >= first_year + 100 or month < 1 or month > 12) return error.InvalidTime;
+    const starts = [_]i64{ 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
+    const at: usize = @intCast(month);
+    const leap_day = daysIn(year) - 365;
+    if (day < 1 or day > starts[at] - starts[at - 1] + if (month == 2) leap_day else 0) return error.InvalidTime;
+    const days = starts[at - 1] + day - 1 + if (month > 2) leap_day else 0;
+    const hour = try digits(text[11..13]);
+    const minute = try digits(text[14..16]);
+    // 60 is a leap second.
+    if (hour > 23 or minute > 59 or try digits(text[17..19]) > 60) return error.InvalidTime;
+    if (text.len > 19) {
+        if (text[19] != '.') return error.InvalidTime;
+        for (text[20..]) |character| if (!std.ascii.isDigit(character)) return error.InvalidTime;
+    }
+    const second = try std.fmt.parseFloat(f64, text[17..]);
     return @as(f64, @floatFromInt(yearStart(year) + days * 86400 + hour * 3600 + minute * 60)) + second;
 }
 
@@ -126,10 +155,10 @@ fn isIntact(line: []const u8) bool {
 fn packedNumber(text: []const u8) !f64 {
     const trimmed = std.mem.trim(u8, text, " ");
     if (trimmed.len < 3) return error.InvalidNumber;
-    const digits = trimmed[0 .. trimmed.len - 2];
+    const mantissa = trimmed[0 .. trimmed.len - 2];
     const exponent = try std.fmt.parseInt(i32, trimmed[trimmed.len - 2 ..], 10);
-    const is_negative = digits[0] == '-';
-    const plain = std.mem.trimStart(u8, digits, "+-");
+    const is_negative = mantissa[0] == '-';
+    const plain = std.mem.trimStart(u8, mantissa, "+-");
     const value = @as(f64, @floatFromInt(try std.fmt.parseInt(u32, plain, 10))) * std.math.pow(f64, 10, @floatFromInt(exponent - @as(i32, @intCast(plain.len))));
     return if (is_negative) -value else value;
 }
@@ -147,12 +176,15 @@ fn catalogueNumber(text: []const u8) !u32 {
 /// Two lines of elements. The sums at their ends aren't looked at here.
 pub fn parseTwoLines(name: []const u8, one: []const u8, two: []const u8) !Entry {
     if (one.len < 62 or two.len < 63) return error.TooShort;
-    const short_year = try std.fmt.parseInt(i64, std.mem.trim(u8, one[18..20], " "), 10);
-    const year = short_year + @as(i64, if (short_year < 57) 2000 else 1900);
-    const day = try number(one[20..32]);
+    const satellite = try catalogueNumber(two[2..7]);
+    if (try catalogueNumber(one[2..7]) != satellite) return error.OtherSatellite;
+    const short_year = try digits(std.mem.trim(u8, one[18..20], " "));
+    const year = short_year + @as(i64, if (short_year < first_year - 1900) 2000 else 1900);
+    const day = number(one[20..32]) catch return error.InvalidTime;
+    if (day < 1 or day >= @as(f64, @floatFromInt(daysIn(year) + 1))) return error.InvalidTime;
     return .{
         .name = .init(name),
-        .number = try catalogueNumber(two[2..7]),
+        .number = satellite,
         .elements = .{
             .epoch = @as(f64, @floatFromInt(yearStart(year))) + (day - 1) * 86400,
             .motion = try number(two[52..63]) * tau / days_per_minute,
@@ -251,6 +283,53 @@ test "two-line elements are read with and without a name, and checked" {
         var other: Reader = .init("not elements at all\nnor this");
         break :blk other.next();
     }));
+}
+
+test "impossible times and numbers leave out one line, and the others stay" {
+    try std.testing.expectEqual(1709164800, try timeOf("2024-02-29T00:00:00Z"));
+    // A leap second.
+    try std.testing.expectEqual(1483228800, try timeOf("2016-12-31T23:59:60"));
+    for ([_][]const u8{
+        "2026-02-30T26:65:00",  "2026-02-29T00:00:00", "2100-02-29T00:00:00",  "2026-04-31T00:00:00",    "2026-12-22T24:00:00",
+        "2026-12-22T23:60:00",  "2026-12-22T23:59:61", "2026-12-22T00:00:nan", "2026-12-22T00:00:inf",   "2026-12-22T00:00:-5",
+        "2026-12-22T00:00:1e9", "2026-12-22T+1:00:00", "2026-12-22T00-00-00",  "2026-12-22T00:00:00.1x", "0026-12-22T00:00:00",
+        "9999-12-22T00:00:00",
+    }) |bad| try std.testing.expectError(error.InvalidTime, timeOf(bad));
+    const rest = ",0,U,100001,999,1,.2E-3,.1E-4,0\n";
+    const good = ",2026-12-22T00:00:00,1.0027,.0005,51.6,120.5,80.25,279.75" ++ rest;
+    const text = csv_header ++ "FIRST,2026-001A" ++ good ++
+        "SECONDS,2026-001A,2026-12-22T00:00:nan,1.0027,.0005,51.6,120.5,80.25,279.75" ++ rest ++
+        "DATE,2026-001A,2026-02-30T26:65:00,1.0027,.0005,51.6,120.5,80.25,279.75" ++ rest ++
+        "MOTION,2026-001A,2026-12-22T00:00:00,inf,.0005,51.6,120.5,80.25,279.75" ++ rest ++
+        "ANGLE,2026-001A,2026-12-22T00:00:00,1.0027,.0005,51.6,nan,80.25,279.75" ++ rest ++
+        "DRAG,2026-001A,2026-12-22T00:00:00,1.0027,.0005,51.6,120.5,80.25,279.75,0,U,100001,999,1,-inf,0,0\n" ++
+        "LAST,2026-001A" ++ good;
+    var reader: Reader = .init(text);
+    try std.testing.expectEqualStrings("FIRST", reader.next().?.name.get());
+    try std.testing.expectEqualStrings("LAST", reader.next().?.name.get());
+    try std.testing.expectEqual(null, reader.next());
+}
+
+/// A line of elements with the right digit at its end.
+fn withSum(line: *const [68]u8) [69]u8 {
+    var whole: [69]u8 = line.* ++ "0".*;
+    while (!isIntact(&whole)) whole[68] += 1;
+    return whole;
+}
+
+test "two lines need a day of their year and the same satellite" {
+    const two = withSum("2 88888  72.8435 115.9689 0086731  52.6988 110.5714 16.05824518  105");
+    const other = withSum("2 88889  72.8435 115.9689 0086731  52.6988 110.5714 16.05824518  105");
+    const good = withSum("1 88888U          80366.98708465  .00073094  13844-3  66816-4 0    8");
+    const ordinary_year = withSum("1 88888U          81366.98708465  .00073094  13844-3  66816-4 0    8");
+    const day_zero = withSum("1 88888U          80000.98708465  .00073094  13844-3  66816-4 0    8");
+    const beyond = withSum("1 88888U          80367.00000000  .00073094  13844-3  66816-4 0    8");
+    const not_finite = withSum("1 88888U          80         nan  .00073094  13844-3  66816-4 0    8");
+    for ([_][69]u8{ ordinary_year, day_zero, beyond, not_finite }) |one| try std.testing.expectError(error.InvalidTime, parseTwoLines("", &one, &two));
+    try std.testing.expectError(error.OtherSatellite, parseTwoLines("", &good, &other));
+    var reader: Reader = .init(&(day_zero ++ "\n".* ++ two ++ "\n".* ++ good ++ "\n".* ++ other ++ "\nLAST\n".* ++ good ++ "\n".* ++ two));
+    try std.testing.expectEqualStrings("LAST", reader.next().?.name.get());
+    try std.testing.expectEqual(null, reader.next());
 }
 
 test "a letter stands for the first two digits of a large number" {

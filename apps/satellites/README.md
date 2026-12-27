@@ -27,7 +27,7 @@ celestrak.org -> curl -> visual.csv … -> elements -> SGP4 -> passes -> screen
 ### Orbits
 
 The **elements** of a satellite are the numbers that describe its orbit at one moment, the **epoch**. The app reads them as CSV, with the names of the CCSDS standard for
-orbit data such as `MEAN_MOTION`, or as **two-line elements**, the older format, whose checksums it checks. A damaged line is left out. If a satellite is in several
+orbit data such as `MEAN_MOTION`, or as **two-line elements**, the older format, whose checksums it checks. A damaged line is left out, and so is one with an impossible date or number, or two lines of different satellites. The others stay. If a satellite is in several
 files, the newest elements count.
 
 **SGP4** is the model for which these numbers are published. It gives position and speed at any time. For orbits of 225 min and more it adds the pull of the Sun and the Moon,
@@ -92,6 +92,7 @@ The place comes from the last fix of GPS or is typed, as [The User's Place](../.
 - Without elements or a place the screen says to press U or P. A failed download says why, and the old list stays.
 - Elements that are 7 days old are still used, with `Old Data:` in front, as the error grows with time. That is the middle age of the oldest list. A pass shows the age of its own
   satellite.
+- A satellite whose elements are more than ten years away has no passes, as SGP4 says nothing about such a time.
 - `Clock Is Behind` means that the time is more than 2 days before the data, and `The clock isn't set.` that it is before 2026.
 - Behind other apps the app is paused. When it comes back, it calculates what it missed.
 

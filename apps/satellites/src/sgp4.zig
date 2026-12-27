@@ -40,6 +40,10 @@ pub const Elements = struct {
     drag: f64,
 };
 
+/// Ten years, in minutes. The model is wrong long before, and a resonant orbit takes a step for each
+/// half day, so a time much further away would hold the app up.
+const furthest = 3653 * 1440.0;
+
 /// Kilometres, and kilometres a second, with the axes of the true equator and the mean equinox.
 pub const State = struct { position: [3]f64, velocity: [3]f64 };
 
@@ -85,6 +89,7 @@ pub const Satellite = struct {
         const e = elements.eccentricity;
         const ee = e * e;
         const bb = 1 - ee;
+        inline for (@typeInfo(Elements).@"struct".field_names) |name| if (!std.math.isFinite(@field(elements, name))) return error.NoOrbit;
         if (!(elements.motion > 0) or !(e >= 0) or !(e < 1)) return error.NoOrbit;
         const cos_i = @cos(elements.inclination);
         const sin_i = @sin(elements.inclination);
@@ -222,6 +227,8 @@ pub const Satellite = struct {
 
     /// The state a number of minutes after the epoch, which may be negative.
     pub fn after(self: *const Satellite, minutes: f64) Error!State {
+        // Written so that it also catches a time that is no number, with which the steps never end.
+        if (!(@abs(minutes) <= furthest)) return error.NoOrbit;
         const mean = try self.meanOrbit(minutes);
         const a = mean.semi_major;
         var orbit = mean.orbit;
@@ -278,7 +285,7 @@ pub const Satellite = struct {
         const con41 = 3 * cc - 1;
         const x1mth2 = 1 - cc;
         const distance = r * (1 - 1.5 * temp2 * beta * con41) + 0.5 * temp1 * x1mth2 * cos_2u;
-        if (distance < 1) return error.NoOrbit;
+        if (!(distance >= 1) or !std.math.isFinite(distance)) return error.NoOrbit;
         const angle = std.math.atan2(sin_u, cos_u) - 0.25 * temp2 * (7 * cc - 1) * sin_2u;
         const node = orbit.node + 1.5 * temp2 * cos_i * sin_2u;
         const inclination = orbit.inclination + 1.5 * temp2 * cos_i * sin_i * cos_2u;
@@ -367,4 +374,20 @@ test "elements that are no orbit are refused" {
     bad = good;
     bad.eccentricity = 1.2;
     try std.testing.expectError(error.NoOrbit, Satellite.init(bad));
+    inline for (@typeInfo(Elements).@"struct".field_names) |name| for ([_]f64{ std.math.nan(f64), std.math.inf(f64), -std.math.inf(f64) }) |value| {
+        bad = good;
+        @field(bad, name) = value;
+        try std.testing.expectError(error.NoOrbit, Satellite.init(bad));
+    };
+}
+
+test "a time that is no number, or decades from the elements, has no place and ends at once" {
+    // An orbit of a day, whose place is worked out in steps.
+    const daily: Satellite = try .init(.{ .epoch = 0, .motion = 1.0027 * tau / 1440.0, .eccentricity = 0.001, .inclination = 0.1, .node = 0, .perigee = 0, .anomaly = 0, .drag = 0 });
+    try std.testing.expect(daily.deep_space.?.resonance != null);
+    _ = try daily.after(1440);
+    _ = try daily.after(-1440 * 365);
+    for ([_]f64{ std.math.nan(f64), std.math.inf(f64), -std.math.inf(f64), 1e300, 1440.0 * 366 * 50 }) |minutes| {
+        try std.testing.expectError(error.NoOrbit, daily.after(minutes));
+    }
 }

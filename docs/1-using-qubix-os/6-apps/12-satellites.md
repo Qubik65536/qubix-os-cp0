@@ -93,5 +93,6 @@ Clouds and street lights are up to you.
 - **Files:** Your place is in `~/.config/qubix/place.conf`. The data is in `~/.local/share/qubix/satellites`.
 - **Your own satellites:** Put their orbits into `own.txt` in the folder of the data, as CSV or as two-line elements. Put
   frequencies into `radios.txt` there, such as `25544 145.800 Voice`: catalogue number, MHz and a word.
+  A line with an impossible date or number is left out, and the others stay.
 
 **Next:** [Aircraft](13-aircraft.md) · **Back:** [The Apps](README.md)
