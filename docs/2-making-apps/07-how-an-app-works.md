@@ -109,8 +109,10 @@ pub fn tickInterval(self: *const App) ?u32      // milliseconds until the next t
 pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 ```
 
-A tick may come late, when the app was busy. Then it covers all the time that has passed: ticks never
-queue up. Keys that wait go before the next tick, so an app whose ticks take too long still hears Esc.
+The interval counts from tick to tick, and drawing isn't added to it: with 33 you get a tick every 33 ms, as
+long as the tick and the frame together take less. A tick may come late, when the app was busy. Then it covers
+all the time that has passed: ticks never queue up. All keys that wait go before the next tick, in their order,
+and one frame shows them. So an app whose ticks take too long still hears Esc.
 
 After a tick the kit builds a frame, and shows it if it differs from the last one. `tick` may also
 return a `kit.Action`, such as `.quit` when the work is done. Return `null` from `tickInterval` when

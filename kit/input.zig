@@ -17,6 +17,11 @@ const windows = struct {
         left: ?*u32,
     ) callconv(.winapi) i32;
 
+    fn hasData(file: std.Io.File) bool {
+        var available: u32 = 0;
+        return PeekNamedPipe(file.handle, null, 0, null, &available, null) != 0 and available > 0;
+    }
+
     fn waitForData(io: std.Io, file: std.Io.File, timeout: std.Io.Timeout) !bool {
         // Without a time limit, the read itself can wait.
         const deadline = timeout.toTimestamp(io) orelse return true;
@@ -44,6 +49,13 @@ pub const Input = struct {
 
     pub fn skip(self: *Input, count: usize) void {
         self.start += count;
+    }
+
+    /// Whether `fill` would return at once: more data is there, or the end of the input.
+    pub fn isReady(self: *const Input) bool {
+        if (builtin.os.tag == .windows) return windows.hasData(self.file);
+        var polled = [_]std.posix.pollfd{.{ .fd = self.file.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+        return (std.posix.poll(&polled, 0) catch 0) > 0;
     }
 
     /// Waits for more data. Returns false when the time is up, and error.EndOfStream when the
@@ -80,6 +92,7 @@ test "data arrives, and the wait ends without it" {
     defer file.close(io);
 
     var input: Input = .{ .file = file };
+    if (builtin.os.tag != .windows) try std.testing.expect(input.isReady());
     try std.testing.expect(try input.fill(io, .none));
     try std.testing.expectEqualStrings("wifi 3\n", input.unread());
     input.skip(5);

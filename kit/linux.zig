@@ -504,6 +504,13 @@ pub const Linux = struct {
         return has_line or has_release or self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
     }
 
+    /// Whether the keyboard or the system has more for this app that isn't read yet, or this app was asked to end.
+    pub fn isReady(self: *const Linux) bool {
+        if (stopping.isAsked()) return true;
+        if (self.control) |*control| if (control.isReady()) return true;
+        return self.input.isReady();
+    }
+
     /// Drops the keys that have been read and not used. A modifier among them still counts.
     fn dropRead(self: *Linux) void {
         while (self.input.unread().len >= record_size) : (self.input.skip(record_size)) {

@@ -279,6 +279,9 @@ const answer_step_ms = 10;
 /// How often it looks whether the count of Turn Off or Restart has gone, while a frame waits for that.
 const covered_step_ms = 100;
 
+/// How long it takes events that go on coming before the app gets its time and a frame again.
+const drain_ms = 50;
+
 /// The volume and brightness of the device, in the app that owns their keys: the system.
 fn controlsOf(app: anytype) ?*DeviceControls {
     if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
@@ -337,6 +340,36 @@ fn tickApp(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, 
     app.tick(elapsed_ms);
     return false;
 }
+
+/// When the ticks of an app come. A steady interval keeps a fixed schedule, so that neither the work of a frame nor a late wake-up
+/// adds to it.
+const Pace = struct {
+    /// When the app got its last tick. The next one brings the time since then.
+    ticked_at: i64,
+    /// When the last tick was due, and the interval that it was due after, if there was one.
+    due_at: i64,
+    interval: ?u32 = null,
+
+    fn start(now: i64) Pace {
+        return .{ .ticked_at = now, .due_at = now };
+    }
+
+    /// Milliseconds until the next tick, or 0 when it is due. An app that asks for another interval than before, such as the time
+    /// that is left of something, means the time from its last tick.
+    fn dueIn(self: *const Pace, interval: u32, now: i64) i64 {
+        const from = if (self.interval == interval) self.due_at else self.ticked_at;
+        return @max(from + interval - now, 0);
+    }
+
+    /// Takes the tick that is due, and returns the time since the last one. After more than a whole interval the schedule starts
+    /// over: the app gets all the time at once, and no burst of ticks.
+    fn take(self: *Pace, interval: u32, now: i64) u32 {
+        const elapsed: u32 = @intCast(now - self.ticked_at);
+        const due_at = (if (self.interval == interval) self.due_at else self.ticked_at) + interval;
+        self.* = .{ .ticked_at = now, .due_at = if (now - due_at < interval) due_at else now, .interval = interval };
+        return elapsed;
+    }
+};
 
 /// Whether the last tick changed what the app shows.
 fn needsFrameAfterTick(app: anytype) bool {
@@ -427,8 +460,12 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     // The app draws the count of Turn Off itself, or did, and what came of it isn't on the display yet. Its keys are those of a count
     // until then, also when it was busy and Linux has answered meanwhile. Here too the emulator has them in order.
     var was_ending = false;
-    // When the app got its last tick, while it wants any.
-    var ticked_at: ?i64 = null;
+    // The schedule of the ticks, while the app wants any.
+    var pace: ?Pace = null;
+    // Whether the app may get its next tick: each one gets its frame first.
+    var can_tick = false;
+    // When the first of the events came that are taken before the next frame.
+    var drained_from: ?i64 = null;
     // "sync" events still to answer.
     var syncs: usize = 0;
     while (true) {
@@ -486,10 +523,20 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             const releases = held.handOver();
             if (advises) for (releases.all()) |release| if (try act(io, host, environment, &held, app, app.handleKey(release))) return;
         }
+        // All that has arrived goes before a step of the app and its frame, which then show it. With a manual clock only what has been
+        // read counts: what is there depends on how fast a test sends it.
+        const has_events = if (manual_clock) host.hasPending() else now - (drained_from orelse now) < drain_ms and (host.hasPending() or host.isReady());
+        if (has_ticks and can_tick and !has_events) if (pace) |*schedule| if (app.tickInterval()) |interval| if (schedule.dueIn(interval, now) == 0) {
+            can_tick = false;
+            if (try tickApp(io, host, environment, &held, app, schedule.take(interval, now))) return;
+            if (needsFrameAfterTick(app)) needs_frame = true;
+            // It may have taken long, and a key that came meanwhile still goes into this frame.
+            continue;
+        };
         if (isEnding(app)) was_ending = true;
         const settling = pinyin.settling();
         // Events that arrived together need only one frame.
-        const is_due = needs_frame and !hidden and settling != .frame_and_keys and !host.hasPending();
+        const is_due = needs_frame and !hidden and settling != .frame_and_keys and !has_events;
         // Behind the count a frame waits, or the two would take turns on the display. It comes when the count has gone.
         var is_behind = is_due and host.isCovered(io);
         if (is_due and !is_behind) {
@@ -528,27 +575,25 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             const line = if (interval) |ms| std.fmt.bufPrint(&answer, "sync {d}\n", .{ms}) catch unreachable else "sync none\n";
             std.Io.File.stdout().writeStreamingAll(io, line) catch {};
         }
+        if (!has_events) {
+            can_tick = true;
+            drained_from = null;
+        }
+        // What the frame took has passed already.
+        const drawn_at = environment.now(io);
         var timeout_ms: ?i64 = null;
         if (has_ticks and !manual_clock) {
             if (app.tickInterval()) |interval| {
-                const elapsed = now - (ticked_at orelse now);
-                if (ticked_at == null) ticked_at = now;
-                if (elapsed >= interval) {
-                    if (try tickApp(io, host, environment, &held, app, @intCast(elapsed))) return;
-                    ticked_at = now;
-                    if (needsFrameAfterTick(app)) needs_frame = true;
-                    // The next tick may be due already, as after slow work. A key that waits comes
-                    // first, and the time until then goes into one tick.
-                    timeout_ms = 0;
-                } else timeout_ms = interval - elapsed;
-            } else ticked_at = null;
+                if (pace == null) pace = .start(now);
+                timeout_ms = pace.?.dueIn(interval, drawn_at);
+            } else pace = null;
         }
         if (notice) |shown| if (!manual_clock) {
-            timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
+            timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), @max(shown.until - drawn_at, 0));
         };
         if (controlsOf(app)) |controls| if (!manual_clock) {
             if (warning == .count) timeout_ms = @min(timeout_ms orelse battery_step_ms, battery_step_ms);
-            if (controls.idleWait(now)) |wait_ms| timeout_ms = @min(timeout_ms orelse wait_ms, wait_ms);
+            if (controls.idleWait(drawn_at)) |wait_ms| timeout_ms = @min(timeout_ms orelse wait_ms, wait_ms);
         };
         if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
@@ -561,6 +606,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             error.EndOfStream => return,
             else => return err,
         } orelse continue;
+        if (drained_from == null) drained_from = environment.now(io);
         if (event == .key) if (controlsOf(app)) |controls| if (controls.wakes(event.key, now)) {
             if (@hasDecl(App, "screenWoke")) if (!controls.is_dark) app.screenWoke();
             needs_frame = true;
@@ -624,10 +670,10 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         }
         // The system measures how long Esc and Tab are down. The time that passed before a key must not
         // count for it, as it would when the next tick brought both.
-        if (keeps_open and has_ticks and !manual_clock and event == .key) if (ticked_at) |before| {
+        if (keeps_open and has_ticks and !manual_clock and event == .key) if (pace) |before| {
             const at = std.Io.Clock.awake.now(io).toMilliseconds();
-            ticked_at = at;
-            if (at > before and try tickApp(io, host, environment, &held, app, @intCast(at - before))) return;
+            pace = .start(at);
+            if (at > before.ticked_at and try tickApp(io, host, environment, &held, app, @intCast(at - before.ticked_at))) return;
         };
         const is_press = event == .key and event.key.phase() == .press;
         // An app that was busy may see a key only after the count, which had covered the app when it went down.
@@ -1034,16 +1080,145 @@ fn runBusy(busy: *Busy, lines: []const u8) !void {
 
 test "an app whose ticks are always due still gets its keys, its frames and all of its time" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
-    // Each key waits for one tick at most.
+    // The keys that wait go before the next tick.
     var busy: Busy = .{};
     try runBusy(&busy, "key down a\nkey down esc\n");
     try std.testing.expectEqual(2, busy.keys);
-    try std.testing.expectEqualSlices(usize, &.{ 1, 2 }, &busy.seen);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 0 }, &busy.seen);
     // Without a key the ticks go on, each with its frame, and what the work took is in the next one.
     busy = .{ .ticks = Busy.most_ticks - 20 };
     try runBusy(&busy, "");
     try std.testing.expectEqual(20, Busy.frames);
     try std.testing.expect(busy.ticked_ms >= 19);
+}
+
+test "a steady interval keeps its schedule while the work fits, and gives no burst after work that doesn't" {
+    // How long each tick and its frame take, and when the ticks come.
+    const Case = struct { work: []const u16, at: []const i64 };
+    for ([_]Case{
+        .{ .work = &.{ 12, 12, 30, 12, 12 }, .at = &.{ 33, 66, 99, 132, 165 } },
+        // One frame is late, and the next one is on time again.
+        .{ .work = &.{ 12, 50, 12, 12 }, .at = &.{ 33, 66, 116, 132 } },
+        // Two seconds of work bring one tick, and then the schedule starts over.
+        .{ .work = &.{ 12, 2000, 12, 12 }, .at = &.{ 33, 66, 2066, 2099 } },
+        // Work that never fits: the ticks follow each other, each with its frame.
+        .{ .work = &.{ 40, 40, 40, 40, 40, 40 }, .at = &.{ 33, 73, 113, 153, 193, 233 } },
+    }) |case| {
+        var pace: Pace = .start(0);
+        var now: i64 = 0;
+        var total: i64 = 0;
+        for (case.work, case.at) |work, at| {
+            now += pace.dueIn(33, now);
+            try std.testing.expectEqual(at, now);
+            total += pace.take(33, now);
+            // Nothing of the time is lost.
+            try std.testing.expectEqual(now, total);
+            now += work;
+        }
+    }
+    // The time that is left of something counts from the last tick, also after a late one.
+    var pace: Pace = .start(0);
+    _ = pace.take(33, 33);
+    _ = pace.take(33, 80);
+    try std.testing.expectEqual(500, pace.dueIn(500, 80));
+    try std.testing.expectEqual(490, pace.dueIn(500, 90));
+}
+
+/// An app with a steady interval whose frames take long, for the tests of its pace and its keys.
+const Slow = struct {
+    draw_ms: i64 = 0,
+    key_ms: i64 = 0,
+    ends_after: usize,
+    ticks: usize = 0,
+    keys: usize = 0,
+    /// Whether every key came as it was sent: down, then up.
+    in_order: bool = true,
+    keys_before_tick: usize = 0,
+    started: i64 = 0,
+    took_ms: i64 = 0,
+
+    var frames: usize = 0;
+
+    fn time() i64 {
+        return std.Io.Clock.awake.now(std.testing.io).toMilliseconds();
+    }
+
+    pub fn handleKey(self: *Slow, event: events.KeyEvent) Action {
+        if (event.down != (self.keys % 2 == 0)) self.in_order = false;
+        self.keys += 1;
+        if (self.key_ms > 0) std.testing.io.sleep(.fromMilliseconds(self.key_ms), .awake) catch {};
+        return .none;
+    }
+
+    pub fn render(self: *const Slow, target: *canvases.Canvas, _: Context) void {
+        // Another frame each time, so that each one is sent.
+        frames += 1;
+        target.clear(.{ .r = @truncate(frames *% 64), .g = 0, .b = 0 });
+        if (self.draw_ms > 0) std.testing.io.sleep(.fromMilliseconds(self.draw_ms), .awake) catch {};
+    }
+
+    pub fn tickInterval(_: *const Slow) ?u32 {
+        return 40;
+    }
+
+    pub fn tick(self: *Slow, _: u32) Action {
+        if (self.ticks == 0) {
+            self.started = time();
+            self.keys_before_tick = self.keys;
+        }
+        self.took_ms = time() - self.started;
+        self.ticks += 1;
+        return if (self.ticks == self.ends_after) .quit else .none;
+    }
+};
+
+/// Runs a Slow on event lines that all wait when it looks.
+fn runSlow(slow: *Slow, lines: []const u8) !void {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    try writer.writeStreamingAll(io, lines);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    Slow.frames = 0;
+    try loop(io, &host, &environment, slow, false);
+}
+
+test "the time that a frame takes isn't added to the interval" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // 40 ms each, and not 70. A busy computer can be late now and then, but not each time.
+    for (0..5) |_| {
+        var slow: Slow = .{ .draw_ms = 30, .ends_after = 11 };
+        try runSlow(&slow, "");
+        try std.testing.expect(slow.took_ms >= 390);
+        if (slow.took_ms < 550) return;
+    }
+    return error.TooSlow;
+}
+
+test "all keys that wait come in order before the next tick, and take one frame" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // More than one read can take.
+    const tap = "key down a\nkey up a\n";
+    var taps: [100 * tap.len]u8 = undefined;
+    for (&taps, 0..) |*byte, index| byte.* = tap[index % tap.len];
+    var slow: Slow = .{ .ends_after = 2 };
+    try runSlow(&slow, &taps);
+    try std.testing.expect(slow.in_order);
+    try std.testing.expectEqual(200, slow.keys_before_tick);
+    try std.testing.expectEqual(2, Slow.frames);
+    // Keys that take long don't keep the app from its time and its frames.
+    slow = .{ .key_ms = 5, .ends_after = 3 };
+    try runSlow(&slow, &taps);
+    try std.testing.expect(slow.in_order);
+    try std.testing.expect(slow.keys < 200);
 }
 
 test "back that reaches the runtime ends the app" {

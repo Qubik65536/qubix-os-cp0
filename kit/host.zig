@@ -144,6 +144,14 @@ pub const Host = union(enum) {
         }
     }
 
+    /// Whether more input has arrived that isn't read yet, or its end.
+    pub fn isReady(self: *const Host) bool {
+        return switch (self.*) {
+            .emulator => |*emulator| emulator.input.isReady(),
+            .linux => |*linux| linux.isReady(),
+        };
+    }
+
     /// Waits for the next event. Returns nothing when the time is up or the input was no event,
     /// and error.EndOfStream when the host has gone.
     pub fn next(self: *Host, io: std.Io, timeout_ms: ?i64) !?Event {

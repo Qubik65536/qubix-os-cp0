@@ -26,8 +26,10 @@ Source: [kit](../../../kit). To write an app with it, read [Making Apps](../../2
 | The emulator enlarges by whole numbers only. | Any other factor would blur the frame. |
 | Text is anti-aliased, not hinted. | At this size hinting distorts the letters. |
 | The font is turned into pixels before the build. | The kit needs no font library at run time. |
-| Late ticks become one, with all the time that has passed. | Queued ticks would play an old animation while the user waits. |
-| Events that wait go before the next tick. | An app that never catches up with its ticks would else never hear a key, not even Esc. |
+| Ticks keep to a fixed schedule: the time that a frame takes isn't added to the interval. | A game that draws for 10 ms would else be slower than it asks for. |
+| Late ticks become one, with all the time that has passed, and the schedule starts again from there. | Queued ticks would play an old animation while the user waits. |
+| All events that wait go before the next tick, in their order, and one frame shows them all. | A key would else wait for a frame of each one before it. An app that never catches up with its ticks would never hear a key, not even Esc. |
+| When events never stop, the app still gets its tick and its frame after 50 ms. | The screen would else stand still. |
 | The open page of a menu gets the releases of its held keys, then `focused`. | A tone or a movement that a held key started would else go on in the background. The page needs no code of its own for the releases. |
 
 ## How It Works
