@@ -81,22 +81,37 @@ need_stock() {
   fi
 }
 
+say() { echo "qubix: $1" >&2; }
+
+# It ends with the first failure, also where the caller asks how it went and the shell wouldn't stop by itself.
 set_default() {
-  mkdir -p "$HOME/.config/qubix"
-  rm -f "$reason"
-  if [ "$1" = qubix ]; then echo qubix >"$default"; else rm -f "$default"; fi
+  mkdir -p "$HOME/.config/qubix" || return 1
+  if [ "$1" = qubix ]; then echo qubix >"$default" || return 1; else rm -f "$default" || return 1; fi
+  rm -f "$reason" || true
 }
 
 # The choice of this session has to be made before the default changes, or an update of the stock launcher
 # would make it now, in the middle of the session.
 begin_session() { manager start qubix-launcher.service; }
+# Qubix OS can't open without it, as its start would make the choice again. The way back to the stock launcher stays open.
+no_session() {
+  say "The service qubix-launcher couldn't be started."
+  if [ "$1" = qubix ]; then exit 1; fi
+}
 
 # The launchers end whatever they started, which may be this script. So systemd does the work.
 open_launcher() {
   if [ "$1" = qubix ]; then
+    had=no
+    if [ -e "$now" ]; then had=yes; fi
     : >"$now"
     manager reset-failed qubix.service 2>/dev/null || true
-    manager start --no-block qubix.service
+    if ! manager start --no-block qubix.service; then
+      # The stock launcher starts only without the file. One that was there belongs to a Qubix that has the screen.
+      if [ $had = no ]; then rm -f "$now"; fi
+      say "Qubix OS couldn't be started, so nothing on the screen changes."
+      exit 1
+    fi
   else
     need_stock
     manager start --no-block qubix-return.service
@@ -140,17 +155,40 @@ restore_light() {
   done
 }
 
-# Gives the screen back. systemd calls this too, when Qubix failed too often to start it again.
+# Gives the screen back. systemd calls this too, when Qubix failed too often to start it again. The screen comes first:
+# a full or damaged card is no reason to leave it empty. What fails is in the log of the service.
 give_back() {
-  if manager is-failed --quiet qubix.service && has_stock; then
-    set_default stock
-    echo "Qubix ended several times in a row on $(date '+%Y-%m-%d %H:%M'), so the stock launcher is back." >"$reason"
+  ended=0
+  crashed=no
+  if manager is-failed --quiet qubix.service && has_stock; then crashed=yes; fi
+  rm -f "$now" || say "The file $now couldn't be removed, so the stock launcher may refuse to start."
+  if ! manager stop qubix.service; then
+    say "Qubix OS couldn't be stopped."
+    # Two launchers must never draw at once. The file says again who has the screen.
+    if manager is-active --quiet qubix.service; then
+      true >"$now" || true
+      exit 1
+    fi
   fi
-  rm -f "$now"
-  manager stop qubix.service
   light_up
   # Without another launcher the screen would stay empty.
-  if has_stock; then manager start "$stock"; fi
+  if has_stock; then
+    manager start "$stock" || {
+      ended=1
+      say "The stock launcher couldn't be started."
+    }
+  fi
+  if [ $crashed = yes ]; then
+    set_default stock || {
+      ended=1
+      say "The stock launcher couldn't be saved as the default in $HOME/.config/qubix."
+    }
+    echo "Qubix ended several times in a row on $(date '+%Y-%m-%d %H:%M'), so the stock launcher is back." >"$reason" || {
+      ended=1
+      say "The reason couldn't be saved in $HOME/.config/qubix."
+    }
+  fi
+  return $ended
 }
 
 if [ "${1:-}" = rime-ice ]; then
@@ -167,17 +205,20 @@ case "${2:-} ${3:-} ${4:-}" in
   ;;
 "set qubix " | "set stock " | "set qubix --now" | "set stock --now")
   if [ "$3" = stock ]; then need_stock; fi
-  begin_session
-  set_default "$3"
-  echo "The default is $(name_of "$3")."
-  if [ "${4:-}" = --now ]; then
-    open_launcher "$3"
-  else
-    echo "It applies on the next boot."
-  fi
+  saved=no
+  if begin_session; then
+    if set_default "$3"; then
+      saved=yes
+      echo "The default is $(name_of "$3")."
+    else say "The default couldn't be saved in $HOME/.config/qubix."; fi
+  else no_session "$3"; fi
+  # The one that is asked for opens all the same.
+  if [ "${4:-}" = --now ]; then open_launcher "$3"
+  elif [ $saved = yes ]; then echo "It applies on the next boot."; fi
+  if [ $saved = no ]; then exit 1; fi
   ;;
 "open qubix " | "open stock ")
-  begin_session
+  begin_session || no_session "$3"
   open_launcher "$3"
   ;;
 # For the services: at the start of a session, and at the end of Qubix.

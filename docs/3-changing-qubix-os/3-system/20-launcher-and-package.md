@@ -40,6 +40,7 @@ It applies on the next boot.
 | Settings has a group Launcher, and no tile. | It is used rarely. Search finds it by name. |
 | Opening the stock launcher asks first. Choosing what starts doesn't. | The first closes apps. The second is changed back with one key. |
 | After four ends within a minute the stock launcher is back, and is the default again. | A Qubix OS that can't start would leave the device without a screen at every boot. |
+| Giving the screen back comes before saving the default and the reason. | A full or damaged card must not leave the screen empty. |
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
 | An update of either launcher leaves the running one alone. | Neither may close apps with unsaved work. |
 | Home and All Apps don't show Qubix's own tile. | It would open what is open already. |
@@ -77,7 +78,7 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | [`light-pin`](../../../packaging/light-pin) | It sets the level that the [pin of the light](../5-hardware.md#checked-on-a-device) rests at, with `gpioset` of Debian's `gpiod`. Low is dark at a brightness of 0, and high is lit. The user's group `gpio` may do this. Without that chip it does nothing. When the chips can't be listed or the pin can't be set, it says so in the log, and the launcher starts all the same. |
 | `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
-| `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. |
+| `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. Only then does it save the default and the reason. What fails is in its log. If Qubix OS can't be stopped, the second file stays, as only one may draw. |
 | [`qubix-leaving@.service`](../../../packaging/qubix-leaving@.service) | It counts down the seconds while the device [turns off or restarts](07-screen-lock-and-battery.md#from-turn-off-to-no-power), as `qubix-system --leaving`. It is a service of the system, as those of the user end first. |
 | [`dark-when-off`](../../../packaging/dark-when-off) | As `/usr/lib/systemd/system-shutdown/qubix-dark` it makes the display black and turns its light off once the card is closed. For a restart it keeps the light on. It is the last step before the device is off. |
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
@@ -174,7 +175,7 @@ file. Every program that reads the keyboard gets them as key presses, so a check
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.

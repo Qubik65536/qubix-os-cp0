@@ -1383,6 +1383,79 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
+(* Who gets the screen when something fails: the launcher comes first, then what is saved about it. *)
+let launchers () =
+  let programs =
+    [
+      ("id", "echo 1000");
+      (* It refuses what a file names, and answers what the state of Qubix OS is. *)
+      ( "systemctl",
+        {|shift
+case "$1" in cat | reset-failed) exit 0 ;; esac
+for word in $(cat "$FAKE/refused" 2>/dev/null); do case " $* " in *" $word "*) echo "$* (refused)" >>"$FAKE/asked"; exit 1 ;; esac; done
+case "$1" in
+is-failed) [ "$(cat "$FAKE/state")" = failed ] ;;
+is-active) [ "$(cat "$FAKE/state")" = active ] ;;
+*) echo "$*" >>"$FAKE/asked" ;;
+esac|} );
+    ]
+  in
+  with_stand_ins "launcher" programs (fun ~at ~put ~run ->
+      put [ "qubix" ]
+        (Commands.replace_all [ ("/sys/class/backlight", at [ "lights" ]) ] (Files.read (Filename.concat (repository ()) "packaging/qubix")));
+      let home = Sys.getenv "HOME" in
+      Unix.putenv "HOME" (at [ "home" ]);
+      Unix.putenv "XDG_RUNTIME_DIR" (at [ "run" ]);
+      let config = [ "home"; ".config"; "qubix" ] and marker = [ "run"; "qubix-launcher" ] in
+      let there path = Sys.file_exists (at path) in
+      (* [saves]: whether the folder of the settings can be written. *)
+      let asked ?(state = "active") ?(refused = "") ?(saves = true) ?(has_screen = true) arguments =
+        Files.remove (at [ "home" ]);
+        Files.remove (at [ "run" ]);
+        Files.make_folder (at [ "run" ]);
+        if saves then put (config @ [ "launcher" ]) "qubix\n" else put config "no folder";
+        if has_screen then put marker "";
+        put [ "state" ] state;
+        put [ "refused" ] refused;
+        put [ "asked" ] "";
+        let said, status = run (at [ "qubix" ]) ("launcher" :: arguments) in
+        (String.split_on_char '\n' (String.trim (Files.read (at [ "asked" ]))), said, status)
+      in
+      let is label expected status (asked, said, ended) =
+        check (Printf.sprintf "%s: %s, %S, %d" label (String.concat " | " asked) said ended) (asked = expected && ended = status);
+        said
+      in
+      let back = [ "stop qubix.service"; "start APPLaunch.service" ] in
+      check "a return says nothing" (is "return" back 0 (asked [ "return" ]) = "");
+      check "it leaves the default" (there (config @ [ "launcher" ]) && (not (there marker)) && not (there (config @ [ "launcher-reason" ])));
+      check "many crashes" (is "crashes" back 0 (asked ~state:"failed" [ "return" ]) = "");
+      check "they change the default, with a reason" ((not (there (config @ [ "launcher" ]))) && (not (there marker)) && there (config @ [ "launcher-reason" ]));
+      let said = is "crashes, and nothing can be saved" back 1 (asked ~state:"failed" ~saves:false [ "return" ]) in
+      check "the log says so" (Str_find.contains said "couldn't be saved as the default" && not (there marker));
+      ignore (is "a stop that fails after crashes" [ "stop qubix.service (refused)"; "start APPLaunch.service" ] 0 (asked ~state:"failed" ~refused:"stop" [ "return" ]));
+      ignore (is "a start that fails" [ "stop qubix.service"; "start APPLaunch.service (refused)" ] 1 (asked ~state:"failed" ~refused:"start" [ "return" ]));
+      check "the default changes all the same" (not (there (config @ [ "launcher" ])));
+      ignore (is "a stop that fails while Qubix OS runs" [ "stop qubix.service (refused)" ] 1 (asked ~refused:"stop" [ "return" ]));
+      check "Qubix OS keeps the screen" (there marker);
+
+      let session = "start qubix-launcher.service" and opens = "start --no-block qubix.service" and returns = "start --no-block qubix-return.service" in
+      ignore (is "open" [ session; opens ] 0 (asked ~has_screen:false [ "open"; "qubix" ]));
+      check "the file says that Qubix OS may start" (there marker);
+      ignore (is "a refused start" [ session; opens ^ " (refused)" ] 1 (asked ~has_screen:false ~refused:"qubix.service" [ "open"; "qubix" ]));
+      check "the stock launcher may start again" (not (there marker));
+      ignore (is "a refused start of the one that runs" [ session; opens ^ " (refused)" ] 1 (asked ~refused:"qubix.service" [ "open"; "qubix" ]));
+      check "it keeps the screen" (there marker);
+      ignore (is "back" [ session; returns ] 0 (asked [ "open"; "stock" ]));
+      ignore (is "back without the choice" [ session ^ " (refused)"; returns ] 0 (asked ~refused:"qubix-launcher.service" [ "open"; "stock" ]));
+      ignore (is "no Qubix OS without the choice" [ session ^ " (refused)" ] 1 (asked ~has_screen:false ~refused:"qubix-launcher.service" [ "open"; "qubix" ]));
+
+      check "set" (is "set" [ session ] 0 (asked [ "set"; "stock" ]) = "The default is Stock.\nIt applies on the next boot.\n" && not (there (config @ [ "launcher" ])));
+      ignore (is "set and open" [ session; returns ] 0 (asked [ "set"; "stock"; "--now" ]));
+      let said = is "a default that can't be saved" [ session ] 1 (asked ~saves:false [ "set"; "stock" ]) in
+      check "it says so, and nothing else" (Str_find.contains said "The default couldn't be saved" && not (Str_find.contains said "The default is"));
+      ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
+      Unix.putenv "HOME" home)
+
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
 let comparing () =
   let program answer = Printf.sprintf "cp \"$FAKE/frame\" \"$QUBIX_FRAMEBUFFER\"\necho $$ >\"$FAKE/process\"\nwhile read -r line; do [ \"$line\" != sync ] || { %s; }; done" answer in
@@ -1645,6 +1718,7 @@ let () =
   passwordless ();
   if not Sys.win32 then light_pin ();
   if not Sys.win32 then dark_when_off ();
+  if not Sys.win32 then launchers ();
   if not Sys.win32 then comparing ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
