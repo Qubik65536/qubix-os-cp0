@@ -38,7 +38,7 @@ The comment at the top of [catalogue.zig](src/catalogue.zig) describes the index
 
 1. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
 2. Its size and SHA-256 must match the index.
-3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home reads no more, and the program must be executable.
+3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home leaves out an app with more, and the program must be executable.
 4. A rename moves the folder into the apps folder. An old version moves out first, and comes back if the new one cannot move in.
 
 Removing an app first moves its folder into `.qubix-store` and then deletes it. When the question opens, the Store keeps the inodes of the folder and of its `app.conf`, and the time and a hash of `app.conf`. It compares them right before the move and again after it. If they differ, the app was installed anew, and it stays. Links inside are deleted and never followed, and a `.qubix-store` that is a link itself is refused.
@@ -48,7 +48,7 @@ Removing an app first moves its folder into `.qubix-store` and then deletes it. 
 - One Store at a time works there. It holds a **lock** on the folder, which the kernel removes when the program ends. Another Store then changes nothing and says so.
 - An app that moves out is called `old-<name>`, and the file `old-<name>.for` has the name of the apps folder that it came from. If that name is taken, a number follows, such as `old-<name>-2`.
 - After an interruption, `old-<name>` goes back to that apps folder if the app is missing there, and is deleted if the new version is there. Without its `.for`, or with that of another apps folder, it stays.
-- Downloads, `unpack-<name>` and `gone-<name>` are deleted. Home moves an app that it removes to `removed-<name>` and takes no lock, so that one is deleted only after ten minutes. Anything else stays.
+- Downloads, `unpack-<name>` and `gone-<name>` are deleted. Home moves an app that it removes to `removed-<name>`. It holds the same lock, but an older Qubix OS took none, so that one is deleted only after ten minutes. Anything else stays.
 
 ### The Official Catalogue
 

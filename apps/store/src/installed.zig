@@ -26,7 +26,8 @@ const max_old = 9;
 const old_start = "old-";
 /// The ending of the file that says where an old copy came from.
 const place_ending = ".for";
-/// Home removes apps through the work folder too, and takes no lock. What it left is older than this.
+/// Home removes apps through the work folder too. It holds the same lock now, but an older Qubix OS took none. What that
+/// left is older than this.
 const removal_ns = 10 * std.time.ns_per_min;
 
 /// The name of an entry in the work folder.
@@ -696,7 +697,7 @@ test "the work of another Store is never swept" {
     try other.commit(work, "pocket-timer");
     _ = try dir.statFile(io, ".qubix-store/pocket-timer.tar", .{});
     work.close();
-    // Home works there without a lock, so what it moved in just now stays. So does what nobody knows.
+    // An older Home works there without a lock, so what it moved in just now stays. So does what nobody knows.
     try testInstall(io, dir, ".qubix-store/removed-wave-log", null);
     try dir.writeFile(io, .{ .sub_path = ".qubix-store/notes", .data = "" });
     folders.recover();
