@@ -41,7 +41,7 @@ A message over the bottom of Home says it, and the row goes back to what the dev
 | --- | --- |
 | `Wi-Fi couldn't be switched.` | The radio kept its old state. It is the same for Bluetooth, and Airplane Mode names the radio that didn't follow. |
 | `Volume couldn't be changed.` | The sound service refused, or didn't answer. It is the same for Mute, Brightness, EXT Power and Grove Power. |
-| `The change isn't saved.` | The change works until Qubix OS starts again. `settings.conf` couldn't be written, for example on a full disk. |
+| `The change isn't saved.` | The change works until Qubix OS starts again. `settings.conf` couldn't be read or written, for example on a full disk. |
 
 ## Decisions
 
@@ -52,10 +52,10 @@ A message over the bottom of Home says it, and the row goes back to what the dev
 
 ## How It Works
 
-[system.zig](../../../system/system.zig) remembers what a key asked for, and compares it with what the device has once the change has ended. Settings on the
-disk count as saved only after they were written.
+[system.zig](../../../system/system.zig) remembers what a key asked for, and compares it with what the device has once the change has ended. A value that can't be read
+after that counts as unchanged. Settings on the disk count as saved only after they were written.
 
-**Its Limit:** A brightness that can neither be written nor read gives no message, as a computer without a backlight looks the same.
+**Its Limits:** Without a folder for the backlight, or without `wpctl`, a level is only stored and nothing says so. A computer that runs Qubix OS in the emulator looks the same.
 
 ## Tested
 

@@ -119,6 +119,8 @@ These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device
 | `Can't fetch the packages it needs.` | Check the network, then try again. |
 | `An earlier install was interrupted.` | Type `sudo dpkg --configure -a` in Terminal. |
 | `The disk is full.` or `The disk is full, so it isn't saved.` | Delete files you don't need. Settings, Device, Storage shows the free space. |
+| `The settings file can't be read.` | It is still there, and nothing is written over it. Until then changes last only until you close Settings. Repair `~/.config/qubix/settings.conf`, such as its permissions. The next change is then saved, and nothing else in the file is lost. |
+| `Brightness couldn't be changed.`, or another name | The device refused, and kept what it had. Try again. If it stays, restart the device. |
 | `The read-only disk can't save this.` or `You may not save this.` | Settings can't write to `~/.config/qubix`. Your user has to be able to write there. |
 | `It took too long.` | Try again. |
 | `No answer. It may still turn off.` or `restart` | Wait two minutes before you write something new or try again. The device can still turn off or restart by itself. It isn't off yet, so leave the power switch on. |

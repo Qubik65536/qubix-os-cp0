@@ -459,26 +459,53 @@ fn keptLines(old: []const u8, out: []u8) error{FileTooBig}![]const u8 {
     return out[0..length];
 }
 
-/// Reads the settings. A missing or unreadable file gives the defaults. Of one that is too long, the lines count that are whole
-/// within the size: the rest of a line that is cut could make "brightness 100" a 10.
-pub fn load(io: std.Io, file_path: []const u8) Values {
+/// What the file has, or nothing when it isn't there. One byte more tells a file that is too long from one that just fits.
+fn readText(io: std.Io, file_path: []const u8, buffer: *[max_file_size + 1]u8) ![]const u8 {
+    return std.Io.Dir.cwd().readFile(io, file_path, buffer) catch |err| if (err == error.FileNotFound) "" else err;
+}
+
+/// Reads the settings. A missing file gives the defaults, and one that can't be read an error. Of one that is too long, the lines
+/// count that are whole within the size: the rest of a line that is cut could make "brightness 100" a 10.
+pub fn read(io: std.Io, file_path: []const u8) !Values {
     var buffer: [max_file_size + 1]u8 = undefined;
-    const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
+    const text = try readText(io, file_path, &buffer);
     if (text.len <= max_file_size) return .parse(text);
     return .parse(text[0 .. std.mem.lastIndexOfAny(u8, text[0..max_file_size], "\r\n") orelse 0]);
 }
 
-/// Replaces the file in one step, so a failed save leaves the old one whole. It fails when it can't keep the lines of
-/// other apps, because the old file can't be read or is too long.
-pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
-    // One byte more tells a file that is too long from one that just fits.
-    var old_buffer: [max_file_size + 1]u8 = undefined;
-    const old = std.Io.Dir.cwd().readFile(io, file_path, &old_buffer) catch |err| if (err == error.FileNotFound) "" else return err;
+/// Reads the settings for a program that never saves them. An unreadable file gives the defaults.
+pub fn load(io: std.Io, file_path: []const u8) Values {
+    return read(io, file_path) catch .{};
+}
+
+/// Writes every value and the other lines of the old file, which has to be whole.
+fn replace(io: std.Io, file_path: []const u8, old: []const u8, values: *const Values) !void {
     if (old.len > max_file_size) return error.FileTooBig;
     var text: [max_file_size]u8 = undefined;
     const known = values.format(text[0..max_values_size]);
     const length = known.len + (try keptLines(old, text[known.len..])).len;
     try paths.replaceFile(io, file_path, text[0..length]);
+}
+
+/// Replaces the file in one step, so a failed save leaves the old one whole. It fails when it can't keep the lines of
+/// other apps, because the old file can't be read or is too long. A program that changes some values uses `saveChanges`.
+pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
+    var buffer: [max_file_size + 1]u8 = undefined;
+    try replace(io, file_path, try readText(io, file_path, &buffer), values);
+}
+
+/// Saves the values that differ from `kept`, which are those of the file when it was last read or written here. The file may be
+/// newer by now, so every other value is taken from it. Afterwards both have what the file has. A failed save changes neither.
+pub fn saveChanges(io: std.Io, file_path: []const u8, kept: *Values, values: *Values) !void {
+    var buffer: [max_file_size + 1]u8 = undefined;
+    const old = try readText(io, file_path, &buffer);
+    var newest: Values = .parse(old);
+    inline for (comptime std.meta.fieldNames(Values)) |name| {
+        if (!std.meta.eql(@field(kept, name), @field(values, name))) @field(newest, name) = @field(values, name);
+    }
+    try replace(io, file_path, old, &newest);
+    kept.* = newest;
+    values.* = newest;
 }
 
 test "a file without settings gives the defaults" {
@@ -744,6 +771,37 @@ test "of a file that is too long only whole lines count" {
     const line: [max_file_size + 1]u8 = @splat('x');
     try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = &line });
     try std.testing.expectEqual(Values{}, load(io, file_path));
+}
+
+test "a program saves what it changed, and takes over what others have changed since" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    // A folder in its place, which can't be read, has never been the settings.
+    try directory.dir.createDirPath(io, "settings.conf");
+    if (read(io, file_path)) |_| return error.TestUnexpectedResult else |_| {}
+    var kept: Values = .{};
+    var values: Values = .{ .brightness = 60 };
+    if (saveChanges(io, file_path, &kept, &values)) |_| return error.TestUnexpectedResult else |_| {}
+    try std.testing.expect(kept.brightness == 70 and values.brightness == 60);
+    try directory.dir.deleteDir(io, "settings.conf");
+    // Now it can be read. Only the change goes into it.
+    const text = "brightness 40\nvolume 20\ntheme orange\nbluetooth on\nstore-url http://example.org/index\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = text });
+    try saveChanges(io, file_path, &kept, &values);
+    const wanted: Values = .{ .brightness = 60, .volume = 20, .theme = .orange, .bluetooth = true };
+    try std.testing.expectEqual(wanted, values);
+    try std.testing.expectEqual(wanted, kept);
+    try std.testing.expectEqual(wanted, try read(io, file_path));
+    var buffer: [1024]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "settings.conf", &buffer), "store-url http://example.org/index\n"));
+    // A missing file is a new one.
+    try directory.dir.deleteFile(io, "settings.conf");
+    values.volume = 30;
+    try saveChanges(io, file_path, &kept, &values);
+    try std.testing.expectEqual(Values{ .volume = 30 }, try read(io, file_path));
 }
 
 test "saving keeps the lines of other apps" {

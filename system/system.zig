@@ -154,8 +154,6 @@ const WalkthroughFrame = struct {
 pub const System = struct {
     home: Home = .{},
     saved: ?Saved = null,
-    /// The settings file is there and couldn't be read the last time. Then nothing is saved, as the values on the screen aren't its own.
-    values_unread: bool = false,
     /// Where the order of Home is: home.conf.
     order_saved: ?Saved = null,
     /// The file is there and couldn't be read. Nothing replaces it then, as nobody knows what it has.
@@ -168,6 +166,8 @@ pub const System = struct {
     /// The settings as the file had them when it was read last. The emulator can choose another
     /// theme since.
     values: kit.settings.Values = .{},
+    /// The same when they were last read or written, with the levels of the device. What differs is a change that isn't saved yet.
+    kept: kit.settings.Values = .{},
     /// An app to open at once, by name, such as the one `./qubix run` installed.
     open_at_start: ?[]const u8 = null,
     /// The volume and the brightness of the device. Null in tests and in the browser.
@@ -214,7 +214,7 @@ pub const System = struct {
     /// Why an app failed, or a change in Quick Controls, shown over the screen.
     message: ?Message = null,
     /// The change of the sound that Quick Controls asked for last, until the device has done it or not.
-    asked: ?struct { control: kit.settings.Control, before: Levels, wanted: Levels } = null,
+    asked: ?struct { control: kit.settings.Control, wanted: Levels } = null,
     /// What happened to an app that left the front, for the tour to see once the settings
     /// are read again.
     pending: tours.Happened = .none,
@@ -390,37 +390,44 @@ pub const System = struct {
 
     /// Shows the volume and the brightness that the device has.
     fn showLevels(self: *System) void {
-        if (self.controls) |controls| controls.levels.put(&self.values);
+        const controls = self.controls orelse return;
+        controls.levels.put(&self.values);
+        // Read from the device they are no change of the user, so they don't go into the file.
+        controls.levels.put(&self.kept);
     }
 
     /// Reads the settings. When their file is there and can't be read, the values stay as they are.
     pub fn loadValues(self: *System) void {
         const saved = self.saved orelse return;
-        self.values_unread = if (std.Io.Dir.cwd().access(saved.io, saved.path, .{ .read = true })) false else |err| err != error.FileNotFound;
-        if (self.values_unread) return std.log.info("can't read {s}, so no setting is saved", .{saved.path});
-        self.values = kit.settings.load(saved.io, saved.path);
+        self.kept = kit.settings.read(saved.io, saved.path) catch |err| return std.log.info("can't read {s}: {t}", .{ saved.path, err });
+        self.values = self.kept;
     }
 
-    /// Keeps a change of the settings. A failed save leaves the change on screen, and says so.
+    /// Keeps a change of the settings, and takes over what another program has saved since. A failed save leaves the change on screen,
+    /// and says so.
     fn saveValues(self: *System) void {
         // The browser catalogue runs the system without files.
         if (builtin.os.tag == .freestanding) return;
         const saved = self.saved orelse return;
-        const result = if (self.values_unread) error.NeverRead else kit.settings.save(saved.io, saved.path, &self.values);
-        result catch |err| {
+        const theme = self.values.theme;
+        kit.settings.saveChanges(saved.io, saved.path, &self.kept, &self.values) catch |err| {
             std.log.info("can't save {s}: {t}", .{ saved.path, err });
             // Why the change itself failed says more.
             if (self.message == null) self.message = .say("The change isn't saved.", "");
             return;
         };
-        if (self.controls) |controls| controls.saved = .of(&self.values);
+        if (self.controls) |controls| controls.takeSaved(&self.values);
+        self.showLevels();
+        // `resumed` applies another theme once it sees that it is another one.
+        self.values.theme = theme;
+        self.kept.theme = theme;
     }
 
     /// Shows what the device has after a change that it refused, and keeps that.
     fn refuse(self: *System, message: Message) void {
         self.showLevels();
         self.message = message;
-        self.saveValues();
+        if (self.controls) |controls| if (controls.recallRefused(&self.kept)) self.saveValues();
     }
 
     /// Gives the device a change of Quick Controls. The light and the 5 V answer at once, the sound and
@@ -430,13 +437,8 @@ pub const System = struct {
         controls.retries = 0;
         controls.apply(before, &self.values);
         self.asked = switch (control) {
-            .volume, .mute => .{ .control = control, .before = .of(before), .wanted = wanted },
+            .volume, .mute => .{ .control = control, .wanted = wanted },
             else => null,
-        };
-        if (control == .ext_power or control == .grove_power) if (controls.switches.ports != null) {
-            const power = if (control == .ext_power) controls.switches.hasPower(.ext_power) else controls.switches.hasPower(.grove_power);
-            // A port that isn't there has nothing to show, so the value from before stays.
-            if (power == null) controls.levels = .of(before);
         };
         if (!std.meta.eql(wanted, controls.levels)) return self.refuse(.say(control.label(), " couldn't be changed."));
         self.saveValues();
@@ -444,18 +446,16 @@ pub const System = struct {
 
     /// Says so when the sound or a radio didn't change.
     fn followChange(self: *System, controls: *kit.DeviceControls) void {
-        if (controls.switches.problem) |problem| {
+        // What the radios are is only read once the last one has ended.
+        if (!controls.switches.isBusy()) if (controls.switches.problem) |problem| {
+            self.refuse(.say(problem, ""));
             controls.switches.problem = null;
-            return self.refuse(.say(problem, ""));
-        }
+            return;
+        };
         const asked = self.asked orelse return;
-        // It looks what the volume is after a change that failed. Without an answer to that either,
-        // nothing has changed it.
+        // It looks what the volume is after a change that failed. Without an answer to that either, the levels are those from before.
         const has_no_answer = controls.retries > 0;
-        if (has_no_answer) {
-            controls.levels.volume = asked.before.volume;
-            controls.levels.mute = asked.before.mute;
-        } else if (controls.pollInterval() != null) return;
+        if (!has_no_answer and controls.pollInterval() != null) return;
         self.asked = null;
         if (has_no_answer or controls.levels.volume != asked.wanted.volume or controls.levels.mute != asked.wanted.mute)
             self.refuse(.say(asked.control.label(), " couldn't be changed."));
@@ -2321,7 +2321,7 @@ test "Quick Controls say when a change failed or isn't saved, and show what the 
         .switches = .{ .io = io, .radios = folder, .ports = folder, .nmcli = try std.fmt.bufPrint(&paths[2], "{s}/nmcli", .{folder}) },
     };
     var system: System = .{ .saved = .{ .io = io, .path = path }, .controls = &controls };
-    system.values.quick_controls[0..6].* = .{ .wifi, .volume, .ext_power, .brightness, .mute, .bluetooth };
+    system.values.quick_controls = .{ .wifi, .volume, .ext_power, .brightness, .mute, .bluetooth, .airplane, .grove_power };
     controls.levels = .of(&system.values);
     _ = press(&system, 'd');
 
@@ -2400,15 +2400,18 @@ test "settings that can't be read stay as they are on the screen, and in their f
     // A start finds nothing but the values that a new device has. They never take the place of the file.
     system = .{ .saved = .{ .io = io, .path = path } };
     system.loadValues();
-    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0o600), .{});
+    system.values.volume = 30;
     system.saveValues();
     try std.testing.expectEqualStrings("The change isn't saved.", system.message.?.text());
-    try std.testing.expectEqual(40, kit.settings.load(io, path).brightness);
-    // Once it was read, changes are saved again.
-    system.resumed(&environment);
-    system.values.brightness = 50;
+    // Once it can be read again, the changes go into it, and nothing else.
+    try directory.dir.setFilePermissions(io, "settings.conf", .fromMode(0o600), .{});
     system.saveValues();
-    try std.testing.expect(kit.settings.load(io, path).brightness == 50 and kit.settings.load(io, path).theme == .orange);
+    try std.testing.expectEqual(kit.settings.Values{ .theme = .orange, .brightness = 40, .volume = 30 }, kit.settings.load(io, path));
+    try std.testing.expectEqual(40, system.values.brightness);
+    // The other theme shows with the next app that ends.
+    environment.apply(.{ .theme = .default });
+    system.resumed(&environment);
+    try std.testing.expectEqual(kit.BuiltInTheme.orange, environment.theme_name);
 }
 
 /// A tap of Esc or Tab, short enough not to count as held.

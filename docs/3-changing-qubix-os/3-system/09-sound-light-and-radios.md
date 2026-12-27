@@ -51,7 +51,8 @@ NFC, while the app runs.
 | The orange keys are the system's, and no app gets them. | They work the same everywhere. |
 | Keyboard gets the volume keys. | There they are for the computer that it controls. |
 | The screen never waits for `wpctl`, the program that sets the volume. | It takes a moment, and a held key would stop the picture. |
-| Only what changed is written. | A volume of 34% stays 34% while you change the brightness. |
+| Only what changed is written. | A volume of 34% stays 34% while you change the brightness. In the same way Home, Settings and Music write only the values that they changed into `settings.conf`, and take over the others. While the file can't be read, none of them writes it. |
+| A change that fails leaves the last value that is known, on the screen and in `settings.conf`. | A row that says On while the output is off would be wrong. |
 | In the emulator the values are only stored. | It must not change your computer. |
 | A helper keeps the power of a cap. | It puts the old values back, also after the app crashed. |
 
@@ -62,6 +63,7 @@ NFC, while the app runs.
 - **Brightness** is a number in the backlight's folder in `/sys`.
 - **Volume** goes through `wpctl` of PipeWire, the sound service. The kit starts it and looks 20 times a second whether it has ended. When
   changes come faster than that, only the last one is still sent.
+- **`settings.conf`** gets only what the user changes. A level that was read from the device isn't written.
 - **At the start**, and each time an app leaves the front, the system reads both. PipeWire may start after Qubix OS, so a volume that
   can't be read is asked for again every 2 seconds, for half a minute.
 - **The orange keys** are handled by the system, also while an app is in front. The app gets the event `level` instead, and its kit draws the

@@ -224,6 +224,8 @@ pub const Music = struct {
     is_sample: bool = false,
 
     values: kit.settings.Values = .{},
+    /// The values when they were last read or written, with the levels of the device. What differs is a change that isn't saved yet.
+    kept: kit.settings.Values = .{},
     look: Look = .cassette,
     screen: enum { player, songs, sources } = .player,
     source: Source = .here,
@@ -274,14 +276,25 @@ pub const Music = struct {
         self.readSettings();
         if (self.controls) |*controls| {
             controls.levels = .of(&self.values);
+            controls.saved = controls.levels;
             controls.refresh();
-            controls.levels.put(&self.values);
         }
+        self.showLevels();
         self.readLook();
     }
 
+    /// Shows the volume of the device. Read from there it is no change of the user, so it doesn't go into the file.
+    fn showLevels(self: *Music) void {
+        const controls = if (self.controls) |*has| has else return;
+        controls.levels.put(&self.values);
+        controls.levels.put(&self.kept);
+    }
+
+    /// Reads the settings of the system. When their file is there and can't be read, the values stay as they are.
     fn readSettings(self: *Music) void {
-        if (self.settings_path) |path| self.values = kit.settings.load(self.io, path);
+        const path = self.settings_path orelse return;
+        self.kept = kit.settings.read(self.io, path) catch |err| return std.log.info("can't read {s}: {t}", .{ path, err });
+        self.values = self.kept;
     }
 
     /// The file has one line: look = record.
@@ -311,6 +324,19 @@ pub const Music = struct {
         self.notice.length = text.len;
         self.notice.left_ms = for_ms;
         self.is_dirty = true;
+    }
+
+    /// Keeps a change of the volume, and takes over what another program has saved since. Returns false after saying that it failed.
+    fn saveSettings(self: *Music) bool {
+        const path = self.settings_path orelse return true;
+        kit.settings.saveChanges(self.io, path, &self.kept, &self.values) catch |err| {
+            std.log.info("can't save {s}: {t}", .{ path, err });
+            self.say(problem_ms, "The volume isn't saved.", .{});
+            return false;
+        };
+        if (self.controls) |*controls| controls.takeSaved(&self.values);
+        self.showLevels();
+        return true;
     }
 
     /// Whether the keys are for the other device.
@@ -428,10 +454,9 @@ pub const Music = struct {
         const before = self.values;
         self.values.change(.volume, raise);
         if (self.controls) |*controls| controls.apply(&before, &self.values);
-        if (self.settings_path) |path| kit.settings.save(self.io, path, &self.values) catch |err|
-            std.log.info("can't save {s}: {t}", .{ path, err });
+        const is_saved = self.saveSettings();
         // The other looks show it all the time.
-        if (self.look == .minimal) self.say(notice_ms, "Volume {d}", .{self.values.volume});
+        if (is_saved and self.look == .minimal) self.say(notice_ms, "Volume {d}", .{self.values.volume});
     }
 
     /// The orange keys for the music, also while another app is in front.
@@ -549,7 +574,11 @@ pub const Music = struct {
         var levels: kit.Levels = .of(&self.values);
         levels.follow(level);
         levels.put(&self.values);
-        if (self.controls) |*controls| controls.levels = levels;
+        levels.put(&self.kept);
+        if (self.controls) |*controls| {
+            controls.levels = levels;
+            controls.saved.follow(level);
+        }
     }
 
     pub fn focused(self: *Music, on: bool) void {
@@ -558,7 +587,11 @@ pub const Music = struct {
         // Nobody could answer the question of a new device.
         if (!on) return self.receiver.stopVisible();
         self.readSettings();
-        if (self.controls) |*controls| controls.refresh();
+        if (self.controls) |*controls| {
+            controls.takeSaved(&self.values);
+            controls.refresh();
+        }
+        self.showLevels();
     }
 
     /// Another list took the place of the last one: the songs have other numbers.
@@ -789,7 +822,11 @@ pub const Music = struct {
         self.workLibrary();
         if (self.controls) |*controls| {
             controls.poll();
-            controls.levels.put(&self.values);
+            self.showLevels();
+            if (controls.recallRefused(&self.kept)) {
+                self.say(problem_ms, "The volume couldn't be changed.", .{});
+                _ = self.saveSettings();
+            }
         }
         if (self.notice.left_ms > 0) {
             self.notice.left_ms -|= elapsed_ms;
@@ -1597,6 +1634,16 @@ test "the look is kept, and the volume is that of the system" {
     try kit.settings.save(io, test_music.settings_path.?, &.{ .volume = 90 });
     test_music.focused(true);
     try std.testing.expectEqual(90, test_music.nowPlaying().volume);
+    // What another program has saved since stays, and only the volume is Music's.
+    try kit.settings.save(io, test_music.settings_path.?, &.{ .volume = 90, .brightness = 40, .theme = .orange });
+    tap("x");
+    try std.testing.expectEqual(kit.settings.Values{ .volume = 80, .brightness = 40, .theme = .orange }, kit.settings.load(io, test_music.settings_path.?));
+    // A folder where the file should be can't be replaced, and Music says so.
+    const settings_path = test_music.settings_path;
+    test_music.settings_path = std.fs.path.dirname(settings_path.?);
+    tap("x");
+    try std.testing.expectEqualStrings("The volume isn't saved.", test_music.notice.text());
+    test_music.settings_path = settings_path;
     // A file that makes no sense changes nothing.
     try directory.dir.writeFile(io, .{ .sub_path = "config/music.conf", .data = "look = shiny\n\xff=\n" });
     test_music.readLook();

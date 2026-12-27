@@ -120,7 +120,8 @@ pub const Switches = struct {
     /// Switches a radio. A change that hasn't started yet is replaced.
     pub fn set(self: *Switches, radio: Radio, on: bool) void {
         if (self.radios == null) return;
-        self.problem = null;
+        // The one before it can have failed, and the caller hasn't heard of that yet.
+        if (!self.isBusy()) self.problem = null;
         self.due.set(radio, on);
         self.advance();
     }

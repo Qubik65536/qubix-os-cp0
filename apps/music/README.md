@@ -108,6 +108,7 @@ The variables for tests are in [Samples for Hardware That Isn't There](../../doc
 - Without `ffmpeg` the app says `Install ffmpeg to play music.`
 - A song that gives no sound for 20 seconds, or cannot be decoded, is skipped. After ten in a row the music stops.
 - The sources say why Bluetooth is missing. The app looks again every 5 seconds.
+- A volume that can't be changed or saved says so. Music writes only the volume and mute into the settings of the system, and only after a change here.
 - If the other device can't be muted, Music says that the sound may go on.
 - A phone gets four tries for its covers, with 10 seconds for each answer. Without one, a note stands in its place.
 

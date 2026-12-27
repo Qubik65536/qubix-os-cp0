@@ -20,7 +20,7 @@ pub fn main(init: std.process.Init) !void {
     kit.apt.guard(init.environ_map);
     if (kit.settings.path(init.environ_map, &path_buffer)) |path| {
         screen.storage = .{ .io = init.io, .path = path };
-        screen.values = kit.settings.load(init.io, path);
+        screen.readValues();
     }
     controls = .init(init.io, init.environ_map, null, &screen.values);
     screen.controls = &controls;

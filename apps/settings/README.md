@@ -22,7 +22,7 @@ Settings changes what belongs to the device: the screen, sound, radios, networks
 
 There are two kinds of settings:
 
-- **Values of Qubix OS**, such as the theme, are written to the settings file at once.
+- **Values of Qubix OS**, such as the theme, are written to the settings file at once. Only what was changed here goes into the newest file, as Home and Music write it too. Settings then shows what the others have saved. A file that can't be read is never written.
 - **Values of Linux**, such as a network, belong to other programs. Settings asks these programs what is so, and shows that.
 
 Volume, brightness and the radios go through `DeviceControls` of the kit: `wpctl` of the sound server PipeWire, the file `brightness` of the backlight in `/sys`, and `nmcli`, `rfkill` and `bluetoothctl`. The outputs of 5 volts are files in `/sys/class/leds`.
@@ -92,6 +92,8 @@ BlueZ, the Bluetooth service of Linux, is reached over **D-Bus**, the socket on 
 - When the saved networks can't be read, Networks says so and keeps the ones it knew. Otherwise each would look new, and ask for its password again.
 - When some lists of packages can't be fetched, Updates still shows what the old ones have, says that they are old, and offers another try. It never says then that everything is up to date.
 - Without BlueZ the page of the devices says so. When the connection to D-Bus is lost, it is tried again every 5 seconds.
+- A level or an output that the device refuses says so, such as `EXT Power couldn't be changed.`, and the row and the file keep the last value that is known.
+- When the settings file can't be read, a line says so and nothing is saved. The next change after its repair is.
 - A value that cannot be saved says why, such as `The disk is full, so it isn't saved.`.
 
 ## Run and Test

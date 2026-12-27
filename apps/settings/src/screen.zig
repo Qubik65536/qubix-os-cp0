@@ -358,6 +358,10 @@ pub const Settings = struct {
     /// The volume and the brightness of the device. Null in tests.
     controls: ?*kit.DeviceControls = null,
     values: Values = .{},
+    /// The values when they were last read or written, with the levels of the device. What differs is a change that isn't saved yet.
+    kept: Values = .{},
+    /// The settings file is there and couldn't be read, so what shows isn't what it has.
+    is_unread: bool = false,
     /// The group on screen, or null for the list of groups.
     open: ?Group = null,
     /// The group selected on the list.
@@ -452,12 +456,27 @@ pub const Settings = struct {
         }
         // Not sooner: what was chosen before the pause can still be on its way through here.
         if (self.environment) |environment| the_pages.services.change.enter(.now(self.io, environment));
-        const storage = self.storage orelse return;
         const before = self.values.theme;
-        self.values = settings.load(storage.io, storage.path);
+        self.readValues();
         self.save_error = null;
         if (self.values.theme != before) self.theme = self.values.theme.load();
         self.readLevels();
+    }
+
+    /// Reads the settings file. When it is there and can't be read, the values stay as they are.
+    pub fn readValues(self: *Settings) void {
+        const storage = self.storage orelse return;
+        self.is_unread = true;
+        self.kept = settings.read(storage.io, storage.path) catch |err| return std.log.info("can't read {s}: {t}", .{ storage.path, err });
+        self.values = self.kept;
+        self.is_unread = false;
+    }
+
+    /// Shows the levels of the device. Read from there they are no change of the user, so they don't go into the file.
+    fn showLevels(self: *Settings) void {
+        const controls = self.controls orelse return;
+        controls.levels.put(&self.values);
+        controls.levels.put(&self.kept);
     }
 
     /// Shows the volume and the brightness that the device has: the brightness at once, and the
@@ -465,8 +484,9 @@ pub const Settings = struct {
     pub fn readLevels(self: *Settings) void {
         const controls = self.controls orelse return;
         controls.levels = .of(&self.values);
+        controls.saved = controls.levels;
         controls.refresh();
-        controls.levels.put(&self.values);
+        self.showLevels();
     }
 
     /// An orange key has changed a level, which the system has carried out and saved.
@@ -474,7 +494,27 @@ pub const Settings = struct {
         var levels: kit.Levels = .of(&self.values);
         levels.follow(level);
         levels.put(&self.values);
-        if (self.controls) |controls| controls.levels = levels;
+        levels.put(&self.kept);
+        if (self.controls) |controls| {
+            controls.levels = levels;
+            controls.saved.follow(level);
+        }
+    }
+
+    /// Keeps a change, and takes over what another program has saved since.
+    fn save(self: *Settings) void {
+        const storage = self.storage orelse return;
+        const before = self.values.theme;
+        settings.saveChanges(storage.io, storage.path, &self.kept, &self.values) catch |err| {
+            std.log.info("can't save {s}: {t}", .{ storage.path, err });
+            self.save_error = err;
+            return;
+        };
+        self.save_error = null;
+        self.is_unread = false;
+        if (self.values.theme != before) self.theme = self.values.theme.load();
+        if (self.controls) |controls| controls.takeSaved(&self.values);
+        self.showLevels();
     }
 
     fn soonest(a: ?u32, b: ?u32) ?u32 {
@@ -503,7 +543,8 @@ pub const Settings = struct {
     pub fn tick(self: *Settings, elapsed_ms: u32) void {
         if (self.controls) |controls| {
             controls.poll();
-            controls.levels.put(&self.values);
+            self.showLevels();
+            if (controls.recallRefused(&self.kept)) self.save();
         }
         _ = the_pages.services.tick(elapsed_ms);
         the_pages.updates.tick(elapsed_ms);
@@ -516,21 +557,15 @@ pub const Settings = struct {
         }
     }
 
-    fn save(self: *Settings) void {
-        const storage = self.storage orelse return;
-        settings.save(storage.io, storage.path, &self.values) catch |err| {
-            std.log.info("can't save {s}: {t}", .{ storage.path, err });
-            self.save_error = err;
-            return;
-        };
-        self.save_error = null;
-    }
-
     /// Called after every change of a value. The levels, the radios and the power of the caps act on
     /// the device at once.
     fn changed(self: *Settings, row: Row, before: *const Values) void {
         if (row == .theme) self.theme = self.values.theme.load();
-        if (self.controls) |controls| controls.apply(before, &self.values);
+        if (self.controls) |controls| {
+            controls.apply(before, &self.values);
+            // What the device refuses at once stays as it was.
+            controls.levels.put(&self.values);
+        }
         self.save();
     }
 
@@ -869,8 +904,9 @@ pub const Settings = struct {
         if (the_pages.services.is_changing) return "One Moment...";
         if (the_pages.services.problem.length > 0) return the_pages.services.problem.get();
         if (self.save_error) |err| return saveFailure(err);
+        if (self.is_unread) return "The settings file can't be read.";
         const controls = self.controls orelse return null;
-        return controls.switches.problem;
+        return controls.refusal();
     }
 
     /// What Linux said, where there is no line for it: over the first row of Quick Controls, which has no room for one, and on a page
@@ -1174,6 +1210,60 @@ test "a change made on Home meanwhile shows, and the next save keeps it" {
     _ = press(&screen, "z");
     try std.testing.expectEqual(50, settings.load(io, path).brightness);
     try std.testing.expect(settings.load(io, path).bluetooth);
+}
+
+test "settings that couldn't be read lose nothing once they can be" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    try directory.dir.createDirPath(io, "settings.conf");
+    var controls: kit.DeviceControls = .{ .io = io };
+    var screen: Settings = .{ .storage = .{ .io = io, .path = path }, .controls = &controls };
+    screen.readValues();
+    screen.readLevels();
+    try std.testing.expectEqualStrings("The settings file can't be read.", screen.problem().?);
+    _ = press(&screen, "\nz");
+    try std.testing.expect(screen.save_error != null);
+    // Another session repairs it while Settings is open.
+    try directory.dir.deleteDir(io, "settings.conf");
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "brightness 40\nvolume 20\ntheme orange\nbluetooth on\n" });
+    screen.tick(0);
+    _ = press(&screen, "z");
+    try std.testing.expectEqual(Values{ .brightness = 50, .volume = 20, .theme = .orange, .bluetooth = true }, settings.load(io, path));
+    try std.testing.expectEqual(null, screen.problem());
+    // The screen follows, also after a tick, and the next change goes on from there.
+    screen.tick(0);
+    try std.testing.expect(screen.values.volume == 20 and screen.theme != null);
+    _ = press(&screen, "qx\nc");
+    try std.testing.expectEqual(30, settings.load(io, path).volume);
+}
+
+test "an output that can't be switched stays as it was, on the screen and in the file" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var paths: [2][256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    const folder = try std.fmt.bufPrint(&paths[1], ".zig-cache/tmp/{s}", .{directory.sub_path});
+    // There are no such outputs.
+    var controls: kit.DeviceControls = .{ .io = io, .switches = .{ .io = io, .ports = folder } };
+    var screen: Settings = .{ .storage = .{ .io = io, .path = path }, .controls = &controls };
+    try std.testing.expect(screen.openAt("ext-power"));
+    _ = press(&screen, "c");
+    screen.tick(0);
+    try std.testing.expect(!screen.values.ext_power and !settings.load(io, path).ext_power);
+    try std.testing.expectEqualStrings("EXT Power couldn't be changed.", screen.problem().?);
+    _ = press(&screen, "xc");
+    try std.testing.expectEqualStrings("Grove Power couldn't be changed.", screen.problem().?);
+    // With one that is there it works again.
+    try directory.dir.createDirPath(io, "ext_5v_out");
+    try directory.dir.writeFile(io, .{ .sub_path = "ext_5v_out/brightness", .data = "0\n" });
+    _ = press(&screen, "fc");
+    try std.testing.expect(screen.values.ext_power and settings.load(io, path).ext_power);
+    try std.testing.expectEqual(null, screen.problem());
 }
 
 test "the volume and the brightness act on the device, and the orange keys show" {

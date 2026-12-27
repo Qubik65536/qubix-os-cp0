@@ -145,6 +145,10 @@ pub const DeviceControls = struct {
     levels: Levels = .of(&.{}),
     /// What the settings file had when it was last read or written here.
     saved: Levels = .of(&.{}),
+    /// What the device refused of the last change. The radios have `switches.problem`.
+    refused: ?settings.Control = null,
+    /// The sound from before the changes that wpctl hasn't done yet.
+    sound_before: ?Sound = null,
     /// What is still to be sent to wpctl. A newer change replaces it.
     volume_due: ?u8 = null,
     mute_due: ?bool = null,
@@ -223,6 +227,12 @@ pub const DeviceControls = struct {
         if (self.is_dark) return;
         const percent = @as(u64, try readNumber(self.io, folder, "brightness")) * 100 / max;
         self.levels.brightness = nearestStep(@intCast(@min(percent, 100)), settings.min_brightness);
+    }
+
+    /// Whether the folder of a backlight is there, also when it can't be written.
+    fn isThereBacklight(self: *const DeviceControls) bool {
+        Dir.cwd().access(self.io, self.backlight orelse return false, .{}) catch |err| return err != error.FileNotFound;
+        return true;
     }
 
     fn setBacklight(self: *DeviceControls, text: []const u8) !void {
@@ -441,10 +451,11 @@ pub const DeviceControls = struct {
         }
         const succeeded = job.outcome == .exited and job.code == 0;
         if (!succeeded) std.log.info("wpctl failed: {t}, {s}", .{ job.outcome, job.reason() });
+        const has_newer = self.volume_due != null or self.mute_due != null;
         switch (self.task) {
             // A change that came meanwhile is newer than what was read.
             .read => if (parseSound(if (succeeded) job.output() else "")) |sound| {
-                if (self.volume_due != null or self.mute_due != null) return;
+                if (has_newer) return;
                 self.levels.volume = sound.volume;
                 self.levels.mute = sound.mute;
             } else if (self.retries < max_retries) {
@@ -452,9 +463,16 @@ pub const DeviceControls = struct {
                 self.retry_at = self.now() + retry_ms;
                 self.read_due = true;
             },
-            // The levels show what the device has, so look when a change failed.
-            .change => if (!succeeded) {
-                self.read_due = true;
+            // The levels show what the device has, so look when a change failed. Until there is an answer they are those from before.
+            .change => {
+                if (!succeeded) self.read_due = true;
+                if (has_newer) return;
+                defer self.sound_before = null;
+                const before = self.sound_before orelse return;
+                if (succeeded) return;
+                self.refused = if (self.levels.volume != before.volume) .volume else .mute;
+                self.levels.volume = before.volume;
+                self.levels.mute = before.mute;
             },
         }
     }
@@ -484,7 +502,9 @@ pub const DeviceControls = struct {
             const on = @field(after, @tagName(port));
             if (on != @field(before, @tagName(port))) self.switches.setPower(port, on) catch |err| {
                 std.log.info("can't switch the 5 V of {t}: {t}", .{ @as(@import("switches.zig").Port, port), err });
-                self.readSwitches();
+                self.refused = port;
+                // A port that isn't there can't be read either, so it is what it was before.
+                @field(self.levels, @tagName(port)) = self.switches.hasPower(port) orelse @field(before, @tagName(port));
             };
         }
     }
@@ -524,6 +544,31 @@ pub const DeviceControls = struct {
         self.advance();
     }
 
+    /// Says that the last change failed, or null when it didn't.
+    pub fn refusal(self: *const DeviceControls) ?[]const u8 {
+        if (self.switches.problem) |problem| return problem;
+        return switch (self.refused orelse return null) {
+            inline else => |control| comptime control.label() ++ " couldn't be changed.",
+        };
+    }
+
+    /// The file has what was asked for when a radio or the sound refuses it later. Puts that into `kept`, so that
+    /// `settings.saveChanges` writes what the device has in its place. Returns whether there is something to save, once for each refusal.
+    pub fn recallRefused(self: *DeviceControls, kept: *Values) bool {
+        const radios_failed = self.switches.problem != null and !self.switches.isBusy();
+        const sound_failed = self.refused == .volume or self.refused == .mute;
+        var found = false;
+        inline for (.{ "wifi", "bluetooth", "airplane", "volume", "mute" }, 0..) |name, index| {
+            const has_failed = if (index < 3) radios_failed else sound_failed;
+            if (has_failed and @field(self.levels, name) != @field(self.saved, name)) {
+                @field(kept, name) = @field(self.saved, name);
+                @field(self.saved, name) = @field(self.levels, name);
+                found = true;
+            }
+        }
+        return found;
+    }
+
     /// Waits until the last change has gone out, for a program that ends. It leaves the screen on.
     pub fn finish(self: *DeviceControls) void {
         if (self.is_dark) self.turnOn(0);
@@ -535,13 +580,22 @@ pub const DeviceControls = struct {
     }
 
     /// Gives the device what changed between two values, and leaves the rest as it is.
+    /// What it refuses at once is in the levels as it was, and `refused` names it.
     pub fn apply(self: *DeviceControls, before: *const Values, after: *const Values) void {
         self.levels = .of(after);
+        self.refused = null;
         self.applySwitches(before, after);
         if (after.brightness != before.brightness) self.writeBrightness() catch |err| {
             std.log.info("can't change the brightness: {t}", .{err});
-            self.readBrightness() catch {};
+            // A computer without a backlight only keeps the brightness.
+            if (self.isThereBacklight()) {
+                self.refused = .brightness;
+                self.levels.brightness = before.brightness;
+                self.readBrightness() catch {};
+            }
         };
+        if ((after.volume != before.volume or after.mute != before.mute) and self.wpctl != null and self.sound_before == null)
+            self.sound_before = .{ .volume = before.volume, .mute = before.mute };
         if (after.volume != before.volume) self.volume_due = after.volume;
         if (after.mute != before.mute) {
             self.mute_due = after.mute;
@@ -560,13 +614,12 @@ pub const DeviceControls = struct {
         self.saved = read;
     }
 
-    /// Keeps the levels in the settings file, and leaves the rest of it as Settings may have
+    /// Keeps what a key changed in the settings file, and leaves the rest of it as Settings may have
     /// changed it.
-    fn save(self: *DeviceControls, values: *Values) void {
+    fn save(self: *DeviceControls, before: *Values, after: *Values) void {
         const path = self.settings_path orelse return;
-        self.levels.put(values);
-        self.saved = self.levels;
-        settings.save(self.io, path, values) catch |err| std.log.info("can't save {s}: {t}", .{ path, err });
+        settings.saveChanges(self.io, path, before, after) catch |err| return std.log.info("can't save {s}: {t}", .{ path, err });
+        self.saved = .of(after);
     }
 
     /// Does what an orange key asks. Returns the level to show, or nothing for a release and for a
@@ -583,10 +636,11 @@ pub const DeviceControls = struct {
             },
         }
         var before: Values = .{};
-        if (self.settings_path) |path| {
-            before = settings.load(self.io, path);
+        // Of a file that can't be read nothing is taken over.
+        if (self.settings_path) |path| if (settings.read(self.io, path)) |values| {
+            before = values;
             self.takeSaved(&before);
-        }
+        } else |err| std.log.info("can't read {s}: {t}", .{ path, err });
         self.levels.put(&before);
         var after = before;
         switch (key) {
@@ -597,11 +651,12 @@ pub const DeviceControls = struct {
         }
         if (!std.meta.eql(before, after)) {
             self.apply(&before, &after);
-            self.save(&after);
+            self.levels.put(&after);
+            if (!std.meta.eql(before, after)) self.save(&before, &after);
         }
         return switch (key) {
-            .darker, .brighter => .{ .kind = .brightness, .percent = after.brightness },
-            else => .{ .kind = if (after.mute) .muted else .volume, .percent = after.volume },
+            .darker, .brighter => .{ .kind = .brightness, .percent = self.levels.brightness },
+            else => .{ .kind = if (self.levels.mute) .muted else .volume, .percent = self.levels.volume },
         };
     }
 };
@@ -822,6 +877,67 @@ test "when a change fails, the levels show what the device has" {
     try std.testing.expectEqual(null, controls.pollInterval());
     try std.testing.expectEqual(20, controls.levels.volume);
     try sample.expect("asked", "set-volume 60%\nget-volume \n");
+}
+
+test "a change that is refused, and can't be read either, leaves what was there" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    const io = Sample.io;
+    var controls = try sample.open("Volume: 0.50\n", "140\n");
+    // Folders where the files should be, so that nothing can be written or read.
+    try sample.directory.dir.deleteFile(io, "brightness");
+    try sample.directory.dir.createDirPath(io, "brightness");
+    try sample.directory.dir.createDirPath(io, "ports/grove_5v_out/brightness");
+    var ports_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    controls.switches = .{ .io = io, .ports = try std.fmt.bufPrint(&ports_buffer, "{s}/ports", .{sample.folder}) };
+    const before: Values = .{ .ext_power = true };
+    for ([_]settings.Control{ .brightness, .ext_power, .grove_power }) |control| {
+        var after = before;
+        after.change(control, control == .grove_power);
+        try std.testing.expect(!std.meta.eql(before, after));
+        controls.apply(&before, &after);
+        try std.testing.expectEqual(control, controls.refused.?);
+        try std.testing.expectEqual(Levels.of(&before), controls.levels);
+    }
+    try std.testing.expectEqualStrings("Grove Power couldn't be changed.", controls.refusal().?);
+    // Several changes on their way: what was before the first one counts.
+    try sample.directory.dir.writeFile(io, .{ .sub_path = "broken", .data = "" });
+    var kept = before;
+    var values = before;
+    for (0..3) |_| {
+        const last = values;
+        values.change(.volume, true);
+        controls.apply(&last, &values);
+        controls.saved = .of(&values);
+    }
+    for (0..2000) |_| {
+        controls.poll();
+        if (controls.retries > 0) break;
+        io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    try std.testing.expectEqual(50, controls.levels.volume);
+    try std.testing.expectEqualStrings("Volume couldn't be changed.", controls.refusal().?);
+    // The file has what was asked for, once.
+    try std.testing.expect(controls.recallRefused(&kept) and kept.volume == 80);
+    try std.testing.expect(!controls.recallRefused(&kept));
+}
+
+test "an orange key takes nothing over from settings that can't be read" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.20\n", "100\n");
+    try settings.save(Sample.io, controls.settings_path.?, &.{ .volume = 20, .brightness = 50, .theme = .orange });
+    controls.levels = .of(&settings.load(Sample.io, controls.settings_path.?));
+    controls.saved = controls.levels;
+    const path = controls.settings_path.?;
+    controls.settings_path = sample.folder;
+    try std.testing.expectEqual(events.Level{ .kind = .volume, .percent = 30 }, controls.handleKey(pressed(.louder)).?);
+    controls.settings_path = path;
+    try std.testing.expectEqual(events.Level{ .kind = .brightness, .percent = 60 }, controls.handleKey(pressed(.brighter)).?);
+    try waitFor(&controls);
+    try std.testing.expectEqual(Values{ .volume = 20, .brightness = 60, .theme = .orange }, settings.load(Sample.io, path));
 }
 
 test "the volume is asked for again while PipeWire isn't there yet" {
