@@ -23,6 +23,7 @@ Aircraft does so only to let go of its receiver. Tank Battle does so only to end
 | --- | --- |
 | Esc and Tab are held back in the app's kit too. | On the device each app reads the keyboard itself, and must not act on a key that the system takes. |
 | A key belongs to whoever got its press. | The Enter that opens an app must not also press a button in it. |
+| The system never waits for an app that reads nothing. | One app that hangs would else stop the system, and couldn't be left or closed. |
 
 ## How It Works
 
@@ -38,6 +39,13 @@ Closing an app closes its input, which ends an app of the kit. One that takes lo
 asked at once and have 5 seconds together: see [From Turn Off to No Power](07-screen-lock-and-battery.md#from-turn-off-to-no-power).
 
 In the emulator the system passes ticks and the state of the device to an app in the background, but never keys.
+
+### An App That Reads Nothing
+
+The system writes to an app only when the pipe has room. Other lines wait in the system, up to 128 for each app, and follow in their order when the app
+reads again. Repeats of a key become one, and so do ticks, with their time added up. When many lines wait, a newer state takes the place of the older one,
+and a new press is dropped together with its release. The release of an earlier press, the focus and the end of the input always come. So you can still
+leave such an app, and close it in the App Switcher, which ends it by force after a second.
 
 ### Keys on the Device
 

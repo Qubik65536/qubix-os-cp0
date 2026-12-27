@@ -279,6 +279,9 @@ const answer_step_ms = 10;
 /// How often it looks whether the count of Turn Off or Restart has gone, while a frame waits for that.
 const covered_step_ms = 100;
 
+/// How often it looks whether a program that reads nothing has room for its lines again.
+const waiting_step_ms = 50;
+
 /// How long it takes events that go on coming before the app gets its time and a frame again.
 const drain_ms = 50;
 
@@ -511,6 +514,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             warning = environment.low_battery;
             needs_frame = true;
         }
+        const is_passing = keeps_open and child.flush(io);
         if (pinyin.poll()) needs_frame = true;
         if (pinyin.takeNews()) advice.is_open = true;
         // It is told only once, so it waits for what the system has to say first.
@@ -596,6 +600,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             if (controls.idleWait(drawn_at)) |wait_ms| timeout_ms = @min(timeout_ms orelse wait_ms, wait_ms);
         };
         if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
+        if (is_passing) timeout_ms = @min(timeout_ms orelse waiting_step_ms, waiting_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
         if (settling != .nothing) {
             pinyin.wait(@intCast(@min(timeout_ms orelse answer_step_ms, answer_step_ms)));

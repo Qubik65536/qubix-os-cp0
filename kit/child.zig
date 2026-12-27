@@ -17,6 +17,9 @@
 //! Between a tap and the full hold the program is told with "hold esc 900" lines, and its kit
 //! shows a notice. `end` closes an open program from the switcher.
 //!
+//! This app never waits for a program that reads nothing, or one that hangs would stop the whole system. Lines that find no room in the
+//! pipe wait here in order, and go on when there is some: see Waiting. Such a program can be left and closed as any other.
+//!
 //! Alt+F4 ends the program in front, also one that has frozen: it is asked first, so that a healthy one
 //! saves, and after a second it is killed with all it runs.
 //!
@@ -61,6 +64,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
+const commands = @import("command.zig");
 const device_controls = @import("device_controls.zig");
 const DeviceControls = device_controls.DeviceControls;
 const DeviceStatus = @import("widgets.zig").DeviceStatus;
@@ -75,6 +79,8 @@ const example = @import("example.zig");
 const stays = @import("front.zig");
 const screenshot = @import("screenshot.zig");
 const Host = @import("host.zig").Host;
+const Key = events.Key;
+const sameKey = @import("held_keys.zig").sameKey;
 
 /// How many programs stay open. Opening one more ends the one used longest ago.
 pub const max_open = 8;
@@ -194,6 +200,106 @@ const Watch = struct {
     }
 };
 
+/// The lines for a program that its pipe has no room for. It gets them in order when it reads again.
+///
+/// There is a limit, and a program that is slow must not go on repeating long after a key came up. So equal repeats in a row are one, and
+/// ticks in a row become one with the whole time. Beyond `most_lines` no key goes down any more, and a state takes the place of the older
+/// one of its kind. A release, the focus and the end always come.
+const Waiting = struct {
+    const Line = struct {
+        text: [max_line]u8 = undefined,
+        length: usize = 0,
+        /// What the line says. Null for more than one line, and for one that this app doesn't know.
+        event: ?Event = null,
+
+        fn textOf(self: *const Line) []const u8 {
+            return self.text[0..self.length];
+        }
+    };
+
+    /// The longest is the whole state of the device: see Environment.stateLines.
+    const max_line = 256;
+    const most_lines = 64;
+    /// With the last state of each kind, and the releases.
+    const room = 2 * most_lines;
+
+    lines: [room]Line = undefined,
+    count: usize = 0,
+    /// The keys whose press found no room. Their repeats and their release go nowhere either.
+    lost: [8]?Key = @splat(null),
+
+    fn findLost(self: *Waiting, key: Key) ?*?Key {
+        for (&self.lost) |*slot| if (slot.*) |lost| if (sameKey(lost, key)) return slot;
+        return null;
+    }
+
+    /// Whether a key goes to the program.
+    fn takes(self: *Waiting, key: KeyEvent) bool {
+        const lost = self.findLost(key.key);
+        const has_room = self.count < most_lines;
+        switch (key.phase()) {
+            .press => {
+                if (has_room) {
+                    if (lost) |slot| slot.* = null;
+                } else if (lost == null) for (&self.lost) |*slot| if (slot.* == null) {
+                    slot.* = key.key;
+                    break;
+                };
+                return has_room;
+            },
+            .repeat => return has_room and lost == null,
+            .release => {
+                if (lost) |slot| slot.* = null;
+                return lost == null;
+            },
+        }
+    }
+
+    fn remove(self: *Waiting, index: usize) void {
+        std.mem.copyForwards(Line, self.lines[index .. self.count - 1], self.lines[index + 1 .. self.count]);
+        self.count -= 1;
+    }
+
+    /// Whether the line became part of the last one.
+    fn join(self: *Waiting, event: Event) bool {
+        if (self.count == 0) return false;
+        const last = &self.lines[self.count - 1];
+        const before = last.event orelse return false;
+        switch (event) {
+            .key => |key| return before == .key and key.phase() == .repeat and std.meta.eql(before.key, key),
+            .tick => |elapsed_ms| {
+                if (before != .tick) return false;
+                const together = before.tick +| elapsed_ms;
+                last.event = .{ .tick = together };
+                last.length = (std.fmt.bufPrint(&last.text, "tick {d}\n", .{together}) catch unreachable).len;
+                return true;
+            },
+            else => return false,
+        }
+    }
+
+    fn add(self: *Waiting, text: []const u8, event: ?Event) void {
+        if (text.len > max_line) return;
+        if (event) |known| {
+            if (self.join(known)) return;
+            if (self.count >= most_lines and known != .key and known != .focus and known != .sync) {
+                var index: usize = self.count;
+                while (index > 0) {
+                    index -= 1;
+                    if (self.lines[index].event) |older| if (std.meta.activeTag(older) == std.meta.activeTag(known)) self.remove(index);
+                }
+            }
+        }
+        // Only a program that reads nothing while it is opened and left again and again gets here.
+        if (self.count == room) self.remove(0);
+        const line = &self.lines[self.count];
+        line.length = text.len;
+        line.event = event;
+        @memcpy(line.text[0..text.len], text);
+        self.count += 1;
+    }
+};
+
 fn isSameText(one: ?[]const u8, other: ?[]const u8) bool {
     if (one == null or other == null) return one == null and other == null;
     return std.mem.eql(u8, one.?, other.?);
@@ -204,6 +310,8 @@ const Slot = struct {
     watch: Watch,
     waiting: ?std.Io.Future(void) = null,
     pipe: ?std.Io.File,
+    /// Its input ends when the lines that wait are written.
+    ends_input: bool = false,
     /// Whether it gets every event through its pipe, as in the emulator. On Linux it reads the
     /// keyboard itself, and its pipe only says when it leaves and comes back to the front.
     gets_events: bool,
@@ -282,18 +390,86 @@ var slots: [max_open]?Slot = @splat(null);
 var previews: [max_open][preview_size]u8 = undefined;
 var frame: [canvases.max_frame_size]u8 = undefined;
 var listed: [max_open]OpenProgram = undefined;
+var waitings: [max_open]Waiting = @splat(.{});
 var next_id: u32 = 1;
 var uses: u64 = 0;
 
-/// Writes to the program. One that has quit reads no more, and that is no error here.
-fn pass(io: std.Io, pipe: ?std.Io.File, text: []const u8) void {
-    const file = pipe orelse return;
-    file.writeStreamingAll(io, text) catch {};
+fn indexOf(slot: *const Slot) usize {
+    for (&slots, 0..) |*entry, index| if (entry.*) |*each| if (each == slot) return index;
+    unreachable;
 }
 
-fn passEvent(io: std.Io, pipe: ?std.Io.File, event: Event) void {
+/// The most that one write takes: a pipe that says it has room has at least this much.
+const most_at_once = 512;
+
+/// Writes the lines that wait for a program, as far as it has room. One that has quit reads no more, and that is no error here.
+fn flushTo(io: std.Io, slot: *Slot) void {
+    const pipe = slot.pipe orelse return;
+    const waiting = &waitings[indexOf(slot)];
+    while (waiting.count > 0) {
+        switch (commands.roomIn(pipe)) {
+            .full => return,
+            .closed => {
+                waiting.count = 0;
+                break;
+            },
+            .ready => {},
+        }
+        var buffer: [most_at_once]u8 = undefined;
+        var length: usize = 0;
+        var taken: usize = 0;
+        while (taken < waiting.count and length + waiting.lines[taken].length <= buffer.len) : (taken += 1) {
+            const text = waiting.lines[taken].textOf();
+            @memcpy(buffer[length..][0..text.len], text);
+            length += text.len;
+        }
+        pipe.writeStreamingAll(io, buffer[0..length]) catch {};
+        std.mem.copyForwards(Waiting.Line, waiting.lines[0 .. waiting.count - taken], waiting.lines[taken..waiting.count]);
+        waiting.count -= taken;
+    }
+    if (!slot.ends_input) return;
+    pipe.close(io);
+    slot.pipe = null;
+}
+
+/// Writes the lines that wait for any program. Returns whether some still wait.
+pub fn flush(io: std.Io) bool {
+    var waits = false;
+    for (&slots, &waitings) |*entry, *waiting| if (entry.*) |*slot| {
+        flushTo(io, slot);
+        if (slot.pipe != null and waiting.count > 0) waits = true;
+    };
+    return waits;
+}
+
+/// Gives the program lines, now or when it has room: this never waits.
+fn passLines(io: std.Io, slot: *Slot, text: []const u8, event: ?Event) void {
+    const pipe = slot.pipe orelse return;
+    if (slot.ends_input or text.len == 0) return;
+    flushTo(io, slot);
+    const waiting = &waitings[indexOf(slot)];
+    if (event) |known| if (known == .key and !waiting.takes(known.key)) return;
+    if (waiting.count == 0 and text.len <= most_at_once) switch (commands.roomIn(pipe)) {
+        .ready => return pipe.writeStreamingAll(io, text) catch {},
+        .closed => return,
+        .full => {},
+    };
+    waiting.add(text, event);
+}
+
+fn pass(io: std.Io, slot: *Slot, text: []const u8) void {
+    passLines(io, slot, text, null);
+}
+
+fn passEvent(io: std.Io, slot: *Slot, event: Event) void {
     var buffer: [32]u8 = undefined;
-    pass(io, pipe, event.print(&buffer));
+    passLines(io, slot, event.print(&buffer), event);
+}
+
+/// Ends the input of the program after the lines that wait, and with it every kit app.
+fn endInput(io: std.Io, slot: *Slot) void {
+    slot.ends_input = true;
+    flushTo(io, slot);
 }
 
 /// Sends a signal to the program, or to its whole group. Windows has no signals: there a
@@ -446,24 +622,20 @@ fn readMemory(io: std.Io, pid: ?std.process.Child.Id) ?u32 {
     return parseMemory(std.Io.Dir.cwd().readFile(io, status_path, &buffer) catch return null);
 }
 
-fn indexOf(slot: *const Slot) usize {
-    for (&slots, 0..) |*entry, index| if (entry.*) |*each| if (each == slot) return index;
-    unreachable;
-}
-
 /// Waits for the end of the program and frees its place.
 fn finish(io: std.Io, slot: *Slot) void {
     if (slot.waiting) |*waiting| waiting.await(io);
     if (slot.endsAsGroup()) signal(slot.pid, true, .kill);
     if (slot.pipe) |file| file.close(io);
+    waitings[indexOf(slot)] = .{};
     slots[indexOf(slot)] = null;
 }
 
 /// Gives the program the device state it missed, where it gets events through its pipe.
-fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) void {
+fn passState(io: std.Io, slot: *Slot, environment: *const Environment) void {
     if (!slot.gets_events) return;
     var state: [256]u8 = undefined;
-    pass(io, slot.pipe, environment.stateLines(&state));
+    pass(io, slot, environment.stateLines(&state));
 }
 
 /// An event as the line that passes it on to programs in the background: the time and the
@@ -483,14 +655,14 @@ fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
 /// does for the connected computer. On Linux they can't tell that from the keys that they read.
 pub fn share(io: std.Io, host: *const Host, event: Event, keeps_media: bool) void {
     if (event == .key and !keeps_media) if (events.Media.of(event.key)) |key| {
-        for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) passEvent(io, slot.pipe, .{ .media = key });
+        for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) passEvent(io, slot, .{ .media = key });
         return;
     };
     if (host.* != .emulator) return;
     var buffer: [32]u8 = undefined;
     const line = sharedLine(event, &buffer);
     if (line.len == 0) return;
-    for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) pass(io, slot.pipe, line);
+    for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) passLines(io, slot, line, event);
 }
 
 /// Asks a program to quit, paused or not: it gets the end of its input. One in front hears first that
@@ -499,11 +671,10 @@ fn ask(io: std.Io, slot: *Slot) void {
     if (slot.asked) return;
     slot.asked = true;
     const pid = slot.watch.child.id;
-    if (slot.pipe) |file| {
-        if (!slot.paused and !slot.hidden) pass(io, file, "focus off\n");
-        file.close(io);
+    if (slot.pipe != null) {
+        if (!slot.paused and !slot.hidden) passEvent(io, slot, .{ .focus = false });
+        endInput(io, slot);
     } else signal(pid, slot.endsAsGroup(), .terminate);
-    slot.pipe = null;
     if (slot.paused) signal(pid, slot.own_group, .@"continue");
 }
 
@@ -511,6 +682,7 @@ fn ask(io: std.Io, slot: *Slot) void {
 /// that several programs can share one limit.
 fn awaitEnd(io: std.Io, slot: *Slot, waited: *i64, limit_ms: i64) void {
     while (!slot.watch.done.load(.acquire)) : (waited.* += poll_ms) {
+        _ = flush(io);
         if (waited.* >= limit_ms) {
             signal(slot.watch.child.id, slot.endsAsGroup(), .kill);
             break;
@@ -535,7 +707,7 @@ fn end(io: std.Io, slot: *Slot) void {
 /// only by a look that comes after this too.
 fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
     grabKeyboard(host, true);
-    pass(io, slot.pipe, "focus off\n");
+    passEvent(io, slot, .{ .focus = false });
     if (slot.background) {
         slot.hidden = true;
         io.sleep(.fromMilliseconds(settle_ms), .awake) catch {};
@@ -559,7 +731,7 @@ fn proceed(io: std.Io, host: *Host, environment: *const Environment, slot: *Slot
     slot.paused = false;
     slot.hidden = false;
     passState(io, slot, environment);
-    pass(io, slot.pipe, "focus on\n");
+    passEvent(io, slot, .{ .focus = true });
 }
 
 /// Makes room for one more program by ending the one used longest ago.
@@ -799,7 +971,7 @@ const Told = struct { status: ?DeviceStatus = null, warning: events.LowBattery =
 
 /// Says what is new about the battery, all in one write: a program draws no frame between the lines, so a warning never stands beside a
 /// charge or a charger of another moment.
-fn tellBattery(io: std.Io, slot: *const Slot, status: DeviceStatus, warning: events.LowBattery, told: *Told) void {
+fn tellBattery(io: std.Io, slot: *Slot, status: DeviceStatus, warning: events.LowBattery, told: *Told) void {
     var buffer: [128]u8 = undefined;
     var length: usize = 0;
     // In the emulator the program gets the device state with the other lines.
@@ -817,7 +989,7 @@ fn tellBattery(io: std.Io, slot: *const Slot, status: DeviceStatus, warning: eve
     }
     if (!std.meta.eql(told.warning, warning)) length += (Event{ .low_battery = warning }).print(buffer[length..]).len;
     told.* = .{ .status = status, .warning = warning };
-    if (length > 0) pass(io, slot.pipe, buffer[0..length]);
+    pass(io, slot, buffer[0..length]);
 }
 
 /// Follows the battery while a program is in front. A kit app shows each change itself. Returns whether the program has to leave the
@@ -916,8 +1088,9 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     // What the program shows about the battery.
     var told: Told = .{};
     // An app that opens another one passes on what the system told it. On Linux the loop does.
-    if (controls == null and slot.gets_events and environment.low_battery != .none) passEvent(io, slot.pipe, .{ .low_battery = environment.low_battery });
+    if (controls == null and slot.gets_events and environment.low_battery != .none) passEvent(io, slot, .{ .low_battery = environment.low_battery });
     while (!slot.watch.done.load(.acquire)) {
+        _ = flush(io);
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         // The battery and the screen timeout go by the clock of the main loop, which behaves the same for all that is in front.
         const system_now = environment.now(io);
@@ -940,28 +1113,25 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         } else if (now - key.at >= events.tap_ms and now - (told_at orelse 0) >= poll_ms) {
             if (told_at == null) keepPreview(io, host, slot);
             told_at = now;
-            passEvent(io, slot.pipe, .{ .hold = .{ .key = if (key.key == .esc) .esc else .tab, .ms = @intCast(now - key.at) } });
+            passEvent(io, slot, .{ .hold = .{ .key = if (key.key == .esc) .esc else .tab, .ms = @intCast(now - key.at) } });
         };
         if (esc_down_at) |at| if (quit_by == null and now - at >= events.hold_ms) {
             // A kit app quits at the end of its input.
-            if (slot.pipe) |file| file.close(io) else signal(pid, false, .terminate);
-            slot.pipe = null;
+            if (slot.pipe != null) endInput(io, slot) else signal(pid, false, .terminate);
             quit_by = now + quit_ms;
         };
         const event: Event = switch (host.*) {
             .emulator => |*emulator| event: {
                 const line = try emulator.nextLine(io, poll_ms) orelse continue;
+                var whole: [most_at_once]u8 = undefined;
+                const text = std.fmt.bufPrint(&whole, "{s}\n", .{line}) catch continue;
                 const event = Event.parse(line) catch {
-                    pass(io, slot.pipe, line);
-                    pass(io, slot.pipe, "\n");
+                    pass(io, slot, text);
                     continue;
                 };
                 if (wakesScreen(host, controls, event, system_now)) continue;
                 const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null or (isEndKey(event.key) and !slot.takes_volume));
-                if (!kept and !isSystemsKey(slot, event)) {
-                    pass(io, slot.pipe, line);
-                    pass(io, slot.pipe, "\n");
-                }
+                if (!kept and !isSystemsKey(slot, event)) passLines(io, slot, text, event);
                 break :event event;
             },
             .linux => |*linux| event: {
@@ -973,9 +1143,9 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         environment.apply(event);
         share(io, host, event, slot.takes_volume);
         // On Linux a program opened by an app has no other way to hear of a hold or a level.
-        if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot.pipe, event);
+        if ((event == .hold or event == .level or event == .screenshot) and !slot.gets_events) passEvent(io, slot, event);
         if (isSystemsKey(slot, event)) {
-            if (controls) |owned| if (useSystemKey(io, host, owned, event.key)) |shown| passEvent(io, slot.pipe, shown);
+            if (controls) |owned| if (useSystemKey(io, host, owned, event.key)) |shown| passEvent(io, slot, shown);
             continue;
         }
         if (!keeps_open) {
@@ -1001,11 +1171,11 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         const tapped = Hold.follow(&held, event.key, now);
         // The key came up, or another one went down: the notice goes, and nothing happens.
         if (told_at != null and (held == null or held.?.at != down_at)) {
-            passEvent(io, slot.pipe, .{ .hold = null });
+            passEvent(io, slot, .{ .hold = null });
             told_at = null;
         }
         if (tapped == null or now - down_at >= events.tap_ms) continue;
-        if (slot.gets_events) pass(io, slot.pipe, if (tapped.? == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
+        if (slot.gets_events) pass(io, slot, if (tapped.? == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
     }
     return quit(io, slot);
 }
@@ -1389,27 +1559,29 @@ test "a warning comes with the charge and the charger that it is about, in one w
         }
     };
     Heard.read = 0;
-    var slot: Slot = .{ .id = 1, .watch = .{ .child = undefined }, .pipe = file, .gets_events = false, .own_group = false };
+    slots[0] = .{ .id = 1, .watch = .{ .child = undefined }, .pipe = file, .gets_events = false, .own_group = false };
+    defer slots[0] = null;
+    const slot = &slots[0].?;
     var told: Told = .{};
     // The first line says everything, also that nothing is wrong.
-    tellBattery(io, &slot, .{ .battery = 21 }, .none, &told);
+    tellBattery(io, slot, .{ .battery = 21 }, .none, &told);
     try std.testing.expectEqualStrings("battery 21\ncharging off\nplugged off\n", try Heard.next(file));
-    tellBattery(io, &slot, .{ .battery = 20 }, .{ .reminder = 20 }, &told);
+    tellBattery(io, slot, .{ .battery = 20 }, .{ .reminder = 20 }, &told);
     try std.testing.expectEqualStrings("battery 20\nlow_battery reminder 20\n", try Heard.next(file));
-    tellBattery(io, &slot, .{ .battery = 3 }, .{ .count = 15 }, &told);
+    tellBattery(io, slot, .{ .battery = 3 }, .{ .count = 15 }, &told);
     try std.testing.expectEqualStrings("battery 3\nlow_battery count 15\n", try Heard.next(file));
     // Nothing is said twice, and another part of the state is no news.
-    tellBattery(io, &slot, .{ .battery = 3, .wifi = 2 }, .{ .count = 15 }, &told);
-    tellBattery(io, &slot, .{ .battery = 3, .charging = true, .plugged = true }, .none, &told);
+    tellBattery(io, slot, .{ .battery = 3, .wifi = 2 }, .{ .count = 15 }, &told);
+    tellBattery(io, slot, .{ .battery = 3, .charging = true, .plugged = true }, .none, &told);
     try std.testing.expectEqualStrings("plugged on\ncharging on\nlow_battery none\n", try Heard.next(file));
-    tellBattery(io, &slot, .{ .battery = 3, .battery_unknown = true, .charging = true, .plugged = true }, .none, &told);
+    tellBattery(io, slot, .{ .battery = 3, .battery_unknown = true, .charging = true, .plugged = true }, .none, &told);
     try std.testing.expectEqualStrings("battery unknown\n", try Heard.next(file));
     // The charger goes after the current, and the new charge is told while it is still there.
-    tellBattery(io, &slot, .{ .battery = 4 }, .none, &told);
+    tellBattery(io, slot, .{ .battery = 4 }, .none, &told);
     try std.testing.expectEqualStrings("battery 4\ncharging off\nplugged off\n", try Heard.next(file));
     // In the emulator the charge comes with the other lines of the host.
     slot.gets_events = true;
-    tellBattery(io, &slot, .{ .battery = 4 }, .low, &told);
+    tellBattery(io, slot, .{ .battery = 4 }, .low, &told);
     try std.testing.expectEqualStrings("low_battery low\n", try Heard.next(file));
 }
 
@@ -1684,7 +1856,7 @@ test "on Linux no program opens without its own environment, no other one ends f
     const slot = try start(io, &host, &bench.environment, program, true);
     // It hears from this program, and knows from whom.
     try std.testing.expect(slot.pipe != null);
-    pass(io, slot.pipe, "focus off\n");
+    passEvent(io, slot, .{ .focus = false });
     var buffer: [100]u8 = undefined;
     var expected: [100]u8 = undefined;
     const wanted = try std.fmt.bufPrint(&expected, "{d}\n", .{if (@import("builtin").os.tag == .linux) std.os.linux.getpid() else std.c.getpid()});
@@ -1789,6 +1961,98 @@ test "behind the count of Turn Off no picture of a program is taken or put back,
     restoreScreen(io, &host, slot);
     _ = try bench.framebuffer.readPositionalAll(io, &shown, 0);
     try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A) and !slot.wants_frame);
+}
+
+/// Fills the pipe of a program that reads nothing, and then some.
+fn flood(io: std.Io, slot: *Slot) !void {
+    const event = try Event.parse("key repeat x");
+    for (0..200_000) |_| {
+        passLines(io, slot, "key repeat x\n", event);
+        if (waitings[indexOf(slot)].count > 0) return;
+    }
+    return error.NeverFull;
+}
+
+test "a program that reads nothing keeps nobody waiting, can be left and closed, and hears all in order when it reads again" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    var program = try bench.script("busy.sh", "echo up > up; while [ ! -e go ]; do sleep 0.05; done; grep -v 'key repeat' > heard; echo done > done\n", &arguments);
+    program.foreign = false;
+    program.background = true;
+    for ([_]bool{ true, false }) |reads_again| {
+        bench.directory.dir.deleteFile(io, "up") catch {};
+        const slot = try bench.begin(program, "up");
+        const id = slot.id;
+        const before = std.Io.Clock.awake.now(io).toMilliseconds();
+        passLines(io, slot, "key down x\n", try Event.parse("key down x"));
+        try flood(io, slot);
+        for (0..1000) |_| passLines(io, slot, "key repeat x\n", try Event.parse("key repeat x"));
+        try std.testing.expectEqual(1, waitings[indexOf(slot)].count);
+        passLines(io, slot, "key up x\n", try Event.parse("key up x"));
+        try bench.send("key down fn+tab\n");
+        try std.testing.expectEqual(Leave.switcher, (try bench.inFront(slot)).leave);
+        // The time goes on for it in the background, in one line.
+        for (0..1000) |_| share(io, &bench.host, .{ .tick = 10 }, false);
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 5000);
+        if (reads_again) {
+            proceed(io, &bench.host, &bench.environment, slot);
+            try bench.directory.dir.writeFile(io, .{ .sub_path = "go", .data = "" });
+            ask(io, slot);
+            var waited: i64 = 0;
+            awaitEnd(io, slot, &waited, 60_000);
+            var buffer: [4096]u8 = undefined;
+            const heard = try bench.directory.dir.readFile(io, "heard", &buffer);
+            const first = "key down x\nkey up x\nfocus off\ntick 10000\n";
+            const from = std.mem.indexOf(u8, heard, "key down") orelse return error.NoPress;
+            try std.testing.expectStringStartsWith(heard[from..], first);
+            try std.testing.expect(std.mem.endsWith(u8, heard, "focus on\nfocus off\n"));
+            try bench.directory.dir.deleteFile(io, "go");
+        } else {
+            const asked = std.Io.Clock.awake.now(io).toMilliseconds();
+            try std.testing.expect(endProgram(io, id));
+            try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - asked < 5 * quit_ms);
+            try std.testing.expectEqual(0, list().len);
+        }
+    }
+}
+
+test "what waits for a program has a limit, and loses no release and no last state" {
+    var waiting: Waiting = .{};
+    const Give = struct {
+        fn all(to: *Waiting, line: []const u8) !void {
+            const event = try Event.parse(line);
+            if (event == .key and !to.takes(event.key)) return;
+            var buffer: [64]u8 = undefined;
+            to.add(try std.fmt.bufPrint(&buffer, "{s}\n", .{line}), event);
+        }
+
+        fn count(of: *const Waiting, line: []const u8) usize {
+            var found: usize = 0;
+            for (of.lines[0..of.count]) |*each| found += @intFromBool(std.mem.eql(u8, std.mem.trimEnd(u8, each.textOf(), "\n"), line));
+            return found;
+        }
+    };
+    try Give.all(&waiting, "key down x");
+    for (0..200) |index| {
+        try Give.all(&waiting, "key down a");
+        try Give.all(&waiting, "key up a");
+        var buffer: [32]u8 = undefined;
+        try Give.all(&waiting, try std.fmt.bufPrint(&buffer, "uptime {d}", .{index}));
+        try Give.all(&waiting, "wifi 3");
+    }
+    try Give.all(&waiting, "key up x");
+    try Give.all(&waiting, "focus off");
+    try std.testing.expect(waiting.count < Waiting.room);
+    // Each press that is there has its release.
+    try std.testing.expectEqual(Give.count(&waiting, "key down a"), Give.count(&waiting, "key up a"));
+    try std.testing.expectEqual(1, Give.count(&waiting, "key up x"));
+    try std.testing.expectEqual(1, Give.count(&waiting, "uptime 199"));
+    try std.testing.expectEqual(1, Give.count(&waiting, "wifi 3"));
+    try std.testing.expectEqualStrings("focus off\n", waiting.lines[waiting.count - 1].textOf());
 }
 
 test "all programs are asked to quit at once, and the one in front hears that it leaves" {

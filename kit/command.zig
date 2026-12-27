@@ -91,7 +91,7 @@ pub const Room = enum {
     closed,
 };
 
-fn roomIn(pipe: File) Room {
+pub fn roomIn(pipe: File) Room {
     if (builtin.os.tag == .windows) return .ready;
     var polled = [_]std.posix.pollfd{.{ .fd = pipe.handle, .events = std.posix.POLL.OUT, .revents = 0 }};
     _ = std.posix.poll(&polled, 0) catch return .full;
