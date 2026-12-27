@@ -12,7 +12,7 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | --- | --- |
 | **ADB** | The Android Debug Bridge is a program on your computer that copies files to the device and runs commands there, over USB. |
 | **`apt`** | It is the program that installs and removes software on Debian, the Linux of the device. |
-| **Cap** | It is a module that plugs into the 14-pin connector of the device. The LoRa cap has LoRa radio and GPS. The CC1101 cap has a radio below 1 GHz and NFC. |
+| **Cap** | It is a module that plugs into the 14-pin connector of the device. The LoRa cap (`Cap-LoRa-1262`) has LoRa radio and GPS. The CC1101 cap (`Cap-CC1101`) has a radio below 1 GHz and NFC. |
 | **Command Line**, **Shell** | It is a screen where you type commands. The Terminal app has one. |
 | **Device** | It is the M5Stack CardputerZero. |
 | **EXT Power**, **Grove Power** | They are the 5 volts for a cap, and for the Grove port. |
@@ -62,7 +62,7 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Squelch** | It keeps the sound silent while a radio signal is weaker than a level that you set. |
 | **Sub-GHz** | It is radio below 1 GHz. In Qubix OS it means the simple radio of the CC1101 cap, for short texts and for listening. |
 | **Tag** | It is a sticker or card with a small NFC chip that keeps a text or a link. |
-| **USB Receiver** | It is a USB stick that receives radio, for Radio and Aircraft. It is also called an RTL-SDR. |
+| **USB Receiver** | It is a USB stick that receives radio, for Radio and Aircraft, such as the RTL-SDR Blog V3. It is also called an RTL-SDR. |
 | **Waterfall** | It is a picture of a radio band over time. Bright is strong, and the newest line is at the edge. |
 
 ## Making Apps

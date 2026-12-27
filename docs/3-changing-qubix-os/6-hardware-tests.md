@@ -24,7 +24,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [9. Settings](#9-settings) | It is partly done. Pictures and the screen timeout were tried. Radios, networks, the clock, ADB and 5 V are open. | You need a second way in, and Bluetooth headphones. |
 | [10. Copying in Files](#10-copying-in-files) | It is partly done. A big file was copied in the background, and a copy was cancelled. The USB stick is open. | You need a file of 500 MB, and a USB stick. |
 | [11. Satellites](#11-satellites) | It is partly done. The lists and the passes came. Comparing them with the sky is open. | You need a network once, and a clear evening. |
-| [12. Aircraft](#12-aircraft) | It is open. | You need a USB receiver with an RTL2832U chip, and an antenna for 1090 MHz. |
+| [12. Aircraft](#12-aircraft) | It is open. | You need a USB receiver with an RTL2832U chip, such as the RTL-SDR Blog V3, and an antenna for 1090 MHz. |
 | [13. External Keyboards](#13-external-keyboards) | It is open. Only a keyboard that Linux simulates was tried. | You need a USB or a Bluetooth keyboard. |
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
@@ -106,14 +106,15 @@ Grove port works too, but not together with the cap, because both use the same s
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
 | 1 | Run `./qubix-gps --check`. | You see `power on`, `console not on this port`, some `sentence` lines such as `$GNGGA`, more than 0 sentences and 0 damaged. | It worked: 73 sentences in 5 seconds, also `$GNGSA` (Dec 26, 2026). |
-| 2 | Open GPS. | It shows numbers, not `The GPS says nothing.` The satellites in view rise within a minute or two. | |
+| 2 | Open GPS. | It shows numbers, not `There is no GPS.` The satellites in view rise within a minute or two. | |
 | 3 | Wait outside, up to 15 minutes the first time. Then press Z on the first page. | It says `2D Fix`, and then `3D Fix`, with speed, altitude and course. The page Receiver has PDOP, HDOP, VDOP and the date, and `Damaged` stays near 0. | |
 | 4 | Press Enter, walk 200 m, and press Enter. | The trail is on the left, and a notification has the name of the saved track. The file is in `~/tracks`. | |
 | 5 | Record again, hold Esc to go Home, open another app for a minute, and come back. | The recording went on. | |
 | 6 | Go on recording, and close GPS from the App Switcher. Open Files. | The track is in `tracks`. | |
 | 7 | Record for 6 minutes, and cut the power without shutting down. Turn the device on and open GPS. | You see `A track cut short was saved.` The track has at least its first 5 minutes. | |
-| 8 | With GPS open, run `./qubix-gps --check`. Then quit GPS, open the official GPS app, and open GPS beside it. | `--check` says that another app uses the port. GPS says `Another app reads the GPS.` After you quit the official app, Enter finds the receiver. | |
+| 8 | With GPS open, run `./qubix-gps --check`. Then quit GPS, open the official GPS app, and open GPS beside it. | `--check` says that another app uses the port. GPS says `The GPS is in use.` After you quit the official app, Enter finds the receiver. | |
 | 9 | Turn EXT Power off in Settings while GPS is open, turn it on again, and press Enter in GPS. | GPS says what is missing, and finds the receiver again without a restart. | |
+| 10 | Quit GPS, and run `stty -F /dev/serial0 -g`. Open GPS, wait for sentences, quit it, and run the line again. Do the same after you closed GPS from the App Switcher. | The line is the same each time, so the port is as before. | |
 
 **If it fails:** With 0 bytes, there is no power, or the receiver isn't on this port. With bytes but 0 sentences,
 the speed is wrong. When `console` names `cmdline.txt`, the system itself uses the port. Then turn it off in
@@ -599,11 +600,11 @@ run `sudo apt install curl`.
 
 ## 12. Aircraft
 
-**You need** a USB receiver with an RTL2832U chip, an antenna for 1090 MHz, and a window with much
+**You need** a USB receiver with an RTL2832U chip, such as the [RTL-SDR Blog V3](5-hardware.md#caps), an antenna for 1090 MHz, and a window with much
 sky. A whip antenna of 6.9 cm, or the shortest that came with the receiver, is enough. The app only receives.
 
 **Prepare:** Install the program with `sudo apt install rtl-sdr`. Set the side switch to **Host**, and plug the
-receiver into the USB-A port.
+receiver into the left USB-A port.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
@@ -618,7 +619,7 @@ receiver into the USB-A port.
 | 9 | Take the antenna away for half a minute, and then for longer. | After 15 seconds the arrows are pale and have no line ahead, and the list has `~`. After a minute they are gone. | |
 | 10 | Run `top` in Terminal while Aircraft is behind it, and then over SSH while it is in front. | Behind, there is no `rtl_adsb`. In front, note CPU and RES of `rtl_adsb` and `qubix-aircraft`. | |
 | 11 | Pull out the receiver, wait, and plug it in again. | It says that the receiver is gone, and goes on by itself. | |
-| 12 | Note the battery before and after ten minutes. | | |
+| 12 | Note the battery before and after ten minutes. If you have a USB hub with its own power, do it again with that. | The receiver works all the time both ways. | |
 
 **If it fails:** With 0 lines, the cause is the antenna or its place. Many lines but few with a right checksum are normal for noise.
 When you see `The receiver is in use.`, maybe the driver for television holds it. Note what `lsmod | grep dvb` prints.
@@ -670,6 +671,7 @@ receives.
 | 14 | Press Space, and then run `pgrep rtl_tcp` in Terminal. Run it again after you quit Radio. | It prints nothing. | |
 | 15 | Run `top` over SSH, with Radio in front and behind. | Note CPU and RES of `rtl_tcp` and `qubix-radio`. | |
 | 16 | Play with headphones, and over Bluetooth. | The sound follows, as in Music. | |
+| 17 | Leave Radio open and hold Esc for Home. Change the name of a station in `~/.config/qubix/radio.conf` with Editor, and save. Go back to Radio. | The list has the new name, and a notice says that the file was read again. | |
 
 **If it fails:** When `starting` doesn't end, run `rtl_test` in Terminal and note what it prints. When a station is
 everywhere, the signal is too strong. Take a shorter antenna and note it.
@@ -794,18 +796,23 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 1 | Play a Duel over **Network**, with both devices in the same Wi-Fi. | The guest sees the host in the list. Both screens show the same battle, and your tank reacts at once. | A device and a computer have played, and it worked (Dec 26, 2026). |
 | 2 | Play over Tailscale, with one device in another network, such as the hotspot of a phone. | It feels a little slower, but doesn't stop. | |
 | 3 | [Pair the two](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md#pair-the-two-devices), and play a Duel over **Bluetooth**. Then walk ten metres apart. | It works as over the network. When the connection breaks, both say within ten seconds that the other player is gone. | |
-| 4 | Host over **LoRa or Sub-GHz**, and type the code on the other device. Play three rounds with the LoRa cap. | After both have pressed Enter, both show the same three seconds. Note how long you wait for a plan. | |
+| 4 | Host over **LoRa or Sub-GHz**, and type the code on the other device. Play three rounds with the LoRa Cap (`Cap-LoRa-1262`) on both. | After both have pressed Enter, both show the same three seconds. Note how long you wait for a plan. | |
 | 5 | Type a wrong code on the guest. | It says that nobody has answered. The host still waits. | |
-| 6 | Do step 4 with the CC1101 cap on both. | It works too, but slower. A device sends its next plan at the earliest 8.2 seconds after the last one in Europe, and 3.3 seconds elsewhere. A busy channel and repeats add to that. What you see is something else, as you also plan and watch the round: note how long the game itself says that it waits. | |
+| 6 | Do step 4 with the CC1101 Cap (`Cap-CC1101`) on both. | It works too, but slower. A device sends its next plan at the earliest 8.2 seconds after the last one in Europe, and 3.3 seconds elsewhere. A busy channel and repeats add to that. What you see is something else, as you also plan and watch the round: note how long the game itself says that it waits. | |
 | 7 | Play three rounds over **Infrared**, half a metre apart. Then try one metre, two and three. | Both show the same rounds. Note the largest distance, and which side of the device has to point at the other one. | |
-| 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The text goes out, so the game has let go of the radio. The other player reads that you have left. If the radio had to be silent just then, they read after two minutes at most that no plan came. Note which it was, and after how long. | |
+| 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The text goes out, so the game has let go of the radio. The other player reads that you have left. If the radio had to be silent just then, they read after two and a half minutes at most that no plan came. Note which it was, and after how long. | |
 | 9 | On the guest turn off **Set by Network** in Settings and set the clock 15 minutes ahead. Then try to join over the radio, and turn **Set by Network** on again. | The host says that the clocks differ by more than 10 minutes. With the clock right again, the same two screens meet. | |
+| 10 | After a game over the radio, press Enter on the host for another one. Then do it once more with the guest's cap out of reach, such as in another room. | Note the time until both play. Out of reach, the host says `No answer`, and Enter tries again. | |
+| 11 | Do a rematch over **Infrared**, with a hand between the devices for five seconds. | The rematch still starts. | |
+| 12 | Send your plan over the radio. Then take the other device out of reach before it answers. | The one that sent its plan ends after two minutes, and the other after two and a half. No tank moves on either. | |
+| 13 | Turn Bluetooth off during a game over Bluetooth, once on each side. Turn Wi-Fi off during a game over the network. | Both say why the game ended. Note the words and the seconds. | |
+| 14 | Play alone or for two with your thumbs: W A S D under the left one, and Space, Enter, L or K under the right one. | The tank turns while it fires. Note a key that is hard to reach. | |
 
 **If step 7 fails,** run `./qubix-infrared --check` on one device, and press Enter in [Infrared](#1-infrared) on the other. If data arrives there, note the distance and the angle.
 
 ## 21. New Year with Firework
 
-**You need** the device before midnight on Dec 31, with the right date and time.
+**You need** the device before midnight on Dec 31, with the right date and time. The greeting names the new year from Dec 1 on.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |

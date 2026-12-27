@@ -40,13 +40,14 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | The Switches of Settings for Wi-Fi, Bluetooth, Airplane Mode, ADB and 5 V | They can cut the connection to the device. |
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
-| [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a USB receiver. |
+| [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a [USB receiver](5-hardware.md#caps), such as the RTL-SDR Blog V3. |
 | [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. GPS reads the real receiver, but hasn't had a fix. Messages talks to the official apps in Public, but private channels and voice haven't been tried between two devices. |
 | [Recorder](4-apps/13-recorder.md) with the Microphone: Pause, Faster Playing, and Speech to Text | Only made-up speech was written down. Someone has to talk and listen. |
 | [Turn Off](6-hardware-tests.md#17-turn-off-and-restart) on a Second Device | It works on one device. The other one has an older version. |
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
 | [Low Battery](6-hardware-tests.md#16-the-battery-warning), with the Turn Off at 3% | The battery has to run down. |
-| [The New Games](4-apps/23-games.md), with Their Sounds | Nobody has played them on the screen of the device yet. Someone has to play and listen. |
+| [The New Games](4-apps/23-games.md), with Their Sounds | They keep their pace on the device, but nobody has noted how they feel with two thumbs: both ways to drive in Road Fighter, and W A S D with Space in Tank Battle. Someone has to play and listen. |
+| [Camera](4-apps/12-camera.md) | The picture is newer than before. Someone has to say whether the delay is gone to the eye. |
 | [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
 | [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
 
@@ -131,6 +132,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 26 | We compared Messages, NFC, GPS and Recorder with the official apps. Messages has voice in every channel and over both radios, more power in Public in Australia, and regions for New Zealand and for licensed amateurs. NFC names cards that it can't read. GPS says how good its fix is, and Enter looks for the receiver again. Recorder pauses, renames, deletes and plays faster, and writes down long recordings in pieces. The LoRa cap and its GPS answered on the device. |
 | Dec 26 | We added four apps in Rust: Snake, Tank Battle, Road Fighter and Firework. [Tank Battle](4-apps/24-tank-battle-for-two.md) is also for two devices, over the network, Bluetooth, the radio of a cap or infrared. Christmas Tree and Firework have a [page of their own](3-system/01-home-screen.md#the-seasonal-page) on Home around New Year. Trace and Bank Shot make their own boards, 9,999 for each of four difficulties, and solve each one before you see it. All of them ran on the device without its screen, and a device and a computer played a duel over Wi-Fi. |
 | Dec 26 | We reviewed everything once more, and fixed what was found. No app or part of the system replaces a file of yours that it couldn't read. Remove, Store and `./qubix` take turns, and touch only the app that you saw. Recorder keeps a take after a crash. Whoever waits in Tank Battle learns why and for how long. Messages keeps your call sign in front of a text that waits, and shows every text of Public. This ran in tests and with simulated radios. Two devices still have to try it. |
+| Dec 27 | We reviewed everything once more, and took up what the owner had noticed. Games take W A S D under the left thumb and Space or Enter under the right one. Road Fighter drives by itself and only needs steering, or has the gas under the thumb. Its road, Snake and Tank Battle go on without an end. Firework has the colours of Qubix. The greetings know the right year. Apps keep an even pace, and the picture of Camera is much newer. Each app for a radio names the cap or receiver that it needs. `./qubix mirror` shows the screen of the device in a window. Tank Battle for two has new packets, so both devices need this version. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 
