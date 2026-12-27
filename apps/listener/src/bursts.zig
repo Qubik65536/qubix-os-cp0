@@ -101,7 +101,8 @@ pub fn Detector(comptime channels: usize) type {
                 .steady_ms = burst.start.steady_ms,
                 .khz = khz,
                 .peak_dbm = burst.peak_dbm,
-                .duration_ms = @intCast(burst.last_strong_ms - burst.start.steady_ms + self.period_ms),
+                // A signal that stays for weeks has the longest length that fits.
+                .duration_ms = std.math.lossyCast(u32, burst.last_strong_ms - burst.start.steady_ms + self.period_ms),
                 .pulses = burst.pulses,
             });
         }
@@ -129,7 +130,7 @@ pub fn Detector(comptime channels: usize) type {
                 return;
             };
             const recent = log.newestOn(pulses.khz) orelse return;
-            if (now.steady_ms - recent.steady_ms <= recent.duration_ms + pulses_after_ms) recent.pulses = pulses;
+            if (now.steady_ms - recent.steady_ms <= @as(i64, recent.duration_ms) + pulses_after_ms) recent.pulses = pulses;
         }
     };
 }
@@ -198,6 +199,20 @@ test "a burst doesn't go on over a time without samples" {
     detector.feed(0, 433_920, null, at(longest_gap_ms + 2100), &log);
     try std.testing.expectEqual(2, log.count);
     try std.testing.expectEqual(100, log.newest(0).duration_ms);
+}
+
+test "a signal that never ends has the longest length that fits" {
+    var detector: Detector(1) = .{};
+    var log: Log = .{};
+    detector.feed(0, 433_920, -60, at(0), &log);
+    // As after seven weeks of samples.
+    const long: i64 = std.math.maxInt(u32);
+    detector.open[0].?.last_strong_ms = long;
+    detector.open[0].?.last_sample_ms = long;
+    detector.feed(0, 433_920, null, at(long + 100), &log);
+    try std.testing.expectEqual(std.math.maxInt(u32), log.newest(0).duration_ms);
+    detector.attach(null, .{ .khz = 433_920, .count = 1 }, at(long + 200), &log);
+    try std.testing.expectEqual(1, log.newest(0).pulses.count);
 }
 
 test "the log keeps the newest bursts, each with its own number" {

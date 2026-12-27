@@ -102,8 +102,9 @@ pub const Recording = struct {
     channel_count: usize = 0,
     /// Where the first record after the channels starts.
     body: usize = 0,
-    /// How long one pass takes: the last time and one step more.
-    duration_ms: u32 = 0,
+    /// How long one pass takes: the last time and one step more, which together can be longer than
+    /// the largest time of a row.
+    duration_ms: u64 = 0,
 
     /// Checks every line, so that playback never meets a broken one.
     pub fn init(text: []const u8) error{ BadLine, NoChannels, TimeGoesBack, Empty }!Recording {
@@ -137,7 +138,8 @@ pub const Recording = struct {
             }
         }
         const end = last orelse return error.Empty;
-        recording.duration_ms = end + if (before_last) |previous| @max(end - previous, 1) else default_step_ms;
+        const step: u32 = if (before_last) |previous| @max(end - previous, 1) else default_step_ms;
+        recording.duration_ms = @as(u64, end) + step;
         return recording;
     }
 };
@@ -250,6 +252,33 @@ test "the sample recording plays back in real time, and starts again" {
     // 40 s more, past the end and around: the bursts with pulses at 30 s and 47 s.
     try std.testing.expectEqual(2, pulses_seen);
     try std.testing.expect(playback.ms < 60_000);
+}
+
+test "a recording with weeks between its rows plays, ends and starts again" {
+    const recording = try Recording.init("channels 433.92\nrssi 0 -91\nrssi 2160000000 -58\n");
+    try std.testing.expectEqual(@as(u64, 4_320_000_000), recording.duration_ms);
+    var playback: Playback = .init(recording);
+    var frame: Frame = .{};
+    playback.advance(0, &frame);
+    try std.testing.expectEqual(-91, frame.dbm[0].?);
+    playback.advance(2_160_000_000, &frame);
+    try std.testing.expectEqual(-58, frame.dbm[0].?);
+    playback.advance(2_159_999_999, &frame);
+    try std.testing.expectEqual(null, frame.dbm[0]);
+    // The final tick leads to the first row.
+    playback.advance(1, &frame);
+    try std.testing.expectEqual(-91, frame.dbm[0].?);
+    try std.testing.expectEqual(0, playback.ms);
+}
+
+test "the largest time still leaves room for the last row" {
+    const recording = try Recording.init("channels 433.92\nrssi 4294967295 -58\n");
+    var playback: Playback = .init(recording);
+    var frame: Frame = .{};
+    playback.advance(std.math.maxInt(u32), &frame);
+    try std.testing.expectEqual(-58, frame.dbm[0].?);
+    for (0..3) |_| playback.advance(std.math.maxInt(u32), &frame);
+    try std.testing.expect(playback.ms < recording.duration_ms);
 }
 
 test "broken recordings are refused" {
