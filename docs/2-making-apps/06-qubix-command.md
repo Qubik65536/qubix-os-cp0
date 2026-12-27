@@ -420,6 +420,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `Qubix OS uses the name … itself` | Choose another name for the app. With `app.conf:` in front, change the name in that file. |
 | `… already exists.` | Choose another name for the new app. |
 | `The language "…" is unknown.` | Write `zig`, `cpp`, `rust` or `ocaml`. |
+| `failed to parse 'tmp/….o.d'` | Zig 0.17 can't build C++ or OCaml apps when there is a quotation mark in the path of the repository. Rename that folder, make the app again, or correct the path in its `build.zig.zon`. |
 | `zig build device failed` | Read the error above it. If a target is missing for a Rust app, run `rustup target add aarch64-unknown-linux-gnu`. |
 
 **Home doesn't show an installed app.** Open any app and leave it with Esc. If the tile still isn't

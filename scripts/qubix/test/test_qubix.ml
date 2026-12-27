@@ -265,6 +265,23 @@ let guide_with_spaces () =
     (filled
     = "cd '../../my repo'\ncd '../../my repo/emulator'\n./qubix run '../my apps/pixel-pet'\n[a](../../my%20repo/docs/a.md) `../../my repo/kit` pixel-pet pixel_pet")
 
+(* A command that ./qubix new prints can be copied as it is, and a link keeps its place on the page behind a # in a folder. *)
+let commands_and_links_with_odd_paths () =
+  check "links" (Commands.link "../kit#1 (makers)/a?b%c/开发" = "../kit%231%20%28makers%29/a%3Fb%25c/开发");
+  let filled = Commands.guide ~name:"pet" ~place:"./pet" ~template_kit:"../../../kit" ~kit:"../kit#1 (makers)/kit" in
+  check "the place on the page" (filled "[a](../../../docs/a.md#keys)" = "[a](../kit%231%20%28makers%29/docs/a.md#keys)");
+  let base = Filename.concat (Unix.realpath (Filename.get_temp_dir_name ())) (Printf.sprintf "qubix-spaces-%d" (Unix.getpid ())) in
+  let said = Filename.concat base "said" in
+  Files.make_folder base;
+  let command = [ "QUBIX_ROOT=" ^ repository (); "QUBIX_CWD=" ^ base; Filename.concat (Sys.getcwd ()) "../bin/main.exe" ] in
+  let status = Sys.command (Filename.quote_command "env" ~stdout:said (command @ [ "new"; "zig"; "./my-app examples/word-list" ])) in
+  let text = Files.read said in
+  Files.remove base;
+  check ("the commands of a new app: " ^ text)
+    (status = 0
+    && Str_find.contains text "./qubix run './my-app examples/word-list' opens it"
+    && Str_find.contains text "./qubix test './my-app examples/word-list' runs its tests")
+
 (* ./qubix new in both modes, in each language, into a temporary folder: the starter has its
    screen and no demo, the catalogue has its demos, and every file that names the kit names it
    from the new folder. *)
@@ -1812,6 +1829,7 @@ let () =
   command_line ();
   folders ();
   guide_with_spaces ();
+  if not Sys.win32 then commands_and_links_with_odd_paths ();
   new_apps ();
   new_apps_in_apps ();
   new_apps_with_odd_paths ();

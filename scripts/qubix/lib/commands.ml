@@ -34,15 +34,25 @@ let replace_all pairs text =
   go 0;
   Buffer.contents result
 
+(* A path as an argument of a command that is copied into a shell. *)
+let shell path =
+  let plain = String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.' | '/' -> true | _ -> false) in
+  if plain path then path else Filename.quote path
+
+(* A path as the target of a Markdown link. A space or a parenthesis would end the link, and after a # comes the place on the
+   page. Letters beyond ASCII stay readable. *)
+let link path =
+  let encoded = function
+    | ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.' | '~' | '/' | '\128' .. '\255') as plain -> String.make 1 plain
+    | other -> Printf.sprintf "%%%02X" (Char.code other)
+  in
+  String.concat "" (List.map encoded (List.of_seq (String.to_seq path)))
+
 (* README.md and AGENTS.md of a starter are written for an app called my-app in apps/, but with
    links from the starter's own folder, so that they work there too. An app elsewhere gets its own
    place in the commands and its own way to the repository in the links. *)
 let guide ~name ~place ~template_kit ~kit text =
   let template_root = Filename.dirname template_kit and root = Filename.dirname kit in
-  let plain = String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.' | '/' -> true | _ -> false) in
-  let shell path = if plain path then path else Filename.quote path in
-  (* A space would end a Markdown link. *)
-  let link path = String.concat "%20" (String.split_on_char ' ' path) in
   replace_all
     [
       ("](" ^ template_root, "](" ^ link root);
@@ -161,7 +171,7 @@ let install ~root ~cwd argument =
   let* folder, conf, language = open_app ~root ~cwd argument in
   let* () = check_name ~root folder conf in
   if is_built_in ~root folder conf then
-    Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix run %s opens it." conf.name argument)
+    Error (Printf.sprintf "%s comes with Qubix OS, so Home has it already. ./qubix run %s opens it." conf.name (shell argument))
   else
     let* () = run_in folder language.build in
     let* note =

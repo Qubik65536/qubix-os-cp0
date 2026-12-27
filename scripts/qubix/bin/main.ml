@@ -60,6 +60,7 @@ let run ~root ~cwd command arguments =
       match found.rest with
       | [ language; app ] ->
           let* folder = Qubix.Commands.create ~root ~cwd ~language ~catalogue app in
+          let app = Qubix.Commands.shell app in
           if catalogue then Printf.printf "Created %s with the catalogue of demos.\n./qubix run %s opens it.\n" folder app
           else
             Printf.printf "Created %s, a Counter app.\nIts screen is %s. ./qubix run %s opens it, and ./qubix test %s runs its tests.\n" folder
