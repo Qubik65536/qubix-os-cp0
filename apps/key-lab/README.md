@@ -14,7 +14,7 @@ Key Lab lights the key that you type and shows its ASCII code, as a number and a
 ## How It Works
 
 1. The kit sends each key press to `handleKey`. The app counts only letters and digits, and ignores repeats and keys with Ctrl or Alt.
-2. The character goes into a ring of eight places. When it is full, the oldest one goes.
+2. The character goes to the end of a list of eight places, `History`. When it is full, the oldest one goes.
 3. The screen shows the character as a capital, its **ASCII** code, which is the number that stands for it in text, and that number in bits,
    the highest first. `X` is 88, or `01011000`.
    A small letter has another code, 32 higher, but the app is about the key and not about the case, so `x` shows 88 too.
@@ -30,6 +30,10 @@ waits for a key. Typing ends the replay.
 
 It writes no files. In the background it is paused, and it sees only keys that are typed in it.
 
+## No Levels and No Opponent
+
+Key Lab is a tool to try things out, and no game. It has no levels, no points, no end and no computer player, and nothing in it is random. What it shows comes only from the keys that you type and from the fixed layout in `history.zig`.
+
 ## Limits
 
 The history has eight keys, as many as fit in the line under the keyboard.
@@ -41,5 +45,5 @@ The history has eight keys, as many as fit in the line under the keyboard.
 ./qubix test key-lab    # The tests, and a run without a screen.
 ```
 
-The tests check the layout, the bits, the ring, the replay and both themes, and press random keys. The run without a screen reads its keys
+The tests check the layout, the bits, the list, the replay and both themes, and press random keys. The run without a screen reads its keys
 from the standard input and draws into a file that `QUBIX_FRAMEBUFFER` names.
