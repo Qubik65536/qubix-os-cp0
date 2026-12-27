@@ -302,7 +302,11 @@ pub const Library = struct {
             piece.* = .{ .start = @intCast(@intFromPtr(text.ptr) - @intFromPtr(&songs.text)), .length = std.math.cast(u16, text.len) orelse return error.TooLong };
         }
         if (parts.next() != null or song.path.length == 0 or songs.count == max_songs) return error.TooLong;
-        for ([_]Piece{ song.path, song.beside }) |piece| if (!isInside(songs.of(piece))) return error.NotInside;
+        for ([_]Piece{ song.path, song.beside }) |piece| {
+            // Another system can have written the file, with longer paths than this one opens. Nothing here has room for them.
+            if (piece.length > Dir.max_path_bytes) return error.TooLong;
+            if (!isInside(songs.of(piece))) return error.NotInside;
+        }
         for ([_]Piece{ song.title, song.artist, song.album }) |piece| if (!std.unicode.utf8ValidateSlice(songs.of(piece))) return error.NotText;
         songs.songs[songs.count] = song;
         songs.count += 1;
@@ -724,6 +728,7 @@ test "links aren't followed" {
 
 test "a missing folder, an empty one, and a broken cache" {
     const io = std.testing.io;
+    const long: [Dir.max_path_bytes + 1]u8 = @splat('a');
     var folder: TestFolder = undefined;
     try folder.init();
     defer folder.deinit();
@@ -740,6 +745,8 @@ test "a missing folder, an empty one, and a broken cache" {
         cache_header ++ "\n0\t0\t0\t0\t0\tnone\t0\t0\tA\tB\tC\t\t/etc/passwd\n",
         cache_header ++ "\n0\t0\t0\t0\t0\tnone\t0\t0\tA\tB\tC\t\t../../x.mp3\n",
         cache_header ++ "\n0\t0\t0\t0\t0\tnone\t0\t0\t\xff\tB\tC\t\tx.mp3\n",
+        cache_header ++ "\n0\t0\t0\t0\t0\tnone\t0\t0\tA\tB\tC\t\t" ++ long ++ "\n",
+        cache_header ++ "\n0\t0\t0\t0\t0\tother\t0\t0\tA\tB\tC\t" ++ long ++ "\tsong.mp3\n",
         cache_header ++ "\n99999999999999999999\t0\t0\n",
     }) |text| {
         try Dir.cwd().writeFile(io, .{ .sub_path = folder.cache, .data = text });
