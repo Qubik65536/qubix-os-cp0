@@ -23,7 +23,7 @@ The apps in these pictures are invented.
   in the background, from a second address if need be. If that fails, the old list stays and a notice says how old it is.
 - **Before it asks for the password,** the Store looks for free space, downloads the package, and checks its size, its checksum, and that it is
   the package that the catalogue names.
-- A package of Qubix's catalogue with an unsafe path, a link, or no program that can run is refused.
+- A package of Qubix's catalogue with an unsafe path, a link, no program that can run, or an `app.conf` of more than 2,048 bytes is refused.
 - On a computer, and in the emulator also on Linux, the Store only shows the official catalogue. It starts neither `sudo` nor `apt`.
 - **Another catalogue** than the built-in ones has its address in the title and on the page of each app. A result of the search says `Custom` in place of `Official`.
 

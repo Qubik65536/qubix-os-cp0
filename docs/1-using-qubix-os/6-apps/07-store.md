@@ -60,6 +60,7 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 | `The checksum doesn't match.` | The download was damaged. Nothing was installed. Try again. |
 | `The address must start with https.` | The catalogue or the package has an address that anyone on the way could change. Nothing was installed. Ask the people behind the catalogue. |
 | `That folder isn't this app. Rename it.` | A folder with the name of the app is in `~/.local/share/qubix/apps`, but it holds something else. Store leaves it alone. Rename the folder in [Files](01-files.md), then try again. |
+| `Its app.conf is over 2,048 bytes.` | The package has a mistake. Nothing was installed. Tell the maker of the app. |
 | `The disk is full.` | Delete files you don't need. |
 | `It can't stop now.` | Wait until it has ended. |
 

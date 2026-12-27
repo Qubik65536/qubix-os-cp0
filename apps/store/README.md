@@ -38,7 +38,7 @@ The comment at the top of [catalogue.zig](src/catalogue.zig) describes the index
 
 1. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
 2. Its size and SHA-256 must match the index.
-3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index, and the program must be executable.
+3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home reads no more, and the program must be executable.
 4. A rename moves the folder into the apps folder. An old version moves out first, and comes back if the new one cannot move in.
 
 Removing an app first moves its folder to `gone-<name>` in `.qubix-store` and then deletes it. An interrupted removal ends at the next start, while an old version in `old-<name>` comes back. Links inside are deleted and never followed, and a `.qubix-store` that is a link itself is refused.

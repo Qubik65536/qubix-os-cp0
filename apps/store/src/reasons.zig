@@ -10,6 +10,7 @@ pub fn describe(problem: anyerror) []const u8 {
         error.Timeout => "The store didn't answer in time.",
         error.FileNotFound => "The package is missing.",
         error.WrongApp, error.WrongVersion, error.NoAppConf => "The package isn't this app.",
+        error.LongConf => "Its app.conf is over 2,048 bytes.",
         error.NoProgram => "The package has no program.",
         error.UnsafePath, error.LinkInPackage, error.TooManyFiles => "The package isn't allowed.",
         error.BrokenPackage, error.EndOfStream => "The package is broken.",

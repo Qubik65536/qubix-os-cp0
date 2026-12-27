@@ -8,6 +8,8 @@ pub const Sha256 = std.crypto.hash.sha2.Sha256;
 pub const max_files = 64;
 /// The most an unpacked app may take, so that a package can't fill the disk.
 pub const max_unpacked = 64 << 20;
+/// The most an app.conf may have. Home reads no more, so what comes after would do nothing there.
+pub const max_conf = 2048;
 
 /// The value of `key = ...` in an app.conf.
 pub fn confValue(conf: []const u8, key: []const u8) ?[]const u8 {
@@ -54,8 +56,10 @@ pub const Expected = struct {
 /// Whether the unpacked folder is that app: its app.conf names it and its version, and it has
 /// a program that can run. Windows takes the device's program too, which only runs there.
 fn check(io: std.Io, folder: std.Io.Dir, expected: Expected) !void {
-    var buffer: [2048]u8 = undefined;
+    // One more, to notice a longer one.
+    var buffer: [max_conf + 1]u8 = undefined;
     const conf = folder.readFile(io, "app.conf", &buffer) catch return error.NoAppConf;
+    if (conf.len > max_conf) return error.LongConf;
     if (!std.mem.eql(u8, confValue(conf, "name") orelse "", expected.name)) return error.WrongApp;
     if (!std.mem.eql(u8, confValue(conf, "version") orelse "", expected.version)) return error.WrongVersion;
     const program = folder.statFile(io, "app", .{}) catch folder.statFile(io, "app.exe", .{}) catch return error.NoProgram;
@@ -157,6 +161,24 @@ test "a package that isn't the app, or leaves its folder, is refused" {
         defer directory.cleanup();
         const bytes = try testPackage(&test_archive, case.name, case.version, case.extra);
         try std.testing.expectError(case.failure, unpackBytes(io, bytes, directory.dir, .{ .name = "pocket-timer", .version = "1.1.0" }));
+    }
+}
+
+test "an app.conf that is longer than Home reads is refused" {
+    const io = std.testing.io;
+    const fields = "name = a\nversion = 1\n#";
+    for ([_]usize{ max_conf, max_conf + 1 }) |size| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var conf: [max_conf + 1]u8 = @splat('x');
+        conf[0..fields.len].* = fields.*;
+        var out: std.Io.Writer = .fixed(&test_archive);
+        var archive: std.tar.Writer = .{ .underlying_writer = &out };
+        try archive.writeFileBytes("app.conf", conf[0..size], .{ .mode = 0o644 });
+        try archive.writeFileBytes("app", "#!/bin/sh\n", .{ .mode = 0o755 });
+        try archive.finishPedantically();
+        const result = unpackBytes(io, out.buffered(), directory.dir, .{ .name = "a", .version = "1" });
+        if (size > max_conf) try std.testing.expectError(error.LongConf, result) else try result;
     }
 }
 
