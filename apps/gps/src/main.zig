@@ -209,7 +209,13 @@ fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
     const cwd = std.Io.Dir.cwd();
     const stat = try cwd.statFile(io, path, .{});
     if (stat.kind == .file) return .{ .replay = .{ .text = try cwd.readFile(io, path, &recorded) } };
-    const port = try cwd.openFile(io, path, .{});
+    if (stat.kind == .directory) return error.IsDir;
+    const port = claim(io, path) catch |err| switch (err) {
+        // Such as a named pipe on some systems, which no other GPS app takes for a port.
+        error.FileLocksUnsupported => try cwd.openFile(io, path, .{}),
+        else => return err,
+    };
+    errdefer port.close(io);
     if (has_termios) {
         // Not a serial port, such as a named pipe: there is nothing to set.
         if (std.posix.tcgetattr(port.handle)) |settings| try std.posix.tcsetattr(port.handle, .NOW, listening(settings)) else |_| {}
@@ -217,11 +223,22 @@ fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
     return .{ .device = port };
 }
 
+/// Why the file or port of QUBIX_GPS can't be read.
+fn chosenProblem(path: []const u8, err: anyerror) []const u8 {
+    const text = switch (err) {
+        error.WouldBlock, error.DeviceBusy => return port_in_use,
+        error.FileNotFound, error.NotDir, error.NoDevice => std.fmt.bufPrint(&problem_buffer, "QUBIX_GPS names {s}, which isn't there.", .{path}),
+        else => std.fmt.bufPrint(&problem_buffer, "QUBIX_GPS names {s}, which can't be read.", .{path}),
+    };
+    return text catch "The file that QUBIX_GPS names can't be read.";
+}
+
 /// Opens the receiver for the screen, or says why there is none.
 fn connect(app: *Gps) void {
     if (chosen) |path| {
         app.source = openSource(app.io, path) catch |err| {
             std.log.info("can't read {s}: {t}", .{ path, err });
+            app.problem = chosenProblem(path, err);
             return;
         };
         return;
@@ -297,6 +314,57 @@ test "a port that is read can't be claimed a second time" {
     try std.testing.expectEqualStrings(port_in_use, problemOf(io, error.WouldBlock).?);
     first.close(io);
     (try claim(io, path)).close(io);
+}
+
+test "a chosen port is claimed too, and a chosen file only has to be there" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var file_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&file_buffer, "{s}/walk", .{folder});
+    chosen = file_path;
+    defer chosen = null;
+    gps = .{ .io = io, .connect = connect };
+    connect(&gps);
+    try std.testing.expect(gps.source == .none);
+    try std.testing.expectStringEndsWith(gps.problem.?, "/walk, which isn't there.");
+    // Two may play the same file, and Enter finds one that came later.
+    try directory.dir.writeFile(io, .{ .sub_path = "walk", .data = @import("screen.zig").sample });
+    const reader = try claim(io, file_path);
+    defer reader.close(io);
+    _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expect(gps.source == .replay and gps.problem == null);
+
+    chosen = folder;
+    gps = .{ .io = io, .connect = connect };
+    connect(&gps);
+    try std.testing.expect(gps.source == .none);
+    try std.testing.expectStringEndsWith(gps.problem.?, ", which can't be read.");
+
+    var pipe_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const pipe_path = try std.fmt.bufPrint(&pipe_buffer, "{s}/port", .{folder});
+    var maker = std.process.spawn(io, .{ .argv = &.{ "mkfifo", pipe_path } }) catch return error.SkipZigTest;
+    _ = try maker.wait(io);
+    // Both ends are open, so that no opening waits for the other one.
+    const both = try directory.dir.openFile(io, "port", .{ .mode = .read_write });
+    defer both.close(io);
+    const other = claim(io, pipe_path) catch |err| switch (err) {
+        error.FileLocksUnsupported => return error.SkipZigTest,
+        else => return err,
+    };
+    chosen = pipe_path;
+    gps = .{ .io = io, .connect = connect };
+    connect(&gps);
+    try std.testing.expect(gps.source == .none);
+    try std.testing.expectEqualStrings(port_in_use, gps.problem.?);
+    other.close(io);
+    _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expect(gps.source == .device and gps.problem == null);
+    try std.testing.expectError(error.WouldBlock, claim(io, pipe_path));
+    gps.source.device.close(io);
 }
 
 test "--check names each kind of sentence once" {
