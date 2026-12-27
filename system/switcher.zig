@@ -15,6 +15,14 @@ const preview_left = (kit.width - preview_width) / 2;
 const gap = 8;
 const info_top = 137;
 
+const empty_hints: []const kit.widgets.Hint = &.{.{ .key = "Esc", .action = "Back" }};
+const strip_hints: []const kit.widgets.Hint = &.{
+    .{ .key = "Z/C", .action = "Move" },
+    .{ .key = "Ent", .action = "Open" },
+    .{ .key = "Bksp", .action = "Close" },
+    .{ .key = "Esc", .action = "Back" },
+};
+
 /// An open app as the strip shows it.
 pub const Entry = struct {
     id: u32,
@@ -142,7 +150,7 @@ pub const Switcher = struct {
                 .left => -1,
                 .right => 1,
                 .enter => return if (self.count == 0) null else .{ .open = self.entries[self.selected].program },
-                // The Del key of the device is Backspace.
+                // The key has both: Del is printed on it in orange, for Fn.
                 .backspace, .delete => return if (self.count == 0) null else .{ .end = self.entries[self.selected].id },
                 .esc => return self.back(),
                 else => return null,
@@ -184,14 +192,7 @@ pub const Switcher = struct {
             if (entry.running) kit.mono.drawRightAligned(canvas, right, info_top, "Running", theme.text);
         }
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        kit.widgets.drawHintBar(canvas, theme, if (self.count == 0) &.{
-            .{ .key = "Esc", .action = "Back" },
-        } else &.{
-            .{ .key = "Z/C", .action = "Move" },
-            .{ .key = "Ent", .action = "Open" },
-            .{ .key = "Del", .action = "Close" },
-            .{ .key = "Esc", .action = "Back" },
-        }, null);
+        kit.widgets.drawHintBarWith(canvas, theme, if (self.count == 0) empty_hints else strip_hints, null, .tight);
     }
 };
 
@@ -222,6 +223,13 @@ test "the strip opens on the app that was in front, and wraps at both ends" {
     _ = press(&switcher, 'c');
     try std.testing.expectEqual(0, switcher.selected);
     try expectOpens("/bin/settings", pressNamed(&switcher, .enter));
+}
+
+test "the keys of the strip fit the bar" {
+    var end: i32 = 4;
+    for (strip_hints) |hint| end += kit.widgets.hintWidthWith(hint, .tight);
+    // The gap after the last one may lie outside.
+    try std.testing.expect(end - kit.widgets.BarSpacing.tight.hint <= kit.width);
 }
 
 test "esc returns to the app that was in front, or closes" {

@@ -7,7 +7,7 @@ This page says what Qubix OS looks like, how it behaves, and why. The rules hold
 **Everything is within reach of the keyboard, and nothing on the screen is without a job.**
 
 - The look comes from the terminal: one font, square corners, thin lines, and a prompt as the title.
-- The keys that you can press are always at the bottom.
+- The keys that you can press are always at the bottom. They have the names that are printed on them: the arrows are `F X Z C`, `F/X` and `Z/C`, also in a game where W A S D do the same.
 - Every screen has a plain background behind its content.
 - Qubix OS brings its own fonts, icons and settings. It runs on Linux, with the drivers that the device already has.
 

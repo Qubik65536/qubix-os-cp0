@@ -17,7 +17,7 @@ screen shows its icon and name. The title has the position, such as `Switcher  2
 | --- | --- |
 | Z, C | Move to the app before or after. The last and the first are neighbours. |
 | Enter | Go back into the app. |
-| Backspace (Del) | Close the app. |
+| Backspace | Close the app. |
 | Esc | Return to where you were. |
 
 - A closed app quits as at the end of its input, so Editor keeps unsaved work as a draft. One that takes longer than a second is

@@ -208,7 +208,7 @@ memory each one takes.
 | --- | --- |
 | **Z C** | Choose the app before or the next app. |
 | **Enter** | Go into the app. |
-| **Backspace**, Shown as `del` | Close the app. |
+| **Backspace** | Close the app. |
 | **Esc** | Go back to where you were. |
 
 - **These keep running** while another app is in front: Files, Terminal, Keyboard, GPS, Messages, Music, Camera, Recorder,

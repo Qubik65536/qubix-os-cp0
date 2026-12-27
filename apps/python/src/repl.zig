@@ -469,7 +469,7 @@ pub const Repl = struct {
     fn hints(self: *const Repl) []const kit.widgets.Hint {
         if (self.problem != null or self.session.state == .ended) return &.{.{ .key = "Any Key", .action = "Back" }};
         if (self.input.hints()) |spelling| return spelling;
-        if (self.scroll > 0) return &.{ .{ .key = "PgUp", .action = "Older" }, .{ .key = "PgDn", .action = "Newer" } };
+        if (self.scroll > 0) return &.{ .{ .key = "Fn+L", .action = "Older" }, .{ .key = "Fn+M", .action = "Newer" } };
         return switch (self.session.state) {
             // There is nothing to stop yet.
             .starting => &.{.{ .key = "^D", .action = "Exit" }},
@@ -478,7 +478,7 @@ pub const Repl = struct {
                 &.{ .{ .key = "Ent", .action = "Send" }, .{ .key = "Esc", .action = "End" } }
             else
                 runningHints(self.editor.len > 0, self.session.stopping),
-            else => &.{ .{ .key = "Ent", .action = "Run" }, .{ .key = "Up", .action = "History" }, .{ .key = "^D", .action = "Exit" } },
+            else => &.{ .{ .key = "Ent", .action = "Run" }, .{ .key = "Fn+F/X", .action = "History" }, .{ .key = "^D", .action = "Exit" } },
         };
     }
 

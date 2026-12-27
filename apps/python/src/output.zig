@@ -384,7 +384,7 @@ pub const Output = struct {
         };
         if (!self.isRunning()) return &ended;
         if (self.input.hints()) |spelling| return spelling;
-        if (self.scroll > 0) return &.{ .{ .key = "PgUp", .action = "Older" }, .{ .key = "PgDn", .action = "Newer" } };
+        if (self.scroll > 0) return &.{ .{ .key = "Fn+L", .action = "Older" }, .{ .key = "Fn+M", .action = "Newer" } };
         return repls.runningHints(self.editor.len > 0, self.session.stopping);
     }
 

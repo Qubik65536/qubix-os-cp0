@@ -720,10 +720,10 @@ pub const Terminal = struct {
         // A full-screen program gives Up, Right and Tab a meaning of its own.
         if (self.grid.using_alternate) return &.{.{ .key = "F6", .action = "Wide" }};
         if (self.fish) {
-            const all = &[_]kit.widgets.Hint{ .{ .key = "Right", .action = "Accept" }, .{ .key = "Tab", .action = "List" }, scroll };
+            const all = &[_]kit.widgets.Hint{ .{ .key = "Fn+C", .action = "Accept" }, .{ .key = "Tab", .action = "List" }, scroll };
             return if (scrolls) all else all[0..2];
         }
-        const all = &[_]kit.widgets.Hint{ .{ .key = "F6", .action = "Wide" }, .{ .key = "Up", .action = "Recall" }, scroll };
+        const all = &[_]kit.widgets.Hint{ .{ .key = "F6", .action = "Wide" }, .{ .key = "Fn+F", .action = "Recall" }, scroll };
         return if (scrolls) all else all[0..2];
     }
 
@@ -738,7 +738,7 @@ pub const Terminal = struct {
             .{ .{ .key = "Ctrl+V", .action = "Paste" }, true },
             .{ .{ .key = "F6", .action = if (self.wide) "Wrap" else "Wide" }, true },
             .{ .{ .key = "F4/F5", .action = "Pan" }, self.wide },
-            .{ .{ .key = "Up", .action = "Recall" }, main_screen },
+            .{ .{ .key = "Fn+F", .action = "Recall" }, main_screen },
             .{ .{ .key = "Ctrl+Spc", .action = "Input Language" }, true },
             .{ .{ .key = "Fn+Alt+L/M", .action = if (wheel) "Mouse Wheel" else "Scroll by a Screen" }, wheel or (main_screen and self.grid.history_count > 0) },
             .{ .{ .key = "Ctrl+F4-F6", .action = "Send F4 to F6" }, true },
@@ -1765,7 +1765,7 @@ test "the help lists the keys that no hint names, each once" {
     try std.testing.expect(try helpHas(terminal, "F6"));
     // A full-screen program has a meaning of its own for Up.
     terminal.grid.feed("\x1b[?1049h");
-    try std.testing.expect(!try helpHas(terminal, "Up"));
+    try std.testing.expect(!try helpHas(terminal, "Fn+F"));
     // A word being spelled, and the end of a command, have only their own keys.
     terminal.input.language = .chinese;
     _ = terminal.handleKey(letterKey('n'));
