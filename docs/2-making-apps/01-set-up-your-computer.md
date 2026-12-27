@@ -53,15 +53,21 @@ These commands are for Debian 13 and Ubuntu.
 1. Zig comes as an archive from its own site. At the end `zig version` prints `0.17.0`:
 
 ```sh
-sudo apt update
-sudo apt install git curl xz-utils file python3
-curl -LO https://ziglang.org/download/0.17.0/zig-$(uname -m)-linux-0.17.0.tar.xz
-mkdir -p ~/.local
-tar -xf zig-$(uname -m)-linux-0.17.0.tar.xz -C ~/.local
-echo "export PATH=\"\$HOME/.local/zig-$(uname -m)-linux-0.17.0:\$PATH\"" >> ~/.profile
-. ~/.profile
+sudo apt update &&
+sudo apt install git curl xz-utils file python3 &&
+curl -fLO https://ziglang.org/download/0.17.0/zig-$(uname -m)-linux-0.17.0.tar.xz &&
+printf '%s\n' "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026  zig-x86_64-linux-0.17.0.tar.xz" \
+  "9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8  zig-aarch64-linux-0.17.0.tar.xz" | sha256sum -c --ignore-missing &&
+mkdir -p ~/.local &&
+tar -xf zig-$(uname -m)-linux-0.17.0.tar.xz -C ~/.local &&
+echo "export PATH=\"\$HOME/.local/zig-$(uname -m)-linux-0.17.0:\$PATH\"" >> ~/.profile &&
+. ~/.profile &&
 zig version
 ```
+
+   `&&` runs the next line only if the one before it worked. `sha256sum` compares the archive with the checksums of the [download page of Zig](https://ziglang.org/download/)
+   and has to say `OK`. Otherwise nothing is unpacked. fish doesn't read `~/.profile`. There, type
+   `fish_add_path ~/.local/zig-$(uname -m)-linux-0.17.0` after these lines.
 
 2. For the emulator and for apps in Rust, install a linker, the libraries for windows and sound, and
    Rust:
