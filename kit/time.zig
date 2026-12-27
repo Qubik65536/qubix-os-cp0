@@ -29,8 +29,10 @@ pub const DateTime = struct {
     second: u8 = 0,
 
     /// The date and time some seconds after the start of 1970. Earlier moments are that start.
+    /// Earlier and later ones are the first second of 1970 and the last one of 9999, as a year has four digits.
     pub fn fromSeconds(seconds: i64) DateTime {
-        const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(seconds, 0)) };
+        const last_second = 253_402_300_799;
+        const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(std.math.clamp(seconds, 0, last_second)) };
         const year_day = epoch.getEpochDay().calculateYearDay();
         const month_day = year_day.calculateMonthDay();
         const day_seconds = epoch.getDaySeconds();
@@ -372,6 +374,7 @@ fn testFile(comptime times: []const i64, comptime offsets: []const i32, comptime
 test "dates and times from seconds" {
     try std.testing.expectEqual(DateTime{}, DateTime.fromSeconds(0));
     try std.testing.expectEqual(DateTime{}, DateTime.fromSeconds(-5));
+    try std.testing.expectEqual(DateTime{ .year = 9999, .month = 12, .day = 31, .hour = 23, .minute = 59, .second = 59 }, DateTime.fromSeconds(std.math.maxInt(i64)));
     const moment = DateTime.fromSeconds(1_797_768_420); // Dec 20, 2026, 12:07 UTC
     try std.testing.expectEqual(DateTime{ .year = 2026, .month = 12, .day = 20, .hour = 12, .minute = 7 }, moment);
     try std.testing.expectEqualStrings("Sunday", moment.date().weekday());
