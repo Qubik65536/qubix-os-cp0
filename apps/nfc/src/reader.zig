@@ -5,7 +5,8 @@
 //! A tag image is a text file of hexadecimal bytes, four to a line for the four bytes of a
 //! page, with # for comments. The simulator loads every *.tag file of its folder. A tag is
 //! tapped by the t key, which puts the next image on the reader, or by writing an image's name
-//! into the file "field" of the folder; an empty or missing "field" takes it away. Writes change
+//! into the file "field" of the folder; an empty or missing "field" takes it away. An image that isn't there
+//! yet is tapped once it is, and one that is still being copied again once there is more of it. Writes change
 //! the image in memory only, so the files stay as they are.
 
 const std = @import("std");
@@ -83,6 +84,8 @@ pub const Simulator = struct {
     folder: []const u8 = "",
     field_buffer: [64]u8 = undefined,
     field_len: usize = 0,
+    /// "field" names an image that isn't there yet.
+    is_awaited: bool = false,
     /// A message presented as a card, until it ends.
     card_buffer: [max_card]u8 = undefined,
     card_len: ?usize = null,
@@ -111,11 +114,15 @@ pub const Simulator = struct {
         return null;
     }
 
-    fn loadFile(self: *Simulator, io: std.Io, folder: std.Io.Dir, file_name: []const u8) ?usize {
+    /// Reads the memory of a tag image: nothing of a file that isn't one, or that is too long to be one.
+    fn readImage(io: std.Io, folder: std.Io.Dir, file_name: []const u8, memory: *[type2.max_bytes]u8) ?[]const u8 {
         const text = folder.readFile(io, file_name, &file_text) catch return null;
+        return memory[0..if (text.len < file_text.len) parseImage(text, memory) orelse 0 else 0];
+    }
+
+    fn loadFile(self: *Simulator, io: std.Io, folder: std.Io.Dir, file_name: []const u8) ?usize {
         var memory: [type2.max_bytes]u8 = undefined;
-        const length = parseImage(text, &memory) orelse 0;
-        return self.add(file_name, memory[0..length]);
+        return self.add(file_name, readImage(io, folder, file_name, &memory) orelse return null);
     }
 
     /// The first image that couldn't be read.
@@ -218,6 +225,27 @@ pub const Simulator = struct {
         return self.card_buffer[0 .. self.card_len orelse return null];
     }
 
+    /// The image that the "field" file names, while the folder doesn't have it.
+    pub fn awaited(self: *const Simulator) ?[]const u8 {
+        return if (self.is_awaited) self.field_buffer[0..self.field_len] else null;
+    }
+
+    fn isWhole(image: *const Image) bool {
+        return if (type2.read(image.memory[0..image.len])) |layout| !layout.is_partial else |_| false;
+    }
+
+    /// Looks again at a tag from "field" that isn't whole: its file may still be on its way.
+    fn renew(self: *Simulator, io: std.Io, folder: std.Io.Dir) void {
+        const image = &self.images[self.present orelse return];
+        if (isWhole(image) or !std.mem.eql(u8, image.name(), self.field_buffer[0..self.field_len])) return;
+        var memory: [type2.max_bytes]u8 = undefined;
+        const again = readImage(io, folder, image.name(), &memory) orelse return;
+        if (std.mem.eql(u8, again, image.memory[0..image.len])) return;
+        @memcpy(image.memory[0..again.len], again);
+        image.len = again.len;
+        self.generation +%= 1;
+    }
+
     /// Taps the tag named in the folder's "field" file when that file changes.
     fn watchField(self: *Simulator, io: std.Io) void {
         if (self.folder.len == 0) return;
@@ -226,12 +254,20 @@ pub const Simulator = struct {
         var buffer: [64]u8 = undefined;
         const text = folder.readFile(io, field_file, &buffer) catch "";
         const wanted = std.mem.trim(u8, text, " \t\r\n");
-        if (std.mem.eql(u8, wanted, self.field_buffer[0..self.field_len])) return;
-        @memcpy(self.field_buffer[0..wanted.len], wanted);
-        self.field_len = wanted.len;
-        if (wanted.len == 0) return self.remove();
-        const index = self.find(wanted) orelse self.loadFile(io, folder, wanted) orelse return;
-        self.remove();
+        const is_known = std.mem.eql(u8, wanted, self.field_buffer[0..self.field_len]);
+        if (is_known and !self.is_awaited) return self.renew(io, folder);
+        if (!is_known) {
+            @memcpy(self.field_buffer[0..wanted.len], wanted);
+            self.field_len = wanted.len;
+            // The tag from before is gone, whether the next one is there or not.
+            self.remove();
+        }
+        self.is_awaited = false;
+        if (wanted.len == 0) return;
+        const index = self.find(wanted) orelse self.loadFile(io, folder, wanted) orelse {
+            self.is_awaited = true;
+            return;
+        };
         self.tap(index);
     }
 };
@@ -450,6 +486,46 @@ test "a folder without a tag to tap says what to change" {
     try directory.dir.writeFile(io, .{ .sub_path = "empty/field", .data = "new.tag" });
     try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
     try std.testing.expect(test_folder.problem() == null);
+}
+
+test "a tag that isn't there yet takes the last one away, and comes once it is whole" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var memory: [type2.max_bytes]u8 = undefined;
+    const image = type2.blank(.ntag213, .{ 4, 1, 2, 3, 4, 5, 6 }, &memory);
+    var hex: [type2.max_bytes * 3]u8 = undefined;
+    for (image, 0..) |byte, index| _ = try std.fmt.bufPrint(hex[index * 3 ..], "{X:0>2} ", .{byte});
+    const text = hex[0 .. image.len * 3];
+    try directory.dir.writeFile(io, .{ .sub_path = "a.tag", .data = text });
+    try directory.dir.writeFile(io, .{ .sub_path = "field", .data = "a.tag\n" });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    test_folder = .{};
+    test_folder.load(io, path_buffer[0..try directory.dir.realPath(io, &path_buffer)]);
+    const reader: Reader = .{ .simulated = &test_folder };
+    var out: [type2.max_bytes]u8 = undefined;
+    try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
+    try directory.dir.writeFile(io, .{ .sub_path = "field", .data = "b.tag" });
+    try std.testing.expectEqual(Change.left, (try reader.update(io)).?);
+    try std.testing.expectError(error.TagLost, reader.read(&out));
+    try std.testing.expectEqualStrings("b.tag", test_folder.awaited().?);
+    try std.testing.expectEqual(null, try reader.update(io));
+    // Half of it, then all of it.
+    try directory.dir.writeFile(io, .{ .sub_path = "b.tag", .data = text[0..90] });
+    try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
+    try std.testing.expectEqual(30, (try reader.read(&out)).len);
+    try std.testing.expect(test_folder.awaited() == null);
+    try std.testing.expectEqual(null, try reader.update(io));
+    try directory.dir.writeFile(io, .{ .sub_path = "b.tag", .data = text });
+    try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
+    try std.testing.expectEqualSlices(u8, image, try reader.read(&out));
+    // A whole one is written in memory only, and its file doesn't take that back.
+    try reader.writePage(4, .{ 1, 2, 3, 4 });
+    try std.testing.expectEqual(null, try reader.update(io));
+    try std.testing.expectEqual(1, (try reader.read(&out))[16]);
+    try directory.dir.deleteFile(io, "field");
+    try std.testing.expectEqual(Change.left, (try reader.update(io)).?);
 }
 
 test "taps and removals are reported once each" {

@@ -55,7 +55,7 @@ pub const View = enum { read, info, music, share, write, tap, kinds, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
 
-pub const Step = enum { waiting, same, read_only, reserved, too_small, unreadable, confirm, overwrite, writing, done, failed, removed, unknown };
+pub const Step = enum { waiting, same, read_only, reserved, partial, too_small, unreadable, confirm, overwrite, writing, done, failed, removed, unknown };
 
 /// The line at the bottom of Share, after a method has ended.
 pub const Note = enum { choose, no_reader, written, write_cancelled, write_unfinished, write_unknown, write_failed, card_read, card_unconfirmed, card_timeout, card_cancelled, card_failed };
@@ -257,7 +257,7 @@ fn messageLines(shown: content.Content, lines: *Lines) void {
 
 /// Whether NFC can write to a tag, in a word.
 fn accessOf(layout: type2.Layout) []const u8 {
-    return if (layout.read_only) "Read Only" else if (layout.is_reserved) "Not Writable" else "Writable";
+    return if (layout.read_only) "Read Only" else if (layout.is_reserved or layout.is_partial) "Not Writable" else "Writable";
 }
 
 /// A short summary of a message for the top line of Share.
@@ -638,6 +638,7 @@ pub const Nfc = struct {
             self.step = switch (err) {
                 error.ReadOnly => .read_only,
                 error.Reserved => .reserved,
+                error.Partial => .partial,
                 error.TooLarge => .too_small,
             };
             return;
@@ -1399,7 +1400,10 @@ pub const Nfc = struct {
                 ui.emptyState("There are no sample tags.", .{ .detail = ui.print("{s} QUBIX_NFC_SIM names the folder. New and Share work without tags.", .{problem}) }),
                 self.actions(ui, ""),
             }) else ui.add(.{
-                ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. With the simulated reader, T taps the next sample tag." }),
+                if (self.reader.simulated.awaited()) |name|
+                    ui.emptyState("The sample tag isn't there yet.", .{ .detail = ui.print("The file field names {s}. It is tapped as soon as the folder has it.", .{name}) })
+                else
+                    ui.emptyState("Hold a tag near the cap.", .{ .detail = "Reading leaves it unchanged. With the simulated reader, T taps the next sample tag." }),
                 self.actions(ui, ""),
             }),
         }
@@ -1627,6 +1631,7 @@ pub const Nfc = struct {
             .same => .{ "This tag already holds this message.", "Hold another one to write it there.", "Nothing to Write" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
             .reserved => .{ "NFC can't write to this tag safely.", "Some of its memory may be reserved.", "Not Written" },
+            .partial => .{ "Only a part of this tag is here.", "Its image ends too early.", "Not Written" },
             .too_small => .{ ui.print("It is {d} bytes, {s} holds {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not Written" },
             .unreadable => .{ "This tag can't be read.", "Hold it still, or try another.", "Not Written" },
             .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), if (self.is_rest) "It has the start of this message." else ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels." },

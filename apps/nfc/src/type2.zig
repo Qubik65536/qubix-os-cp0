@@ -191,6 +191,9 @@ pub const Layout = struct {
     /// The data area has lock bytes or reserved bytes in it, or a control block that makes no
     /// sense. Writing could change what must stay, so the tag is only read.
     is_reserved: bool = false,
+    /// The image ends before the data area or its lock bits do, as a file that was cut short does. What is
+    /// missing can't be planned or checked, so the tag is only read.
+    is_partial: bool = false,
     /// The lock bytes and reserved bytes.
     skipped: Bytes = .empty,
     ndef: ?Ndef,
@@ -253,6 +256,7 @@ pub fn read(memory: []const u8) Error!Layout {
         .data_size = data.len,
         .read_only = cc[3] & 0x0F != 0,
         .is_reserved = !map.is_sure or map.hasGap(stated_size),
+        .is_partial = memory.len < usedPages(memory) * page_size,
         .skipped = map.skipped,
         .ndef = null,
         .free_from = 0,
@@ -367,13 +371,14 @@ pub const Plan = struct {
     }
 };
 
-pub const PlanError = error{ ReadOnly, Reserved, TooLarge };
+pub const PlanError = error{ ReadOnly, Reserved, Partial, TooLarge };
 
-/// Plans writing a message to a tag that isn't read-only and keeps no bytes in its data area. It takes the place of a message that is
+/// Plans writing a message to a whole tag that isn't read-only and keeps no bytes in its data area. It takes the place of a message that is
 /// there and covers what is behind it: unless the layout isBlank, ask first.
 pub fn plan(memory: []const u8, layout: Layout, bytes: []const u8, result: *Plan) PlanError!void {
     if (layout.read_only) return error.ReadOnly;
     if (layout.is_reserved) return error.Reserved;
+    if (layout.is_partial) return error.Partial;
     if (layout.data_size - layout.free_from < 2 or bytes.len > room(layout)) return error.TooLarge;
     result.length = memory.len;
     @memcpy(result.image[0..memory.len], memory);
@@ -582,6 +587,29 @@ test "read-only and too small tags are refused and stay unchanged" {
     memory = blank(.ntag215, test_uid, &test_memory);
     memory[130 * page_size] = 0x01;
     try std.testing.expect((try read(memory)).read_only);
+}
+
+test "an image that ends too early is read but not written, and one with all that counts is" {
+    for ([_]struct { Chip, usize }{ .{ .ntag213, 41 }, .{ .ntag215, 131 }, .{ .ntag216, 227 } }) |case| {
+        const whole = blank(case[0], test_uid, &test_memory);
+        // Without the pages behind the lock bits, as a reader gives it.
+        for (data_start + 4..whole.len + 1) |length| {
+            const memory = whole[0..length];
+            const layout = try read(memory);
+            try std.testing.expectEqual(length < case[1] * page_size, layout.is_partial);
+            var bytes: [max_message]u8 = @splat('n');
+            const planned = plan(memory, layout, bytes[0..room(layout)], &test_plan);
+            if (layout.is_partial) {
+                try std.testing.expectError(error.Partial, planned);
+                continue;
+            }
+            try planned;
+            var written: [max_bytes]u8 = undefined;
+            @memcpy(written[0..length], memory);
+            applyPages(written[0..length], &test_plan, test_plan.count);
+            try std.testing.expect(test_plan.isDone(written[0..length]));
+        }
+    }
 }
 
 test "control blocks before the message are kept, and broken memory is refused" {
