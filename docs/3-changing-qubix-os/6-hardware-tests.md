@@ -706,7 +706,7 @@ The results are from Dec 22, 2026, over ADB with written key events.
 
 **What Changed Since Then**
 
-Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, step 6 the internet and 100 MB of storage, and steps 7, 8 and 10 the repository on a computer with a USB cable.
+Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, step 6 the internet and 100 MB of storage, and steps 7, 8, 10, 12 and 13 the repository on a computer with a USB cable.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
@@ -721,6 +721,10 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | 9 | Restart with Qubix OS as the default, and run `journalctl --user -b -u qubix.service`. | It starts as fast as before, and no `ExecStartPre` has failed. | |
 | 10 | Run `./qubix mirror --record short.mp4 --fps 1`, and end it at once with Ctrl+C. Do it again, and pull the cable instead. | The first command saves a short video that plays, or says that there was no picture. The second says that the device is gone, and keeps what it has. | |
 | 11 | Open nine apps, one after the other. | The ninth opens, and the one that you haven't used for longest is closed. | |
+| 12 | Run `./qubix push`. Then run `adb shell qubix launcher status`, and `sudo apt remove qubix-os` in the Terminal of the test copy. | The status says `Test Copy`, with `Next Boot` as before. The removal ends with a message, and the test copy goes on. | |
+| 13 | Run `./qubix push` again while the test copy runs, and pull the cable while the files are copied. | The launcher from before is on the screen and stays there. After another push the new test copy runs. | |
+| 14 | Run `qubix launcher set stock --now --help`. | It shows how the command is used, and nothing changes. | |
+| 15 | Run `mkfifo ~/recordings/feed.wav`, open Recorder, and delete that file again. | Recorder starts at once and doesn't list it. | |
 
 ## 16. The Battery Warning
 

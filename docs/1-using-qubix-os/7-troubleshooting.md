@@ -17,6 +17,7 @@ This page says what to do about what you see. Messages are written as the screen
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb`. |
 | There is no Qubix tile. | Restart the device, or type `qubix launcher open qubix` over SSH. |
 | The device starts with the stock launcher. | [Choose which one starts](1-install.md#choose-which-one-starts). |
+| `A test copy of Qubix OS runs, so the package stays` | Type `./qubix stop` on the computer that sent the test copy, or restart the device. Then [remove Qubix OS](1-install.md#remove) again. |
 | Qubix OS crashes. | It starts again by itself. After four times within a minute the stock launcher comes back and becomes the one that starts. `qubix launcher status` says when that was. |
 | You want to know why it crashed. | Type `journalctl --user -u qubix.service -e`, as your user. |
 | The screen stays empty or frozen. | Type `qubix launcher set stock --now` over ADB or SSH. If that doesn't help, restart the device. |
