@@ -1,0 +1,26 @@
+; dune test runs this: the kit's test of its C stubs, which the tests beside it replace. Stand-ins
+; take the place of the kit, which only the app links.
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/bindings/ocaml/qubix_stubs.c qubix_stubs.c))
+
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/bindings/ocaml/adapter_stand_ins.c adapter_stand_ins.c))
+
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/bindings/ocaml/adapter_unused.c adapter_unused.c))
+
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/bindings/ocaml/test_adapter.ml test_adapter.ml))
+
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/include/qubix.h qubix.h))
+
+(test
+ (name test_adapter)
+ (libraries qubix)
+ (foreign_stubs
+  (language c)
+  (names qubix_stubs adapter_stand_ins adapter_unused)
+  (extra_deps qubix.h)
+  (flags
+   (:standard -I.))))

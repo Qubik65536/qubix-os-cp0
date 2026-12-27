@@ -255,7 +255,8 @@ bool qubix_theme_builtin(uint32_t index, qubix_theme *theme);
 /* Reads a theme file. On a mistake it returns false and names it, such as "MissingRole". */
 bool qubix_theme_parse(const char *source, size_t length, qubix_theme *theme, const char **error, size_t *error_length);
 
-/* Dates. */
+/* Dates, from Jan 1, 1970 to Dec 31, 9999. Anything outside counts as the nearest of them, and so do
+ * numbers that are no day: 0, 0, 0 is Jan 1, 1970. */
 typedef struct {
     uint16_t year;
     uint8_t month, day;

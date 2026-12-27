@@ -5,10 +5,23 @@ const std = @import("std");
 const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 const weekdays = [_][]const u8{ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
+/// The years that a date has here. The last one is the last with four digits.
+const first_year = 1970;
+const last_year = 9999;
+
+fn daysInMonth(year: u16, month: u8) u8 {
+    return std.time.epoch.getDaysInMonth(year, @fromBackingInt(@intCast(month)));
+}
+
+/// A day from Jan 1, 1970 to Dec 31, 9999. What falls outside, or is no day at all, counts as the
+/// nearest one that is, so that every date can be printed.
 pub const Date = struct {
     year: u16 = 1970,
     month: u8 = 1,
     day: u8 = 1,
+
+    /// Dec 31, 9999, in days after Jan 1, 1970.
+    pub const last_day = 2_932_896;
 
     /// Parses 2026-12-18. A day that no calendar has, such as 2026-02-30, is an error.
     pub fn parse(text: []const u8) !Date {
@@ -18,15 +31,22 @@ pub const Date = struct {
             .month = std.fmt.parseInt(u8, parts.next() orelse "", 10) catch return error.InvalidDate,
             .day = std.fmt.parseInt(u8, parts.next() orelse "", 10) catch return error.InvalidDate,
         };
-        if (parts.next() != null or date.year < 1970 or date.year > 9999) return error.InvalidDate;
+        if (parts.next() != null or date.year < first_year or date.year > last_year) return error.InvalidDate;
         if (date.month < 1 or date.month > 12) return error.InvalidDate;
-        if (date.day < 1 or date.day > std.time.epoch.getDaysInMonth(date.year, @fromBackingInt(@intCast(date.month)))) return error.InvalidDate;
+        if (date.day < 1 or date.day > daysInMonth(date.year, date.month)) return error.InvalidDate;
         return date;
     }
 
-    /// The date some days after Jan 1, 1970.
+    /// This date, or the nearest one when its numbers are no day, as in a record of zeros from C.
+    pub fn nearest(self: Date) Date {
+        const year = std.math.clamp(self.year, first_year, last_year);
+        const month = std.math.clamp(self.month, 1, 12);
+        return .{ .year = year, .month = month, .day = std.math.clamp(self.day, 1, daysInMonth(year, month)) };
+    }
+
+    /// The date some days after Jan 1, 1970. After `last_day` it stays Dec 31, 9999.
     pub fn fromDays(days: u47) Date {
-        const year_day = (std.time.epoch.EpochDay{ .day = days }).calculateYearDay();
+        const year_day = (std.time.epoch.EpochDay{ .day = @min(days, last_day) }).calculateYearDay();
         const month_day = year_day.calculateMonthDay();
         return .{ .year = year_day.year, .month = month_day.month.numeric(), .day = @as(u8, month_day.day_index) + 1 };
     }
@@ -35,12 +55,14 @@ pub const Date = struct {
         // Sakamoto's method: each month shifts the weekday by a fixed amount, and January and
         // February count to the year before.
         const shifts = [_]u32{ 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-        const year: u32 = if (self.month < 3) self.year - 1 else self.year;
-        return weekdays[(year + year / 4 - year / 100 + year / 400 + shifts[self.month - 1] + self.day) % 7];
+        const date = self.nearest();
+        const year: u32 = if (date.month < 3) date.year - 1 else date.year;
+        return weekdays[(year + year / 4 - year / 100 + year / 400 + shifts[date.month - 1] + date.day) % 7];
     }
 
     pub fn print(self: Date, buffer: *[12]u8) []const u8 {
-        return std.fmt.bufPrint(buffer, "{s} {d}, {d}", .{ months[self.month - 1], self.day, self.year }) catch unreachable;
+        const date = self.nearest();
+        return std.fmt.bufPrint(buffer, "{s} {d}, {d}", .{ months[date.month - 1], date.day, date.year }) catch unreachable;
     }
 };
 
@@ -69,4 +91,23 @@ test "weekdays" {
 test "days since 1970" {
     try std.testing.expectEqual(Date{}, Date.fromDays(0));
     try std.testing.expectEqual(try Date.parse("2000-02-29"), Date.fromDays(11016));
+}
+
+test "the first and the last day, and what is outside of them, can be printed" {
+    var buffer: [12]u8 = undefined;
+    const last: Date = .{ .year = 9999, .month = 12, .day = 31 };
+    try std.testing.expectEqual(last, Date.fromDays(Date.last_day));
+    try std.testing.expectEqualStrings("Dec 31, 9999", last.print(&buffer));
+    try std.testing.expectEqualStrings("Friday", last.weekday());
+    for ([_]u47{ Date.last_day + 1, 2_932_906, std.math.maxInt(u32), std.math.maxInt(u47) }) |days| try std.testing.expectEqual(last, Date.fromDays(days));
+    // A record of zeros, and numbers that no calendar has.
+    const zeros: Date = .{ .year = 0, .month = 0, .day = 0 };
+    try std.testing.expectEqualStrings("Jan 1, 1970", zeros.print(&buffer));
+    try std.testing.expectEqualStrings("Thursday", zeros.weekday());
+    const most: Date = .{ .year = std.math.maxInt(u16), .month = 255, .day = 255 };
+    try std.testing.expectEqual(last, most.nearest());
+    try std.testing.expectEqualStrings("Dec 31, 9999", most.print(&buffer));
+    try std.testing.expectEqual(Date{ .year = 2026, .month = 2, .day = 28 }, (Date{ .year = 2026, .month = 2, .day = 30 }).nearest());
+    // A real day stays what it is.
+    for ([_]u47{ 0, 59, 11016, 20_805, Date.last_day - 1 }) |days| try std.testing.expectEqual(Date.fromDays(days), Date.fromDays(days).nearest());
 }

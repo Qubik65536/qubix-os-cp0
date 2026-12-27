@@ -43,9 +43,9 @@ static qubix_status status_of(value status) {
         .wifi = (uint8_t)Int_val(Field(status, 2)),
         .hour = (uint8_t)Int_val(Field(status, 3)),
         .minute = (uint8_t)Int_val(Field(status, 4)),
-        .year = (uint16_t)Int_val(Field(status, 5)),
-        .month = (uint8_t)Int_val(Field(status, 6)),
-        .day = (uint8_t)Int_val(Field(status, 7)),
+        .year = (uint16_t)nearest(Field(status, 5), 0, UINT16_MAX),
+        .month = (uint8_t)nearest(Field(status, 6), 0, UINT8_MAX),
+        .day = (uint8_t)nearest(Field(status, 7), 0, UINT8_MAX),
         .uptime = (uint32_t)Long_val(Field(status, 8)),
         .cap = (uint8_t)Int_val(Field(status, 9)),
         .plugged = Bool_val(Field(status, 10)),
@@ -313,13 +313,14 @@ value qubix_ml_theme_parse(value source) {
 }
 
 static qubix_date date_of(value date) {
-    return (qubix_date){(uint16_t)Int_val(Field(date, 0)), (uint8_t)Int_val(Field(date, 1)), (uint8_t)Int_val(Field(date, 2))};
+    return (qubix_date){(uint16_t)nearest(Field(date, 0), 0, UINT16_MAX), (uint8_t)nearest(Field(date, 1), 0, UINT8_MAX),
+                        (uint8_t)nearest(Field(date, 2), 0, UINT8_MAX)};
 }
 
 value qubix_ml_date_from_days(value days) {
     CAMLparam1(days);
     CAMLlocal1(date);
-    qubix_date converted = qubix_date_from_days((uint32_t)Long_val(days));
+    qubix_date converted = qubix_date_from_days((uint32_t)nearest(days, 0, UINT32_MAX));
     date = caml_alloc_tuple(3);
     Store_field(date, 0, Val_int(converted.year));
     Store_field(date, 1, Val_int(converted.month));
@@ -403,6 +404,8 @@ value qubix_ml_help_open(value unit) {
 
 value qubix_ml_spi_open(value path, value mode, value speed) {
     CAMLparam3(path, mode, speed);
+    /* The kit checks the mode too, but 256 would reach it as mode 0. */
+    if (nearest(mode, 0, 3) != Long_val(mode) || nearest(speed, 0, UINT32_MAX) != Long_val(speed)) CAMLreturn(Val_none);
     int32_t number = qubix_spi_open(String_val(path), caml_string_length(path), (uint8_t)Int_val(mode), (uint32_t)Long_val(speed));
     if (number < 0) CAMLreturn(Val_none);
     CAMLreturn(caml_alloc_some(Val_int(number)));

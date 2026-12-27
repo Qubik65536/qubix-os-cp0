@@ -329,7 +329,8 @@ type bitmap = int array
 
 external bitmap_parse : string -> bitmap option = "qubix_ml_bitmap_parse"
 
-(* Days after Jan 1, 1970, as a date. *)
+(* Days after Jan 1, 1970, as a date. Dates go up to Dec 31, 9999. Anything outside counts as the
+   nearest date, and so do numbers that are no day. *)
 external date_from_days : int -> date = "qubix_ml_date_from_days"
 external date_weekday : date -> string = "qubix_ml_date_weekday"
 
@@ -362,8 +363,8 @@ external example_done : unit -> unit = "qubix_ml_example_done"
 external open_help : unit -> unit = "qubix_ml_help_open"
 
 (* An SPI device of a cap, such as /dev/spidev0.1, by number: None when it can't be opened (not
-   Linux, the emulator without QUBIX_HARDWARE=real, no such device, another app has it, or a mode
-   other than 0 to 3). A transfer sends the bytes and puts what
+   Linux, the emulator without QUBIX_HARDWARE=real, no such device, another app has it, a mode
+   other than 0 to 3, or a speed that 32 bits can't hold). A transfer sends the bytes and puts what
    came back in their place, with chip select held. *)
 external spi_open : string -> mode:int -> speed_hz:int -> int option = "qubix_ml_spi_open"
 external spi_transfer : int -> bytes -> bool = "qubix_ml_spi_transfer"

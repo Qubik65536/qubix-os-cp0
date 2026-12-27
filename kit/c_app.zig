@@ -138,7 +138,8 @@ fn enumOf(comptime E: type, value: u32) ?E {
 }
 
 fn dateOf(date: Date) kit.Date {
-    return .{ .year = date.year, .month = std.math.clamp(date.month, 1, 12), .day = date.day };
+    // An app may give any numbers, such as a record of zeros.
+    return (kit.Date{ .year = date.year, .month = date.month, .day = date.day }).nearest();
 }
 
 fn fromStatus(status: Status) kit.widgets.DeviceStatus {
@@ -303,7 +304,8 @@ var environment: ?*const std.process.Environ.Map = null;
 var zone: kit.time.Zone = .utc;
 
 export fn qubix_local_time(seconds: i64) DateTime {
-    const local = zone.local(seconds);
+    // Up to the last date there is. Before 1970 an offset may still lead into it.
+    const local = zone.local(std.math.clamp(seconds, -std.time.s_per_day, (kit.Date.last_day + 1) * std.time.s_per_day - 1));
     return .{ .year = local.year, .month = local.month, .day = local.day, .hour = local.hour, .minute = local.minute, .second = local.second };
 }
 
@@ -2150,6 +2152,27 @@ test "a list that gets shorter and longer again through the C interface shows th
         try std.testing.expectEqual(list.selected, state.selected);
         try std.testing.expectEqual(list.top, state.top);
         try std.testing.expectEqual(list.first(18), qubix_list_first(&state, 18));
+    }
+}
+
+test "every date that comes through the C interface can be printed" {
+    var buffer: [12]u8 = undefined;
+    var length: usize = 0;
+    for ([_]u32{ 0, 2_932_896, 2_932_897, 2_932_906, std.math.maxInt(u32) }) |days| {
+        const date = qubix_date_from_days(days);
+        const printed = buffer[0..qubix_date_print(date, &buffer)];
+        try std.testing.expectEqualStrings(if (days == 0) "Jan 1, 1970" else "Dec 31, 9999", printed);
+        const name = qubix_date_weekday(date, &length);
+        try std.testing.expectEqualStrings(if (days == 0) "Thursday" else "Friday", name[0..length]);
+    }
+    const zeros: Date = .{ .year = 0, .month = 0, .day = 0 };
+    try std.testing.expectEqualStrings("Jan 1, 1970", buffer[0..qubix_date_print(zeros, &buffer)]);
+    const name = qubix_date_weekday(zeros, &length);
+    try std.testing.expectEqualStrings("Thursday", name[0..length]);
+    try std.testing.expectEqual(1970, fromStatus(std.mem.zeroes(Status)).date.year);
+    for ([_]i64{ std.math.minInt(i64), -1, std.math.maxInt(i64) }) |seconds| {
+        const local = qubix_local_time(seconds);
+        try std.testing.expectEqual(@as(u16, if (seconds < 0) 1970 else 9999), local.year);
     }
 }
 

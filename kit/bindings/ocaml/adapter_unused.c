@@ -1,0 +1,38 @@
+/* The functions of the kit that qubix_stubs.c names and test_adapter.ml never calls, so that the test links without the kit.
+ * They are in a file of their own, as they don't have the types that qubix.h gives them. When the linker misses one, add it. */
+#include <stdlib.h>
+
+#define UNUSED(name) void name(void) { abort(); }
+
+UNUSED(qubix_background) UNUSED(qubix_bitmap_parse) UNUSED(qubix_blend_pixel) UNUSED(qubix_canvas_scale) UNUSED(qubix_clear)
+UNUSED(qubix_clipboard_read) UNUSED(qubix_clipboard_write) UNUSED(qubix_config_path) UNUSED(qubix_element_alignment)
+UNUSED(qubix_element_at) UNUSED(qubix_element_background) UNUSED(qubix_element_border) UNUSED(qubix_element_border_bottom)
+UNUSED(qubix_element_border_top) UNUSED(qubix_element_border_width) UNUSED(qubix_element_center) UNUSED(qubix_element_child)
+UNUSED(qubix_element_clip) UNUSED(qubix_element_color) UNUSED(qubix_element_corners) UNUSED(qubix_element_disabled)
+UNUSED(qubix_element_ellipsis) UNUSED(qubix_element_fill_height) UNUSED(qubix_element_fill_width) UNUSED(qubix_element_font)
+UNUSED(qubix_element_gap) UNUSED(qubix_element_grow) UNUSED(qubix_element_height) UNUSED(qubix_element_justify)
+UNUSED(qubix_element_padding) UNUSED(qubix_element_padding_bottom) UNUSED(qubix_element_padding_left) UNUSED(qubix_element_padding_right)
+UNUSED(qubix_element_padding_top) UNUSED(qubix_element_padding_x) UNUSED(qubix_element_padding_y) UNUSED(qubix_element_selectable)
+UNUSED(qubix_element_selectable_tile) UNUSED(qubix_element_width) UNUSED(qubix_element_width_percent) UNUSED(qubix_element_wrap)
+UNUSED(qubix_example_done) UNUSED(qubix_example_name) UNUSED(qubix_field_close) UNUSED(qubix_field_composing) UNUSED(qubix_field_draw)
+UNUSED(qubix_field_hints) UNUSED(qubix_field_key) UNUSED(qubix_field_label) UNUSED(qubix_field_leave) UNUSED(qubix_field_open)
+UNUSED(qubix_field_set_text) UNUSED(qubix_field_text) UNUSED(qubix_fill) UNUSED(qubix_fill_polygon) UNUSED(qubix_frame_size)
+UNUSED(qubix_help_open) UNUSED(qubix_hint_bar) UNUSED(qubix_icon) UNUSED(qubix_icon_count) UNUSED(qubix_icon_name) UNUSED(qubix_image)
+UNUSED(qubix_limit_reached) UNUSED(qubix_line_height) UNUSED(qubix_list_first) UNUSED(qubix_list_item) UNUSED(qubix_list_key)
+UNUSED(qubix_list_move_by) UNUSED(qubix_local_time) UNUSED(qubix_nav) UNUSED(qubix_rect_contains) UNUSED(qubix_spi_close)
+UNUSED(qubix_spi_transfer) UNUSED(qubix_state_path) UNUSED(qubix_stroke) UNUSED(qubix_stroke_corners) UNUSED(qubix_tabs_key_with)
+UNUSED(qubix_tabs_next) UNUSED(qubix_text) UNUSED(qubix_text_field) UNUSED(qubix_text_height) UNUSED(qubix_text_measure)
+UNUSED(qubix_text_width) UNUSED(qubix_theme_builtin) UNUSED(qubix_theme_count) UNUSED(qubix_theme_name) UNUSED(qubix_theme_parse)
+UNUSED(qubix_tile) UNUSED(qubix_title_bar) UNUSED(qubix_title_bar_status) UNUSED(qubix_ui_accordion) UNUSED(qubix_ui_add)
+UNUSED(qubix_ui_alert) UNUSED(qubix_ui_badge) UNUSED(qubix_ui_begin) UNUSED(qubix_ui_bitmap) UNUSED(qubix_ui_box) UNUSED(qubix_ui_button)
+UNUSED(qubix_ui_checkbox) UNUSED(qubix_ui_choice) UNUSED(qubix_ui_column) UNUSED(qubix_ui_description_list) UNUSED(qubix_ui_dialog)
+UNUSED(qubix_ui_dialog_box) UNUSED(qubix_ui_empty_state) UNUSED(qubix_ui_end) UNUSED(qubix_ui_form_field) UNUSED(qubix_ui_help)
+UNUSED(qubix_ui_hint) UNUSED(qubix_ui_icon) UNUSED(qubix_ui_input) UNUSED(qubix_ui_input_with) UNUSED(qubix_ui_key_badge)
+UNUSED(qubix_ui_list_row) UNUSED(qubix_ui_list_row_with) UNUSED(qubix_ui_list_window_with) UNUSED(qubix_ui_menu)
+UNUSED(qubix_ui_notification) UNUSED(qubix_ui_own_help) UNUSED(qubix_ui_pages) UNUSED(qubix_ui_paint) UNUSED(qubix_ui_pair)
+UNUSED(qubix_ui_popover) UNUSED(qubix_ui_progress) UNUSED(qubix_ui_radio) UNUSED(qubix_ui_rating) UNUSED(qubix_ui_root)
+UNUSED(qubix_ui_row) UNUSED(qubix_ui_screen) UNUSED(qubix_ui_select) UNUSED(qubix_ui_selected_role) UNUSED(qubix_ui_sheet)
+UNUSED(qubix_ui_skeleton) UNUSED(qubix_ui_slider) UNUSED(qubix_ui_slider_value) UNUSED(qubix_ui_spacer) UNUSED(qubix_ui_spinner)
+UNUSED(qubix_ui_split_view) UNUSED(qubix_ui_status) UNUSED(qubix_ui_stepper) UNUSED(qubix_ui_steps) UNUSED(qubix_ui_table)
+UNUSED(qubix_ui_tabs) UNUSED(qubix_ui_tabs_with) UNUSED(qubix_ui_text) UNUSED(qubix_ui_tile) UNUSED(qubix_ui_title)
+UNUSED(qubix_ui_toggle_switch) UNUSED(qubix_use_view) UNUSED(qubix_wallpaper)

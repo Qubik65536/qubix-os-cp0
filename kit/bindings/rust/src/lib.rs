@@ -548,7 +548,8 @@ pub fn parse_theme(source: &str) -> Result<Theme, &'static str> {
 }
 
 impl Date {
-    /// The day that is this many days after Jan 1, 1970.
+    /// The day that is this many days after Jan 1, 1970. Dates go up to Dec 31, 9999. Anything
+    /// outside counts as the nearest date, and so do numbers that are no day.
     pub fn from_days(days: u32) -> Date {
         unsafe { qubix_date_from_days(days) }
     }

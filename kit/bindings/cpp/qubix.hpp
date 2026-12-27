@@ -191,7 +191,8 @@ inline ParsedTheme parse_theme(std::string_view source) {
     return parsed;
 }
 
-/// days after Jan 1, 1970.
+/// days after Jan 1, 1970. Dates go up to Dec 31, 9999. Anything outside counts as the nearest date,
+/// and so do numbers that are no day.
 inline Date date_from_days(uint32_t days) { return qubix_date_from_days(days); }
 inline std::string_view weekday(Date date) {
     size_t length = 0;
