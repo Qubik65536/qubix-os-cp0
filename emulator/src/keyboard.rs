@@ -66,7 +66,7 @@ impl KeyState {
 }
 
 /// Puts the modifiers in front of a key name, in the order the protocol reads them:
-/// `ctrl+alt+shift+sym+a`.
+/// `ctrl+alt+shift+sym+a`. `fn+` stands right before the key already.
 fn with_modifiers(mut name: String, ctrl: bool, alt: bool, shift: bool, sym: bool) -> String {
     for (prefix, is_down) in [("sym+", sym), ("shift+", shift), ("alt+", alt), ("ctrl+", ctrl)] {
         if is_down {
@@ -198,17 +198,16 @@ fn shifted_digit(base: &str) -> Option<char> {
 }
 
 /// The key name that an action produces with these modifiers. A modifier produces none. Fn with
-/// a named key that has nothing on the Fn layer, such as Tab, keeps the Fn: `fn+tab`. Shift
+/// a key that has nothing on the Fn layer, such as Tab or R, keeps the Fn: `fn+tab`, `fn+r`. Shift
 /// is sent as `shift+`, and the app types a letter with it as its capital. Sym is sent as
 /// `sym+` with the character of its layer, such as `sym+!`, as the device reports it.
 pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String> {
     let Input(base, function, symbol) = action else {
         return None;
     };
-    let name = if modifiers.function && !function.is_empty() {
+    let is_on_layer = modifiers.function && !function.is_empty();
+    let name = if is_on_layer {
         function.to_string()
-    } else if modifiers.function && base.len() > 1 {
-        format!("fn+{base}")
     } else if modifiers.symbol && !symbol.is_empty() {
         symbol.to_string()
     } else if let (true, Some(typed)) = (modifiers.shift, shifted_digit(base)) {
@@ -216,6 +215,7 @@ pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String>
     } else {
         base.to_string()
     };
+    let name = if modifiers.function && !is_on_layer { format!("fn+{name}") } else { name };
     Some(with_modifiers(name, modifiers.ctrl, modifiers.alt, modifiers.shift, modifiers.symbol))
 }
 
@@ -260,7 +260,11 @@ pub fn from_both(
     let on_device = keys.iter().find(|key| matches!(key.action, Input(own, ..) if own == base));
     match on_device {
         Some(on_device) => key_name(on_device.action, all),
-        // The device has it on a layer of its own, such as an arrow, or not at all.
+        // The device has it on a layer of its own, such as an arrow, or not at all. Fn stays with a character, as it does
+        // there: see keepsFunction in kit/keyboard.zig.
+        None if all.function && base.len() == 1 => {
+            Some(with_modifiers(format!("fn+{base}"), all.ctrl, all.alt, all.shift, all.symbol))
+        }
         None => Some(with_modifiers(base, all.ctrl, all.alt, all.shift, all.symbol)),
     }
 }
@@ -281,7 +285,7 @@ pub fn modifiers_line(modifiers: StickyModifiers) -> String {
 /// A key name without its modifiers: `ctrl+shift+a` is `a`. A `+` alone is a key.
 pub fn without_modifiers(name: &str) -> &str {
     let mut name = name;
-    for prefix in ["ctrl+", "alt+", "shift+", "sym+"] {
+    for prefix in ["ctrl+", "alt+", "shift+", "sym+", "fn+"] {
         if name.len() > prefix.len() {
             name = name.strip_prefix(prefix).unwrap_or(name);
         }
@@ -290,9 +294,10 @@ pub fn without_modifiers(name: &str) -> &str {
 }
 
 /// A key name for a list that others may see: a key that types says only that it does. With Ctrl or
-/// Alt it is a command, and shows.
+/// Alt it is a command, and shows. So does Fn+Space, but not Fn with a letter, as a form types that letter.
 pub fn without_character(name: &str) -> &str {
-    let types = matches!(without_modifiers(name), "space") || without_modifiers(name).chars().count() == 1;
+    let key = without_modifiers(name);
+    let types = key.chars().count() == 1 || (key == "space" && !name.contains("fn+"));
     if types && !name.starts_with("ctrl+") && !name.starts_with("alt+") { "Character" } else { name }
 }
 
@@ -347,7 +352,12 @@ mod tests {
         assert_eq!(key_name(Modify(Modifier::Fn), function), None);
         assert_eq!(key_name(named("tab"), function).as_deref(), Some("fn+tab"));
         assert_eq!(key_name(named("space"), function).as_deref(), Some("fn+space"));
-        assert_eq!(key_name(named("g"), function).as_deref(), Some("g"));
+        // The keys with nothing on their Fn layer keep the Fn, as Linux says it on the device.
+        for name in ["r", "t", "y", "g", "v"] {
+            assert_eq!(key_name(named(name), function), Some(format!("fn+{name}")));
+        }
+        assert_eq!(key_name(named("r"), StickyModifiers { shift: true, ..function }).as_deref(), Some("shift+fn+r"));
+        assert_eq!(key_name(named("r"), StickyModifiers { symbol: true, ..function }).as_deref(), Some("sym+fn+-"));
     }
 
     #[test]
@@ -381,6 +391,10 @@ mod tests {
         let name = |key, typed, host, clicked| from_both(&keys, key, typed, host, clicked);
         assert_eq!(name("h", Some("h"), none, function).as_deref(), Some("help"));
         assert_eq!(name("tab", None, none, function).as_deref(), Some("fn+tab"));
+        assert_eq!(name("r", Some("r"), none, function).as_deref(), Some("fn+r"));
+        assert_eq!(name("v", Some("V"), shift, function).as_deref(), Some("shift+fn+v"));
+        assert_eq!(name("[", Some("["), none, function).as_deref(), Some("fn+["));
+        assert_eq!(name("up", None, none, function).as_deref(), Some("up"));
         assert_eq!(name("1", Some("1"), none, shift).as_deref(), Some("shift+!"));
         assert_eq!(name("a", Some("a"), none, symbol).as_deref(), Some("sym+;"));
         assert_eq!(name("a", Some("a"), none, shift).as_deref(), Some("shift+a"));
@@ -397,7 +411,7 @@ mod tests {
 
     #[test]
     fn a_list_names_no_character_that_was_typed() {
-        for name in ["a", "shift+a", "sym+!", "+", "shift++", "space", "shift+space"] {
+        for name in ["a", "shift+a", "sym+!", "+", "shift++", "space", "shift+space", "fn+r", "shift+fn+r", "fn++"] {
             assert_eq!(without_character(name), "Character", "{name}");
         }
         for name in ["enter", "shift+tab", "ctrl+c", "alt+x", "f1", "up", "backspace", "fn+space"] {
@@ -414,5 +428,7 @@ mod tests {
         assert_eq!(without_modifiers("shift++"), "+");
         assert_eq!(find(&keys, "sym+!"), find(&keys, "1"));
         assert_eq!(without_modifiers("sym++"), "+");
+        // The key on the skin still goes down with it.
+        assert_eq!(find(&keys, "fn+r"), find(&keys, "r"));
     }
 }

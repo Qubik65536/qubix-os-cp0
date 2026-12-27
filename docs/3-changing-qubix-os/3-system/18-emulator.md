@@ -9,7 +9,8 @@ Source: [emulator](../../../emulator/src).
 
 - It shows the device alone, without a window frame. Click its keys, or use the keys of your computer.
 - Everything else is in the [side panel](#the-side-panel).
-- A clicked Shift, Ctrl, Alt, Fn or Sym counts for the next key of your keyboard too, and for a clicked one.
+- A clicked Shift, Ctrl, Alt, Fn or Sym counts for the next key of your keyboard too, and for a clicked one. Fn with a letter that has nothing on the Fn
+  layer, such as R, reaches the app as Fn with R, as on the device.
 - It runs on macOS, Linux and Windows. [The ./qubix Command](../../2-making-apps/06-qubix-command.md#try-qubix-os-in-the-emulator) says how to start it, and
   [Build and Test](../1-build-and-test.md#desktop-builds) how to build it by hand.
 - The [browser catalogue](#browser-catalogue) shows the same screens without any program.

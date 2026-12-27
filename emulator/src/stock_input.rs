@@ -222,6 +222,7 @@ mod tests {
         assert_eq!(codes("shift++"), Some(vec![LEFT_SHIFT, 13]));
         assert_eq!(codes("up"), Some(vec![103]));
         assert_eq!(codes("fn+tab"), Some(vec![15]));
+        assert_eq!(codes("fn+r"), Some(vec![19]));
         assert_eq!(codes("sym+!"), Some(vec![LEFT_SHIFT, 2]));
         assert_eq!(codes("sym+f"), Some(vec![33]));
         assert_eq!(codes("warp"), None);
