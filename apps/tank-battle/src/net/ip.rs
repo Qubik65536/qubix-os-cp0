@@ -4,7 +4,7 @@
 //!
 //! The packets aren't encrypted by the game. Tailscale encrypts them, a plain network doesn't. They hold nothing but tanks.
 
-use super::packet::Packet;
+use super::packet::{self, Foreign, Packet};
 use super::transport::{News, Pace, Transport};
 use std::io::{ErrorKind, Read};
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
@@ -240,15 +240,18 @@ pub struct Found {
     pub is_duel: bool,
 }
 
-/// Receives without waiting. None when nothing is there.
-fn receive(socket: &UdpSocket) -> Option<(Packet, Vec<u8>, SocketAddr)> {
+/// Receives without waiting. None when nothing is there. A packet of another version comes without its content.
+fn receive(socket: &UdpSocket) -> Option<(Option<Packet>, Vec<u8>, SocketAddr)> {
     let mut buffer = [0; 2 * super::packet::MAX];
     for _ in 0..MOST_AT_ONCE {
         match socket.recv_from(&mut buffer) {
-            Ok((length, from)) => match Packet::decode(&buffer[..length]) {
-                Some(packet) => return Some((packet, buffer[..length].to_vec(), from)),
-                None => continue,
-            },
+            Ok((length, from)) => {
+                let bytes = &buffer[..length];
+                let packet = Packet::decode(bytes);
+                if packet.is_some() || packet::foreign(bytes).is_some() {
+                    return Some((packet, bytes.to_vec(), from));
+                }
+            }
             // A device that refused an earlier packet says so here.
             Err(error) if error.kind() != ErrorKind::WouldBlock => continue,
             Err(_) => return None,
@@ -291,7 +294,7 @@ impl Search {
     /// Takes the answers.
     pub fn listen(&mut self) {
         while let Some((packet, _, address)) = receive(&self.socket) {
-            let Packet::Here { mode, name, .. } = packet else { continue };
+            let Some(Packet::Here { mode, name, .. }) = packet else { continue };
             // This computer answers from two addresses.
             let is_double = address.ip().is_loopback()
                 && self.found.iter().any(|(found, _)| found.address != address && found.name == name);
@@ -334,6 +337,8 @@ pub struct Ip {
     socket: UdpSocket,
     /// The other player. A host has none until someone joins.
     other: Option<SocketAddr>,
+    /// Someone with another version of the game, who asked last and has to hear that.
+    refused: Option<SocketAddr>,
     /// Since when nothing could be sent, and why.
     blocked: Option<(Instant, String)>,
     /// What a host answers to those who look for one.
@@ -344,7 +349,7 @@ pub struct Ip {
 
 impl Ip {
     fn on(socket: UdpSocket) -> Ip {
-        Ip { socket, other: None, blocked: None, here: None, last_answer: None, has_opened: false }
+        Ip { socket, other: None, refused: None, blocked: None, here: None, last_answer: None, has_opened: false }
     }
 
     /// Waits for a guest.
@@ -377,7 +382,7 @@ impl Transport for Ip {
 
     fn send(&mut self, bytes: &[u8]) -> bool {
         // A packet that is lost, here or on the way, is made up for by the next one. Only when all are, something is wrong.
-        if let Some(to) = self.other {
+        if let Some(to) = self.other.or(self.refused) {
             match self.socket.send_to(bytes, to) {
                 Err(error) if !is_passing(&error) => {
                     let since = self.blocked.take().map_or_else(Instant::now, |(since, _)| since);
@@ -394,20 +399,26 @@ impl Transport for Ip {
         if !std::mem::replace(&mut self.has_opened, true) {
             return Some(News::Open);
         }
-        if self.blocked.as_ref().is_some_and(|(since, _)| since.elapsed() >= BLOCKED) {
+        // A host goes on waiting, whatever became of its word to somebody with another version.
+        if self.other.is_some() && self.blocked.as_ref().is_some_and(|(since, _)| since.elapsed() >= BLOCKED) {
             return self.blocked.take().map(|(_, why)| News::Closed(why));
         }
         while let Some((packet, bytes, from)) = receive(&self.socket) {
             match (&packet, self.other, &self.here) {
-                (Packet::Find, None, Some(here)) => {
+                (None, None, _) if packet::foreign(&bytes) == Some(Foreign::Join) => {
+                    self.refused = Some(from);
+                    return Some(News::Heard(bytes));
+                }
+                (Some(Packet::Find), None, Some(here)) => {
                     if self.last_answer.is_none_or(|last| last.elapsed() >= ANSWER_EVERY) {
                         let _ = self.socket.send_to(here, from);
                         self.last_answer = Some(Instant::now());
                     }
                 }
                 // The first one who joins is the other player. After that nobody else gets in.
-                (Packet::Join { .. }, None, _) => {
+                (Some(Packet::Join { .. }), None, _) => {
                     self.other = Some(from);
+                    self.blocked = None;
                     return Some(News::Heard(bytes));
                 }
                 (_, Some(other), _) if other == from => return Some(News::Heard(bytes)),
@@ -464,7 +475,7 @@ pub mod tests {
         let mut stranger = Ip::join(address).unwrap();
         assert_eq!(guest.next(), Some(News::Open));
         guest.send(b"something else");
-        let join = |token: u16| Packet::Join { token };
+        let join = |token: u16| Packet::Join { token, after: None };
         guest.send(&join(7).encode());
         assert_eq!(soon(|| host.next()), News::Heard(join(7).encode()));
         // Nobody else gets a word in.

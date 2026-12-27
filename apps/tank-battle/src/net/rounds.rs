@@ -1,6 +1,7 @@
 //! A game in rounds, for the radio and infrared, which can't carry a battle that runs all the time. Both players plan
-//! six orders of half a second each. When each device has both plans, it plays them. So a game needs one short packet
-//! from each side for three seconds of battle, and none at all while a player thinks.
+//! six orders of half a second each. A device plays them when it has both plans, and knows that the other side has its
+//! own. So nobody goes on alone after a lost packet, and a game needs one short packet from each side for three seconds of
+//! battle, and none at all while a player thinks.
 //!
 //! Over the radio every packet is answered by the program that sends it, up to four tries. Over infrared nobody does that,
 //! so here a packet goes out again and again until the other side says that it has it. Both stop after a while, and go on
@@ -22,9 +23,14 @@ const TRIES: u32 = 30;
 /// An answer waits until the light of the packet has ended.
 const ANSWER_MS: i32 = 60;
 const MAX_ELAPSED_MS: u32 = 250;
-/// A player waits for the other one's plan for so long. The word that somebody has left may be lost, or may not go out
-/// at all, as the radio has to keep its pace. It is shorter than the time after which the relay ends by itself.
+/// So long a player may plan when the other one's plan is there. The word that somebody has left may be lost, or may not
+/// go out at all, as the radio has to keep its pace, so the game ends on both sides by itself.
 pub const PATIENCE_MS: u32 = 2 * 60 * 1000;
+/// A plan from the last moment has so much longer to arrive.
+const SENDING_MS: u32 = PATIENCE_MS + 20_000;
+/// The one who waits stays until no plan can come any more. Its clock may have begun a round before that of the other
+/// one. It is shorter than the time after which the relay ends by itself.
+const WAITING_MS: u32 = PATIENCE_MS + 30_000;
 
 pub type Orders = [Order; ROUND_ORDERS];
 
@@ -32,7 +38,7 @@ pub type Orders = [Order; ROUND_ORDERS];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Planning,
-    /// The plan is on its way.
+    /// The plan is on its way, and the other side may not have it.
     Sending,
     /// The other side has the plan, and still thinks.
     Waiting,
@@ -62,7 +68,7 @@ pub struct Rounds {
     /// The round whose plan a radio has now.
     on_its_way: Option<u16>,
     has_stopped: bool,
-    /// How long one player has a plan and the other one hasn't.
+    /// How long one side has had the plan of the other one without playing it.
     waited_ms: u32,
     /// A round whose plan has to be answered, and when.
     answer: Option<(u16, i32)>,
@@ -136,18 +142,30 @@ impl Rounds {
         self.theirs.is_some()
     }
 
-    /// How long the one who has a plan still waits for the other one.
+    pub fn waited_ms(&self) -> u32 {
+        self.waited_ms
+    }
+
+    /// How long the game still waits here before it ends.
     pub fn patience_ms(&self) -> u32 {
-        PATIENCE_MS.saturating_sub(self.waited_ms)
+        let most = match self.phase() {
+            Phase::Sending => SENDING_MS,
+            Phase::Waiting => WAITING_MS,
+            _ => PATIENCE_MS,
+        };
+        most.saturating_sub(self.waited_ms)
     }
 
     pub fn problem(&self) -> Option<&'static str> {
         if self.has_diverged {
-            Some("The two games no longer agree. Please start a new one.")
-        } else if self.phase() == Phase::Waiting && self.patience_ms() == 0 {
-            Some("No plan came for 2 minutes. The other player may have left.")
-        } else {
-            None
+            return Some("The two games no longer agree. Please start a new one.");
+        }
+        match self.phase() {
+            _ if self.patience_ms() > 0 => None,
+            Phase::Planning => Some("The other player waited for 2 minutes, and no plan came from you."),
+            Phase::Sending => Some("Your plan didn't arrive in time. The other player may have left."),
+            Phase::Waiting => Some("No plan came in time. The other player may have left."),
+            Phase::Playing | Phase::Over => None,
         }
     }
 
@@ -204,7 +222,6 @@ impl Rounds {
         self.mine = Some(orders);
         self.outbox.push_back(packet::Round { number: self.number, orders, check: self.check });
         self.retry();
-        self.begin();
         true
     }
 
@@ -219,6 +236,7 @@ impl Rounds {
     pub fn repeat_first(&mut self) {
         if let (0, Some(orders), None, true) = (self.number, self.mine, &self.theirs, self.outbox.is_empty()) {
             self.outbox.push_back(packet::Round { number: 0, orders, check: self.check });
+            self.waited_ms = 0;
             self.retry();
         }
     }
@@ -227,8 +245,9 @@ impl Rounds {
         self.has_diverged |= check != self.check;
     }
 
+    /// Plays the round once both sides have both plans.
     fn begin(&mut self) {
-        if self.playing.is_none() && self.mine.is_some() && self.theirs.is_some() {
+        if self.playing.is_none() && self.mine.is_some() && self.theirs.is_some() && self.outbox.is_empty() {
             self.playing = Some(0);
             self.due = 0;
         }
@@ -240,6 +259,7 @@ impl Rounds {
             // What the radio says about that packet comes later, and is for no other one.
             self.on_its_way = None;
             self.retry();
+            self.begin();
         }
     }
 
@@ -248,9 +268,7 @@ impl Rounds {
             self.answer = Some((round.number, ANSWER_MS));
         }
         // They can only plan a round when they have what I did in the one before.
-        if let Some(before) = round.number.checked_sub(1) {
-            self.confirm(before);
-        }
+        self.confirm(round.number.wrapping_sub(1));
         if round.number == self.number && self.theirs.is_none() {
             self.theirs = Some(round.orders);
             self.compare(round.check);
@@ -264,11 +282,17 @@ impl Rounds {
         self.confirm(number);
     }
 
+    /// The other side has played this battle to its end, so it has every plan of mine.
+    pub fn hear_end(&mut self) {
+        self.confirm(self.number);
+    }
+
     /// The other side has the plan of that round. A plan that it has shown to have by its own next one is done already.
     pub fn delivered(&mut self, number: u16) {
         if self.on_its_way == Some(number) {
             self.outbox.pop_front();
             self.on_its_way = None;
+            self.begin();
         }
     }
 
@@ -335,10 +359,11 @@ impl Rounds {
         if let Some((_, wait)) = &mut self.answer {
             *wait -= elapsed as i32;
         }
-        if self.phase() == Phase::Waiting || self.phase() == Phase::Planning && self.is_other_ready() {
-            self.waited_ms += elapsed;
+        match self.phase() {
+            Phase::Playing | Phase::Over => {}
+            phase => self.waited_ms += if phase == Phase::Waiting || self.is_other_ready() { elapsed } else { 0 },
         }
-        let (Some(mine), Some(theirs)) = (self.mine, self.theirs) else { return };
+        let (Some(mine), Some(theirs), Some(_)) = (self.mine, self.theirs, self.playing) else { return };
         self.due += elapsed * STEPS_PER_SECOND;
         while self.due >= 1000 {
             self.due -= 1000;
@@ -493,15 +518,19 @@ mod tests {
         guest.hear(&host.next_packet().unwrap());
         host.delivered(0);
         let mut waited = 0;
-        while host.problem().is_none() {
-            assert_eq!(host.patience_ms(), guest.patience_ms());
+        while guest.problem().is_none() {
+            assert!(host.problem().is_none());
             host.tick(100, &mut |_| ());
             guest.tick(100, &mut |_| ());
             waited += 100;
         }
         assert_eq!(waited, PATIENCE_MS);
-        // The other one can still plan, and hears that nobody is there.
-        assert!(guest.problem().is_none() && guest.commit());
+        // The one who waits stays a little longer, for a plan from the last moment.
+        while host.problem().is_none() {
+            host.tick(100, &mut |_| ());
+            waited += 100;
+        }
+        assert_eq!(waited, WAITING_MS);
         // The next round starts anew.
         let [mut host, mut guest] = pair(Mode::Duel, false);
         host.commit();
@@ -510,8 +539,58 @@ mod tests {
         guest.tick(200, &mut |_| ());
         assert_eq!(guest.patience_ms(), PATIENCE_MS - 200);
         guest.commit();
+        guest.next_packet();
+        guest.delivered(0);
         (0..40).for_each(|_| guest.tick(100, &mut |_| ()));
         assert_eq!((guest.number(), guest.patience_ms()), (2, PATIENCE_MS));
+    }
+
+    #[test]
+    fn nobody_plays_a_round_before_the_other_side_has_the_plan() {
+        for repeats in [false, true] {
+            let [mut host, mut guest] = pair(Mode::Duel, repeats);
+            host.commit();
+            guest.hear(&host.next_packet().unwrap());
+            (0..PATIENCE_MS / 100 - 1).for_each(|_| guest.tick(100, &mut |_| ()));
+            // In the last moment, and nobody is there any more. Enter doesn't change that.
+            assert!(guest.problem().is_none() && guest.commit());
+            let mut waited = PATIENCE_MS - 100;
+            while guest.problem().is_none() {
+                assert_eq!((guest.phase(), guest.number(), guest.battle().steps()), (Phase::Sending, 1, 0));
+                if guest.next_packet().is_some() && !repeats {
+                    guest.lost(0);
+                }
+                guest.retry();
+                guest.tick(100, &mut |_| ());
+                waited += 100;
+            }
+            assert!(waited == SENDING_MS && waited < WAITING_MS);
+        }
+    }
+
+    #[test]
+    fn a_game_goes_on_when_the_number_of_a_round_starts_over() {
+        let mut games = pair(Mode::Coop, false);
+        games.iter_mut().for_each(|game| game.number = u16::MAX);
+        for number in [u16::MAX, 0, 1] {
+            games.iter_mut().for_each(|game| assert!(game.commit()));
+            let plans = games.each_mut().map(|game| game.next_packet().unwrap());
+            assert!(plans.iter().all(|plan| plan.number == number));
+            games[1].hear(&plans[0]);
+            games[0].hear(&plans[1]);
+            // The first side hears nothing of its plan, until the next one of the other side says it.
+            games[1].delivered(number);
+            (0..40).for_each(|_| games[1].tick(100, &mut |_| ()));
+            assert!(games[1].commit());
+            let next = games[1].outbox[0];
+            games[0].hear(&next);
+            (0..40).for_each(|_| games[0].tick(100, &mut |_| ()));
+            assert_eq!(games[0].battle.checksum(), games[1].battle.checksum());
+            // Both plan the next round anew.
+            games[0].theirs = None;
+            games[1].mine = None;
+            games[1].outbox.clear();
+        }
     }
 
     #[test]

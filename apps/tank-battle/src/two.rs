@@ -11,7 +11,7 @@ use crate::draw::{FIELD, FIELD_HEIGHT, FIELD_WIDTH};
 use crate::menu::Menu;
 use crate::net::duo::{Duo, Game, Status};
 use crate::net::packet::ROUND_ORDERS;
-use crate::net::rounds::{Phase, PATIENCE_MS};
+use crate::net::rounds::Phase;
 use crate::screen::{Next, Screen};
 use crate::shared::Shared;
 use crate::ui;
@@ -147,6 +147,11 @@ impl Match {
             self.asks = !self.asks;
         } else if self.asks && is_playing {
             return !key.is(key::ENTER) || key.repeat;
+        } else if self.duo.is_unheard() && key.is(key::ENTER) {
+            // Nothing else can go out before the other side knows of the game.
+            if !key.repeat {
+                self.duo.retry();
+            }
         } else if self.plan(key) {
             shared.play(&CLICK);
         } else if key.is(key::ENTER) && !key.repeat {
@@ -209,6 +214,9 @@ impl Match {
     /// What the player waits for.
     fn word(&self) -> Option<(String, bool)> {
         let waiting = ("Waiting for the other player.".to_string(), false);
+        if self.duo.is_unheard() {
+            return Some((self.duo.notice().unwrap_or("No answer. Enter tries again.").into(), true));
+        }
         match self.duo.game()? {
             Game::Live(live) => {
                 (live.waiting_ms() >= LONG_WAIT_MS && live.battle().outcome().is_none()).then_some(waiting)
@@ -225,7 +233,7 @@ impl Match {
                     seconds => (format!("The radio may send in {seconds} s."), false),
                 }),
                 // The word that the other player has left may be lost. So it is said that this has an end.
-                Phase::Waiting if PATIENCE_MS - rounds.patience_ms() >= PATIENT_MS => {
+                Phase::Waiting if rounds.waited_ms() >= PATIENT_MS => {
                     Some((format!("Waiting for {} s more at most.", rounds.patience_ms().div_ceil(1000)), false))
                 }
                 Phase::Waiting => Some(waiting),
@@ -258,6 +266,7 @@ impl Match {
         let is_finished = self.duo.status() == Status::Finished;
         let word = self.word();
         let asks = self.asks && !is_finished;
+        let is_unheard = self.duo.is_unheard();
         let Some(view) = &mut self.view else { return };
         view.render(canvas, context, !is_card_open && !asks);
         let mut hints = vec![
@@ -271,6 +280,7 @@ impl Match {
                 draw_plan(canvas, &theme, 14 + qubix::text_width(&title), rounds.plan());
             }
             hints = match rounds.phase() {
+                _ if is_unheard => vec![Hint { key: "Ent", action: "Try Again" }, Hint { key: "Esc", action: "Leave" }],
                 Phase::Planning => {
                     draw_way(canvas, &theme, &rounds.preview());
                     vec![
@@ -297,7 +307,7 @@ impl Match {
             // The radio may have to be silent now, and light may miss.
             if matches!(self.duo.game(), Some(Game::Rounds(_))) {
                 lines.push(("The other one may see it".to_string(), theme.text));
-                lines.push(("up to 2 minutes later.".to_string(), theme.text));
+                lines.push(("up to 3 minutes later.".to_string(), theme.text));
             }
             ui::card(canvas, &theme, &lines);
             hints = vec![Hint { key: "Ent", action: "Leave" }, Hint { key: "Esc", action: "Go On" }];
@@ -591,9 +601,9 @@ mod tests {
         run(&mut both, 60_000);
         both.iter_mut().for_each(show);
         let status = |two: &Two| two.game.as_ref().unwrap().duo.status();
-        assert!(matches!(status(&both[0]), Status::Closed(why) if why.contains("2 minutes")));
-        // The one who still planned hears it.
-        assert!(matches!(status(&both[1]), Status::Closed(why) if why.contains("has left")));
+        // The time of the one who still planned is over, and the other one hears it.
+        assert!(matches!(status(&both[1]), Status::Closed(why) if why.contains("2 minutes")));
+        assert!(matches!(status(&both[0]), Status::Closed(why) if why.contains("has left")));
     }
 
     #[test]

@@ -2,9 +2,13 @@
 //! with the map and the seed, and then both play: all the time over a fast connection, in rounds over a slow one.
 //!
 //! The host sends nothing before a guest asks. Over the radio it is the guest's key that sends.
+//!
+//! Each game of the two has a number, and the next one has the next number. A packet can only lead from a game to the one
+//! after it, so one that comes late or twice never brings an earlier game back. In a game in rounds the host holds back
+//! everything else until the guest has shown that it knows of the new game.
 
 use super::live::Live;
-use super::packet::Packet;
+use super::packet::{self, Foreign, Packet};
 use super::rounds::{Phase, Rounds};
 use super::transport::{Loss, News, Pace, Transport};
 use crate::battle::{Battle, Order, Setup};
@@ -16,11 +20,14 @@ const JOIN_MS: i32 = 500;
 const JOIN_SPREAD_MS: i32 = 300;
 /// About 20 seconds.
 const JOIN_TRIES: u32 = 30;
+/// The guest's answer to a new game over infrared waits until the light of the packet has ended.
+const GREETING_MS: i32 = 60;
 /// The radio has brought the question, and the answer should be here by then, even if the host has just sent something.
 const START_MS: i32 = 15_000;
 const NO_AIRTIME: &str = "No airtime is left in this hour.";
 const WRONG_CLOCK: &str = "The clocks differ by more than 10 minutes. Set both in Settings.";
 const HEARD_ONLY: &str = "The host heard you, but no game began. Look at its screen.";
+const OTHER_VERSION: &str = "The other device has another version of the game. Update Qubix OS on both.";
 /// More news than this in one tick wait for the next one.
 const MOST_NEWS: usize = 64;
 
@@ -72,12 +79,28 @@ impl Game {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sent {
     Join,
+    /// The word that the game with that number begins.
+    Start {
+        session: u16,
+    },
     /// The plan of a round, in the game with that number.
     Round {
         session: u16,
         number: u16,
     },
     Other,
+}
+
+/// The host's word that a new game begins, until the guest has it.
+#[derive(Default)]
+struct Announcement {
+    /// Until it goes out the next time.
+    wait_ms: i32,
+    tries: u32,
+    /// A radio has it now.
+    is_on_its_way: bool,
+    /// Nobody answered, and it stays here until the player asks.
+    has_stopped: bool,
 }
 
 pub struct Duo {
@@ -93,6 +116,11 @@ pub struct Duo {
     /// The guest asks, in this many milliseconds again.
     joining: Option<i32>,
     tries: u32,
+    announcement: Option<Announcement>,
+    /// The guest answers a new game in this many milliseconds, where nobody else does.
+    greeting: Option<i32>,
+    /// The guest already asks for the next game, and this side still has to see the end of this one.
+    is_asked_again: bool,
     sent: VecDeque<Sent>,
     closed: Option<String>,
     notice: Option<&'static str>,
@@ -113,6 +141,9 @@ impl Duo {
             game: None,
             joining: (role == Role::Guest).then_some(0),
             tries: 0,
+            announcement: None,
+            greeting: None,
+            is_asked_again: false,
             sent: VecDeque::new(),
             closed: None,
             notice: None,
@@ -140,6 +171,11 @@ impl Duo {
     /// Something that the player should know, though the game goes on.
     pub fn notice(&self) -> Option<&'static str> {
         self.notice
+    }
+
+    /// The guest hasn't answered the word that a new game begins, until `retry`.
+    pub fn is_unheard(&self) -> bool {
+        self.announcement.as_ref().is_some_and(|word| word.has_stopped)
     }
 
     /// Changes what a host answers to those who look for one.
@@ -226,6 +262,11 @@ impl Duo {
         self.close(why.into());
     }
 
+    /// Whether that is the number of this game, or of the one before or after it.
+    fn is_beside(&self, session: u16) -> bool {
+        session.wrapping_sub(self.session).wrapping_add(1) <= 2
+    }
+
     fn begin(&mut self, setup: Setup) {
         let player = self.player();
         self.game = Some(match self.pace {
@@ -238,7 +279,14 @@ impl Duo {
             ))),
         });
         self.joining = None;
+        self.greeting = None;
+        self.is_asked_again = false;
         self.notice = None;
+    }
+
+    /// Whether that is the number of the game right after this one, also from 65535 to 0.
+    fn is_next(&self, session: u16) -> bool {
+        session == self.session.wrapping_add(1)
     }
 
     /// The host starts a game, with a new number and new random things in it.
@@ -248,14 +296,45 @@ impl Duo {
             self.session = self.session.wrapping_add(1);
             let setup = *setup;
             self.begin(setup);
+            self.announcement = None;
             self.answer();
         }
     }
 
+    /// False when the connection didn't take it.
+    fn send_start(&mut self) -> bool {
+        let Role::Host(setup) = self.role else { return false };
+        let session = self.session;
+        self.send(&Packet::Start { token: self.token, session, setup }, Sent::Start { session })
+    }
+
     /// Tells the guest which game goes on.
     fn answer(&mut self) {
-        if let Role::Host(setup) = self.role {
-            self.send(&Packet::Start { token: self.token, session: self.session, setup }, Sent::Other);
+        match self.pace {
+            // The battle sends all the time, and a guest that doesn't know its number asks again.
+            Pace::Live => _ = self.send_start(),
+            _ if self.announcement.as_ref().is_some_and(|word| word.is_on_its_way) => {}
+            _ => self.announcement = Some(Announcement::default()),
+        }
+    }
+
+    /// Sends the word about a new game when it is due.
+    fn announce(&mut self, elapsed_ms: u32) {
+        let Some(word) = &mut self.announcement else { return };
+        word.wait_ms = (word.wait_ms - elapsed_ms as i32).max(0);
+        if word.wait_ms > 0 || word.is_on_its_way || word.has_stopped {
+            return;
+        }
+        let is_taken = self.send_start();
+        let wait_ms = JOIN_MS + self.random.between(0, JOIN_SPREAD_MS);
+        let is_answered = self.pace == Pace::Answered;
+        let Some(word) = &mut self.announcement else { return };
+        if is_answered {
+            word.is_on_its_way = is_taken;
+        } else {
+            word.tries += 1;
+            word.wait_ms = wait_ms;
+            word.has_stopped = word.tries >= JOIN_TRIES;
         }
     }
 
@@ -273,7 +352,9 @@ impl Duo {
             Status::Finished => self.start(),
             Status::Playing => {
                 self.notice = None;
-                if let Some(rounds) = self.rounds() {
+                if self.is_unheard() {
+                    self.announcement = Some(Announcement::default());
+                } else if let Some(rounds) = self.rounds() {
                     rounds.retry();
                 }
             }
@@ -281,32 +362,66 @@ impl Duo {
         }
     }
 
-    fn hear(&mut self, packet: Packet) {
-        let from_guest = self.role != Role::Guest;
-        match packet {
-            Packet::Join { token } if from_guest => {
-                if self.game.is_none() || self.is_finished() && token == self.token {
-                    self.token = token;
-                    self.start();
-                } else if token == self.token {
-                    // The answer was lost.
-                    self.answer();
-                    if let Some(rounds) = self.rounds() {
-                        rounds.repeat_first();
-                    }
+    /// What the guest asks for. `after` is the last game that it knows.
+    fn hear_join(&mut self, token: u16, after: Option<u16>) {
+        if self.game.is_none() {
+            self.token = token;
+            // It may have played with this device before, and only takes the game after that one.
+            self.session = after.unwrap_or(self.session);
+            return self.start();
+        }
+        if token != self.token {
+            return;
+        }
+        if after == Some(self.session) {
+            if self.is_finished() {
+                self.start();
+            } else {
+                self.is_asked_again = true;
+                if let Some(rounds) = self.rounds() {
+                    rounds.hear_end();
                 }
             }
+        } else if after.is_none_or(|after| after.wrapping_add(1) == self.session) {
+            // The answer was lost.
+            self.answer();
+            if let Some(rounds) = self.rounds() {
+                rounds.repeat_first();
+            }
+        }
+    }
+
+    fn hear_start(&mut self, session: u16, setup: Setup) {
+        if self.game.is_none() || self.is_next(session) {
+            self.session = session;
+            self.begin(setup);
+        }
+        // The same word may come twice, as this answer may be lost.
+        if self.pace == Pace::Repeated && session == self.session {
+            self.greeting = Some(GREETING_MS);
+        }
+    }
+
+    fn hear(&mut self, packet: Packet) {
+        let from_guest = self.role != Role::Guest;
+        let is_answer = match &packet {
+            Packet::Live { session, by_guest, .. }
+            | Packet::Round { session, by_guest, .. }
+            | Packet::Got { session, by_guest, .. } => *by_guest == from_guest && *session == self.session,
+            _ => false,
+        };
+        if is_answer {
+            self.announcement = None;
+        }
+        match packet {
+            Packet::Join { token, after } if from_guest => self.hear_join(token, after),
             Packet::Start { token, session, setup } if !from_guest && token == self.token => {
-                // The same answer may come twice.
-                if self.game.is_none() || session != self.session {
-                    self.session = session;
-                    self.begin(setup);
-                }
+                self.hear_start(session, setup)
             }
             Packet::Live { session, by_guest, live: heard } if by_guest == from_guest => {
                 if session != self.session {
-                    // The host has begun another game, and its word about that was lost.
-                    if !from_guest && self.joining.is_none() && self.is_finished() {
+                    // The host has begun the next game, and its word about that was lost.
+                    if !from_guest && self.joining.is_none() && self.is_next(session) {
                         self.ask();
                     }
                 } else if let Some(Game::Live(live)) = &mut self.game {
@@ -319,14 +434,29 @@ impl Duo {
                 }
             }
             Packet::Got { session, by_guest, number } if by_guest == from_guest && session == self.session => {
-                if let Some(rounds) = self.rounds() {
+                if let (Some(number), Some(rounds)) = (number, self.rounds()) {
                     rounds.hear_got(number);
                 }
             }
-            Packet::Leave { session } if self.game.is_some() && session == self.session => {
+            // One side may have begun the next game already when the other one leaves.
+            Packet::Leave { session } if self.game.is_some() && self.is_beside(session) => {
                 self.close("The other player has left the game.".into());
             }
             _ => {}
+        }
+    }
+
+    /// Says on both devices that they can't play together. A game that runs isn't disturbed.
+    fn refuse(&mut self, foreign: Foreign) {
+        match self.role {
+            _ if self.game.is_some() => {}
+            Role::Guest => self.close(OTHER_VERSION.into()),
+            // Only a question is answered, so two hosts never go on answering each other.
+            Role::Host(_) if foreign == Foreign::Join => {
+                self.notice = Some(OTHER_VERSION);
+                self.send(&Packet::Leave { session: self.session }, Sent::Other);
+            }
+            Role::Host(_) => {}
         }
     }
 
@@ -338,6 +468,13 @@ impl Duo {
         match (sent, loss) {
             (Some(Sent::Join), None) => self.joining = self.joining.map(|_| START_MS),
             (Some(Sent::Join), Some(_)) => self.tries = JOIN_TRIES + 1,
+            (Some(Sent::Start { session }), loss) if session == self.session => {
+                if loss.is_none() {
+                    self.announcement = None;
+                } else if let Some(word) = &mut self.announcement {
+                    (word.is_on_its_way, word.has_stopped) = (false, true);
+                }
+            }
             // Not that of a game before this one.
             (Some(Sent::Round { session, number }), loss) if session == self.session => {
                 if let Some(rounds) = self.rounds() {
@@ -360,6 +497,8 @@ impl Duo {
                 Some(News::Heard(bytes)) => {
                     if let Some(packet) = Packet::decode(&bytes) {
                         self.hear(packet);
+                    } else if let Some(foreign) = packet::foreign(&bytes) {
+                        self.refuse(foreign);
                     }
                 }
                 Some(News::Delivered) => self.settle(None),
@@ -367,6 +506,8 @@ impl Duo {
                 // What was in that packet is lost for good, as the other side takes it for delivered.
                 Some(News::WrongClock) if self.game.is_some() => self.give_up(WRONG_CLOCK),
                 Some(News::WrongClock) => self.notice = Some(WRONG_CLOCK),
+                // The other device goes as soon as it knows that they can't play, and that is no reason.
+                Some(News::Closed(_)) if self.notice == Some(OTHER_VERSION) => self.close(OTHER_VERSION.into()),
                 Some(News::Closed(why)) => self.close(why),
                 None => return,
             }
@@ -395,13 +536,20 @@ impl Duo {
             self.joining = Some(JOIN_MS + self.random.between(0, JOIN_SPREAD_MS));
         }
         let is_due = self.tries <= JOIN_TRIES;
-        if is_due && !self.send(&Packet::Join { token: self.token }, Sent::Join) && self.pace == Pace::Answered {
+        let after = self.game.is_some().then_some(self.session);
+        if is_due && !self.send(&Packet::Join { token: self.token, after }, Sent::Join) && self.pace == Pace::Answered {
             self.ask();
         }
     }
 
     fn play(&mut self, elapsed_ms: u32, order: Order, seen: &mut impl FnMut(&Battle)) {
+        self.announce(elapsed_ms);
         let (session, by_guest) = (self.session, self.role == Role::Guest);
+        let is_known = self.announcement.is_none();
+        let greets = self.greeting.take().and_then(|wait| {
+            self.greeting = Some(wait - elapsed_ms as i32).filter(|wait| *wait > 0);
+            self.greeting.is_none().then_some((Packet::Got { session, by_guest, number: None }, Sent::Other))
+        });
         let mut out = Vec::new();
         match &mut self.game {
             Some(Game::Live(live)) => {
@@ -411,10 +559,12 @@ impl Duo {
             }
             Some(Game::Rounds(rounds)) => {
                 rounds.tick(elapsed_ms, seen);
-                let answer =
-                    rounds.next_answer().map(|number| (Packet::Got { session, by_guest, number }, Sent::Other));
+                let answer = greets.or_else(|| {
+                    let number = rounds.next_answer()?;
+                    Some((Packet::Got { session, by_guest, number: Some(number) }, Sent::Other))
+                });
                 // One at a time: the light of the first has to end before the next.
-                let plan = if answer.is_none() { rounds.next_packet() } else { None };
+                let plan = if answer.is_none() && is_known { rounds.next_packet() } else { None };
                 out.extend(answer);
                 out.extend(plan.map(|round| {
                     let what = Sent::Round { session, number: round.number };
@@ -431,6 +581,8 @@ impl Duo {
         }
         if let Some(problem) = self.game.as_ref().and_then(Game::problem) {
             self.give_up(problem);
+        } else if self.is_asked_again && self.is_finished() {
+            self.start();
         }
     }
 
@@ -468,6 +620,10 @@ pub mod tests {
         sent: usize,
         loss: u32,
         random: Option<Random>,
+        /// What gets lost for sure.
+        swallows: Option<fn(&Packet) -> bool>,
+        /// Everything that was sent, with the side that did.
+        log: Vec<(usize, Packet)>,
     }
 
     /// A connection where nobody comes.
@@ -511,7 +667,10 @@ pub mod tests {
             let mut air = self.air.borrow_mut();
             air.sent += 1;
             let loss = air.loss;
-            let is_lost = air.random.get_or_insert(Random::new(2)).chance(loss);
+            let packet = Packet::decode(bytes);
+            let is_swallowed = air.swallows.zip(packet.as_ref()).is_some_and(|(swallows, packet)| swallows(packet));
+            air.log.extend(packet.map(|packet| (self.side, packet)));
+            let is_lost = air.random.get_or_insert(Random::new(2)).chance(loss) || is_swallowed;
             if !is_lost {
                 air.to[1 - self.side].push_back(News::Heard(bytes.to_vec()));
             }
@@ -617,10 +776,12 @@ pub mod tests {
         take_receipts();
         assert!(duos[1].rounds().unwrap().commit());
         tick(&mut duos, 4000);
-        assert_eq!((duos[0].rounds().unwrap().number(), duos[1].rounds().unwrap().number()), (2, 2));
-        // The second plan of the guest says that it has the first one of the host.
+        // The host can't know yet that the guest has its plan.
+        assert_eq!((duos[0].rounds().unwrap().number(), duos[1].rounds().unwrap().number()), (1, 2));
+        // The second plan of the guest says it.
         assert!(duos[1].rounds().unwrap().commit());
-        tick(&mut duos, 100);
+        tick(&mut duos, 4000);
+        assert_eq!((duos[0].rounds().unwrap().number(), duos[1].rounds().unwrap().number()), (2, 2));
         air.borrow_mut().loss = 100;
         assert!(duos[0].rounds().unwrap().commit());
         duos[0].tick(20, Order::default(), &mut |_| ());
@@ -723,6 +884,242 @@ pub mod tests {
             );
             assert!(duos[0].session == duos[1].session && duos[0].session != before);
         }
+    }
+
+    const PACES: [Pace; 3] = [Pace::Live, Pace::Answered, Pace::Repeated];
+
+    /// Lets time pass with nobody at the keys.
+    fn idle(duos: &mut [Duo; 2], ms: u32) {
+        for _ in (0..ms).step_by(20) {
+            duos.iter_mut().for_each(|duo| duo.tick(20, Order::default(), &mut |_| ()));
+        }
+    }
+
+    fn steps(duo: &Duo) -> u32 {
+        duo.game().map_or(0, |game| game.battle().steps())
+    }
+
+    /// Two who have just finished a game with that number.
+    fn finished(air: &Rc<RefCell<Air>>, pace: Pace, session: u16) -> [Duo; 2] {
+        let mut duos = wired_through(air, pace);
+        duos[0].session = session.wrapping_sub(1);
+        let mut random = Random::new(9);
+        for _ in 0..400 {
+            run(&mut duos, 5_000, &mut random);
+            if duos.iter().all(|duo| duo.status() == Status::Finished) {
+                break;
+            }
+        }
+        assert!(duos.iter().all(|duo| duo.status() == Status::Finished && duo.session == session), "{pace:?}");
+        duos
+    }
+
+    #[test]
+    fn a_plan_that_comes_too_late_moves_neither_side() {
+        for pace in [Pace::Answered, Pace::Repeated] {
+            for editor in [0, 1] {
+                for is_goodbye_lost in [false, true] {
+                    // The seconds after the other plan at which the editor presses Enter. Contact is lost before.
+                    for enter_s in [60, 119, 121] {
+                        let air = Rc::new(RefCell::new(Air::default()));
+                        let mut duos = wired_through(&air, pace);
+                        idle(&mut duos, 1_000);
+                        assert!(duos[1 - editor].rounds().unwrap().commit());
+                        idle(&mut duos, 1_000);
+                        air.borrow_mut().swallows = Some(if is_goodbye_lost {
+                            |_| true
+                        } else {
+                            |packet| !matches!(packet, Packet::Leave { .. })
+                        });
+                        idle(&mut duos, (enter_s - 1) * 1_000);
+                        let is_in_time = duos[editor].rounds().is_some_and(|rounds| rounds.commit())
+                            && duos[editor].status() == Status::Playing;
+                        assert_eq!(is_in_time, enter_s < 120, "{pace:?} {editor} {is_goodbye_lost} {enter_s}");
+                        for _ in 0..100 {
+                            duos[editor].retry();
+                            idle(&mut duos, 1_000);
+                        }
+                        for duo in &duos {
+                            assert!(matches!(duo.status(), Status::Closed(_)), "{pace:?} {editor} {:?}", duo.status());
+                            assert_eq!(steps(duo), 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_plan_of_the_last_moment_still_arrives() {
+        for pace in [Pace::Answered, Pace::Repeated] {
+            let air = Rc::new(RefCell::new(Air::default()));
+            let mut duos = wired_through(&air, pace);
+            idle(&mut duos, 1_000);
+            assert!(duos[0].rounds().unwrap().commit());
+            idle(&mut duos, 119_000);
+            assert!(duos[1].rounds().unwrap().commit());
+            // It is lost for some time, and the player presses Enter.
+            air.borrow_mut().swallows = Some(|_| true);
+            idle(&mut duos, 15_000);
+            air.borrow_mut().swallows = None;
+            duos[1].retry();
+            idle(&mut duos, 5_000);
+            assert_eq!(duos.each_ref().map(steps), [90, 90], "{pace:?}");
+            assert_eq!(duos[0].game().unwrap().battle().checksum(), duos[1].game().unwrap().battle().checksum());
+        }
+    }
+
+    #[test]
+    fn another_game_starts_on_both_sides_even_if_the_word_about_it_is_lost() {
+        for pace in PACES {
+            // The number starts over at 0.
+            for session in [7, u16::MAX - 1, u16::MAX] {
+                let air = Rc::new(RefCell::new(Air::default()));
+                let mut duos = finished(&air, pace, session);
+                // No word about the game of the host gets through, however long it tries.
+                air.borrow_mut().swallows = Some(|packet| matches!(packet, Packet::Start { .. }));
+                duos[0].retry();
+                idle(&mut duos, 3_000);
+                assert!(duos[1].status() != Status::Playing);
+                if let Some(rounds) = duos[0].rounds() {
+                    assert!(rounds.commit());
+                }
+                if pace != Pace::Live {
+                    idle(&mut duos, 25_000);
+                    assert!(duos[0].is_unheard() && duos[1].status() == Status::Finished);
+                    // The plan of the host waits, and the word went out as often as the connection allows.
+                    let next = duos[0].session;
+                    let log = &air.borrow().log;
+                    assert!(!log
+                        .iter()
+                        .any(|(_, packet)| matches!(packet, Packet::Round { session, .. } if *session == next)));
+                    let words = log
+                        .iter()
+                        .filter(|(_, packet)| matches!(packet, Packet::Start { session, .. } if *session == next));
+                    assert_eq!(words.count(), if pace == Pace::Answered { 1 } else { JOIN_TRIES as usize });
+                }
+                air.borrow_mut().swallows = None;
+                duos[0].retry();
+                run(&mut duos, 20_000, &mut Random::new(4));
+                assert!(duos.iter().all(|duo| matches!(duo.status(), Status::Playing | Status::Finished)), "{pace:?}");
+                assert_eq!(duos.each_ref().map(|duo| duo.session), [session.wrapping_add(1); 2]);
+                assert!(duos.iter().all(|duo| steps(duo) > 0), "{pace:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_packet_of_an_earlier_game_brings_it_back_or_starts_another_one() {
+        for pace in PACES {
+            for session in [7, u16::MAX - 1, u16::MAX] {
+                let air = Rc::new(RefCell::new(Air::default()));
+                let mut duos = finished(&air, pace, session);
+                let old = air.borrow().log.clone();
+                let replay = |duos: &mut [Duo; 2], after: &str| {
+                    let before = duos.each_ref().map(|duo| (duo.session, duo.status()));
+                    // The words between the games, and some of those within one.
+                    let words = old.iter().filter(|(_, packet)| {
+                        matches!(packet, Packet::Join { .. } | Packet::Start { .. } | Packet::Got { number: None, .. })
+                    });
+                    for (side, packet) in words.chain(old.iter().rev().take(30)) {
+                        air.borrow_mut().to[1 - side].push_back(News::Heard(packet.encode()));
+                        idle(duos, 20);
+                    }
+                    idle(duos, 1_000);
+                    assert_eq!(duos.each_ref().map(|duo| (duo.session, duo.status())), before, "{pace:?} {after}");
+                };
+                replay(&mut duos, "the end");
+                duos[1].retry();
+                idle(&mut duos, 2_000);
+                assert!(duos.iter().all(|duo| duo.status() == Status::Playing), "{pace:?} {session}");
+                assert_eq!(duos.each_ref().map(|duo| duo.session), [session.wrapping_add(1); 2]);
+                replay(&mut duos, "the next start");
+                // The game goes on after all that.
+                let before = steps(&duos[0]);
+                run(&mut duos, 20_000, &mut Random::new(3));
+                assert!(duos.iter().all(|duo| steps(duo) > before), "{pace:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn who_leaves_while_the_other_one_starts_again_is_gone_there_too() {
+        for pace in PACES {
+            let air = Rc::new(RefCell::new(Air::default()));
+            let mut duos = finished(&air, pace, u16::MAX);
+            duos[0].retry();
+            duos[1].leave();
+            duos[0].tick(20, Order::default(), &mut |_| ());
+            assert_eq!(duos[0].status(), Status::Closed("The other player has left the game.".into()), "{pace:?}");
+        }
+    }
+
+    #[test]
+    fn the_goodbye_of_any_other_game_ends_nothing() {
+        let air = Rc::new(RefCell::new(Air::default()));
+        let mut duos = wired_through(&air, Pace::Answered);
+        idle(&mut duos, 200);
+        let session = duos[1].session;
+        for away in (2..=u16::MAX - 1).step_by(97).chain([2, 1 << 15, u16::MAX - 1]) {
+            let other = session.wrapping_add(away);
+            air.borrow_mut().to[1].push_back(News::Heard(Packet::Leave { session: other }.encode()));
+            duos[1].tick(20, Order::default(), &mut |_| ());
+        }
+        assert_eq!(duos[1].status(), Status::Playing);
+    }
+
+    #[test]
+    fn a_guest_who_has_seen_the_end_first_gets_the_next_game() {
+        let air = Rc::new(RefCell::new(Air::default()));
+        let mut duos = finished(&air, Pace::Answered, 3);
+        // The host still has its last plan, as if the word that it arrived had been lost.
+        let setup = duos[0].game().unwrap().battle().setup();
+        duos[0].begin(setup);
+        duos[0].rounds().unwrap().commit();
+        air.borrow_mut().swallows = Some(|packet| matches!(packet, Packet::Round { .. }));
+        idle(&mut duos, 200);
+        duos[1].retry();
+        idle(&mut duos, 200);
+        assert!(duos[0].is_asked_again && duos[0].rounds().unwrap().phase() != Phase::Sending);
+        assert_eq!(duos[1].status(), Status::Asking);
+    }
+
+    #[test]
+    fn another_version_is_refused_on_both_sides_with_a_sentence() {
+        use super::super::packet::tests::as_version;
+        for pace in PACES {
+            let air = Rc::new(RefCell::new(Air::default()));
+            let mut duos = wired_through(&air, pace);
+            // The host hears a question of the version after this one, and the guest hears the refusal of such a host.
+            air.borrow_mut().to[0].push_back(News::Heard(as_version(3, &Packet::Join { token: 1, after: None })));
+            duos[0].tick(20, Order::default(), &mut |_| ());
+            assert_eq!((duos[0].status(), duos[0].notice()), (Status::Waiting, Some(OTHER_VERSION)));
+            assert!(matches!(air.borrow().log[..], [(0, Packet::Leave { .. })]));
+            // It answers nothing else, or two hosts would never end.
+            air.borrow_mut().to[0].push_back(News::Heard(as_version(3, &Packet::Leave { session: 1 })));
+            duos[0].tick(20, Order::default(), &mut |_| ());
+            assert_eq!(air.borrow().log.len(), 1);
+            air.borrow_mut().to[1] = [News::Open, News::Heard(as_version(3, &Packet::Leave { session: 1 }))].into();
+            duos[1].tick(20, Order::default(), &mut |_| ());
+            assert_eq!(duos[1].status(), Status::Closed(OTHER_VERSION.into()));
+        }
+        // Over the network the refusal goes to whoever has asked, and the host goes on waiting.
+        let (host, address) = local_host();
+        let mut host = Duo::new(Box::new(host), Role::Host(SETUP), Random::new(1));
+        let guest = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        guest.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        guest.send_to(&as_version(3, &Packet::Join { token: 1, after: None }), address).unwrap();
+        for _ in 0..200 {
+            host.tick(20, Order::default(), &mut |_| ());
+            if host.notice().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut buffer = [0; 64];
+        let (length, _) = guest.recv_from(&mut buffer).unwrap();
+        assert!(matches!(Packet::decode(&buffer[..length]), Some(Packet::Leave { .. })));
+        assert_eq!((host.status(), host.notice()), (Status::Waiting, Some(OTHER_VERSION)));
     }
 
     #[test]

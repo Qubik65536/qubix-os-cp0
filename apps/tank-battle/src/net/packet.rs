@@ -5,13 +5,14 @@
 //! head:1 session:2 fields checksum:2
 //! ```
 //!
-//! The head has the kind in its lowest three bits, then who sends it, and the version in the highest two.
+//! The head has the kind in its lowest three bits, then who sends it, and the version in the highest two. These places
+//! and the checksum stay the same in every version, so that two different ones can tell each other that they are.
 //! Numbers are little-endian. Radio, Bluetooth and the network check their packets themselves. The checksum also finds
 //! what they don't: a packet of something else, on the same port or in the same channel.
 
 use crate::battle::{Mode, Order, Setup};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 pub const MAX: usize = 64;
 /// The longest name of a device, in bytes.
 pub const MAX_NAME: usize = 16;
@@ -21,6 +22,8 @@ pub const MAX_ORDERS: usize = 40;
 pub const ROUND_ORDERS: usize = 6;
 
 const GUEST: u8 = 1 << 3;
+const KIND: u8 = 7;
+const JOIN: u8 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Packet {
@@ -32,9 +35,11 @@ pub enum Packet {
         map: u8,
         name: String,
     },
-    /// The guest wants to play. Its token tells its game from that of another guest.
+    /// The guest wants to play. Its token tells its game from that of another guest. `after` is the last game that it has
+    /// played with this host, so that a question that comes late asks for no game that nobody wants.
     Join {
         token: u16,
+        after: Option<u16>,
     },
     /// The host begins.
     Start {
@@ -52,16 +57,24 @@ pub enum Packet {
         by_guest: bool,
         round: Round,
     },
-    /// The orders of that round have arrived.
+    /// The orders of that round have arrived, or without a number: the game has begun here too.
     Got {
         session: u16,
         by_guest: bool,
-        number: u16,
+        number: Option<u16>,
     },
     /// Someone has left the game.
     Leave {
         session: u16,
     },
+}
+
+/// A whole packet of another version of the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Foreign {
+    /// It asks to join.
+    Join,
+    Other,
 }
 
 /// A part of a game that runs all the time.
@@ -95,6 +108,19 @@ fn checksum(bytes: &[u8]) -> u16 {
         (0..8)
             .fold(sum ^ (*byte as u16) << 8, |sum: u16, _| if sum & 0x8000 != 0 { sum << 1 ^ 0x1021 } else { sum << 1 })
     })
+}
+
+/// The content without its checksum. None when something has changed or cut it.
+fn whole(bytes: &[u8]) -> Option<&[u8]> {
+    let (content, sum) = bytes.split_last_chunk::<2>()?;
+    (bytes.len() <= MAX && checksum(content) == u16::from_le_bytes(*sum)).then_some(content)
+}
+
+/// What a packet of another version is. None for everything else.
+pub fn foreign(bytes: &[u8]) -> Option<Foreign> {
+    let head = *whole(bytes)?.first()?;
+    let kind = if head & KIND == JOIN { Foreign::Join } else { Foreign::Other };
+    (head >> 6 != VERSION).then_some(kind)
 }
 
 fn mode_bits(mode: Mode) -> u8 {
@@ -167,7 +193,10 @@ impl Packet {
                 }
                 out.extend(&name.as_bytes()[..end]);
             }
-            Packet::Join { token } => head(2, 0, *token),
+            Packet::Join { token, after } => {
+                head(JOIN, 0, *token);
+                out.extend(after.iter().flat_map(|session| session.to_le_bytes()));
+            }
             Packet::Start { token, session, setup } => {
                 head(3, 0, *token);
                 out.extend(session.to_le_bytes());
@@ -195,7 +224,7 @@ impl Packet {
             Packet::Leave { session } => head(6, 0, *session),
             Packet::Got { session, by_guest, number } => {
                 head(7, side(*by_guest), *session);
-                out.extend(number.to_le_bytes());
+                out.extend(number.iter().flat_map(|number| number.to_le_bytes()));
             }
         }
         out.extend(checksum(&out).to_le_bytes());
@@ -204,18 +233,14 @@ impl Packet {
 
     /// None for anything that isn't a whole packet of this version.
     pub fn decode(bytes: &[u8]) -> Option<Packet> {
-        let (content, sum) = bytes.split_last_chunk::<2>()?;
-        if bytes.len() > MAX || checksum(content) != u16::from_le_bytes(*sum) {
-            return None;
-        }
-        let mut reader = Reader(content);
+        let mut reader = Reader(whole(bytes)?);
         let head = reader.byte()?;
         let session = reader.short()?;
         let by_guest = head & GUEST != 0;
         if head >> 6 != VERSION {
             return None;
         }
-        let packet = match head & 7 {
+        let packet = match head & KIND {
             0 => Packet::Find,
             1 => {
                 let mode = mode_of(reader.byte()?)?;
@@ -225,7 +250,7 @@ impl Packet {
                 // A line break of another device would break the line on the screen.
                 Packet::Here { mode, map, name: text.chars().filter(|character| !character.is_control()).collect() }
             }
-            2 => Packet::Join { token: session },
+            JOIN => Packet::Join { token: session, after: reader.short() },
             3 => {
                 let begun = reader.short()?;
                 let game = reader.byte()?;
@@ -253,16 +278,25 @@ impl Packet {
                 Packet::Round { session, by_guest, round: Round { number, orders, check } }
             }
             6 => Packet::Leave { session },
-            _ => Packet::Got { session, by_guest, number: reader.short()? },
+            _ => Packet::Got { session, by_guest, number: reader.short() },
         };
         reader.0.is_empty().then_some(packet)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use arcade::{Direction, Random};
+
+    /// A packet as another version of the game would send it.
+    pub fn as_version(version: u8, packet: &Packet) -> Vec<u8> {
+        let mut bytes = packet.encode();
+        bytes.truncate(bytes.len() - 2);
+        bytes[0] = bytes[0] & 63 | version << 6;
+        bytes.extend(checksum(&bytes).to_le_bytes());
+        bytes
+    }
 
     fn samples() -> Vec<Packet> {
         let fire = Order { direction: Some(Direction::Left), fire: true };
@@ -281,12 +315,14 @@ mod tests {
         vec![
             Packet::Find,
             Packet::Here { mode: Mode::Coop, map: 3, name: "Ada's Cardputer".into() },
-            Packet::Join { token: 0xFFFF },
+            Packet::Join { token: 0xFFFF, after: None },
+            Packet::Join { token: 1, after: Some(0xFFFF) },
             Packet::Start { token: 1, session: 2, setup },
             Packet::Live { session: 9, by_guest: true, live },
             Packet::Round { session: 9, by_guest: false, round },
             Packet::Leave { session: 9 },
-            Packet::Got { session: 9, by_guest: true, number: 513 },
+            Packet::Got { session: 9, by_guest: true, number: Some(513) },
+            Packet::Got { session: 9, by_guest: true, number: None },
         ]
     }
 
@@ -318,6 +354,20 @@ mod tests {
                 assert_eq!(Packet::decode(&changed), None);
             }
             assert!((0..bytes.len()).all(|end| Packet::decode(&bytes[..end]).is_none()));
+        }
+    }
+
+    #[test]
+    fn a_packet_of_another_version_is_known_as_one_and_never_read() {
+        for packet in samples() {
+            let bytes = packet.encode();
+            assert_eq!(foreign(&bytes), None);
+            for version in (0..4).filter(|version| *version != VERSION) {
+                let kind = if matches!(packet, Packet::Join { .. }) { Foreign::Join } else { Foreign::Other };
+                let other = as_version(version, &packet);
+                assert_eq!((Packet::decode(&other), foreign(&other)), (None, Some(kind)));
+                assert_eq!(foreign(&other[1..]), None);
+            }
         }
     }
 
