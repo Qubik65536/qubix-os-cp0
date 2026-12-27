@@ -82,6 +82,8 @@ pub const Transcriber = struct {
     started_ms: u64 = 0,
     /// How many timed lines the program has written about the piece.
     heard: usize = 0,
+    /// One of its lines can't be read, so words may be missing from there on.
+    is_damaged: bool = false,
     /// A whole transcript is there already. It stays until the new one is whole too.
     keeps_old: bool = false,
     /// The text is only here, as it couldn't be saved. It then stays after the end of the work.
@@ -221,6 +223,7 @@ pub const Transcriber = struct {
         self.piece_end = pieceEnd(self.io, self.file.?, self.info, first, self.longest_ms);
         self.parsed = 0;
         self.heard = 0;
+        self.is_damaged = false;
         const outcome = self.speech.start(.{ .file = self.file.?, .info = self.info, .first = first, .frames = self.piece_end - first }) orelse return null;
         self.stop();
         return outcome;
@@ -281,10 +284,14 @@ pub const Transcriber = struct {
         return self.startPiece(@min(self.info.frames(), @as(usize, @intCast(self.done_ms * self.info.rate / 1000))));
     }
 
-    /// Adds a line of the program to the text. False when it isn't a timed segment. Its times count
-    /// from the start of the piece.
-    fn addLine(self: *Transcriber, line: []const u8) bool {
-        var segment = transcripts.parseSegment(line) orelse return false;
+    /// Adds a line of the program to the text. Its times count from the start of the piece. Nothing
+    /// follows a line that can't be read, so that the work can go on from there.
+    fn addLine(self: *Transcriber, line: []const u8) void {
+        if (self.is_damaged) return;
+        var segment = transcripts.parseSegment(line) orelse {
+            self.is_damaged = !transcripts.isRemark(line);
+            return;
+        };
         const start_ms: u32 = @intCast(self.msOf(self.piece_first));
         const end_ms: u32 = @intCast(self.msOf(self.piece_end));
         // The program fills a short piece up with silence, so a time can lie past its end.
@@ -293,7 +300,6 @@ pub const Transcriber = struct {
         self.transcript.addSegment(segment);
         self.done_ms = @max(self.done_ms, segment.end_ms);
         self.heard += 1;
-        return true;
     }
 
     /// Reads the lines that the program has written since the last time.
@@ -301,18 +307,19 @@ pub const Transcriber = struct {
         while (std.mem.indexOfScalarPos(u8, self.speech.text(), self.parsed, '\n')) |line_end| {
             const line = self.speech.text()[self.parsed..line_end];
             self.parsed = line_end + 1;
-            _ = self.addLine(line);
+            self.addLine(line);
         }
     }
 
-    /// Reads the last line of a program that has ended, which may have no end. What it is short of
-    /// can't be told when it isn't a segment.
+    /// Reads the last line of a program that has ended, which may have no end, and says what is
+    /// missing of the piece.
     fn lastProblem(self: *Transcriber) ?speeches.Outcome {
         if (self.speech.is_cut) return .incomplete;
-        const last = std.mem.trim(u8, self.speech.text()[self.parsed..], " \t\r\n");
+        self.addLine(self.speech.text()[self.parsed..]);
         self.parsed = self.speech.text().len;
-        if (last.len > 0 and !self.addLine(last)) return .incomplete;
-        if (self.heard > 0) return null;
+        if (self.is_damaged) return .incomplete;
+        // It ended before it had all of the sound, so nobody wrote down the rest.
+        if (self.heard > 0) return if (self.speech.has_all) null else .incomplete;
         // For silence the program writes a timed line that says so, or nothing at all. Other words, or
         // an end before all of the sound, are a failure that it didn't report.
         const said = std.mem.trim(u8, self.speech.text(), " \t\r\n");
@@ -333,7 +340,7 @@ pub const Transcriber = struct {
         const outcome = self.speech.poll(elapsed_ms);
         if (self.file == null) return outcome;
         self.readLines();
-        const problem = if (outcome == .done) self.lastProblem() else outcome;
+        const problem = if (outcome == .done) self.lastProblem() else if (outcome == null and self.is_damaged) .incomplete else outcome;
         if (self.transcript.is_full) return self.endFull();
         if (problem) |reason| {
             self.stop();
@@ -637,6 +644,13 @@ test "an incomplete text never replaces a whole one, and silence is told from a 
         .{ .script = reads ++ "printf '[00:00:00.000 --> 00:00:02.000]  One.\\n[00:00:02.000 --> 00'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
         // More than the memory for the output.
         .{ .script = reads ++ "echo '[00:00:00.000 --> 00:00:02.000]  One.'\nhead -c 70000 /dev/zero | tr '\\0' '\\n'\necho '[00:00:02.000 --> 00:00:04.000]  Two.'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
+        // A damaged line counts too when another follows, or only its own end. T goes on before it.
+        .{ .script = reads ++ "printf '[00:00:00.000 --> 00:00:02.000]  One.\\n[00:00:02.000 --> 00\\n'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
+        .{ .script = reads ++ "printf '[00:00:00.000 --> 00:00:02.000]  One.\\n:04.000]  Two.\\n[00:00:04.000 --> 00:00:06.000]  Three.\\n'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
+        // It says what it does, which isn't a part of the text.
+        .{ .script = reads ++ "printf '\\nmain: processing\\n[00:00:00.000 --> 00:00:02.000]  Whole.\\n  \\n'\n", .outcome = .done, .first = "[00:00:00.000 --> 00:00:02.000]  Whole.\n" },
+        // Words, but the program didn't read all of the sound.
+        .{ .script = "#!/bin/sh\nhead -c 100 > /dev/null\nexec 0<&-\necho '[00:00:00.000 --> 00:00:02.000]  One.'\nsleep 0.1\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
         // Other words than a transcript, and an end before the sound was read.
         .{ .script = reads ++ "echo 'usage: whisper-cli'\n", .outcome = .failed, .first = null },
         .{ .script = "#!/bin/sh\nexec 0<&-\nsleep 0.1\n", .outcome = .failed, .first = null },
@@ -657,6 +671,30 @@ test "an incomplete text never replaces a whole one, and silence is told from a 
         try std.testing.expectEqual(if (is_empty) speeches.Outcome.silent else case.outcome, try waitForEnd());
         try talk.expectText("talk.txt", if (case.outcome == .done and !is_empty) case.first.? else transcripts.sample);
     }
+}
+
+test "a damaged line in a later piece keeps the pieces before it, and the work goes on from there" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    // The second piece ends in a damaged line, and is whole at the next try.
+    try talk.init(
+        \\#!/bin/sh
+        \\cat > /dev/null
+        \\echo '[00:00:00.000 --> 00:00:01.000]  One.'
+        \\if [ -e "$0.first" ] && [ ! -e "$0.second" ]; then : > "$0.second"; echo '[00:00:01.000 -'; fi
+        \\: > "$0.first"
+        \\
+    );
+    defer talk.directory.cleanup();
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    try std.testing.expectEqual(speeches.Outcome.incomplete, try waitForEnd());
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(2, test_transcript.count);
+    try std.testing.expectEqual(3850, test_transcript.unfinished_ms.?);
+    try std.testing.expectEqual(null, talk.goOn());
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, test_transcript.unfinished_ms);
 }
 
 test "a transcript that is full keeps its whole sentences, and says where it ends" {

@@ -1525,7 +1525,7 @@ test "transcription runs the program, and its sentences appear" {
     const recorder = try startEmpty(&directory, &buffer);
     try directory.dir.writeFile(io, .{
         .sub_path = "whisper",
-        .data = "#!/bin/sh\nprintf '[00:00:00.000 --> 00:00:03.000]  Pack the camera. Bring the spare\\n[00:00:03.000 --> 00:00:06.000]  battery.\\n'\n",
+        .data = "#!/bin/sh\ncat > /dev/null\nprintf '[00:00:00.000 --> 00:00:03.000]  Pack the camera. Bring the spare\\n[00:00:03.000 --> 00:00:06.000]  battery.\\n'\n",
         .flags = .{ .permissions = .executable_file },
     });
     var program: [256]u8 = undefined;

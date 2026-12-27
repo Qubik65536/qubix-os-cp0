@@ -61,6 +61,15 @@ pub fn parseSegment(line: []const u8) ?Segment {
     return .{ .start_ms = start, .end_ms = @max(start, end), .text = std.mem.trim(u8, trimmed[31..], " \t") };
 }
 
+/// Whether a line of the program is one that takes nothing from the text: an empty one, or a remark
+/// such as "main: processing", which starts with a word and a colon.
+pub fn isRemark(line: []const u8) bool {
+    const trimmed = std.mem.trim(u8, line, " \t\r");
+    if (trimmed.len == 0) return true;
+    const end = std.mem.indexOfNone(u8, trimmed, "abcdefghijklmnopqrstuvwxyz0123456789_") orelse return false;
+    return trimmed[end] == ':' and std.ascii.isLower(trimmed[0]);
+}
+
 /// How far an unfinished transcript goes, from its last line. Null for any other line.
 fn parseUnfinished(line: []const u8) ?u32 {
     const trimmed = std.mem.trim(u8, line, " \t\r.");
@@ -281,6 +290,8 @@ test "times are read in both forms, and other lines are skipped" {
     try std.testing.expectEqual(64_000, segment.end_ms);
     try std.testing.expectEqualStrings("Hello there.", segment.text);
     try std.testing.expectEqual(1_000, parseSegment("[00:00:01,000 --> 00:00:02,000] x").?.start_ms);
+    for ([_][]const u8{ "", " \t", "whisper_init: loading model", "main: processing 1 file" }) |line| try std.testing.expect(isRemark(line));
+    for ([_][]const u8{ "[00:00:02.000 --> 00", ":04.000]  Two.", "And two words: here.", "Note: a colon", "words" }) |line| try std.testing.expect(!isRemark(line));
     for ([_][]const u8{ "", "whisper_init: loading model", "[00:00:01.000 -> 00:00:02.000] x", "[00:61:00.000 --> 00:62:00.000] x" }) |line| {
         try std.testing.expectEqual(null, parseSegment(line));
     }

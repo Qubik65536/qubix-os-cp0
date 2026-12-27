@@ -71,7 +71,8 @@ One transcript is made at a time. Starting another one stops the first, whose te
 - **Going on** leaves every line of the file as it is, also what the user wrote there, and adds the new sentences at the end.
 - **Before each save** the app reads the file again. If it isn't the version that the user saw or that the app saved last, it stays, and the new text goes into `NAME-2.txt`.
 - **If saving fails**, the text stays in memory and on the screen. T, a transcript of another recording and leaving the app try again first.
-- **A text is whole** when the program ends with code 0, its last line can be read, and its output and the sentences had room. A last line without its line break counts. No timed line at all is silence only if the program wrote nothing else and took all of the sound.
+- **A text is whole** when the program took all of the sound and ends with code 0, each of its lines can be read, and its output and the sentences had room. A last line without its line break counts. No timed line at all is silence only if the program wrote nothing else.
+- **A line that can't be read** ends the work, also in the middle. The text before it is kept, and T goes on from there. Empty lines and remarks such as `main: processing` don't count as damaged.
 
 **The program** is the one that `QUBIX_WHISPER` names, else `whisper-cli` in `PATH`, else `~/.local/share/whisper/whisper-cli`.
 
