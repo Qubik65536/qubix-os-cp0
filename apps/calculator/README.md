@@ -42,7 +42,7 @@ A user's function is kept as text and read again at each call. A nesting limit s
 
 ### Values and Units
 
-A `Value` has a real and an imaginary part, both 64-bit floating-point numbers (`f64`), and seven exponents, one for each base unit: metre, kilogram, second, ampere, kelvin, mole and byte. `5 km` is 5000 with the exponent 1 for metre. Multiplying adds the exponents, and adding needs equal ones, so `1 m + 1 s` is a mistake. `to` divides by the size of the target unit.
+A `Value` has a real and an imaginary part, both 64-bit floating-point numbers (`f64`), and seven exponents, one for each base unit: metre, kilogram, second, ampere, kelvin, mole and byte. `5 km` is 5000 with the exponent 1 for metre. Multiplying adds the exponents, and adding needs equal ones, so `1 m + 1 s` is a mistake. An exponent goes from -127 to 127, and one beyond is a mistake too. `to` divides by the size of the target unit.
 
 - The table has 35 units. A name that stands in the table wins over a prefix and a unit, so `min` is a minute.
 - `degC` and `degF` have a zero of their own. They can only be converted.

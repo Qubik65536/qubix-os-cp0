@@ -436,7 +436,7 @@ const Parser = struct {
         const start = self.at;
         if (self.at < self.text.len and self.text[self.at] == '-') self.at += 1;
         while (self.at < self.text.len and std.ascii.isDigit(self.text[self.at])) self.at += 1;
-        return std.fmt.parseInt(i8, self.text[start..self.at], 10) catch error.UnitPower;
+        return units.checkedPower(std.fmt.parseInt(i32, self.text[start..self.at], 10) catch return error.UnitPower);
     }
 
     /// One unit, perhaps to a power, or null when the next name isn't a unit.
@@ -453,7 +453,7 @@ const Parser = struct {
             const exponent = try self.integer();
             if (result.offset_unit != null) return error.Offset;
             result.scale = std.math.pow(f64, result.scale, @floatFromInt(exponent));
-            for (&result.dims) |*dim| dim.* = std.math.mul(i8, dim.*, exponent) catch return error.UnitPower;
+            for (&result.dims) |*dim| dim.* = try units.checkedPower(@as(i32, dim.*) * exponent);
         }
         return result;
     }
@@ -471,10 +471,10 @@ const Parser = struct {
                 return result;
             };
             if (result.offset_unit != null or next.offset_unit != null) return error.Offset;
-            const sign: i8 = if (dividing) -1 else 1;
+            const sign: i32 = if (dividing) -1 else 1;
             result.scale = if (dividing) result.scale / next.scale else result.scale * next.scale;
             for (&result.dims, next.dims) |*dim, other| {
-                dim.* = std.math.add(i8, dim.*, sign * other) catch return error.UnitPower;
+                dim.* = try units.checkedPower(dim.* + sign * other);
             }
         }
     }
@@ -768,6 +768,22 @@ test "units convert, with prefixes, decimal and binary data and temperatures" {
     try std.testing.expectError(error.UnitPower, session.run("sqrt(2 m)"));
     try std.testing.expectError(error.NotPlain, session.run("(1 + i) m"));
     try std.testing.expectError(error.Syntax, session.run("2 x"));
+}
+
+test "a unit has powers up to 127 both ways, and every way beyond is refused" {
+    var session: Session = .{};
+    try expectShown(&session, "1 m s^-127", "1 m/s^127");
+    try expectShown(&session, "1 m/s^127", "1 m/s^127");
+    try expectShown(&session, "1 m/s^-127", "1 m s^127");
+    try expectShown(&session, "1 s^-127", "1 s^-127");
+    for ([_][]const u8{
+        "1 s^-128",          "1 m s^-128",  "1 m/s^-128",       "1 m/s^128",     "1 m^128",     "1 N^64",
+        "1 m s^-127 s^-1",   "1 m/s^127/s", "1 m s^-127 / 1 s", "1 m s^-127 Hz", "(1 s^-2)^64", "(1 s^2)^-64",
+        "1 m^-999999999999", "1 Hz^-32769",
+    }) |line| {
+        errdefer std.debug.print("{s}\n", .{line});
+        try std.testing.expectError(error.UnitPower, session.run(line));
+    }
 }
 
 test "a plot line gives its body and ranges" {

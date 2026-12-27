@@ -143,8 +143,7 @@ pub fn add(a: Value, b: Value, sign: f64) Error!Value {
 fn combinedDims(a: units.Dims, b: units.Dims, sign: i8) Error!units.Dims {
     var result: units.Dims = undefined;
     for (&result, a, b) |*exponent, left, right| {
-        const sum = @as(i16, left) + sign * @as(i16, right);
-        exponent.* = std.math.cast(i8, sum) orelse return error.UnitPower;
+        exponent.* = try units.checkedPower(@as(i32, left) + sign * @as(i32, right));
     }
     return result;
 }
@@ -189,7 +188,7 @@ pub fn power(base: Value, exponent: Value) Error!Value {
         var dims: units.Dims = undefined;
         for (&dims, base.dims) |*result, start| {
             const scaled = @as(f64, @floatFromInt(start)) * p;
-            if (scaled != @trunc(scaled) or @abs(scaled) > 127) return error.UnitPower;
+            if (scaled != @trunc(scaled) or @abs(scaled) > units.max_power) return error.UnitPower;
             result.* = @intFromFloat(scaled);
         }
         if (base.complex) return error.NotPlain;

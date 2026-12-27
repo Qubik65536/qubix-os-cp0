@@ -12,6 +12,15 @@ pub const Dims = [base_names.len]i8;
 /// A plain number, without units.
 pub const none: Dims = @splat(0);
 
+/// The largest power of a unit. It is the same above and below the line, so that every result can be written both ways and typed
+/// again.
+pub const max_power = 127;
+
+/// A power that was calculated, if a quantity can have it.
+pub fn checkedPower(value: i32) error{UnitPower}!i8 {
+    return if (@abs(value) > max_power) error.UnitPower else @intCast(value);
+}
+
 /// Which prefixes a unit takes. Data units take only the large decimal ones (kB, MB) and the
 /// binary ones (KiB, MiB), which are powers of 1024.
 const Prefixes = enum { none, decimal, data };
@@ -151,7 +160,7 @@ pub fn write(writer: *std.Io.Writer, of: Dims) std.Io.Writer.Error!void {
     for (of, base_names) |power, name| if (power < 0) {
         if (any_above) {
             try writer.print("/{s}", .{name});
-            if (power != -1) try writer.print("^{d}", .{-power});
+            if (power != -1) try writer.print("^{d}", .{@abs(power)});
         } else {
             // With nothing above the line, negative powers say it: m^-1.
             if (any_below) try writer.writeByte(' ');
@@ -199,4 +208,5 @@ test "units are written in base units, or with the name of a derived unit" {
     try expectWritten("m^3", dims(3, 0, 0, 0, 0, 0, 0));
     try expectWritten("B", data);
     try expectWritten("B/s", dims(0, 0, -1, 0, 0, 0, 1));
+    try expectWritten("m/s^127", dims(1, 0, -max_power, 0, 0, 0, 0));
 }
