@@ -96,6 +96,13 @@ fn problemOf(io: std.Io, err: anyerror) screen.Problem {
     };
 }
 
+/// What to say in place of asking for a password, when an app has found the LoRa Cap since the device started. That cap has no
+/// NFC chip, so the password would change nothing. A cap is only changed while the device is off.
+fn otherCap(seen: ?kit.cap_record.Seen) ?screen.Problem {
+    const found = seen orelse return null;
+    return if (found.is_now and found.cap == .lora) .{ .title = "The LoRa Cap has no NFC." } else null;
+}
+
 /// What the folder named by QUBIX_NFC_SIM has, so that nobody takes it for the chip.
 fn checkSamples(out: kit.caps.Check, folder: []const u8, may_use_chip: bool) void {
     simulator = .{};
@@ -174,8 +181,12 @@ pub fn main(init: std.process.Init) !void {
         .chip => if (useChip(openChip(init.io))) |reader| {
             nfc.reader = reader;
         } else |err| if (power.needsPassword()) {
-            nfc.open_cap = openCap;
-            nfc.askPassword(.{});
+            if (otherCap(kit.cap_record.read(init.io, environment))) |problem| {
+                nfc.problem = problem;
+            } else {
+                nfc.open_cap = openCap;
+                nfc.askPassword(.{});
+            }
         } else {
             nfc.problem = problemOf(init.io, err);
         },
@@ -183,6 +194,15 @@ pub fn main(init: std.process.Init) !void {
     }
     nfc.library = kit.paths.music(init.io, environment, &library_buffer) orelse "";
     try kit.run(init, &nfc);
+}
+
+test "NFC asks for no password for a cap that has no NFC" {
+    const problem = otherCap(.{ .cap = .lora, .is_now = true }).?;
+    try std.testing.expectEqualStrings("The LoRa Cap has no NFC.", problem.title);
+    try std.testing.expect(std.mem.find(u8, problem.advice, "Cap-CC1101") != null);
+    // Another cap may be on since the last start, and nobody has found one yet.
+    for ([_]?kit.cap_record.Seen{ null, .{ .cap = .lora, .is_now = false }, .{ .cap = .cc1101, .is_now = true }, .{ .cap = .none, .is_now = true } }) |seen|
+        try std.testing.expectEqual(null, otherCap(seen));
 }
 
 test "the check looks at the samples that are named, and then not at the chip" {

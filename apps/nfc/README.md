@@ -33,6 +33,7 @@ tag -> ST25R3916 -> SPI -> pages of memory -> NDEF message -> content -> screen
 1. The app turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap), with GPIO26 for the chips, and loads the overlay
    `spi0-spidev2-gpio22-overlay`. An **overlay** is a piece of configuration that tells Linux about hardware. This one makes `/dev/spidev0.2`, with GPIO22 to select the chip.
 2. Only root can load it. The app tries `sudo` without a password first, and then opens the [password prompt](../../docs/3-changing-qubix-os/3-system/08-password-prompt.md).
+   It asks for no password when an app has found the LoRa Cap since the device started, as that cap has no NFC chip.
 3. It talks to the chip over **SPI**, the bus between the processor and the chip, in mode 1 at 1 MHz, and checks its identity.
 4. It turns on the field that powers a tag, but only if no other reader's field is there.
 

@@ -117,7 +117,7 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 | What You See | What to Do |
 | --- | --- |
 | `The CC1101 Cap isn't there.` or `The NFC chip doesn't start.` | Turn the device off, push the CC1101 Cap on firmly, and start again. |
-| `This isn't the CC1101 Cap.` | Another cap is on the device. Turn the device off, and change it. |
+| `This isn't the CC1101 Cap.` or `The LoRa Cap has no NFC.` | Another cap is on the device. Turn the device off, and change it. |
 | `The cap has no power.` or `The cap can't be reached.` | The line below says why, and what to do. |
 | `The cap isn't set up yet.` | Open NFC again, and type your password when it asks. |
 | `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
