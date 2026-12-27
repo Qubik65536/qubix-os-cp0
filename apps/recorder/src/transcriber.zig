@@ -104,8 +104,8 @@ pub const Transcriber = struct {
     /// start of the file's text.
     kept_len: usize = 0,
     kept_count: usize = 0,
-    /// Room for what was there and for a whole transcript after it.
-    file_text: [2 * transcripts.max_file]u8 = undefined,
+    /// The text of the file. It never gets longer than Recorder can read again.
+    file_text: recordings.TextRoom = undefined,
 
     pub fn init(io: std.Io) Transcriber {
         return .{ .io = io, .speech = .{ .io = io } };
@@ -183,7 +183,7 @@ pub const Transcriber = struct {
 
     /// What the file gets: what was there when the work went on, and the sentences since then.
     fn fileText(self: *Transcriber) ![]const u8 {
-        var writer: std.Io.Writer = .fixed(self.file_text[self.kept_len..]);
+        var writer: std.Io.Writer = .fixed(self.file_text[self.kept_len..transcripts.max_file]);
         try self.transcript.formatFrom(self.kept_count, &writer);
         return self.file_text[0 .. self.kept_len + writer.end];
     }
@@ -378,11 +378,22 @@ pub const Transcriber = struct {
         return if (said.len > 0 or !self.speech.has_all) .failed else null;
     }
 
-    /// Ends the work where the transcript has no more room. It goes up to its last whole sentence.
+    /// Whether the file has room for the sentences so far, after what was there and what the user added.
+    fn fitsFile(self: *const Transcriber) bool {
+        return self.kept_len + self.transcript.sizeFrom(self.kept_count) <= transcripts.max_file;
+    }
+
+    fn isFull(self: *const Transcriber) bool {
+        return self.transcript.is_full or !self.fitsFile();
+    }
+
+    /// Ends the work where the transcript or its file has no more room. It goes up to the last whole
+    /// sentence that fits.
     fn endFull(self: *Transcriber) speeches.Outcome {
         self.transcript.open_from = null;
+        while (self.transcript.count > self.kept_count and !self.fitsFile()) self.transcript.count -= 1;
         const count = self.transcript.count;
-        self.done_ms = if (count > 0) self.transcript.sentences[count - 1].end_ms else self.started_ms;
+        self.done_ms = if (count > self.kept_count) self.transcript.sentences[count - 1].end_ms else self.started_ms;
         self.stop();
         return .too_long;
     }
@@ -393,7 +404,7 @@ pub const Transcriber = struct {
         if (self.file == null) return outcome;
         self.readLines();
         const problem = if (outcome == .done) self.lastProblem() else if (outcome == null and self.is_damaged) .incomplete else outcome;
-        if (self.transcript.is_full) return self.endFull();
+        if (self.isFull()) return self.endFull();
         if (problem) |reason| {
             self.stop();
             return reason;
@@ -401,7 +412,7 @@ pub const Transcriber = struct {
         if (outcome == null) return null;
         self.done_ms = self.msOf(self.piece_end);
         self.transcript.finish(@intCast(self.done_ms));
-        if (self.transcript.is_full) return self.endFull();
+        if (self.isFull()) return self.endFull();
         if (self.piece_end < self.info.frames()) {
             self.savePart();
             return self.startPiece(self.piece_end);
@@ -418,7 +429,7 @@ pub const Transcriber = struct {
 var test_transcriber: Transcriber = undefined;
 var test_transcript: transcripts.Transcript = .{};
 var test_version: ?recordings.Version = null;
-var test_text: [transcripts.max_file]u8 = undefined;
+var test_text: recordings.TextRoom = undefined;
 var test_text_len: usize = 0;
 
 /// A folder with a recording of ten seconds, "talk", that is loud but for a quiet moment around
@@ -820,6 +831,55 @@ test "a transcript that is full keeps its whole sentences, and says where it end
     try std.testing.expect(talk.load());
     try std.testing.expectEqual(transcripts.max_sentences, test_transcript.count);
     try std.testing.expectEqual(2000, test_transcript.unfinished_ms.?);
+}
+
+test "a text that goes on never gets longer than Recorder can read again" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    // Three sentences for each piece, and the last one has no end.
+    try talk.init("#!/bin/sh\ncat > /dev/null\nfor n in 1 2; do echo \"[00:00:0$n.000 --> 00:00:0$n.500]  New.\"; done\necho '[00:00:03.000 --> 00:00:03.500]  Open'\n");
+    defer talk.directory.cleanup();
+    test_transcriber.longest_ms = 10_000;
+    const start = "[00:00:00.000 --> 00:00:01.000]  Old.\n";
+    const mark = "[Unfinished] The text goes up to 00:00:01.000.\n";
+    const added = "[00:00:02.000 --> 00:00:02.500]  New.\n";
+    // It ends with the recording.
+    const last = "[00:00:04.000 --> 00:00:10.000]  Open\n";
+    const Static = struct {
+        var text: recordings.TextRoom = undefined;
+    };
+    const Case = struct { room: usize, outcome: speeches.Outcome, end: []const u8 };
+    for ([_]Case{
+        // What there is room for beside the notes and the line of the mark.
+        .{ .room = 2 * added.len + last.len, .outcome = .done, .end = "[00:00:03.000 --> 00:00:03.500]  New.\n" ++ last },
+        .{ .room = 2 * added.len + last.len - 1, .outcome = .too_long, .end = "[Unfinished] The text goes up to 00:00:03.500.\n" },
+        .{ .room = added.len, .outcome = .too_long, .end = "[Unfinished] The text goes up to 00:00:02.500.\n" },
+        .{ .room = added.len - 1, .outcome = .too_long, .end = mark },
+        .{ .room = 0, .outcome = .too_long, .end = mark },
+    }) |case| {
+        const size = transcripts.max_file - case.room;
+        @memset(Static.text[0..size], 'n');
+        @memcpy(Static.text[0..start.len], start);
+        Static.text[size - mark.len - 1] = '\n';
+        @memcpy(Static.text[size - mark.len ..][0..mark.len], mark);
+        try talk.writeText("talk.txt", Static.text[0..size]);
+        try std.testing.expect(talk.load());
+        try std.testing.expectEqual(null, talk.goOn());
+        try std.testing.expectEqual(case.outcome, try waitForEnd());
+        try std.testing.expect(!test_transcriber.moved and !test_transcriber.unsaved);
+        // Everything that was there stays, and the file opens again.
+        try std.testing.expect(talk.load());
+        const now = test_text[0..test_text_len];
+        try std.testing.expectEqualStrings(Static.text[0 .. size - mark.len], now[0 .. size - mark.len]);
+        try std.testing.expect(std.mem.endsWith(u8, now, case.end));
+        if (case.outcome == .done) continue;
+        // T again finds no more room, and changes nothing.
+        const before = test_version;
+        try std.testing.expectEqual(null, talk.goOn());
+        try std.testing.expectEqual(speeches.Outcome.too_long, try waitForEnd());
+        try std.testing.expect(talk.load());
+        try std.testing.expectEqual(before, test_version);
+    }
 }
 
 test "a recording that gets shorter ends the work, and isn't taken for silence" {

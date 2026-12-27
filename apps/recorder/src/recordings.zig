@@ -133,25 +133,60 @@ pub fn readInfo(io: std.Io, folder: Dir, file_name: []const u8) ?wav.Info {
 }
 
 /// What the .txt file with the name of a recording is.
-pub const TextFile = enum { none, transcript, other };
+pub const TextFile = enum {
+    none,
+    /// It belongs to the recording, and gets a new name or goes with it.
+    transcript,
+    /// It belongs to the user, or can't be read.
+    other,
+    /// It is longer than Recorder reads, so nobody knows whose it is. It is left alone like another text.
+    too_large,
+};
 
-/// Looks whether a recording has a transcript. A text of the user can have the same name.
-pub fn textFileOf(io: std.Io, folder: Dir, name: []const u8) TextFile {
-    var file_name: [max_name + 8]u8 = undefined;
-    const file = folder.openFile(io, std.fmt.bufPrint(&file_name, "{s}.txt", .{name}) catch return .none, .{}) catch |err|
-        return if (err == error.FileNotFound) .none else .other;
-    defer file.close(io);
-    // The first lines are enough to tell.
-    var start: [4096]u8 = undefined;
-    const got = file.readPositionalAll(io, &start, 0) catch return .other;
-    return if (transcripts.isTranscript(start[0..got])) .transcript else .other;
+/// Tells one version of a text from another.
+pub const Version = [Sha256.digest_length]u8;
+
+pub fn versionOf(text: []const u8) Version {
+    var version: Version = undefined;
+    Sha256.hash(text, &version, .{});
+    return version;
 }
 
-/// The same by the path of the folder.
+/// Room for the longest text file. One byte more says that a file is longer.
+pub const TextRoom = [transcripts.max_file + 1]u8;
+/// For a text that is only looked at.
+var looked_at: TextRoom = undefined;
+
+/// All of the .txt file of a recording, or error.FileTooBig.
+fn readText(io: std.Io, folder: Dir, name: []const u8, room: *TextRoom) ![]const u8 {
+    var file_name: [max_name + 8]u8 = undefined;
+    const text = try kit.paths.readFile(io, folder, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}), room);
+    return if (text.len == room.len) error.FileTooBig else text;
+}
+
+pub const Loaded = struct {
+    kind: TextFile = .none,
+    /// Of a transcript: what the file holds, and which version that is.
+    text: []const u8 = "",
+    version: ?Version = null,
+};
+
+/// Says what the text of a recording is, always from the whole file. The list, the notes, N, D and T
+/// all ask here, so that they never disagree. It leaves out the version, which the list doesn't need.
+fn textOf(io: std.Io, folder: Dir, name: []const u8, room: *TextRoom) Loaded {
+    const text = readText(io, folder, name, room) catch |err| return .{ .kind = switch (err) {
+        error.FileNotFound => .none,
+        error.FileTooBig => .too_large,
+        else => .other,
+    } };
+    return if (transcripts.isTranscript(text)) .{ .kind = .transcript, .text = text } else .{ .kind = .other };
+}
+
+/// Looks whether a recording has a transcript.
 pub fn textFileIn(io: std.Io, folder_path: []const u8, name: []const u8) TextFile {
     var folder = Dir.cwd().openDir(io, folder_path, .{}) catch |err| return if (err == error.FileNotFound) .none else .other;
     defer folder.close(io);
-    return textFileOf(io, folder, name);
+    return textOf(io, folder, name, &looked_at).kind;
 }
 
 /// The recordings in the folder, newest first.
@@ -190,7 +225,7 @@ pub const List = struct {
         }
         std.mem.sort(Entry, self.entries[0..self.count], {}, newerFirst);
         // Only for those that show, as it reads another file for each.
-        for (self.entries[0..self.count]) |*entry| entry.has_transcript = textFileOf(io, folder, entry.name()) == .transcript;
+        for (self.entries[0..self.count]) |*entry| entry.has_transcript = textOf(io, folder, entry.name(), &looked_at).kind == .transcript;
     }
 
     pub fn find(self: *const List, name: []const u8) ?usize {
@@ -479,29 +514,6 @@ fn renameFile(io: std.Io, folder: Dir, old: []const u8, new: []const u8, ending:
     try renameNew(io, folder, from, to);
 }
 
-/// Tells one version of a text from another.
-pub const Version = [Sha256.digest_length]u8;
-
-pub fn versionOf(text: []const u8) Version {
-    var version: Version = undefined;
-    Sha256.hash(text, &version, .{});
-    return version;
-}
-
-fn versionOfFile(io: std.Io, folder: Dir, file_name: []const u8) !Version {
-    const file = try folder.openFile(io, file_name, .{});
-    defer file.close(io);
-    var hash: Sha256 = .init(.{});
-    var at: u64 = 0;
-    while (true) {
-        var bytes: [4096]u8 = undefined;
-        const got = try file.readPositionalAll(io, &bytes, at);
-        hash.update(bytes[0..got]);
-        at += got;
-        if (got < bytes.len) return hash.finalResult();
-    }
-}
-
 /// A recording and the text with its name, as they were at one time.
 pub const Seen = struct {
     sound: Sound,
@@ -513,9 +525,8 @@ pub const Seen = struct {
 fn seenIn(io: std.Io, folder: Dir, name: []const u8) !Seen {
     var file_name: [max_name + 8]u8 = undefined;
     const sound = try soundOf(io, folder, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}));
-    const text = textFileOf(io, folder, name);
-    const text_name = try std.fmt.bufPrint(&file_name, "{s}.txt", .{name});
-    return .{ .sound = sound, .text = text, .version = if (text == .transcript) try versionOfFile(io, folder, text_name) else null };
+    const text = textOf(io, folder, name, &looked_at);
+    return .{ .sound = sound, .text = text.kind, .version = if (text.kind == .transcript) versionOf(text.text) else null };
 }
 
 /// Looks at a recording that the user may delete or rename.
@@ -542,7 +553,7 @@ pub fn rename(io: std.Io, folder_path: []const u8, old: []const u8, new: []const
     defer folder.close(io);
     const text = try expectSeen(io, folder, old, seen, own);
     // Any text with the new name would then look like the transcript.
-    if (textFileOf(io, folder, new) != .none) return error.PathAlreadyExists;
+    if (textOf(io, folder, new, &looked_at).kind != .none) return error.PathAlreadyExists;
     try renameFile(io, folder, old, new, ".wav");
     if (text != .transcript) return;
     renameFile(io, folder, old, new, ".txt") catch |err| {
@@ -551,7 +562,7 @@ pub fn rename(io: std.Io, folder_path: []const u8, old: []const u8, new: []const
     };
 }
 
-/// Deletes a recording and its transcript. A text of the user with the same name stays. Only what
+/// Deletes a recording and its transcript. Any other text with the same name stays. Only what
 /// was seen is deleted, or error.Changed says that something else is there.
 pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8, seen: Seen, own: ?Version) !void {
     var folder = try Dir.cwd().openDir(io, folder_path, .{});
@@ -563,29 +574,22 @@ pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8, seen: Seen,
     try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}));
 }
 
-pub const Loaded = struct {
-    kind: TextFile = .none,
-    /// Of a transcript: what the file holds, and which version that is.
-    text: []const u8 = "",
-    version: ?Version = null,
-};
-
 /// Reads the text of a recording, and the sentences of a transcript.
-pub fn loadText(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, buffer: []u8) Loaded {
-    const kind = textFileIn(io, folder_path, name);
-    if (kind != .transcript) return .{ .kind = kind };
-    var path: [Dir.max_path_bytes]u8 = undefined;
-    const file_path = pathOf(folder_path, name, ".txt", &path) catch return .{ .kind = .other };
-    const text = Dir.cwd().readFile(io, file_path, buffer) catch return .{ .kind = .other };
-    // A longer file than Recorder writes would lose its end.
-    if (text.len == buffer.len) return .{ .kind = .other };
-    transcript.parse(text);
-    return .{ .kind = .transcript, .text = text, .version = versionOf(text) };
+pub fn loadText(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, room: *TextRoom) Loaded {
+    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch |err| return .{ .kind = if (err == error.FileNotFound) .none else .other };
+    defer folder.close(io);
+    var loaded = textOf(io, folder, name, room);
+    if (loaded.kind != .transcript) return loaded;
+    transcript.parse(loaded.text);
+    loaded.version = versionOf(loaded.text);
+    return loaded;
 }
 
 /// Saves a text with the name of a recording, whole or not at all. It replaces only the version that
 /// was seen, or nothing when none was. error.TextChanged says that another text is there.
 pub fn saveText(io: std.Io, folder_path: []const u8, name: []const u8, text: []const u8, seen: ?Version) !Version {
+    // Recorder couldn't read it any more.
+    std.debug.assert(text.len <= transcripts.max_file);
     var folder = try Dir.cwd().openDir(io, folder_path, .{});
     defer folder.close(io);
     var buffer: [max_name + 8]u8 = undefined;
@@ -596,8 +600,8 @@ pub fn saveText(io: std.Io, folder_path: []const u8, name: []const u8, text: []c
     // On disk first, so that a power cut can't leave an empty text.
     try file.file.sync(io);
     // Looked at last, so that a change by another program has the least time to go unseen.
-    if (versionOfFile(io, folder, file_name)) |found| {
-        if (!std.mem.eql(u8, &found, &(seen orelse return error.TextChanged))) return error.TextChanged;
+    if (readText(io, folder, name, &looked_at)) |found| {
+        if (!std.mem.eql(u8, &versionOf(found), &(seen orelse return error.TextChanged))) return error.TextChanged;
         try file.replace(io);
     } else |problem| {
         if (problem != error.FileNotFound) return error.TextChanged;
@@ -630,10 +634,10 @@ pub fn saveTextBeside(io: std.Io, folder_path: []const u8, wanted: []const u8, t
 pub fn dropText(io: std.Io, folder_path: []const u8, name: []const u8, version: Version) void {
     var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return;
     defer folder.close(io);
+    const found = readText(io, folder, name, &looked_at) catch return;
+    if (!std.mem.eql(u8, &versionOf(found), &version)) return;
     var buffer: [max_name + 8]u8 = undefined;
-    const file_name = std.fmt.bufPrint(&buffer, "{s}.txt", .{name}) catch return;
-    const found = versionOfFile(io, folder, file_name) catch return;
-    if (std.mem.eql(u8, &found, &version)) folder.deleteFile(io, file_name) catch {};
+    folder.deleteFile(io, std.fmt.bufPrint(&buffer, "{s}.txt", .{name}) catch return) catch {};
 }
 
 /// A path in a fresh folder for a test, relative to the working directory.
@@ -829,7 +833,7 @@ test "a transcript is saved beside its recording and read back" {
     const folder = try testFolder(&directory, &path_buffer);
     const Static = struct {
         var transcript: transcripts.Transcript = .{};
-        var text: [4096]u8 = undefined;
+        var text: TextRoom = undefined;
     };
     // The user's own file, with a name that a save could want.
     try directory.dir.writeFile(io, .{ .sub_path = ".packing-list.txt.new", .data = "mine" });
@@ -846,8 +850,6 @@ test "a transcript is saved beside its recording and read back" {
     try std.testing.expectEqualStrings(transcripts.sample, loaded.text);
     try std.testing.expectEqual(3, Static.transcript.count);
     try std.testing.expectEqual(.none, loadText(io, folder, "other", &Static.transcript, &Static.text).kind);
-    // One that doesn't fit would lose its end, so it stays as it is.
-    try std.testing.expectEqual(.other, loadText(io, folder, "packing-list", &Static.transcript, Static.text[0..transcripts.sample.len]).kind);
 }
 
 test "a text that wasn't seen is never replaced, and the new one goes beside it" {
@@ -965,6 +967,79 @@ test "a recording and its transcript get a new name together, and nothing is rep
     try directory.dir.writeFile(io, .{ .sub_path = "d.txt", .data = transcripts.sample });
     try delete(io, folder, "d", try look(io, folder, "d"), null);
     try std.testing.expectEqual(.none, textFileIn(io, folder, "d"));
+}
+
+/// Text of a user that fills a file up to a size, with a timed line at one end or without one.
+fn testNotes(size: usize, line: []const u8, is_first: bool) []const u8 {
+    const Static = struct {
+        var text: [transcripts.max_file + 1]u8 = undefined;
+    };
+    for (Static.text[0..size], 0..) |*byte, index| byte.* = if (index % 60 == 59) '\n' else 'n';
+    const start = if (is_first) 0 else size - line.len;
+    @memcpy(Static.text[start..][0..line.len], line);
+    if (!is_first) Static.text[start - 1] = '\n';
+    return Static.text[0..size];
+}
+
+test "all of a text says whose it is, and it then follows its recording or stays" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const Static = struct {
+        var transcript: transcripts.Transcript = .{};
+        var room: TextRoom = undefined;
+        var read: TextRoom = undefined;
+    };
+    const sound = wav.header(rate, 2) ++ [2]u8{ 1, 0 };
+    const line = "[00:00:00.000 --> 00:00:01.000]  Hello.\n";
+    const mark = "[Unfinished] The text goes up to 00:00:01.000.\n";
+    const Case = struct { size: usize, line: []const u8 = line, is_first: bool = false, kind: TextFile };
+    for ([_]Case{
+        // Long notes before the first sentence, or before the mark.
+        .{ .size = 6642, .kind = .transcript },
+        .{ .size = 6642, .line = mark, .kind = .transcript },
+        .{ .size = 6642, .line = "", .kind = .other },
+        .{ .size = 102_342, .is_first = true, .kind = .transcript },
+        // Both sides of the limit.
+        .{ .size = transcripts.max_file, .kind = .transcript },
+        .{ .size = transcripts.max_file, .line = "", .kind = .other },
+        .{ .size = transcripts.max_file + 1, .is_first = true, .kind = .too_large },
+        .{ .size = transcripts.max_file + 1, .line = "", .kind = .too_large },
+    }) |case| {
+        const text = testNotes(case.size, case.line, case.is_first);
+        try directory.dir.writeFile(io, .{ .sub_path = "a.wav", .data = &sound });
+        try directory.dir.writeFile(io, .{ .sub_path = "a.txt", .data = text });
+        const belongs = case.kind == .transcript;
+        // Everyone who asks gets the same answer.
+        test_list.read(io, folder);
+        try std.testing.expectEqual(belongs, test_list.entries[0].has_transcript);
+        const loaded = loadText(io, folder, "a", &Static.transcript, &Static.room);
+        const seen = try look(io, folder, "a");
+        try std.testing.expectEqual(case.kind, loaded.kind);
+        try std.testing.expectEqual(case.kind, seen.text);
+        try std.testing.expectEqual(loaded.version, seen.version);
+        if (belongs) try std.testing.expectEqualStrings(text, loaded.text);
+        try rename(io, folder, "a", "b", seen, null);
+        const now = if (belongs) "b.txt" else "a.txt";
+        try std.testing.expectEqualStrings(text, try directory.dir.readFile(io, now, &Static.read));
+        // A change far behind the start is noticed too.
+        if (belongs) {
+            const before = try look(io, folder, "b");
+            const file = try directory.dir.openFile(io, now, .{ .mode = .read_write });
+            try file.writePositionalAll(io, "x", text.len - case.line.len - 2);
+            file.close(io);
+            try std.testing.expectError(error.Changed, rename(io, folder, "b", "c", before, null));
+            try std.testing.expectError(error.Changed, delete(io, folder, "b", before, null));
+        }
+        try delete(io, folder, "b", try look(io, folder, "b"), null);
+        try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "b.wav", .{}));
+        if (belongs) {
+            try std.testing.expectError(error.FileNotFound, directory.dir.access(io, now, .{}));
+        } else try std.testing.expectEqualStrings(text, try directory.dir.readFile(io, now, &Static.read));
+        directory.dir.deleteFile(io, "a.txt") catch {};
+    }
 }
 
 test "a typed name loses its ending, and one that can't be a file is refused" {

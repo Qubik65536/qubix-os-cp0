@@ -27,6 +27,8 @@ const Transcription = enum {
     empty,
     /// The .txt file of this name is a text of the user.
     other_text,
+    /// That file is longer than Recorder reads.
+    large_text,
     /// Such a text came while this one was written, so the new one is in another file.
     kept_both,
     /// Another recording got the name while this one was written down, so its text is in another file.
@@ -271,7 +273,7 @@ pub const Recorder = struct {
     deleted: usize = 0,
 
     samples: [16000]i16 = undefined,
-    text_buffer: [transcripts.max_file]u8 = undefined,
+    text_buffer: recordings.TextRoom = undefined,
     /// How much of it the text of the open recording has, just after that was read.
     text_len: usize = 0,
 
@@ -316,11 +318,17 @@ pub const Recorder = struct {
         self.transcription = switch (loaded.kind) {
             .none => .none,
             .other => .other_text,
+            .too_large => .large_text,
             .transcript => if (self.transcript.unfinished_ms != null)
                 .unfinished
             else if (self.transcript.count > 0) .done else .empty,
         };
         self.selected = @min(self.selected, self.transcript.count -| 1);
+    }
+
+    /// Whether a file that Recorder leaves alone has the name of the open recording's text.
+    fn hasOtherText(self: *const Recorder) bool {
+        return self.transcription == .other_text or self.transcription == .large_text;
     }
 
     /// Reads the text again, as another app may have changed it since. False when it has: then the
@@ -412,7 +420,7 @@ pub const Recorder = struct {
     /// down, whose text so far is kept.
     fn startTranscription(self: *Recorder) void {
         const current = self.name() orelse return;
-        if (!self.refreshText() or self.transcription == .other_text) return;
+        if (!self.refreshText() or self.hasOtherText()) return;
         // Its text would be lost if the next work took its place.
         self.transcriber.stop();
         if (self.transcriber.unsaved) return self.sayUnsaved();
@@ -787,8 +795,12 @@ pub const Recorder = struct {
         var title_buffer: [recordings.max_name]u8 = undefined;
         var fitted: [4 * question_name_room]u8 = undefined;
         const label = kit.fit(recordings.title(wanted, &title_buffer), question_name_room, .{}, &fitted);
+        const has_other = self.target_seen.text == .other or self.target_seen.text == .too_large;
         // The text has room for the longest name that the question shows.
-        self.ask(.delete, std.fmt.bufPrint(&self.question_text, "Delete {s} and its text? It can't be undone.", .{label}) catch unreachable, "Delete");
+        self.ask(.delete, (if (has_other)
+            std.fmt.bufPrint(&self.question_text, "Delete {s}? The text file with its name stays.", .{label})
+        else
+            std.fmt.bufPrint(&self.question_text, "Delete {s} and its text? It can't be undone.", .{label})) catch unreachable, "Delete");
     }
 
     /// Deletes the recording that was asked about, and opens the one after it in the list.
@@ -804,7 +816,7 @@ pub const Recorder = struct {
         if (self.transcriber.isBusyWith(wanted) or self.transcriber.hasUnsaved(wanted)) self.transcriber.abandon();
         self.deleted += 1;
         self.showChange();
-        self.say("The recording is deleted.");
+        self.say(if (self.target_seen.text == .too_large) "Deleted. The large text file stays." else "The recording is deleted.");
     }
 
     fn openRename(self: *Recorder, wanted: []const u8) void {
@@ -840,12 +852,13 @@ pub const Recorder = struct {
             @memcpy(self.name_buffer[0..wanted.len], wanted);
             self.name_len = wanted.len;
             // A text of the user may have had the old name.
-            if (self.transcription == .other_text or self.transcription == .kept_both) self.loadText();
+            if (self.hasOtherText() or self.transcription == .kept_both) self.loadText();
         };
         self.list.read(self.io, self.folder());
         const place = self.list.find(wanted) orelse 0;
         self.closeRename();
         if (self.screen == .list) self.showList(place);
+        if (self.target_seen.text == .too_large) self.say("The large text file keeps its name.");
     }
 
     /// The form has every key, its releases too, as the field's input method follows held keys.
@@ -1113,6 +1126,7 @@ pub const Recorder = struct {
             .unfinished => .{ "The transcript isn't finished.", ui.print("Nobody speaks up to {s}. Press T to go on.", .{clockText(ui, self.transcript.unfinished_ms orelse 0)}) },
             .done, .empty => .{ "There is no speech in this recording.", "" },
             .other_text => .{ "Another text has this name.", "It stays as it is. Press N to rename the recording, then T." },
+            .large_text => .{ "The text file is too large.", "It stays as it is. Press N to rename the recording, then T." },
             .missing_program => .{ "There is no speech-to-text program.", "Install whisper-cli from whisper.cpp, then press T to transcribe." },
             .missing_model => if (speech.needsManyLanguages())
                 .{ "There is no speech model.", "Your language needs one without .en, such as ggml-tiny.bin." }
@@ -1220,7 +1234,7 @@ pub const Recorder = struct {
         const change: []const kit.widgets.Hint = &.{ .{ .key = "N", .action = "Rename" }, .{ .key = "D", .action = "Delete" } };
         if (self.screen == .list and self.list.count > 0) ui.help(change);
         if (self.screen != .notes or self.name() == null) return;
-        if (self.transcription != .running and self.transcription != .other_text) ui.help(&.{.{ .key = "T", .action = switch (self.transcription) {
+        if (self.transcription != .running and !self.hasOtherText()) ui.help(&.{.{ .key = "T", .action = switch (self.transcription) {
             .unfinished => "Go On Transcribing",
             .done => "Transcribe Again",
             .unsaved => "Save the Text",
@@ -1852,6 +1866,60 @@ test "only the recording and the text that were asked about are deleted or renam
     try std.testing.expectEqualStrings("The recording has changed.", recorder.message.?);
     tap(recorder, 'n');
     try std.testing.expectEqual(Screen.rename, recorder.screen);
+}
+
+test "long notes follow their recording, and a text file that is too large stays and is told" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    const Static = struct {
+        var text: recordings.TextRoom = undefined;
+    };
+    @memset(&Static.text, 'n');
+    const line = "\n[00:00:00.000 --> 00:00:02.000]  Late.\n";
+    try addRecordings(recorder, &.{"a"});
+    var folder = try Dir.cwd().openDir(io, recorder.folder(), .{});
+    defer folder.close(io);
+    // The first sentence comes after 6,600 bytes.
+    @memcpy(Static.text[6600..][0..line.len], line);
+    try folder.writeFile(io, .{ .sub_path = "a.txt", .data = Static.text[0 .. 6600 + line.len] });
+    recorder.open("a");
+    try std.testing.expectEqual(Transcription.done, recorder.transcription);
+    try std.testing.expectEqualStrings("Late.", recorder.shownText().sentenceText(0));
+    tap(recorder, 'n');
+    typeText(recorder, "2");
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqualStrings("a2", recorder.name().?);
+    try std.testing.expectEqual(6600 + line.len, (try folder.statFile(io, "a2.txt", .{})).size);
+    // It gets too large while it is open. That is a change, but only once.
+    try folder.writeFile(io, .{ .sub_path = "a2.txt", .data = &Static.text });
+    tap(recorder, 'n');
+    try expectMessage(recorder, "The text has changed.");
+    try std.testing.expectEqual(Transcription.large_text, recorder.transcription);
+    // T has nothing to go on with.
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.large_text, recorder.transcription);
+    tap(recorder, 'n');
+    try std.testing.expectEqual(Screen.rename, recorder.screen);
+    typeText(recorder, "3");
+    _ = press(recorder, .{ .named = .enter });
+    try expectMessage(recorder, "The large text file keeps its name.");
+    try std.testing.expectEqualStrings("a23", recorder.name().?);
+    try std.testing.expectEqual(Transcription.none, recorder.transcription);
+    try std.testing.expectEqual(Static.text.len, (try folder.statFile(io, "a2.txt", .{})).size);
+    // The same for D.
+    try folder.rename("a2.txt", folder, "a23.txt", io);
+    recorder.open("a23");
+    tap(recorder, 'd');
+    try std.testing.expectEqualStrings("Delete A23? The text file with its name stays.", recorder.question.message);
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try expectMessage(recorder, "Deleted. The large text file stays.");
+    try std.testing.expectEqual(1, recorder.deleted);
+    try std.testing.expectError(error.FileNotFound, folder.statFile(io, "a23.wav", .{}));
+    try std.testing.expectEqual(Static.text.len, (try folder.statFile(io, "a23.txt", .{})).size);
 }
 
 test "S plays faster, and Ctrl+C copies the text without its times" {

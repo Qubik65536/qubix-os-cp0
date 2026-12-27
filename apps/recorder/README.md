@@ -68,7 +68,7 @@ a sentence inside a segment is estimated from its place in the text. Notes about
 **Saving.** The text is saved after each piece, when it is stopped and when the app ends. Its last line then says how far it goes: `[Unfinished] The text goes up to 00:05:00.000.` T goes on from there.
 One transcript is made at a time. Starting another one stops the first, whose text is kept.
 
-- **Going on** leaves every line of the file as it is, also what the user wrote there, and adds the new sentences at the end.
+- **Going on** leaves every line of the file as it is, also what the user wrote there, and adds the new sentences at the end. The work ends as too long before the file has more than Recorder reads.
 - **Before each save** the app reads the file again. If it isn't the version that the user saw or that the app saved last, it stays, and the new text goes into `NAME-2.txt`.
 - **It also looks at the recording.** If another one has got its name, or the file has changed, the text goes into `NAME-2.txt`, and what this work had saved under the old name goes with it. A text of the user stays. When the recording is only gone, the text keeps the name.
 - **If saving fails**, the text stays in memory and on the screen. T, a transcript of another recording and leaving the app try again first.
@@ -115,6 +115,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 | A recording has up to 30 minutes, about 58 MB. | One that was forgotten must not fill the card. |
 | The list shows the newest 200 recordings. | The list has a fixed size. Older files stay in the folder. |
 | A transcript has up to 1,024 sentences and 48 KB of text, about an hour of speech. | The memory for it is fixed. The work then ends, a message says so, and the file says how far it goes. |
+| A text file has up to 180,480 bytes, for reading and for writing. | The memory for it is fixed. That is twice the longest transcript, so there is as much room again for notes. |
 | The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. With more, the text counts as cut short. |
 | The program has 5 seconds to end after it has closed its output. | Then it is stopped, as nothing more can come of it. |
 | WAV files with 16-bit PCM are shown, with one or two channels. | [kit/wav.zig](../../kit/wav.zig) reads no other format. The guide says how to [convert those of the official app](../../docs/1-using-qubix-os/6-apps/06-recorder.md#bring-recordings-from-the-official-app). |
@@ -126,7 +127,9 @@ Recording, playing and the transcript go on. Only the drawing stops.
 - If the app is closed during a recording, it is saved.
 - Without the program or a model, the recording still plays, and the screen says which one is missing. T looks for both again.
 - A transcript that fails or is stopped with Esc keeps its text so far, and T goes on. A finished one that is written again stays until the new one is whole and has words.
-- A `.txt` file of the user with the name of a recording is never touched. The screen says so, and asks for another name.
+- A `.txt` file is a transcript if one of its lines has times or the mark of an unfinished one, wherever that line is. An empty file is one too. Only this decides whether the list calls it notes, and whether T, N and D use it.
+- Any other `.txt` file of the user with the name of a recording is never touched. The screen says so, and asks for another name.
+- A `.txt` file over the limit isn't touched either. N and D then change only the recording, and a message says that the file stays.
 - Delete and a new name are for one certain recording and its text. If another program replaces or changes either of them before the answer, both stay and the folder is read again. The number, the size and the times of the sound's file are compared, and the content of the text. The text that Recorder itself saves meanwhile counts as the same.
 - A rename never replaces a file. If the transcript can't follow, the recording gets its old name back.
 - Without a player the time still runs, and a message says why there is no sound.

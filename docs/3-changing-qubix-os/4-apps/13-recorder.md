@@ -46,6 +46,9 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | What the user wrote between the sentences stays when T goes on. | The new sentences only follow it. |
 | Output that is cut short, or a recording that gives less sound than it should, isn't taken for silence. | A text without its end looks like a whole one. |
 | A `.txt` file that isn't a transcript is never written, renamed or deleted. | It belongs to the user. |
+| The whole file says whether it is a transcript: it has a line with times, or the mark of an unfinished one, anywhere. The list, the notes, T, N and D all ask the same function. | The user may write long notes before the first sentence, and the file still has to follow its recording. |
+| A text file has up to 180 KB, for reading and for writing. The work ends where the next sentence wouldn't fit. | The memory is fixed, and Recorder must be able to open whatever it writes. There is room for a whole transcript and as much again of notes. |
+| A larger file is left alone. N and D then change only the recording, and say that the file stays. | Recorder can't tell whose it is, and the recording itself can still be renamed and deleted. |
 | A new recording gets a name that neither a recording nor a text has. | A text that is left over would look like its transcript. |
 | The selected sentence shows all its words. Speech without a full stop is split after about 120 letters. | Text that can't be read is of no use, and the screen has 7 lines. |
 | A recording gets its name only when it is whole. One that a crash cut short is recovered at the next start. | You never see half a file. |

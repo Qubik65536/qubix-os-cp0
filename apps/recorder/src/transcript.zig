@@ -17,14 +17,18 @@ const utf8 = kit.utf8;
 /// 30 minutes of fast speech: 200 words a minute are about 36 KB.
 pub const max_sentences = 1024;
 pub const max_text = 48 * 1024;
-/// The longest file: each sentence has its times beside its text, and the last line may say how
-/// far the text goes.
-pub const max_file = max_text + max_sentences * 40 + 128;
+const unfinished_mark = "[Unfinished]";
+/// The longest text file that Recorder reads, and so also the longest that it writes. It has room for a
+/// whole transcript, with the times of each sentence and the mark at the end, and for as much again of
+/// what the user adds.
+pub const max_file = 2 * (max_text + max_sentences * 40 + 128);
+/// What a line of the file has beside its sentence, and the line of the mark.
+const times_size = "[00:00:00.000 --> 00:00:00.000]  \n".len;
+const mark_size = unfinished_mark.len + " The text goes up to 00:00:00.000.\n".len;
 /// Speech without a full stop ends its sentence at the next space from here on, and in any case
 /// where it has the longest length, so that the screen can show all of a sentence.
 const long_sentence = 120;
 const longest_sentence = 160;
-const unfinished_mark = "[Unfinished]";
 
 pub const Sentence = struct {
     start_ms: u32,
@@ -272,6 +276,14 @@ pub const Transcript = struct {
         if (self.unfinished_ms) |ms| try writer.print(unfinished_mark ++ " The text goes up to {s}.\n", .{writeTime(ms, &goes_to)});
     }
 
+    /// The most bytes that `formatFrom` writes, now and after the open sentence has ended.
+    pub fn sizeFrom(self: *const Transcript, first: usize) usize {
+        var size: usize = mark_size;
+        for (self.sentences[first..self.count]) |sentence| size += times_size + sentence.len;
+        if (self.open_from) |from| size += times_size + self.text_len - from;
+        return size;
+    }
+
     /// Writes only the text, one sentence on each line, as for the clipboard.
     pub fn formatPlain(self: *const Transcript, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         for (0..self.count) |index| try writer.print("{s}\n", .{self.sentenceText(index)});
@@ -431,6 +443,25 @@ test "an unfinished transcript says how far it goes, and a text of the user is t
     writer = .fixed(&buffer);
     try transcript.formatPlain(&writer);
     try std.testing.expectEqualStrings("Pack the camera.\nBring the spare battery.\nCheck the memory card.\n", writer.buffered());
+}
+
+test "the size of a file is known before it is written" {
+    const transcript = &test_transcript;
+    transcript.parse(sample);
+    transcript.unfinished_ms = 9000;
+    var buffer: [1024]u8 = undefined;
+    for (0..transcript.count + 1) |first| {
+        var writer: std.Io.Writer = .fixed(&buffer);
+        try transcript.formatFrom(first, &writer);
+        try std.testing.expectEqual(writer.end, transcript.sizeFrom(first));
+    }
+    // A sentence that is still open counts too.
+    transcript.addSegment(.{ .start_ms = 9000, .end_ms = 10_000, .text = "And then" });
+    const size = transcript.sizeFrom(0);
+    transcript.finish(10_000);
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try transcript.format(&writer);
+    try std.testing.expect(writer.end <= size);
 }
 
 test "a file goes on without its mark, and with every line of the user" {
