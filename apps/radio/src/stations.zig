@@ -148,6 +148,14 @@ pub const Settings = struct {
         return self.stations[0..self.count];
     }
 
+    /// Takes the frequency, the mode, the steps and the squelches of others.
+    pub fn takeDial(self: *Settings, other: *const Settings) void {
+        self.hz = other.hz;
+        self.mode = other.mode;
+        self.step = other.step;
+        self.squelch = other.squelch;
+    }
+
     /// The saved station that it is tuned to.
     pub fn current(self: *const Settings) ?*const Station {
         for (self.saved()) |*station| if (station.hz == self.hz and station.mode == self.mode) return station;

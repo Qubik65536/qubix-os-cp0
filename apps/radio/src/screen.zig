@@ -96,6 +96,42 @@ fn paletteOf(theme: *const kit.Theme) [100]kit.Color {
     return palette;
 }
 
+fn fingerprint(text: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, text);
+}
+
+/// Tells whether settings differ, all of them or only what isn't on the dial: the stations and the correction.
+fn markOf(settings: *const stations.Settings, has_dial: bool) u64 {
+    var copy = settings.*;
+    if (!has_dial) copy.takeDial(&.{});
+    var buffer: [stations.max_file]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    copy.write(&writer) catch {};
+    return fingerprint(writer.buffered());
+}
+
+/// The whole file, or null when there is none.
+fn readFile(system: System) !?[]const u8 {
+    const text = std.Io.Dir.cwd().readFile(system.io, system.path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
+    return if (text.len < file_text.len) text else error.FileTooBig;
+}
+
+/// Writes a text beside the file, under the first free name such as radio-2.conf, and gives that name.
+fn writeBeside(system: System, text: []const u8, buffer: []u8) ![]const u8 {
+    const dir = std.Io.Dir.cwd();
+    const end = std.fs.path.extension(system.path);
+    const permissions = (try dir.statFile(system.io, system.path, .{})).permissions;
+    for (2..100) |number| {
+        const path = try std.fmt.bufPrint(buffer, "{s}-{d}{s}", .{ system.path[0 .. system.path.len - end.len], number, end });
+        const copy = dir.createFile(system.io, path, .{ .exclusive = true, .permissions = permissions }) catch |err| if (err == error.PathAlreadyExists) continue else return err;
+        errdefer dir.deleteFile(system.io, path) catch {};
+        defer copy.close(system.io);
+        try copy.writeStreamingAll(system.io, text);
+        return std.fs.path.basename(path);
+    }
+    return error.NoFreeName;
+}
+
 // Too large for the stack.
 var picture: [columns * max_rows * 3]u8 = undefined;
 var file_text: [stations.max_file]u8 = undefined;
@@ -134,6 +170,13 @@ pub const Radio = struct {
     mistake: usize = 0,
     /// The file is there, but couldn't be read. It is left alone too.
     is_unread: bool = false,
+    /// The file as it was read or written last. Another one is somebody's change.
+    known: ?u64 = null,
+    /// The settings at that time, with and without the dial. What differs isn't saved yet.
+    saved_all: u64 = 0,
+    saved_list: u64 = 0,
+    /// Where the stations are that didn't go into a file that somebody had changed. It shows until a key is pressed.
+    beside: kit.Text(96) = .{},
     is_changed: bool = true,
 
     pub fn init(self: *Radio, output: kit.audio.Output, emphasis_us: u32) void {
@@ -153,29 +196,94 @@ pub const Radio = struct {
         self.aim(self.settings.hz - dsp.offset_hz);
     }
 
+    fn remember(self: *Radio) void {
+        self.saved_all = markOf(&self.settings, true);
+        self.saved_list = markOf(&self.settings, false);
+    }
+
+    /// Takes the stations from the file, and its dial unless that was turned here since.
+    fn adopt(self: *Radio, text: []const u8, is_start: bool) void {
+        self.known = fingerprint(text);
+        self.is_unread = false;
+        self.mistake = 0;
+        var line: usize = 0;
+        var found: stations.Settings = .{};
+        found.parse(text, &line) catch |err| {
+            std.log.info("line {d} of radio.conf: {t}", .{ line, err });
+            self.mistake = line;
+            // What is there already is worth more than a part of the file.
+            if (!is_start) return self.say("Line {d} of radio.conf has a mistake.", .{line});
+        };
+        const is_turned = !is_start and markOf(&self.settings, true) != self.saved_all;
+        if (is_turned) found.takeDial(&self.settings);
+        self.settings = found;
+        self.remember();
+        self.list.clamp(self.settings.count + stations.bands.len);
+        // The station that it is about can be another one now.
+        if (self.page == .deleting or (self.page == .naming and self.page.naming.index != null)) self.page = .stations;
+        if (self.source == .tuner) self.source.tuner.correction = self.settings.correction;
+        if (!is_turned) {
+            self.seek = null;
+            self.applySettings();
+        }
+        if (!is_start) self.say("radio.conf was read again.", .{});
+    }
+
     /// Reads radio.conf. One with a mistake, or that can't be read whole, is left as it is, and changes then last until the
     /// app quits.
     pub fn load(self: *Radio) void {
         const system = self.system orelse return;
-        const read = std.Io.Dir.cwd().readFile(system.io, system.path, &file_text);
-        const text = (if (read) |text| if (text.len < file_text.len) text else error.FileTooBig else |err| err) catch |err| {
-            if (err == error.FileNotFound) return;
+        self.remember();
+        const text = readFile(system) catch |err| {
             std.log.info("can't read {s}: {t}", .{ system.path, err });
             self.is_unread = true;
             return self.say("{s}", .{unread_text});
         };
-        var line: usize = 0;
-        self.settings.parse(text, &line) catch |err| {
-            std.log.info("{s}, line {d}: {t}", .{ system.path, line, err });
-            self.mistake = line;
-        };
-        self.applySettings();
+        self.adopt(text orelse return, true);
     }
 
-    /// Writes the whole file or nothing.
+    /// Reads the file again when somebody changed it, such as in Editor. Not over stations that aren't saved yet: the next
+    /// save keeps both.
+    fn refresh(self: *Radio) void {
+        const system = self.system orelse return;
+        if (markOf(&self.settings, false) != self.saved_list) return;
+        const text = (readFile(system) catch return) orelse return;
+        if (self.known != fingerprint(text)) self.adopt(text, false);
+    }
+
+    /// Keeps the stations beside a file that somebody changed, and reads that one.
+    fn keepBoth(self: *Radio, system: System) bool {
+        var writer: std.Io.Writer = .fixed(&file_text);
+        self.settings.write(&writer) catch return false;
+        var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const name = writeBeside(system, writer.buffered(), &buffer) catch |err| {
+            std.log.info("can't save beside {s}: {t}", .{ system.path, err });
+            return false;
+        };
+        self.beside.print("radio.conf was changed elsewhere. Your stations are in {s}.", .{name});
+        if (readFile(system) catch null) |text| self.adopt(text, false);
+        // These are in a file now, also when theirs can't be read.
+        self.remember();
+        return true;
+    }
+
+    /// Writes the whole file or nothing, and only when there is something new. A file that somebody changed since it was read
+    /// is never written over.
     pub fn save(self: *Radio) bool {
         const system = self.system orelse return true;
-        if (self.mistake > 0 or self.is_unread) return false;
+        const now = readFile(system) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ system.path, err });
+            return false;
+        };
+        const is_theirs = if (now) |text| self.known != fingerprint(text) else false;
+        if (now != null and !is_theirs and self.mistake > 0) return false;
+        if (markOf(&self.settings, true) == self.saved_all) return true;
+        if (is_theirs) {
+            if (markOf(&self.settings, false) != self.saved_list) return self.keepBoth(system);
+            // Only the dial was turned here, which is no reason to touch their file.
+            self.adopt(now.?, false);
+            return self.mistake == 0;
+        }
         var writer: std.Io.Writer = .fixed(&file_text);
         self.settings.write(&writer) catch return false;
         const written = write: {
@@ -188,6 +296,10 @@ pub const Radio = struct {
             std.log.info("can't save {s}: {t}", .{ system.path, err });
             return false;
         };
+        self.known = fingerprint(writer.buffered());
+        self.is_unread = false;
+        self.mistake = 0;
+        self.remember();
         return true;
     }
 
@@ -345,12 +457,15 @@ pub const Radio = struct {
             _ = self.save();
             return;
         }
+        // Not under a name or a question about a station.
+        if (self.page != .naming and self.page != .deleting) self.refresh();
         if (self.taker.length > 0) self.say("{s} had the receiver.", .{self.taker.get()});
         self.taker.length = 0;
         if (self.is_on) self.listen();
     }
 
     fn openStations(self: *Radio) void {
+        self.refresh();
         self.page = .stations;
         // The station that it is tuned to, or its band.
         self.list.selected = for (self.settings.saved(), 0..) |station, index| {
@@ -477,7 +592,7 @@ pub const Radio = struct {
 
     fn saved(self: *Radio, what: []const u8) void {
         self.page = .stations;
-        if (self.save()) return self.say("{s}", .{what});
+        if (self.save()) return if (self.beside.length == 0) self.say("{s}", .{what});
         if (self.is_unread) return self.say("Not kept. {s}", .{unread_text});
         if (self.mistake > 0) return self.say("Not kept. See line {d} of radio.conf.", .{self.mistake});
         self.say("{s} It couldn't be kept.", .{what});
@@ -533,6 +648,10 @@ pub const Radio = struct {
 
     pub fn handleKey(self: *Radio, event: kit.KeyEvent) kit.Action {
         self.is_changed = true;
+        if (self.beside.length > 0) {
+            if (event.down and !event.repeat) self.beside.length = 0;
+            return .none;
+        }
         switch (self.page) {
             // Text fields and questions also want to know of releases.
             .typing => self.handleTyping(event),
@@ -765,11 +884,16 @@ pub const Radio = struct {
     }
 
     pub fn view(self: *const Radio, b: kit.Builder) kit.Screen {
-        return switch (self.page) {
+        var screen = switch (self.page) {
             .main, .typing => self.mainView(b),
             .stations, .deleting => self.stationsView(b),
             .naming => self.namingView(b),
         };
+        if (self.beside.length > 0) {
+            screen.notification = null;
+            screen.modal = .{ .content = b.dialogBox(self.beside.get(), &.{"OK"}, &.{}), .hints = kit.Hints.of(&.{.{ .key = "Ent", .action = "OK" }}) };
+        }
+        return screen;
     }
 
     /// The whole frame, for the snapshots, which draw it outside the runtime.
@@ -1031,7 +1155,77 @@ test "a file that can't be read is left alone, and the screen says so" {
     last.load();
     try std.testing.expect(last.is_unread and !last.save());
     try directory.dir.setFilePermissions(io, "radio.conf", .fromMode(0o600), .{});
-    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "radio.conf", &text), "station 99.100 fm Example\n"));
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "radio.conf", &text), "station 99.1 fm Example\n"));
+}
+
+test "what somebody else wrote into the file is read again, and never written over" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try directory.dir.realPath(io, &buffer);
+    const name = "/radio.conf";
+    @memcpy(buffer[length..][0..name.len], name);
+    var text: [1024]u8 = undefined;
+    const app = startTest();
+    app.system = .{ .io = io, .path = buffer[0 .. length + name.len] };
+    // A first start that changes nothing leaves no file.
+    app.load();
+    app.focused(false);
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "radio.conf", .{}));
+    app.focused(true);
+    typeText(app, "c");
+    app.focused(false);
+    try std.testing.expect(std.mem.indexOf(u8, try directory.dir.readFile(io, "radio.conf", &text), "tuned 98.600 fm\n") != null);
+    // Changed in Editor: it is read on the way back, and leaving writes nothing.
+    const theirs = "# mine\ntuned 101.7 fm\nstation 99.1 fm One\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = theirs });
+    app.focused(true);
+    try std.testing.expectEqual(101_700_000, app.settings.hz);
+    try std.testing.expectEqualStrings("One", app.settings.saved()[0].name.get());
+    app.focused(false);
+    try std.testing.expect(app.save());
+    try std.testing.expectEqualStrings(theirs, try directory.dir.readFile(io, "radio.conf", &text));
+    // Changed while Radio is in front, where only the dial was turned: what plays goes on.
+    app.focused(true);
+    typeText(app, "c");
+    const others = "tuned 90 fm\nstation 99.1 fm Two\nstation 99.3 fm Three\n";
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = others });
+    app.focused(false);
+    try std.testing.expect(app.save());
+    try std.testing.expectEqual(101_800_000, app.settings.hz);
+    try std.testing.expectEqual(2, app.settings.count);
+    try std.testing.expectEqualStrings(others, try directory.dir.readFile(io, "radio.conf", &text));
+    // With a station saved here at the same time, both are kept.
+    for (2..4) |number| {
+        app.focused(true);
+        app.page = .stations;
+        typeText(app, "nhere");
+        var other: [64]u8 = undefined;
+        const changed = try std.fmt.bufPrint(&other, "tuned 90 fm\nstation 99.{d} fm Four\n", .{number});
+        try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = changed });
+        _ = press(app, .{ .named = .enter });
+        try std.testing.expectEqualStrings(changed, try directory.dir.readFile(io, "radio.conf", &text));
+        var copy_name: [16]u8 = undefined;
+        const copy = try directory.dir.readFile(io, try std.fmt.bufPrint(&copy_name, "radio-{d}.conf", .{number}), &text);
+        try std.testing.expect(std.mem.indexOf(u8, copy, "station 101.800 fm here\n") != null);
+        try std.testing.expectEqual(1, app.settings.count);
+        try std.testing.expect(std.mem.indexOf(u8, app.beside.get(), "elsewhere. Your stations are in radio-") != null);
+        try std.testing.expect(shows(app, "OK"));
+        // The key that closes it does nothing else.
+        _ = press(app, .{ .named = .esc });
+        try std.testing.expect(app.page == .stations and app.beside.length == 0);
+        _ = press(app, .{ .named = .esc });
+    }
+    // One with a mistake is left alone until it is right.
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = "station ninety fm x\n" });
+    app.focused(true);
+    try std.testing.expect(app.mistake == 1 and app.settings.count == 1 and !app.save());
+    try directory.dir.writeFile(io, .{ .sub_path = "radio.conf", .data = "station 90 fm x\n" });
+    app.focused(true);
+    try std.testing.expect(app.mistake == 0);
+    try std.testing.expectEqual(90_000_000, app.settings.saved()[0].hz);
+    try std.testing.expect(app.save());
 }
 
 test "a new connection begins with an empty block" {

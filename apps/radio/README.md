@@ -90,7 +90,7 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 
 | Name | What It Is For |
 | --- | --- |
-| `~/.config/qubix/radio.conf` | It has the last frequency, steps, squelches and stations. The app writes it when it leaves the front, quits, or changes a station. |
+| `~/.config/qubix/radio.conf` | It has the last frequency, steps, squelches and stations. The app writes it when it leaves the front, quits, or changes a station, and only if something is new. |
 | `TZ`, `/etc/localtime` | They give the time zone. |
 | `QUBIX_SDR=sample` | It plays the invented band. |
 | `QUBIX_RTL_TCP` | It names a program to run in place of `rtl_tcp`. |
@@ -98,6 +98,12 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 | `QUBIX_AUDIO_OUT` | It chooses the player, or `off`. |
 
 `radio.conf` has lines such as `station 145.500 nfm Calling Channel`. `correction` says by how many millionths the receiver is off, and is only set there.
+
+You may edit the file while the app runs. The app compares it with what it read or wrote last:
+
+- **When it comes to the front,** and when you open the stations, it reads a changed file again and says so. A dial that you have turned since stays.
+- **When a station is saved, renamed or deleted** and the file was changed in the meantime, the app leaves it alone. Its own list goes into `radio-2.conf` beside it, or the next free number up to 99, and
+  the app reads the other file. The screen says so until you press a key.
 
 ## Limits
 
@@ -111,8 +117,9 @@ To end a program, the app sends `SIGTERM` every 100 ms, as `rtl_tcp` takes the f
 
 - **Without a connection** after 8 seconds, or without samples for 2.5 seconds, the app ends `rtl_tcp`. It tries again every 5 seconds, and the screen says why.
 - **Without a player** the picture goes on. The app tries again every 3 seconds.
-- **With a mistake in `radio.conf`** the app reads up to that line, names it in the list of stations, and never writes the file.
+- **With a mistake in `radio.conf`** the app reads up to that line at a start, names it in the list of stations, and never writes the file. If the mistake comes while the app runs, it keeps the stations that it has.
 - **When `radio.conf` can't be read,** or is longer than 5 KiB, the app says so and never writes the file either. A missing file is a first start.
+  In both cases the app reads the file again when it comes to the front.
 
 ## Run and Test
 

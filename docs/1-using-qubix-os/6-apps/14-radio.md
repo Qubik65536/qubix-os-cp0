@@ -93,8 +93,10 @@ itself.
 | `The receiver doesn't start.` | Type `rtl_test` in Terminal. It says more. |
 | `There is no strong station here.` | Use a better antenna, or go to a window. |
 | `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |
-| You see `Line`, a number and `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
-| `radio.conf can't be read.` | Your stations are still in the file, and Radio changes nothing in it. Repair it, such as its permissions, and open Radio again. |
+| You see `Line`, a number and `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then, and reads it when you come back. |
+| `radio.conf can't be read.` | Your stations are still in the file, and Radio changes nothing in it. Repair it, such as its permissions, and go back to Radio. |
+| `radio.conf was read again.` | The file was changed, such as in Editor. You now have the stations that are in it. |
+| `radio.conf was changed elsewhere.` and the name of another file | The file was changed while you saved, renamed or deleted a station in Radio. Both are kept: your list is in the other file. Copy what you need into `radio.conf` with [Editor](02-editor.md). |
 
 `/usr/lib/qubix/qubix-radio --check` in Terminal listens for five seconds and says what it finds.
 
@@ -103,8 +105,8 @@ itself.
 - **It plays on** while you use other apps: hold Esc to go Home. After you leave Aircraft it goes on by itself.
 - **The rules differ by country.** See [Listen to Something Other Than Broadcast](#listen-to-something-other-than-broadcast).
 - **Limits:** Radio keeps 64 stations, and tunes from 24 to 1766 MHz.
-- **File:** `~/.config/qubix/radio.conf` has one station in each line, such as `station 98.500 fm Example`. Close Radio
-  before you edit it. If all stations stand a little beside their frequency, change the number after `correction`. It counts in
+- **File:** `~/.config/qubix/radio.conf` has one station in each line, such as `station 98.500 fm Example`. You can
+  edit it while Radio is open. If all stations stand a little beside their frequency, change the number after `correction`, and stop and start Radio with **Space**. It counts in
   millionths (ppm).
 
 ## Not Yet
