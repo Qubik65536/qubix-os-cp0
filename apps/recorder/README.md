@@ -38,7 +38,7 @@ during a recording. A pause closes it, and going on starts it anew.
 ### Playing
 
 The player reads the file in pieces of 1,024 samples and fills the pipe of `pacat` or `aplay` on each tick, so a long recording starts at once. Z and C jump by 5 seconds, which
-starts the player anew. So does another speed. The time on the screen comes from the ticks. On macOS `afplay` takes only whole files, so the rest of the recording is copied to a hidden one first.
+starts the player anew. So does another speed. The time on the screen comes from the ticks. On macOS `afplay` takes only whole files, so the rest of the recording is copied first, to a hidden file with a random number in its name. It is deleted when the playing ends.
 
 - **Louder:** The loudest bar of the waveform is brought to 1 dB below full scale, by 18 dB at most.
 - **Faster:** The app takes pieces of 20 ms, puts them closer together and fades each into the next. Each piece comes from the place within 10 ms that fits best to the one

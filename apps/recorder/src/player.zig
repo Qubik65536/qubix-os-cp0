@@ -1,8 +1,8 @@
 //! Playback of a recording from a given time, through the kit's audio output. pacat or
 //! aplay on Linux and play (sox) read the samples as they play: each tick fills their
 //! pipe, so a long recording starts at once and a full card doesn't matter. afplay on macOS
-//! reads only files, so there the rest of the recording is copied to a hidden clip,
-//! .playing.wav. QUBIX_AUDIO_OUT names one of them, or "none" for silence. Without a player the
+//! reads only files, so there the rest of the recording is copied to a hidden clip with a name of
+//! its own, such as .playing-0123456789abcdef.wav. QUBIX_AUDIO_OUT names one of them, or "none" for silence. Without a player the
 //! position still moves, silently, and the screen says why.
 //!
 //! The samples can be louder than in the file and come faster, at the same pitch: see stretch.zig.
@@ -15,7 +15,9 @@ const stretching = @import("stretch.zig");
 
 const Dir = std.Io.Dir;
 const wav = kit.wav;
-const clip_name = ".playing.wav";
+/// The clip's name has a random number, so that it is never the file of another program.
+const clip_name = ".playing-{x:0>16}.wav";
+const clip_name_size = std.fmt.count(clip_name, .{@as(u64, 0)});
 
 /// How a recording is played.
 pub const Manner = struct {
@@ -85,12 +87,17 @@ const Source = struct {
     }
 };
 
+/// Creates a file for a clip that wasn't there before.
+fn createClip(io: std.Io, folder: Dir, name: *[clip_name_size]u8) !std.Io.File {
+    var number: u64 = undefined;
+    io.random(std.mem.asBytes(&number));
+    return folder.createFile(io, std.fmt.bufPrint(name, clip_name, .{number}) catch unreachable, .{ .exclusive = true });
+}
+
 /// Writes what is to be played from a time on into the clip file.
-fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64, manner: Manner) !void {
+fn writeClip(io: std.Io, folder: Dir, clip: std.Io.File, name: []const u8, from_ms: u64, manner: Manner) !void {
     var source: Source = try .open(io, folder, name, from_ms, manner);
     defer source.close();
-    const clip = try folder.createFile(io, clip_name, .{});
-    defer clip.close(io);
     var samples: [stretching.max_hop]i16 = undefined;
     var bytes: [2 * stretching.max_hop]u8 = undefined;
     var size: usize = 0;
@@ -105,7 +112,8 @@ fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64, manner: Ma
 
 pub const Player = struct {
     output: kit.audio.Output,
-    /// The folder of the clip being played.
+    /// The clip that this player has written, and its folder. Without one the folder is empty.
+    clip: [clip_name_size]u8 = undefined,
     folder_buffer: [Dir.max_path_bytes]u8 = undefined,
     folder_len: usize = 0,
     /// The recording that is streamed.
@@ -138,7 +146,7 @@ pub const Player = struct {
         if (self.folder_len == 0) return;
         var folder = Dir.cwd().openDir(self.output.io, self.folder_buffer[0..self.folder_len], .{}) catch return;
         defer folder.close(self.output.io);
-        folder.deleteFile(self.output.io, clip_name) catch {};
+        folder.deleteFile(self.output.io, &self.clip) catch {};
         self.folder_len = 0;
     }
 
@@ -198,14 +206,22 @@ pub const Player = struct {
         if (self.output.kind() == .stream) return self.feed();
         self.closeFile();
         if (self.output.kind() != .clip) return;
-        writeClip(io, folder, name, from_ms, self.manner) catch {
+        const clip = createClip(io, folder, &self.clip) catch {
             self.problem = "The clip to play can't be saved.";
             return;
         };
+        // Known from here on, so that also a clip that is cut short goes again.
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);
         self.folder_len = folder_path.len;
+        writeClip(io, folder, clip, name, from_ms, self.manner) catch {
+            clip.close(io);
+            self.stop();
+            self.problem = "The clip to play can't be saved.";
+            return;
+        };
+        clip.close(io);
         var clip_path: [Dir.max_path_bytes]u8 = undefined;
-        const path = std.fmt.bufPrint(&clip_path, "{s}/{s}", .{ folder_path, clip_name }) catch return;
+        const path = std.fmt.bufPrint(&clip_path, "{s}/{s}", .{ folder_path, &self.clip }) catch return;
         self.problem = if (self.output.playFile(path)) null else self.output.problem;
     }
 };
@@ -274,6 +290,15 @@ test "a player that reads nothing never stops the screen, and one that ends says
     try std.testing.expect(busy.problem != null);
 }
 
+const test_clip = "clip.wav";
+
+/// Writes a clip into the file of a test, in place of the one before.
+fn writeTestClip(folder: Dir, from_ms: u64, manner: Manner) !void {
+    const clip = try folder.createFile(std.testing.io, test_clip, .{});
+    defer clip.close(std.testing.io);
+    try writeClip(std.testing.io, folder, clip, "count", from_ms, manner);
+}
+
 test "the clip starts at the time asked for" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -286,28 +311,66 @@ test "the clip starts at the time asked for" {
     try take.append(&samples);
     var name: [recordings.max_name]u8 = undefined;
     _ = try take.save(&name);
-    try writeClip(io, directory.dir, "count", 1500, .{});
-    const info = recordings.readInfo(io, directory.dir, clip_name).?;
+    try writeTestClip(directory.dir, 1500, .{});
+    const info = recordings.readInfo(io, directory.dir, test_clip).?;
     try std.testing.expectEqual(recordings.rate / 2, info.frames());
     var first: [2]u8 = undefined;
-    const clip = try directory.dir.openFile(io, clip_name, .{});
+    const clip = try directory.dir.openFile(io, test_clip, .{});
     defer clip.close(io);
     _ = try clip.readPositionalAll(io, &first, info.data_start);
     try std.testing.expectEqual(24, std.mem.readInt(i16, &first, .little));
     // Past the end, the clip is empty but valid.
-    try writeClip(io, directory.dir, "count", 60_000, .{});
-    try std.testing.expectEqual(0, recordings.readInfo(io, directory.dir, clip_name).?.frames());
+    try writeTestClip(directory.dir, 60_000, .{});
+    try std.testing.expectEqual(0, recordings.readInfo(io, directory.dir, test_clip).?.frames());
     // Twice as fast takes half as long, and louder stops at full scale.
-    try writeClip(io, directory.dir, "count", 0, .{ .percent = 200, .gain = 2000 });
-    const faster = recordings.readInfo(io, directory.dir, clip_name).?;
+    try writeTestClip(directory.dir, 0, .{ .percent = 200, .gain = 2000 });
+    const faster = recordings.readInfo(io, directory.dir, test_clip).?;
     try std.testing.expectEqual(recordings.rate, faster.frames());
     var last: [2]u8 = undefined;
-    const loud = try directory.dir.openFile(io, clip_name, .{});
+    const loud = try directory.dir.openFile(io, test_clip, .{});
     defer loud.close(io);
     _ = try loud.readPositionalAll(io, &last, faster.data_start + faster.data_size - 2 * 400);
     try std.testing.expectEqual(32767, std.mem.readInt(i16, &last, .little));
     // The recording is as it was.
     try std.testing.expectEqual(2 * recordings.rate, recordings.readInfo(io, directory.dir, "count.wav").?.frames());
+}
+
+/// How many hidden files with sound are in a folder.
+fn countClips(folder: Dir) !usize {
+    const io = std.testing.io;
+    var listed = try folder.openDir(io, ".", .{ .iterate = true });
+    defer listed.close(io);
+    var count: usize = 0;
+    var entries = listed.iterate();
+    while (try entries.next(io)) |entry| count += @intFromBool(entry.name[0] == '.' and std.mem.endsWith(u8, entry.name, ".wav"));
+    return count;
+}
+
+test "each player has a clip of its own, and a file of the user stays" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try recordings.testFolder(&directory, &path_buffer);
+    var take = try recordings.Take.begin(io, folder, "short");
+    try take.append(&.{ 1, 2, 3 });
+    var name: [recordings.max_name]u8 = undefined;
+    _ = try take.save(&name);
+    try directory.dir.writeFile(io, .{ .sub_path = ".playing.wav", .data = "mine" });
+    var players: [2]Player = @splat(.init(.{ .io = io, .rate = recordings.rate, .choice = .{ .player = .afplay }, .stand_in = &.{ "sleep", "20" } }));
+    for (&players) |*player| player.play(folder, "short", 0);
+    for (&players) |*player| try std.testing.expectEqual(null, player.problem);
+    try std.testing.expectEqual(3, try countClips(directory.dir));
+    players[0].stop();
+    try std.testing.expectEqual(2, try countClips(directory.dir));
+    // Playing on takes a new clip, and the old one goes.
+    players[1].play(folder, "short", 0);
+    try std.testing.expectEqual(2, try countClips(directory.dir));
+    players[1].stop();
+    try std.testing.expectEqual(1, try countClips(directory.dir));
+    var read: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, ".playing.wav", &read));
 }
 
 test "none plays silently, and a missing player says so" {
@@ -323,12 +386,12 @@ test "none plays silently, and a missing player says so" {
     _ = try take.save(&name);
     silent.play(folder, "short", 0);
     try std.testing.expectEqual(null, silent.problem);
-    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, clip_name, .{}));
+    try std.testing.expectEqual(0, try countClips(directory.dir));
     // afplay is only on macOS.
     if (builtin.os.tag == .macos) return;
     var missing: Player = .init(.{ .io = io, .rate = recordings.rate, .choice = .{ .player = .afplay } });
     missing.play(folder, "short", 0);
     try std.testing.expect(missing.problem != null);
     missing.stop();
-    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, clip_name, .{}));
+    try std.testing.expectEqual(0, try countClips(directory.dir));
 }
