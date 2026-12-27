@@ -697,6 +697,15 @@ pub const Recorder = struct {
         self.showList(if (self.name()) |current| self.list.find(current) orelse 0 else 0);
     }
 
+    /// Another app may have changed the folder meanwhile. The selection stays on its recording.
+    pub fn focused(self: *Recorder, in_front: bool) void {
+        if (!in_front or self.screen != .list) return;
+        const selected = self.browse.selected;
+        const before: ?recordings.Entry = if (selected < self.list.count) self.list.entries[selected] else null;
+        self.list.read(self.io, self.folder());
+        self.showList((if (before) |entry| self.list.find(entry.name()) else null) orelse selected);
+    }
+
     /// Puts the text on the clipboard that all apps share, without the times.
     fn copyText(self: *Recorder) void {
         if (!self.hasLines()) return self.say("There is no text to copy.");
@@ -1745,6 +1754,37 @@ test "D asks before it deletes, and opens the next recording" {
     tap(recorder, 'd');
     tap(recorder, 'n');
     try std.testing.expect(recorder.asked == null and recorder.screen == .list);
+}
+
+test "back in front the list follows the folder, and stays on its recording" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{ "a", "b", "c" });
+    recorder.openList();
+    recorder.showList(recorder.list.find("b").?);
+    var folder = try Dir.cwd().openDir(io, recorder.folder(), .{});
+    defer folder.close(io);
+    for ([_][]const u8{ "c.wav", "a.wav" }) |gone| {
+        try folder.deleteFile(io, gone);
+        recorder.focused(false);
+        recorder.focused(true);
+        try std.testing.expectEqualStrings("b", recorder.list.entries[recorder.browse.selected].name());
+    }
+    try std.testing.expectEqual(1, recorder.list.count);
+    // The last one goes while its question waits.
+    tap(recorder, 'd');
+    try folder.deleteFile(io, "b.wav");
+    recorder.focused(true);
+    _ = press(recorder, .{ .named = .esc });
+    tap(recorder, 'n');
+    try std.testing.expect(recorder.asked == null and recorder.screen == .list and recorder.list.count == 0);
+    // Another app brings one.
+    try addRecordings(recorder, &.{"d"});
+    recorder.focused(true);
+    try std.testing.expectEqualStrings("d", recorder.list.entries[recorder.browse.selected].name());
 }
 
 test "only the recording and the text that were asked about are deleted or renamed" {
