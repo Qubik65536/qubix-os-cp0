@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// Where a host waits.
@@ -69,7 +70,8 @@ impl Work {
         };
         // Another thread reads, so that a program that never ends holds up nobody.
         let (sender, said) = channel();
-        std::thread::spawn(move || {
+        // Without room for one it says nothing.
+        let _ = thread::Builder::new().spawn(move || {
             let mut bytes = Vec::new();
             let _ = output.map(|output| output.take(MOST_OUTPUT).read_to_end(&mut bytes));
             sender.send(bytes)
@@ -91,12 +93,13 @@ pub struct Later<T> {
 }
 
 impl<T: Send + 'static> Later<T> {
-    pub fn new(look: impl FnOnce(&Work) -> T + Send + 'static) -> Later<T> {
+    /// None when the system has no room for another thread now.
+    pub fn new(look: impl FnOnce(&Work) -> T + Send + 'static) -> Option<Later<T>> {
         let (sender, result) = channel();
         let work = Work::default();
         let own = work.clone();
-        std::thread::spawn(move || sender.send(look(&own)));
-        Later { result, work }
+        thread::Builder::new().spawn(move || sender.send(look(&own))).ok()?;
+        Some(Later { result, work })
     }
 
     /// The result, once.
@@ -223,13 +226,18 @@ pub fn resolve(typed: &str) -> Result<SocketAddr, String> {
 /// waits for the network, so they must not pile up.
 pub fn look_up(typed: String) -> Option<Later<Result<SocketAddr, String>>> {
     static IS_BUSY: AtomicBool = AtomicBool::new(false);
-    (!IS_BUSY.swap(true, Ordering::SeqCst)).then(|| {
-        Later::new(move |_| {
-            let found = resolve(&typed);
-            IS_BUSY.store(false, Ordering::SeqCst);
-            found
-        })
-    })
+    if IS_BUSY.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let later = Later::new(move |_| {
+        let found = resolve(&typed);
+        IS_BUSY.store(false, Ordering::SeqCst);
+        found
+    });
+    if later.is_none() {
+        IS_BUSY.store(false, Ordering::SeqCst);
+    }
+    later
 }
 
 /// Someone who waits for a second player.
@@ -575,7 +583,8 @@ pub mod tests {
                 let first = work.output_of("/bin/sh", &["-c", &script]);
                 // Nothing starts after it was stopped.
                 first + &work.output_of("/bin/echo", &["more"])
-            });
+            })
+            .unwrap();
             let process = soon(|| std::fs::read_to_string(&name).ok());
             assert!(is_there(process.trim()) && later.take().is_none());
             let start = Instant::now();
@@ -584,7 +593,8 @@ pub mod tests {
             soon(|| (!is_there(process.trim())).then_some(()));
         }
         std::fs::remove_dir_all(folder).unwrap();
-        let later = Later::new(|work| work.output_of("/bin/echo", &["ada"]) + &work.output_of("/no/such/program", &[]));
+        let later = Later::new(|work| work.output_of("/bin/echo", &["ada"]) + &work.output_of("/no/such/program", &[]))
+            .unwrap();
         assert_eq!(soon(|| later.take()), "ada\n");
     }
 

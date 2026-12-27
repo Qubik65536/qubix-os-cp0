@@ -11,6 +11,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// Everyone who plays has the same name for the channel. The code in it tells the games apart.
@@ -119,13 +120,19 @@ impl Relay {
         let (sender, lines) = channel();
         if let Some(output) = output {
             // It ends with the other program.
-            std::thread::spawn(move || {
+            let listening = thread::Builder::new().spawn(move || {
                 BufReader::new(output)
                     .lines()
                     .map_while(Result::ok)
                     .take_while(|line| sender.send(line.clone()).is_ok())
                     .for_each(drop)
             });
+            if let Err(error) = listening {
+                // It hasn't been told to join, so it hasn't opened the radio.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
         }
         let mut relay = Relay {
             kind,
@@ -212,11 +219,15 @@ impl Relay {
                 }
                 "airtime" => self.finish(News::Lost(Loss::NoAirtime)),
                 "answer" => self.finish(News::Lost(Loss::NoAnswer)),
-                "region" => Some(self.close("Open Messages and confirm your region. Then start the game again.".into())),
-                _ => Some(self.close(
-                    "The radio stopped. Turn the device off, push the LoRa Cap or the CC1101 Cap on firmly, and start again."
-                        .into(),
-                )),
+                "region" => {
+                    Some(self.close("Open Messages and confirm your region. Then start the game again.".into()))
+                }
+                _ => {
+                    let cap = self.airtime.as_ref().map_or("cap", Airtime::cap);
+                    Some(self.close(format!(
+                        "The radio stopped. Turn the device off, push the {cap} on firmly, and start again."
+                    )))
+                }
             },
         }
     }
@@ -286,7 +297,8 @@ impl Drop for Relay {
     fn drop(&mut self) {
         self.input = None;
         let Some(mut child) = self.child.take() else { return };
-        std::thread::spawn(move || {
+        // Without room for a thread nobody waits. The other program ends all the same.
+        let _ = thread::Builder::new().spawn(move || {
             let start = Instant::now();
             while matches!(child.try_wait(), Ok(None)) && start.elapsed() < END {
                 std::thread::sleep(Duration::from_millis(50));
@@ -360,10 +372,14 @@ pub mod tests {
     }
 
     #[test]
-    fn a_radio_that_fails_names_the_caps_and_a_missing_region_does_not() {
-        for (word, says, never_says) in [("radio", "LoRa Cap or the CC1101 Cap", "region"), ("region", "region", "Cap")]
-        {
-            let script = format!("read join; echo ready lora europe 22 69 51 10 360000000 50; read packet; echo failed {word} 1; read more");
+    fn a_radio_that_fails_names_its_cap_and_a_missing_region_does_not() {
+        let cases = [
+            ("lora", "radio", "the LoRa Cap (Cap-LoRa-1262) on", "CC1101"),
+            ("sub-ghz", "radio", "the CC1101 Cap (Cap-CC1101) on", "LoRa"),
+            ("lora", "region", "region", "Cap"),
+        ];
+        for (radio, word, says, never_says) in cases {
+            let script = format!("read join; echo ready {radio} europe 22 69 51 10 360000000 50; read packet; echo failed {word} 1; read more");
             let mut relay = scripted(Kind::Radio, &script);
             assert_eq!(wait_for(&mut relay), News::Open);
             relay.send(&[1]);

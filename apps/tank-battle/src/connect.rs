@@ -178,7 +178,7 @@ impl Connect {
     /// Looks up addresses in another way, as if the player had just opened the network.
     pub fn stand_in(&mut self, look: impl FnOnce(&Work) -> Addresses + Send + 'static) {
         self.way = Some(Way::Network);
-        self.looking = Some(Later::new(|work| Known { addresses: look(work), paired: Vec::new() }));
+        self.looking = Later::new(|work| Known { addresses: look(work), paired: Vec::new() });
     }
 }
 
@@ -241,7 +241,7 @@ impl Connect {
         // The one before ends first.
         self.looking = None;
         let look = self.look;
-        self.looking = Some(Later::new(move |work| look(way, work)));
+        self.looking = Later::new(move |work| look(way, work));
     }
 
     fn enter(&mut self, way: Way) {

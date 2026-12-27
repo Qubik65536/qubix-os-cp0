@@ -59,6 +59,15 @@ impl Airtime {
         (HOUR_MS.div_ceil(self.pace_ms) + 1) * self.round_us() / HOUR_MS
     }
 
+    /// The name of the cap that has this radio.
+    pub fn cap(&self) -> &'static str {
+        if self.radio == "LoRa" {
+            "LoRa Cap (Cap-LoRa-1262)"
+        } else {
+            "CC1101 Cap (Cap-CC1101)"
+        }
+    }
+
     pub fn has_limit(&self) -> bool {
         self.percent < 100
     }
