@@ -99,8 +99,17 @@ no_session() {
   if [ "$1" = qubix ]; then exit 1; fi
 }
 
+# ./qubix push puts a test copy of Qubix OS on the screen without its service, so a launcher that is opened now would draw over it.
+no_test_copy() {
+  if pgrep -f "^$HOME/qubix-dev/bin/qubix-system" >/dev/null; then
+    say "A test copy of Qubix OS has the screen. End it first, with ./qubix stop on your computer."
+    exit 1
+  fi
+}
+
 # The launchers end whatever they started, which may be this script. So systemd does the work.
 open_launcher() {
+  no_test_copy
   if [ "$1" = qubix ]; then
     had=no
     if [ -e "$now" ]; then had=yes; fi

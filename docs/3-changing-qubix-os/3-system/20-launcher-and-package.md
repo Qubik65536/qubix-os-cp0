@@ -26,7 +26,7 @@ It applies on the next boot.
 | --- | --- |
 | `qubix launcher status` | It says which launcher runs and which one starts next. After many crashes it also tells the reason. |
 | `qubix launcher set qubix` or `set stock` | It chooses the one that starts with the device. With `--now` it also opens it. |
-| `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. |
+| `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. While a [test copy](#the-test-copy) has the screen, it refuses. |
 
 ## Decisions
 

@@ -1555,6 +1555,7 @@ is-failed) [ "$(cat "$FAKE/state")" = failed ] ;;
 is-active) [ "$(cat "$FAKE/state")" = active ] ;;
 *) echo "$*" >>"$FAKE/asked" ;;
 esac|} );
+      ("pgrep", {|[ -e "$FAKE/copy" ] && [ "$2" = "^$HOME/qubix-dev/bin/qubix-system" ]|});
     ]
   in
   with_stand_ins "launcher" programs (fun ~at ~put ~run ->
@@ -1611,6 +1612,15 @@ esac|} );
       let said = is "a default that can't be saved" [ session ] 1 (asked ~saves:false [ "set"; "stock" ]) in
       check "it says so, and nothing else" (Str_find.contains said "The default couldn't be saved" && not (Str_find.contains said "The default is"));
       ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
+
+      put [ "copy" ] "";
+      List.iter
+        (fun arguments ->
+          let said = is "a test copy keeps the screen" [ session ] 1 (asked arguments) in
+          check "it says how to end it" (Str_find.contains said "End it first, with ./qubix stop"))
+        [ [ "open"; "stock" ]; [ "open"; "qubix" ]; [ "set"; "stock"; "--now" ] ];
+      check "the choice alone still works" (is "a choice beside a test copy" [ session ] 0 (asked [ "set"; "stock" ]) <> "");
+      Files.remove (at [ "copy" ]);
       Unix.putenv "HOME" home)
 
 (* Who has the screen while a test copy starts and ends. The programs are stand-ins, and files say what runs: "copy" is the test
