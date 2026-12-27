@@ -138,32 +138,6 @@ const feed_size = if (builtin.os.tag == .linux) 4096 else 512;
 /// How long the program may take to end after it has closed its output.
 const end_ms = 5000;
 
-/// The exit code of a program that has ended: 255 when a signal ended it. Null while it still runs,
-/// as closing the output isn't yet the end, and the screen must not wait for that.
-fn exitCode(command: *kit.Command) ?u8 {
-    const id = command.child.id orelse return 255;
-    // Windows can't ask in this way, and there a program ends with its output.
-    if (builtin.os.tag == .windows) return command.wait();
-    const W = std.posix.W;
-    var status: c_int = 0;
-    const is_known = known: {
-        if (builtin.os.tag == .linux) {
-            const result = std.os.linux.waitpid(id, &status, W.NOHANG);
-            const problem = std.os.linux.errno(result);
-            if (problem == .INTR or (problem == .SUCCESS and result == 0)) return null;
-            break :known problem == .SUCCESS;
-        }
-        const result = std.c.waitpid(id, &status, W.NOHANG);
-        if (result == 0 or (result < 0 and std.c.errno(result) == .INTR)) return null;
-        break :known result > 0;
-    };
-    // The system has forgotten it now, so nobody may ask again. What is left are its pipes.
-    command.child.id = null;
-    command.stop();
-    const bits: u32 = @bitCast(status);
-    return if (is_known and W.IFEXITED(bits)) W.EXITSTATUS(bits) else 255;
-}
-
 /// The work can take many minutes. So the screen, the sound and other apps get the processor first,
 /// and when the memory is full Linux ends this program rather than one of them.
 fn stepBack(io: std.Io, command: *const kit.Command) void {
@@ -405,7 +379,8 @@ pub const Speech = struct {
     fn end(self: *Speech, elapsed_ms: u32) ?Outcome {
         const waited = if (self.ending_ms) |before| before +| elapsed_ms else 0;
         self.ending_ms = waited;
-        const code = exitCode(&self.command.?) orelse {
+        // Closing the output isn't yet the end, and the screen must not wait for that.
+        const code = self.command.?.ended() orelse {
             if (waited < end_ms) return null;
             self.cancel();
             return .failed;
