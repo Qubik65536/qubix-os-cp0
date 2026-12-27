@@ -4,11 +4,13 @@
 //!     join <name> <password>    first, from the game: a private channel that both players are in
 //!     ready <radio> <region> <dBm> <packet us> <answer us> <percent of an hour> <left us> <pace ms>
 //!     failed <why> <left us>, delivered <left us>
+//!     old                        a packet of the game came, more than ten minutes away from the clock here
 //!
 //! A packet is a text in that channel, so everything holds for it that holds for a text: the region that the user has
 //! confirmed, the power, the record of the airtime, waiting for a clear channel, and the answer. Besides, there is a pace.
-//! A game goes on for longer than a conversation, so it may only send so often that an hour of it stays within the limit
-//! of the region, also when every second packet has to be sent again.
+//! A game goes on for longer than a conversation, so it may only start a packet so often that an hour of the longest ones,
+//! with an answer to each and every second one sent again, stays within the share that a game should have. More copies go
+//! out when nearly everything is lost. They are counted like all others, so the limit of the region holds in any case.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -22,7 +24,8 @@ const Link = links.Link;
 /// The longest packet in bytes, and as the word that goes on the air.
 pub const max_packet = 18;
 const max_word = std.base64.url_safe_no_pad.Encoder.calcSize(max_packet);
-/// Without a limit on time a game still leaves the channel to others for at least three quarters of it.
+/// The share of an hour that a game aims at where the region has no limit on time, to leave the channel to others. It is
+/// our own aim and no limit.
 const polite_percent = 25;
 
 /// How far apart the packets of one player have to start.
@@ -31,7 +34,7 @@ fn paceMs(region: airtime.Region, round_us: u64) u64 {
     return std.math.divCeil(u64, round_us * 3 * 100, 2 * percent * 1000) catch unreachable;
 }
 
-pub const Outcome = union(enum) { heard: []const u8, sent, delivered, failed: []const u8 };
+pub const Outcome = union(enum) { heard: []const u8, old, sent, delivered, failed: []const u8 };
 
 pub const Relay = struct {
     link: *Link,
@@ -80,12 +83,13 @@ pub const Relay = struct {
     pub fn next(self: *Relay) ?Outcome {
         while (self.link.nextEvent()) |event| switch (event) {
             .received => |received| {
-                // Speech and old packets are nothing for a game.
-                if (received.channel != self.channel or received.is_old) continue;
+                if (received.channel != self.channel) continue;
                 @memcpy(self.word[0..received.len], received.text());
                 const word = self.word[0..received.len];
                 var bytes: [max_packet]u8 = undefined;
-                if (kit.relay.decode(word, &bytes) != null) return .{ .heard = word };
+                if (kit.relay.decode(word, &bytes) == null) continue;
+                // It may be a recording, so the game doesn't get it. But the other side takes it for delivered.
+                return if (received.is_old) .old else .{ .heard = word };
             },
             .sent => |sequence| if (sequence == self.waiting) return .sent,
             .delivered => |sequence| if (sequence == self.waiting) {
@@ -103,6 +107,17 @@ pub const Relay = struct {
             .sending, .voice => {},
         };
         return null;
+    }
+
+    /// Nothing of the last packets is left to do, neither here nor for the other side, which waits for an answer.
+    fn isQuiet(self: *const Relay, now_ms: u64) bool {
+        for (self.link.acks) |ack| if (ack != null) return false;
+        return self.waiting == null and !self.link.radio.transmitting(now_ms);
+    }
+
+    /// How long a packet and its answer take when both arrive at once, with some room.
+    fn exchangeMs(self: *const Relay) u64 {
+        return self.roundUs() / 1000 + 200;
     }
 
     pub fn left(self: *const Relay, now_ms: u64) u64 {
@@ -136,17 +151,36 @@ pub fn channelOf(io: std.Io, line: []const u8) !?channels.Channel {
     return channel;
 }
 
-/// How long the last packet may still take after the game has gone, such as the one that says goodbye.
-const farewell_ms = 2_000;
+/// How long the last packets may still take after the game has gone, such as the one that says goodbye. The radio is free
+/// for other apps after it.
+const farewell_ms = 2_500;
 
-/// Sends the packet that is on its way, so that the radio isn't turned off in the middle of it.
-fn finish(relay: *Relay, io: std.Io, clock: *const fn (std.Io) u64) void {
-    const until = clock(io) + farewell_ms;
-    while (relay.waiting != null and clock(io) < until and !relay.link.is_stopped) {
-        relay.link.update(clock(io));
-        while (relay.next()) |_| {}
-        io.sleep(.fromMilliseconds(5), .awake) catch return;
+/// Ends what is under way, so that the radio isn't turned off in the middle of it. A goodbye that was refused because of
+/// the pace goes out too if the pace allows it in this time. Otherwise the other player notices by the silence.
+const Farewell = struct {
+    relay: *Relay,
+    word: ?[]const u8,
+    until_ms: u64,
+
+    /// False when the radio can be turned off.
+    fn goesOn(self: *Farewell, now_ms: u64) bool {
+        const link = self.relay.link;
+        if (link.is_stopped) return false;
+        // Nothing new starts after the end. What is on the air has the time that it needs.
+        if (now_ms >= self.until_ms) return link.radio.transmitting(now_ms) and now_ms < self.until_ms + self.relay.exchangeMs();
+        link.update(now_ms);
+        while (self.relay.next()) |_| {}
+        if (self.word) |word| {
+            const why = if (now_ms + self.relay.exchangeMs() > self.until_ms) "late" else self.relay.send(word, now_ms) orelse "";
+            if (!isForLater(why)) self.word = null;
+        }
+        return self.word != null or !self.relay.isQuiet(now_ms);
     }
+};
+
+/// Whether a packet that was refused for this reason may go out soon.
+fn isForLater(why: []const u8) bool {
+    return std.mem.eql(u8, why, "early") or std.mem.eql(u8, why, "busy");
 }
 
 /// Passes packets on until the game has gone, or sends nothing for a while.
@@ -154,12 +188,16 @@ pub fn run(relay: *Relay, lines: *kit.relay.Lines, clock: *const fn (std.Io) u64
     var buffer: [160]u8 = undefined;
     lines.say("{s}", .{relay.describe(clock(lines.io), &buffer)});
     var asked_ms = clock(lines.io);
+    // The last packet, if it was refused only for now.
+    var refused_buffer: [max_word]u8 = undefined;
+    var refused: ?[]const u8 = null;
     while (true) {
         const now = clock(lines.io);
         relay.link.clock_s = std.math.cast(u32, std.Io.Clock.real.now(lines.io).toSeconds()) orelse 0;
         relay.link.update(now);
         while (relay.next()) |outcome| switch (outcome) {
             .heard => |word| lines.say("heard {s}", .{word}),
+            .old => lines.say("old", .{}),
             .sent => lines.say("sent", .{}),
             .delivered => lines.say("delivered {d}", .{relay.left(now)}),
             .failed => |why| lines.say("failed {s} {d}", .{ why, relay.left(now) }),
@@ -168,12 +206,20 @@ pub fn run(relay: *Relay, lines: *kit.relay.Lines, clock: *const fn (std.Io) u64
         if (now > asked_ms + kit.relay.idle_ms) return lines.say("problem Nobody played for 3 minutes, so the radio is off.", .{});
         const wait = @min(20, relay.link.radio.lookAgainMs(now));
         const line = lines.next(wait) catch {
-            finish(relay, lines.io, clock);
+            var farewell: Farewell = .{ .relay = relay, .word = refused, .until_ms = clock(lines.io) + farewell_ms };
+            while (farewell.goesOn(clock(lines.io))) lines.io.sleep(.fromMilliseconds(5), .awake) catch return;
             return;
         } orelse continue;
         const word = std.mem.cutPrefix(u8, line, "send ") orelse continue;
         asked_ms = now;
-        if (relay.send(word, now)) |why| lines.say("failed {s} {d}", .{ why, relay.left(now) });
+        refused = null;
+        if (relay.send(word, now)) |why| {
+            lines.say("failed {s} {d}", .{ why, relay.left(now) });
+            if (isForLater(why)) {
+                @memcpy(refused_buffer[0..word.len], word);
+                refused = refused_buffer[0..word.len];
+            }
+        }
     }
 }
 
@@ -189,6 +235,8 @@ const TestGame = struct {
         for (&self.links, &self.radios, &self.relays, 0..) |*link, *radio, *relay, side| {
             link.* = .init(.{ .simulated = radio }, @intCast(side + 1), .{ .kind = kind, .region = region, .seed = side }, 0);
             relay.* = .init(link, channel);
+            // As in a real start the radio has its settings before the first packet.
+            link.update(0);
         }
     }
 };
@@ -214,7 +262,7 @@ test "a packet of the game reaches the other player once, and is answered" {
                 },
                 .delivered => delivered += 1,
                 .sent => {},
-                .failed => return error.TestUnexpectedResult,
+                .old, .failed => return error.TestUnexpectedResult,
             };
         };
         try std.testing.expectEqual(1, heard);
@@ -234,6 +282,119 @@ test "an hour at the pace of a game stays within the limit of every region, also
         try std.testing.expect(used <= limit + relay.roundUs() * 3 / 2);
         // And nobody waits longer than a round of planning takes.
         try std.testing.expect(relay.pace() <= @as(u64, if (kind == .lora) 3_000 else 9_000));
+    };
+}
+
+test "a packet whose clock is too far away is told to the game, and isn't given to it" {
+    for (std.enums.values(airtime.Kind)) |kind| for ([_]u32{ 600, 601 }) |apart| {
+        test_game = .{};
+        test_game.setUp(kind, .europe, .{});
+        test_game.links[0].clock_s = 1_000_000;
+        test_game.links[1].clock_s = 1_000_000 + apart;
+        try std.testing.expectEqual(null, test_game.relays[0].send("AAEC", 0));
+        var got: struct { heard: usize = 0, old: usize = 0, delivered: usize = 0 } = .{};
+        var now: u64 = 0;
+        while (now < 3000) : (now += 10) for (&test_game.relays) |*relay| {
+            relay.link.update(now);
+            while (relay.next()) |outcome| switch (outcome) {
+                .heard => got.heard += 1,
+                .old => got.old += 1,
+                .delivered => got.delivered += 1,
+                .sent => {},
+                .failed => return error.TestUnexpectedResult,
+            };
+        };
+        try std.testing.expectEqual(1, got.delivered);
+        try std.testing.expectEqual(@intFromBool(apart <= 600), got.heard);
+        try std.testing.expectEqual(@intFromBool(apart > 600), got.old);
+    };
+}
+
+test "a goodbye waits for the pace, or stays out, and the radio is free soon" {
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| for ([_]u64{ 500, 1500, 7000 }) |left_ms| {
+        test_game = .{};
+        test_game.setUp(kind, region, .{});
+        const relay = &test_game.relays[0];
+        const other = &test_game.relays[1];
+        try std.testing.expectEqual(null, relay.send("AAEC", 0));
+        var now: u64 = 0;
+        while (now < left_ms) : (now += 5) for (&test_game.relays) |*each| {
+            each.link.update(now);
+            while (each.next()) |_| {}
+        };
+        // The game says goodbye and closes the pipe.
+        const word = "BwAA";
+        var farewell: Farewell = .{ .relay = relay, .word = if (relay.send(word, now) == null) null else word, .until_ms = now + farewell_ms };
+        const used = relay.link.budget.remaining(now);
+        const can_go = @max(left_ms, relay.pace()) + relay.exchangeMs() <= left_ms + farewell_ms;
+        var heard = false;
+        while (farewell.goesOn(now)) : (now += 5) {
+            other.link.update(now);
+            while (other.next()) |outcome| if (outcome == .heard) {
+                heard = true;
+                try std.testing.expect(relay.last_ms.? >= relay.pace());
+            };
+        }
+        try std.testing.expectEqual(can_go, heard);
+        if (!can_go) try std.testing.expectEqual(used, relay.link.budget.remaining(now));
+        // Nothing is on the air any more, also not the second half of a packet.
+        try std.testing.expect(now <= left_ms + farewell_ms + relay.exchangeMs() and !relay.link.radio.transmitting(now));
+    };
+}
+
+test "whoever hears the goodbye still answers it before the radio goes off" {
+    test_game = .{};
+    test_game.setUp(.lora, .europe, .{});
+    const relay = &test_game.relays[0];
+    const other = &test_game.relays[1];
+    try std.testing.expectEqual(null, relay.send("BwAA", 0));
+    var farewell: ?Farewell = null;
+    var is_delivered = false;
+    var now: u64 = 0;
+    while (now < 2000) : (now += 5) {
+        relay.link.update(now);
+        while (relay.next()) |outcome| is_delivered = is_delivered or outcome == .delivered;
+        if (farewell) |*ending| {
+            if (!ending.goesOn(now)) break;
+            continue;
+        }
+        other.link.update(now);
+        // Its game closes the pipe as soon as it hears the goodbye.
+        while (other.next()) |outcome| if (outcome == .heard) {
+            farewell = .{ .relay = other, .word = null, .until_ms = now + farewell_ms };
+        };
+    }
+    while (now < 2500) : (now += 5) {
+        relay.link.update(now);
+        while (relay.next()) |outcome| is_delivered = is_delivered or outcome == .delivered;
+    }
+    try std.testing.expect(is_delivered);
+    // Once was enough.
+    try std.testing.expect(relay.link.budget.used(now) <= relay.packetUs());
+}
+
+test "with nearly every packet lost a game sends more than it aims at, and never more than the region allows" {
+    for ([_]airtime.Region{ .europe, .north_america }) |region| for (std.enums.values(airtime.Kind)) |kind| {
+        test_game = .{};
+        test_game.setUp(kind, region, .{ .loss_percent = 100 });
+        const relay = &test_game.relays[0];
+        const before = relay.left(0);
+        var now: u64 = 0;
+        var again_ms: u64 = 0;
+        var least = before;
+        while (now < airtime.hour_ms - 1) : (now += 10) {
+            relay.link.update(now);
+            // The player presses Enter as soon as nobody has answered.
+            while (relay.next()) |outcome| if (outcome == .failed) {
+                again_ms = now + 250;
+            };
+            if (now >= again_ms and relay.waiting == null) _ = relay.send("AAECAwQFBgcICQoL", now);
+            least = @min(least, relay.left(now));
+        }
+        const used = before - least;
+        const hour_us = airtime.hour_ms * 1000;
+        try std.testing.expect(used <= hour_us * region.dutyPercent() / 100);
+        try std.testing.expect(used <= hour_us / 3);
     };
 }
 

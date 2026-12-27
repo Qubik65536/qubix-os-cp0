@@ -3,13 +3,17 @@
 //!
 //! The other app starts the program with `--relay` and keeps two pipes to it. Both sides say one line at a time, a word
 //! first and then its values. A packet is one word in base64, with the letters for addresses and without padding. When
-//! the pipe closes, also because the other app crashed, the relay ends and lets go of its device.
+//! the pipe closes, also because the other app crashed, the relay ends and lets go of its device. A packet that it had to
+//! refuse just before, as it was too early or the device was busy, still goes out if that is allowed within moments. So
+//! an app sends its goodbye and closes the pipe at once.
 //!
 //!     send <packet>       from the app
 //!     ready <values>      from the relay, once
 //!     sent, delivered     what became of the last packet
 //!     failed <why>
 //!     heard <packet>
+//!     old                 a packet came whose time is too far from the clock here, so it isn't passed on. One of the
+//!                         clocks is wrong, or someone has recorded the packet and sent it again
 //!     problem <sentence>  the last line: why it can't go on, for the screen
 
 const std = @import("std");

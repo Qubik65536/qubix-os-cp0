@@ -2,7 +2,8 @@
 //! the game say, and packet.zig the light.
 //!
 //!     ready infrared <packet us>    how long the longest packet takes
-//!     failed busy                   the other side is sending right now
+//!     failed busy                   the other side is sending right now, or the last packet has just gone out
+//!     failed light                  this device can't send light, and won't the next time either
 //!
 //! Nobody answers here: the game sends again until it hears the other side. A device hears its own light too when a wall
 //! throws it back, so what comes in while it sends is dropped.
@@ -19,6 +20,8 @@ const timings = @import("timings.zig");
 /// The receiver needs this much silence to know that a packet has ended.
 const silence_ms = 2 * timings.gap_us / 1000;
 const poll_ms = 10;
+/// How long a goodbye may wait for the light of others after the game has gone.
+const farewell_ms = 1_000;
 
 /// The light between copies on one computer: a line of timings for each packet.
 pub const Folder = struct {
@@ -137,12 +140,33 @@ fn nowMs(io: std.Io) u64 {
     return @intCast(@max(0, std.Io.Clock.awake.now(io).toMilliseconds()));
 }
 
+/// Sends the goodbye that was refused as somebody was sending, and waits until the light of the last packet has ended.
+const Farewell = struct {
+    relay: *Relay,
+    word: ?[]const u8,
+    until_ms: u64,
+
+    /// False when the program can end.
+    fn goesOn(self: *Farewell, now_ms: u64) bool {
+        // What still comes in is for nobody, but it shows when the other side is done.
+        while (self.relay.next(poll_ms)) |_| {}
+        if (self.word) |word| {
+            const why = if (now_ms < self.until_ms) self.relay.send(word, now_ms) orelse "" else "late";
+            if (!std.mem.eql(u8, why, "busy")) self.word = null;
+        }
+        return self.word != null or now_ms < self.relay.quiet_until_ms;
+    }
+};
+
 /// Passes packets on until the game has gone, or sends nothing for a while.
 pub fn run(relay: *Relay, lines: *kit.relay.Lines) void {
     const all_ones: [packet.max_payload]u8 = @splat(0xFF);
     lines.say("ready infrared {d}", .{timings.duration(packet.encode(&all_ones, &relay.timings))});
     var last = nowMs(lines.io);
     var asked_ms = last;
+    // The last packet, if it was refused only for now.
+    var refused_buffer: [32]u8 = undefined;
+    var refused: ?[]const u8 = null;
     while (true) {
         const now = nowMs(lines.io);
         var elapsed: u32 = @intCast(@min(now - last, 1000));
@@ -152,10 +176,21 @@ pub fn run(relay: *Relay, lines: *kit.relay.Lines) void {
             lines.say("heard {s}", .{kit.relay.encode(payload, &word)});
         }
         if (now > asked_ms + kit.relay.idle_ms) return lines.say("problem Nobody played for 3 minutes, so infrared is off.", .{});
-        const line = lines.next(poll_ms) catch return orelse continue;
+        const line = lines.next(poll_ms) catch {
+            var farewell: Farewell = .{ .relay = relay, .word = refused, .until_ms = nowMs(lines.io) + farewell_ms };
+            while (farewell.goesOn(nowMs(lines.io))) lines.io.sleep(.fromMilliseconds(poll_ms), .awake) catch return;
+            return;
+        } orelse continue;
         const word = std.mem.cutPrefix(u8, line, "send ") orelse continue;
         asked_ms = now;
-        if (relay.send(word, now)) |why| lines.say("failed {s}", .{why}) else lines.say("sent", .{});
+        refused = null;
+        if (relay.send(word, now)) |why| {
+            lines.say("failed {s}", .{why});
+            if (std.mem.eql(u8, why, "busy")) {
+                @memcpy(refused_buffer[0..word.len], word);
+                refused = refused_buffer[0..word.len];
+            }
+        } else lines.say("sent", .{});
     }
 }
 
@@ -180,9 +215,38 @@ test "two copies in a folder see each other's packets, and not their own" {
     try std.testing.expectEqualStrings("packet", relays[1].send("not a packet", 0).?);
 }
 
+test "a goodbye goes out after the light before it, and its own light may end" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
+    var folder: Folder = try .open(io, path);
+    defer folder.close();
+    var relay: Relay = .{ .light = .{ .folder = &folder } };
+    try std.testing.expectEqual(null, relay.send("AAEC", 0));
+    const before = folder.written;
+    var farewell: Farewell = .{ .relay = &relay, .word = "BwAA", .until_ms = 10 + farewell_ms };
+    var now: u64 = 10;
+    var sent_ms: ?u64 = null;
+    while (farewell.goesOn(now)) : (now += poll_ms) {
+        if (sent_ms == null and folder.written > before) sent_ms = now;
+    }
+    try std.testing.expect(sent_ms.? > 50 and now >= sent_ms.? + 50 and now < 500);
+    // Without a packet before it there is nothing to wait for.
+    farewell = .{ .relay = &relay, .word = null, .until_ms = now + farewell_ms };
+    try std.testing.expect(!farewell.goesOn(now));
+}
+
 test "nothing is sent while the other side is sending" {
     var device: lirc.Device = .{};
     var relay: Relay = .{ .light = .{ .lirc = &device } };
     _ = relay.assembler.feed(timings.sample(.pulse, 3600));
     try std.testing.expectEqualStrings("busy", relay.send("AAEC", 0).?);
+    // A goodbye doesn't wait for it without an end.
+    var farewell: Farewell = .{ .relay = &relay, .word = "AAEC", .until_ms = farewell_ms };
+    try std.testing.expect(farewell.goesOn(0) and !farewell.goesOn(farewell_ms));
+    // Nor is a device without a transmitter only busy.
+    relay = .{ .light = .{ .lirc = &device } };
+    try std.testing.expectEqualStrings("light", relay.send("AAEC", 0).?);
 }
