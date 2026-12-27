@@ -264,6 +264,10 @@ launcher that runs, and starts the test copy in its place. A built-in app that t
 Rust, also goes from the test copy. The first build takes several minutes.
 The test copy keeps running after you unplug the cable.
 
+`push` says that the test copy runs only when it has the screen. If it ends right after its start, or takes longer than about 30 seconds, the command shows the last lines
+of its log, and the launcher from before comes back. If another program keeps the screen, the test copy doesn't start. `stop` too waits
+until the test copy has ended.
+
 **With an app open.** `./qubix push calculator` opens a built-in app at once. `./qubix push my-app`
 installs your own in the test copy and opens it. The greeting and the offer of the tour are left out
 then.
@@ -465,6 +469,10 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `… and the version from before waits in …` | Nothing is lost here either, but the command can't tell where that version belongs, or something else is at its place. Do what the message says. |
 | `… wasn't installed, as …` | An older version of the app still waits, and another one would have no place beside it. Do what the message says, and install the app again. |
 | `app.conf has … bytes` | Make [the file](03-screens.md#the-icon-and-appconf) shorter. A long comment can go into `README.md`. |
+| `The test copy didn't start. …` | Read the lines of its log that follow. The launcher from before is back, unless the message says otherwise. |
+| `Another program keeps the screen: …` | End the program with that name on the device, or restart the device. Two programs would draw over each other. |
+| `The test copy still runs after 20 seconds and keeps the screen.` | It may be waiting for an app. Press a key on the device and try again. If it doesn't answer, restart the device. The same goes for `The test copy from before still runs …`. |
+| `The test copy has ended, but the launcher from before, …, didn't come back.` | Restart the device. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |

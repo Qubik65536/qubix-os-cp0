@@ -41,6 +41,9 @@ as_user() {
 # By its path: an installed Qubix OS has a program of the same name, and is a launcher like the stock one.
 program="^$dir/bin/qubix-system"
 qubix_running() { pgrep -f "$program" >/dev/null; }
+# This script while it keeps a test copy: it stops the launcher before, and brings it back after.
+keeper="^[^ ]*sh $dir/device\.sh run"
+copy_running() { qubix_running || pgrep -f "$keeper" >/dev/null; }
 installed_running() { pgrep -f "^$package/qubix-system" >/dev/null; }
 if [ "${1:-} ${5:-}" != "add test-copy" ] && [ -x "$package/qubix-system" ] && ! qubix_running; then
   target=installed programs=$package apps="$home/.local/share/qubix/apps"
@@ -88,12 +91,43 @@ repair() {
   done
   rm -rf "$work"/gone-*
 }
+# What went wrong, as a sentence for the user.
+refuse() {
+  echo "error: $1"
+  exit 1
+}
+# Asks the test copy to end, and waits until its keeper has ended too. Otherwise that one would bring its launcher back over whatever
+# starts next. Qubix OS gives its apps 5 seconds.
+end_copy() {
+  pkill -f "$program" || pkill -f "$keeper"
+  tries=0
+  while copy_running; do
+    tries=$((tries + 1))
+    if [ $tries -gt 40 ]; then return 1; fi
+    sleep 0.5
+  done
+}
+# Whether the test copy has the display open. One that is about to fail runs for a moment too.
+copy_draws() {
+  for one in $(pgrep -f "$program"); do
+    if ls -l "/proc/$one/fd" 2>/dev/null | grep -Eq ' -> /dev/fb(0|_lcd)$'; then return 0; fi
+  done
+  return 1
+}
+# The program that draws, apart from services such as the picture at the start.
+drawing() { display_programs | awk -v uid="$uid" '$2 == uid { print $1; exit }'; }
+unit_active() { [ -n "$unit" ] && as_user systemctl --user is-active --quiet "$unit"; }
+# Starts the launcher from before. systemd refuses one that has started too often in a short time, until it forgets the count.
+bring_back() {
+  if [ -z "$unit" ] || as_user systemctl --user start "$unit"; then return 0; fi
+  as_user systemctl --user reset-failed "$unit"
+  as_user systemctl --user start "$unit"
+}
 case "${1:-}" in
 where) echo "$user $home" ;;
 start)
-  if qubix_running; then
-    pkill -f "$program"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do qubix_running || break; sleep 0.5; done
+  if copy_running; then
+    end_copy || refuse "The test copy from before still runs after 20 seconds and keeps the screen, so the new one didn't start. If it doesn't answer, restart the device and try again."
   elif [ -n "$pid" ]; then
     unit=$(sed -n 's|.*/\([^/]*\.service\)$|\1|p' "/proc/$pid/cgroup")
     if [ -n "$unit" ]; then echo "$unit" > "$dir/stock-unit"; fi
@@ -101,11 +135,31 @@ start)
   # In a unit of its own: the device restarts its ADB service when the cable is plugged in again,
   # and that ends everything that was started over ADB.
   if [ "$(id -u)" = 0 ]; then manager=--system; else manager=--user; fi
-  systemd-run "$manager" --quiet --collect --setenv=QUBIX_DEVICE_UID="$uid" sh "$dir/device.sh" run "${2:-}" 2>/dev/null ||
+  rm -f "$dir/qubix.log"
+  systemd-run "$manager" --quiet --collect --setenv=QUBIX_DEVICE_UID="$uid" sh "$dir/device.sh" run "${2:-}" 2>/dev/null || {
     setsid nohup sh "$dir/device.sh" run "${2:-}" >/dev/null 2>&1 </dev/null &
+  }
+  # It has started when it still has the display a second after it opened it.
+  tries=0
+  until copy_draws && sleep 1 && copy_draws; do
+    tries=$((tries + 1))
+    if [ $tries -gt 60 ] || { [ $tries -gt 6 ] && ! copy_running; }; then
+      if copy_running && ! end_copy; then refuse "The test copy didn't open the display, and it doesn't end either. Restart the device and try again."; fi
+      unit=$(cat "$dir/stock-unit" 2>/dev/null)
+      back=
+      if [ -n "$unit" ] && ! unit_active && [ -z "$(drawing)" ]; then back=" The launcher from before isn't there either: restart the device."; fi
+      refuse "The test copy didn't start.$back Its log ends with:
+$(tail -n 5 "$dir/qubix.log" 2>/dev/null || echo "Nothing. The device couldn't start its script.")"
+    fi
+    sleep 0.5
+  done
+  echo started
   ;;
 run)
   app=${2:-}
+  # Two of these would both draw. The lock ends with this script, and Qubix OS doesn't get it.
+  exec 8<"$dir"
+  flock -n 8 || exit 1
   unit=$(cat "$dir/stock-unit" 2>/dev/null || true)
   # Sets a light to a share of its brightest value. 0 is off, also where there are only a few steps. One that doesn't say its brightest
   # value stays as it is: a light is no reason to leave the screen without a launcher.
@@ -122,10 +176,29 @@ run)
       if [ "$(cat "$light/brightness" 2>/dev/null)" = 0 ]; then set_light "$light" 50; fi
     done
   }
-  restore() { light_up; if [ -n "$unit" ]; then as_user systemctl --user start "$unit"; fi; }
+  # Nothing may interrupt this, as the screen would stay empty.
+  restore() {
+    trap '' INT TERM HUP
+    light_up
+    bring_back || echo "The launcher from before, $unit, couldn't be started." >>"$dir/qubix.log"
+  }
   trap restore EXIT
   trap 'exit 1' INT TERM HUP
+  was_active=no
+  if unit_active; then was_active=yes; fi
   if [ -n "$unit" ]; then as_user systemctl --user stop "$unit"; fi
+  # What counts is whether the screen is free. A launcher that isn't there can't be stopped, and that is no error.
+  tries=0
+  while unit_active || [ -n "$(drawing)" ]; do
+    tries=$((tries + 1))
+    if [ $tries -gt 10 ]; then
+      echo "Another program keeps the screen: $(cat "/proc/$(drawing)/comm" 2>/dev/null || echo "$unit"). End it, or restart the device." >"$dir/qubix.log"
+      # A launcher that didn't run before would be the second one.
+      if [ $was_active = no ]; then unit=; fi
+      exit 1
+    fi
+    sleep 0.5
+  done
   cd "$home"
   status=0
   # Root makes it over ADB, and Qubix has to write there as the user.
@@ -134,11 +207,21 @@ run)
   setup="$dir/home/.config/qubix/setup.conf"
   if [ -n "$app" ]; then setup="$dir/setup-done.conf"; printf 'greeted yes\ntour-offered yes\n' >"$setup"; fi
   # ADB's shell has a temporary folder that isn't there on this device, and rustc would use it.
-  as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$test_apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
+  as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$test_apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 8<&- || status=$?
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
 stop)
-  if qubix_running; then pkill -f "$program"; echo "Stopped Qubix. The launcher from before comes back."; else echo "Qubix isn't running."; fi
+  if ! copy_running; then
+    echo "Qubix isn't running."
+    exit 0
+  fi
+  end_copy || refuse "The test copy still runs after 20 seconds and keeps the screen. If it doesn't answer, restart the device."
+  unit=$(cat "$dir/stock-unit" 2>/dev/null)
+  # Its keeper has done this, unless that one was killed. The user may also have opened another launcher.
+  if [ -n "$unit" ] && ! unit_active && [ -z "$(drawing)" ]; then
+    bring_back && unit_active || refuse "The test copy has ended, but the launcher from before, $unit, didn't come back. Restart the device."
+  fi
+  echo "Stopped Qubix. The launcher from before comes back."
   ;;
 state)
   if [ ! -x "$programs/qubix-system" ]; then answer=missing
@@ -304,9 +387,10 @@ let adb ?input ~serial arguments =
   let* text, ended_well = run_adb ?input ("-s" :: serial :: arguments) in
   if ended_well then Ok text else failure_on ~serial arguments text
 
-(* The script says so when it can't tell whose session is meant. *)
+(* The script says so when it can't tell whose session is meant, or when something went wrong. *)
 let understood answer =
   match String.split_on_char ' ' answer with
+  | "error:" :: sentence -> Error (String.concat " " sentence)
   | "ambiguous" :: users ->
       Error
         (Printf.sprintf "More than one user has a session on the device, such as %s, so it isn't clear whose Qubix OS is meant. Log the others out and try again."
@@ -498,7 +582,8 @@ let push ~root ~cwd app =
   let* _ = if left_out = [] then Ok "" else adb ~serial ([ "shell"; "rm"; "-f" ] @ List.map (fun name -> Filename.quote (dir ^ "/bin/qubix-" ^ name)) left_out) in
   let* _ = adb ~serial [ "shell"; "chown"; "-R"; user ^ ":"; dir ] in
   let* () = if files = [] then Ok () else send_app ~test_copy:true ~serial ~apps:(dir ^ "/home/.local/share/qubix/apps") app files |> Result.map ignore in
-  let* _ = answer ~serial [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
+  let* said = answer ~serial [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
+  let* () = if said = "started" then Ok () else unexpected said in
   Ok "A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back."
 
 (* Copies the package to the device and installs it there. apt skips a package whose version is

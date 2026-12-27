@@ -78,7 +78,7 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | [`rime-ice`](../../../packaging/rime-ice) | It adds and removes the [larger Chinese dictionary](10-chinese-input.md), for `qubix rime-ice`. |
 | `qubix-launcher.service` | It runs once before either launcher. If the first file says `qubix`, it makes the second one, sets the pin of the display's light low with `light-pin`, and sets the brightness of `settings.conf`. It finds and reads that file as [settings.zig](../../../kit/settings.zig) does, also when `XDG_CONFIG_HOME` moves it for the user's services, or when it is longer than [8 KB](../4-apps/README.md#rules-for-all-apps). Without a valid one it is 100%. A light that doesn't say its brightest value stays as it is, and the launcher starts all the same. The stock launcher does the last two itself. |
 | [`light-pin`](../../../packaging/light-pin) | It sets the level that the [pin of the light](../5-hardware.md#checked-on-a-device) rests at, with `gpioset` of Debian's `gpiod`. Low is dark at a brightness of 0, and high is lit. The user's group `gpio` may do this. Without that chip it does nothing. When the chips can't be listed or the pin can't be set, it says so in the log, and the launcher starts all the same. |
-| `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
+| `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). If the stock launcher is there and doesn't end, Qubix OS doesn't start, and after four tries the stock launcher keeps the screen and is the default again. A device without the stock launcher starts all the same. A Qubix OS that ends is started again after a second. When it is stopped, it closes its apps first, and has 10 seconds. |
 | `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
 | `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. Only then does it save the default and the reason. What fails is in its log. If Qubix OS can't be stopped, the second file stays, as only one may draw. |
 | [`qubix-leaving@.service`](../../../packaging/qubix-leaving@.service) | It counts down the seconds while the device [turns off or restarts](07-screen-lock-and-battery.md#from-turn-off-to-no-power), as `qubix-system --leaving`. It is a service of the system, as those of the user end first. |
@@ -143,11 +143,17 @@ script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/d
 1. It finds [whose session is meant](#whose-session-is-meant). This is the user Qubix OS runs as, and the service of the program that
    has the display is the launcher to come back to: the stock one, or an installed Qubix OS. So no user or service name is written in the repository.
 2. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files. Then the built-in apps that this build doesn't have are deleted there.
-3. The script stops that service and starts `qubix-system` in a service of its own (`systemd-run`), because the device ends
-   everything that ADB started when ADB disconnects. `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and
+3. A test copy that runs already ends first, and its launcher comes back. The script waits up to 20 seconds for both, or else it changes nothing.
+4. The script goes on in a service of its own (`systemd-run`), because the device ends everything that ADB started when ADB disconnects. A lock lets
+   only one do this. It stops the launcher, and looks whether the screen is free: whether the service has ended, and no other program of the user has `/dev/fb0` open.
+   A service that isn't there is no error. If the screen isn't free after 5 seconds, it starts nothing.
+5. Then it starts `qubix-system`. `QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and
    messages go to `~/qubix-dev/qubix.log`.
-4. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, the script turns the light on if it was off, and starts the
-   launcher from before.
+6. `push` waits until `qubix-system` has the display open, and still has it a second later. If this doesn't happen within about 30 seconds, it ends the
+   test copy and shows the last lines of its log.
+7. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, the script turns the light on if it was off, and starts the
+   launcher from before. If systemd refuses that, as after many starts in a minute, the script resets the count and tries once more. `stop` waits for all of
+   this, and starts the launcher itself if the script was killed.
 
 ### One Device for the Whole Command
 
@@ -198,7 +204,7 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.

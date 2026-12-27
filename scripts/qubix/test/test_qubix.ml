@@ -654,7 +654,7 @@ let guide () =
       "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
       "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
       "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
-      " isn't on ADB any more, ";
+      " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
     ]
 
 let device () =
@@ -715,13 +715,16 @@ if [ -e "$FAKE/ends" ]; then rm "$FAKE/ends" "$FAKE/running"; fi|});
     ( "pgrep",
       {|[ "$1" = -f ] || exit 1
 case "$2" in
-"^$FAKE/user/qubix-dev/bin/qubix-system") [ -e "$FAKE/running" ] ;;
+"^$FAKE/user/qubix-dev/bin/qubix-system") [ -e "$FAKE/running" ] && echo 7 ;;
 "^$FAKE/package/qubix-system") [ -e "$FAKE/installed-running" ] ;;
 *) exit 1 ;;
 esac|} );
     ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
-    ("systemd-run", {|echo "$*" >"$FAKE/started"|});
+    ("systemd-run", {|echo "$*" >"$FAKE/started"; : >"$FAKE/running"|});
+    ("pkill", {|[ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && rm "$FAKE/running"|});
+    ("sleep", ":");
+    ("ls", {|if [ "$*" = "-l /proc/7/fd" ]; then echo "5 -> /dev/fb0"; else exec /bin/ls "$@"; fi|});
   ]
 
 let device_apps () =
@@ -986,6 +989,8 @@ let device_apps () =
   check "an app that the build left out goes" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ]);
   check "the others are new" (Files.read (at (bin @ [ "qubix-calculator" ])) = "new");
   check "an installed app stays" (Sys.file_exists (at (there @ [ "app" ])));
+  is "it ends" "Stopped Qubix. The launcher from before comes back." (Device.stop ());
+  is "and only once" "Qubix isn't running." (Device.stop ());
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
@@ -1608,6 +1613,185 @@ esac|} );
       ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
       Unix.putenv "HOME" home)
 
+(* Who has the screen while a test copy starts and ends. The programs are stand-ins, and files say what runs: "copy" is the test
+   copy, "keeper" its script, and the folder "units" has the launchers that run. *)
+let handoff_programs =
+  [
+    ("id", {|if [ "$1" = -u ]; then echo 1000; else exec /usr/bin/id -un; fi|});
+    ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
+    ("stat", "echo 1000");
+    ("sleep", "exec /bin/sleep 0.02");
+    ("flock", {|[ ! -e "$FAKE/locked" ]|});
+    ( "ls",
+      {|draws() { echo "l 1 ada /proc/$1/fd/5 -> /dev/fb0"; }
+case "$1 $2" in
+"-l /proc/99999997/fd") if [ -e "$FAKE/copy" ] && [ -e "$FAKE/draws" ]; then draws 99999997; fi ;;
+"-ld /proc/"*)
+  if [ -e "$FAKE/copy" ] && [ -e "$FAKE/draws" ]; then draws 99999997; fi
+  if [ -e "$FAKE/units/APPLaunch.service" ]; then draws 99999998; fi
+  if [ -e "$FAKE/other" ]; then draws 99999999; fi ;;
+*) exec /bin/ls "$@" ;;
+esac|} );
+    ("pgrep", {|case "$2" in *qubix-system) [ -e "$FAKE/copy" ] && echo 99999997 ;; *"device\.sh run") [ -e "$FAKE/keeper" ] ;; *) exit 1 ;; esac|});
+    ("pkill", {|echo "end $2" >>"$FAKE/ends"; if [ -e "$FAKE/stubborn" ]; then exit 1; fi; case "$2" in *qubix-system) rm "$FAKE/copy" 2>/dev/null ;; *) exit 1 ;; esac|});
+    ( "systemctl",
+      {|shift
+case "$1" in
+is-active) [ -e "$FAKE/units/$3" ]; exit ;;
+stop) echo "stop $2" >>"$FAKE/events"; [ -e "$FAKE/units/$2" ] || exit 5; [ ! -e "$FAKE/keeps" ] || exit 1; rm "$FAKE/units/$2" ;;
+start) if [ -e "$FAKE/too-often" ]; then echo "refused $2" >>"$FAKE/events"; exit 1; fi; echo "start $2" >>"$FAKE/events"; : >"$FAKE/units/$2" ;;
+reset-failed) [ -e "$FAKE/never" ] || rm -f "$FAKE/too-often" ;;
+esac|} );
+    ( "systemd-run",
+      {|[ ! -e "$FAKE/no-unit" ] || exit 1
+while case "$1" in --*) true ;; *) false ;; esac; do shift; done
+: >"$FAKE/keeper"
+{ "$@"; rm -f "$FAKE/keeper"; } >/dev/null 2>&1 </dev/null &|} );
+    ("setsid", {|[ ! -e "$FAKE/no-unit-at-all" ] || exit 1; shift; : >"$FAKE/keeper"; "$@"; rm -f "$FAKE/keeper"|});
+  ]
+
+let handoff () =
+  with_stand_ins "handoff" handoff_programs (fun ~at ~put ~run ->
+      Unix.putenv "QUBIX_DEVICE_UID" "1000";
+      (* The device has dash. *)
+      if Sys.file_exists "/bin/dash" then Unix.symlink "/bin/dash" (at [ "path"; "sh" ]);
+      let dir = [ "user"; "qubix-dev" ] in
+      let script = at (dir @ [ "device.sh" ]) in
+      put (dir @ [ "device.sh" ]) (Commands.replace_all [ ("/sys/class/backlight", at [ "lights" ]) ] Device.script);
+      put ~mode:0o755
+        (dir @ [ "bin"; "qubix-system" ])
+        {|#!/bin/sh
+echo "test copy" >>"$FAKE/events"
+if [ -e "$FAKE/units/APPLaunch.service" ] || [ -e "$FAKE/copy" ]; then echo "two at once" >>"$FAKE/events"; fi
+if { : <&8; } 2>/dev/null; then echo "it has the lock" >>"$FAKE/events"; fi
+echo hello
+: >"$FAKE/copy"
+. "$FAKE/plays"
+|};
+      let there name = Sys.file_exists (at [ name ]) in
+      let launcher () = Sys.file_exists (at [ "units"; "APPLaunch.service" ]) in
+      let wait_until label ready =
+        let deadline = Unix.gettimeofday () +. 10. in
+        while (not (ready ())) && Unix.gettimeofday () < deadline do Unix.sleepf 0.01 done;
+        check label (ready ())
+      in
+      let plays = {|: >"$FAKE/draws"; while [ -e "$FAKE/copy" ]; do /bin/sleep 0.01; done; exit "$(cat "$FAKE/ending" 2>/dev/null || echo 0)"|} in
+      (* The files in [with_] are there: what fails. *)
+      let begin_anew ?(unit = "APPLaunch.service\n") ?(launcher = true) ?(plays = plays) with_ =
+        Files.remove (at [ "copy" ]);
+        wait_until "the last test copy ends" (fun () -> not (there "keeper"));
+        List.iter
+          (fun name -> Files.remove (at [ name ]))
+          [ "units"; "events"; "ends"; "draws"; "other"; "stubborn"; "keeps"; "too-often"; "never"; "no-unit"; "no-unit-at-all"; "locked"; "ending"; "user/qubix-dev/qubix.log" ];
+        Files.make_folder (at [ "units" ]);
+        put (dir @ [ "stock-unit" ]) unit;
+        if launcher then put [ "units"; "APPLaunch.service" ] "";
+        put [ "events" ] "";
+        put [ "plays" ] plays;
+        List.iter (fun name -> put [ name ] "") with_
+      in
+      let events () = List.filter (( <> ) "") (String.split_on_char '\n' (Files.read (at [ "events" ]))) in
+      let is label arguments expected status =
+        let said, ended = run script arguments in
+        check (Printf.sprintf "%s: %S, %d, %s" label said ended (String.concat " | " (events ()))) (List.for_all (Str_find.contains said) expected && ended = status)
+      in
+      let happened label expected = check (Printf.sprintf "%s: %s" label (String.concat " | " (events ()))) (events () = expected) in
+
+      begin_anew [];
+      is "nothing to stop" [ "stop" ] [ "Qubix isn't running." ] 0;
+      is "a start" [ "start" ] [ "started" ] 0;
+      happened "the launcher ends first" [ "stop APPLaunch.service"; "test copy" ];
+      is "a second start" [ "start" ] [ "started" ] 0;
+      happened "each one ends before the next starts" [ "stop APPLaunch.service"; "test copy"; "start APPLaunch.service"; "stop APPLaunch.service"; "test copy" ];
+      put [ "events" ] "";
+      is "a stop" [ "stop" ] [ "Stopped Qubix." ] 0;
+      happened "the launcher is back" [ "start APPLaunch.service" ];
+      check "nothing else runs" (launcher () && (not (there "copy")) && not (there "keeper"));
+
+      (* The old one can't be ended. *)
+      begin_anew [];
+      is "one runs" [ "start" ] [ "started" ] 0;
+      put [ "events" ] "";
+      put [ "stubborn" ] "";
+      is "a stop that is refused" [ "stop" ] [ "error: The test copy still runs" ] 1;
+      is "no second one starts" [ "start" ] [ "error: The test copy from before still runs" ] 1;
+      happened "nothing has changed" [];
+
+      (* The launcher keeps the screen, or somebody else does. *)
+      begin_anew [ "keeps" ];
+      is "a launcher that goes on" [ "start" ] [ "error: The test copy didn't start. Its log ends with:"; "Another program keeps the screen" ] 1;
+      happened "no second one draws" [ "stop APPLaunch.service"; "start APPLaunch.service" ];
+      begin_anew ~launcher:false [ "other" ];
+      is "another program" [ "start" ] [ "error: The test copy didn't start."; "Another program keeps the screen" ] 1;
+      happened "the launcher doesn't start beside it" [ "stop APPLaunch.service" ];
+
+      (* No launcher is no error. *)
+      begin_anew ~unit:"gone.service\n" ~launcher:false [];
+      is "a launcher that isn't there" [ "start" ] [ "started" ] 0;
+      begin_anew ~unit:"" ~launcher:false [];
+      is "no launcher" [ "start" ] [ "started" ] 0;
+      happened "nothing is stopped" [ "test copy" ];
+
+      (* The test copy doesn't come. *)
+      begin_anew [ "no-unit"; "no-unit-at-all" ];
+      is "no script" [ "start" ] [ "error: The test copy didn't start."; "couldn't start its script" ] 1;
+      check "the launcher goes on" (launcher () && events () = []);
+      begin_anew [ "no-unit" ];
+      is "without a unit of its own" [ "start" ] [ "started" ] 0;
+      begin_anew ~plays:{|rm "$FAKE/copy"; exit 3|} [];
+      is "it ends at once" [ "start" ] [ "error: The test copy didn't start. Its log ends with:"; "hello"; "qubix-system ended with status 3" ] 1;
+      check "the launcher comes back" (launcher ());
+      begin_anew ~plays:{|: >"$FAKE/draws"; /bin/sleep 0.005; rm "$FAKE/copy"; exit 3|} [];
+      is "it ends right after its first picture" [ "start" ] [ "error: The test copy didn't start." ] 1;
+      begin_anew ~plays:{|while [ -e "$FAKE/copy" ]; do /bin/sleep 0.01; done|} [];
+      is "it never draws" [ "start" ] [ "error: The test copy didn't start." ] 1;
+      check "it doesn't stay, and the launcher does" (launcher () && not (there "copy"));
+      begin_anew ~plays:{|rm "$FAKE/copy"; : >"$FAKE/too-often"; : >"$FAKE/never"|} [];
+      is "nor does the launcher" [ "start" ] [ "The launcher from before isn't there either: restart the device."; "The launcher from before, APPLaunch.service, couldn't be started." ] 1;
+
+      (* A crash, and a launcher that systemd holds back at first. *)
+      begin_anew [];
+      is "it runs" [ "start" ] [ "started" ] 0;
+      put [ "events" ] "";
+      put [ "ending" ] "139";
+      put [ "too-often" ] "";
+      Files.remove (at [ "copy" ]);
+      wait_until "the launcher is back after a crash" launcher;
+      happened "at the second try" [ "refused APPLaunch.service"; "start APPLaunch.service" ];
+      check "the log has it" (Str_find.contains (Files.read (at (dir @ [ "qubix.log" ]))) "ended with status 139");
+      (* Its script was killed, so nobody brings the launcher back. *)
+      begin_anew ~launcher:false [ "copy" ];
+      is "a stop does it then" [ "stop" ] [ "Stopped Qubix." ] 0;
+      check "the launcher is back" (launcher ());
+      begin_anew ~launcher:false [ "copy"; "too-often"; "never" ];
+      is "or says that it can't" [ "stop" ] [ "error: The test copy has ended, but the launcher from before, APPLaunch.service, didn't come back." ] 1;
+
+      (* Two starts at once: the second script finds the lock, and leaves the launcher alone. *)
+      begin_anew [ "locked" ];
+      ignore (run script [ "run" ]);
+      happened "one script at a time" [];
+      begin_anew [])
+
+(* Before Qubix OS starts, its service ends the stock launcher. One that goes on keeps the screen. *)
+let service () =
+  with_stand_ins "service" [ ("systemctl", {|echo "$*" >>"$FAKE/asked"; case "$2" in stop) exit "$(cat "$FAKE/stops")" ;; is-active) exit "$(cat "$FAKE/active")" ;; esac|}) ] (fun ~at ~put ~run ->
+      let before = "ExecStartPre=/bin/sh -c '" in
+      let lines = String.split_on_char '\n' (Files.read (Filename.concat (repository ()) "packaging/qubix.service")) in
+      let line = List.find (String.starts_with ~prefix:before) lines in
+      let start = String.length before in
+      put [ "before" ] (Commands.replace_all [ ("/usr/bin/systemctl", "systemctl") ] (String.sub line start (String.length line - start - 1)));
+      let tried ~stops ~active =
+        put [ "stops" ] (string_of_int stops);
+        put [ "active" ] (string_of_int active);
+        put [ "asked" ] "";
+        let said, status = run (at [ "before" ]) [] in
+        check ("the service says nothing: " ^ said) (said = "");
+        (List.length (String.split_on_char '\n' (String.trim (Files.read (at [ "asked" ])))), status)
+      in
+      check "a launcher that stops, asked once" (tried ~stops:0 ~active:3 = (1, 0));
+      check "no such launcher" (tried ~stops:5 ~active:4 = (2, 0));
+      check "a launcher that goes on" (tried ~stops:1 ~active:0 = (2, 1)))
+
 (* The scripts of the package ask the sessions of this system only when it is this system that changes. *)
 let maintainers () =
   if not Sys.win32 then
@@ -1830,10 +2014,10 @@ let mirroring () =
       begin_anew ~sends:forever ~plays:"head -c 16 >\"$FAKE/shown\"" ();
       is "the window closes" [ "ok: The mirror has ended." ] (mirror ());
       check "the picture without padding" (read "shown" = "abcdefghabcdefgh");
-      check "the device is named" (read "serial" = "one\n");
       List.iter (fun part -> check ("ffplay gets " ^ part) (Str_find.contains (read "window") part))
         [ "-pixel_format rgb565le"; "-video_size 2x2"; "scale=iw*3:ih*3:flags=neighbor"; "-autoexit" ];
       check "nothing is recorded" (not (Sys.file_exists (at [ "ffmpeg" ])));
+      check "the device is named" (read "serial" = "one\n");
 
       begin_anew ~sends:(heading ^ frame ^ frame ^ frame) ();
       is "the device goes" [ "error: The device sends nothing any more."; "Saved " ^ at [ "home.mp4" ] ] (mirror ~record:"home.mp4" ());
@@ -2268,12 +2452,14 @@ let () =
   if not Sys.win32 then light_pin ();
   if not Sys.win32 then dark_when_off ();
   if not Sys.win32 then launchers ();
+  if not Sys.win32 then service ();
   if not Sys.win32 then maintainers ();
   if not Sys.win32 then comparing ();
   if not Sys.win32 then mirroring ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
     device_apps ();
+    handoff ();
     sessions ();
     firmware ();
     rime_ice ()
