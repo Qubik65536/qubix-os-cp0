@@ -43,6 +43,8 @@ number of four bytes, the highest first. The app sends 1 for the frequency and 5
 
 The receiver is tuned 240 kHz below the station, away from the false signal in its middle. After each change the app drops 200 ms of samples, which are still from the frequency before.
 
+The first 12 bytes can come in pieces. A new connection starts with an empty block, a new filter and an unknown noise, so that bytes of two connections never mix.
+
 ### From Samples to Sound
 
 | Step | FM | NFM | AM |

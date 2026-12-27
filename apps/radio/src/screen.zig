@@ -115,6 +115,8 @@ pub const Radio = struct {
 
     block: [dsp.block_bytes]u8 = undefined,
     filled: usize = 0,
+    /// The connection that the bytes in the block came over.
+    connection: u32 = 0,
     rest_ms: u32 = 0,
     /// The waterfall, as a ring with the newest line at last.
     lines: [max_rows]Line = undefined,
@@ -274,6 +276,11 @@ pub const Radio = struct {
     fn receive(self: *Radio, tuner: *Tuner, elapsed_ms: u32) void {
         const before = tuner.receiver.problem;
         tuner.tick(elapsed_ms);
+        if (tuner.connections != self.connection) {
+            self.connection = tuner.connections;
+            self.filled = 0;
+            self.chain.retuned();
+        }
         for (0..max_blocks) |_| {
             if (tuner.tuned_hz != 0) self.arrive(tuner.tuned_hz);
             while (self.filled < self.block.len) {
@@ -1025,6 +1032,23 @@ test "a file that can't be read is left alone, and the screen says so" {
     try std.testing.expect(last.is_unread and !last.save());
     try directory.dir.setFilePermissions(io, "radio.conf", .fromMode(0o600), .{});
     try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "radio.conf", &text), "station 99.100 fm Example\n"));
+}
+
+test "a new connection begins with an empty block" {
+    const app = startTest();
+    test_tuner.init(std.testing.io, "unused", 98_260_000);
+    app.source = .{ .tuner = &test_tuner };
+    app.tuned_hz = 98_260_000;
+    app.filled = 5;
+    app.chain.readings = 3;
+    test_tuner.connections = 1;
+    app.receive(&test_tuner, 0);
+    try std.testing.expectEqual(0, app.filled);
+    // The spectrum of before says nothing of this one.
+    try std.testing.expectEqual(0, app.chain.readings);
+    app.filled = 5;
+    app.receive(&test_tuner, 0);
+    try std.testing.expectEqual(5, app.filled);
 }
 
 test "every screen renders in both themes" {

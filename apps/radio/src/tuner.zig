@@ -56,6 +56,10 @@ pub const Tuner = struct {
     port_buffer: [8]u8 = undefined,
     port: u16 = 0,
     stream: ?net.Stream = null,
+    /// Counts the connections. Samples of two of them never belong together.
+    connections: u32 = 0,
+    /// What it says first. It has a place of its own, as the caller may have room for less.
+    hello: [greeting]u8 = undefined,
     greeted: usize = 0,
     /// Since the program was started without a connection, or since the last samples.
     waited_ms: u32 = 0,
@@ -65,6 +69,8 @@ pub const Tuner = struct {
     tuned_hz: u32 = 0,
     correction: i16 = 0,
     stale: usize = 0,
+    /// An odd number of bytes was read of this connection, so the next one is a Q.
+    is_between: bool = false,
 
     /// The program is rtl_tcp or a stand-in for it. The tuner must stay where it is.
     pub fn init(self: *Tuner, io: std.Io, program: []const u8, hz: u32) void {
@@ -92,6 +98,7 @@ pub const Tuner = struct {
         if (self.stream) |stream| stream.close(self.io);
         self.stream = null;
         self.greeted = 0;
+        self.is_between = false;
         self.tuned_hz = 0;
         self.waited_ms = 0;
     }
@@ -140,6 +147,7 @@ pub const Tuner = struct {
                 if (self.waited_ms > connect_ms) self.fail(.failed);
                 return;
             }
+            self.connections +%= 1;
             self.waited_ms = 0;
         }
         if (self.waited_ms > silent_ms) return self.fail(.lost);
@@ -150,7 +158,8 @@ pub const Tuner = struct {
         self.send(.frequency, self.wanted_hz);
         self.tuned_hz = self.wanted_hz;
         self.since_tuned_ms = 0;
-        self.stale = stale_bytes;
+        // The first sample that counts begins with its I.
+        self.stale = stale_bytes + @as(usize, @intFromBool(self.is_between));
     }
 
     /// Samples of the frequency in tuned_hz, as many as are there now.
@@ -158,8 +167,8 @@ pub const Tuner = struct {
         while (true) {
             const stream = self.stream orelse return 0;
             if (!isReadable(stream.socket.handle)) return 0;
-            // The rest of the greeting and stale samples go into the same buffer, and are dropped.
-            const room = if (self.greeted < greeting) buffer[0 .. greeting - self.greeted] else if (self.stale > 0) buffer[0..@min(buffer.len, self.stale)] else buffer;
+            // Stale samples go into the same buffer, and are dropped.
+            const room = if (self.greeted < greeting) self.hello[self.greeted..] else if (self.stale > 0) buffer[0..@min(buffer.len, self.stale)] else buffer;
             var parts = [_][]u8{room};
             const result = stream.readWithControl(self.io, &parts, &.{}) catch null;
             const count = if (result) |read_result| read_result.data_len else 0;
@@ -169,14 +178,17 @@ pub const Tuner = struct {
             }
             self.waited_ms = 0;
             if (self.greeted < greeting) {
-                const known = @min(count, 4 -| self.greeted);
-                if (!std.mem.eql(u8, room[0..known], "RTL0"[4 - (4 -| self.greeted) ..][0..known])) {
+                self.greeted += count;
+                const known = @min(self.greeted, 4);
+                if (!std.mem.eql(u8, self.hello[0..known], "RTL0"[0..known])) {
                     self.fail(.failed);
                     return 0;
                 }
-                self.greeted += count;
                 if (self.isConnected()) self.receiver.problem = null;
-            } else if (self.tuned_hz == 0) {
+                continue;
+            }
+            if (count % 2 == 1) self.is_between = !self.is_between;
+            if (self.tuned_hz == 0) {
                 // Of the frequency that the program starts with.
             } else if (self.stale > 0) self.stale -= count else return count;
         }
@@ -269,6 +281,45 @@ test "it connects, tunes, drops what is stale, and notices the end" {
     }
     try std.testing.expectEqual(.lost, tuner.receiver.problem.?);
     try std.testing.expect(tuner.receiver.command == null and !tuner.isConnected());
+}
+
+test "a greeting in pieces fits beside a block that isn't full, and the first sample is an I" {
+    if (!is_supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var tuner: Tuner = undefined;
+    tuner.init(io, "unused", 98_260_000);
+    const any: net.IpAddress = .{ .ip4 = .loopback(0) };
+    var server: Server = .{ .server = try any.listen(io, .{}) };
+    defer server.server.deinit(io);
+    tuner.receiver.argv = &.{ "sleep", "20" };
+    tuner.port = server.server.socket.address.getPort();
+    defer tuner.stop();
+    const hello = "RTL0\x00\x00\x00\x05\x00\x00\x00\x1d";
+    for (1..greeting) |size| {
+        tuner.receiver.start();
+        tuner.receiver.is_wanted = true;
+        tuner.tick(50);
+        try std.testing.expectEqual(size, tuner.connections);
+        try server.accept(io);
+        var small: [greeting]u8 = undefined;
+        // The caller has room for fewer bytes than the greeting has.
+        for ([_][]const u8{ hello[0..size], hello[size..], "x" }) |piece| {
+            try server.send(io, piece);
+            try io.sleep(.fromMilliseconds(2), .awake);
+            try std.testing.expectEqual(0, tuner.read(small[0..size]));
+        }
+        for (0..200) |_| {
+            if (tuner.is_between) break;
+            try io.sleep(.fromMilliseconds(5), .awake);
+            try std.testing.expectEqual(0, tuner.read(small[0..size]));
+        }
+        try std.testing.expect(tuner.isConnected());
+        tuner.tick(50);
+        // After the byte that came first, an odd number is stale.
+        try std.testing.expectEqual(stale_bytes + 1, tuner.stale);
+        server.close(io);
+        tuner.stop();
+    }
 }
 
 test "a receiver that falls silent is lost, and one that isn't there says so" {
