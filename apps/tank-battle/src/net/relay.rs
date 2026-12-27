@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -85,6 +85,8 @@ fn read_line(line: &str, kind: Kind) -> Option<Line> {
 pub struct Relay {
     kind: Kind,
     child: Option<Child>,
+    /// Takes the program in the end.
+    ender: Sender<Child>,
     /// None once it is closed, which ends the other program.
     input: Option<ChildStdin>,
     lines: Receiver<String>,
@@ -95,6 +97,23 @@ pub struct Relay {
     /// The first of the queue is with the other program.
     is_sending: bool,
     is_over: bool,
+}
+
+/// A thread that waits for the end of a program once it gets it, and ends one that takes longer than this. It is there
+/// before the program, so that no program is left alone when the system has no room for another thread later.
+fn ender(longest: Duration) -> std::io::Result<Sender<Child>> {
+    let (sender, programs) = channel::<Child>();
+    thread::Builder::new().spawn(move || {
+        let Ok(mut child) = programs.recv() else { return };
+        let start = Instant::now();
+        while matches!(child.try_wait(), Ok(None)) && start.elapsed() < longest {
+            thread::sleep(Duration::from_millis(50));
+        }
+        // One that has ended already takes no notice.
+        let _ = child.kill();
+        let _ = child.wait();
+    })?;
+    Ok(sender)
 }
 
 /// The program of an app that comes with the system, beside this one.
@@ -114,6 +133,7 @@ impl Relay {
     }
 
     fn start(kind: Kind, command: &mut Command, code: &str) -> std::io::Result<Relay> {
+        let ender = ender(END)?;
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let input = child.stdin.take();
         let output = child.stdout.take();
@@ -137,6 +157,7 @@ impl Relay {
         let mut relay = Relay {
             kind,
             child: Some(child),
+            ender,
             input,
             lines,
             start: Instant::now(),
@@ -296,17 +317,9 @@ impl Drop for Relay {
     /// it happens beside the game.
     fn drop(&mut self) {
         self.input = None;
-        let Some(mut child) = self.child.take() else { return };
-        // Without room for a thread nobody waits. The other program ends all the same.
-        let _ = thread::Builder::new().spawn(move || {
-            let start = Instant::now();
-            while matches!(child.try_wait(), Ok(None)) && start.elapsed() < END {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            // One that has ended already takes no notice.
-            let _ = child.kill();
-            child.wait()
-        });
+        if let Some(child) = self.child.take() {
+            let _ = self.ender.send(child);
+        }
     }
 }
 
@@ -516,6 +529,34 @@ pub mod tests {
             drop(duos);
             let _ = std::fs::remove_dir_all(folder);
         }
+    }
+
+    /// A zombie, which ended and that nobody waited for, still counts as there.
+    fn is_gone(process: u32) -> bool {
+        (0..300).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            !Command::new("/bin/kill").args(["-0", &process.to_string()]).output().unwrap().status.success()
+        })
+    }
+
+    #[test]
+    fn nothing_is_left_of_the_other_program_after_a_game() {
+        for kind in [Kind::Radio, Kind::Infrared] {
+            // It ends when its input does, as Messages and Infrared do.
+            let mut relay = scripted(kind, "while read line; do last=$line; done");
+            relay.leave(&[1]);
+            let process = relay.child.as_ref().unwrap().id();
+            let start = Instant::now();
+            drop(relay);
+            assert!(start.elapsed() < Duration::from_millis(100));
+            assert!(is_gone(process), "{kind:?}");
+        }
+        // One that hangs is ended.
+        let ender = ender(Duration::from_millis(100)).unwrap();
+        let child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let process = child.id();
+        ender.send(child).unwrap();
+        assert!(is_gone(process));
     }
 
     #[test]
