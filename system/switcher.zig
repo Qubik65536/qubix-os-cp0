@@ -110,12 +110,15 @@ pub const Switcher = struct {
         return switcher;
     }
 
-    /// The strip after a program has ended: the next app takes the place of the closed one, or
-    /// the one before when it was last.
+    /// The strip after a program has ended. The selected one stays so. When it is the one that has ended, the next app
+    /// takes its place, or the one before when it was last.
     pub fn update(self: *Switcher, entries: []const Entry) void {
+        const id = if (self.count > 0) self.entries[self.selected].id else null;
         self.count = entries.len;
         @memcpy(self.entries[0..entries.len], entries);
-        self.selected = @min(self.selected, entries.len -| 1);
+        self.selected = for (entries, 0..) |entry, index| {
+            if (entry.id == id) break index;
+        } else @min(self.selected, entries.len -| 1);
     }
 
     /// Back to the program that was in front, if there was one.
@@ -250,6 +253,15 @@ test "backspace closes the selected app, and the next one takes its place" {
     try std.testing.expectEqual(Choice.close, pressNamed(&switcher, .esc).?);
     var empty: Switcher = .init(&.{}, null);
     try std.testing.expectEqual(null, pressNamed(&empty, .backspace));
+}
+
+test "an app that ends by itself leaves the strip, and the selection stays on its app" {
+    var switcher: Switcher = .init(&sample, 9);
+    switcher.update(sample[1..]);
+    try expectOpens("/bin/gps", pressNamed(&switcher, .enter));
+    // The selected one has ended itself: the one before takes its place.
+    switcher.update(sample[1..2]);
+    try expectOpens("/bin/editor", pressNamed(&switcher, .enter));
 }
 
 test "memory is shown in megabytes" {

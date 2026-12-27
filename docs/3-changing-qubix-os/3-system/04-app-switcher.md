@@ -23,6 +23,8 @@ screen shows its icon and name. The title has the position, such as `Switcher  2
 - A closed app quits as at the end of its input, so Editor keeps unsaved work as a draft. One that takes longer than a second is
   ended by force. The next app takes its place in the strip, or the one before when it was the last. After the last app the
   switcher closes to Home.
+- An app that ends by itself leaves the strip within a quarter of a second, and the selection stays on its app. A key that you press just
+  then does nothing, as it was meant for the old strip.
 - An app that works in the background, such as GPS while it records, says `Running` beside its memory.
 - Up to eight apps stay open. [How Apps Run](15-how-apps-run.md#apps-in-the-background) says which ones pause, and which one closes for a ninth.
 

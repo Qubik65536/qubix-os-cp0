@@ -7,7 +7,8 @@ Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig)
 ## What It Does Now
 
 - Each app is a program of its own. The system starts it and gives it the screen.
-- **Up to eight apps stay open.** Opening a ninth ends the one that you used longest ago.
+- **Up to eight apps stay open.** Opening a ninth ends the one that you used longest ago. If the ninth is missing or may not run, it is
+  refused first, and nothing ends for it.
 - **Most apps pause** when they leave the front. An app that works in the background keeps running.
 - **[Official apps](19-official-apps.md)** read keys and draw by themselves, and end when you go Home.
 - **All apps share one clipboard** for text.

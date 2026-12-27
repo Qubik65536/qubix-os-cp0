@@ -539,18 +539,8 @@ pub const System = struct {
         self.example_done_by = id;
     }
 
-    /// A program has left the front: it quit, it was closed in the switcher, or a held key or
-    /// Fn+Tab took it out of the front.
-    pub fn left(self: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
-        // Without an app in front, the switcher closed one.
-        var closed: ?[]const u8 = null;
-        if (self.front == null and leave == .quit) for (self.open[0..self.open_count]) |entry| {
-            if (entry.id == id) closed = entry.app.key();
-        };
-        const example_done = self.example_done_by == id;
-        self.example_done_by = null;
-        self.pending = if (self.front) |name| .{ .left = .{ .app = name, .leave = leave, .example_done = example_done } } else if (closed) |name| .{ .closed = name } else .none;
-        self.front = null;
+    /// Takes the programs that are open now. The app switcher shows them, and a removal waits for the end of one.
+    fn takeOpen(self: *System, programs: []const kit.OpenProgram) void {
         self.open_count = programs.len;
         for (programs, self.open[0..programs.len]) |program, *entry| {
             const app = appOf(self.home.layout.apps, program.path, program.name);
@@ -573,6 +563,31 @@ pub const System = struct {
             self.switcher = null;
             self.screen = .home;
         } else shown.update(self.open[0..self.open_count]);
+    }
+
+    /// A program ended by itself out of the front, or one that couldn't start took the place of another.
+    pub fn openChanged(self: *System, programs: []const kit.OpenProgram) void {
+        self.takeOpen(programs);
+    }
+
+    /// Whether the open programs are on the screen.
+    pub fn showsOpen(self: *const System) bool {
+        return self.switcher != null and self.lock == null;
+    }
+
+    /// A program has left the front: it quit, it was closed in the switcher, or a held key or
+    /// Fn+Tab took it out of the front.
+    pub fn left(self: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
+        // Without an app in front, the switcher closed one.
+        var closed: ?[]const u8 = null;
+        if (self.front == null and leave == .quit) for (self.open[0..self.open_count]) |entry| {
+            if (entry.id == id) closed = entry.app.key();
+        };
+        const example_done = self.example_done_by == id;
+        self.example_done_by = null;
+        self.pending = if (self.front) |name| .{ .left = .{ .app = name, .leave = leave, .example_done = example_done } } else if (closed) |name| .{ .closed = name } else .none;
+        self.front = null;
+        self.takeOpen(programs);
         switch (leave) {
             .quit => {},
             // The key is still down: its repeats and its release must not act again.
@@ -1764,6 +1779,20 @@ test "backspace in the switcher closes an app, and closing the last leaves for H
     try std.testing.expectEqual(1, system.handleKey(backspace).end.program);
     system.left(.quit, 1, &.{});
     try std.testing.expect(system.switcher == null and system.screen == .home);
+}
+
+test "the switcher follows programs that end by themselves, and closes with the last one" {
+    var system: System = .{};
+    try std.testing.expect(!system.showsOpen());
+    system.left(.switcher, 6, &fuzz_programs);
+    try std.testing.expect(system.showsOpen());
+    system.openChanged(fuzz_programs[1..]);
+    try std.testing.expectEqual(2, system.switcher.?.count);
+    // The selection is still on GPS.
+    try std.testing.expectEqual(6, system.switcher.?.entries[system.switcher.?.selected].id);
+    try std.testing.expectEqual(null, system.openId("settings"));
+    system.openChanged(&.{});
+    try std.testing.expect(!system.showsOpen() and system.switcher == null and system.screen == .home);
 }
 
 test "an app that works in the background opens as one, and the switcher marks it running" {

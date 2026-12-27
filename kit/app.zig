@@ -39,6 +39,11 @@
 //! programs are open. Opening the same program with the same argument brings it back, and
 //! `.{ .end = .{ .program = id } }` closes one. See child.zig.
 //!
+//! The list changes without a program leaving the front too: one out of the front ends by itself, or one that
+//! can't start took the place of another. `pub fn openChanged(self: *App, open: []const kit.OpenProgram) void` hears of
+//! that. While the list is on the screen, `pub fn showsOpen(self: *const App) bool` says so. Then the runtime looks
+//! more often, and the press of a key that was meant for the old list does nothing.
+//!
 //! A program opened for an example of the tour (`Program.example`) may report the example
 //! done (see example.zig). An app that wants to know has `pub fn exampleDone(self: *App, id:
 //! u32) void`, which runs before `left` each time that program leaves the front.
@@ -279,6 +284,9 @@ const answer_step_ms = 10;
 /// How often it looks whether the count of Turn Off or Restart has gone, while a frame waits for that.
 const covered_step_ms = 100;
 
+/// How often it looks whether an open program has ended by itself while the list of them is on the screen.
+const open_step_ms = 250;
+
 /// How often it looks whether a program that reads nothing has room for its lines again.
 const waiting_step_ms = 50;
 
@@ -289,6 +297,11 @@ const drain_ms = 50;
 fn controlsOf(app: anytype) ?*DeviceControls {
     if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
     return app.deviceControls();
+}
+
+/// Tells the app that keeps programs open which ones are.
+fn tellOpen(app: anytype) void {
+    if (@hasDecl(std.meta.Child(@TypeOf(app)), "openChanged")) app.openChanged(child.list());
 }
 
 /// Does what the app asked for, and tells it when a program it opened has left the front.
@@ -309,7 +322,11 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
         .end => |which| ended: {
             if (!keeps_open) return false;
             const id = switch (which) {
-                .program => |id| if (child.endProgram(io, id)) id else return false,
+                // It has ended by itself meanwhile.
+                .program => |id| if (child.endProgram(io, id)) id else {
+                    tellOpen(app);
+                    return false;
+                },
                 .practice => child.endPractice(io, null) orelse return false,
             };
             break :ended .{ .leave = .quit, .id = id };
@@ -317,14 +334,20 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
         .open => |program| child.open(io, host, environment, program, keeps_open, controlsOf(app)) catch |err| switch (err) {
             error.EndOfStream => return true,
             else => failed: {
-                std.log.err("can't run {s}: {t}", .{ program.path, err });
+                // The app says it on its screen.
+                std.log.warn("can't run {s}: {t}", .{ program.path, err });
                 if (@hasDecl(App, "failed")) app.failed(.start);
+                // Another one may have ended to make room for it.
+                if (keeps_open) {
+                    _ = child.reap(io);
+                    tellOpen(app);
+                }
                 break :failed null;
             },
         },
     };
     if (keeps_open) if (outcome) |done| {
-        child.reap(io);
+        _ = child.reap(io);
         if (@hasDecl(App, "exampleDone") and done.example_done) app.exampleDone(done.id);
         if (@hasDecl(App, "failed")) if (done.failure) |failure| app.failed(failure);
         app.left(done.leave, done.id, child.list());
@@ -467,6 +490,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var pace: ?Pace = null;
     // Whether the app may get its next tick: each one gets its frame first.
     var can_tick = false;
+    // The list of open programs has changed since the last frame.
+    var is_list_old = false;
     // When the first of the events came that are taken before the next frame.
     var drained_from: ?i64 = null;
     // "sync" events still to answer.
@@ -514,7 +539,15 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             warning = environment.low_battery;
             needs_frame = true;
         }
-        const is_passing = keeps_open and child.flush(io);
+        var is_passing = false;
+        if (keeps_open) {
+            is_passing = child.flush(io);
+            if (child.reap(io)) {
+                tellOpen(app);
+                is_list_old = true;
+                needs_frame = true;
+            }
+        }
         if (pinyin.poll()) needs_frame = true;
         if (pinyin.takeNews()) advice.is_open = true;
         // It is told only once, so it waits for what the system has to say first.
@@ -561,6 +594,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 shown_length = size;
             }
             needs_frame = is_behind;
+            is_list_old = false;
             if (was_ending and !is_behind and !isEnding(app)) {
                 was_ending = false;
                 is_uncovering = host.* == .linux;
@@ -601,6 +635,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         };
         if (is_behind) timeout_ms = @min(timeout_ms orelse covered_step_ms, covered_step_ms);
         if (is_passing) timeout_ms = @min(timeout_ms orelse waiting_step_ms, waiting_step_ms);
+        const shows_open = keeps_open and @hasDecl(App, "showsOpen") and app.showsOpen();
+        if (shows_open) timeout_ms = @min(timeout_ms orelse open_step_ms, open_step_ms);
         // The next key may choose one of the words that are on their way. See pinyin_client.zig.
         if (settling != .nothing) {
             pinyin.wait(@intCast(@min(timeout_ms orelse answer_step_ms, answer_step_ms)));
@@ -612,6 +648,13 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             else => return err,
         } orelse continue;
         if (drained_from == null) drained_from = environment.now(io);
+        if (keeps_open) if (child.reap(io)) {
+            tellOpen(app);
+            is_list_old = true;
+            needs_frame = true;
+        };
+        // The press was meant for what the list showed.
+        if (is_list_old and shows_open and !is_behind and event == .key and event.key.phase() == .press) continue;
         if (event == .key) if (controlsOf(app)) |controls| if (controls.wakes(event.key, now)) {
             if (@hasDecl(App, "screenWoke")) if (!controls.is_dark) app.screenWoke();
             needs_frame = true;
@@ -2382,4 +2425,140 @@ test "a program opened for an example gets its name, and its report reaches the 
     // Both answers to sync went on; the report did not.
     var shown: [64]u8 = undefined;
     try std.testing.expectEqualStrings("sync none\nsync none\n", shown[0..try forwarded.readPositionalAll(io, &shown, 0)]);
+}
+
+/// An app that shows the list of its programs, for the test below.
+const Shown = struct {
+    writer: std.Io.File,
+    folder: std.Io.Dir,
+    program: Program,
+    counts: [8]usize = undefined,
+    count: usize = 0,
+    keys: usize = 0,
+
+    /// The screen was drawn since the program left the front.
+    var is_drawn = false;
+
+    pub fn start(self: *Shown) Action {
+        return .{ .open = self.program };
+    }
+
+    fn note(self: *Shown, open: []const child.OpenProgram) void {
+        self.counts[self.count] = open.len;
+        self.count += 1;
+    }
+
+    pub fn left(self: *Shown, _: child.Leave, _: u32, open: []const child.OpenProgram) void {
+        self.note(open);
+    }
+
+    pub fn openChanged(self: *Shown, open: []const child.OpenProgram) void {
+        self.note(open);
+        // The end of its input ends this app, after the key that waits.
+        self.writer.close(std.testing.io);
+    }
+
+    pub fn showsOpen(_: *const Shown) bool {
+        return true;
+    }
+
+    pub fn handleKey(self: *Shown, _: events.KeyEvent) Action {
+        self.keys += 1;
+        return .none;
+    }
+
+    pub fn render(self: *const Shown, _: *canvases.Canvas, _: Context) void {
+        if (is_drawn) return;
+        is_drawn = true;
+        const io = std.testing.io;
+        // The program ends while the old list shows, and an Enter comes for it.
+        self.folder.writeFile(io, .{ .sub_path = "go", .data = "" }) catch unreachable;
+        for (0..1000) |_| {
+            io.sleep(.fromMilliseconds(10), .awake) catch {};
+            self.folder.access(io, "gone", .{}) catch continue;
+            break;
+        }
+        io.sleep(.fromMilliseconds(300), .awake) catch {};
+        self.writer.writeStreamingAll(io, "key down enter\n") catch unreachable;
+    }
+};
+
+test "a program that ends by itself leaves the list at once, and a key that was meant for the old list does nothing" {
+    if (!child.can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    defer child.endAll(io);
+    try directory.dir.writeFile(io, .{ .sub_path = "app.sh", .data = "while [ ! -e go ]; do sleep 0.02; done; echo > gone\n" });
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    const ends = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    try writer.writeStreamingAll(io, "key down fn+tab\n");
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    Shown.is_drawn = false;
+    var shown: Shown = .{ .writer = writer, .folder = directory.dir, .program = .{ .path = "/bin/sh", .argument = "app.sh", .folder = folder, .background = true } };
+    try loop(io, &host, &environment, &shown, false);
+    try std.testing.expectEqualSlices(usize, &.{ 1, 0 }, shown.counts[0..shown.count]);
+    try std.testing.expectEqual(0, shown.keys);
+}
+
+test "a program that can't start after another one ended for it leaves a true list" {
+    if (!child.can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Lister = struct {
+        open: usize = 0,
+        failures: usize = 0,
+
+        pub fn handleKey(_: *@This(), _: events.KeyEvent) Action {
+            return .none;
+        }
+
+        pub fn left(self: *@This(), _: child.Leave, _: u32, open: []const child.OpenProgram) void {
+            self.open = open.len;
+        }
+
+        pub fn openChanged(self: *@This(), open: []const child.OpenProgram) void {
+            self.open = open.len;
+        }
+
+        pub fn failed(self: *@This(), _: child.Failure) void {
+            self.failures += 1;
+        }
+    };
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    defer child.endAll(io);
+    try directory.dir.writeFile(io, .{ .sub_path = "app.sh", .data = "while read -r line; do :; done\n" });
+    // It has the permission, and what runs it isn't there.
+    try directory.dir.writeFile(io, .{ .sub_path = "broken", .data = "#!/no/such/program\n", .flags = .{ .permissions = .fromMode(0o755) } });
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const broken = try std.fmt.bufPrint(&path_buffer, "{s}/broken", .{folder});
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    const ends = try std.Io.Threaded.pipe2(.{ .CLOEXEC = true });
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer writer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var held: HeldKeys = .{};
+    var lister: Lister = .{};
+    for ("12345678", 1..) |*name, count| {
+        try writer.writeStreamingAll(io, "key down fn+tab\n");
+        _ = try act(io, &host, &environment, &held, &lister, .{ .open = .{ .path = "/bin/sh", .argument = "app.sh", .name = name[0..1], .folder = folder } });
+        try std.testing.expectEqual(count, lister.open);
+    }
+    _ = try act(io, &host, &environment, &held, &lister, .{ .open = .{ .path = broken } });
+    try std.testing.expectEqual(1, lister.failures);
+    try std.testing.expectEqual(child.max_open - 1, lister.open);
+    try std.testing.expectEqual(lister.open, child.list().len);
 }

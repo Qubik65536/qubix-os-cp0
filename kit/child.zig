@@ -1197,12 +1197,45 @@ fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, co
     return front(io, host, environment, slot, true, controls);
 }
 
+/// Copies of the texts of a program to open. They may be those of an open program, whose place goes to another one here.
+const Asked = struct {
+    path: [max_text]u8 = undefined,
+    argument: [max_text]u8 = undefined,
+    name: [max_text]u8 = undefined,
+
+    fn copy(self: *Asked, program: Program) !Program {
+        var own = program;
+        own.path = self.path[0..try copyText(&self.path, program.path)];
+        if (program.argument) |text| own.argument = self.argument[0..try copyText(&self.argument, text)];
+        if (program.name) |text| own.name = self.name[0..try copyText(&self.name, text)];
+        return own;
+    }
+};
+
+/// Refuses a program that can't start, as far as that shows before, so that no other one ends for it.
+fn checkProgram(io: std.Io, program: Program) !void {
+    if (program.arguments.len > max_arguments) return error.TooManyArguments;
+    // Windows has no such permission, and a name alone is looked up in PATH.
+    if (!can_pause or !std.fs.path.isAbsolute(program.path)) return;
+    const found = try std.Io.Dir.cwd().statFile(io, program.path, .{});
+    if (found.kind != .file) return error.NotAFile;
+    try std.Io.Dir.cwd().access(io, program.path, .{ .execute = true });
+}
+
 /// Runs a program in front of this app. When this app keeps programs open, the same program
 /// with the same argument continues instead, and one with another argument starts over, as
 /// does one opened for another example (see Slot.isProgram). A paused foreign program ends when
 /// any other one opens, before that one gets the keys. `controls` belong to an app that
 /// takes the keys for the volume and the brightness.
-pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
+pub fn open(io: std.Io, host: *Host, environment: *Environment, wanted: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
+    var asked: Asked = .{};
+    const program = try asked.copy(wanted);
+    // One that has ended by itself can't come back, and its place is free.
+    _ = reap(io);
+    const is_open = for (&slots) |*entry| {
+        if (entry.*) |*slot| if (slot.isProgram(program)) break true;
+    } else false;
+    if (!is_open) try checkProgram(io, program);
     _ = endPractice(io, program.lesson);
     for (&slots) |*entry| if (entry.*) |*slot| {
         if (slot.foreign and !slot.isSameApp(program)) end(io, slot);
@@ -1270,10 +1303,16 @@ pub fn endProgram(io: std.Io, id: u32) bool {
     return false;
 }
 
-/// Frees the places of programs that quit by themselves while they ran in the background, such
-/// as Terminal when its shell ended.
-pub fn reap(io: std.Io) void {
-    for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden and slot.watch.done.load(.acquire)) finish(io, slot);
+/// Frees the places of programs that ended by themselves out of the front, such as Terminal when its shell
+/// ended, or a paused one that Linux ended for its memory. Returns whether there were any.
+pub fn reap(io: std.Io) bool {
+    var has_ended = false;
+    for (&slots) |*entry| if (entry.*) |*slot| {
+        if (!(slot.hidden or slot.paused) or !slot.watch.done.load(.acquire)) continue;
+        finish(io, slot);
+        has_ended = true;
+    };
+    return has_ended;
 }
 
 test "programs in the background get the time and the device state, never keys" {
@@ -2053,6 +2092,36 @@ test "what waits for a program has a limit, and loses no release and no last sta
     try std.testing.expectEqual(1, Give.count(&waiting, "uptime 199"));
     try std.testing.expectEqual(1, Give.count(&waiting, "wifi 3"));
     try std.testing.expectEqualStrings("focus off\n", waiting.lines[waiting.count - 1].textOf());
+}
+
+test "no other program ends for one that can't start, and a path stays whole when its program ends for the new one" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = Bench.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var names: [max_open][1]u8 = undefined;
+    for (&names, 0..) |*name, index| {
+        name[0] = '1' + @as(u8, @intCast(index));
+        var arguments: [1][]const u8 = undefined;
+        var program = try bench.script(name, "echo up > \"$0.up\"; while read -r line; do :; done\n", &arguments);
+        program.foreign = false;
+        var sign: [8]u8 = undefined;
+        const slot = try bench.begin(program, try std.fmt.bufPrint(&sign, "{s}.up", .{name}));
+        uses += 1;
+        slot.used = uses;
+    }
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "plain", .data = "no program\n" });
+    const plain = try std.fmt.bufPrint(&path_buffer, "{s}/plain", .{bench.folder});
+    try std.testing.expectError(error.AccessDenied, bench.run(.{ .path = plain }));
+    try std.testing.expectError(error.FileNotFound, bench.run(.{ .path = "/no/such/program" }));
+    try std.testing.expectError(error.NotAFile, bench.run(.{ .path = bench.folder }));
+    try std.testing.expectEqual(max_open, list().len);
+    // The path is that of the program used longest ago, whose place this one gets.
+    const outcome = try bench.run(.{ .path = list()[0].path, .arguments = &.{ "-c", "exit 0" }, .name = "new", .foreign = true });
+    try std.testing.expectEqual(Leave.quit, outcome.leave);
+    try std.testing.expectEqual(max_open - 1, list().len);
 }
 
 test "all programs are asked to quit at once, and the one in front hears that it leaves" {
