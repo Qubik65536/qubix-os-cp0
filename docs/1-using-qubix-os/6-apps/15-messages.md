@@ -285,8 +285,9 @@ These are rough values from the datasheets of the radios.
 | `Fail` beside a text | It wasn't sent. The line above the text field says why for a moment. Write it again. |
 | `Radio Stopped: Press Enter`, or `Press Space` | The radio didn't do what it was told. Messages sends nothing until it works again. Press the key to set it up again. Your draft stays. |
 | `The radio still fails.` | Turn the device off, push the cap on, and start again. |
-| `There is no radio.` | No cap answers. Turn the device off, put on the LoRa Cap (`Cap-LoRa-1262`) or the CC1101 Cap (`Cap-CC1101`), and start again. If a cap is on, push it on firmly. If the screen names `/dev/spidev0.1`, do what it says there instead. |
-| `This is the CC1101 Cap.` | A file such as `.profile` sets `QUBIX_MESSAGES_RADIO` to `lora`. Remove the line, or put on the LoRa Cap. |
+| `There is no radio.` | No cap answers. Turn the device off, put on the LoRa Cap (`Cap-LoRa-1262`) or the CC1101 Cap (`Cap-CC1101`), and start again. If a cap is on, push it on firmly. When the screen names only one cap, a file such as `.profile` sets `QUBIX_MESSAGES_RADIO`, and Messages uses no other. Remove the line to use either cap. If the screen names `/dev/spidev0.1`, do what it says there instead. |
+| `This is the CC1101 Cap.` | A file such as `.profile` sets `QUBIX_MESSAGES_RADIO` to `lora`. Remove the line, or turn the device off and put on the LoRa Cap (`Cap-LoRa-1262`). |
+| `This is the LoRa Cap.` | The same, but the line says `sub-ghz`. Remove it, or turn the device off and put on the CC1101 Cap (`Cap-CC1101`). |
 | `The cap has no power.` | Turn the device off, push the cap on, and start again. |
 | `You may not use the radio.` | Your user may not open the file that the screen names. `ls -l` with its name says for which group it is. Type `sudo usermod -aG`, that group and your user name in Terminal, and restart. |
 | `The cap is busy.`, and `Another app uses the cap.` | Only one app can use the radio at a time. Quit the other one in the [App Switcher](../3-home-screen.md#switch-between-apps), such as Listener or NFC, and open Messages again. |

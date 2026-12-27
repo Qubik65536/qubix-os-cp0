@@ -175,6 +175,13 @@ fn findRadio(slot: anytype, wanted: ?airtime.Kind) anyerror!Radio {
     return slot.open(.lora);
 }
 
+/// Why the CC1101 that the user asks for isn't there. The LoRa chip isn't asked then, but an app may have found it since the
+/// device started, and a cap only changes while the device is off.
+fn missingSubGhz(seen: ?kit.cap_record.Seen) error{ OtherCap, NoRadio } {
+    const known = seen orelse return error.NoRadio;
+    return if (known.is_now and known.cap == .lora) error.OtherCap else error.NoRadio;
+}
+
 /// Opens the radio of the cap.
 ///
 /// The bus comes before the power and any reset, so that nothing changes while another app has the cap.
@@ -187,7 +194,7 @@ fn openRadio(io: std.Io, environment: *const std.process.Environ.Map, path: [:0]
         switch (err) {
             error.OtherCap => kit.cap_record.note(io, environment, .cc1101),
             // Both were looked for, unless only the CC1101 was wanted.
-            error.NoRadio => if (wanted != .sub_ghz) kit.cap_record.note(io, environment, .none),
+            error.NoRadio => if (wanted == .sub_ghz) return missingSubGhz(kit.cap_record.read(io, environment)) else kit.cap_record.note(io, environment, .none),
             else => {},
         }
         return err;
@@ -203,15 +210,32 @@ fn closeRadio(radio: Radio) void {
     }
 }
 
-/// Why the radio didn't open, and what to do.
-fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
+/// The cap to put on: the one for the radio that the user asks for, or one of both.
+fn missingCap(wanted: ?airtime.Kind) []const u8 {
+    return switch (wanted orelse return "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).") {
+        .lora => "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262). QUBIX_MESSAGES_RADIO asks for it.",
+        .sub_ghz => "Turn the device off and put on the CC1101 Cap (Cap-CC1101). QUBIX_MESSAGES_RADIO asks for it.",
+    };
+}
+
+/// The cap is there, but not the one for the radio that the user asks for.
+fn otherCap(wanted: airtime.Kind) []const u8 {
+    return switch (wanted) {
+        .lora => "QUBIX_MESSAGES_RADIO asks for LoRa. Unset it, or turn the device off and put on the LoRa Cap (Cap-LoRa-1262).",
+        .sub_ghz => "QUBIX_MESSAGES_RADIO asks for Sub-GHz. Unset it, or turn the device off and put on the CC1101 Cap (Cap-CC1101).",
+    };
+}
+
+/// Why the radio didn't open, and what to do. `wanted` is the radio that the user asks for.
+fn problemOf(io: std.Io, path: []const u8, err: anyerror, wanted: ?airtime.Kind) ?[]const u8 {
     std.log.info("no radio on {s}: {t}, LoRa status 0x{X:0>2}, CC1101 version 0x{X:0>2}", .{ path, err, lora_found.status, sub_ghz_found.version });
     return switch (err) {
         error.Unsupported => null,
         error.InUse => kit.caps.in_use,
         error.NoPower => std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
-        error.NoRadio, error.RadioStuckBusy => "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).",
-        error.OtherCap => "Turn the device off and put on the LoRa Cap (Cap-LoRa-1262). QUBIX_MESSAGES_RADIO asks for it.",
+        error.NoRadio, error.RadioStuckBusy => missingCap(wanted),
+        // Only who asks for one radio can have the other cap.
+        error.OtherCap => otherCap(wanted.?),
         error.PinTaken => "Restart the device. An app such as NFC has left GPIO22 or GPIO26 in use.",
         error.GpioUnavailable => kit.caps.deviceProblem(io, "/dev/gpiochip0", "", &problem_buffer),
         else => kit.caps.deviceProblem(io, path, kit.caps.spi_missing, &problem_buffer),
@@ -219,13 +243,13 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
 }
 
 /// What is wrong, in a few words above `problemOf`. A cap that is there but busy isn't missing.
-fn titleOf(err: anyerror, problem: ?[]const u8) []const u8 {
+fn titleOf(err: anyerror, problem: ?[]const u8, wanted: ?airtime.Kind) []const u8 {
     const text = problem orelse return "An emulator has no radio.";
     if (std.mem.eql(u8, text, kit.caps.in_use)) return "The cap is busy.";
     if (std.mem.startsWith(u8, text, "There is no permission")) return "You may not use the radio.";
     return switch (err) {
         error.PinTaken => "The cap is busy.",
-        error.OtherCap => "This is the CC1101 Cap.",
+        error.OtherCap => if (wanted == .sub_ghz) "This is the LoRa Cap." else "This is the CC1101 Cap.",
         error.NoPower => "The cap has no power.",
         else => screen.no_radio_title,
     };
@@ -275,6 +299,26 @@ fn checkOfficial(io: std.Io, out: kit.caps.Check, region: ?airtime.Region) void 
     }
 }
 
+/// What answered in place of the radio, and what to do.
+fn checkMissing(io: std.Io, out: kit.caps.Check, path: []const u8, err: anyerror, wanted: ?airtime.Kind) void {
+    if (err == error.InUse) return out.line("chip", "{s}", .{kit.caps.in_use});
+    // When the user asks for Sub-GHz, the LoRa chip isn't asked, so it has no status.
+    if (wanted == .sub_ghz)
+        out.line("chip", "{t}: version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, sub_ghz_found.version })
+    else if (err == error.OtherCap)
+        out.line("chip", "CC1101, version 0x{X:0>2}", .{sub_ghz_found.version})
+    else
+        out.line("chip", "{t}: status 0x{X:0>2}, 0x2X is an SX1262; version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, lora_found.status, sub_ghz_found.version });
+    switch (err) {
+        error.NoRadio, error.RadioStuckBusy, error.OtherCap => {
+            const problem = problemOf(io, path, err, wanted);
+            out.line("cap", "{s} {s}", .{ titleOf(err, problem, wanted), problem.? });
+        },
+        // The lines above say it.
+        else => {},
+    }
+}
+
 fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Environ.Map, path: [:0]const u8, kept: ?airtime.Region) void {
     const programs = environment.get("PATH") orelse "";
     const asked = regionFor(environment, kept);
@@ -297,12 +341,7 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
     const opened = openRadio(io, environment, path, wanted, region);
     defer power.off();
     out.powered(&power);
-    const radio = opened catch |err| return if (err == error.InUse)
-        out.line("chip", "{s}", .{kit.caps.in_use})
-    else if (err == error.OtherCap)
-        out.line("chip", "CC1101, version 0x{X:0>2}, but QUBIX_MESSAGES_RADIO asks for LoRa", .{sub_ghz_found.version})
-    else
-        out.line("chip", "{t}: status 0x{X:0>2}, 0x2X is an SX1262; version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, lora_found.status, sub_ghz_found.version });
+    const radio = opened catch |err| return checkMissing(io, out, path, err, wanted);
     defer closeRadio(radio);
     switch (radio) {
         .simulated => {},
@@ -352,7 +391,7 @@ fn relay(init: std.process.Init, path: [:0]const u8, id: u16, seed: u64) !void {
     var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const radio: Radio = if (simulation) |place| .{ .simulated = simulatedRadio(io, environment, place, id, options) catch |err| return lines.say("problem The simulated radio can't use {s}: {t}.", .{ place, err }) } else real: {
         const opened = openRadio(io, environment, path, wanted, regions.listens_in) catch |err|
-            return lines.say("problem {s}", .{problemOf(io, path, err) orelse "An emulator has no radio."});
+            return lines.say("problem {s}", .{problemOf(io, path, err, wanted) orelse "An emulator has no radio."});
         options.kind = if (opened == .sub_ghz) .sub_ghz else .lora;
         options.ledger = .{ .io = io, .path = ledger.Ledger.pathOf(environment, options.kind, &state_buffer) orelse "", .boot = start };
         break :real opened;
@@ -420,8 +459,8 @@ pub fn main(init: std.process.Init) !void {
         messages.now_ms = steadyClock(init.io);
         messages.link = .init(radio, id, options, messages.now_ms);
     } else |err| {
-        const problem = problemOf(init.io, path, err);
-        messages.problem_title = titleOf(err, problem);
+        const problem = problemOf(init.io, path, err, wanted);
+        messages.problem_title = titleOf(err, problem, wanted);
         messages.problem = problem orelse no_cap_in_emulator;
         // Nothing is there that needs it.
         power.off();
@@ -464,9 +503,9 @@ test "about a word that is no region the check names all of them, and the screen
 test "a radio that isn't there says what is wrong, what to put on, and fits the screen" {
     defer messages = .{};
     const title = struct {
-        fn of(err: anyerror) []const u8 {
-            const problem = problemOf(std.testing.io, "/dev/spidev9.9", err);
-            messages = .{ .problem = problem orelse no_cap_in_emulator, .problem_title = titleOf(err, problem) };
+        fn of(err: anyerror, wanted: ?airtime.Kind) []const u8 {
+            const problem = problemOf(std.testing.io, "/dev/spidev9.9", err, wanted);
+            messages = .{ .problem = problem orelse no_cap_in_emulator, .problem_title = titleOf(err, problem, wanted) };
             return messages.problem_title;
         }
     }.of;
@@ -475,20 +514,64 @@ test "a radio that isn't there says what is wrong, what to put on, and fits the 
         .{ error.FileNotFound, "There is no radio.", "/dev/spidev9.9 is missing." },
         .{ error.InUse, "The cap is busy.", "Quit it in the App Switcher" },
         .{ error.PinTaken, "The cap is busy.", "Restart the device." },
-        .{ error.OtherCap, "This is the CC1101 Cap.", "put on the LoRa Cap (Cap-LoRa-1262)" },
         .{ error.Unsupported, "An emulator has no radio.", "QUBIX_LORA_SIM=peer" },
     }) |case| {
         const err, const expected, const part = case;
-        try std.testing.expectEqualStrings(expected, title(err));
+        try std.testing.expectEqualStrings(expected, title(err, null));
         try std.testing.expect(std.mem.indexOf(u8, messages.problem.?, part) != null);
         try std.testing.expect(messages.fits());
     }
+    // Who asks for one radio reads only about the cap that has it.
+    const lora_cap = "the LoRa Cap (Cap-LoRa-1262)";
+    const sub_ghz_cap = "the CC1101 Cap (Cap-CC1101)";
+    for ([_]struct { airtime.Kind, []const u8, []const u8, []const u8 }{
+        .{ .lora, lora_cap, "Cap-CC1101", "This is the CC1101 Cap." },
+        .{ .sub_ghz, sub_ghz_cap, "Cap-LoRa-1262", "This is the LoRa Cap." },
+    }) |case| {
+        const wanted, const cap, const never, const other = case;
+        for ([_]anyerror{ error.NoRadio, error.RadioStuckBusy, error.OtherCap }) |err| {
+            try std.testing.expectEqualStrings(if (err == error.OtherCap) other else "There is no radio.", title(err, wanted));
+            for ([_][]const u8{ "urn the device off and put on ", cap, "QUBIX_MESSAGES_RADIO asks for " }) |part| try std.testing.expect(std.mem.indexOf(u8, messages.problem.?, part) != null);
+            try std.testing.expectEqual(null, std.mem.indexOf(u8, messages.problem.?, never));
+            try std.testing.expect(messages.fits());
+        }
+    }
     const no_permission = "There is no permission for /dev/spidev0.1. See its group with ls -l and add yours with sudo usermod.";
-    try std.testing.expectEqualStrings("You may not use the radio.", titleOf(error.AccessDenied, no_permission));
+    try std.testing.expectEqualStrings("You may not use the radio.", titleOf(error.AccessDenied, no_permission, null));
     for ([_][]const u8{ unknown_radio, no_simulation, no_permission }) |problem| {
         messages = .{ .problem = problem };
         try std.testing.expect(messages.fits());
     }
+}
+
+test "the check names the cap for the radio that the user asks for, and both when the app chooses" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_]struct { ?airtime.Kind, anyerror, []const u8 }{
+        .{ null, error.NoRadio, "cap         There is no radio. Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).\n" },
+        .{ .lora, error.NoRadio, "cap         There is no radio. Turn the device off and put on the LoRa Cap (Cap-LoRa-1262). QUBIX_MESSAGES_RADIO asks for it.\n" },
+        .{ .lora, error.OtherCap, "cap         This is the CC1101 Cap. QUBIX_MESSAGES_RADIO asks for LoRa. " },
+        .{ .sub_ghz, error.NoRadio, "cap         There is no radio. Turn the device off and put on the CC1101 Cap (Cap-CC1101). QUBIX_MESSAGES_RADIO asks for it.\n" },
+        .{ .sub_ghz, error.OtherCap, "cap         This is the LoRa Cap. QUBIX_MESSAGES_RADIO asks for Sub-GHz. " },
+    }) |case| {
+        const wanted, const err, const expected = case;
+        const out = try directory.dir.createFile(io, "said", .{});
+        checkMissing(io, .{ .io = io, .out = out }, "/no/such/spi", err, wanted);
+        out.close(io);
+        var buffer: [1024]u8 = undefined;
+        const said = try directory.dir.readFile(io, "said", &buffer);
+        try std.testing.expect(std.mem.startsWith(u8, said, "chip "));
+        try std.testing.expect(std.mem.indexOf(u8, said, expected) != null);
+        if (wanted == .sub_ghz) try std.testing.expectEqual(null, std.mem.indexOf(u8, said, "SX1262"));
+    }
+}
+
+test "a missing CC1101 is the LoRa cap only when that was found since the start" {
+    try std.testing.expectEqual(error.NoRadio, missingSubGhz(null));
+    try std.testing.expectEqual(error.OtherCap, missingSubGhz(.{ .cap = .lora, .is_now = true }));
+    try std.testing.expectEqual(error.NoRadio, missingSubGhz(.{ .cap = .lora, .is_now = false }));
+    for ([_]kit.cap_record.Cap{ .cc1101, .none }) |cap| try std.testing.expectEqual(error.NoRadio, missingSubGhz(.{ .cap = cap, .is_now = true }));
 }
 
 test "a radio of the environment that isn't known is an error, and no radio is looked for" {
