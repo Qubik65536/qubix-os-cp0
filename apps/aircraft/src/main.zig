@@ -17,7 +17,9 @@ const Radar = screen.Radar;
 
 // Too large for the stack.
 var radar: Radar = .{};
-var recorded: [1 << 20]u8 = undefined;
+/// A file of messages up to its limit. One byte more tells that there is more.
+const longest_file = 1 << 20;
+var recorded: [longest_file + 1]u8 = undefined;
 var receiver: kit.rtl_sdr.Receiver = undefined;
 var arguments: [1][]const u8 = .{"rtl_adsb"};
 
@@ -89,7 +91,7 @@ pub fn main(init: std.process.Init) !void {
         radar.source = .{ .sample = .{} };
     } else if (source.len > 0) {
         if (std.Io.Dir.cwd().readFile(io, source, &recorded)) |text| {
-            radar.source = .{ .file = .{ .text = text } };
+            radar.playFile(text, longest_file);
         } else |err| std.log.info("can't read {s}: {t}", .{ source, err });
     } else {
         radar.source = .{ .receiver = &receiver };

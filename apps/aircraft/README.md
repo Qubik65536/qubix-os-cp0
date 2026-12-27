@@ -89,7 +89,7 @@ When the app leaves the front it ends `rtl_adsb`, so that another program can us
 | Its position is old after 15 seconds and goes after 60, whatever other messages come. | An old position mustn't look like a new one. |
 | A trail has 24 points, at least 4 seconds apart. | It covers the last minute and a half. |
 | A tick reads up to 128 KiB. | A program that never stops writing cannot block the keys. |
-| A recorded file is read up to 1 MiB. The rest is left out without a message. | The buffer is fixed. |
+| A recorded file is read up to 1 MiB. The rest is left out, and the screen says so. | The buffer is fixed. |
 
 ## When Something Fails
 

@@ -119,6 +119,8 @@ pub const Radar = struct {
     drawn_at: i64 = 0,
     /// Another app gave up the receiver for this one, and the user was told.
     is_told: bool = false,
+    /// Only the beginning of the file is played.
+    is_part: bool = false,
     notice_left_ms: u32 = 0,
 
     fn here(self: *const Radar) ?geo.Place {
@@ -169,7 +171,15 @@ pub const Radar = struct {
         }
     }
 
+    /// Plays a file, or as many whole lines of it as fit into the limit.
+    pub fn playFile(self: *Radar, text: []const u8, limit: usize) void {
+        self.is_part = text.len > limit;
+        self.source = .{ .file = .{ .text = if (self.is_part) text[0 .. std.mem.lastIndexOfScalar(u8, text[0..limit], '\n') orelse 0] else text } };
+        if (self.is_part) self.notice_left_ms = notice_ms;
+    }
+
     fn receive(self: *Radar, elapsed_ms: u32) void {
+        self.notice_left_ms -|= elapsed_ms;
         switch (self.source) {
             .none => {},
             .receiver => |receiver| {
@@ -461,7 +471,7 @@ pub const Radar = struct {
             else
                 kit.Hints.of(&.{ open, views, place }),
             .pages = pages,
-            .notification = if (self.notice_left_ms == 0 or self.source != .receiver) null else if (self.source.receiver.other()) |name| b.format("{s} lets go of the receiver.", .{kit.appTitle(name, &title)}) else null,
+            .notification = if (self.notice_left_ms == 0) null else if (self.is_part) "Only the first 1 MiB is played." else if (self.source != .receiver) null else if (self.source.receiver.other()) |name| b.format("{s} lets go of the receiver.", .{kit.appTitle(name, &title)}) else null,
         };
     }
 
@@ -612,6 +622,20 @@ test "a line that the receiver didn't finish isn't joined with one of its next s
         try io.sleep(.fromMilliseconds(5), .awake);
     }
     try std.testing.expectEqual(1, app.traffic.messages);
+}
+
+test "a file over the limit plays its whole lines, and the screen says so" {
+    const app = &test_app;
+    const line = "*8D40621D58C382D690C8AC2863A7;";
+    const text = line ++ "\n" ++ line;
+    for ([_]usize{ text.len, text.len - 1 }) |limit| {
+        app.* = .{};
+        app.playFile(text, limit);
+        try std.testing.expectEqual(if (limit == text.len) text.len else line.len, app.source.file.text.len);
+        try std.testing.expectEqual(limit != text.len, shows(app, "Only the first 1 MiB"));
+        app.tick(notice_ms);
+        try std.testing.expect(!shows(app, "Only the first"));
+    }
 }
 
 test "the nearest comes first, and the selected one stays selected while they move" {
