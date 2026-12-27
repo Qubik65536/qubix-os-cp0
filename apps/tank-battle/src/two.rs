@@ -15,7 +15,7 @@ use crate::net::rounds::Phase;
 use crate::screen::{Next, Screen};
 use crate::shared::Shared;
 use crate::ui;
-use crate::view::{Pace, View, FRAME};
+use crate::view::{self, Pace, View, FRAME};
 
 /// After the end the field is seen for so long before the card comes.
 const LAST_LOOK_MS: u32 = 1200;
@@ -41,8 +41,8 @@ struct Match {
     pace: Pace,
     /// The time since the end.
     over_ms: u32,
-    /// The question whether to leave is open. The battle goes on behind it.
-    asks: bool,
+    /// How long the question whether to leave has been open. The battle goes on behind it.
+    asks_ms: Option<u32>,
 }
 
 /// A line at the bottom of the field.
@@ -99,7 +99,7 @@ impl Match {
             view: None,
             pace: Pace::default(),
             over_ms: 0,
-            asks: false,
+            asks_ms: None,
         }
     }
 
@@ -123,8 +123,8 @@ impl Match {
         match key.named {
             key::BACKSPACE => rounds.take_back(),
             _ if key.repeat => false,
-            key::SPACE => rounds.toggle_fire(),
             key::ENTER => rounds.commit(),
+            _ if view::is_fire(key) => rounds.toggle_fire(),
             _ if key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'e')) => {
                 rounds.add(Order::default())
             }
@@ -134,19 +134,21 @@ impl Match {
 
     /// False when the player leaves.
     fn handle_key(&mut self, key: &Key, shared: &mut Shared) -> bool {
-        let is_live = self.is_battle() && self.duo.rounds().is_none();
+        let is_playing = self.is_battle() && self.duo.status() == Status::Playing;
+        // Enter fires in a battle, and answers a question and a card.
+        let is_answer = key.is(key::ENTER) && key.down && (self.asks_ms.is_some() || !is_playing);
+        let is_live = self.is_battle() && self.duo.rounds().is_none() && !is_answer;
         if is_live && self.view.as_mut().is_some_and(|view| view.handle_key(key)) || !key.down || key.ctrl || key.alt {
             return true;
         }
-        let is_playing = self.is_battle() && self.duo.status() == Status::Playing;
         if key.is(key::ESC) && !key.repeat {
             // A slip of the finger doesn't end the game of two people.
             if !is_playing {
                 return false;
             }
-            self.asks = !self.asks;
-        } else if self.asks && is_playing {
-            return !key.is(key::ENTER) || key.repeat;
+            self.asks_ms = if self.asks_ms.is_none() { Some(0) } else { None };
+        } else if let Some(open_ms) = self.asks_ms.filter(|_| is_playing) {
+            return !key.is(key::ENTER) || key.repeat || open_ms < ui::CARD_PAUSE_MS;
         } else if self.duo.is_unheard() && key.is(key::ENTER) {
             // Nothing else can go out before the other side knows of the game.
             if !key.repeat {
@@ -155,7 +157,7 @@ impl Match {
         } else if self.plan(key) {
             shared.play(&CLICK);
         } else if key.is(key::ENTER) && !key.repeat {
-            if self.duo.status() != Status::Finished || self.is_card_open() {
+            if self.duo.status() != Status::Finished || self.over_ms >= LAST_LOOK_MS + ui::CARD_PAUSE_MS {
                 self.duo.retry();
             }
         } else if !key.repeat && key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'m')) {
@@ -175,6 +177,7 @@ impl Match {
     }
 
     fn tick(&mut self, elapsed_ms: u32, shared: &Shared) {
+        self.asks_ms = self.asks_ms.map(|open_ms| open_ms.saturating_add(elapsed_ms));
         let order = self.view.as_mut().map_or(Order::default(), View::take_order);
         let own = self.duo.player();
         let view = &mut self.view;
@@ -265,13 +268,13 @@ impl Match {
         let is_card_open = self.is_card_open();
         let is_finished = self.duo.status() == Status::Finished;
         let word = self.word();
-        let asks = self.asks && !is_finished;
+        let asks = self.asks_ms.is_some() && !is_finished;
         let is_unheard = self.duo.is_unheard();
         let Some(view) = &mut self.view else { return };
         view.render(canvas, context, !is_card_open && !asks);
         let mut hints = vec![
-            Hint { key: "FXZC", action: "Drive" },
-            Hint { key: "Spc", action: "Fire" },
+            Hint { key: "WASD", action: "Drive" },
+            Hint { key: "Spc/Ent", action: "Fire" },
             Hint { key: "Esc", action: "Leave" },
         ];
         if let Some(Game::Rounds(rounds)) = self.duo.game() {
@@ -284,8 +287,9 @@ impl Match {
                 Phase::Planning => {
                     draw_way(canvas, &theme, &rounds.preview());
                     vec![
-                        Hint { key: "FXZC", action: "Plan" },
+                        Hint { key: "WASD", action: "Plan" },
                         Hint { key: "Spc", action: "Fire" },
+                        Hint { key: "E", action: "Stand" },
                         Hint { key: "Ent", action: "Send" },
                     ]
                 }
@@ -492,7 +496,7 @@ mod tests {
                 view: None,
                 pace: Pace::default(),
                 over_ms: 0,
-                asks: false,
+                asks_ms: None,
             };
             Two { connect: Connect::new(), game: Some(Box::new(game)), is_away: false }
         })
@@ -524,8 +528,8 @@ mod tests {
         let mut both = pair(Kind::Live);
         both.iter_mut().for_each(show);
         run(&mut both, 500);
-        both[0].handle_key(&Key::typed('c'), &mut quiet());
-        press(&mut both[1], Key::named(key::SPACE));
+        both[0].handle_key(&Key::typed('d'), &mut quiet());
+        press(&mut both[1], Key::named(key::ENTER));
         run(&mut both, 1000);
         both.iter_mut().for_each(show);
         for two in &both {
@@ -540,8 +544,12 @@ mod tests {
         show(&mut both[0]);
         assert!(battle(&both[0]).steps() > steps);
         press(&mut both[0], Key::named(key::ESC));
-        assert!(!both[0].game.as_ref().unwrap().asks);
+        assert!(both[0].game.as_ref().unwrap().asks_ms.is_none());
         press(&mut both[0], Key::named(key::ESC));
+        // This one was still for the gun.
+        press(&mut both[0], Key::named(key::ENTER));
+        assert!(both[0].game.is_some());
+        run(&mut both, 600);
         press(&mut both[0], Key::named(key::ENTER));
         assert!(both[0].game.is_none());
         run(&mut both, 100);
@@ -557,7 +565,9 @@ mod tests {
             let mut both = pair(pace);
             run(&mut both, 3000);
             let keys = [
-                Key::typed('c'),
+                Key::typed('d'),
+                Key::typed('l'),
+                Key::named(key::SPACE),
                 Key::named(key::SPACE),
                 Key::typed('f'),
                 Key::typed('e'),

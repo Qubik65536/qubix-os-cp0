@@ -41,12 +41,30 @@ impl Pace {
     }
 }
 
+/// The keys that fire, each with a bit of its own. They lie at the right edge and in the lowest row, for the right thumb,
+/// while the left one steers. In a plan for a round Enter sends instead.
+fn fire_bit(key: &Key) -> Option<u8> {
+    match key.character().map(|letter| letter.to_ascii_lowercase()) {
+        _ if key.is(key::SPACE) => Some(1),
+        _ if key.is(key::ENTER) => Some(2),
+        Some('l') => Some(4),
+        Some('k') => Some(8),
+        _ => None,
+    }
+}
+
+/// Whether a key fires in a running battle.
+pub fn is_fire(key: &Key) -> bool {
+    fire_bit(key).is_some()
+}
+
 pub struct View {
     battle: Battle,
     /// The player at this device, 0 or 1.
     own: usize,
     held: Held,
-    is_firing: bool,
+    /// The bits of the fire keys that are down. The tank fires until the last one is let go.
+    firing: u8,
     /// Keys that went down since the last order. A short press counts, even when it ends before the next step.
     tapped: Option<Direction>,
     has_fired: bool,
@@ -65,7 +83,7 @@ impl View {
             battle: Battle::new(setup),
             own,
             held: Held::default(),
-            is_firing: false,
+            firing: 0,
             tapped: None,
             has_fired: false,
             effects: Effects::default(),
@@ -83,11 +101,11 @@ impl View {
     /// Takes a key that drives or fires. False for any other key.
     pub fn handle_key(&mut self, key: &Key) -> bool {
         let is_plain = !key.ctrl && !key.alt;
-        if key.is(key::SPACE) {
+        if let Some(bit) = fire_bit(key) {
             if !key.down {
-                self.is_firing = false;
+                self.firing &= !bit;
             } else if is_plain && !key.repeat {
-                self.is_firing = true;
+                self.firing |= bit;
                 self.has_fired = true;
             }
             return is_plain;
@@ -104,14 +122,14 @@ impl View {
     /// Lets go of all keys, as when the game pauses.
     pub fn release(&mut self) {
         self.held.clear();
-        self.is_firing = false;
+        self.firing = 0;
         self.tapped = None;
         self.has_fired = false;
     }
 
     /// What this device wants in the next step.
     pub fn take_order(&mut self) -> Order {
-        let fire = std::mem::take(&mut self.has_fired) || self.is_firing;
+        let fire = std::mem::take(&mut self.has_fired) || self.firing != 0;
         Order { direction: self.tapped.take().or(self.held.direction()), fire }
     }
 
@@ -201,9 +219,8 @@ impl View {
         }
     }
 
-    /// The points of both players together, as they count for the best score of the waves.
     pub fn score(&self) -> u32 {
-        self.battle.score(0) + self.battle.score(1)
+        self.battle.total()
     }
 }
 
@@ -253,6 +270,34 @@ mod tests {
         view.handle_key(&Key::typed('x'));
         view.release();
         assert_eq!(view.take_order(), Order::default());
+    }
+
+    #[test]
+    fn two_thumbs_drive_and_fire_with_any_of_their_keys() {
+        let mut view = view(Mode::Waves);
+        let release = |key: Key| Key { down: false, ..key };
+        let fires = [Key::named(key::SPACE), Key::named(key::ENTER), Key::typed('l'), Key::typed('K')];
+        for (steer, direction) in
+            [('w', Direction::Up), ('a', Direction::Left), ('s', Direction::Down), ('d', Direction::Right)]
+        {
+            view.handle_key(&Key::typed(steer));
+            for fire in fires {
+                assert!(view.handle_key(&fire));
+                assert_eq!(view.take_order(), Order { direction: Some(direction), fire: true });
+                assert_eq!(view.take_order(), Order { direction: Some(direction), fire: true });
+                assert!(view.handle_key(&release(fire)));
+                assert_eq!(view.take_order(), Order { direction: Some(direction), fire: false });
+            }
+            view.handle_key(&release(Key::typed(steer)));
+        }
+        // Sliding from one fire key to the next doesn't stop the fire.
+        view.handle_key(&fires[0]);
+        view.handle_key(&fires[1]);
+        view.handle_key(&release(fires[0]));
+        view.take_order();
+        assert!(view.take_order().fire);
+        view.handle_key(&release(fires[1]));
+        assert!(!view.take_order().fire);
     }
 
     #[test]

@@ -111,7 +111,7 @@ impl Menu {
         }
         let hints = [
             Hint { key: "Ent", action: "Start" },
-            Hint { key: "Z/C", action: "Map" },
+            Hint { key: "A/D", action: "Map" },
             Hint { key: "M", action: "Sound" },
             Hint { key: "Fn+H", action: "Keys" },
         ];

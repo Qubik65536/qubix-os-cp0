@@ -2,7 +2,7 @@
 
 use qubix::{key, Canvas, Context, Hint, Key};
 
-use crate::battle::{Mode, Order, Setup};
+use crate::battle::{Mode, Order, Setup, STEPS_PER_SECOND};
 use crate::menu::Menu;
 use crate::screen::{Next, Screen};
 use crate::shared::Shared;
@@ -11,6 +11,8 @@ use crate::view::{Pace, View, FRAME};
 
 /// After the end the field is seen for so many steps before the card comes.
 const LAST_LOOK: u32 = 36;
+/// From this step after the end Enter starts the next game.
+const TAKES_ENTER: u32 = LAST_LOOK + ui::CARD_PAUSE_MS * STEPS_PER_SECOND / 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -93,8 +95,7 @@ impl Play {
             (State::Running, key::ESC) => self.pause(),
             (State::Paused, key::ENTER) => self.state = State::Running,
             (State::Paused | State::Over { .. }, key::ESC) => return self.leave(shared),
-            // Not before the card, or a key that was meant for the game would start the next one.
-            (State::Over { .. }, key::ENTER) if self.is_card_open() => self.restart(),
+            (State::Over { steps, .. }, key::ENTER) if steps >= TAKES_ENTER => self.restart(),
             _ => {}
         }
         Next::Stay
@@ -104,7 +105,7 @@ impl Play {
         let is_still = match self.state {
             State::Running => false,
             State::Paused => true,
-            State::Over { .. } => self.is_card_open() && self.view.is_quiet(),
+            State::Over { steps, .. } => steps >= TAKES_ENTER && self.view.is_quiet(),
         };
         (!is_still).then_some(FRAME)
     }
@@ -181,8 +182,8 @@ impl Play {
             }
             _ => {
                 let hints = [
-                    Hint { key: "FXZC", action: "Drive" },
-                    Hint { key: "Spc", action: "Fire" },
+                    Hint { key: "WASD", action: "Drive" },
+                    Hint { key: "Spc/Ent", action: "Fire" },
                     Hint { key: "P", action: "Pause" },
                 ];
                 canvas.hint_bar(&hints, 0, 0);
@@ -218,6 +219,12 @@ mod tests {
         let mut play = Play::new(0, 5);
         lose(&mut play, &mut shared);
         assert!(!play.is_card_open() && play.tick_interval().is_some());
+        play.handle_key(&Key::named(key::ENTER), &mut shared);
+        assert_ne!(play.state, State::Running);
+        // Someone who still fires with Enter sees the result.
+        while !play.is_card_open() {
+            play.tick(FRAME, &mut shared);
+        }
         play.handle_key(&Key::named(key::ENTER), &mut shared);
         assert_ne!(play.state, State::Running);
         for _ in 0..3 * LAST_LOOK {

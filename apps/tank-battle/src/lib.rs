@@ -191,7 +191,7 @@ mod tests {
             let key = if random.chance(30) {
                 Key::named(named[random.below(named.len() as u32) as usize])
             } else {
-                Key::typed(b"fxzcpmFXZCPM1q"[random.below(14) as usize] as char)
+                Key::typed(b"fxzcwasdlkepmFXZCWASDLKEPM1q"[random.below(28) as usize] as char)
             };
             let key = Key {
                 down: random.chance(60),

@@ -6,6 +6,8 @@ use crate::draw::{FIELD, FIELD_HEIGHT, FIELD_WIDTH};
 
 const LINE: i32 = 16;
 const MARGIN: i32 = 12;
+/// Enter also fires. One that was still meant for the battle doesn't answer a card that has just opened.
+pub const CARD_PAUSE_MS: u32 = 500;
 
 /// A key in a badge, as the hint bar draws it.
 pub fn badge(canvas: &mut Canvas, x: i32, y: i32, width: i32, key: &str, theme: &Theme) {
