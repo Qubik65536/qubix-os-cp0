@@ -25,7 +25,7 @@ Right-click the device to open it, or press Cmd and `.` (Ctrl and `.` on Linux a
 
 | Part | What It Shows |
 | --- | --- |
-| `App` | It lists Qubix OS and the apps that Home shows: those built with it, and the installed ones. Apps in `apps/` that were built alone follow. No name shows twice. Choosing one ends the app in front, starts the other and keeps the simulated state. |
+| `App` | It lists Qubix OS and the apps that Home shows: those built with it, and the installed ones that are [complete](15-how-apps-run.md#where-installed-apps-are). Apps in `apps/` that were built alone follow, with the program that `build.zig.zon` or the app names. No name shows twice, and a damaged installed app never hides one that was built alone. Choosing one ends the app in front, starts the other and keeps the simulated state. |
 | `Appearance` | It sets the skin, the theme, the zoom and the resolution. |
 | `Device State` | It sets the simulated battery and Wi-Fi, and **Reported Cap**, the name of the cap that apps get. Every change goes to the app as an event. |
 | `Events` | It shows what was sent to the app, and what the app wrote into its log. A typed letter, digit or symbol shows as `Character`. The switch **Typed Characters** names them. The list is cleared when another app starts. Of an app that writes faster than the panel can show, the last lines stay, and a line says how many were left out. |
