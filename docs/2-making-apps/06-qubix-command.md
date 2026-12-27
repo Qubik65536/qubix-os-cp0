@@ -213,6 +213,9 @@ compared with.
 | `--only Name,Name` | It compares only these demos of a catalogue. |
 | `--fuzz 100` | It presses random keys in 100 runs instead, or in any number from 1 to 10000. It doesn't go with `--only`. |
 
+**Every app has to draw.** One that answers without a whole picture, or that ends before its first one, is an error with its name, also when all
+the others do the same. Apps that end at the same key, as after Esc, are the same.
+
 When frames differ, it names the runs and the folder with the pictures. Only you can open this folder. When all are the same, nothing stays. An app
 that takes more than 10 seconds for an answer is ended, and the command says so.
 

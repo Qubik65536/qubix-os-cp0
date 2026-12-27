@@ -1488,12 +1488,27 @@ let maintainers () =
 
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
 let comparing () =
-  let program answer = Printf.sprintf "cp \"$FAKE/frame\" \"$QUBIX_FRAMEBUFFER\"\necho $$ >\"$FAKE/process\"\nwhile read -r line; do [ \"$line\" != sync ] || { %s; }; done" answer in
+  let draws = {|cp "$FAKE/frame-$scale" "$QUBIX_FRAMEBUFFER"|} in
+  let program ~draws ~ends answer =
+    Printf.sprintf
+      {|scale=1
+draw() { %s; }
+draw
+echo $$ >"$FAKE/process"
+while read -r line; do
+  case "$line" in
+  "scale "[1-4]) scale=${line#scale }; draw ;;
+  "%s") exit ;;
+  sync) %s ;;
+  esac
+done|}
+      draws ends answer
+  in
   with_stand_ins "compare" [ ("zig", "exit 0") ] (fun ~at ~put ~run:_ ->
-      put [ "frame" ] (String.make (Compare.width * Compare.height * 2) 'x');
-      let app name answer =
+      List.iter (fun scale -> put [ Printf.sprintf "frame-%d" scale ] (String.make (Compare.width * Compare.height * 2 * scale * scale) 'x')) [ 1; 4 ];
+      let app ?(draws = draws) ?(ends = "no such key") name answer =
         put [ name; "app.conf" ] (Printf.sprintf "name = %s\nlanguage = zig\n" name);
-        put ~mode:0o755 [ name; "zig-out"; "bin"; name ] ("#!/bin/sh\n" ^ program answer ^ "\n")
+        put ~mode:0o755 [ name; "zig-out"; "bin"; name ] ("#!/bin/sh\n" ^ program ~draws ~ends answer ^ "\n")
       in
       let steps = [ Compare.Send "tick 1"; Compare.frame "one"; Compare.frame "two" ] in
       let tried ?(patience = 5.) answer =
@@ -1537,6 +1552,34 @@ let comparing () =
           check "which is the user's alone" ((Unix.stat (at [ "temporary"; name ])).st_perm = 0o700);
           Files.remove (at [ "temporary"; name ])
       | _ -> failwith "a difference");
+      (* Each app has to draw, and what another one drew is no picture of its own. *)
+      let refuses label ~name ~says =
+        (match compare () with
+        | Error text -> check (Printf.sprintf "%s: %S" label text) (Str_find.contains text (at [ name; "zig-out"; "bin"; name ]) && Str_find.contains text says)
+        | Ok text -> failwith (label ^ ": " ^ text)
+        | exception failure -> failwith (label ^ ": " ^ Printexc.to_string failure));
+        List.iter (fun name -> Files.remove (at [ "temporary"; name ])) (left ())
+      in
+      let both ?draws ?ends answer = List.iter (fun name -> app ?draws ?ends name answer) [ "one"; "two" ] in
+      both "exit 0";
+      refuses "both end at once" ~name:"one" ~says:"ended before it drew its first picture";
+      both ~draws:":" "echo sync none";
+      refuses "no picture" ~name:"one" ~says:"it drew no picture";
+      List.iter
+        (fun bytes ->
+          both ~draws:(Printf.sprintf {|head -c %d "$FAKE/frame-4" >"$QUBIX_FRAMEBUFFER"|} bytes) "echo sync none";
+          refuses (Printf.sprintf "%d bytes" bytes) ~name:"one" ~says:(Printf.sprintf "its frame has %d bytes" bytes))
+        [ 0; 2; 217_600 ];
+      app "one" "echo sync none";
+      app ~draws:":" "two" "echo sync none";
+      refuses "only the first one draws" ~name:"two" ~says:"it drew no picture";
+      both ~draws:{|cp "$FAKE/frame-1" "$QUBIX_FRAMEBUFFER"|} "echo sync none";
+      refuses "the scale" ~name:"one" ~says:{|it drew at scale 1 after "scale 4"|};
+      both ~ends:"key down x" "echo sync none";
+      check "both end at the same key" (match compare () with Ok text -> Str_find.contains text "are all the same" | Error text -> failwith text);
+      app "two" "echo sync none";
+      check "only one of them ends" (match compare () with Error text -> Str_find.contains text "Only the reference had quit." | Ok _ -> false);
+      List.iter (fun name -> Files.remove (at [ "temporary"; name ])) (left ());
       Sys.remove (at [ "two"; "zig-out"; "bin"; "two" ]);
       check "an app that can't start" (match compare () with Ok _ -> false | Error _ -> true | exception Unix.Unix_error _ -> true);
       Filename.set_temp_dir_name temporary)

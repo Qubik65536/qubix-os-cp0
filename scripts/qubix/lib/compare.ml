@@ -10,6 +10,10 @@ let contains text part =
 let width = 320
 let height = 170
 
+(* The scale of a frame in RGB565, or None when its size is that of no whole picture: a frame is the display enlarged 1 to
+   4 times. *)
+let scale_of frame = List.find_opt (fun scale -> String.length frame = width * height * 2 * scale * scale) [ 1; 2; 3; 4 ]
+
 (* A frame to keep. Rows from `mask` are skipped, such as the source path in a guide, whose file
    extension differs between languages. *)
 type step = Send of string | Frame of { label : string; mask : (int * int) option }
@@ -192,9 +196,28 @@ let rec reap pid lines ~deadline =
   | _, status -> Some status
   | exception Unix.Unix_error (Unix.EINTR, _, _) -> reap pid lines ~deadline
 
+(* What the program has drawn. It answers after it has drawn, so a frame that isn't there or is no whole one is a mistake of the
+   program. [asked] is the scale that it was told last. *)
+let read_frame ~program ~framebuffer ~asked =
+  let wrong what = failwith (Printf.sprintf "%s answered, but %s." program what) in
+  match Files.read framebuffer with
+  | exception Sys_error _ -> wrong "it drew no picture"
+  | frame -> (
+      match (scale_of frame, asked) with
+      | None, _ -> wrong (Printf.sprintf "its frame has %d bytes, which is no whole picture of %d x %d" (String.length frame) width height)
+      | Some scale, Some asked when scale <> asked -> wrong (Printf.sprintf "it drew at scale %d after \"scale %d\"" scale asked)
+      | Some _, _ -> frame)
+
+(* The scale that a line asks for, if it does. *)
+let scale_in line =
+  match String.split_on_char ' ' line with
+  | [ "scale"; scale ] -> Option.bind (int_of_string_opt scale) (fun scale -> if scale >= 1 && scale <= 4 then Some scale else None)
+  | _ -> None
+
 (* What came back for each frame: the tick interval the app asked for ("none" or milliseconds)
    and its bytes, or None when the app had quit. Then how the app ended: None when it quit
-   cleanly, or what went wrong. The app has [patience] seconds for each answer, and for ending. *)
+   cleanly, or what went wrong. The app has [patience] seconds for each answer, and for ending. [framebuffer] isn't there yet:
+   what another run drew would pass for the picture of this one. *)
 let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
   let environment = Array.append (Unix.environment ()) [| "QUBIX_FRAMEBUFFER=" ^ framebuffer; "QUBIX_CLOCK=manual" |] in
   (* The walk sends lines that are no events on purpose; their warnings go to a log. *)
@@ -212,7 +235,7 @@ let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
   in
   let into = Unix.out_channel_of_descr into_write in
   let lines = { descriptor = from_read; chunk = Bytes.create 4096; rest = "" } in
-  let quit = ref false and is_reaped = ref false in
+  let quit = ref false and is_reaped = ref false and asked = ref None in
   let send line = if not !quit then try output_string into (line ^ "\n") with Sys_error _ -> quit := true in
   (* The answer is "sync" and the tick interval. Other lines, such as an app's own output, are
      skipped, and give no more time. *)
@@ -232,6 +255,7 @@ let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
         (function
           | Send line ->
               send line;
+              if scale_in line <> None then asked := scale_in line;
               None
           | Frame { label; mask } ->
               let deadline = Unix.gettimeofday () +. patience in
@@ -239,7 +263,7 @@ let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
               (try flush into with Sys_error _ -> quit := true);
               let interval = if !quit then None else answered ~deadline in
               if interval = None then quit := true;
-              Some (label, mask, Option.map (fun interval -> (interval, Files.read framebuffer)) interval))
+              Some (label, mask, Option.map (fun interval -> (interval, read_frame ~program ~framebuffer ~asked:!asked)) interval))
         steps
     in
     (try close_out into with Sys_error _ -> ());
@@ -261,21 +285,21 @@ let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
 
 (* Pixels that differ, outside the masked rows. *)
 let differences ~mask a b =
-  if String.length a <> String.length b then max_int
-  else
-    let scale = int_of_float (sqrt (float_of_int (String.length a / (width * height * 2)))) in
-    let row_bytes = width * scale * 2 in
-    let skipped row = match mask with Some (top, bottom) -> row >= top * scale && row < bottom * scale | None -> false in
-    let count = ref 0 in
-    for at = 0 to (String.length a / 2) - 1 do
-      if (not (skipped (at * 2 / row_bytes))) && (a.[at * 2] <> b.[at * 2] || a.[(at * 2) + 1] <> b.[(at * 2) + 1]) then
-        incr count
-    done;
-    !count
+  match scale_of a with
+  | None -> max_int
+  | Some _ when String.length a <> String.length b -> max_int
+  | Some scale ->
+      let row_bytes = width * scale * 2 in
+      let skipped row = match mask with Some (top, bottom) -> row >= top * scale && row < bottom * scale | None -> false in
+      let count = ref 0 in
+      for at = 0 to (String.length a / 2) - 1 do
+        if (not (skipped (at * 2 / row_bytes))) && (a.[at * 2] <> b.[at * 2] || a.[(at * 2) + 1] <> b.[(at * 2) + 1]) then
+          incr count
+      done;
+      !count
 
 let save path frame =
-  let scale = int_of_float (sqrt (float_of_int (String.length frame / (width * height * 2)))) in
-  Files.write path (Png.of_rgb565 ~width:(width * scale) ~height:(height * scale) frame)
+  Option.iter (fun scale -> Files.write path (Png.of_rgb565 ~width:(width * scale) ~height:(height * scale) frame)) (scale_of frame)
 
 let slug text =
   String.map (function ('a' .. 'z' | '0' .. '9') as c -> c | 'A' .. 'Z' as c -> Char.lowercase_ascii c | _ -> '-') text
@@ -312,7 +336,7 @@ let catalogue_runs ?(fuzz_runs = 0) names =
   if fuzz_runs > 0 then
     List.init fuzz_runs (fun seed ->
         { name = "Random input"; theme = string_of_int (seed + 1); scale = 0;
-          steps = state ~theme:"default" ~scale:1 @ fuzz ~seed:(seed + 1) ~events:240 })
+          steps = state ~theme:"default" ~scale:1 @ [ frame "start" ] @ fuzz ~seed:(seed + 1) ~events:240 })
   else
     List.concat_map
       (fun name ->
@@ -330,7 +354,7 @@ let counter_runs ?(fuzz_runs = 0) () =
   if fuzz_runs > 0 then
     List.init fuzz_runs (fun seed ->
         { name = "Random input"; theme = string_of_int (seed + 1); scale = 0;
-          steps = state ~theme:"default" ~scale:1 @ counter_fuzz ~seed:(seed + 1) ~events:120 })
+          steps = state ~theme:"default" ~scale:1 @ [ frame "start" ] @ counter_fuzz ~seed:(seed + 1) ~events:120 })
   else
     List.concat_map
       (fun scale -> List.map (fun theme -> { name = "Counter"; theme; scale; steps = state ~theme ~scale @ counter_walk }) [ "default"; "orange" ])
@@ -342,19 +366,30 @@ type report = { frames : int; differing : string list }
 (* Sends each run to the reference and to the others, and compares what they drew. *)
 let programs ~runs ~reference ~others ~output () =
   Files.make_folder output;
-  let framebuffer = Filename.concat output "framebuffer" and log = Filename.concat output "apps.log" in
-  let frames = ref 0 and differing = ref [] in
+  let log = Filename.concat output "apps.log" in
+  let frames = ref 0 and differing = ref [] and started = ref 0 in
+  let run program steps =
+    incr started;
+    let framebuffer = Filename.concat output (Printf.sprintf "framebuffer-%d" !started) in
+    Fun.protect
+      ~finally:(fun () -> Files.remove framebuffer)
+      (fun () ->
+        match run_program ~program ~framebuffer ~log steps with
+        (* The first frame comes before any key that may end the app. Later on, all of them may end at the same key. *)
+        | (_, _, None) :: _, None -> failwith (program ^ " ended before it drew its first picture.")
+        | result -> result)
+  in
   List.iter
     (fun { name; theme; scale; steps } ->
       let crashed program = function
         | Some how -> differing := Printf.sprintf "%s, %s, %dx: %s %s. The log is %s." name theme scale program how log :: !differing
         | None -> ()
       in
-      let expected, ended = run_program ~program:reference ~framebuffer ~log steps in
+      let expected, ended = run reference steps in
       crashed reference ended;
       List.iter
         (fun other ->
-          let actual, ended = run_program ~program:other ~framebuffer ~log steps in
+          let actual, ended = run other steps in
           crashed other ended;
           (* The first frame that differs tells most; the count says how far it goes. *)
           let first = ref None and count = ref 0 in
