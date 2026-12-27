@@ -89,7 +89,8 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 ### Road Fighter
 
 [Source](../../../apps/road-fighter). You race up a road that runs from top to bottom between the instruments, through traffic, and catch fuel cars before the tank is empty. It is written in Rust. There are six stages, City, Coast, Forest, Desert,
-Snow and Night. After them the road goes on without an end, made from these lands and random numbers. There are three levels of difficulty. [Its README](../../../apps/road-fighter/README.md) explains the code, the file that it keeps, and how to change a stage.
+Snow and Night. After them the road goes on without an end, made from these lands and random numbers. There are three levels of difficulty. [Its README](../../../apps/road-fighter/README.md) explains [how the traffic drives](../../../apps/road-fighter/README.md#how-the-traffic-drives),
+[how the road and the stages are made](../../../apps/road-fighter/README.md#how-the-road-and-the-stages-are-made) and [how it gets harder](../../../apps/road-fighter/README.md#how-it-gets-harder), with all numbers.
 
 | Choice | Why |
 | --- | --- |
@@ -100,10 +101,12 @@ Snow and Night. After them the road goes on without an end, made from these land
 | Signs at the top show what comes in each lane. | At 400 km/h only half a second of road is in the picture. |
 | A group of cars and hazards blocks two lanes at most, and the road has three or more. | Every race is fair: a crash is never forced. The rule is checked before each move of a car. |
 | A car blinks for 0.8 s before it changes lanes, and never moves into the player. | You can see it and react. |
+| Only one kind of car changes lanes without a reason. The others do it when their lane ends or is blocked, and never to overtake. | One number for each stage says how restless its traffic is. |
+| New cars come by how much faster you are than the traffic, not with time. | The space between two cars is the same at any speed. |
 | A push makes the car slide, and steering against it catches it. | A mistake costs something, and skill saves you. |
 | Fuel is the only clock. Speed costs fuel, but it brings you to the next fuel car sooner. | To drive fast is fun and pays off, and a careful driver also gets far. |
 | The stages get harder for five rounds, up to limits. The thirst has a ceiling too, and the fuel cars come closer together, from 1800 pixels apart to 900. | A good driver can go on for ever, and a bad one still runs dry. |
-| The order of the lands and the stages of later rounds come from the random numbers of the race. | The same six stages again would be dull. |
+| The first six stages are made by hand. The order of the lands and the stages of later rounds come from the random numbers of the race. | Everybody learns the lands in one order, each at least as dense as the last. The same six again would be dull. |
 | With an empty tank the car rolls on, and fuel still saves it. | The last seconds are exciting, and the end is never sudden. |
 | The snow has half the grip. | Each stage plays differently, and doesn't only look different. |
 | All colours are mixes of the theme. Sand takes its warmer strong colour, and water the cooler one. | The game follows the theme, and a desert looks warm in each. |
@@ -118,7 +121,8 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 ### Tank Battle
 
 [Source](../../../apps/tank-battle). You drive a tank over a field seen from above, and hold a base against waves of the computer. Two devices can also play against the waves together, or a duel to five points: see [Tank Battle for Two](24-tank-battle-for-two.md).
-[Its README](../../../apps/tank-battle/README.md) explains the code, and how to add a map or a screen.
+[Its README](../../../apps/tank-battle/README.md) explains the code, and how to add a map or a screen. It also has all numbers of [the enemies](../../../apps/tank-battle/README.md#how-the-enemies-think), [the waves](../../../apps/tank-battle/README.md#how-the-waves-are-made) and
+[the pickups](../../../apps/tank-battle/README.md#how-the-pickups-appear).
 
 | Choice | Why |
 | --- | --- |
@@ -132,6 +136,11 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 | A tank takes two hits, and shells pass tanks of their own side. | One mistake isn't the end, and nobody has to watch for friends. |
 | In a duel a tank comes back at the place farthest from the other, with a shield. | Nobody can wait at a start for easy points. |
 | Pickups of a duel appear on the middle line. | They are as far from one player as from the other. |
+| Each kind of enemy has a fixed target: the base, a player, or what is nearer. | Whoever knows the kinds knows which one to stop first. |
+| Enemies stroll at first, and hunt more often with each wave. A hunt finds its way over the field, and shoots through bricks. | The first waves leave time to learn, and the later ones are hard without another setting. |
+| An enemy fires three seconds after it arrives at the earliest. | You can see it before it is dangerous. |
+| The waves have no end, and stop getting harder at wave 12. | A good player can go on, and the best score tells how far. |
+| The waves come from chance, and the maps are made by hand. | No two games are the same, but the tests can check that each map is fair and has a way to every place that matters. |
 | A draw at five points goes on. | Both tanks can fall in the same step, and the next hit decides. |
 | The two players differ in brightness and shape: a round turret with one gun, and a square one with two. | They can be told apart without seeing the difference in colour. |
 | All colours are mixed from the roles of the theme. | The game looks right in both themes. In the orange one the water is orange. |

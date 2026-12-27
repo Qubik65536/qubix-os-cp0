@@ -120,19 +120,30 @@ Drive your tank over a field of bricks and steel, and keep your base safe from w
 
 The game ends when your base takes three hits, or when you have no tank left. You start with three tanks, and each takes two hits. The bars at the right show the hits that your tank and your base still
 take. Your own shells don't hurt the base. Every third wave gives you one more tank, up to five.
-The waves have no end. They get harder for some time, and then stay as hard as they are.
 
-**The field:** Bricks break. Steel stops shells, and water stops only tanks. Bushes hide you from tanks that are far away. On ice you slide on.
+**The other tanks** come from the right, and there are four kinds:
+
+| Tank | From Wave | Points | What It Does |
+| --- | --- | --- | --- |
+| Patrol | 1 | 100 | It goes for you or for the base, whichever is nearer. |
+| Scout | 1 | 200 | It is fast, and goes for the base. |
+| Heavy | 2 | 400 | It is slow, goes for the base, and takes three hits. |
+| Sharpshooter | 3 | 300 | It goes for you. When you are in line, it stops, aims for a moment and fires a fast shell. |
+
+At first most of them only wander about. With each wave more of them come, and they hunt and fire more often and drive a little faster. They shoot their way through bricks. From wave 12 on it gets no harder, and the waves have no end.
+Chance decides which tanks come and where, so each game is different.
+
+**The field:** Bricks break. Steel stops shells, and water stops only tanks. Bushes hide you from shots from afar when your whole tank is in them, but a tank that hunts you still comes. On ice you slide on.
 
 | Pickup | What It Does |
 | --- | --- |
 | Shield | No shell hurts you for ten seconds. |
 | Shells | Your shells fly faster. The second one lets you fire two at a time, and the third one breaks steel. You lose this with your tank. |
-| Repair | Your tank takes three hits again, and your base and its wall are whole. |
+| Repair | Your tank takes three hits, one more than at first, and your base and its wall are whole again. |
 | Freeze | The other tanks stand still for six seconds. |
 | Bomb | It hits every other tank on the field twice. |
 
-A blinking tank leaves a pickup when you destroy it. There are eight maps, and the game keeps the best score of each.
+When you destroy a blinking tank, a pickup appears somewhere on the field. It stays for 14 seconds. There are eight maps, the same for everybody, and the game keeps the best score of each.
 
 **With a friend:** Choose **Two Devices** in the menu. [Tank Battle for Two](26-tank-battle-for-two.md) explains it.
 
@@ -159,7 +170,7 @@ Race up the road through the traffic, and catch the fuel cars before your tank i
 
 **The road** goes through City, Coast, Forest, Desert, Snow and Night. Each stage is a bit harder, and in the snow the car slides. A checkpoint gives fuel.
 
-**After Night the road goes on without an end.** The lands come in another order each time, with other bends and traffic. For five rounds of six stages there is more traffic, more thirst and a higher top speed. Then it gets no harder, so who catches the
+**After Night the road goes on without an end.** The lands come in another order each time, with other bends and traffic. For five rounds of six stages there is more traffic and a higher top speed, and at Easy and Normal the car also gets thirstier. Then it gets no harder, so who catches the
 fuel cars can go on as long as they like. In these later stages the fuel cars come closer together.
 
 **Fuel** falls all the time, and faster at high speed. A car that blinks and carries a can is a fuel car: drive into it. Each one that you catch without missing one is worth more points, up to five in a row. When the gauge says `Low Fuel`,
@@ -173,7 +184,10 @@ look for the next one. With an empty tank the car still rolls a little, and a fu
 | A Drop | A fuel car is in this lane. |
 | A Triangle | Oil, a rock or road works are in this lane. |
 
-A car whose lamps blink, with an arrow beside it, will change lanes. There is always a way through.
+**The other cars** keep their lane until it ends, or until a rock or road works lie in it. Some change lanes without a reason, and more of them do in the later stages. A car whose lamps blink, with an arrow beside it, will change lanes. Trucks are the slowest, and a fuel car
+is faster than all of them, so on a free road you have to drive faster than 205 km/h to catch it. No car drives into you from behind, and there is always a way through.
+
+**Easy, Normal and Hard** differ in the space between the cars, in what a fuel car and a checkpoint give, and in what a crash costs. Hard has the least space and fuel. Each race is made anew, and the game has no code to drive the same one again.
 
 **If the car slides,** steer against it at once. Then you catch it and get points. If you don't, it spins and loses fuel. A rock, road works or a truck in front of you stop the car, and so does the rail when the car slides into it. Grass
 slows it down.
