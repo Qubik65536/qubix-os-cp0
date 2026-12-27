@@ -371,6 +371,7 @@ The calculation comes from datasheets and from the settings of the chips. We mea
   packet, so 360 s are never more on the air.
 - **The hour** is counted by the minute, until the whole minute is an hour old. A transmission counts before it starts, in the minute in which it ends. A change of the region
   keeps the count, and so does a restart: see [Files and Settings](#files-and-settings).
+- **The hour holds for the device and the band, not for one program.** Messages and its relay share a record, for one user. The app LoRa counts in its own memory and begins again at each start, SubG Chat doesn't count, and another user has another record. Nobody adds these up, so [the guide](../../docs/1-using-qubix-os/6-apps/15-messages.md#why-they-only-read-in-two-places) tells people to.
 - The region Europe is made for the EU. Other countries of Europe have tables of their own, which weren't read.
 - **New Zealand:** The numbers are those of the licence in the public register. The notice in the Gazette that belongs to it couldn't be opened, so someone should compare them.
 - **Japan** has no region. The cap has a certificate for it with 5 mW at most, but the rule that says how long to listen before sending couldn't be read.
@@ -425,7 +426,7 @@ holds one packet, so the app reads it before the next one can come. For speech i
 | SubG Chat: 56 Bytes for a Text and 10 for a Name | [chat_protocol.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/chat_protocol.hpp#L12-L13) |
 | SubG Chat: 240 ms before an Answer, and Five Attempts | [radio_worker.cpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_worker.cpp#L23-L27) |
 | LoRa: 22 dBm in `US`, `EU_868` and `ANZ` | [lora_radio_settings.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_radio_settings.hpp#L67-L95) |
-| LoRa: It Counts Its Airtime and Keeps to a Tenth of the Hour in `EU_868`, from 1.0.3 On. Nothing Like It Is in SubG Chat. | [lora_duty_cycle.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_duty_cycle.hpp) |
+| LoRa: It Counts Its Airtime and Keeps to a Tenth of the Hour in `EU_868`, from 1.0.3 On, in Memory and from Zero at Each Start. Nothing Like It Is in SubG Chat. | [lora_duty_cycle.hpp](https://github.com/CardputerZero/Cap-LoRa-1262/blob/v1.0.5/src/lora/lora_duty_cycle.hpp) |
 | SubG Chat: The Powers to Choose From | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L11) |
 | SubG Chat: The Four Frequencies | [radio_settings.hpp](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/radio_settings.hpp#L10) |
 | SubG Chat: Speed, Deviation and Filter | [cc1101.h](https://github.com/CardputerZero/Cap-CC1101-SubG-Chat/blob/v1.0.3/src/radio/driver/cc1101.h#L20-L27) |

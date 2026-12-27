@@ -147,8 +147,13 @@ Nobody has measured that app for us, and its makers may know more. Whoever sends
 - **Use the CC1101 cap.** SubG Chat lets its user choose the power, so both can write everywhere.
 - **Get a licence,** in the USA or Canada. The next part says what changes then.
 
-**In Europe the time counts too:** each device may send for 6 minutes in an hour. Messages and the app LoRa from 1.0.3 on count it by themselves. We found nothing in SubG Chat that does, and it also sends its answers. So
-write only now and then there.
+**In Europe the time counts too:** a device may send for 6 minutes in any 60, with everything on it together. The LoRa cap and the CC1101 cap use different bands there, and each band has its own 6 minutes. **No app knows what another one has sent:**
+
+- Messages and Tank Battle count together, for one user of the device.
+- The app LoRa counts from version 1.0.3 on, but only for itself, and from zero whenever it opens.
+- We found nothing in SubG Chat that counts, and it also sends its answers.
+
+So after 5 minutes in the app LoRa, Messages would still let you send for 6. **When you change to another app or another user with the same cap, add up what both have sent,** also their answers. If you don't know it, send nothing for 61 minutes, also no answers. **L** in Region holds them back.
 
 [Where This Comes From](../../../apps/messages/README.md#where-this-comes-from) shows how we know what these apps send.
 
@@ -289,7 +294,7 @@ These are rough values from the datasheets of the radios.
 - **What stays on the device:** Your region, your name, the names and keys of your channels, and how long the radio has sent. Only you and an
   administrator can read the file with the keys. Passwords, texts, drafts and speech aren't saved: Messages has the last 64 texts until you close it.
 - **Airtime** is how long a device may send. In Europe it is 360 seconds an hour. With the LoRa cap that is about 13 minutes of speech. With the
-  CC1101 cap it is about 43 minutes of speech, or 2,000 short texts. Talk shows what is left. It counts on when you close Messages and open it again.
+  CC1101 cap it is about 43 minutes of speech, or 2,000 short texts. Talk shows what is left. It counts on when you close Messages and open it again. It doesn't know [what other apps have sent](#why-they-only-read-in-two-places).
 - **The power is calculated, not measured.** It holds for the antenna that comes with the cap. A laboratory tested the LoRa cap, but with other frequencies and much less power than private channels use.
   For the CC1101 cap its maker lists no certificate. [Before It Sends](#before-it-sends) says what that means for you.
 - **Reach:** Public has to send with little power in North America. Over LoRa it sends slowly instead: a short text
