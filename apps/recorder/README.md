@@ -108,6 +108,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 | The list shows the newest 200 recordings. | The list has a fixed size. Older files stay in the folder. |
 | A transcript has up to 1,024 sentences and 48 KB of text, about an hour of speech. | The memory for it is fixed. A message says when the rest is left out. |
 | The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. |
+| The program has 5 seconds to end after it has closed its output. | Then it is stopped, as nothing more can come of it. |
 | A new name has up to 200 bytes. | A file name has up to 255, and an ending and a number may follow. |
 
 ## When Something Fails

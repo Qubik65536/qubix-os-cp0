@@ -127,6 +127,35 @@ pub const Sound = struct {
 /// never waits.
 const feed_size = if (builtin.os.tag == .linux) 4096 else 512;
 
+/// How long the program may take to end after it has closed its output.
+const end_ms = 5000;
+
+/// The exit code of a program that has ended: 255 when a signal ended it. Null while it still runs,
+/// as closing the output isn't yet the end, and the screen must not wait for that.
+fn exitCode(command: *kit.Command) ?u8 {
+    const id = command.child.id orelse return 255;
+    // Windows can't ask in this way, and there a program ends with its output.
+    if (builtin.os.tag == .windows) return command.wait();
+    const W = std.posix.W;
+    var status: c_int = 0;
+    const is_known = known: {
+        if (builtin.os.tag == .linux) {
+            const result = std.os.linux.waitpid(id, &status, W.NOHANG);
+            const problem = std.os.linux.errno(result);
+            if (problem == .INTR or (problem == .SUCCESS and result == 0)) return null;
+            break :known problem == .SUCCESS;
+        }
+        const result = std.c.waitpid(id, &status, W.NOHANG);
+        if (result == 0 or (result < 0 and std.c.errno(result) == .INTR)) return null;
+        break :known result > 0;
+    };
+    // The system has forgotten it now, so nobody may ask again. What is left are its pipes.
+    command.child.id = null;
+    command.stop();
+    const bits: u32 = @bitCast(status);
+    return if (is_known and W.IFEXITED(bits)) W.EXITSTATUS(bits) else 255;
+}
+
 /// The work can take many minutes. So the screen, the sound and other apps get the processor first,
 /// and when the memory is full Linux ends this program rather than one of them.
 fn stepBack(io: std.Io, command: *const kit.Command) void {
@@ -159,6 +188,8 @@ pub const Speech = struct {
     sent: usize = 0,
     output: [max_output]u8 = undefined,
     output_len: usize = 0,
+    /// How long the program has gone on since it closed its output. Null before that.
+    ending_ms: ?u32 = null,
     /// How long the program has run, for the screen.
     elapsed_ms: u64 = 0,
 
@@ -294,6 +325,7 @@ pub const Speech = struct {
         self.sound = sound;
         self.sent = 0;
         self.output_len = 0;
+        self.ending_ms = null;
         // "-" is standard input. One guess at a time instead of five (-bs 1) takes less time and
         // memory, for a few more mistakes.
         // The output is named, as without a name it is that of the sound, and with "-" the program prints no
@@ -348,11 +380,17 @@ pub const Speech = struct {
         command.closeInput();
     }
 
-    /// Waits for the program, which has closed its output, and says how it ended.
-    fn end(self: *Speech) Outcome {
-        var command = self.command.?;
+    /// Says how the program ended, which has closed its output. Null while it still runs.
+    fn end(self: *Speech, elapsed_ms: u32) ?Outcome {
+        const waited = if (self.ending_ms) |before| before +| elapsed_ms else 0;
+        self.ending_ms = waited;
+        const code = exitCode(&self.command.?) orelse {
+            if (waited < end_ms) return null;
+            self.cancel();
+            return .failed;
+        };
         self.command = null;
-        return switch (command.wait()) {
+        return switch (code) {
             0 => .done,
             3 => .bad_model,
             255 => .stopped,
@@ -364,13 +402,17 @@ pub const Speech = struct {
     pub fn poll(self: *Speech, elapsed_ms: u32) ?Outcome {
         if (self.command == null) return null;
         self.elapsed_ms += elapsed_ms;
+        if (self.ending_ms != null) return self.end(elapsed_ms);
         self.feed();
         const command = &self.command.?;
         while (true) {
             // Output past the buffer is read and dropped, so that the program never waits.
             var spill: [4096]u8 = undefined;
             const room = if (self.output_len < self.output.len) self.output[self.output_len..] else &spill;
-            const got = command.read(room) catch return self.end();
+            const got = command.read(room) catch {
+                command.closeInput();
+                return self.end(0);
+            };
             if (got == 0) return null;
             if (room.ptr != &spill) self.output_len += got;
         }
@@ -574,4 +616,34 @@ test "the program has the lowest priority, and is the first to go when the memor
     test_speech.configure(place.places());
     try std.testing.expectEqual(Outcome.done, try place.run(&test_speech));
     try std.testing.expectEqualStrings("19\n1000\n", test_speech.text());
+}
+
+test "a program that closes its output and goes on never stops the screen" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var place: TestPlace = undefined;
+    try place.init("#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  Hello.'\nexec >&-\nsleep 1\nexit 3\n");
+    defer place.directory.cleanup();
+    try place.write(home_folder ++ "/ggml-tiny.en.bin", &testModel(false));
+    test_speech = .{ .io = io };
+    test_speech.configure(place.places());
+    const part = try place.sound();
+    defer part.file.close(io);
+    try std.testing.expectEqual(null, test_speech.start(part));
+    // Its exit code still counts, although it comes later.
+    const outcome = for (0..1000) |_| {
+        const before = std.Io.Clock.awake.now(io).toMilliseconds();
+        const ended = test_speech.poll(5);
+        try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 900);
+        if (ended) |found| break found;
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    } else return error.NeverEnded;
+    try std.testing.expectEqual(Outcome.bad_model, outcome);
+    // One that never ends is stopped.
+    try place.write(home_folder ++ "/whisper-cli", "#!/bin/sh\nexec >&-\nexec sleep 20\n");
+    try std.testing.expectEqual(null, test_speech.start(part));
+    while (test_speech.ending_ms == null) try std.testing.expectEqual(null, test_speech.poll(0));
+    try std.testing.expectEqual(null, test_speech.poll(end_ms - 1));
+    try std.testing.expectEqual(Outcome.failed, test_speech.poll(1).?);
+    try std.testing.expect(!test_speech.isRunning());
 }
