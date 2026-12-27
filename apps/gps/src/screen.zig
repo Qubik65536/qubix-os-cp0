@@ -150,6 +150,7 @@ pub const Gps = struct {
     drafts: []const u8 = "",
     /// The recording has ended, and its track isn't saved.
     unsaved: bool = false,
+    draft: gpx.Draft = .{},
     /// The draft has the whole track.
     is_kept: bool = false,
     /// Time since the running recording was last kept as a draft.
@@ -297,12 +298,12 @@ pub const Gps = struct {
         self.since_draft_ms = 0;
         self.is_kept = false;
         if (self.drafts.len == 0 or self.track.count == 0) return;
-        gpx.keepDraft(self.io, self.drafts, self.zone.local(self.started_s), &self.track) catch |err| return std.log.info("no draft of the track: {t}", .{err});
+        self.draft.keep(self.io, self.drafts, self.zone.local(self.started_s), &self.track) catch |err| return std.log.info("no draft of the track: {t}", .{err});
         self.is_kept = true;
     }
 
     fn deleteDraft(self: *Gps) void {
-        if (self.drafts.len > 0) gpx.deleteDraft(self.io, self.drafts, self.zone.local(self.started_s));
+        self.draft.delete(self.io, self.drafts);
     }
 
     /// Saves the track. One that can't be saved stays, here and in its draft.
@@ -331,6 +332,7 @@ pub const Gps = struct {
         self.track = .{};
         self.elapsed_ms = 0;
         self.since_draft_ms = 0;
+        self.draft = .{};
         self.started_s = self.now();
         self.recording = true;
     }
@@ -951,6 +953,35 @@ test "a track that can't be saved stays, and Enter saves it once it can be" {
     // Now Enter records again.
     press(gps, .{ .named = .enter });
     try std.testing.expect(gps.recording);
+}
+
+test "a recording that starts in the second of a waiting draft leaves it alone" {
+    var blocked: Blocked = undefined;
+    const gps = try blocked.start();
+    defer blocked.directory.cleanup();
+    press(gps, .{ .named = .enter });
+    for (0..2) |_| gps.tick(1000);
+    press(gps, .{ .named = .enter });
+    gps.close();
+    // The clock of the next run stands at the same second.
+    const again: Gps = .{ .io = gps.io, .source = .{ .replay = .{ .text = sample } }, .fixed_now_s = gps.fixed_now_s, .home = gps.home, .drafts = gps.drafts };
+    gps.* = again;
+    gps.recoverDrafts();
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    press(gps, .{ .named = .enter });
+    const second_draft = "state/gps/track-20261219-120000-2.gpx";
+    try std.testing.expectEqual(2, blocked.pointsIn(test_draft).?);
+    try std.testing.expectEqual(1, blocked.pointsIn(second_draft).?);
+    // The second one can be saved, and the first still waits for the next start.
+    try blocked.unblock();
+    press(gps, .{ .named = .enter });
+    try std.testing.expectEqual(1, blocked.pointsIn("tracks/" ++ test_track_name).?);
+    try std.testing.expectEqual(null, blocked.pointsIn(second_draft));
+    try std.testing.expectEqual(2, blocked.pointsIn(test_draft).?);
+    gps.recoverDrafts();
+    try std.testing.expectEqual(2, blocked.pointsIn("tracks/track-20261219-120000-2.gpx").?);
+    try std.testing.expectEqual(null, blocked.pointsIn(test_draft));
 }
 
 test "only D and the answer Discard lose an unsaved track" {

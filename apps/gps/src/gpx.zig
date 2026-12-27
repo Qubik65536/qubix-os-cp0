@@ -19,6 +19,8 @@ const private: std.Io.File.Permissions = if (builtin.os.tag == .windows) .defaul
 /// The name of a track without the number of a second one.
 const name_length = "track-20261219-120000.gpx".len;
 const Name = [name_length]u8;
+/// The longest name: up to 99 tracks can start in the same second.
+pub const max_name = name_length + "-99".len;
 /// The most drafts that one start moves. More than one is rare.
 const max_drafts = 8;
 
@@ -83,12 +85,8 @@ fn saveWith(comptime content: anytype, io: std.Io, home: []const u8, wanted: *co
     try home_folder.createDirPath(io, folder_name);
     var folder = try home_folder.openDir(io, folder_name, .{});
     defer folder.close(io);
-    const stem = wanted[0 .. wanted.len - ".gpx".len];
     for (1..100) |number| {
-        const name = if (number == 1)
-            try std.fmt.bufPrint(name_buffer, "{s}", .{wanted})
-        else
-            try std.fmt.bufPrint(name_buffer, "{s}-{d}.gpx", .{ stem, number });
+        const name = try numbered(wanted, number, name_buffer);
         const file = folder.createFile(io, name, .{ .exclusive = true, .permissions = private }) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
             else => return err,
@@ -111,27 +109,70 @@ pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *co
     return saveWith(write, io, home, &nameAt(started), track, name_buffer);
 }
 
-/// Keeps a track in the folder of the drafts, in place of its last draft once the new one is whole.
-pub fn keepDraft(io: std.Io, drafts: []const u8, started: kit.time.DateTime, track: *const Track) !void {
-    var folder = try std.Io.Dir.cwd().createDirPathOpen(io, drafts, .{});
-    defer folder.close(io);
-    const name = nameAt(started);
-    var file = try folder.createFileAtomic(io, &name, .{ .permissions = private, .replace = true });
-    defer file.deinit(io);
-    var buffer: [4096]u8 = undefined;
-    var writer = file.file.writer(io, &buffer);
-    write(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
-    writer.interface.flush() catch return writer.err orelse error.WriteFailed;
-    try file.file.sync(io);
-    try file.replace(io);
+/// The name of the `number`th track that started in the same second.
+fn numbered(wanted: *const Name, number: usize, buffer: []u8) ![]const u8 {
+    if (number == 1) return std.fmt.bufPrint(buffer, "{s}", .{wanted});
+    return std.fmt.bufPrint(buffer, "{s}-{d}.gpx", .{ wanted[0 .. wanted.len - ".gpx".len], number });
 }
 
-/// Deletes the draft of a track that is saved or discarded.
-pub fn deleteDraft(io: std.Io, drafts: []const u8, started: kit.time.DateTime) void {
-    var folder = std.Io.Dir.cwd().openDir(io, drafts, .{}) catch return;
-    defer folder.close(io);
-    folder.deleteFile(io, &nameAt(started)) catch {};
+/// The start time in the name of a draft, or null for a file that is no draft.
+fn wantedOf(name: []const u8) ?Name {
+    if (name.len < name_length or name.len > max_name) return null;
+    const stem = name_length - ".gpx".len;
+    if (!std.mem.startsWith(u8, name, "track-") or !std.mem.endsWith(u8, name, ".gpx")) return null;
+    if (name.len > name_length and name[stem] != '-') return null;
+    return (name[0..stem] ++ ".gpx").*;
 }
+
+/// The draft of one recording. Its name is its own: a clock that goes back can start two
+/// recordings in the same second, and the first may still wait in its draft.
+pub const Draft = struct {
+    name: [max_name]u8 = undefined,
+    /// 0 until the recording has a draft.
+    length: usize = 0,
+
+    /// Writes the track to the file `name`. Its first draft takes no name that is in use.
+    fn writeTo(self: *const Draft, io: std.Io, folder: std.Io.Dir, name: []const u8, track: *const Track) !void {
+        const is_first = self.length == 0;
+        var file = try folder.createFileAtomic(io, name, .{ .permissions = private, .replace = !is_first });
+        defer file.deinit(io);
+        var buffer: [4096]u8 = undefined;
+        var writer = file.file.writer(io, &buffer);
+        write(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
+        writer.interface.flush() catch return writer.err orelse error.WriteFailed;
+        try file.file.sync(io);
+        if (is_first) try file.link(io) else try file.replace(io);
+    }
+
+    /// Keeps a track in the folder of the drafts, in place of its last draft once the new one is whole.
+    pub fn keep(self: *Draft, io: std.Io, drafts: []const u8, started: kit.time.DateTime, track: *const Track) !void {
+        var folder = try std.Io.Dir.cwd().createDirPathOpen(io, drafts, .{});
+        defer folder.close(io);
+        if (self.length > 0) return self.writeTo(io, folder, self.name[0..self.length], track);
+        const wanted = nameAt(started);
+        for (1..100) |number| {
+            const name = try numbered(&wanted, number, &self.name);
+            // A look first, as the track can have half a megabyte. Only the write decides.
+            if (folder.access(io, name, .{})) continue else |_| {}
+            self.writeTo(io, folder, name, track) catch |err| switch (err) {
+                error.PathAlreadyExists => continue,
+                else => return err,
+            };
+            self.length = name.len;
+            return;
+        }
+        return error.PathAlreadyExists;
+    }
+
+    /// Deletes the draft of a track that is saved or discarded, and no other one.
+    pub fn delete(self: *Draft, io: std.Io, drafts: []const u8) void {
+        if (self.length == 0) return;
+        defer self.length = 0;
+        var folder = std.Io.Dir.cwd().openDir(io, drafts, .{}) catch return;
+        defer folder.close(io);
+        folder.deleteFile(io, self.name[0..self.length]) catch {};
+    }
+};
 
 fn copyBytes(writer: *std.Io.Writer, draft: *std.Io.Reader) std.Io.Writer.Error!void {
     _ = draft.streamRemaining(writer) catch return error.WriteFailed;
@@ -151,21 +192,24 @@ pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[
     var folder = std.Io.Dir.cwd().openDir(io, drafts, .{ .iterate = true }) catch return result;
     defer folder.close(io);
     // Deleting while it looks could skip entries, so it collects them first.
-    var names: [max_drafts]Name = undefined;
+    var names: [max_drafts][max_name]u8 = undefined;
+    var lengths: [max_drafts]usize = undefined;
     var count: usize = 0;
     var entries = folder.iterate();
     while (entries.next(io) catch null) |entry| {
-        if (count == names.len or entry.name.len != name_length) continue;
-        if (!std.mem.startsWith(u8, entry.name, "track-") or !std.mem.endsWith(u8, entry.name, ".gpx")) continue;
-        names[count] = entry.name[0..name_length].*;
+        if (count == names.len or wantedOf(entry.name) == null) continue;
+        @memcpy(names[count][0..entry.name.len], entry.name);
+        lengths[count] = entry.name.len;
         count += 1;
     }
-    for (names[0..count]) |*name| {
+    for (names[0..count], lengths[0..count]) |*buffer_of_name, length| {
+        const name = buffer_of_name[0..length];
+        const wanted = wantedOf(name).?;
         const draft = folder.openFile(io, name, .{}) catch continue;
         defer draft.close(io);
         var buffer: [4096]u8 = undefined;
         var reader = draft.reader(io, &buffer);
-        _ = saveWith(copyBytes, io, home, name, &reader.interface, name_buffer) catch |err| {
+        _ = saveWith(copyBytes, io, home, &wanted, &reader.interface, name_buffer) catch |err| {
             result.problem = err;
             continue;
         };
@@ -280,9 +324,10 @@ test "a draft goes to the tracks at the next start, or stays a draft" {
     const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
     test_track = .{};
     test_track.add(0.0001, 0.0001, 120, 5, 43_200, null);
-    try keepDraft(io, drafts, started, &test_track);
+    var own: Draft = .{};
+    try own.keep(io, drafts, started, &test_track);
     test_track.add(0.0002, 0.0001, 120, 5, 43_201, null);
-    try keepDraft(io, drafts, started, &test_track);
+    try own.keep(io, drafts, started, &test_track);
     const draft_path = "state/gps/track-20261219-130000.gpx";
     if (builtin.os.tag != .windows) try std.testing.expectEqual(0o600, (try home.dir.statFile(io, draft_path, .{})).permissions.toMode() & 0o777);
     // A file has the name of the folder, so there is nowhere to put the track.
@@ -296,9 +341,46 @@ test "a draft goes to the tracks at the next start, or stays a draft" {
     var points: [8]ReadPoint = undefined;
     try std.testing.expectEqual(2, try readBack(try home.dir.readFile(io, "tracks/track-20261219-130000.gpx", &test_text), &points));
     try std.testing.expectError(error.FileNotFound, home.dir.statFile(io, draft_path, .{}));
-    try keepDraft(io, drafts, started, &test_track);
-    deleteDraft(io, drafts, started);
+    own = .{};
+    try own.keep(io, drafts, started, &test_track);
+    own.delete(io, drafts);
     try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+}
+
+test "two recordings of the same second have two drafts, and both become tracks" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var drafts_buffer: [1100]u8 = undefined;
+    const drafts = try std.fmt.bufPrint(&drafts_buffer, "{s}/state/gps", .{home_path});
+    const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
+    test_track = .{};
+    test_track.add(0.0001, 0.0001, 120, 5, 43_200, null);
+    test_track.add(0.0002, 0.0001, 120, 5, 43_201, null);
+    var first: Draft = .{};
+    try first.keep(io, drafts, started, &test_track);
+    test_track = .{};
+    test_track.add(0.0003, 0.0001, 120, 5, 43_200, null);
+    var second: Draft = .{};
+    try second.keep(io, drafts, started, &test_track);
+    try second.keep(io, drafts, started, &test_track);
+    var points: [8]ReadPoint = undefined;
+    const first_path = "state/gps/track-20261219-130000.gpx";
+    try std.testing.expectEqual(2, try readBack(try home.dir.readFile(io, first_path, &test_text), &points));
+    try std.testing.expectEqual(1, try readBack(try home.dir.readFile(io, "state/gps/track-20261219-130000-2.gpx", &test_text), &points));
+    // The second one goes, and the first stays.
+    second.delete(io, drafts);
+    _ = try home.dir.statFile(io, first_path, .{});
+    second = .{};
+    try second.keep(io, drafts, started, &test_track);
+    try home.dir.writeFile(io, .{ .sub_path = "state/gps/track-of-another-kind-here.gpx", .data = "mine" });
+    var name_buffer: [48]u8 = undefined;
+    try std.testing.expectEqual(Recovered{ .saved = 2 }, recover(io, drafts, home_path, &name_buffer));
+    var total: usize = 0;
+    for ([_][]const u8{ "tracks/track-20261219-130000.gpx", "tracks/track-20261219-130000-2.gpx" }) |path| total += try readBack(try home.dir.readFile(io, path, &test_text), &points);
+    try std.testing.expectEqual(3, total);
 }
 
 fn writeHalf(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!void {
