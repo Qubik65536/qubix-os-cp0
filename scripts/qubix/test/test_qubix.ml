@@ -120,16 +120,17 @@ let repository () =
   in
   up (Sys.getcwd ())
 
+(* The names in a list of build.zig, such as "const rust_apps". *)
+let listed_in_build ~root prefix =
+  match List.find_opt (String.starts_with ~prefix) (String.split_on_char '\n' (Files.read (Filename.concat root "build.zig"))) with
+  | Some line -> String.split_on_char '"' line |> List.filteri (fun index _ -> index mod 2 = 1)
+  | None -> failwith ("build.zig has no " ^ prefix)
+
 (* new, check and install ask one list of the names that Qubix OS uses itself. It has every program of the build. *)
 let names_of_system () =
   let root = repository () in
   let names = App.names_of_system ~root in
-  let build = String.split_on_char '\n' (Files.read (Filename.concat root "build.zig")) in
-  let listed prefix =
-    match List.find_opt (String.starts_with ~prefix) build with
-    | Some line -> String.split_on_char '"' line |> List.filteri (fun index _ -> index mod 2 = 1)
-    | None -> failwith ("build.zig has no " ^ prefix)
-  in
+  let listed = listed_in_build ~root in
   let built = listed "const built_in_apps" @ listed "const languages" @ listed "const rust_apps" @ [ "pinyin"; "system" ] in
   check "the build has a list" (List.length built > 30);
   List.iter (fun name -> check (name ^ " is a name of Qubix OS") (List.mem name names)) built;
@@ -578,8 +579,84 @@ let all_links line =
   in
   go 0 []
 
+(* The README of an app of Home, about its code. The languages share one folder, and the Catalogue is a template
+   without one. *)
+let readme_of ~languages = function
+  | "catalogue" -> None
+  | app -> Some (Printf.sprintf "apps/%s/README.md" (if List.mem app languages then "python" else app))
+
+let user_pages = "docs/1-using-qubix-os/6-apps"
+let design_pages = "docs/3-changing-qubix-os/4-apps"
+
+(* The pages that an app needs: the folder of each, and the end of its name after its place, such as music for 04-music.md. Some
+   apps share one. *)
+let pages_of ~languages = function
+  (* Settings has pages of its own for the user. *)
+  | "settings" -> [ (design_pages, "settings") ]
+  | "catalogue" -> [ ("docs/2-making-apps", "demo-catalogue") ]
+  | ("ssh" | "tailscale" | "network") as app -> [ (user_pages, app); (design_pages, "network-ssh-and-tailscale") ]
+  | "trace" | "bank-shot" | "key-lab" | "christmas-tree" | "firework" | "snake" | "road-fighter" | "tank-battle" ->
+      [ (user_pages, "games"); (design_pages, "games") ]
+  | app ->
+      let page = if List.mem app languages then "programming-languages" else app in
+      [ (user_pages, page); (design_pages, page) ]
+
+(* The apps of Home that Qubix OS brings, by its own lists. An app that a developer has made in apps/ isn't one of them, and
+   needs no page here. *)
+let apps_of_home ~root = List.filter (fun name -> not (List.mem name [ "system"; "pinyin" ])) (App.names_of_system ~root)
+let languages ~root = listed_in_build ~root "const languages"
+
+(* What the documents of the apps of Home lack. *)
+let missing_pages ~root =
+  let languages = languages ~root in
+  let at path = Filename.concat root path in
+  let has_page folder name = Array.exists (fun file -> Filename.check_suffix file ("-" ^ name ^ ".md")) (Sys.readdir (at folder)) in
+  List.concat_map
+    (fun app ->
+      (match readme_of ~languages app with
+      | Some readme when not (Sys.file_exists (at readme)) -> [ Printf.sprintf "%s is missing" readme ]
+      | _ -> [])
+      @ List.filter_map
+          (fun (folder, name) -> if has_page folder name then None else Some (Printf.sprintf "%s has no page for %s" folder app))
+          (pages_of ~languages app))
+    (apps_of_home ~root)
+
+(* A page of an app of Home that goes is missed, and an app that somebody makes in apps/ needs none. A stand-in for the
+   repository has the lists, and only the names of the pages. *)
+let documents_with_an_own_app () =
+  let repository = repository () in
+  let root = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-pages-%d" (Unix.getpid ())) in
+  let at path = Filename.concat root path in
+  let put path text =
+    Files.make_folder (Filename.dirname (at path));
+    Files.write (at path) text
+  in
+  List.iter (fun path -> put path (Files.read (Filename.concat repository path))) [ "system/apps.zig"; "build.zig" ];
+  List.iter
+    (fun folder -> Array.iter (fun name -> put (folder ^ "/" ^ name) "") (Sys.readdir (Filename.concat repository folder)))
+    [ user_pages; design_pages; "docs/2-making-apps" ];
+  List.iter (fun readme -> put readme "") (List.filter_map (readme_of ~languages:(languages ~root)) (apps_of_home ~root));
+  Files.make_folder (at "kit");
+  Files.copy_tree ~source:(Filename.concat repository "templates/starter/zig") ~destination:(at "templates/starter/zig") ~change:(fun _ text -> text);
+  check "every page is there" (missing_pages ~root = []);
+  (match Commands.create ~root ~cwd:root ~language:"zig" ~catalogue:false "test" with Ok _ -> () | Error text -> failwith text);
+  Sys.remove (at "apps/test/README.md");
+  check "an own app needs none" (Sys.file_exists (at "apps/test/app.conf") && missing_pages ~root = []);
+  let without path expected =
+    let away = at "away.md" in
+    Sys.rename (at path) away;
+    check (path ^ " is missed") (missing_pages ~root = expected);
+    Sys.rename away (at path)
+  in
+  without (user_pages ^ "/03-calculator.md") [ user_pages ^ " has no page for calculator" ];
+  without (design_pages ^ "/17-calculator.md") [ design_pages ^ " has no page for calculator" ];
+  without "apps/calculator/README.md" [ "apps/calculator/README.md is missing" ];
+  without (user_pages ^ "/22-programming-languages.md") (List.map (fun name -> user_pages ^ " has no page for " ^ name) (languages ~root));
+  without "docs/2-making-apps/09-demo-catalogue.md" [ "docs/2-making-apps has no page for catalogue" ];
+  Files.remove root
+
 (* Every link of the documents leads somewhere, and every page can be reached from docs/README.md. Every
-   app of Home has a page for the people who use it, one for its design, and a README about its code. *)
+   app of Home has its pages and a README about its code. *)
 let documents () =
   let root = repository () in
   let at path = Filename.concat root path in
@@ -591,9 +668,8 @@ let documents () =
       (List.sort compare (Array.to_list (Sys.readdir (at folder))))
   in
   let pages = pages "docs" in
-  let apps = List.filter (fun app -> Sys.file_exists (at ("apps/" ^ app ^ "/app.conf"))) (List.sort compare (Array.to_list (Sys.readdir (at "apps")))) in
-  let readme app = "apps/" ^ app ^ "/README.md" in
-  List.iter (fun app -> check (Printf.sprintf "%s is there" (readme app)) (Sys.file_exists (at (readme app)))) apps;
+  List.iter (fun missing -> check missing false) (missing_pages ~root);
+  let readmes = List.sort_uniq compare (List.filter_map (readme_of ~languages:(languages ~root)) (apps_of_home ~root)) in
   let linked = ref [ "docs/README.md" ] in
   let rec tidy = function
     | [] -> []
@@ -613,20 +689,10 @@ let documents () =
             if path <> page then linked := path :: !linked;
             if anchor <> "" && Filename.check_suffix path ".md" then check (Printf.sprintf "%s links to the heading %s" page link) (List.mem anchor (anchors (at path)))))
         (List.concat_map all_links (prose (at page))))
-    ([ "README.md"; "AGENTS.md" ] @ List.filter (fun page -> Sys.file_exists (at page)) (List.map readme apps) @ pages);
+    ([ "README.md"; "AGENTS.md" ] @ readmes @ pages);
   (* A page at an old address only leads to the new one. *)
   let has_moved page = Str_find.contains (Files.read (at page)) "This page has moved: " in
-  List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
-  (* A page is named by its place and its app, such as 04-music.md. Some apps share one. *)
-  let has_page folder name = Array.exists (fun file -> Filename.check_suffix file ("-" ^ name ^ ".md")) (Sys.readdir (at folder)) in
-  let page is_design = function "ssh" | "tailscale" | "network" when is_design -> "network-ssh-and-tailscale" | "python" -> "programming-languages" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" | "firework" | "snake" | "road-fighter" | "tank-battle" -> "games" | name -> name in
-  List.iter
-    (fun app ->
-      if app <> "settings" then
-        List.iter
-          (fun (folder, is_design) -> check (Printf.sprintf "%s has a page for %s" folder app) (has_page folder (page is_design app)))
-          [ ("docs/1-using-qubix-os/6-apps", false); ("docs/3-changing-qubix-os/4-apps", true) ])
-    apps
+  List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages
 
 (* docs/2-making-apps/06-qubix-command.md has every command that ./qubix lists, and the messages it explains are ones the
    command prints. *)
@@ -2667,6 +2733,7 @@ let () =
     (fun page -> samples ("2-making-apps/" ^ page))
     [ "02-your-first-app.md"; "03-screens.md"; "04-files-hardware-and-tests.md"; "07-how-an-app-works.md"; "12-cpp-rust-and-ocaml.md" ];
   slugs ();
+  documents_with_an_own_app ();
   documents ();
   reference ();
   guide ();

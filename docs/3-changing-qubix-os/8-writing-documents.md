@@ -50,6 +50,6 @@ and Ideas. It leaves out how a decision came about.
 
 ## Checks
 
-`dune test` in `scripts/qubix` looks for links that lead nowhere, apps without a page, and samples that no longer match the source.
+`dune test` in `scripts/qubix` looks for links that lead nowhere, apps of Qubix OS without a page, and samples that no longer match the source.
 
 **Back:** [Changing Qubix OS](README.md)
