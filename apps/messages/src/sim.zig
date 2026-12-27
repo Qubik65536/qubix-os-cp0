@@ -81,18 +81,22 @@ pub const Air = struct {
 
 /// The air between copies of the app on one computer: a shared folder. Each copy appends the
 /// frames it sends to a file of its own, each after a length byte and four for the settings, and reads the others.
+/// The file begins with a mark of this run, so a copy that starts with the number of an earlier one isn't taken for it.
 pub const Folder = struct {
     io: std.Io,
     dir: std.Io.Dir,
     own: std.Io.File,
     own_name: [8]u8,
-    written: u64 = 0,
+    written: u64 = mark_size,
     peers: [max_peers]Peer = undefined,
     peer_count: usize = 0,
 
     const max_peers = 4;
     const before = 5;
-    const Peer = struct { name: [8]u8, offset: u64 };
+    const mark_size = 8;
+    const Mark = [mark_size]u8;
+    /// A mark of null is that of a copy that has only begun its file.
+    const Peer = struct { name: [8]u8, mark: ?Mark, offset: u64 };
 
     pub fn open(io: std.Io, path: []const u8, id: u16) !Folder {
         const cwd = std.Io.Dir.cwd();
@@ -104,6 +108,10 @@ pub const Folder = struct {
         var folder: Folder = .{ .io = io, .dir = dir, .own = try dir.createFile(io, &name, .{ .truncate = true }), .own_name = name };
         // While a copy runs it holds its file, so that the others know when it has left.
         _ = folder.own.tryLock(io, .exclusive) catch false;
+        errdefer folder.own.close(io);
+        var mark: Mark = undefined;
+        io.random(&mark);
+        try folder.own.writePositionalAll(io, &mark, 0);
         // What others sent before this copy started is history, not news.
         folder.scan(true);
         return folder;
@@ -116,11 +124,22 @@ pub const Folder = struct {
         return file.tryLock(self.io, .shared) catch false;
     }
 
+    /// The mark of the run that a file is from, or null while it isn't written yet.
+    fn markOf(self: *Folder, file: std.Io.File) ?Mark {
+        var mark: Mark = undefined;
+        const length = file.readPositionalAll(self.io, &mark, 0) catch return null;
+        return if (length == mark.len) mark else null;
+    }
+
     fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
         const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
         defer file.close(self.io);
-        // Another copy has started with the same number, and begins its file anew.
-        if ((file.stat(self.io) catch return null).size < peer.offset) peer.offset = 0;
+        const mark = self.markOf(file) orelse return null;
+        // Another copy has started with the same number, and began its file anew.
+        if (peer.mark == null or !std.mem.eql(u8, &peer.mark.?, &mark)) {
+            peer.mark = mark;
+            peer.offset = mark_size;
+        }
         var record: [before + frame.max_packet]u8 = undefined;
         const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
         // A record still being written waits for the next poll.
@@ -155,9 +174,18 @@ pub const Folder = struct {
             const name = entry.name[0..8];
             // One that has left may have given its place away, and must not come back with all that it ever said.
             if (self.peer_count == max_peers and self.hasLeft(name)) continue;
-            const size = if (skip_existing) (self.dir.statFile(self.io, name, .{}) catch continue).size else 0;
-            (self.place() orelse return).* = .{ .name = name.*, .offset = size };
+            const found = if (skip_existing) self.present(name) orelse continue else Peer{ .name = name.*, .mark = null, .offset = 0 };
+            (self.place() orelse return).* = found;
         }
+    }
+
+    /// A file as it is now, with all that was said in it already heard.
+    fn present(self: *Folder, name: *const [8]u8) ?Peer {
+        const file = self.dir.openFile(self.io, name, .{}) catch return null;
+        defer file.close(self.io);
+        // The mark comes before the size: if the file begins anew in between, the mark is an old one, and all of it is news.
+        const mark = self.markOf(file);
+        return .{ .name = name.*, .mark = mark, .offset = (file.stat(self.io) catch return null).size };
     }
 
     pub fn close(self: *Folder) void {
@@ -458,6 +486,39 @@ test "a folder serves any number of copies, one after another, and never brings 
         now += 1000;
         try std.testing.expectEqualStrings("bye", host.receive(now, &buffer).?);
     }
+}
+
+test "a copy that starts again with the same number is heard from its first frame on" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try tmp.dir.realPath(io, &path_buffer)];
+    // One that crashed, and never said goodbye.
+    var crashed = try Folder.open(io, path, 2);
+    crashed.put("old", 7);
+    crashed.close();
+    var reader = try Folder.open(io, path, 1);
+    defer reader.close();
+    try std.testing.expectEqual(null, reader.take());
+    // Every first frame is as long as all that was said before it.
+    for ([_][]const u8{ "one", "two", "six" }) |text| {
+        var writer = try Folder.open(io, path, 2);
+        writer.put(text, 7);
+        // It may leave before the reader looks.
+        writer.close();
+        const packet = reader.take() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings(text, packet.bytes[0..packet.len]);
+        try std.testing.expectEqual(null, reader.take());
+    }
+    // A file that a copy has only begun says nothing yet, and nothing of it is lost.
+    try tmp.dir.writeFile(io, .{ .sub_path = "0003.air", .data = "begun" });
+    try std.testing.expectEqual(null, reader.take());
+    var late = try Folder.open(io, path, 3);
+    defer late.close();
+    late.put("new", 7);
+    const packet = reader.take() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("new", packet.bytes[0..packet.len]);
 }
 
 test "two copies talk through a folder" {

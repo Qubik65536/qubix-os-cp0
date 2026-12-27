@@ -517,6 +517,6 @@ QUBIX_LORA_SIM=peer QUBIX_MESSAGES_RADIO=sub-ghz ./qubix run messages    # The s
 ```
 
 Voice needs `codec2` on your computer; on macOS, `brew install codec2` has it. `QUBIX_AUDIO_IN=speech.wav` stands in for the microphone, and
-`QUBIX_LORA_FAULTS=loss=20,late=100,busy=10` adds trouble. **The peer talks aloud in a made-up voice,** also when nobody has said anything. `QUBIX_AUDIO_OUT=none` keeps it silent. Two copies hear each other when `QUBIX_LORA_SIM` names the same folder for both. Up to five can run at once. Take a new, empty folder for each try: the files of copies that have ended stay in it.
+`QUBIX_LORA_FAULTS=loss=20,late=100,busy=10` adds trouble. **The peer talks aloud in a made-up voice,** also when nobody has said anything. `QUBIX_AUDIO_OUT=none` keeps it silent. Two copies hear each other when `QUBIX_LORA_SIM` names the same folder for both. Up to five can run at once. Take a new, empty folder for each try: the files of copies that have ended stay in it. Each file begins with 8 random bytes, so that a copy with the number of an earlier one is heard from its first packet on.
 The tests join channels with keys, send through a lossy link, replay recorded packets, and flip each bit of a locked one. The lock is checked with the example
 of RFC 8439, and one key was compared with that of OpenSSL. Made-up chips answer both drivers, and fail at each step of their setup. The end of a turn is followed to listeners in every other channel, over both radios. **No device has received speech from another one over real caps yet.**
