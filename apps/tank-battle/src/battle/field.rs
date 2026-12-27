@@ -99,14 +99,14 @@ impl Field {
         let map = &MAPS[map as usize % MAPS.len()];
         let half = COLUMNS / 2;
         let mut field = Field { cells: [[Cell::Floor; COLUMNS]; ROWS] };
-        for row in 0..ROWS {
-            for column in 0..COLUMNS {
+        for (row, cells) in field.cells.iter_mut().enumerate() {
+            for (column, cell) in cells.iter_mut().enumerate() {
                 let (from_column, from_row) = match map.symmetry {
                     _ if column < half => (column, row),
                     Symmetry::Mirror => (COLUMNS - 1 - column, row),
                     Symmetry::Turn => (COLUMNS - 1 - column, ROWS - 1 - row),
                 };
-                field.cells[row][column] = Cell::from_mark(map.rows[from_row].as_bytes()[from_column]);
+                *cell = Cell::from_mark(map.rows[from_row].as_bytes()[from_column]);
             }
         }
         if has_base {
