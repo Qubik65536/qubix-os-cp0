@@ -1426,14 +1426,6 @@ module Navigation = struct
   let make pages = { pages = Array.of_list pages; current = None; held = Held_keys.create () }
   let labels navigation = Array.map fst navigation.pages
 
-  (* Opens a page. A key that is down now, such as the Enter that opened it, gives it nothing
-     until it is pressed again. *)
-  let open_page navigation index =
-    if index >= 0 && index < Array.length navigation.pages then begin
-      ignore (Held_keys.hand_over navigation.held);
-      navigation.current <- Some index
-    end
-
   (* Closes the open page. It gets the releases of the keys still down, and keeps its state. *)
   let close navigation =
     match navigation.current with
@@ -1441,6 +1433,16 @@ module Navigation = struct
     | Some index ->
         navigation.current <- None;
         List.iter (fun release -> ignore ((snd navigation.pages.(index)).update release)) (Held_keys.hand_over navigation.held)
+
+  (* Opens a page, and closes the one that is open first, also when it is the same one. A key that
+     is down now, such as the Enter that opened it, gives it nothing until it is pressed again. *)
+  let open_page navigation index =
+    if index >= 0 && index < Array.length navigation.pages then begin
+      close navigation;
+      (* Without an open page the keys that are down are the home's. *)
+      ignore (Held_keys.hand_over navigation.held);
+      navigation.current <- Some index
+    end
 
   (* Back from the open page closes it; any other action goes on. *)
   let after navigation = function

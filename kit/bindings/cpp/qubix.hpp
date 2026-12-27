@@ -1909,10 +1909,12 @@ class Navigation {
     /// The state of a page, open or not, as the type it was declared with.
     template <Page P> P &page(size_t index) { return static_cast<PageOf<P> &>(*pages_[index].page).page; }
 
-    /// Opens a page. A key that is down now, such as the Enter that opened it, gives it nothing
-    /// until it is pressed again.
+    /// Opens a page, and closes the one that is open first, also when it is the same one. A key
+    /// that is down now, such as the Enter that opened it, gives it nothing until it is pressed again.
     void open(size_t index) {
         if (index >= pages_.size()) return;
+        close();
+        // Without an open page the keys that are down are the home's.
         held_.hand_over();
         current_ = index;
     }

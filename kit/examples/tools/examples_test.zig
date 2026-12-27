@@ -383,6 +383,35 @@ test "the open page of a menu gets its releases, and hears that the app left the
     try expect(app.navigation.current == .counter);
 }
 
+test "a page opened over another gives it its releases, and gets no key that is down" {
+    const Pages = kit.Navigation(.{ .first = kit.page("First", Tone), .second = kit.page("Second", Tone) });
+    for ([_]Pages.Id{ .second, .first }) |next| {
+        var pages: Pages = .{};
+        const first = pages.screen(.first);
+        const second = pages.screen(.second);
+        const space: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true };
+        var again = space;
+        again.repeat = true;
+        var release = space;
+        release.down = false;
+        pages.open(.first);
+        _ = pages.handleKey(space);
+        pages.open(next);
+        try expect(pages.current == next);
+        try std.testing.expectEqualStrings("+-", first.heard[0..first.count]);
+        // The key is still down, and comes up later. Neither page hears more of it.
+        _ = pages.handleKey(again);
+        _ = pages.handleKey(release);
+        pages.close();
+        try std.testing.expectEqualStrings("+-", first.heard[0..first.count]);
+        try expect(second.count == 0);
+        // A new press is the open page's.
+        pages.open(next);
+        _ = pages.handleKey(space);
+        try expect(pages.screen(.first).count + pages.screen(.second).count == 3);
+    }
+}
+
 test "every screen of Tools fits in a small part of the frame's storage" {
     var app: App = .{};
     var buffer: [128]u8 = undefined;

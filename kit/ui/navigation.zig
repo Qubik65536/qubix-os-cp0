@@ -87,13 +87,6 @@ pub fn Navigation(comptime pages: anytype) type {
             return &@field(self.screens, @tagName(id));
         }
 
-        /// Opens a page. A key that is down now, such as the Enter that opened it, gives it
-        /// nothing until it is pressed again.
-        pub fn open(self: *Self, id: Id) void {
-            _ = self.held.handOver();
-            self.current = id;
-        }
-
         /// Closes the open page: the home has the screen again. The page gets the releases of
         /// the keys still down, to end what they started, and keeps its state.
         pub fn close(self: *Self) void {
@@ -105,6 +98,16 @@ pub fn Navigation(comptime pages: anytype) type {
                 },
             }
             self.current = null;
+        }
+
+        /// Opens a page, and closes the one that is open first, also when it is the same one. A key
+        /// that is down now, such as the Enter that opened it, gives it nothing until it is pressed
+        /// again.
+        pub fn open(self: *Self, id: Id) void {
+            self.close();
+            // Without an open page the keys that are down are the home's.
+            _ = self.held.handOver();
+            self.current = id;
         }
 
         /// Back from the page closes it; any other action goes on.

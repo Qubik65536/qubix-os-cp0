@@ -159,6 +159,34 @@ let test_menu_focus () =
   focus true;
   check "a menu tells its open page that the app left the front" (List.rev !heard = [ "on"; "off"; "left"; "front" ])
 
+let test_page_over_page () =
+  (* The other page, and the open one again. *)
+  List.iter
+    (fun next ->
+      let heard = [| []; [] |] in
+      let tone index =
+        Page.make
+          ~init:(fun () -> ())
+          ~update:(fun () (key : key) ->
+            heard.(index) <- (if key.down then "on" else "off") :: heard.(index);
+            ((), Action.Stay))
+          ~view:(fun b () -> Screen.make ~title:"Tone" ~body:(Builder.text b "Hold Space.") ())
+          ()
+      in
+      let pages = Navigation.make [ ("Tone", tone 0); ("Tone 2", tone 1) ] in
+      let press key = ignore (Navigation.update pages key) in
+      Navigation.open_page pages 0;
+      press (key Key.space);
+      Navigation.open_page pages next;
+      check "a page opened over another gives it its releases" (pages.current = Some next && heard.(0) = [ "off"; "on" ]);
+      List.iter press [ held (key Key.space); { (key Key.space) with down = false } ];
+      Navigation.close pages;
+      check "once, and gets no key that is down" (heard = [| [ "off"; "on" ]; [] |]);
+      Navigation.open_page pages next;
+      press (key Key.space);
+      check "a new press is the open page's" (List.hd heard.(next) = "on"))
+    [ 1; 0 ]
+
 let test_screen () =
   let model, _ = Counter.update (Counter.init ()) (key Key.enter) in
   ignore (notes ());
@@ -245,5 +273,6 @@ let () =
   test_form ();
   test_menu ();
   test_menu_focus ();
+  test_page_over_page ();
   test_screen ();
   print_endline "qubix: all tests passed"

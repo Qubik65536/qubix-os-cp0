@@ -1317,10 +1317,13 @@ impl Navigation {
         self.current
     }
 
-    /// Opens a page. A key that is down now, such as the Enter that opened it, gives it nothing
-    /// until it is pressed again.
+    /// Opens a page, and closes the one that is open first, also when it is the same one. A key
+    /// that is down now, such as the Enter that opened it, gives it nothing until it is pressed
+    /// again.
     pub fn open(&mut self, index: usize) {
         if index < self.pages.len() {
+            self.close();
+            // Without an open page the keys that are down are the home's.
             self.held.hand_over();
             self.current = Some(index);
         }
@@ -1780,6 +1783,32 @@ mod tests {
         tools.focused(false);
         tools.focused(true);
         assert_eq!(*heard.borrow(), ["on", "off", "left", "front"]);
+    }
+
+    #[test]
+    fn a_page_opened_over_another_gives_it_its_releases_and_gets_no_key_that_is_down() {
+        let space = Key::named(key::SPACE);
+        // The other page, and the open one again.
+        for next in [1, 0] {
+            let heard = [(); 2].map(|()| std::rc::Rc::new(std::cell::RefCell::new(Vec::new())));
+            let mut pages = Navigation::new(vec![
+                ("Tone", Box::new(Tone(heard[0].clone())) as Box<dyn Page>),
+                ("Tone 2", Box::new(Tone(heard[1].clone()))),
+            ]);
+            pages.open(0);
+            pages.handle_key(&space);
+            pages.open(next);
+            assert_eq!(pages.current(), Some(next));
+            assert_eq!(*heard[0].borrow(), ["on", "off"]);
+            pages.handle_key(&Key { repeat: true, ..space });
+            pages.handle_key(&Key { down: false, ..space });
+            pages.close();
+            assert_eq!(*heard[0].borrow(), ["on", "off"]);
+            assert!(heard[1].borrow().is_empty());
+            pages.open(next);
+            pages.handle_key(&space);
+            assert_eq!(heard[next].borrow().last(), Some(&"on"));
+        }
     }
 
     #[test]

@@ -79,6 +79,10 @@ those of the screen.
 **A key belongs to the screen where it was pressed.** Your app gets the repeats and the release of a
 key only after its press. So the Enter that opened your app does nothing in it.
 
+**Opening a page over another closes that one first,** also when it is the same page again. The page that was open gets the release of each key
+that it holds, once, and keeps its state. The page that opens gets nothing of a key that is down until it is pressed again. This holds for
+`kit.MenuApp` and `kit.Navigation`, in every language.
+
 **Lists and tabs** only draw. Their keys go to a `kit.ListState` or `kit.TabsState` in your app.
 `handleKey` moves the selection and says what happened, such as `.confirm` for Enter on a row.
 `list.moveBy(rows, count)` moves a page, `list.reset()` goes back to the first row, and

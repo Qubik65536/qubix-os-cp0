@@ -182,8 +182,10 @@ void a_menu_keeps_two_counters_apart() {
 struct Tone {
     bool sounds = false;
     int left = 0;
+    int heard = 0;
 
     qubix::Action handle_key(const qubix::Key &key) {
+        ++heard;
         if (qubix::is(key, QUBIX_KEY_SPACE)) sounds = key.down;
         return qubix::Action::stay;
     }
@@ -205,6 +207,28 @@ void a_menu_tells_its_page_that_the_app_left_the_front() {
     check(!open.sounds && open.left == 1 && tools.navigation.page<Tone>(1).left == 0, test, "out of the front");
     qubix::focused_of(tools, true);
     check(!open.sounds && open.left == 1, test, "back in front");
+}
+
+void a_page_opened_over_another_releases_its_keys() {
+    const char *test = "a page opened over another gives it its releases, and gets no key that is down";
+    qubix::Key release = named(QUBIX_KEY_SPACE);
+    release.down = false;
+    // The other page, and the open one again.
+    for (size_t next : {size_t{1}, size_t{0}}) {
+        qubix::Navigation pages(qubix::page<Tone>("Tone"), qubix::page<Tone>("Tone 2"));
+        Tone &first = pages.page<Tone>(0);
+        pages.open(0);
+        pages.handle_key(named(QUBIX_KEY_SPACE));
+        pages.open(next);
+        check(pages.current() == next && !first.sounds && first.heard == 2, test, "the release");
+        pages.handle_key(held(named(QUBIX_KEY_SPACE)));
+        pages.handle_key(release);
+        pages.close();
+        check(first.heard == 2 && pages.page<Tone>(1).heard == 0, test, "once");
+        pages.open(next);
+        pages.handle_key(named(QUBIX_KEY_SPACE));
+        check(pages.page<Tone>(next).sounds, test, "a new press");
+    }
 }
 
 void a_screen_reaches_the_kit_with_its_hints() {
@@ -287,6 +311,7 @@ int stand_ins::run_app_tests() {
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();
     a_menu_tells_its_page_that_the_app_left_the_front();
+    a_page_opened_over_another_releases_its_keys();
     a_screen_reaches_the_kit_with_its_hints();
     the_root_keeps_its_state_between_calls();
     the_root_hears_about_focus_and_a_tick_can_end_it();
