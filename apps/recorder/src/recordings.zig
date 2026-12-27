@@ -14,6 +14,7 @@ const transcripts = @import("transcript.zig");
 const wav = kit.wav;
 
 const Dir = std.Io.Dir;
+const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// Samples a second: what speech-to-text programs expect.
 pub const rate = 16000;
@@ -469,31 +470,100 @@ pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8) !void {
     try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}));
 }
 
-/// Reads a recording's transcript. False when it has none.
-pub fn loadTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, buffer: []u8) bool {
-    var path: [Dir.max_path_bytes]u8 = undefined;
-    const file_path = pathOf(folder_path, name, ".txt", &path) catch return false;
-    const text = Dir.cwd().readFile(io, file_path, buffer) catch return false;
-    transcript.parse(text);
-    return true;
+/// Tells one version of a text from another.
+pub const Version = [Sha256.digest_length]u8;
+
+pub fn versionOf(text: []const u8) Version {
+    var version: Version = undefined;
+    Sha256.hash(text, &version, .{});
+    return version;
 }
 
-/// Writes a transcript beside its recording, whole or not at all. An older one is replaced, and no other file.
-pub fn saveTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *const transcripts.Transcript, buffer: []u8) !void {
-    var writer: std.Io.Writer = .fixed(buffer);
-    try transcript.format(&writer);
+fn versionOfFile(io: std.Io, folder: Dir, file_name: []const u8) !Version {
+    const file = try folder.openFile(io, file_name, .{});
+    defer file.close(io);
+    var hash: Sha256 = .init(.{});
+    var at: u64 = 0;
+    while (true) {
+        var bytes: [4096]u8 = undefined;
+        const got = try file.readPositionalAll(io, &bytes, at);
+        hash.update(bytes[0..got]);
+        at += got;
+        if (got < bytes.len) return hash.finalResult();
+    }
+}
+
+pub const Loaded = struct {
+    kind: TextFile = .none,
+    /// Of a transcript: what the file holds, and which version that is.
+    text: []const u8 = "",
+    version: ?Version = null,
+};
+
+/// Reads the text of a recording, and the sentences of a transcript.
+pub fn loadText(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, buffer: []u8) Loaded {
+    const kind = textFileIn(io, folder_path, name);
+    if (kind != .transcript) return .{ .kind = kind };
+    var path: [Dir.max_path_bytes]u8 = undefined;
+    const file_path = pathOf(folder_path, name, ".txt", &path) catch return .{ .kind = .other };
+    const text = Dir.cwd().readFile(io, file_path, buffer) catch return .{ .kind = .other };
+    // A longer file than Recorder writes would lose its end.
+    if (text.len == buffer.len) return .{ .kind = .other };
+    transcript.parse(text);
+    return .{ .kind = .transcript, .text = text, .version = versionOf(text) };
+}
+
+/// Saves a text with the name of a recording, whole or not at all. It replaces only the version that
+/// was seen, or nothing when none was. error.TextChanged says that another text is there.
+pub fn saveText(io: std.Io, folder_path: []const u8, name: []const u8, text: []const u8, seen: ?Version) !Version {
     var folder = try Dir.cwd().openDir(io, folder_path, .{});
     defer folder.close(io);
-    var final: [max_name + 8]u8 = undefined;
-    var file = try folder.createFileAtomic(io, try std.fmt.bufPrint(&final, "{s}.txt", .{name}), .{ .replace = true });
+    var buffer: [max_name + 8]u8 = undefined;
+    const file_name = try std.fmt.bufPrint(&buffer, "{s}.txt", .{name});
+    var file = try folder.createFileAtomic(io, file_name, .{ .replace = true });
     defer file.deinit(io);
-    try file.file.writeStreamingAll(io, writer.buffered());
-    try file.replace(io);
+    try file.file.writeStreamingAll(io, text);
+    // On disk first, so that a power cut can't leave an empty text.
+    try file.file.sync(io);
+    // Looked at last, so that a change by another program has the least time to go unseen.
+    if (versionOfFile(io, folder, file_name)) |found| {
+        if (!std.mem.eql(u8, &found, &(seen orelse return error.TextChanged))) return error.TextChanged;
+        try file.replace(io);
+    } else |problem| {
+        if (problem != error.FileNotFound) return error.TextChanged;
+        file.link(io) catch |err| switch (err) {
+            error.PathAlreadyExists => return error.TextChanged,
+            error.OperationUnsupported => {
+                // The file system can't do both in one step.
+                if (!isAbsent(io, folder, file_name)) return error.TextChanged;
+                try file.replace(io);
+            },
+            else => return err,
+        };
+    }
+    return versionOf(text);
+}
+
+/// Saves a text beside another one that has its name, with a number after it. Returns its name.
+pub fn saveTextBeside(io: std.Io, folder_path: []const u8, wanted: []const u8, text: []const u8, buffer: *[max_name]u8) ![]const u8 {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    for (2..max_tries + 1) |number| {
+        const name = try freeName(io, folder, wanted, number, buffer) orelse continue;
+        _ = saveText(io, folder_path, name, text, null) catch |err| if (err == error.TextChanged) continue else return err;
+        return name;
+    }
+    return error.PathAlreadyExists;
 }
 
 /// A path in a fresh folder for a test, relative to the working directory.
 pub fn testFolder(directory: *const std.testing.TmpDir, buffer: []u8) ![]const u8 {
     return std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}", .{directory.sub_path});
+}
+
+/// Gives a recording of a test the transcript of the packing list.
+pub fn saveSample(folder_path: []const u8, name: []const u8) !void {
+    _ = try saveText(std.testing.io, folder_path, name, transcripts.sample, null);
 }
 
 var test_list: List = .{};
@@ -679,18 +749,49 @@ test "a transcript is saved beside its recording and read back" {
     const folder = try testFolder(&directory, &path_buffer);
     const Static = struct {
         var transcript: transcripts.Transcript = .{};
-        var copy: transcripts.Transcript = .{};
         var text: [4096]u8 = undefined;
     };
-    Static.transcript.parse(transcripts.sample);
     // The user's own file, with a name that a save could want.
     try directory.dir.writeFile(io, .{ .sub_path = ".packing-list.txt.new", .data = "mine" });
-    for (0..2) |_| try saveTranscript(io, folder, "packing-list", &Static.transcript, &Static.text);
+    const first = try saveText(io, folder, "packing-list", transcripts.sample, null);
+    _ = try saveText(io, folder, "packing-list", transcripts.sample, first);
     var draft: [16]u8 = undefined;
     try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, ".packing-list.txt.new", &draft));
-    try std.testing.expect(loadTranscript(io, folder, "packing-list", &Static.copy, &Static.text));
-    try std.testing.expectEqual(3, Static.copy.count);
-    try std.testing.expect(!loadTranscript(io, folder, "other", &Static.copy, &Static.text));
+    const loaded = loadText(io, folder, "packing-list", &Static.transcript, &Static.text);
+    try std.testing.expectEqual(.transcript, loaded.kind);
+    try std.testing.expectEqual(first, loaded.version.?);
+    try std.testing.expectEqualStrings(transcripts.sample, loaded.text);
+    try std.testing.expectEqual(3, Static.transcript.count);
+    try std.testing.expectEqual(.none, loadText(io, folder, "other", &Static.transcript, &Static.text).kind);
+    // One that doesn't fit would lose its end, so it stays as it is.
+    try std.testing.expectEqual(.other, loadText(io, folder, "packing-list", &Static.transcript, Static.text[0..transcripts.sample.len]).kind);
+}
+
+test "a text that wasn't seen is never replaced, and the new one goes beside it" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    var read: [64]u8 = undefined;
+    // One that came before the first save, and one that changed after it.
+    try directory.dir.writeFile(io, .{ .sub_path = "take.txt", .data = "mine" });
+    try std.testing.expectError(error.TextChanged, saveText(io, folder, "take", "new", null));
+    try std.testing.expectError(error.TextChanged, saveText(io, folder, "take", "new", versionOf("seen before")));
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, "take.txt", &read));
+    // A name that a recording or another text has is no place for it.
+    try directory.dir.writeFile(io, .{ .sub_path = "take-2.wav", .data = "sound" });
+    try directory.dir.writeFile(io, .{ .sub_path = "take-3.txt", .data = "mine too" });
+    var name: [max_name]u8 = undefined;
+    try std.testing.expectEqualStrings("take-4", try saveTextBeside(io, folder, "take", "new", &name));
+    try std.testing.expectEqualStrings("new", try directory.dir.readFile(io, "take-4.txt", &read));
+    try std.testing.expectEqualStrings("mine too", try directory.dir.readFile(io, "take-3.txt", &read));
+    // The version that was seen is replaced, and one that is gone comes back.
+    const second = try saveText(io, folder, "take", "second", versionOf("mine"));
+    try directory.dir.deleteFile(io, "take.txt");
+    _ = try saveText(io, folder, "take", "third", second);
+    try std.testing.expectEqualStrings("third", try directory.dir.readFile(io, "take.txt", &read));
+    try std.testing.expectError(error.FileNotFound, saveText(io, "/no/such/folder", "take", "new", null));
 }
 
 test "a new take has the name of neither a recording nor a text" {
@@ -715,7 +816,7 @@ test "a new take has the name of neither a recording nor a text" {
     try std.testing.expectEqualStrings("kept", try directory.dir.readFile(io, "2026-12-20-140712-2.wav", &read));
     // The list tells a text of the user from a transcript, as the notes do.
     try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712-3.txt", .data = "mine" });
-    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712-4.txt", .data = transcripts.sample });
+    try saveSample(folder, "2026-12-20-140712-4");
     test_list.read(io, folder);
     try std.testing.expect(!test_list.entries[test_list.find("2026-12-20-140712-3").?].has_transcript);
     try std.testing.expect(test_list.entries[test_list.find("2026-12-20-140712-4").?].has_transcript);

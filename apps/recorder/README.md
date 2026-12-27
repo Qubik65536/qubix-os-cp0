@@ -68,6 +68,11 @@ a sentence inside a segment is estimated from its place in the text. Notes about
 **Saving.** The text is saved after each piece, when it is stopped and when the app ends. Its last line then says how far it goes: `[Unfinished] The text goes up to 00:05:00.000.` T goes on from there.
 One transcript is made at a time. Starting another one stops the first, whose text is kept.
 
+- **Going on** leaves every line of the file as it is, also what the user wrote there, and adds the new sentences at the end.
+- **Before each save** the app reads the file again. If it isn't the version that the user saw or that the app saved last, it stays, and the new text goes into `NAME-2.txt`.
+- **If saving fails**, the text stays in memory and on the screen. T, a transcript of another recording and leaving the app try again first.
+- **A text is whole** when the program ends with code 0, its last line can be read, and its output and the sentences had room. A last line without its line break counts. No timed line at all is silence only if the program wrote nothing else and took all of the sound.
+
 **The program** is the one that `QUBIX_WHISPER` names, else `whisper-cli` in `PATH`, else `~/.local/share/whisper/whisper-cli`.
 
 **The model** is the file with what the program has learned. The app takes the first of these that it finds:
@@ -106,8 +111,8 @@ Recording, playing and the transcript go on. Only the drawing stops.
 | --- | --- |
 | A recording has up to 30 minutes, about 58 MB. | One that was forgotten must not fill the card. |
 | The list shows the newest 200 recordings. | The list has a fixed size. Older files stay in the folder. |
-| A transcript has up to 1,024 sentences and 48 KB of text, about an hour of speech. | The memory for it is fixed. A message says when the rest is left out. |
-| The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. |
+| A transcript has up to 1,024 sentences and 48 KB of text, about an hour of speech. | The memory for it is fixed. The work then ends, a message says so, and the file says how far it goes. |
+| The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. With more, the text counts as cut short. |
 | The program has 5 seconds to end after it has closed its output. | Then it is stopped, as nothing more can come of it. |
 | A new name has up to 200 bytes. | A file name has up to 255, and an ending and a number may follow. |
 
@@ -116,7 +121,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 - If the card is full or the microphone stops, the recording so far is saved, and a message says why.
 - If the app is closed during a recording, it is saved.
 - Without the program or a model, the recording still plays, and the screen says which one is missing. T looks for both again.
-- A transcript that fails or is stopped with Esc keeps its text so far, and T goes on. A finished one that is written again stays until the new one is whole.
+- A transcript that fails or is stopped with Esc keeps its text so far, and T goes on. A finished one that is written again stays until the new one is whole and has words.
 - A `.txt` file of the user with the name of a recording is never touched. The screen says so, and asks for another name.
 - A rename never replaces a file. If the transcript can't follow, the recording gets its old name back.
 - Without a player the time still runs, and a message says why there is no sound.

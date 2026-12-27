@@ -54,7 +54,7 @@ A quiet recording is played louder. The file stays as it is.
 
 - The chosen sentence shows all of its words. While it plays, the choice follows the sound.
 - **Ctrl + C** copies the whole text without the times, to paste it in another app such as Editor.
-- The text is also in a file beside the recording, with the time of each sentence.
+- The text is also in a file beside the recording, with the time of each sentence. Lines that you add there stay when **T** goes on with an unfinished text.
 
 ### Turn Speech into Text
 
@@ -130,7 +130,16 @@ The memory is an estimate for five minutes of speech at a time, and a short reco
 | `The speech model can't be read.` | The download was probably cut short. Do step 3 again. |
 | `The transcription failed.` | Run `~/.local/share/whisper/whisper-cli --help` in Terminal. If it names `libgomp.so.1`, do step 1. |
 | `There is no speech in this recording.` | Speak nearer to the microphone. |
-| `Another text has this name.` | A file of yours has the name that the text would get. Rename the recording with **N**, then press **T**. |
+| `Another text has this name.` | A file of yours has the name that the text would get. Rename the recording with **N**, then press **T**. If your file came while the text was being written, both are kept, and the screen says where the new one is. |
+| `Another text is there. Both are kept.` | The same happened to a recording that isn't open. The new text is in `~/recordings`, with a number after the name. |
+| `The text has changed.` | Another app changed the text since you opened the recording. You see the new version now. Press **T** again to go on. |
+| `The text isn't saved. T tries again.` | The card may be full, or `~/recordings` can't be written. The text is still on the screen: press **T** to save it, or **Ctrl + C** to copy it. It is lost when you leave Recorder. |
+| `Not saved: the text of Dec 20, 14:07.` | The same, for another recording. Open that one and press **T**. |
+| `The text is cut short. T goes on.` | The speech program ended in the middle. What came before is kept, and **T** goes on from there. |
+| `Cut short: the old text stays.` | You had a whole text already, and the new one isn't whole. Press **T** to try again. |
+| `No speech found: the old text stays.` | The program heard nothing this time. Try another model. |
+| `The end is left out: it is too long.` | A text has room for about an hour of speech. The rest of the recording still plays. |
+| `The recording can't be read.` | The file got shorter, or the card has a fault. Copy your recordings to a computer. |
 | `The card is full: the take was saved.` | Recording has stopped, and what you had is saved. Delete files you don't need. |
 | `Recorder can't write to ~/recordings.` | Your user has to be able to write in this folder. |
 
@@ -140,8 +149,8 @@ The memory is an estimate for five minutes of speech at a time, and a short reco
 - **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
 - **If the device turns off** while it records, the next start of Recorder saves what is there. It leaves
   unfinished files of other programs alone, and a recording that a second Recorder is still making.
+- **Your own corrections** in the text file stay. Before **T** writes a finished text again, Recorder asks. If you change the file after that, both versions are kept.
 - **A name is only used once.** If a recording or a text has the name already, a new recording gets a number after it.
-- **Your own corrections** in the text file stay. Before **T** writes a finished text again, Recorder asks.
 
 ## Not Yet
 

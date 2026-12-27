@@ -2,6 +2,9 @@
 //! whisper-cli needs the same memory for a talk as for a note. A piece ends where it is quiet, not
 //! inside a word. After each piece the text so far is saved, and what has come of the piece itself
 //! when the work is stopped. So nothing is lost, and the work can be continued from there.
+//!
+//! A text that changed meanwhile isn't replaced: the new one then gets a name of its own. One that
+//! can't be saved stays in memory, and stop tries again.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -77,11 +80,24 @@ pub const Transcriber = struct {
     /// The text goes up to here, and where this run has started.
     done_ms: u64 = 0,
     started_ms: u64 = 0,
+    /// How many timed lines the program has written about the piece.
+    heard: usize = 0,
     /// A whole transcript is there already. It stays until the new one is whole too.
     keeps_old: bool = false,
-    /// The text couldn't be saved.
-    save_failed: bool = false,
-    file_text: [transcripts.max_file]u8 = undefined,
+    /// The text is only here, as it couldn't be saved. It then stays after the end of the work.
+    unsaved: bool = false,
+    /// Another text has the name of the recording, so this one got a name of its own.
+    moved: bool = false,
+    text_name_buffer: [recordings.max_name]u8 = undefined,
+    text_name_len: usize = 0,
+    /// Which text the next save may replace: the one that the user saw, and then the last one saved.
+    seen: ?recordings.Version = null,
+    /// What an unfinished file had, which stays as it is, and how many sentences that is. It is at the
+    /// start of the file's text.
+    kept_len: usize = 0,
+    kept_count: usize = 0,
+    /// Room for what was there and for a whole transcript after it.
+    file_text: [2 * transcripts.max_file]u8 = undefined,
 
     pub fn init(io: std.Io) Transcriber {
         return .{ .io = io, .speech = .{ .io = io } };
@@ -96,14 +112,39 @@ pub const Transcriber = struct {
         return if (self.file == null) null else self.name_buffer[0..self.name_len];
     }
 
+    /// The recording of the last work, also after its end.
+    pub fn lastName(self: *const Transcriber) []const u8 {
+        return self.name_buffer[0..self.name_len];
+    }
+
     pub fn isBusyWith(self: *const Transcriber, wanted: []const u8) bool {
         return std.mem.eql(u8, self.name() orelse return false, wanted);
     }
 
-    /// The recording got a new name: its text goes there.
-    pub fn rename(self: *Transcriber, new: []const u8) void {
+    /// Whether a text of this recording is only here.
+    pub fn hasUnsaved(self: *const Transcriber, wanted: []const u8) bool {
+        return self.unsaved and std.mem.eql(u8, self.lastName(), wanted);
+    }
+
+    /// The name of the text's file, without its ending.
+    pub fn textName(self: *const Transcriber) []const u8 {
+        return self.text_name_buffer[0..self.text_name_len];
+    }
+
+    fn setTextName(self: *Transcriber, new: []const u8) void {
+        @memcpy(self.text_name_buffer[0..new.len], new);
+        self.text_name_len = new.len;
+    }
+
+    fn setName(self: *Transcriber, new: []const u8) void {
         @memcpy(self.name_buffer[0..new.len], new);
         self.name_len = new.len;
+    }
+
+    /// The recording got a new name: its text goes there, unless that has a name of its own.
+    pub fn rename(self: *Transcriber, new: []const u8) void {
+        if (std.mem.eql(u8, self.textName(), self.lastName())) self.setTextName(new);
+        self.setName(new);
     }
 
     fn msOf(self: *const Transcriber, frame: usize) u64 {
@@ -114,10 +155,27 @@ pub const Transcriber = struct {
         return @intCast(@min(99, self.done_ms * 100 / @max(1, self.info.durationMs())));
     }
 
+    /// What the file gets: what was there when the work went on, and the sentences since then.
+    fn fileText(self: *Transcriber) ![]const u8 {
+        var writer: std.Io.Writer = .fixed(self.file_text[self.kept_len..]);
+        try self.transcript.formatFrom(self.kept_count, &writer);
+        return self.file_text[0 .. self.kept_len + writer.end];
+    }
+
     fn save(self: *Transcriber) void {
-        recordings.saveTranscript(self.io, self.folder(), self.name_buffer[0..self.name_len], &self.transcript, &self.file_text) catch {
-            self.save_failed = true;
+        self.unsaved = true;
+        const text = self.fileText() catch return;
+        const saved = recordings.saveText(self.io, self.folder(), self.textName(), text, self.seen) catch |err| {
+            if (err != error.TextChanged) return;
+            var buffer: [recordings.max_name]u8 = undefined;
+            self.setTextName(recordings.saveTextBeside(self.io, self.folder(), self.lastName(), text, &buffer) catch return);
+            self.seen = recordings.versionOf(text);
+            self.moved = true;
+            self.unsaved = false;
+            return;
         };
+        self.seen = saved;
+        self.unsaved = false;
     }
 
     /// Saves how far the work has come, unless a whole transcript is there or nothing is new.
@@ -132,9 +190,12 @@ pub const Transcriber = struct {
         self.file = null;
     }
 
-    /// Stops the work and keeps what has come of it.
+    /// Stops the work and keeps what has come of it. Tries again to save a text that is only here.
     pub fn stop(self: *Transcriber) void {
-        if (self.file == null) return;
+        if (self.file == null) {
+            if (self.unsaved) self.save();
+            return;
+        }
         self.transcript.finish(@intCast(self.done_ms));
         self.savePart();
         self.close();
@@ -143,12 +204,23 @@ pub const Transcriber = struct {
     /// Stops the work and saves nothing, as for a recording that is deleted.
     pub fn abandon(self: *Transcriber) void {
         self.close();
+        self.unsaved = false;
+        self.moved = false;
+    }
+
+    /// The text goes to the end of the recording.
+    fn finishWhole(self: *Transcriber) speeches.Outcome {
+        self.transcript.unfinished_ms = null;
+        self.save();
+        self.close();
+        return .done;
     }
 
     fn startPiece(self: *Transcriber, first: usize) ?speeches.Outcome {
         self.piece_first = first;
         self.piece_end = pieceEnd(self.io, self.file.?, self.info, first, self.longest_ms);
         self.parsed = 0;
+        self.heard = 0;
         const outcome = self.speech.start(.{ .file = self.file.?, .info = self.info, .first = first, .frames = self.piece_end - first }) orelse return null;
         self.stop();
         return outcome;
@@ -157,17 +229,22 @@ pub const Transcriber = struct {
     pub const Options = struct {
         /// Try although the memory is probably too small.
         insist: bool = false,
-        /// An unfinished transcript to go on with.
+        /// An unfinished transcript to go on with, and the text of its file.
         unfinished: ?*const transcripts.Transcript = null,
+        text: []const u8 = "",
         /// A whole transcript is there, which only a whole one may replace.
         keeps_old: bool = false,
+        /// Which text the user saw. Another one isn't replaced.
+        seen: ?recordings.Version = null,
     };
 
     /// Starts the work on a recording, in place of any other. Returns an outcome at once when it
-    /// can't start.
+    /// can't start, or when nothing is left to do. A text of the work before that is only here is
+    /// lost, so stop that first and look.
     pub fn start(self: *Transcriber, folder_path: []const u8, wanted: []const u8, options: Options) ?speeches.Outcome {
         self.stop();
-        self.save_failed = false;
+        self.unsaved = false;
+        self.moved = false;
         if (self.speech.prepare(options.insist)) |outcome| return outcome;
         var path: [Dir.max_path_bytes]u8 = undefined;
         const file = Dir.cwd().openFile(self.io, recordings.pathOf(folder_path, wanted, ".wav", &path) catch return .failed, .{}) catch return .failed;
@@ -183,62 +260,107 @@ pub const Transcriber = struct {
         self.file = file;
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);
         self.folder_len = folder_path.len;
-        self.rename(wanted);
+        self.setName(wanted);
+        self.setTextName(wanted);
         self.keeps_old = options.keeps_old;
+        self.seen = options.seen;
+        self.kept_len = 0;
+        self.kept_count = 0;
         self.speech.elapsed_ms = 0;
         self.transcript = .{};
         self.done_ms = 0;
         if (options.unfinished) |text| {
             self.transcript = text.*;
             self.done_ms = @min(text.unfinished_ms orelse 0, self.info.durationMs());
+            self.kept_len = transcripts.withoutMark(options.text, &self.file_text).len;
+            self.kept_count = text.count;
         }
         self.started_ms = self.done_ms;
+        // It was stopped just before its end, and the program can't read a piece without sound.
+        if (options.unfinished != null and self.done_ms >= self.info.durationMs()) return self.finishWhole();
         return self.startPiece(@min(self.info.frames(), @as(usize, @intCast(self.done_ms * self.info.rate / 1000))));
     }
 
-    /// Reads the segments that the program has written since the last time. Its times count from the
-    /// start of the piece.
-    fn readSegments(self: *Transcriber) void {
+    /// Adds a line of the program to the text. False when it isn't a timed segment. Its times count
+    /// from the start of the piece.
+    fn addLine(self: *Transcriber, line: []const u8) bool {
+        var segment = transcripts.parseSegment(line) orelse return false;
         const start_ms: u32 = @intCast(self.msOf(self.piece_first));
         const end_ms: u32 = @intCast(self.msOf(self.piece_end));
+        // The program fills a short piece up with silence, so a time can lie past its end.
+        segment.start_ms = @min(segment.start_ms +| start_ms, end_ms);
+        segment.end_ms = @min(segment.end_ms +| start_ms, end_ms);
+        self.transcript.addSegment(segment);
+        self.done_ms = @max(self.done_ms, segment.end_ms);
+        self.heard += 1;
+        return true;
+    }
+
+    /// Reads the lines that the program has written since the last time.
+    fn readLines(self: *Transcriber) void {
         while (std.mem.indexOfScalarPos(u8, self.speech.text(), self.parsed, '\n')) |line_end| {
             const line = self.speech.text()[self.parsed..line_end];
             self.parsed = line_end + 1;
-            var segment = transcripts.parseSegment(line) orelse continue;
-            // The program fills a short piece up with silence, so a time can lie past its end.
-            segment.start_ms = @min(segment.start_ms +| start_ms, end_ms);
-            segment.end_ms = @min(segment.end_ms +| start_ms, end_ms);
-            self.transcript.addSegment(segment);
-            self.done_ms = @max(self.done_ms, segment.end_ms);
+            _ = self.addLine(line);
         }
+    }
+
+    /// Reads the last line of a program that has ended, which may have no end. What it is short of
+    /// can't be told when it isn't a segment.
+    fn lastProblem(self: *Transcriber) ?speeches.Outcome {
+        if (self.speech.is_cut) return .incomplete;
+        const last = std.mem.trim(u8, self.speech.text()[self.parsed..], " \t\r\n");
+        self.parsed = self.speech.text().len;
+        if (last.len > 0 and !self.addLine(last)) return .incomplete;
+        if (self.heard > 0) return null;
+        // For silence the program writes a timed line that says so, or nothing at all. Other words, or
+        // an end before all of the sound, are a failure that it didn't report.
+        const said = std.mem.trim(u8, self.speech.text(), " \t\r\n");
+        return if (said.len > 0 or !self.speech.has_all) .failed else null;
+    }
+
+    /// Ends the work where the transcript has no more room. It goes up to its last whole sentence.
+    fn endFull(self: *Transcriber) speeches.Outcome {
+        self.transcript.open_from = null;
+        const count = self.transcript.count;
+        self.done_ms = if (count > 0) self.transcript.sentences[count - 1].end_ms else self.started_ms;
+        self.stop();
+        return .too_long;
     }
 
     /// Goes on with the work. Returns an outcome once it has ended.
     pub fn poll(self: *Transcriber, elapsed_ms: u32) ?speeches.Outcome {
         const outcome = self.speech.poll(elapsed_ms);
         if (self.file == null) return outcome;
-        self.readSegments();
-        const ended = outcome orelse return null;
-        if (ended != .done) {
+        self.readLines();
+        const problem = if (outcome == .done) self.lastProblem() else outcome;
+        if (self.transcript.is_full) return self.endFull();
+        if (problem) |reason| {
             self.stop();
-            return ended;
+            return reason;
         }
+        if (outcome == null) return null;
         self.done_ms = self.msOf(self.piece_end);
         self.transcript.finish(@intCast(self.done_ms));
+        if (self.transcript.is_full) return self.endFull();
         if (self.piece_end < self.info.frames()) {
             self.savePart();
             return self.startPiece(self.piece_end);
         }
-        self.transcript.unfinished_ms = null;
-        self.save();
-        self.close();
-        return .done;
+        // Words are worth more than nothing, whatever the program says now.
+        if (self.keeps_old and self.transcript.count == 0) {
+            self.close();
+            return .silent;
+        }
+        return self.finishWhole();
     }
 };
 
 var test_transcriber: Transcriber = undefined;
 var test_transcript: transcripts.Transcript = .{};
+var test_version: ?recordings.Version = null;
 var test_text: [transcripts.max_file]u8 = undefined;
+var test_text_len: usize = 0;
 
 /// A folder with a recording of ten seconds, "talk", that is loud but for a quiet moment around
 /// 2.8 s, and with a stand-in for whisper-cli that writes a sentence for each piece.
@@ -281,8 +403,25 @@ const TestTalk = struct {
         });
     }
 
+    /// Reads the transcript, as the app does before it goes on with one. False when there is none.
     fn load(self: *const TestTalk) bool {
-        return recordings.loadTranscript(std.testing.io, self.folder(), "talk", &test_transcript, &test_text);
+        const loaded = recordings.loadText(std.testing.io, self.folder(), "talk", &test_transcript, &test_text);
+        test_version = loaded.version;
+        test_text_len = loaded.text.len;
+        return loaded.kind == .transcript;
+    }
+
+    fn goOn(self: *const TestTalk) ?speeches.Outcome {
+        return test_transcriber.start(self.folder(), "talk", .{ .unfinished = &test_transcript, .text = test_text[0..test_text_len], .seen = test_version });
+    }
+
+    fn writeText(self: *const TestTalk, name: []const u8, text: []const u8) !void {
+        try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = text });
+    }
+
+    fn expectText(self: *const TestTalk, name: []const u8, wanted: []const u8) !void {
+        var read: [512]u8 = undefined;
+        try std.testing.expectEqualStrings(wanted, try self.directory.dir.readFile(std.testing.io, name, &read));
     }
 };
 
@@ -363,7 +502,7 @@ test "work that is stopped keeps its text, and goes on from there" {
     try std.testing.expectEqualStrings("Two and", test_transcript.sentenceText(1));
     // The rest comes after it.
     try talk.setScript(says_length);
-    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .unfinished = &test_transcript }));
+    try std.testing.expectEqual(null, talk.goOn());
     try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
     try std.testing.expect(talk.load());
     try std.testing.expectEqual(null, test_transcript.unfinished_ms);
@@ -385,9 +524,9 @@ test "a failure keeps what was there, and a whole transcript is only replaced by
     ;
     try talk.init(fails_later);
     defer talk.directory.cleanup();
-    test_transcript.parse(transcripts.sample);
-    try recordings.saveTranscript(std.testing.io, talk.folder(), "talk", &test_transcript, &test_text);
-    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true }));
+    try recordings.saveSample(talk.folder(), "talk");
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true, .seen = test_version }));
     try std.testing.expectEqual(speeches.Outcome.stopped, try waitForEnd());
     try std.testing.expect(talk.load());
     try std.testing.expectEqual(3, test_transcript.count);
@@ -405,6 +544,173 @@ test "a failure keeps what was there, and a whole transcript is only replaced by
     test_transcriber.abandon();
     try std.testing.expect(!talk.load());
     try std.testing.expectEqual(speeches.Outcome.failed, test_transcriber.start(talk.folder(), "gone", .{}).?);
+}
+
+test "a text that comes or changes while the work goes on stays, and the new one goes beside it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  Whole.'\n");
+    defer talk.directory.cleanup();
+    // One recording is one piece here.
+    test_transcriber.longest_ms = 10_000;
+    const whole = "[00:00:00.000 --> 00:00:02.000]  Whole.\n";
+    // It came before the first save.
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    try talk.writeText("talk.txt", "Personal notes.\n");
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try std.testing.expect(test_transcriber.moved and !test_transcriber.unsaved);
+    try std.testing.expectEqualStrings("talk-2", test_transcriber.textName());
+    try talk.expectText("talk.txt", "Personal notes.\n");
+    try talk.expectText("talk-2.txt", whole);
+    // It is a transcript that the user corrects after choosing to write it again.
+    try talk.writeText("talk.txt", transcripts.sample);
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true, .seen = test_version }));
+    try talk.writeText("talk.txt", transcripts.sample ++ "Corrected.\n");
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try talk.expectText("talk.txt", transcripts.sample ++ "Corrected.\n");
+    try talk.expectText("talk-3.txt", whole);
+    // The version that was seen is replaced.
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true, .seen = test_version }));
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try std.testing.expect(!test_transcriber.moved);
+    try talk.expectText("talk.txt", whole);
+}
+
+test "a text that changes between two pieces stays too" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    try talk.init(says_length);
+    defer talk.directory.cleanup();
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    while (!talk.load()) {
+        try std.testing.expectEqual(null, test_transcriber.poll(5));
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    try talk.writeText("talk.txt", "Personal notes.\n");
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try talk.expectText("talk.txt", "Personal notes.\n");
+    try std.testing.expect(recordings.loadText(std.testing.io, talk.folder(), "talk-2", &test_transcript, &test_text).kind == .transcript);
+    try std.testing.expectEqualStrings("It has 2851 ms.", test_transcript.sentenceText(0));
+    try std.testing.expectEqual(null, test_transcript.unfinished_ms);
+}
+
+test "work that goes on keeps the lines of the user" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  End.'\n");
+    defer talk.directory.cleanup();
+    test_transcriber.longest_ms = 10_000;
+    const start = "At the river\n[00:00:00.000 --> 00:00:02.000]  One, corrected.\nIt was loud here.\n[00:00:02.000 --> 00:00:04.000]  Two.\n";
+    try talk.writeText("talk.txt", start ++ "[Unfinished] The text goes up to 00:00:04.000.\nAsk Ada");
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, talk.goOn());
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    try talk.expectText("talk.txt", start ++ "Ask Ada\n[00:00:04.000 --> 00:00:06.000]  End.\n");
+    // One that was stopped just before its end needs no program.
+    try talk.setScript("#!/bin/sh\nexit 9\n");
+    try talk.writeText("talk.txt", start ++ "[Unfinished] The text goes up to 00:00:10.000.\n");
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(speeches.Outcome.done, talk.goOn().?);
+    try talk.expectText("talk.txt", start);
+}
+
+test "an incomplete text never replaces a whole one, and silence is told from a failure" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var talk: TestTalk = undefined;
+    try talk.init("");
+    defer talk.directory.cleanup();
+    test_transcriber.longest_ms = 10_000;
+    const reads = "#!/bin/sh\ncat > /dev/null\n";
+    const Case = struct {
+        script: []const u8,
+        outcome: speeches.Outcome,
+        /// What a first transcript has then. Null without a file.
+        first: ?[]const u8,
+    };
+    for ([_]Case{
+        // A last line without its end counts.
+        .{ .script = reads ++ "printf '[00:00:00.000 --> 00:00:02.000]  Whole.'\n", .outcome = .done, .first = "[00:00:00.000 --> 00:00:02.000]  Whole.\n" },
+        // Cut inside a line. What came before it is kept.
+        .{ .script = reads ++ "printf '[00:00:00.000 --> 00:00:02.000]  One.\\n[00:00:02.000 --> 00'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
+        // More than the memory for the output.
+        .{ .script = reads ++ "echo '[00:00:00.000 --> 00:00:02.000]  One.'\nhead -c 70000 /dev/zero | tr '\\0' '\\n'\necho '[00:00:02.000 --> 00:00:04.000]  Two.'\n", .outcome = .incomplete, .first = "[00:00:00.000 --> 00:00:02.000]  One.\n[Unfinished] The text goes up to 00:00:02.000.\n" },
+        // Other words than a transcript, and an end before the sound was read.
+        .{ .script = reads ++ "echo 'usage: whisper-cli'\n", .outcome = .failed, .first = null },
+        .{ .script = "#!/bin/sh\nexec 0<&-\nsleep 0.1\n", .outcome = .failed, .first = null },
+        // Silence is an empty text, and no reason to drop words.
+        .{ .script = reads ++ "echo '[00:00:00.000 --> 00:00:10.000]  [BLANK_AUDIO]'\n", .outcome = .done, .first = "" },
+        .{ .script = reads, .outcome = .done, .first = "" },
+    }) |case| {
+        try talk.setScript(case.script);
+        talk.directory.dir.deleteFile(io, "talk.txt") catch {};
+        try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+        try std.testing.expectEqual(case.outcome, try waitForEnd());
+        if (case.first) |wanted| try talk.expectText("talk.txt", wanted) else try std.testing.expect(!talk.load());
+        // The same over a text that the user has corrected.
+        try talk.writeText("talk.txt", transcripts.sample);
+        try std.testing.expect(talk.load());
+        try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true, .seen = test_version }));
+        const is_empty = if (case.first) |wanted| wanted.len == 0 else false;
+        try std.testing.expectEqual(if (is_empty) speeches.Outcome.silent else case.outcome, try waitForEnd());
+        try talk.expectText("talk.txt", if (case.outcome == .done and !is_empty) case.first.? else transcripts.sample);
+    }
+}
+
+test "a transcript that is full keeps its whole sentences, and says where it ends" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\ncat > /dev/null\nyes '[00:00:01.000 --> 00:00:02.000]  Yes.' | head -n 1026\n");
+    defer talk.directory.cleanup();
+    test_transcriber.longest_ms = 10_000;
+    try talk.writeText("talk.txt", transcripts.sample);
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{ .keeps_old = true, .seen = test_version }));
+    try std.testing.expectEqual(speeches.Outcome.too_long, try waitForEnd());
+    try talk.expectText("talk.txt", transcripts.sample);
+    try talk.directory.dir.deleteFile(std.testing.io, "talk.txt");
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    try std.testing.expectEqual(speeches.Outcome.too_long, try waitForEnd());
+    try std.testing.expect(talk.load());
+    try std.testing.expectEqual(transcripts.max_sentences, test_transcript.count);
+    try std.testing.expectEqual(2000, test_transcript.unfinished_ms.?);
+}
+
+test "a recording that gets shorter ends the work, and isn't taken for silence" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\ncat > /dev/null\n");
+    defer talk.directory.cleanup();
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    const file = try talk.directory.dir.openFile(io, "talk.wav", .{ .mode = .read_write });
+    try file.setLength(io, 2000);
+    file.close(io);
+    try std.testing.expectEqual(speeches.Outcome.unreadable, try waitForEnd());
+    try std.testing.expect(!test_transcriber.speech.isRunning() and !talk.load());
+}
+
+test "a text that can't be saved stays in memory, and stop tries again" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var talk: TestTalk = undefined;
+    try talk.init("#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  Whole.'\nsleep 0.3\n");
+    defer talk.directory.cleanup();
+    test_transcriber.longest_ms = 10_000;
+    try std.testing.expectEqual(null, test_transcriber.start(talk.folder(), "talk", .{}));
+    while (test_transcriber.done_ms == 0) try std.testing.expectEqual(null, test_transcriber.poll(5));
+    var moved: [160]u8 = undefined;
+    const away = try std.fmt.bufPrint(&moved, "{s}-away", .{talk.folder()});
+    try Dir.cwd().rename(talk.folder(), Dir.cwd(), away, io);
+    try std.testing.expectEqual(speeches.Outcome.done, try waitForEnd());
+    test_transcriber.stop();
+    try std.testing.expect(test_transcriber.hasUnsaved("talk") and !test_transcriber.hasUnsaved("other"));
+    try Dir.cwd().rename(away, Dir.cwd(), talk.folder(), io);
+    test_transcriber.stop();
+    try std.testing.expect(!test_transcriber.unsaved);
+    try talk.expectText("talk.txt", "[00:00:00.000 --> 00:00:02.000]  Whole.\n");
 }
 
 test "a piece ends in the quietest moment, and a short rest goes along" {

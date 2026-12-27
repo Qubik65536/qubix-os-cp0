@@ -68,6 +68,27 @@ fn parseUnfinished(line: []const u8) ?u32 {
     return parseTime(trimmed[trimmed.len - 12 ..]);
 }
 
+/// Copies the text of a file without the line that says how far it goes, so that more can follow.
+/// Every other line stays as it is, also what the user wrote between the sentences. The buffer has
+/// room for one byte more than the text.
+pub fn withoutMark(text: []const u8, buffer: []u8) []const u8 {
+    var length: usize = 0;
+    var rest = text;
+    while (rest.len > 0) {
+        const end = if (std.mem.indexOfScalar(u8, rest, '\n')) |at| at + 1 else rest.len;
+        const line = rest[0..end];
+        rest = rest[end..];
+        if (parseUnfinished(std.mem.trimEnd(u8, line, "\n")) != null) continue;
+        @memcpy(buffer[length..][0..line.len], line);
+        length += line.len;
+    }
+    if (length > 0 and buffer[length - 1] != '\n') {
+        buffer[length] = '\n';
+        length += 1;
+    }
+    return buffer[0..length];
+}
+
 /// Whether a file's text is a transcript: one of its lines has times. An empty one is that of a
 /// recording without speech. Anything else is a text of the user, which must not be replaced.
 pub fn isTranscript(text: []const u8) bool {
@@ -183,9 +204,13 @@ pub const Transcript = struct {
             const stop = sentenceStop(text, at, self.text_len - self.open_from.?);
             const end = stop orelse text.len;
             const piece = utf8.cut(text[at..end], max_text - self.text_len);
-            if (piece.len < end - at) self.is_full = true;
             @memcpy(self.text[self.text_len..][0..piece.len], piece);
             self.text_len += piece.len;
+            if (piece.len < end - at) {
+                // It stays open, so that it can be told from a whole one.
+                self.is_full = true;
+                return;
+            }
             if (stop) |place| self.closeSentence(segment.start_ms + @as(u32, @intCast(span * place / text.len)));
             at = end;
         }
@@ -223,7 +248,12 @@ pub const Transcript = struct {
 
     /// Writes the file, one line for each sentence, and how far an unfinished one goes.
     pub fn format(self: *const Transcript, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        for (0..self.count) |index| {
+        return self.formatFrom(0, writer);
+    }
+
+    /// The same from a sentence on, to go after the lines that are in the file already.
+    pub fn formatFrom(self: *const Transcript, first: usize, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (first..self.count) |index| {
             const sentence = self.sentences[index];
             var start: [12]u8 = undefined;
             var end: [12]u8 = undefined;
@@ -390,4 +420,11 @@ test "an unfinished transcript says how far it goes, and a text of the user is t
     writer = .fixed(&buffer);
     try transcript.formatPlain(&writer);
     try std.testing.expectEqualStrings("Pack the camera.\nBring the spare battery.\nCheck the memory card.\n", writer.buffered());
+}
+
+test "a file goes on without its mark, and with every line of the user" {
+    var buffer: [256]u8 = undefined;
+    const text = "At the river\r\n[00:00:00.000 --> 00:00:02.000]  One.\nLoud here.\n[Unfinished] The text goes up to 00:00:02.000.\nAsk Ada";
+    try std.testing.expectEqualStrings("At the river\r\n[00:00:00.000 --> 00:00:02.000]  One.\nLoud here.\nAsk Ada\n", withoutMark(text, &buffer));
+    try std.testing.expectEqualStrings("", withoutMark("[Unfinished] The text goes up to 00:00:02.000.", &buffer));
 }

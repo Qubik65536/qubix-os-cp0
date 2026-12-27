@@ -29,6 +29,14 @@ pub const Outcome = enum {
     /// A signal ended the program, as Linux does when the memory is full.
     stopped,
     failed,
+    /// Some of what the program wrote is missing.
+    incomplete,
+    /// The recording gives less sound than it should.
+    unreadable,
+    /// The transcript has no room for more.
+    too_long,
+    /// The program found no speech where a text with words is.
+    silent,
 };
 
 /// Where the program and the models may be, after the home folder and for all users.
@@ -186,8 +194,14 @@ pub const Speech = struct {
     sound: Sound = undefined,
     /// Bytes of the sound, with its header, that the program has got.
     sent: usize = 0,
+    /// The program got all of the sound.
+    has_all: bool = false,
+    /// The recording gave less sound than its header says.
+    is_short: bool = false,
     output: [max_output]u8 = undefined,
     output_len: usize = 0,
+    /// The program wrote more than that, and the end is lost.
+    is_cut: bool = false,
     /// How long the program has gone on since it closed its output. Null before that.
     ending_ms: ?u32 = null,
     /// How long the program has run, for the screen.
@@ -324,7 +338,10 @@ pub const Speech = struct {
         const model_path = self.model() orelse return .missing_model;
         self.sound = sound;
         self.sent = 0;
+        self.has_all = false;
+        self.is_short = false;
         self.output_len = 0;
+        self.is_cut = false;
         self.ending_ms = null;
         // "-" is standard input. One guess at a time instead of five (-bs 1) takes less time and
         // memory, for a few more mistakes.
@@ -370,13 +387,17 @@ pub const Speech = struct {
                 const at = self.sent - header.len;
                 const wanted = bytes[0..@min(bytes.len, size - at)];
                 const got = self.sound.file.readPositionalAll(self.io, wanted, info.data_start + self.sound.first * frame_size + at) catch 0;
-                // A file cut short meanwhile: silence for the rest.
-                @memset(wanted[got..], 0);
+                // A file cut short meanwhile, or a card that fails. Silence instead would lose words
+                // without a trace.
+                if (got < wanted.len) {
+                    self.is_short = true;
+                    return;
+                }
                 break :piece wanted;
             };
             command.write(piece) catch break;
             self.sent += piece.len;
-        }
+        } else self.has_all = true;
         command.closeInput();
     }
 
@@ -404,9 +425,14 @@ pub const Speech = struct {
         self.elapsed_ms += elapsed_ms;
         if (self.ending_ms != null) return self.end(elapsed_ms);
         self.feed();
+        if (self.is_short) {
+            self.cancel();
+            return .unreadable;
+        }
         const command = &self.command.?;
         while (true) {
-            // Output past the buffer is read and dropped, so that the program never waits.
+            // Output past the buffer is read and dropped, so that the program never waits. Its size
+            // tells that something is missing.
             var spill: [4096]u8 = undefined;
             const room = if (self.output_len < self.output.len) self.output[self.output_len..] else &spill;
             const got = command.read(room) catch {
@@ -414,7 +440,7 @@ pub const Speech = struct {
                 return self.end(0);
             };
             if (got == 0) return null;
-            if (room.ptr != &spill) self.output_len += got;
+            if (room.ptr != &spill) self.output_len += got else self.is_cut = true;
         }
     }
 

@@ -27,6 +27,10 @@ const Transcription = enum {
     empty,
     /// The .txt file of this name is a text of the user.
     other_text,
+    /// Such a text came while this one was written, so the new one is in another file.
+    kept_both,
+    /// The text can't be saved, and is only in the memory.
+    unsaved,
     cancelled,
     // Why it didn't start or didn't end, as speech.zig says.
     missing_program,
@@ -35,6 +39,8 @@ const Transcription = enum {
     bad_model,
     stopped,
     failed,
+    incomplete,
+    unreadable,
 
     fn of(outcome: speeches.Outcome) Transcription {
         return switch (outcome) {
@@ -45,6 +51,9 @@ const Transcription = enum {
             .bad_model => .bad_model,
             .stopped => .stopped,
             .failed => .failed,
+            .incomplete, .too_long => .incomplete,
+            .unreadable => .unreadable,
+            .silent => .empty,
         };
     }
 };
@@ -64,6 +73,8 @@ const live_bars = recordings.outline_bars;
 const click_samples = recordings.rate / 10;
 const seek_ms = 5000;
 const message_ms = 3000;
+/// Characters of a recording's name in a message.
+const message_name_room = 13;
 const visible_entries = 5;
 /// Bars below this level are drawn as a dashed line: silence.
 const quiet_level = 40;
@@ -204,6 +215,11 @@ pub const Recorder = struct {
     outline: [recordings.outline_bars]u8 = @splat(0),
     transcript: transcripts.Transcript = .{},
     transcription: Transcription = .none,
+    /// Which text the file had when it was last read. Only this one may be replaced.
+    version: ?recordings.Version = null,
+    /// Where the new text is when both are kept.
+    beside: [recordings.max_name]u8 = undefined,
+    beside_len: usize = 0,
     selected: usize = 0,
     position_ms: u64 = 0,
     playing: bool = false,
@@ -239,6 +255,11 @@ pub const Recorder = struct {
     name_problem: ?[]const u8 = null,
     message: ?[]const u8 = null,
     message_left_ms: u32 = 0,
+    message_buffer: [160]u8 = undefined,
+    /// The message said that a text isn't saved.
+    told_unsaved: bool = false,
+    /// The last Esc said so too, and the next one leaves without it.
+    may_lose_text: bool = false,
 
     /// Counted for the tests: every take ends saved or discarded.
     saved: usize = 0,
@@ -247,6 +268,8 @@ pub const Recorder = struct {
 
     samples: [16000]i16 = undefined,
     text_buffer: [transcripts.max_file]u8 = undefined,
+    /// How much of it the text of the open recording has, just after that was read.
+    text_len: usize = 0,
 
     pub fn folder(self: *const Recorder) []const u8 {
         return self.folder_buffer[0..self.folder_len];
@@ -265,9 +288,13 @@ pub const Recorder = struct {
         self.target_len = wanted.len;
     }
 
-    /// The text to show: what has come so far while the open recording is written down.
+    /// The text to show: what has come so far while the open recording is written down, and what
+    /// couldn't be saved.
     fn shownText(self: *const Recorder) *const transcripts.Transcript {
-        return if (self.transcription == .running) &self.transcriber.transcript else &self.transcript;
+        return switch (self.transcription) {
+            .running, .unsaved => &self.transcriber.transcript,
+            else => &self.transcript,
+        };
     }
 
     fn say(self: *Recorder, text: []const u8) void {
@@ -284,16 +311,58 @@ pub const Recorder = struct {
     fn loadText(self: *Recorder) void {
         const current = self.name() orelse return;
         self.transcript = .{};
-        self.transcription = switch (recordings.textFileIn(self.io, self.folder(), current)) {
+        const loaded = recordings.loadText(self.io, self.folder(), current, &self.transcript, &self.text_buffer);
+        self.version = loaded.version;
+        self.text_len = loaded.text.len;
+        self.transcription = switch (loaded.kind) {
             .none => .none,
             .other => .other_text,
-            .transcript => if (!recordings.loadTranscript(self.io, self.folder(), current, &self.transcript, &self.text_buffer))
-                .other_text
-            else if (self.transcript.unfinished_ms != null)
+            .transcript => if (self.transcript.unfinished_ms != null)
                 .unfinished
             else if (self.transcript.count > 0) .done else .empty,
         };
         self.selected = @min(self.selected, self.transcript.count -| 1);
+    }
+
+    /// Reads the text again, as another app may have changed it since. False when it has: then the
+    /// user sees it first, and nothing is done to it yet.
+    fn refreshText(self: *Recorder) bool {
+        const seen = self.version;
+        self.loadText();
+        if (std.meta.eql(seen, self.version)) return true;
+        self.say("The text has changed.");
+        return false;
+    }
+
+    /// Says that a text is only in the memory, and of which recording if that isn't the open one.
+    fn sayUnsaved(self: *Recorder) void {
+        self.told_unsaved = true;
+        const current = self.name() orelse "";
+        if (!self.transcriber.hasUnsaved(current)) {
+            var title_buffer: [recordings.max_name]u8 = undefined;
+            var fitted: [4 * message_name_room]u8 = undefined;
+            const label = kit.fit(recordings.title(self.transcriber.lastName(), &title_buffer), message_name_room, .{}, &fitted);
+            return self.say(std.fmt.bufPrint(&self.message_buffer, "Not saved: the text of {s}.", .{label}) catch unreachable);
+        }
+        self.say(if (self.transcription == .running) "The text so far can't be saved." else "The text isn't saved. T tries again.");
+    }
+
+    /// Says that the new text got a file of its own, as another text has the name. False when it
+    /// didn't.
+    fn tellMoved(self: *Recorder) bool {
+        if (!self.transcriber.moved) return false;
+        self.transcriber.moved = false;
+        const current = self.name() orelse "";
+        if (!std.mem.eql(u8, current, self.transcriber.lastName())) {
+            self.say("Another text is there. Both are kept.");
+            return true;
+        }
+        self.loadText();
+        const place = self.transcriber.textName();
+        @memcpy(self.beside[0..place.len], place);
+        self.beside_len = place.len;
+        self.transcription = .kept_both;
+        return true;
     }
 
     /// Opens a recording in Timed Notes.
@@ -307,7 +376,9 @@ pub const Recorder = struct {
         self.position_ms = 0;
         self.selected = 0;
         self.loadText();
-        if (self.transcriber.isBusyWith(wanted)) self.transcription = .running;
+        if (self.transcriber.isBusyWith(wanted)) {
+            self.transcription = .running;
+        } else if (self.transcriber.hasUnsaved(wanted)) self.transcription = .unsaved;
         self.screen = .notes;
     }
 
@@ -337,19 +408,29 @@ pub const Recorder = struct {
     /// down, whose text so far is kept.
     fn startTranscription(self: *Recorder) void {
         const current = self.name() orelse return;
-        if (self.transcription == .other_text) return;
+        if (!self.refreshText() or self.transcription == .other_text) return;
+        // Its text would be lost if the next work took its place.
+        self.transcriber.stop();
+        if (self.transcriber.unsaved) return self.sayUnsaved();
+        if (self.tellMoved() and self.transcription == .kept_both) return;
         // The memory is an estimate, so a second T tries anyway.
         const insist = self.may_insist;
         self.may_insist = false;
         const outcome = self.transcriber.start(self.folder(), current, .{
             .insist = insist,
             .unfinished = if (self.transcription == .unfinished) &self.transcript else null,
+            .text = if (self.transcription == .unfinished) self.text_buffer[0..self.text_len] else "",
             .keeps_old = self.transcription == .done or self.transcription == .empty,
+            .seen = self.version,
         }) orelse {
             self.transcription = .running;
             self.selected = @min(self.selected, self.transcriber.transcript.count -| 1);
             return;
         };
+        if (outcome == .done) {
+            self.transcription = .running;
+            return self.finishTranscription(.done);
+        }
         self.may_insist = outcome == .low_memory;
         self.failTranscription(outcome);
     }
@@ -361,8 +442,14 @@ pub const Recorder = struct {
             self.transcription = .of(outcome);
             return;
         }
+        const keeps_old = self.transcription == .done;
         self.say(switch (outcome) {
             .done => unreachable,
+            // The screen says it already of an empty one.
+            .silent => if (keeps_old) "No speech found: the old text stays." else return,
+            .incomplete => if (keeps_old) "Cut short: the old text stays." else "The text is cut short. T goes on.",
+            .too_long => if (keeps_old) "Too long: the old text stays." else "The end is left out: it is too long.",
+            .unreadable => "The recording can't be read.",
             .missing_program => "There is no speech-to-text program.",
             .missing_model => "There is no speech model.",
             .low_memory => "Memory is short. T tries anyway.",
@@ -374,23 +461,57 @@ pub const Recorder = struct {
 
     fn cancelTranscription(self: *Recorder) void {
         self.transcriber.stop();
+        if (self.transcriber.unsaved) {
+            self.transcription = .unsaved;
+            return self.sayUnsaved();
+        }
+        if (self.tellMoved()) return;
         self.loadText();
         if (self.transcription == .none) self.transcription = .cancelled;
     }
 
-    /// The work has ended, and its text is saved. Shows it if its recording is open.
+    /// The work has ended, and its text is saved if that was possible. Shows it if its recording is
+    /// open.
     fn finishTranscription(self: *Recorder, outcome: speeches.Outcome) void {
         self.list.read(self.io, self.folder());
         self.browse.selected = @min(self.browse.selected, self.list.count -| 1);
         // Only the open recording runs on the screen, and it is the one that has ended.
-        if (self.transcription == .running) {
-            if (outcome == .done) {
-                self.transcript = self.transcriber.transcript;
-                self.transcription = if (self.transcript.count > 0) .done else .empty;
-            } else self.failTranscription(outcome);
+        const is_open = self.transcription == .running;
+        if (self.transcriber.unsaved) {
+            if (is_open) self.transcription = .unsaved;
+            return self.sayUnsaved();
         }
-        if (self.transcriber.save_failed) return self.say("The transcript can't be saved.");
-        if (outcome == .done and self.transcriber.transcript.is_full) self.say("The end is left out: it is too long.");
+        if (self.tellMoved()) return;
+        if (!is_open) {
+            if (outcome == .too_long) self.say("The end is left out: it is too long.");
+            return;
+        }
+        if (outcome != .done) return self.failTranscription(outcome);
+        self.transcript = self.transcriber.transcript;
+        self.version = self.transcriber.seen;
+        self.transcription = if (self.transcript.count > 0) .done else .empty;
+    }
+
+    /// Tries again to save a text that is only in the memory.
+    fn saveAgain(self: *Recorder) void {
+        self.transcriber.stop();
+        if (self.transcriber.unsaved) return self.sayUnsaved();
+        self.list.read(self.io, self.folder());
+        if (self.tellMoved()) return;
+        self.loadText();
+        self.say("The text is saved.");
+    }
+
+    /// Ends the app, and the work with it. A text that can't be saved then holds it back once, as
+    /// nobody would see a message after the end.
+    fn leave(self: *Recorder) kit.Action {
+        self.transcriber.stop();
+        if (self.tellMoved()) return .none;
+        if (!self.transcriber.unsaved or self.may_lose_text) return .quit;
+        self.may_lose_text = true;
+        self.told_unsaved = true;
+        self.say("The text isn't saved. Esc leaves.");
+        return .none;
     }
 
     /// Turns the microphone on. False, with a message, when it can't.
@@ -523,7 +644,7 @@ pub const Recorder = struct {
 
     fn hasLines(self: *const Recorder) bool {
         const has_text = switch (self.transcription) {
-            .running, .done, .unfinished => true,
+            .running, .done, .unfinished, .unsaved => true,
             else => false,
         };
         return has_text and self.shownText().count > 0;
@@ -602,7 +723,7 @@ pub const Recorder = struct {
         const wanted = self.targetName();
         const is_open = if (self.name()) |current| std.mem.eql(u8, current, wanted) else false;
         if (is_open) self.stopPlaying();
-        if (self.transcriber.isBusyWith(wanted)) self.transcriber.abandon();
+        if (self.transcriber.isBusyWith(wanted) or self.transcriber.hasUnsaved(wanted)) self.transcriber.abandon();
         recordings.delete(self.io, self.folder(), wanted) catch {
             if (is_open) self.loadText();
             return self.say("The recording can't be deleted.");
@@ -642,12 +763,12 @@ pub const Recorder = struct {
             self.name_problem = if (err == error.PathAlreadyExists) "That name is taken." else "The recording can't be renamed.";
             return;
         };
-        if (self.transcriber.isBusyWith(old)) self.transcriber.rename(wanted);
+        if (self.transcriber.isBusyWith(old) or self.transcriber.hasUnsaved(old)) self.transcriber.rename(wanted);
         if (self.name()) |current| if (std.mem.eql(u8, current, old)) {
             @memcpy(self.name_buffer[0..wanted.len], wanted);
             self.name_len = wanted.len;
             // A text of the user may have had the old name.
-            if (self.transcription == .other_text) self.loadText();
+            if (self.transcription == .other_text or self.transcription == .kept_both) self.loadText();
         };
         self.list.read(self.io, self.folder());
         const place = self.list.find(wanted) orelse 0;
@@ -666,7 +787,7 @@ pub const Recorder = struct {
 
     fn handleNotesKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
         if (event.is(.esc)) {
-            if (self.transcription != .running) return .quit;
+            if (self.transcription != .running) return self.leave();
             self.cancelTranscription();
             return .none;
         }
@@ -684,9 +805,13 @@ pub const Recorder = struct {
         if (isKey(event, 'd', null)) self.askDelete(current);
         if (isKey(event, 't', null)) switch (self.transcription) {
             .running => {},
-            // It takes long, and the user may have corrected the text.
-            .done => if (self.may_insist) self.startTranscription() else self.ask(.transcribe_again, "Write the text again? The new one replaces it.", "Again"),
-            else => self.startTranscription(),
+            .unsaved => self.saveAgain(),
+            else => if (self.refreshText()) {
+                // It takes long, and the user may have corrected the text.
+                if (self.transcription == .done and !self.may_insist) {
+                    self.ask(.transcribe_again, "Write the text again? The new one replaces it.", "Again");
+                } else self.startTranscription();
+            },
         };
         if (event.is(.enter)) {
             if (self.playing) {
@@ -709,7 +834,7 @@ pub const Recorder = struct {
             .select => {},
             .confirm => |index| self.open(self.list.entries[index].name()),
             .cancel => {
-                if (self.name() == null) return .quit;
+                if (self.name() == null) return self.leave();
                 self.screen = .notes;
             },
         }
@@ -747,6 +872,7 @@ pub const Recorder = struct {
             .repeat => if (!moves(event)) return .none,
             .press => {},
         }
+        if (!event.is(.esc)) self.may_lose_text = false;
         // Ctrl+C copies, and C alone goes forward.
         if (event.ctrl or event.alt) {
             if (event.ctrl and !event.alt and isKey(event, 'c', null) and self.screen == .notes) self.copyText();
@@ -812,6 +938,8 @@ pub const Recorder = struct {
             }
         }
         if (self.transcriber.poll(elapsed_ms)) |outcome| self.finishTranscription(outcome);
+        // Also while the work goes on, as each piece is saved.
+        if (!self.transcriber.unsaved) self.told_unsaved = false else if (!self.told_unsaved) self.sayUnsaved();
     }
 
     /// Saves a take that is running and stops the programs, when the app ends.
@@ -922,6 +1050,10 @@ pub const Recorder = struct {
             .bad_model => .{ "The speech model can't be read.", "Its download may be cut short. Copy it again, then press T." },
             .stopped => .{ "The speech program was stopped.", "Maybe the memory was full. Take a smaller model, or press T." },
             .failed => .{ "The transcription failed.", "Press T to try again." },
+            .incomplete => .{ "The transcription was cut short.", "Part of the text is missing. Press T to try again." },
+            .unreadable => .{ "The recording can't be read.", "Press T to try again." },
+            .kept_both => .{ "Another text has this name.", ui.print("It stays as it is. The new one is in {s}.txt.", .{self.beside[0..self.beside_len]}) },
+            .unsaved => .{ "The text isn't saved.", "Press T to try again." },
             .cancelled => .{ "The transcription is cancelled.", "Press T to start it again." },
         };
         const state = ui.emptyState(message[0], .{ .detail = message[1] }).grow();
@@ -944,7 +1076,7 @@ pub const Recorder = struct {
             .unfinished => @min(99, @as(u64, self.transcript.unfinished_ms orelse 0) * 100 / @max(1, self.duration_ms)),
             else => null,
         };
-        const status: ?[]const u8 = if (part) |percent| ui.print("Text {d}%", .{percent}) else null;
+        const status: ?[]const u8 = if (part) |percent| ui.print("Text {d}%", .{percent}) else if (self.transcription == .unsaved) "Not Saved" else null;
         ui.add(.{
             heading(ui, titleText(ui, current), status, times, .text),
             ui.paint(self, drawOutline).height(outline_height).fillWidth().background(.tile),
@@ -1018,6 +1150,7 @@ pub const Recorder = struct {
         if (self.transcription != .running and self.transcription != .other_text) ui.help(&.{.{ .key = "T", .action = switch (self.transcription) {
             .unfinished => "Go On Transcribing",
             .done => "Transcribe Again",
+            .unsaved => "Save the Text",
             else => "Transcribe",
         } }});
         ui.help(if (self.hasLines())
@@ -1157,7 +1290,7 @@ test "a take is recorded, saved and played by sentence" {
 
     // A transcript arrives: here, written by hand.
     recorder.transcript.parse(transcripts.sample);
-    try recordings.saveTranscript(std.testing.io, recorder.folder(), recorder.name().?, &recorder.transcript, &recorder.text_buffer);
+    try recordings.saveSample(recorder.folder(), recorder.name().?);
     _ = press(recorder, .{ .character = 'b' });
     try std.testing.expectEqual(Screen.list, recorder.screen);
     try std.testing.expect(recorder.list.entries[0].has_transcript);
@@ -1426,13 +1559,10 @@ fn addRecordings(recorder: *Recorder, names: []const []const u8) !void {
         for (0..9) |_| try take.append(&second);
         var saved: [recordings.max_name]u8 = undefined;
         _ = try take.save(&saved);
-        test_transcript.parse(transcripts.sample);
-        try recordings.saveTranscript(std.testing.io, recorder.folder(), each, &test_transcript, &recorder.text_buffer);
+        try recordings.saveSample(recorder.folder(), each);
     }
     recorder.reopen();
 }
-
-var test_transcript: transcripts.Transcript = .{};
 
 fn typeText(recorder: *Recorder, text: []const u8) void {
     for (text) |character| tap(recorder, character);
@@ -1684,6 +1814,149 @@ test "short memory is told, a second T tries anyway, and a text of the user stay
     try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
     var read: [32]u8 = undefined;
     try std.testing.expectEqualStrings("Milk, bread.\n", try Dir.cwd().readFile(io, text_path, &read));
+}
+
+/// A recorder with a stand-in for the speech program, which writes one sentence.
+fn startSpeaking(directory: *const std.testing.TmpDir, buffer: []u8, program: []u8, script: []const u8) !*Recorder {
+    const recorder = try startEmpty(directory, buffer);
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = "whisper", .data = script, .flags = .{ .permissions = .executable_file } });
+    recorder.transcriber.speech.configure(.{ .program = try std.fmt.bufPrint(program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), .model = "build.zig", .memory = "/no/such/file" });
+    return recorder;
+}
+
+fn waitForText(recorder: *Recorder) !void {
+    for (0..2000) |_| {
+        recorder.tick(10);
+        if (recorder.transcriber.name() == null) return;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    return error.NeverEnded;
+}
+
+const says_whole = "#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  Whole.'\nsleep 0.2\n";
+
+/// Checks the message, and that it fits in the line over the screen.
+fn expectMessage(recorder: *const Recorder, wanted: []const u8) !void {
+    try std.testing.expectEqualStrings(wanted, recorder.message orelse return error.NoMessage);
+    try std.testing.expect(kit.cells(wanted) <= 37);
+}
+
+test "notes of the user beside a recording stay, before T and after it" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    var program: [256]u8 = undefined;
+    const recorder = try startSpeaking(&directory, &buffer, &program, says_whole);
+    try addRecordings(recorder, &.{"a"});
+    try directory.dir.deleteFile(io, "recordings/a.txt");
+    recorder.open("a");
+    try std.testing.expectEqual(Transcription.none, recorder.transcription);
+    // Another app writes them while the recording is open.
+    try directory.dir.writeFile(io, .{ .sub_path = "recordings/a.txt", .data = "Personal notes.\n" });
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
+    try std.testing.expect(!recorder.transcriber.speech.isRunning());
+    // Or while the program works.
+    try directory.dir.deleteFile(io, "recordings/a.txt");
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    try directory.dir.writeFile(io, .{ .sub_path = "recordings/a.txt", .data = "Personal notes.\n" });
+    try waitForText(recorder);
+    try std.testing.expectEqual(Transcription.kept_both, recorder.transcription);
+    try std.testing.expectEqualStrings("a-2", recorder.beside[0..recorder.beside_len]);
+    var read: [128]u8 = undefined;
+    try std.testing.expectEqualStrings("Personal notes.\n", try directory.dir.readFile(io, "recordings/a.txt", &read));
+    try std.testing.expectEqualStrings("[00:00:00.000 --> 00:00:02.000]  Whole.\n", try directory.dir.readFile(io, "recordings/a-2.txt", &read));
+    // The list doesn't call them a transcript.
+    try std.testing.expect(!recorder.list.entries[0].has_transcript);
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
+    // A text that changed since it was shown is shown first, and T then asks.
+    try directory.dir.writeFile(io, .{ .sub_path = "recordings/a.txt", .data = transcripts.sample });
+    recorder.open("a");
+    try directory.dir.writeFile(io, .{ .sub_path = "recordings/a.txt", .data = "[00:00:00.000 --> 00:00:02.000]  Corrected.\n" });
+    tap(recorder, 't');
+    try std.testing.expectEqual(null, recorder.asked);
+    try expectMessage(recorder, "The text has changed.");
+    try std.testing.expectEqualStrings("Corrected.", recorder.shownText().sentenceText(0));
+    tap(recorder, 't');
+    try std.testing.expectEqual(.transcribe_again, recorder.asked.?);
+}
+
+test "a text that can't be saved says so on Esc, for another recording and at the end" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    var program: [256]u8 = undefined;
+    const recorder = try startSpeaking(&directory, &buffer, &program, "#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  First words.'\nexec sleep 20\n");
+    try addRecordings(recorder, &.{ "2026-12-20-140700", "b" });
+    try directory.dir.deleteFile(io, "recordings/2026-12-20-140700.txt");
+    try directory.dir.deleteFile(io, "recordings/b.txt");
+    recorder.open("2026-12-20-140700");
+    tap(recorder, 't');
+    for (0..2000) |_| {
+        if (recorder.hasLines()) break;
+        recorder.tick(10);
+        io.sleep(.fromMilliseconds(2), .awake) catch {};
+    } else return error.NoText;
+    try directory.dir.rename("recordings", directory.dir, "away", io);
+    try std.testing.expectEqual(kit.Action.none, press(recorder, .{ .named = .esc }));
+    try std.testing.expectEqual(Transcription.unsaved, recorder.transcription);
+    try expectMessage(recorder, "The text isn't saved. T tries again.");
+    // It still shows, and T tries again.
+    try std.testing.expectEqualStrings("First words.", recorder.shownText().sentenceText(0));
+    recorder.message = null;
+    tap(recorder, 't');
+    try expectMessage(recorder, "The text isn't saved. T tries again.");
+    // Another recording can't take its place.
+    recorder.open("b");
+    tap(recorder, 't');
+    try expectMessage(recorder, "Not saved: the text of Dec 20, 14:07.");
+    try std.testing.expect(!recorder.transcriber.speech.isRunning());
+    // Leaving takes a second Esc, and another key takes the first one back.
+    try std.testing.expectEqual(kit.Action.none, press(recorder, .{ .named = .esc }));
+    try expectMessage(recorder, "The text isn't saved. Esc leaves.");
+    tap(recorder, 's');
+    try std.testing.expectEqual(kit.Action.none, press(recorder, .{ .named = .esc }));
+    // The folder is back.
+    try directory.dir.rename("away", directory.dir, "recordings", io);
+    recorder.open("2026-12-20-140700");
+    try std.testing.expectEqual(Transcription.unsaved, recorder.transcription);
+    tap(recorder, 't');
+    try expectMessage(recorder, "The text is saved.");
+    try std.testing.expectEqual(Transcription.unfinished, recorder.transcription);
+    try std.testing.expectEqual(2000, recorder.transcript.unfinished_ms.?);
+    try std.testing.expectEqual(kit.Action.quit, press(recorder, .{ .named = .esc }));
+}
+
+test "a text that is cut short never replaces a whole one, and says so" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    var program: [256]u8 = undefined;
+    const recorder = try startSpeaking(&directory, &buffer, &program, "#!/bin/sh\ncat > /dev/null\nprintf '[00:00:00.000 --> 00:00:02.000]  One.\\n[00:00'\n");
+    try addRecordings(recorder, &.{"a"});
+    tap(recorder, 't');
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    try waitForText(recorder);
+    try std.testing.expectEqual(Transcription.done, recorder.transcription);
+    try expectMessage(recorder, "Cut short: the old text stays.");
+    try std.testing.expectEqual(3, recorder.transcript.count);
+    // Without an old one, what came is kept and T goes on from there.
+    try directory.dir.deleteFile(io, "recordings/a.txt");
+    recorder.open("a");
+    tap(recorder, 't');
+    try waitForText(recorder);
+    try std.testing.expectEqual(Transcription.unfinished, recorder.transcription);
+    try expectMessage(recorder, "The text is cut short. T goes on.");
 }
 
 test "all of a long sentence shows, and its neighbours where there is room" {
