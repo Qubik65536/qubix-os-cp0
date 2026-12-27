@@ -787,7 +787,7 @@ somewhere, and not whether the processor has stopped. When only another light is
 
 **You need** a second CardputerZero with the same version of Qubix OS. For the radio both need the same cap, **with the antenna**, and for infrared you need no cap. Each step stands alone. [The guide](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md) says how to host and how to join.
 
-**Prepare for steps 4 to 6 and 8:** They send, so read [Before It Sends](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) first. Put both devices on a table with the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap), and keep your head and body at least 20 cm away from it. That is a precaution and no tested distance. Check whether you may send with this cap where you are: the calculation in Messages is no approval. If you aren't sure, do only the other steps, which need no cap. Then open Messages on both devices and confirm your region. The game sends with the power of a private channel.
+**Prepare for steps 4 to 6, 8 and 9:** They send, so read [Before It Sends](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) first. Put both devices on a table with the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap), and keep your head and body at least 20 cm away from it. That is a precaution and no tested distance. Check whether you may send with this cap where you are: the calculation in Messages is no approval. If you aren't sure, do only the other steps, which need no cap. Then open Messages on both devices and confirm your region. The game sends with the power of a private channel.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
@@ -798,7 +798,8 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 5 | Type a wrong code on the guest. | It says that nobody has answered. The host still waits. | |
 | 6 | Do step 4 with the CC1101 cap on both. | It works too, but slower. A device sends its next plan at the earliest 8.2 seconds after the last one in Europe, and 3.3 seconds elsewhere. A busy channel and repeats add to that. What you see is something else, as you also plan and watch the round: note how long the game itself says that it waits. | |
 | 7 | Play three rounds over **Infrared**, half a metre apart. Then try one metre, two and three. | Both show the same rounds. Note the largest distance, and which side of the device has to point at the other one. | |
-| 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The other player reads that you have left. The text goes out, so the game has let go of the radio. | |
+| 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The text goes out, so the game has let go of the radio. The other player reads that you have left. If the radio had to be silent just then, they read after two minutes at most that no plan came. Note which it was, and after how long. | |
+| 9 | On the guest turn off **Set by Network** in Settings and set the clock 15 minutes ahead. Then try to join over the radio, and turn **Set by Network** on again. | The host says that the clocks differ by more than 10 minutes. With the clock right again, the same two screens meet. | |
 
 **If step 7 fails,** run `./qubix-infrared --check` on one device, and press Enter in [Infrared](#1-infrared) on the other. If data arrives there, note the distance and the angle.
 
