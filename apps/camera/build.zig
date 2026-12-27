@@ -27,10 +27,11 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    // In a fresh folder of the build, which is its home too, so that its photos don't pile up.
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_CAMERA", "scene");
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache");
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Zoom in twice, pan, take a photo, open Gallery, browse, back to Camera, zoom out, quit.
     run.setStdIn(.{ .bytes = "key down c\nkey down c\nkey down right\nkey down 6\ntick 300\nkey down enter\n" ++

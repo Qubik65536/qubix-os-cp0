@@ -32,13 +32,15 @@ fn repeated(comptime line: []const u8, comptime count: usize) []const u8 {
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    // In a fresh folder of the build, with a copy of the recording. The remotes and what was sent go there too.
+    const folder = b.addTempFiles();
+    _ = folder.addCopyFile(b.path("src/remote.ir"), "src/remote.ir");
     const run = b.addRunArtifact(app);
-    // In the app's folder, for the recording in src/. The remotes and what was sent go to the cache.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    run.setCwd(folder.getDirectory());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_IR_SIM", "src/remote.ir");
-    run.setEnvironmentVariable("QUBIX_IR_SENT", ".zig-cache/smoke-test-sent.ir");
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
+    run.setEnvironmentVariable("QUBIX_IR_SENT", "smoke-test-sent.ir");
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Learn Mute and save it, hold it for three repeats, then switch remotes, turn the page, start
     // renaming and cancel it, and leave.

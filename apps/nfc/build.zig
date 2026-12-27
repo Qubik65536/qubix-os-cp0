@@ -25,10 +25,12 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    // In a fresh folder of the build, with a copy of the samples.
+    const folder = b.addTempFiles();
+    _ = folder.addCopyDirectory(b.path("sample"), "sample", .{});
     const run = b.addRunArtifact(app);
-    // In the app's folder, for the samples.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    run.setCwd(folder.getDirectory());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_NFC_SIM", "sample/tags");
     run.setEnvironmentVariable("QUBIX_MUSIC", "sample/music");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");

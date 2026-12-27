@@ -25,15 +25,16 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    // In a fresh folder of the build, with a copy of the files in sample/.
+    const folder = b.addTempFiles();
+    _ = folder.addCopyDirectory(b.path("sample"), "sample", .{});
     const run = b.addRunArtifact(app);
-    // In the app's folder, for the files in sample/.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    run.setCwd(folder.getDirectory());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", "sample");
     // Into projects/hello, open main.zig (no Editor beside the test build), show hidden
     // entries, show the other key hints, open each form and leave it, take a file, which changes
     // nothing before it is pasted, then back out to quit.
-    // Nothing in sample/ changes.
     run.setStdIn(.{ .bytes = "key down x\nkey down enter\nkey down enter\nkey down enter\nkey down .\n" ++
         "key down tab\nkey down n\nkey down a\nkey down esc\nkey down m\nkey down esc\nkey down r\nkey down esc\n" ++
         "key down d\nkey down esc\nkey down ctrl+c\nkey down tab\nkey down c\nkey down backspace\nkey down esc\nkey down esc\n" });

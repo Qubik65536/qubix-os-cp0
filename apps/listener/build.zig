@@ -32,12 +32,14 @@ fn repeated(comptime line: []const u8, comptime count: usize) []const u8 {
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    // In a fresh folder of the build, with a copy of the recording. Readings go there too.
+    const folder = b.addTempFiles();
+    _ = folder.addCopyFile(b.path("src/sample.rec"), "src/sample.rec");
     const run = b.addRunArtifact(app);
-    // In the app's folder, for the recording in src/. Readings go to the cache.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    run.setCwd(folder.getDirectory());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_RADIO", "src/sample.rec");
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache");
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Play 20 seconds, pick a channel, follow it in Scope, open Bursts, pick an older one, save.
     run.setStdIn(.{ .bytes = comptime repeated("tick 100\n", 200) ++ "key down f\nkey down c\ntick 1000\nkey down c\nkey down x\n" ++

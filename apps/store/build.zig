@@ -27,16 +27,17 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    // In a fresh folder of the build, with a copy of the sample catalogue. The apps folder and the settings are
+    // there too, so the test never touches the real ones.
+    const folder = b.addTempFiles();
+    _ = folder.addCopyDirectory(b.path("sample"), "sample", .{});
     const run = b.addRunArtifact(app);
-    // In the app's folder, for the sample catalogue. The apps folder and the settings are in the
-    // build's cache, so the test never touches the real ones, and it removes what it installs.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
-    run.setEnvironmentVariable("QUBIX_APPS", ".zig-cache/smoke-test-apps");
-    run.setEnvironmentVariable("QUBIX_SETTINGS", ".zig-cache/smoke-test-settings.conf");
+    run.setCwd(folder.getDirectory());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
+    run.setEnvironmentVariable("QUBIX_APPS", "smoke-test-apps");
+    run.setEnvironmentVariable("QUBIX_SETTINGS", "smoke-test-settings.conf");
     run.setEnvironmentVariable("QUBIX_STORE", "sample/store");
-    // The Store keeps the catalogue that showed last, so the keys leave it as they found it.
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_STORE_OFFICIAL", "sample/official/registry.json");
     run.setEnvironmentVariable("QUBIX_LINUX_ROOT", "sample/official");
     // Time passes only with "tick" lines, so the install finishes where the test says.

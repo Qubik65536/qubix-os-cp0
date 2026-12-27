@@ -28,8 +28,9 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 /// a clipped tone in each view, frozen and live, and the gate up and down.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
+    // In a fresh folder of the build, which is there wherever the cache is.
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_AUDIO_IN", "tone:440:clip");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setStdIn(.{ .bytes = "tick 50\ntick 50\nkey down space\nkey down c\ntick 50\nkey down c\nkey down c\n" ++

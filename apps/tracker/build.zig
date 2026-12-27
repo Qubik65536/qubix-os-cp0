@@ -33,10 +33,10 @@ fn repeated(comptime line: []const u8, comptime count: usize) []const u8 {
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
-    // The pattern is saved in the cache, and nothing is heard.
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
+    // In a fresh folder of the build, which is its home too, for the pattern. Nothing is heard.
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Raise the first note, add a drum hit on step 06, play two seconds, stop and leave.
@@ -51,7 +51,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
 fn addExportTest(b: *std.Build, app: *std.Build.Step.Compile, arguments: []const []const u8, message: []const u8) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
     run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/no-such-home");
+    run.setEnvironmentVariable("QUBIX_HOME", "no-such-home");
     run.addArg("--export");
     run.addArgs(arguments);
     run.addCheck(.{ .expect_stderr_match = message });
@@ -77,6 +77,6 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(tests).step);
     test_step.dependOn(&addSmokeTest(b, app).step);
     test_step.dependOn(&addExportTest(b, app, &.{}, "use: tracker --export").step);
-    test_step.dependOn(&addExportTest(b, app, &.{ ".zig-cache/none.wav", "many" }, "number of passes").step);
+    test_step.dependOn(&addExportTest(b, app, &.{ "none.wav", "many" }, "number of passes").step);
     test_step.dependOn(&addExportTest(b, app, &.{"src/sample.txt"}, "src/sample.txt is already there").step);
 }

@@ -27,8 +27,10 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile, radio: []const u8) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
+    // In a fresh folder of the build, which is there wherever the cache is.
+    run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_MESSAGES_RADIO", radio);
-    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", b.fmt(".zig-cache/smoke-test-{s}.frame", .{radio}));
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setEnvironmentVariable("QUBIX_LORA_SIM", "peer");
     run.setEnvironmentVariable("QUBIX_LORA_FAULTS", "loss=10,late=300,busy=10");
