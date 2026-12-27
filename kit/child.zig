@@ -1151,7 +1151,14 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         const event: Event = switch (host.*) {
             .emulator => |*emulator| event: {
-                const line = try emulator.nextLine(io, poll_ms) orelse continue;
+                const line = emulator.nextLine(io, poll_ms) catch |err| {
+                    // The program's input ends here too, before "focus off": it still shows what the last lines changed. See app.zig.
+                    if (err == error.EndOfStream and !slot.asked) {
+                        slot.asked = true;
+                        endInput(io, slot);
+                    }
+                    return err;
+                } orelse continue;
                 var whole: [most_at_once]u8 = undefined;
                 const text = std.fmt.bufPrint(&whole, "{s}\n", .{line}) catch continue;
                 const event = Event.parse(line) catch {
@@ -1816,6 +1823,37 @@ test "when the host goes, the program in front still has the time to save" {
     try std.testing.expectError(error.EndOfStream, bench.inFront(slot));
     endAll(io);
     try bench.expectText("saved", "saved\n");
+}
+
+test "when the host goes, the program in front may still draw, and one behind it may not" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    const listening = "cd \"$(dirname \"$0\")\" || exit 1\necho up > \"$1.up\"\nwhile read -r line; do echo \"$line\" >> \"$1.heard\"; done\n";
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "listening", .data = listening });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/listening", .{bench.folder});
+    // One that works on in the background, one that is paused, and one in front.
+    for ([_][]const u8{ "hidden", "paused" }) |name| {
+        var up: [16]u8 = undefined;
+        const slot = try bench.begin(.{ .path = "/bin/sh", .argument = path, .arguments = &.{name}, .name = name, .background = name[0] == 'h' }, try std.fmt.bufPrint(&up, "{s}.up", .{name}));
+        try bench.send("key down fn+tab\n");
+        try std.testing.expectEqual(Leave.switcher, (try bench.inFront(slot)).leave);
+    }
+    const slot = try bench.begin(.{ .path = "/bin/sh", .argument = path, .arguments = &.{"front"}, .name = "front" }, "front.up");
+    try bench.send("key down a\nsync\n");
+    bench.writer.close(io);
+    bench.writer = try bench.directory.dir.createFile(io, "unused", .{});
+    try std.testing.expectError(error.EndOfStream, bench.inFront(slot));
+    endAll(io);
+    for ([_][]const u8{ "hidden", "paused", "front" }, [_][]const u8{ "focus off\n", "focus off\n", "key down a\nsync\n" }) |name, last| {
+        var file: [16]u8 = undefined;
+        var heard: [4096]u8 = undefined;
+        const text = try bench.directory.dir.readFile(io, try std.fmt.bufPrint(&file, "{s}.heard", .{name}), &heard);
+        try std.testing.expect(std.mem.endsWith(u8, text, last));
+    }
 }
 
 test "a program that takes the volume keys gets Alt+F4 too" {
