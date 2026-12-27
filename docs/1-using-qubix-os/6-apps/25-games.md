@@ -6,8 +6,8 @@
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-There are six games on the page of games, and three demos. In all of them **Fn+H** shows the keys. In Trace, Bank Shot, Snake, Tank Battle and Road Fighter you can steer with **W A S D** too, where the left
-thumb lies: **W** is the same as **F**, **A** as **Z**, **S** as **X**, and **D** as **C**.
+There are six games on the page of games, and three demos. In all of them **Fn+H** shows the keys. **F X Z C** are up, down, left and right, as everywhere. In Trace, Bank Shot, Snake, Tank Battle and Road Fighter **W A S D** do the same,
+where the left thumb lies: **W** is **F**, **A** is **Z**, **S** is **X**, and **D** is **C**.
 
 | Page of Home | What Is on It |
 | --- | --- |
@@ -80,7 +80,7 @@ Steer the snake to its food. It grows with each meal, and must hit neither a wal
 
 | Key | What It Does |
 | --- | --- |
-| **W A S D** or **F X Z C** | Steer. Hold the direction in which the snake goes, and it hurries. |
+| **F X Z C** or **W A S D** | Steer. Hold the direction in which the snake goes, and it hurries. |
 | **Space** or **P** | Pause, or go on. |
 | **Enter** | Start, or start again after the end. |
 | **M** | Turn the sound on or off. |
@@ -109,9 +109,9 @@ Drive your tank over a field of bricks and steel, and keep your base safe from w
 
 | Key | What It Does |
 | --- | --- |
-| **W A S D** | Drive while you hold the key, with the left thumb. In the menu, **W S** choose the game, and **A D** the map. |
+| **F X Z C** | Drive while you hold the key, with the left thumb. In the menu, **F X** choose the game, and **Z C** the map. |
 | **Space** or **Enter** | Fire, with the right thumb. Hold it to fire again and again. **L** and **K** fire too. |
-| **F X Z C** | They do the same as W A S D. |
+| **W A S D** | They do the same as F X Z C. |
 | **Enter** | In the menu, start the game. |
 | **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |
@@ -142,8 +142,8 @@ Race up the road through the traffic, and catch the fuel cars before your tank i
 
 | Key | What It Does |
 | --- | --- |
-| **A D** or **Z C** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
-| **W S** or **F X** | At the start they choose how you drive. In a race they accelerate and brake. |
+| **Z C** or **A D** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
+| **F X** or **W S** | At the start they choose how you drive. In a race they accelerate and brake. |
 | **Enter** | Start a race. |
 | **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |

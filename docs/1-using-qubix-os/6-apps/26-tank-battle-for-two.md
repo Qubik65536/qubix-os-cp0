@@ -52,7 +52,7 @@ You do this once. [Settings](../5-settings.md#pair-a-bluetooth-device) says more
 
 ## Play Live
 
-The keys are those of [the game for one](25-games.md#tank-battle): steer with **W A S D** under the left thumb, and fire with **Space** or **Enter** under the right one. **P** doesn't pause here, as the other player can't be stopped.
+The keys are those of [the game for one](25-games.md#tank-battle): steer with **F X Z C** or **W A S D** under the left thumb, and fire with **Space** or **Enter** under the right one. **P** doesn't pause here, as the other player can't be stopped.
 
 ## Play in Rounds
 
@@ -60,10 +60,10 @@ Plan six orders. Each takes half a second. Squares on the field show where your 
 
 | Key | What It Does |
 | --- | --- |
-| **W A S D** or **F X Z C** | Add an order to drive. |
+| **F X Z C** or **W A S D** | Add an order to drive. |
 | **Space**, **L** or **K** | Fire with the last order. Press it again to fire no longer. |
 | **E** | Add an order to stand still. |
-| **Backspace**, Shown as `del` | Take the last order back. |
+| **Backspace** | Take the last order back. |
 | **Enter** | Send the plan. You don't have to use all six. |
 
 When both devices have both plans, they show the same three seconds. **When the other plan is there before yours, you have two minutes** to send your own. After that the game ends, on both devices.

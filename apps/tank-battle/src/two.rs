@@ -273,7 +273,7 @@ impl Match {
         let Some(view) = &mut self.view else { return };
         view.render(canvas, context, !is_card_open && !asks);
         let mut hints = vec![
-            Hint { key: "WASD", action: "Drive" },
+            Hint { key: "FXZC", action: "Drive" },
             Hint { key: "Spc/Ent", action: "Fire" },
             Hint { key: "Esc", action: "Leave" },
         ];
@@ -287,7 +287,7 @@ impl Match {
                 Phase::Planning => {
                     draw_way(canvas, &theme, &rounds.preview());
                     vec![
-                        Hint { key: "WASD", action: "Plan" },
+                        Hint { key: "FXZC", action: "Plan" },
                         Hint { key: "Spc", action: "Fire" },
                         Hint { key: "E", action: "Stand" },
                         Hint { key: "Ent", action: "Send" },

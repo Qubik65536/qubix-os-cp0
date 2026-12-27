@@ -56,7 +56,7 @@ impl Driving {
 
     /// The keys of a race, for the bar below it.
     pub fn hints(self) -> &'static [Hint<'static>] {
-        const STEER: Hint = Hint { key: "A/D", action: "Steer" };
+        const STEER: Hint = Hint { key: "Z/C", action: "Steer" };
         const PAUSE: Hint = Hint { key: "P", action: "Pause" };
         match self {
             Driving::Auto => &[STEER, Hint { key: "Spc", action: "Brake" }, PAUSE],
@@ -67,19 +67,19 @@ impl Driving {
     /// The same keys on the card of a pause.
     pub fn summary(self) -> [&'static str; 2] {
         match self {
-            Driving::Auto => ["A/D Steer", "Spc Brake"],
-            Driving::Thumb => ["A/D Steer", "Spc Gas  Ent Brake"],
+            Driving::Auto => ["Z/C Steer", "Spc Brake"],
+            Driving::Thumb => ["Z/C Steer", "Spc Gas  Ent Brake"],
         }
     }
 
     /// Every key and what it does.
     pub fn keys(self) -> [(&'static str, &'static str); 6] {
         let [space, third] = match self {
-            Driving::Auto => [("Spc", "Brake. The gas is always on."), ("S/X", "Brake too.")],
-            Driving::Thumb => [("Spc", "Gas. So do W and F."), ("Ent", "Brake. So do S and X.")],
+            Driving::Auto => [("Spc", "Brake. The gas is always on."), ("X", "Brake too. So does S.")],
+            Driving::Thumb => [("Spc", "Gas. So do F and W."), ("Ent", "Brake. So do X and S.")],
         };
         [
-            ("A/D", "Steer. So do Z and C."),
+            ("Z/C", "Steer. So do A and D."),
             space,
             third,
             ("P", "Pause, or go on."),
@@ -245,6 +245,19 @@ mod tests {
                 let mut controls = Controls::new(driving);
                 down(&mut controls, Key::typed(letter));
                 assert!(if is_gas { controls.held().gas } else { controls.held().brake }, "{driving:?} {letter}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_keys_with_the_printed_arrows_come_first_and_the_others_steer_too() {
+        for driving in Driving::ALL {
+            assert_eq!((driving.hints()[0].key, driving.keys()[0].0), ("Z/C", "Z/C"));
+            assert!(driving.summary()[0].starts_with("Z/C"));
+            for (letter, steer) in [('z', -1), ('c', 1), ('a', -1), ('d', 1)] {
+                let mut controls = Controls::new(driving);
+                down(&mut controls, Key::typed(letter));
+                assert_eq!(controls.held().steer, steer, "{driving:?} {letter}");
             }
         }
     }

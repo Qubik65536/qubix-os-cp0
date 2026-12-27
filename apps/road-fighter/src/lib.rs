@@ -310,7 +310,7 @@ impl App {
         let sound = if self.sound.is_on { "Mute" } else { "Sound" };
         let hints = [
             Hint { key: "Ent", action: "Race" },
-            Hint { key: "A/D", action: "Level" },
+            Hint { key: "Z/C", action: "Level" },
             Hint { key: "M", action: sound },
             Hint { key: "Fn+H", action: "Keys" },
         ];

@@ -17,7 +17,7 @@ const NAME: i32 = 38;
 const BADGE_WIDTH: i32 = 44;
 
 const KEYS: [(&str, &str); 6] = [
-    ("WASD", "Hold to drive, or use F X Z C."),
+    ("FXZC", "Hold to drive, or use W A S D."),
     ("Spc", "Hold to fire, or Enter, L, K."),
     ("P", "Pause the game, or go on."),
     ("Ent", "Start a game."),
@@ -26,7 +26,7 @@ const KEYS: [(&str, &str); 6] = [
 ];
 /// Of a game for two over the radio or infrared.
 const ROUND_KEYS: [(&str, &str); 5] = [
-    ("WASD", "Add up to six. F X Z C do too."),
+    ("FXZC", "Add up to six. W A S D do too."),
     ("Spc", "Fire with the last order."),
     ("E", "Add a moment to stand still."),
     ("Bksp", "Take the last order back."),
@@ -118,7 +118,7 @@ impl Help {
             }
         }
         let hints = [
-            Hint { key: "A/D", action: "Page" },
+            Hint { key: "Z/C", action: "Page" },
             Hint { key: "M", action: shared.sound_label() },
             Hint { key: "Esc", action: "Back" },
         ];

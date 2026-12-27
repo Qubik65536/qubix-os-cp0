@@ -182,7 +182,7 @@ impl Play {
             }
             _ => {
                 let hints = [
-                    Hint { key: "WASD", action: "Drive" },
+                    Hint { key: "FXZC", action: "Drive" },
                     Hint { key: "Spc/Ent", action: "Fire" },
                     Hint { key: "P", action: "Pause" },
                 ];

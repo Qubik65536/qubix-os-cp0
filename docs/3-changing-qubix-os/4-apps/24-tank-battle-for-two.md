@@ -78,7 +78,7 @@ for a clear channel, and the answer. The game has no code for a radio. Infrared 
 
 | Choice | Why |
 | --- | --- |
-| W A S D steer, and Space, Enter, L and K fire. F X Z C steer too. | Two hands hold the device. W A S D lie under the left thumb and the others under the right one, so nobody drives and fires with one hand. The arrows are printed on F X Z C, and every other app uses them. |
+| F X Z C steer, and Space, Enter, L and K fire. W A S D steer too. | Two hands hold the device. The keys to steer lie under the left thumb and those to fire under the right one, so nobody drives and fires with one hand. The arrows are printed on F X Z C, and every other app uses them. |
 | No setting chooses the keys. | All of them always work, so there is nothing to choose, to save or to explain. The keys stay on the device, as only orders travel. |
 | In a plan Enter sends, and doesn't fire. | Enter ends an input everywhere else. A plan takes time, so nobody needs two keys to fire. |
 | An Enter in the first half second of a card counts for nothing. | It was still meant for the gun. Otherwise it would leave the game, or start the next one before you see the result. |

@@ -818,7 +818,7 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 11 | Do a rematch over **Infrared**, with a hand between the devices for five seconds. | The rematch still starts. | |
 | 12 | Send your plan over the radio. Then take the other device out of reach before it answers. | The one that sent its plan ends after two minutes, and the other after two and a half. No tank moves on either. | |
 | 13 | Turn Bluetooth off during a game over Bluetooth, once on each side. Turn Wi-Fi off during a game over the network. | Both say why the game ended. Note the words and the seconds. | |
-| 14 | Play alone or for two with your thumbs: W A S D under the left one, and Space, Enter, L or K under the right one. | The tank turns while it fires. Note a key that is hard to reach. | |
+| 14 | Play alone or for two with your thumbs: F X Z C or W A S D under the left one, and Space, Enter, L or K under the right one. | The tank turns while it fires. Note a key that is hard to reach. | |
 
 **If step 7 fails,** run `./qubix-infrared --check` on one device, and press Enter in [Infrared](#1-infrared) on the other. If data arrives there, note the distance and the angle.
 

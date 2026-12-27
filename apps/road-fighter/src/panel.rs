@@ -299,7 +299,7 @@ pub fn draw_start(picture: &mut Picture, theme: &Theme, inks: &Inks, level: usiz
 
 /// The two ways to drive with the keys that choose one, the names of the levels and their best scores.
 pub fn write_start(canvas: &mut Canvas, theme: &Theme, level: usize, driving: Driving, bests: [u32; LEVELS.len()]) {
-    const CHANGE: &str = "W/S";
+    const CHANGE: &str = "F/X";
     let left = box_left(0);
     let width = text_width(CHANGE) + 6;
     canvas.fill(Rect::new(left, DRIVING_TOP, width, DRIVING_HEIGHT), theme.main);
