@@ -19,6 +19,7 @@ mod sounds;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use arcade::season::{self, Date};
 use arcade::{mix, Random, Sound, Store, WIDTH};
 use qubix::{cap_height, key, text_width, Action, Canvas, Color, Context, DateTime, Font, Hint, Key, Rect};
 use qubix::{Render, Status, Theme};
@@ -159,6 +160,8 @@ struct App {
     notice_until: f32,
     /// What the system said in the last frame.
     status: Option<Status>,
+    /// A date instead of that of the device.
+    stand_in: Option<Date>,
     clock: fn() -> DateTime,
     countdown: Option<u8>,
     /// The year whose grand finale has begun.
@@ -190,6 +193,7 @@ impl App {
             notice: Notice::Hints,
             notice_until: HINT_SECONDS,
             status: None,
+            stand_in: None,
             clock: device_clock,
             countdown: None,
             welcomed: None,
@@ -322,7 +326,11 @@ impl App {
             self.countdown = None;
             return;
         };
-        self.countdown = midnight::seconds_left(&status, &(self.clock)());
+        let mut clock = (self.clock)();
+        if let Some(Date { year, month, day }) = self.stand_in {
+            (clock.year, clock.month, clock.day) = (year, month, day);
+        }
+        self.countdown = midnight::seconds_left(&status, &clock);
         if self.countdown == Some(1) {
             self.welcome(status.year + 1);
         }
@@ -342,13 +350,15 @@ impl App {
 
     /// Takes in the date of a frame. A new year that began in a pause or behind another app gets its finale too.
     fn look_at(&mut self, status: &Status) {
-        if let Some(year) = self.status.and_then(|before| midnight::new_year(&before, status)) {
+        let status = midnight::dated(self.stand_in, status);
+        let looks = self.status.zip(status);
+        if let Some(year) = looks.and_then(|(before, now)| midnight::new_year(&before, &now)) {
             self.welcome(year);
         }
-        self.status = Some(*status);
+        self.status = status;
         // In a pause nobody counts, and a number must not stay on after midnight.
-        self.countdown = self.countdown.filter(|_| midnight::is_near(status));
-        let year = midnight::greeted_year(status.year, status.month);
+        self.countdown = self.countdown.filter(|_| status.as_ref().is_some_and(midnight::is_near));
+        let year = status.map(|status| midnight::greeted_year(status.year, status.month));
         if year != self.greeting.0 {
             let text = year.map_or(GREETING.to_string(), |year| format!("{GREETING} {year}"));
             self.greeting = (year, text);
@@ -464,7 +474,8 @@ impl App {
 impl Default for App {
     /// Reads the file with the choices, which the kit does before the first frame.
     fn default() -> App {
-        App::new(Store::load(FILE, ABOUT), Sound::open(false), Random::from_clock())
+        let app = App::new(Store::load(FILE, ABOUT), Sound::open(false), Random::from_clock());
+        App { stand_in: season::stand_in(), ..app }
     }
 }
 
@@ -516,6 +527,7 @@ mod tests {
     use crate::patterns::Pattern;
     use crate::settings::Settings;
     use crate::show::{PACES, PLACES};
+    use arcade::season::Date;
     use arcade::{Random, Sound, Store, WIDTH};
     use qubix::{key, text_width, Canvas, DateTime, Key, Render, Status};
 
@@ -716,15 +728,32 @@ mod tests {
     fn the_greeting_names_the_right_year() {
         let mut app = app();
         for (date, expected) in [
-            ((2026, 6, 30), "Happy New Year 2026"),
-            ((2026, 7, 1), "Happy New Year 2027"),
+            ((2026, 11, 30), "Happy New Year 2026"),
+            ((2026, 12, 1), "Happy New Year 2027"),
             ((2026, 12, 31), "Happy New Year 2027"),
             ((2027, 1, 1), "Happy New Year 2027"),
+            ((2027, 11, 30), "Happy New Year 2027"),
             ((1970, 1, 1), "Happy New Year"),
         ] {
             draw(&mut app, midnight::tests::status(date, (12, 0)));
             assert_eq!(app.greeting.1, expected);
         }
+        app.stand_in = Some(Date { year: 2030, month: 12, day: 31 });
+        draw(&mut app, midnight::tests::status((1970, 1, 1), (0, 0)));
+        assert_eq!(app.greeting.1, "Happy New Year 2031");
+    }
+
+    #[test]
+    fn a_stand_in_counts_down_with_the_time_of_the_device() {
+        let mut app = app();
+        press(&mut app, Key::typed('a'));
+        app.stand_in = Some(Date { year: 2026, month: 12, day: 31 });
+        app.clock = || DateTime { year: 2026, month: 5, day: 4, hour: 23, minute: 59, second: 59 };
+        draw(&mut app, midnight::tests::status((2026, 5, 4), (23, 59)));
+        app.tick(33);
+        assert_eq!((app.countdown, app.welcomed), (Some(1), Some(2027)));
+        draw(&mut app, midnight::tests::status((2026, 5, 5), (0, 0)));
+        assert_eq!((app.countdown, app.greeting.1.as_str()), (None, "Happy New Year 2027"));
     }
 
     #[test]

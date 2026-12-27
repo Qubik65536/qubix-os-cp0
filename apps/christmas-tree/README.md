@@ -12,6 +12,7 @@ Christmas Tree shows a turning tree of glowing particles, with lights, snow and 
 | [tree.rs](src/tree.rs), [snow.rs](src/snow.rs), [sky.rs](src/sky.rs) | They move and draw the tree, the snow and the stars. |
 | [palette.rs](src/palette.rs) | It has the colours. |
 | [settings.rs](src/settings.rs) | It keeps your choices in a file. |
+| [season.rs](../arcade/src/season.rs) | It knows the day. It is a file of Arcade, which Firework uses too, and the only one from there. |
 | [random.rs](src/random.rs) | It makes random numbers. |
 | [build.zig](build.zig) | It builds the Rust code with Cargo, and links it with the kit into one program. |
 
@@ -41,6 +42,11 @@ front are brighter than those behind. There are also 44 fairy lights. Up to 30 s
 ### Colours
 
 Six palettes have fixed colours, because the scene is artwork. The seventh, Theme, takes its colours from the theme, and so do all messages.
+
+### The Year
+
+The greeting names the current year, and from Jan 1 to 5 the one before. It is worked out for each frame, so it changes at midnight. When the device says a year before 2026, it doesn't know the date, and there is no year.
+`QUBIX_SEASONAL_DATE=2026-12-26` gives another date.
 
 ### Random Numbers
 

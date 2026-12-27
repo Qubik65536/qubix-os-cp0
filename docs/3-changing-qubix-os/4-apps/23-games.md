@@ -153,6 +153,7 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 | --- | --- |
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
 | Home shows it only where its program was built, and from Dec 10 to Jan 5. | A build without Rust leaves it out. Out of season it would take a place on Home for nothing. |
+| The year is the current one, but until Jan 5 it is the one before. | On Jan 2 the tree still stands for the last Christmas. Without a date there is no year, as a wrong one is worse than none. |
 
 What you choose is kept for the next time, except a pause. When it can't be saved, the notice about the change says `Not Saved`.
 
@@ -176,7 +177,7 @@ it is.
 | Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
 | The boat with its lantern marks the launch place. | A mark that belongs to the picture needs no explanation. |
-| The greeting looks ahead from July on. | In summer the last New Year is farther away than the next. |
+| The greeting names the coming year only in December. | In any other month people would think that the date is wrong. |
 | The countdown shows only when the clock agrees with the status about the minute. | A wrong countdown is worse than none. |
 | The grand finale comes at midnight even with the automatic show off. If the app was paused or behind another one, it comes later. | It happens once a year, and nobody should miss it because of a setting. |
 | The sound is off at first, and soft. | The show starts by itself, so nobody has asked for a sound yet. |

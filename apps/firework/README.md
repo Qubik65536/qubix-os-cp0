@@ -57,7 +57,8 @@ The city is drawn once for each palette, and after that only copied.
 
 ### The Year and Midnight
 
-The greeting names the coming year from July on, and the current year before that. When the device says a year before 2026, it doesn't know the date, and the greeting has no year.
+The greeting names the coming year in December, and the current year in any other month. When the device says a year before 2026, it doesn't know the date, and the greeting has no year.
+`QUBIX_SEASONAL_DATE=2026-12-31` gives another date, and the time stays that of the device. A date that no calendar has counts as none, and the log says so.
 
 The state of the device has no seconds. So in the last minute of the year the app asks the clock of the device too, and counts only when both agree on the minute. The rockets rise in the last second, and burst at midnight. If the app was
 paused or behind another one then, the grand finale comes when it is back.

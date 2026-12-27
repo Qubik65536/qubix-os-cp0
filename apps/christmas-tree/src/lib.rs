@@ -13,6 +13,8 @@
 mod light;
 mod palette;
 mod random;
+#[path = "../../arcade/src/season.rs"]
+mod season;
 mod settings;
 mod sky;
 mod snow;
@@ -22,8 +24,11 @@ use std::path::PathBuf;
 
 use light::{Light, Rgb, HEIGHT, WIDTH};
 use palette::{color_at, Palette};
-use qubix::{cap_height, key, text_width, Action, Canvas, Color, Context, Font, Hint, Key, Rect, Render, Theme};
+use qubix::{
+    cap_height, key, text_width, Action, Canvas, Color, Context, Font, Hint, Key, Rect, Render, Status, Theme,
+};
 use random::Random;
+use season::Date;
 use settings::{Settings, SNOW_LEVELS};
 use sky::Sky;
 use snow::Snow;
@@ -41,7 +46,8 @@ const FADE_SECONDS: f32 = 0.5;
 /// The keys a first look needs; the keys card has the rest.
 const HINTS: [Hint; 2] = [Hint { key: "Ent", action: "Colour" }, Hint { key: "Fn+H", action: "Keys" }];
 const GREETING: &str = "Merry Christmas";
-const YEAR: &str = "2026";
+/// Until this day of January it is still the Christmas of the year before.
+const LAST_DAY: u8 = 5;
 /// On the right, centred on the greeting's two lines.
 const TAG: &str = "0x4A0000";
 const TEXT_MARGIN: i32 = 10;
@@ -59,6 +65,15 @@ const CARD_ROW: i32 = 20;
 const CARD_MARGIN: i32 = 12;
 /// The same for every key, so that what they change lines up.
 const BADGE_WIDTH: i32 = 48;
+
+/// The year of the Christmas that is closest to a day.
+fn christmas_year(today: Date) -> u16 {
+    if today.month == 1 && today.day <= LAST_DAY {
+        today.year - 1
+    } else {
+        today.year
+    }
+}
 
 fn rgb(color: Color) -> Rgb {
     (color.r as f32, color.g as f32, color.b as f32)
@@ -140,6 +155,8 @@ struct App {
     card: bool,
     notice: Notice,
     notice_until: f32,
+    /// A date instead of that of the device.
+    stand_in: Option<Date>,
 }
 
 impl App {
@@ -163,13 +180,14 @@ impl App {
             card: false,
             notice: Notice::Hints,
             notice_until: HINT_SECONDS,
+            stand_in: None,
         }
     }
 
     /// The app as the user left it, from the settings file.
     fn load() -> App {
         let store = settings::path(|name| std::env::var(name).ok());
-        App::from_file(store)
+        App { stand_in: season::stand_in(), ..App::from_file(store) }
     }
 
     fn from_file(store: Option<PathBuf>) -> App {
@@ -295,12 +313,21 @@ impl App {
         }
     }
 
+    /// The year under the greeting, or None while the device doesn't know the date.
+    fn year(&self, status: &Status) -> Option<u16> {
+        let device = Date { year: status.year, month: status.month, day: status.day };
+        season::today(self.stand_in, device).map(christmas_year)
+    }
+
     /// "Merry Christmas" and the year on the left like a card, and the tag on the right: the
     /// same distance from the edge, centred on the two lines.
-    fn draw_greeting(&self, canvas: &mut Canvas, palette: &Palette) {
+    fn draw_greeting(&self, canvas: &mut Canvas, palette: &Palette, year: Option<u16>) {
         let glow = 0.85 + 0.15 * (self.time * 1.5).sin();
         App::draw_greeting_text(canvas, palette, TEXT_MARGIN, GREETING_Y, GREETING, glow);
-        App::draw_greeting_text(canvas, palette, TEXT_MARGIN, GREETING_Y + LINE_SPACING, YEAR, 0.7 * glow);
+        if let Some(year) = year {
+            let text = year.to_string();
+            App::draw_greeting_text(canvas, palette, TEXT_MARGIN, GREETING_Y + LINE_SPACING, &text, 0.7 * glow);
+        }
         let tag_x = WIDTH as i32 - TEXT_MARGIN - TAG.len() as i32 * CHARACTER_WIDTH;
         App::draw_greeting_text(canvas, palette, tag_x, GREETING_Y + LINE_SPACING / 2, TAG, glow);
     }
@@ -358,7 +385,7 @@ impl App {
             self.draw_card(canvas, theme);
             return;
         }
-        self.draw_greeting(canvas, &palette);
+        self.draw_greeting(canvas, &palette, self.year(&context.status));
         if let Some((notice, opacity)) = notice {
             notice.draw(canvas, theme, (WIDTH as i32 - notice.width()) / 2, opacity);
         }
@@ -404,7 +431,7 @@ qubix::render_app!(App);
 
 #[cfg(test)]
 mod tests {
-    use super::{App, Notice, HINT_SECONDS, NOTICE_SECONDS, TEXT_MARGIN, WIDTH};
+    use super::{App, Date, Notice, HINT_SECONDS, NOTICE_SECONDS, TEXT_MARGIN, WIDTH};
     use crate::palette::{self, tests::themes};
     use crate::settings::{self, Settings};
     use qubix::{key, Canvas, Key};
@@ -532,6 +559,28 @@ mod tests {
         assert_eq!(app.notice, Notice::Changed("Pause", "On".to_string()));
         assert_eq!(std::fs::read_to_string(&blocked).unwrap(), "mine");
         let _ = std::fs::remove_file(&blocked);
+    }
+
+    #[test]
+    fn the_greeting_names_the_christmas_that_is_closest() {
+        let mut app = app();
+        let mut status = qubix::stand_ins::context(&themes()[0]).status;
+        // As the date goes on while the app is open, or while it is behind another one.
+        for (year, month, day, expected) in [
+            (1970, 1, 1, None),
+            (2026, 12, 10, Some(2026)),
+            (2026, 12, 31, Some(2026)),
+            (2027, 1, 1, Some(2026)),
+            (2027, 1, 5, Some(2026)),
+            (2027, 1, 6, Some(2027)),
+            (2027, 6, 1, Some(2027)),
+            (2028, 12, 24, Some(2028)),
+        ] {
+            (status.year, status.month, status.day) = (year, month, day);
+            assert_eq!(app.year(&status), expected, "{year}-{month}-{day}");
+        }
+        app.stand_in = Some(Date { year: 2031, month: 1, day: 2 });
+        assert_eq!(app.year(&status), Some(2030));
     }
 
     #[test]

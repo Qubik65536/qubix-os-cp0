@@ -11,6 +11,7 @@ This crate has what the games in Rust share. It is no app: Firework, Snake, Tank
 | [held.rs](src/held.rs) | It knows which direction keys are down. |
 | [sound.rs](src/sound.rs) | It makes short sounds and hands them to the player of the system. |
 | [store.rs](src/store.rs) | It keeps choices and best scores in a small file. |
+| [season.rs](src/season.rs) | It knows the day for a greeting, from the device or from `QUBIX_SEASONAL_DATE`. Christmas Tree uses this file too. |
 | [random.rs](src/random.rs) | It makes random numbers that are the same everywhere for the same seed. |
 | [place.rs](src/place.rs) | It knows where files go, and whether the hardware may be used. |
 | [build.zig](build.zig) | It builds a game: the `build.zig` of each one calls `addGame`. |

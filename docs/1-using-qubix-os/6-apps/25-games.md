@@ -183,7 +183,7 @@ The race pauses by itself when you go to another app.
 
 ## Christmas Tree
 
-A tree of lights turns in the snow. It remembers what you choose. Home shows it from Dec 10 to Jan 5.
+A tree of lights turns in the snow, beside the words Merry Christmas and the year. Until Jan 5 that is still the year before. If there is no year, the device doesn't know the date. The tree remembers what you choose. Home shows it from Dec 10 to Jan 5.
 
 | Key | What It Does |
 | --- | --- |
@@ -223,7 +223,7 @@ boat was. Home shows it from Dec 20 to Jan 20.
 | **5** | Palm | **0** | Two Stages, the Second in Another Colour |
 
 **On Dec 31** open Firework before midnight. It counts down the last ten seconds, and a grand finale writes the new year into
-the sky. From July on the greeting names the coming year. If it names no year, the device doesn't know the date.
+the sky. In December the greeting names the coming year, and else the current one. If it names no year, the device doesn't know the date.
 
 ## Catalogue
 

@@ -104,7 +104,7 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_HEADPHONES` | Music | It gives a file with `1` while headphones are plugged in, and `0` when not. |
 | `QUBIX_WPCTL` | Music, Settings | It gives the program that sets the volume and mutes another device, instead of `wpctl`. |
 | `DBUS_SYSTEM_BUS_ADDRESS` | Music | It gives another D-Bus to look for BlueZ on. It counts only where `QUBIX_HARDWARE` allows the hardware, so in the emulator only with `real`. |
-| `QUBIX_SEASONAL_DATE` | Home | It gives the date that counts for [the seasonal page](../3-system/01-home-screen.md#the-seasonal-page), such as `2026-12-26`. The clock doesn't change. |
+| `QUBIX_SEASONAL_DATE` | Home, Christmas Tree, Firework | It gives the date that counts for [the seasonal page](../3-system/01-home-screen.md#the-seasonal-page) and for the year in the greetings, such as `2026-12-26`. The clock doesn't change. |
 | `QUBIX_CAMERA` | Camera | It can be `scene` for a drawn scene, a PNG file, `rpicam` or `/dev/videoN`. |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | They give the program that turns speech into text, and its model. |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | They give a folder of apps such as `apps/store/sample/store`, or its web address. |
