@@ -57,6 +57,8 @@ const end_ms = 700;
 
 /// Waits without the kit, which a process made with fork() can't use.
 fn pauseFor(ms: i32) void {
+    // Windows has no poll() in the library, and nothing gets here.
+    if (!supported) return;
     _ = std.posix.poll(&.{}, ms) catch {};
 }
 
