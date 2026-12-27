@@ -1316,10 +1316,10 @@ test "a steady interval keeps its time by the clock of the computer too" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var slow: Slow = .{ .draw_ms = 30, .ends_after = Slow.most_ticks };
     try runSlow(std.testing.io, &slow, "");
-    // A busy computer is late, which is no mistake of the loop. So the times are only told, and a tick that comes early is the mistake.
+    // A busy computer is late, which is no mistake of the loop. So only a tick that comes early is a mistake.
     var after: [Slow.most_ticks]i64 = undefined;
     for (&after, slow.at) |*ms, at| ms.* = at - slow.at[0];
-    std.debug.print("Ten intervals of 40 ms took {d} ms. The ticks came after {any} ms.\n", .{ slow.passed_ms, after });
+    errdefer std.debug.print("Ten intervals of 40 ms took {d} ms. The ticks came after {any} ms.\n", .{ slow.passed_ms, after });
     // The first tick may be late by less than an interval, and the others keep their time all the same.
     try std.testing.expect(slow.passed_ms > 360);
 }
