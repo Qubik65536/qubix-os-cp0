@@ -112,10 +112,12 @@ pub fn parseWireless(text: []const u8, snapshot: *Snapshot) void {
     }
 }
 
-/// Netmasks, gateways and the default route from /proc/net/route. A route with the lowest metric
-/// wins the default.
+/// Netmasks, gateways and the default route from /proc/net/route. An interface can have several
+/// default routes, in any order. The one with the lowest metric is used: it gives the interface its
+/// gateway, and the lowest of all wins the default.
 pub fn parseRoutes(text: []const u8, snapshot: *Snapshot) void {
     var best_metric: u32 = std.math.maxInt(u32);
+    var metrics: [max_connections]u32 = @splat(std.math.maxInt(u32));
     var lines = std.mem.tokenizeScalar(u8, text, '\n');
     _ = lines.next(); // the column names
     while (lines.next()) |line| {
@@ -131,7 +133,10 @@ pub fn parseRoutes(text: []const u8, snapshot: *Snapshot) void {
         const metric = std.fmt.parseInt(u32, columns.next() orelse continue, 10) catch continue;
         const mask = parseRouteAddress(columns.next() orelse continue) orelse continue;
         if (destination == 0 and mask == 0) {
-            connection.gateway = gateway;
+            if (connection.gateway == null or metric < metrics[index]) {
+                connection.gateway = gateway;
+                metrics[index] = metric;
+            }
             if (metric < best_metric) {
                 best_metric = metric;
                 snapshot.default_route = index;
@@ -298,6 +303,19 @@ test "both connections up: Ethernet has the lower metric and the default route" 
     try std.testing.expectEqual(parseDotted("198.51.100.7"), ethernet.address);
     try std.testing.expectEqual(24, ethernet.prefix.?);
     try std.testing.expectEqual(1, snapshot.default_route.?);
+}
+
+test "an interface with two default routes shows the gateway that is used, whichever comes first" {
+    const main = "wlan0 00000000 010200C0 0003 0 0 10 00000000 0 0 0\n";
+    const backup = "wlan0 00000000 020200C0 0003 0 0 60 00000000 0 0 0\n";
+    for ([_][]const u8{ "Iface\n" ++ main ++ backup, "Iface\n" ++ backup ++ main }) |text| {
+        var snapshot: Snapshot = .{ .count = 1 };
+        snapshot.connections[0] = .{ .name_len = 5, .is_up = true };
+        @memcpy(snapshot.connections[0].name_buffer[0..5], "wlan0");
+        parseRoutes(text, &snapshot);
+        try std.testing.expectEqual(parseDotted("192.0.2.1"), snapshot.connections[0].gateway);
+        try std.testing.expectEqual(0, snapshot.default_route.?);
+    }
 }
 
 test "a link that goes down loses its values, and the default moves" {

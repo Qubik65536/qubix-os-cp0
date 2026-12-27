@@ -148,7 +148,8 @@ pub fn parse(text: []const u8, scan: *Scan) void {
         } else if (std.mem.startsWith(u8, field, "signal: ")) {
             const value = field[8..];
             const dbm = std.fmt.parseFloat(f64, value[0 .. std.mem.indexOfScalar(u8, value, ' ') orelse value.len]) catch continue;
-            network.signal = @intFromFloat(@round(dbm));
+            // A damaged file can also say inf or nan, which is no signal.
+            if (@abs(dbm) <= std.math.maxInt(i32)) network.signal = @intFromFloat(@round(dbm));
         } else if (std.mem.startsWith(u8, field, "SSID: ") and network.ssid_len == 0) {
             const name = field[6..];
             network.ssid_len = @min(name.len, network.ssid_buffer.len);
@@ -294,6 +295,17 @@ test "bars grow with the count, against at least four networks" {
     try std.testing.expectEqual(10, barHeight(1, 1, 40));
     try std.testing.expect(barHeight(2, 5, 40) < barHeight(3, 5, 40));
     try std.testing.expectEqual(3, barHeight(1, 40, 40));
+}
+
+test "a signal that is no number of dBm stays unknown" {
+    var scan: Scan = .{};
+    for ([_][]const u8{ "-inf", "inf", "nan", "-1e300", "" }) |signal| {
+        var text: [128]u8 = undefined;
+        parse(try std.fmt.bufPrint(&text, "BSS 02:00:00:00:00:01(on wlan0)\n\tfreq: 2437\n\tsignal: {s} dBm\n", .{signal}), &scan);
+        try std.testing.expectEqual(1, scan.count);
+        try std.testing.expectEqual(null, scan.networks[0].signal);
+        try std.testing.expectEqual(6, scan.networks[0].place().?.channel);
+    }
 }
 
 test "an empty or broken scan has no networks" {

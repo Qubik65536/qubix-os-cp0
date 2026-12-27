@@ -24,7 +24,7 @@ Every 2 seconds the app reads these files again. An **interface** is Linux's nam
 | --- | --- |
 | `/sys/class/net/<name>/operstate` and `carrier` | They say whether the link is up. Tunnels stay `unknown`, and count as up with a carrier. |
 | `/proc/net/wireless` | It lists the Wi-Fi interfaces with their signal in dBm. |
-| `/proc/net/route` | It has the gateways, the netmasks and the default route. With several default routes, the lowest metric wins. |
+| `/proc/net/route` | It has the gateways, the netmasks and the default route. With several default routes, the lowest metric wins, for the device and for the gateway of each interface. |
 | `/proc/net/fib_trie` | It has the addresses of the device, but not their interfaces. |
 | The `ioctl` Calls `SIOCGIFADDR` and `SIOCGIFNETMASK` | They give the address and netmask of one interface. |
 
@@ -79,6 +79,7 @@ The app writes no files.
 - **No interface is there:** The screen says so.
 - **A file is missing:** Its values stay empty, and show as `--`.
 - **No command can scan:** The chart gives way to the reason, which is the first line of the error of the last command that ran, or that `iw` and `nmcli` are missing.
+- **A signal is no number:** The network counts, and its signal is unknown.
 - **A later scan fails:** The chart keeps the last readings, dimmed, and says that the scan failed and how old they are.
 
 ## Run and Test
