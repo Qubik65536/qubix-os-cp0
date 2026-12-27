@@ -35,10 +35,34 @@ The screen then shows it cell by cell, 20 ms for each. The app asks for [ticks](
 
 **Each turn, each cell driven and each shot is a step.** At the end the bar shows your steps and **par**, the fewest that are possible, as in `Done in 28. Par 22.`
 
-## The Generator
+## How the Arenas Are Made
 
-It places the receivers, and lays a way for a beam from each of them backwards over one to four mirrors. Then it adds walls, a few more mirrors and the rover. **The solver** looks through the states of the game, which are the place of the rover,
-its direction and the receivers that are lit. It goes by the number of steps, so the first solution is a shortest one, and par is exact. There are at most 6,720 states. If an arena isn't good enough for its tier, the next attempt makes another one.
+Classic is the only arena made by hand. [generator.zig](src/generator.zig) makes all others when they are opened, 9,999 for each tier. Bank Shot has no computer player. All that is random is in the making of an arena, and nothing is random while you play.
+
+### From a Code to an Arena
+
+`make` gets a `Level`, which is a tier and a number. It makes one attempt after the other, until an arena is good enough for the tier. `Random.init` in [levels.zig](src/levels.zig) builds the seed of each attempt from the letter of the tier,
+the number of the arena and the number of the attempt, and takes nothing from the clock. One attempt, `attemptAt`, has these steps:
+
+1. `placeReceivers` chooses cells for the receivers, at least 4 steps apart. For each of them `layBeam` lays the way of a beam backwards, with a mirror at each corner. So a beam can come to every receiver.
+2. The other sides of the receivers get walls. On Easy and Normal each side stays open in one of three cases.
+3. `scatter` adds two mirrors and some walls at random places, but never on the way of a beam that was laid.
+4. The rover gets a random place and direction. It must reach at least 45 cells, and its start may not hit a receiver without a mirror. Each receiver must be hit from somewhere in reach.
+5. **The solver**, `Search`, looks for the shortest solution. The number of its steps is **par**.
+6. The arena is measured, and compared with the `Recipe` of its tier. If it is good enough, mirrors that the solution doesn't touch and floor that nothing reaches become walls.
+
+| What the Generator Lays | Easy | Normal | Hard | Expert |
+| --- | --- | --- | --- | --- |
+| Mirrors for Each Beam | 1 | 1 or 2 | 2 or 3 | 2 to 4 |
+| Cells from a Receiver to the First Mirror, at Most | 3 | 2 | 1 | 1 |
+| Walls Anywhere | 7 | 8 | 10 | 10 |
+
+### The Solver
+
+It looks through the states of the game: the place of the rover, its direction and the receivers that are lit. There are at most 105 x 4 x 16 = 6,720. It goes by the number of steps, which is called breadth-first search, so the first solution is a
+shortest one, and par is exact. **Only an arena with a solution is used, so each one can be solved.** The walls of the last step don't change that. They stand where neither the rover nor a beam of the solution goes, so they only take other shots away.
+
+### What Makes an Arena Hard
 
 | What an Arena Must Have | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
@@ -47,17 +71,36 @@ its direction and the receivers that are lit. It goes by the number of steps, so
 | Mirrors That the Beams of the Solution Touch | 2 | 5 | 7 | 10 |
 | Receivers That No Place Can Hit Without a Mirror | 0 | 1 | 3 | 4 |
 
-In every tier each beam of the solution touches a mirror, and the start can't hit a receiver without one. The receivers are at least 4 cells apart, and the rover can reach at least 45 cells. Mirrors that the solution doesn't touch and floor that nothing
-reaches become walls. These are the averages of all 9999 arenas of each tier:
+In every tier each beam of the solution touches a mirror. A mirror counts once for each beam that touches it. The numbers of a tier aren't sorted: `H-0006` has a par of 39, and `H-0007` one of 24.
+These are the averages of all 9999 arenas of each tier (Dec 27, 2026):
 
 | Measured | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
 | Par | 10.4 | 19.6 | 26.9 | 34.9 |
 | Mirrors That the Beams Touch | 2.1 | 5.2 | 7.4 | 10.9 |
 | Receivers That Need a Mirror from Everywhere | 0.4 | 1.4 | 3 | 4 |
+| Attempts for One Arena | 5.3 | 27 | 29 | 230 |
 
-**The work has a limit**, so that an arena never keeps you waiting. The solver looks at no more than 100,000 states for one arena, in at most 1,200 attempts. If that isn't enough, the code gets one of 16 arenas that are known to be good. That
-happens to 71 of the 9999 Expert arenas, to 2 of Normal, and to none of the others.
+**An example** is `H-0427`. Its attempt number 112 was good. `r` is the start of the rover, which faces right:
+
+```text
+/...\.....#....
+o#../......##.#
+###............
+.#o#.../...#...
+..\..../#....r.
+..#.....##.#...
+....##.###\o#..
+```
+
+Par is 22: three shots, six turns and thirteen cells driven. The beams touch seven mirrors, and no place hits a receiver without one. The solver looked at 22,604 states in all attempts together.
+
+### When the Work Reaches Its Limit
+
+The solver looks at no more than 100,000 states for one arena, in at most 1,200 attempts. The work is counted and not timed, so a slow device stops at the same place as a fast computer, and a code means the same arena on both.
+
+When that isn't enough, `fallback` takes one of 16 arenas of the tier, which are listed in `good_numbers` and good at the first attempt. The number of the arena chooses it, so two codes can have the same one. That
+happens to 71 of the 9999 Expert arenas, to 2 of Normal, and to none of the others. Whoever changes a recipe must find new good numbers. A test makes them all, and fails if one isn't good.
 
 | Time for One Arena on a Mac | Easy | Normal | Hard | Expert |
 | --- | --- | --- | --- | --- |
@@ -68,10 +111,10 @@ This is a release build with safety checks. On the device 60 arenas of the tier 
 
 ## Codes, the Menu and the File
 
-A code such as `H-0427` is a tier and a number from 1 to 9999: `E` is Easy, `N` Normal, `H` Hard and `X` Expert. An arena comes from its code alone, with random numbers of our own (SplitMix64), so it is the
-same on every computer. **Whoever changes the generator changes what all codes mean.** A test with known codes says so.
+A code such as `H-0427` is a tier and a number from 1 to 9999: `E` is Easy, `N` Normal, `H` Hard and `X` Expert. An arena comes from its code alone, with random numbers of our own (SplitMix64), as those of a
+standard library may change. So it is the same on every computer. **Whoever changes the generator changes what all codes mean.** A test with known codes says so.
 
-**Enter** goes on to the next number of the tier when an arena is done. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
+**Enter** goes on to the next number of the tier when an arena is done, and after 9999 comes 1. Everyone begins a tier with number 1. Classic leads to Easy. **M** opens the menu, which is made from parts of the kit. It opens another board, starts over, or takes a code.
 
 `~/.config/qubix/bank-shot.conf` keeps the arena that opens, the fewest steps for it, and for each tier how many are done and where it goes on. It is written only when one of these changes.
 A line that nobody understands stays out. When saving fails, the menu and the end of the board say `Not Saved`, and the next key tries again. When the file is there but can't be read, the game starts anew, says `Not Saved` too and leaves the file alone. Behind other apps the system pauses the game.
