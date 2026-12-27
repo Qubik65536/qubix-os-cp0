@@ -319,9 +319,19 @@ pub const Region = enum {
         if (kind == .sub_ghz) return "It answers by itself, so set it before the cap is on: see the guide.";
         return switch (self) {
             .north_america => "With it, only read: its 22 dBm need an amateur radio licence here.",
-            .north_america_amateur => "Both of you can write, each with a licence and a call sign as the name.",
+            .north_america_amateur => "Only for licensed amateurs, each with a call sign as the name, where less power won't do. See the guide.",
             .europe, .new_zealand => "Both of you can write.",
             .australia => "With it, only read: by our estimate its 22 dBm are too strong here.",
+        };
+    }
+
+    /// The same for a user who only listens. The other person needs the same as if they were answered.
+    pub fn officialAdviceToListener(self: Region, kind: Kind) []const u8 {
+        if (kind == .sub_ghz) return self.officialAdvice(kind);
+        return switch (self) {
+            .north_america, .australia => self.officialAdvice(kind),
+            .north_america_amateur => "Only licensed amateurs write there, to amateurs, with a call sign as the name. You answer nobody.",
+            .europe, .new_zealand => "They can write, and you answer nobody.",
         };
     }
 

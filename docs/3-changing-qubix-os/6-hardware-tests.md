@@ -249,7 +249,11 @@ column.
 | Europe | Region `EU_868`. Do steps 1 to 5. | 433.920 MHz and 5 dBm. Do steps 1 and 6. |
 | Australia | Region `ANZ`. Do steps 1, 2 and 5. | 433.920 MHz and 7 dBm. Do steps 1 and 6. |
 | New Zealand | Region `ANZ`. Do steps 1 to 5. | 433.920 MHz and 7 dBm. Do steps 1 and 6. |
-| N. America, Amateur, with a Licence | Region `US`, and a call sign as the name in both apps. Do steps 1 to 5. | As in North America |
+| N. America, Amateur | Region `US`. Only two licensed amateurs do steps 1 to 5, each with their own call sign as the name. | As in North America |
+
+**With an amateur radio licence** the USA asks for the call sign at the end and at least every 10 minutes, and Canada at the beginning, at the end and at least every 30 minutes. The USA also asks for no more power than the contact needs. [The guide](../1-using-qubix-os/6-apps/15-messages.md#with-an-amateur-radio-licence) has more. That a name looks like a call sign gives nobody a licence.
+
+**In Europe the time of both apps counts together.** Messages doesn't know what the official app has sent, nor the other way round. Before you change the app on one device, [add up both or wait for 61 minutes](../1-using-qubix-os/6-apps/15-messages.md#why-they-only-read-in-two-places).
 
 **Steps 3 and 4 in North America without a licence, and in Australia:** the official LoRa app sends with 22 dBm there, which is more than we calculate for its narrow signal. The radios hear each other in that direction too, so Messages has to show the text. Whoever
 writes decides whether to send it. On a computer this direction was compared with [packets that their code made](../../apps/messages/README.md#where-this-comes-from).

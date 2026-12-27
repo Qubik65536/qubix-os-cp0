@@ -965,13 +965,21 @@ pub const Messages = struct {
             "What to set there depends on where you are. Press Enter for your region.",
         };
         const setting = place.officialSetting(link.kind);
+        // The name of the region and the conditions for amateurs need more room than the others.
+        if (place == .north_america_amateur) return if (link.region != null) .{
+            std.fmt.bufPrint(buffer, "Anyone can read this, also in the app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, setting }) catch unreachable,
+            place.officialAdvice(link.kind),
+        } else .{
+            std.fmt.bufPrint(buffer, "You only listen, also to the app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, setting }) catch unreachable,
+            place.officialAdviceToListener(link.kind),
+        };
         if (link.region != null) return .{
             std.fmt.bufPrint(buffer, "Anyone nearby can read this, also with the official app {s} {s} or newer, set to {s}.", .{ app.name, app.first_version, setting }) catch unreachable,
             place.officialAdvice(link.kind),
         };
         return .{
             std.fmt.bufPrint(buffer, "You only listen in {s}, also to the official app {s} {s} or newer, set to {s}.", .{ place.label(), app.name, app.first_version, setting }) catch unreachable,
-            if (link.kind == .lora and place.mayOfficialWrite(.lora)) "They can write, and you answer nobody." else place.officialAdvice(link.kind),
+            place.officialAdviceToListener(link.kind),
         };
     }
 
@@ -2439,13 +2447,14 @@ test "an empty Public names a setting of the official app only for a region that
         try std.testing.expectEqual(is_chosen, std.mem.indexOf(u8, about, "set to") != null);
         if (is_chosen) {
             try std.testing.expect(std.mem.indexOf(u8, about, region.officialSetting(kind)) != null);
-            // Who only listens doesn't read that both can write.
-            try std.testing.expectEqual(state == .confirmed and kind == .lora and region.mayOfficialWrite(.lora), std.mem.startsWith(u8, advice, "Both of you can write"));
+            // Who only listens doesn't read that both can write, and nobody does where only amateurs can.
+            const needs_licence = region.needsCallSign(kind);
+            try std.testing.expectEqual(state == .confirmed and kind == .lora and region.mayOfficialWrite(.lora) and !needs_licence, std.mem.startsWith(u8, advice, "Both of you can write"));
+            if (needs_licence) for ([_][]const u8{ "nly", "licensed amateurs", "with a call sign as the name" }) |condition| {
+                try std.testing.expect(std.mem.indexOf(u8, advice, condition) != null);
+            };
         } else try std.testing.expect(std.mem.endsWith(u8, advice, "Press Enter for your region."));
-        const theme = kit.BuiltInTheme.default.load();
-        app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
-        // The kit marks this corner when something doesn't fit.
-        try std.testing.expect(!std.meta.eql(theme.highlight, test_canvas.pixels[2 * kit.width + 317]));
+        try std.testing.expect(app.fits());
         // And Enter opens Region then, without a text.
         _ = press(app, .{ .named = .enter });
         try std.testing.expectEqual(if (state == .confirmed) View.chat else View.pages, app.current);

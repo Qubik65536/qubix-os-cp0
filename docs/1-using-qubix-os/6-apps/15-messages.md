@@ -157,8 +157,10 @@ write only now and then there.
 An amateur radio licence of the USA or Canada allows much more power, for anyone who has passed its exam. Messages has a region for that: `N. America, Amateur`. **Choose it only when you have the licence.** Messages can't check it.
 
 - **Public over LoRa** sends with 22 dBm instead of -8 dBm. In open air that reaches up to thirty times as far, and the official app fits too.
-- **Your name has to start with your call sign,** such as `W1ABC` or `W1ABC Ada`. It goes out with each text. Without one Messages says `Your name needs a call sign.` Whether that is enough to name your station is for you to decide: the rule doesn't mention texts like these.
-- **Everyone you write to in Public** needs a licence too, when they answer with that power.
+- **Write only to other amateurs in Public.** They need a licence even when they answer with little power. Someone who writes to you with the app LoRa needs one too, also while you only listen. In the region North America two people without a licence can write to each other: that is another rule, with very little power.
+- **Your name has to start with your call sign,** such as `W1ABC` or `W1ABC Ada`. It goes out with each text, also with one that waits while you change your name. Without one Messages says `Your name needs a call sign.` It only looks whether the name has the form of a call sign. That gives nobody a licence, and doesn't check whose it is.
+- **When you have to give your call sign** depends on the country. In the USA it is at the end of a contact, and at least every 10 minutes during it. In Canada it is at the beginning, at the end, and at least every 30 minutes. Messages puts it in front of every text in Public. Whether that is enough is for you to decide: neither rule mentions texts like these.
+- **Use no more power than the contact needs.** That is a rule in the USA. Messages and the app LoRa have only 22 dBm here, so where less is enough, choose the region North America. Then Public sends with -8 dBm, and both of you use Messages.
 - **Private channels, voice and Sub-GHz stay as in North America.** Amateurs may not hide what they say, and private channels are encrypted. So they keep to the rules for everyone.
 - Amateurs have to accept others on this band, and may not disturb its first users. Around White Sands in New Mexico and Texas they may not use it.
 

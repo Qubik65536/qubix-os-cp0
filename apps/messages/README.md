@@ -248,10 +248,10 @@ nobody has measured: the antenna on this cap, and the step from a laboratory's s
 | --- | --- | --- |
 | USA | [47 CFR 15.247](https://www.ecfr.gov/current/title-47/section-15.247) (a)(2), (b)(3) and (e) | A digital signal at least 500 kHz wide may have 30 dBm. |
 | USA | [47 CFR 15.205](https://www.ecfr.gov/current/title-47/section-15.205) and [15.209](https://www.ecfr.gov/current/title-47/section-15.209) | Harmonics in certain bands may have 500 µV/m at 3 m. [This also limits private channels](#why-not-more-in-north-america). |
-| USA | [47 CFR 97.303](https://www.ecfr.gov/current/title-47/section-97.303), [97.305](https://www.ecfr.gov/current/title-47/section-97.305) and [97.313](https://www.ecfr.gov/current/title-47/section-97.313) | A licensed amateur may send data from 902 to 928 MHz with much more power, with a call sign and without hiding the content (97.113 and 97.119). |
+| USA | [47 CFR 97.303](https://www.ecfr.gov/current/title-47/section-97.303), [97.305](https://www.ecfr.gov/current/title-47/section-97.305) and [97.313](https://www.ecfr.gov/current/title-47/section-97.313) | A licensed amateur may send data from 902 to 928 MHz with much more power, to other amateurs ([97.111](https://www.law.cornell.edu/cfr/text/47/97.111)), with a call sign ([97.119](https://www.law.cornell.edu/cfr/text/47/97.119)), without hiding the content (97.113) and with no more power than the contact needs (97.313 (a)). |
 | USA | [47 CFR 15.249](https://www.ecfr.gov/current/title-47/section-15.249) (a) | Any signal from 902 to 928 MHz may have 50 mV/m at 3 m, which is an EIRP of -1.2 dBm. |
 | Canada | RSS-247 Issue 4, 6.3, and RSS-210 Issue 11, B.10 | They are the same two limits. |
-| Canada | RBR-4 Issue 3, Schedule 1 | It has the band for amateurs, from 902 to 928 MHz. |
+| Canada | [RBR-4](https://ised-isde.canada.ca/site/spectrum-management-telecommunications/en/licences-and-certificates/regulations-reference-rbr/rbr-4-standards-operation-radio-stations-amateur-radio-service) Issue 3, Section 9 and Schedule 1 | It has the band for amateurs, from 902 to 928 MHz, and says when they give their call sign. |
 | EU | [Decision (EU) 2025/105](http://data.europa.eu/eli/dec_impl/2025/105/oj), entry 54 | 869.40 to 869.65 MHz: 500 mW, for 10 % of an hour. The power counts against a dipole (ERP), which is an EIRP 2.15 dB higher. |
 | EU | The Same, Entry 44b | 433.05 to 434.79 MHz: 10 mW ERP, for 10 % of an hour. |
 | EU | The Same, Entries 47 and 48 | 865 to 868 MHz, and 868 to 868.6 MHz: 25 mW ERP, for 1 % of an hour. Messages doesn't use them. |
