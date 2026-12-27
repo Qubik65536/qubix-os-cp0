@@ -14,8 +14,7 @@ Radio plays FM, narrow FM and AM from a USB receiver, and shows the band around 
 - The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger.
 - The emulator plays an invented band, and never starts a real receiver by itself.
 - When something is missing it shows the same messages as [Aircraft](19-aircraft.md), and tries again every 5 seconds.
-- The [stick](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) draws 270 to 280 mA by its data sheet. On the device, `udev` lets the group `plugdev` use the USB IDs
-  `0bda:2832` and `0bda:2838`, and the user is in that group. Linux loads its television driver `dvb_usb_rtl28xxu` for the stick, and `librtlsdr` of Debian detaches it.
+- [Hardware](../5-hardware.md) says how much current the stick draws, and how Linux and `librtlsdr` deal with it.
 
 ## Decisions
 
