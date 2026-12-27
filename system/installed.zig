@@ -16,6 +16,15 @@ const App = apps.App;
 /// The name of the program in an app's folder.
 pub const program_name = if (builtin.os.tag == .windows) "app.exe" else "app";
 
+/// The most that an app.conf may have. The Store and ./qubix have the same limit.
+pub const max_conf = 2048;
+
+/// Reads the app.conf in an app's folder. The start of a longer one could miss a line, and nobody would see why.
+pub fn readConf(io: std.Io, folder: std.Io.Dir, buffer: *[max_conf + 1]u8) ![]const u8 {
+    const conf = try folder.readFile(io, "app.conf", buffer);
+    return if (conf.len > max_conf) error.ConfTooLong else conf;
+}
+
 /// The value of `key = ...` in an app.conf, or null when it has none.
 pub fn valueIn(conf: []const u8, key: []const u8) ?[]const u8 {
     var lines = std.mem.tokenizeAny(u8, conf, "\r\n");
@@ -83,8 +92,8 @@ pub const Installed = struct {
 
     /// Reads one app's folder. Its strings live as long as the system.
     fn read(self: *Installed, gpa: std.mem.Allocator, scratch: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, path: []const u8) !App {
-        var buffer: [2048]u8 = undefined;
-        const conf = try folder.readFile(io, "app.conf", &buffer);
+        var buffer: [max_conf + 1]u8 = undefined;
+        const conf = try readConf(io, folder, &buffer);
         const name = try self.strings.keep(gpa, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
         if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
         const own_title = try self.strings.keep(gpa, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
@@ -127,7 +136,10 @@ pub const Installed = struct {
             defer app_folder.close(io);
             const app_path = std.fs.path.join(scratch, &.{ path, entry.name }) catch continue;
             self.add(self.read(gpa, scratch, io, app_folder, app_path) catch |err| {
-                std.log.info("left out the app in {s}: {t}", .{ app_path, err });
+                if (err == error.ConfTooLong)
+                    std.log.info("The app in {s} isn't used, because its app.conf has more than {d} bytes.", .{ app_path, max_conf })
+                else
+                    std.log.info("left out the app in {s}: {t}", .{ app_path, err });
                 continue;
             });
         }
@@ -295,18 +307,31 @@ test "an app.conf may say more about the app, which changes nothing" {
     const about = "# name = other\nsummary = background = yes, name = nice\nauthor = Ada\nlicence = Apache-2.0\n";
     try std.testing.expectEqualStrings("tree", nameIn(about ++ "name = tree\n").?);
     try std.testing.expect(!runsInBackground(about ++ "name = tree\n"));
+}
 
-    // Only the first 2048 bytes are read, so a long comment at the end does no harm.
+fn expectNames(installed: *const Installed, names: []const []const u8) !void {
+    const list = installed.all()[apps.bundled.len..];
+    try std.testing.expectEqual(names.len, list.len);
+    for (names, list) |name, app| try std.testing.expectEqualStrings(name, app.name);
+}
+
+test "an app.conf has up to 2,048 bytes, and an app with a longer one is left out whole" {
     var sample: Sample = undefined;
     try sample.init();
     defer sample.deinit();
-    try sample.install("tree", about ++ "background = yes\n# " ++ @as([4096]u8, @splat('.')));
+    const last = "\nbackground = yes\n";
+    // The last line ends with the last byte, and one byte later.
+    inline for (.{ "whole", "long" }, .{ max_conf, max_conf + 1 }) |name, size| {
+        const start = "name = " ++ name ++ "\n#";
+        const text = start ++ @as([size - start.len - last.len]u8, @splat('.')) ++ last;
+        try sample.install(name, "");
+        try sample.write("{s}/app.conf", .{name}, text);
+    }
     var installed: Installed = .{};
     installed.findBundled(sample.arena.allocator(), std.testing.io, null);
     sample.load(&installed);
-    const app = installed.all()[apps.bundled.len];
-    try std.testing.expectEqualStrings("tree", app.name);
-    try std.testing.expect(app.background);
+    try expectNames(&installed, &.{"whole"});
+    try std.testing.expect(installed.all()[apps.bundled.len].background);
 }
 
 test "an app.conf may give the app a title, which changes nothing of its name" {
@@ -388,12 +413,6 @@ test "a very long name is cut" {
 fn addEntry(sample: *Sample, comptime file: []const u8, text: []const u8) !void {
     try sample.directory.dir.createDirPath(std.testing.io, "launcher/applications");
     try sample.write("launcher/applications/" ++ file, .{}, text);
-}
-
-fn expectNames(installed: *const Installed, names: []const []const u8) !void {
-    const list = installed.all()[apps.bundled.len..];
-    try std.testing.expectEqual(names.len, list.len);
-    for (names, list) |name, app| try std.testing.expectEqualStrings(name, app.name);
 }
 
 test "official apps come by name after the installed ones, and broken entries are left out" {
