@@ -29,6 +29,15 @@ impl Direction {
         }
     }
 
+    /// The key as a list of the kit knows it, so that W and S move there as they do in the games.
+    pub fn for_list(key: &Key) -> Key {
+        const ARROWS: [u32; 4] = [key::UP, key::RIGHT, key::DOWN, key::LEFT];
+        match Direction::of(key) {
+            Some(direction) => Key { down: key.down, repeat: key.repeat, ..Key::named(ARROWS[direction as usize]) },
+            None => *key,
+        }
+    }
+
     /// Whether the key is one of W, A, S and D. Someone may slide from one group to the other without a stop.
     fn is_at_the_edge(key: &Key) -> bool {
         key.character().is_some_and(|letter| matches!(letter.to_ascii_lowercase(), 'w' | 'a' | 's' | 'd'))

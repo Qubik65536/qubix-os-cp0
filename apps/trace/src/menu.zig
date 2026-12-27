@@ -76,11 +76,22 @@ pub const Menu = struct {
         return .stay;
     }
 
+    /// W and S move in the list too, as they do on the board.
+    fn arrowOf(event: kit.KeyEvent) kit.KeyEvent {
+        var arrow = event;
+        if (event.key == .character) switch (event.key.character) {
+            'w', 'W' => arrow.key = .{ .named = .up },
+            's', 'S' => arrow.key = .{ .named = .down },
+            else => {},
+        };
+        return arrow;
+    }
+
     /// Takes every key while the menu is open. Esc goes back, and so does M where it types nothing.
     pub fn handleKey(self: *Menu, event: kit.KeyEvent) Choice {
         if (self.code) |*field| return self.codeKey(field, event);
         if (isMenuKey(event)) return .close;
-        return switch (self.rows.handleKey(event, Row.count) orelse return .stay) {
+        return switch (self.rows.handleKey(arrowOf(event), Row.count) orelse return .stay) {
             .select => .stay,
             .confirm => |row| self.choose(@fromBackingInt(@intCast(row))),
             .cancel => .close,
@@ -191,6 +202,18 @@ test "each row does what it says" {
         try std.testing.expectEqualDeep(choice, press(&menu, .{ .named = .enter }));
         try std.testing.expectEqual(row == Row.count - 1, menu.code != null);
     }
+}
+
+test "W and S move in the list, and type in the field for a code" {
+    var menu = testMenu();
+    _ = press(&menu, .{ .character = 's' });
+    _ = press(&menu, .{ .character = 'S' });
+    try std.testing.expectEqual(2, menu.rows.selected);
+    _ = press(&menu, .{ .character = 'w' });
+    try std.testing.expectEqual(1, menu.rows.selected);
+    _ = menu.choose(.enter_code);
+    _ = press(&menu, .{ .character = 's' });
+    try std.testing.expectEqualStrings("s", menu.code.?.text());
 }
 
 test "Esc and M close the menu, but M types in the field for a code" {

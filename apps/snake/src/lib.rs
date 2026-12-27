@@ -66,11 +66,11 @@ const BEST_SOUND: [Note; 4] = [
 
 const MENU_HINTS: [Hint; 3] = [
     Hint { key: "Ent", action: "Start" },
-    Hint { key: "FXZC", action: "Choose" },
+    Hint { key: "WASD", action: "Choose" },
     Hint { key: "Fn+H", action: "Keys" },
 ];
 const PLAY_HINTS: [Hint; 3] =
-    [Hint { key: "FXZC", action: "Steer" }, Hint { key: "Spc", action: "Pause" }, Hint { key: "Fn+H", action: "Keys" }];
+    [Hint { key: "WASD", action: "Steer" }, Hint { key: "Spc", action: "Pause" }, Hint { key: "Fn+H", action: "Keys" }];
 const PAUSE_HINTS: [Hint; 3] =
     [Hint { key: "Spc", action: "Go On" }, Hint { key: "Esc", action: "Menu" }, Hint { key: "Fn+H", action: "Keys" }];
 const OVER_HINTS: [Hint; 3] =
@@ -430,7 +430,7 @@ impl App {
     /// Every key and what it does, with its value now.
     fn card_rows(&self) -> [(&'static str, &'static str, &'static str); 5] {
         [
-            ("FXZC", "Steer", "Hold to Hurry"),
+            ("WASD", "Steer", "Hold to Hurry"),
             ("Spc", "Pause or Go On", "Also P"),
             ("Ent", "Start", ""),
             ("M", "Sound", on_off(self.sound.is_on)),

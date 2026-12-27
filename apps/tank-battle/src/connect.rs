@@ -2,7 +2,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
-use arcade::{place, Random};
+use arcade::{place, Direction, Random};
 use qubix::{
     key, Canvas, Context, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Role as Paint,
 };
@@ -399,7 +399,7 @@ impl Connect {
             return Went::Stay;
         }
         if self.way.is_none() {
-            match self.ways.handle_key(key, Way::ALL.len()) {
+            match self.ways.handle_key(&Direction::for_list(key), Way::ALL.len()) {
                 Some(ListEvent::Confirm(row)) if !key.repeat => self.enter(Way::ALL[row]),
                 Some(ListEvent::Cancel) => return Went::Back,
                 Some(_) => self.problem = None,
@@ -408,7 +408,7 @@ impl Connect {
             return Went::Stay;
         }
         let mut rows = self.rows();
-        match self.doors.handle_key(key, rows.len()) {
+        match self.doors.handle_key(&Direction::for_list(key), rows.len()) {
             Some(ListEvent::Confirm(row)) if !key.repeat => {
                 let went = self.open(rows.swap_remove(row), shared);
                 return self.settle(went);
@@ -589,6 +589,15 @@ pub mod tests {
         connect.handle_key(&Key::named(key::ESC), &mut shared);
         assert!(connect.way.is_none());
         assert!(matches!(connect.handle_key(&Key::named(key::ESC), &mut shared), Went::Back));
+    }
+
+    #[test]
+    fn w_and_s_move_in_the_lists_too() {
+        let mut connect = Connect::new();
+        for (letter, row) in [('s', 1), ('x', 2), ('w', 1), ('F', 0)] {
+            connect.handle_key(&Key::typed(letter), &mut quiet());
+            assert_eq!(connect.ways.selected, row);
+        }
     }
 
     #[test]
