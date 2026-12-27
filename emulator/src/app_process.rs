@@ -17,7 +17,6 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -188,6 +187,67 @@ impl Drop for Input {
     }
 }
 
+/// The lines of its log that wait for the window. The oldest go when an app writes faster than the window takes them. The
+/// panel keeps more, so that it still shows the line that says so.
+const MAX_LOG_LINES: usize = 100;
+/// The bytes of a line of the log that are kept.
+const MAX_LOG_LINE: usize = 1000;
+
+/// The standard error of an app, as far as the window hasn't taken it.
+#[derive(Default)]
+struct Log {
+    lines: VecDeque<String>,
+    left_out: usize,
+}
+
+impl Log {
+    fn add(&mut self, line: String) {
+        if self.lines.len() >= MAX_LOG_LINES {
+            self.lines.pop_front();
+            self.left_out += 1;
+        }
+        self.lines.push_back(line);
+    }
+
+    fn take(&mut self) -> Vec<String> {
+        let left_out = std::mem::take(&mut self.left_out);
+        let notice = (left_out > 0).then(|| format!("The app writes too fast. Lines left out here: {left_out}."));
+        notice.into_iter().chain(self.lines.drain(..)).collect()
+    }
+}
+
+/// Reads one line, and nothing at the end. Of a long one it keeps the start and reads the rest too, as an app waits when
+/// nobody reads.
+fn read_log_line(reader: &mut impl BufRead) -> Option<String> {
+    let mut line = Vec::new();
+    let mut has_begun = false;
+    let mut is_cut = false;
+    loop {
+        let part = match reader.fill_buf() {
+            Ok(part) => part,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => &[],
+        };
+        if part.is_empty() && !has_begun {
+            return None;
+        }
+        has_begun = true;
+        let end = part.iter().position(|byte| *byte == b'\n');
+        let text = &part[..end.unwrap_or(part.len())];
+        let kept = text.len().min(MAX_LOG_LINE - line.len());
+        line.extend_from_slice(&text[..kept]);
+        is_cut |= kept < text.len();
+        let is_done = part.is_empty() || end.is_some();
+        let used = end.map_or(part.len(), |end| end + 1);
+        reader.consume(used);
+        if is_done {
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end_matches('\r');
+            return Some(if is_cut { format!("{}…", text.trim_end_matches('\u{FFFD}')) } else { text.to_string() });
+        }
+    }
+}
+
 /// Where the folders of the apps go.
 fn temporary_folder() -> PathBuf {
     #[cfg(test)]
@@ -274,7 +334,7 @@ pub struct AppProcess {
     /// Always there, until the app is dropped.
     running: Option<Running>,
     input: Option<Input>,
-    log: Receiver<String>,
+    log: Arc<Mutex<Log>>,
     has_exited: bool,
     has_ended: Arc<AtomicBool>,
 }
@@ -309,12 +369,14 @@ impl AppProcess {
             .stderr(Stdio::piped())
             .spawn()?;
 
-        let (sender, log) = channel();
+        let log: Arc<Mutex<Log>> = Arc::default();
         if let Some(stderr) = child.stderr.take() {
+            let log = log.clone();
             thread::spawn(move || {
                 // Read to the end also when nobody listens: an app that ends may still write.
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    let _ = sender.send(line);
+                let mut reader = BufReader::new(stderr);
+                while let Some(line) = read_log_line(&mut reader) {
+                    log.lock().unwrap_or_else(PoisonError::into_inner).add(line);
                 }
             });
         }
@@ -379,7 +441,7 @@ impl AppProcess {
         if let Some(running) = &mut self.running {
             running.stock_input.flush();
         }
-        let mut lines: Vec<String> = self.log.try_iter().collect();
+        let mut lines = self.log.lock().unwrap_or_else(PoisonError::into_inner).take();
         if !self.has_exited
             && let Some(running) = &mut self.running
             && let Ok(Some(status)) = running.child.try_wait()
@@ -741,6 +803,38 @@ mod tests {
         drop(app);
         assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
         assert!(start.elapsed() >= GRACE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_burst_of_log_lines_keeps_the_last_ones() {
+        let (mut app, folder) =
+            spawn_script("talker", "seq 0 79999 >&2; printf '%s\\nend' xxx >&2; : >written; cat >/dev/null");
+        // It waits for nobody, although nobody has read yet.
+        assert!(eventually(|| folder.join("written").exists()));
+        thread::sleep(Duration::from_millis(50));
+        let lines = app.read_log();
+        assert_eq!(lines.len(), MAX_LOG_LINES + 1);
+        assert_eq!(lines[0], "The app writes too fast. Lines left out here: 79901.");
+        assert_eq!(lines[MAX_LOG_LINES - 1..], ["79999", "xxx"]);
+        assert!(app.read_log().is_empty(), "the line without an end waits for it");
+        app.input = None;
+        // The end is told by itself, also after a burst.
+        let mut last = Vec::new();
+        assert!(eventually(|| {
+            last.extend(app.read_log());
+            last.len() == 2
+        }));
+        assert!(last.contains(&"end".to_string()) && last.iter().any(|line| line.starts_with("The app has exited")));
+    }
+
+    #[test]
+    fn a_long_line_of_the_log_is_cut_and_the_next_one_is_whole() {
+        let text = ["ä".repeat(MAX_LOG_LINE * 20).as_bytes(), b"\nnext\r\n\n\xFFodd\nlast"].concat();
+        let mut reader = BufReader::with_capacity(7, text.as_slice());
+        let lines: Vec<String> = std::iter::from_fn(|| read_log_line(&mut reader)).collect();
+        assert_eq!(lines[0], "ä".repeat(MAX_LOG_LINE / 2) + "…");
+        assert_eq!(lines[1..], ["next", "", "\u{FFFD}odd", "last"]);
     }
 
     /// This test program runs one test of its own again, which fails on purpose while its app still runs.

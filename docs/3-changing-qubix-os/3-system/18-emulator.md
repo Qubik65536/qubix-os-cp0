@@ -25,7 +25,7 @@ Right-click the device to open it, or press Cmd and `.` (Ctrl and `.` on Linux a
 | `App` | It lists Qubix OS and the apps that Home shows: those built with it, and the installed ones. Apps in `apps/` that were built alone follow. No name shows twice. Choosing one ends the app in front, starts the other and keeps the simulated state. |
 | `Appearance` | It sets the skin, the theme, the zoom and the resolution. |
 | `Device State` | It sets the simulated battery and Wi-Fi, and **Reported Cap**, the name of the cap that apps get. Every change goes to the app as an event. |
-| `Events` | It shows what was sent to the app, and what the app wrote into its log. A typed letter, digit or symbol shows as `Character`. The switch **Typed Characters** names them. The list is cleared when another app starts. |
+| `Events` | It shows what was sent to the app, and what the app wrote into its log. A typed letter, digit or symbol shows as `Character`. The switch **Typed Characters** names them. The list is cleared when another app starts. Of an app that writes faster than the panel can show, the last lines stay, and a line says how many were left out. |
 | `Frame` | It shows the size of the last frame in pixels. |
 | `Latency` | It shows the time from an event until the emulator has the new frame, with the last 40 as a graph. |
 
