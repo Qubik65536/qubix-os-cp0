@@ -8,6 +8,7 @@ Files browses the home folder, and copies, moves, renames and deletes what is in
 | --- | --- |
 | [main.zig](src/main.zig) | It finds the home folder and starts the app. |
 | [files.zig](src/files.zig) | It has the screens, the forms, the questions and the keys. |
+| [identity.zig](src/identity.zig) | It says whether an entry is still the one that a question was about. |
 | [listing.zig](src/listing.zig) | It reads and sorts the entries of one folder. |
 | [paths.zig](src/paths.zig) | It joins paths, and cuts them for the title. |
 | [paste.zig](src/paste.zig) | It copies or moves one entry beside the screen. |
@@ -20,7 +21,7 @@ Files browses the home folder, and copies, moves, renames and deletes what is in
 4. Before a change, the real path of the folder must lie inside the home folder. So you can go through a link that leads out and copy from there, but Files creates, renames, deletes and pastes nothing behind it.
 5. Editor has no such limit. A file that you open behind a link is saved where it really is, and so is a file that is a link itself.
 
-**Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes.
+**Rename** uses a call that refuses to replace an entry, so nothing is lost when another program takes the name in the same moment. **Delete** is permanent and takes a folder with all that is in it. Of a link only the link goes. The question remembers the kind of the entry, its number in the file system and when it was created. If another entry has the name when you answer, it stays.
 
 ### Copy and Move
 
@@ -32,10 +33,11 @@ Ctrl+C and Ctrl+X only remember the path. Ctrl+V starts a task beside the screen
 | Rename | A move first tries a rename that refuses to replace. Inside one file system that is all, whatever the size. |
 | Count | Otherwise the bytes and entries are added up for the bar. A pipe or a device stops the paste here. |
 | Copy | A record of the copy is written first. Then the entry goes into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece the task looks whether Esc was pressed. |
-| Finish | On Linux, `syncfs` waits until the disk has the data. Then a rename gives the copy its name, and only now a replaced entry goes. |
-| Delete | This is only for a move. `syncfs` runs again, then the original is deleted. |
+| Finish | On Linux, `syncfs` waits until the disk has the data. Then a rename gives the copy its name, and only now a replaced entry goes, if it is still the one that the question was about. |
+| Delete | This is only for a move. `syncfs` runs again, then the original is compared with the copy. If it has the same entries with the same content, it is deleted, and each entry is looked at again right before it goes. |
 
 - **What is copied:** A copy keeps the permissions and the time of the last change, but not the owner. A link is copied as a link. Two names of one file, called hard links, become two files.
+- **Comparing is quick:** While a file is copied, the task notes its number, size and times. If they are the same at the end, the file is not read again. One that changed in the last three seconds before it was copied, or has another number now, is read and compared with its copy.
 - **Replacing a folder** needs two renames. The old folder is called `.qubix-replaced-` and a number between them.
 - **A record** is a file with the same number in its name, and with the target folder in it. It goes when the copy is whole or deleted. A record that is still there at the next paste means that Files was stopped in the middle, so that copy is deleted, in whatever folder it is. A running copy keeps its record **locked**, so a second Files leaves both alone.
 - **In the background:** `background = yes` in [app.conf](app.conf) lets the paste go on behind other apps. Closing Files cancels it.
@@ -68,7 +70,7 @@ Files keeps no settings. The selection of each folder is only in memory.
 
 - A folder that cannot be read says so in its place. An entry without a readable size says `No Access`.
 - An error or Esc deletes the hidden copy, and nothing else has changed. Esc works until the original is being deleted.
-- If the original of a move cannot be deleted, both stay, and the screen says `Copied, but the original stays.`.
+- If the original of a move cannot be deleted, or changed while it was copied, both stay, and the screen says `Copied, but the original stays.`.
 - After a power cut the hidden copy stays. The next paste deletes it, as there is a record of it. Files deletes no hidden entry without one, whatever its name is. Without room for a record the paste goes on, and then a hidden copy would stay.
 - If the power goes between the two renames of a replaced folder, the old one keeps its `.qubix-replaced-` name. No paste deletes it.
 - Where no second task can start, the paste runs at once and the screen waits.

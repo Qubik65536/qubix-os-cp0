@@ -4,7 +4,7 @@
 //! A move inside one file system is a rename. Everything else is copied under a hidden name in
 //! the target folder first, and gets its own name when it is whole and on the disk. So a copy
 //! that fails or is cancelled leaves nothing under that name, and an entry that is replaced stays
-//! until then. The original of a move goes last.
+//! until then. The original of a move goes last, and only if it is still what was copied.
 //!
 //! A crash can leave a hidden copy behind. Each copy therefore has a record in the state folder of
 //! the app while it runs, and the next paste deletes the copies whose records are still there.
@@ -16,6 +16,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const paths = @import("paths.zig");
+const Identity = @import("identity.zig").Identity;
 
 const Dir = std.Io.Dir;
 const File = std.Io.File;
@@ -35,6 +36,11 @@ const Number = [16]u8;
 const max_depth = 100;
 /// How much is copied between two looks at the cancel flag.
 const chunk_size = 128 * 1024;
+/// A file that changed this shortly before it was copied can change again without a new time, as FAT
+/// counts in steps of two seconds.
+const lately_ns = 3 * std.time.ns_per_s;
+/// For what is kept of each file of a move. Without memory the files are compared instead.
+const allocator = std.heap.page_allocator;
 
 pub const Request = struct {
     /// Absolute paths.
@@ -43,8 +49,8 @@ pub const Request = struct {
     name: []const u8,
     target_name: []const u8,
     is_move: bool = false,
-    /// The user agreed to replace what has the name in the target folder.
-    replaces: bool = false,
+    /// What had the name in the target folder when the user agreed to replace it.
+    replaces: ?Identity = null,
     /// Where the records of running copies are, or "" to keep none.
     records_folder: []const u8 = "",
 };
@@ -187,6 +193,14 @@ fn remove(io: std.Io, parent: Dir, name: []const u8, depth: usize) !void {
     return error.DirNotEmpty;
 }
 
+/// What a file of the source was. Not the same after it was written, replaced or renamed.
+fn mark(name: []const u8, stat: File.Stat) u64 {
+    var hash: std.hash.Wyhash = .init(0);
+    hash.update(name);
+    for ([_]i128{ stat.inode, stat.size, stat.mtime.nanoseconds, stat.ctime.nanoseconds }) |value| hash.update(std.mem.asBytes(&value));
+    return hash.final();
+}
+
 /// Waits until the disk has what was written to the file system of a folder. Without it, a
 /// power cut after a move could leave neither the original nor the copy.
 fn flush(folder: Dir) !void {
@@ -280,7 +294,7 @@ pub const Paste = struct {
     name: Name = .{},
     target_name: Name = .{},
     is_move: bool = false,
-    replaces: bool = false,
+    replaces: ?Identity = null,
     chunk: [chunk_size]u8 = undefined,
     phase: std.atomic.Value(Phase) = .init(.counting),
     bytes: std.atomic.Value(u64) = .init(0),
@@ -295,7 +309,12 @@ pub const Paste = struct {
     /// The entry of the source that couldn't be read, for the message.
     trouble: Name = .{},
     /// The move made a whole copy, but the original couldn't be deleted for this reason.
+    /// error.Changed when it isn't what was copied any more.
     original_stays: ?anyerror = null,
+    /// The files of a move as they were copied, by their marks.
+    copied: std.AutoHashMapUnmanaged(u64, void) = .empty,
+    /// The entries of the original that are still what was copied.
+    compared: u64 = 0,
     trial: Trial = .{},
 
     fn look(self: *const Paste) !void {
@@ -329,8 +348,17 @@ pub const Paste = struct {
         }
     }
 
+    /// Keeps that a file was copied as it is, if it didn't change since before it was read. One
+    /// that changed lately may still do so unseen, so it isn't kept, and is compared again.
+    fn keepMark(self: *Paste, name: []const u8, before: File.Stat, after: File.Stat, began: std.Io.Timestamp) void {
+        const kept = mark(name, before);
+        if (kept != mark(name, after) or before.mtime.nanoseconds + lately_ns > began.nanoseconds) return;
+        self.copied.put(allocator, kept, {}) catch {};
+    }
+
     fn copyFile(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8) !void {
         const io = self.io;
+        const began = std.Io.Clock.real.now(io);
         const source = from.openFile(io, name, .{ .allow_directory = false, .follow_symlinks = false }) catch |err| return self.blame(name, err);
         defer source.close(io);
         const stat = source.stat(io) catch |err| return self.blame(name, err);
@@ -355,6 +383,7 @@ pub const Paste = struct {
                 io.sleep(.fromMilliseconds(1), .awake) catch {};
             }
         }
+        if (self.is_move) if (source.stat(io)) |after| self.keepMark(name, stat, after, began) else |_| {};
         // FAT keeps no permissions, and a time that can't be set is no reason to fail.
         if (File.Permissions.has_executable_bit) target.setPermissions(io, .fromMode(stat.permissions.toMode() & 0o777)) catch {};
         target.setTimestamps(io, .{ .modify_timestamp = .init(stat.mtime) }) catch {};
@@ -399,22 +428,124 @@ pub const Paste = struct {
         return std.fmt.hex(random);
     }
 
+    /// Whether a file has the same bytes as its copy.
+    fn hasSameBytes(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8) !bool {
+        const io = self.io;
+        const file = try from.openFile(io, name, .{ .allow_directory = false, .follow_symlinks = false });
+        defer file.close(io);
+        const copied = try to.openFile(io, new, .{ .allow_directory = false, .follow_symlinks = false });
+        defer copied.close(io);
+        const one, const two = .{ self.chunk[0 .. chunk_size / 2], self.chunk[chunk_size / 2 ..] };
+        var at: u64 = 0;
+        while (true) {
+            try self.look();
+            const got = try file.readPositionalAll(io, one, at);
+            if (got != try copied.readPositionalAll(io, two, at) or !std.mem.eql(u8, one[0..got], two[0..got])) return false;
+            if (got == 0) return true;
+            at += got;
+        }
+    }
+
+    /// Fails with error.Changed when a file or a link isn't what was copied.
+    fn compareEntry(self: *Paste, from: Dir, name: []const u8, stat: File.Stat, to: Dir, new: []const u8) !void {
+        const io = self.io;
+        switch (stat.kind) {
+            .file => {
+                if (self.copied.contains(mark(name, stat))) return;
+                const began = std.Io.Clock.real.now(io);
+                if (!try self.hasSameBytes(from, name, to, new)) return error.Changed;
+                const after = try from.statFile(io, name, .{ .follow_symlinks = false });
+                if (mark(name, stat) != mark(name, after)) return error.Changed;
+                self.keepMark(name, stat, after, began);
+            },
+            .sym_link => {
+                var buffers: [2][paths.max_path]u8 = undefined;
+                const length = try from.readLink(io, name, &buffers[0]);
+                const copied = try to.readLink(io, new, &buffers[1]);
+                if (!std.mem.eql(u8, buffers[0][0..length], buffers[1][0..copied])) return error.Changed;
+            },
+            else => return error.Changed,
+        }
+    }
+
+    /// Compares the original with the copy before anything of it goes, and counts its entries.
+    fn compare(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8, depth: usize) !void {
+        try self.look();
+        const io = self.io;
+        const stat = try from.statFile(io, name, .{ .follow_symlinks = false });
+        self.compared += 1;
+        if (stat.kind != .directory) return self.compareEntry(from, name, stat, to, new);
+        if (depth == max_depth) return error.Changed;
+        var folder = try from.openDir(io, name, .{ .iterate = true, .follow_symlinks = false });
+        defer folder.close(io);
+        var copied = try to.openDir(io, new, .{ .follow_symlinks = false });
+        defer copied.close(io);
+        var entries = folder.iterate();
+        while (try entries.next(io)) |entry| try self.compare(folder, entry.name, copied, entry.name, depth + 1);
+    }
+
+    /// Deletes the original, entry by entry, each only if it is what was copied. One that came
+    /// meanwhile stays, and so do the folders around it.
+    fn retire(self: *Paste, from: Dir, name: []const u8, to: Dir, new: []const u8, depth: usize) !void {
+        const io = self.io;
+        const stat = from.statFile(io, name, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) {} else err;
+        if (stat.kind != .directory) {
+            try self.compareEntry(from, name, stat, to, new);
+            return from.deleteFile(io, name);
+        }
+        if (depth == max_depth) return error.Changed;
+        var copied = try to.openDir(io, new, .{ .follow_symlinks = false });
+        defer copied.close(io);
+        // Nothing can be deleted in a folder without write permission.
+        if (File.Permissions.has_executable_bit and stat.permissions.toMode() & 0o700 != 0o700) from.setFilePermissions(io, name, .fromMode(0o700), .{}) catch {};
+        var folder = try from.openDir(io, name, .{ .iterate = true, .follow_symlinks = false });
+        defer folder.close(io);
+        // Some file systems skip entries when others are deleted meanwhile, so it looks again.
+        for (0..16) |_| {
+            var entries = folder.iterate();
+            while (try entries.next(io)) |entry| try self.retire(folder, entry.name, copied, entry.name, depth + 1);
+            from.deleteDir(io, name) catch |err| if (err == error.DirNotEmpty) continue else return err;
+            return;
+        }
+        return error.DirNotEmpty;
+    }
+
+    /// The end of a move to another disk: the original goes if it is still what was copied.
+    fn retireOriginal(self: *Paste, from: Dir, to: Dir) !void {
+        const name = self.name.slice();
+        const new = self.target_name.slice();
+        // The new name must be on the disk before the original goes.
+        try flush(to);
+        self.compared = 0;
+        try self.compare(from, name, to, new, 0);
+        // An entry that went from the original is still in the copy, so they differ too.
+        if (self.compared != self.entries.load(.monotonic)) return error.Changed;
+        try self.retire(from, name, to, new, 0);
+    }
+
+    /// Gives an entry its final name after the old one went aside, if that is what the user saw.
+    fn takePlace(self: *Paste, from: Dir, name: []const u8, to: Dir, aside: []const u8, agreed: Identity) !void {
+        if (!agreed.isSame(try .of(self.io, to, aside))) return error.Changed;
+        try renameEntry(self.io, from, name, to, self.target_name.slice());
+    }
+
     /// Gives an entry its final name, and replaces the one that has it if the user agreed.
     fn place(self: *Paste, from: Dir, name: []const u8, to: Dir) !void {
         const io = self.io;
         const wanted = self.target_name.slice();
-        if (!self.replaces) return renameEntry(io, from, name, to, wanted);
-        const old = to.statFile(io, wanted, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        const agreed = self.replaces orelse return renameEntry(io, from, name, to, wanted);
+        const old = Identity.of(io, to, wanted) catch |err| switch (err) {
             error.FileNotFound => return renameEntry(io, from, name, to, wanted),
             else => return err,
         };
+        if (!agreed.isSame(old)) return error.Changed;
         const new = try from.statFile(io, name, .{ .follow_symlinks = false });
         // The file system does this in one step.
         if (old.kind != .directory and new.kind != .directory) return from.rename(name, to, wanted, io);
         // A folder can't be replaced by a rename, so the old entry waits beside the new one.
         const aside: []const u8 = &(aside_prefix.* ++ self.randomNumber());
         try renameEntry(io, to, wanted, to, aside);
-        renameEntry(io, from, name, to, wanted) catch |err| {
+        self.takePlace(from, name, to, aside, agreed) catch |err| {
             renameEntry(io, to, aside, to, wanted) catch |problem| std.log.info("{s} is now {s}: {t}", .{ wanted, aside, problem });
             return err;
         };
@@ -444,6 +575,10 @@ pub const Paste = struct {
         if (self.is_move and !self.trial.is_other_disk) {
             if (self.place(from, name, to)) return else |err| if (err != error.CrossDevice) return err;
         }
+        // Said now rather than after minutes of copying. It is looked at again in the end.
+        if (self.replaces) |agreed| if (Identity.of(io, to, self.target_name.slice())) |old| {
+            if (!agreed.isSame(old)) return error.Changed;
+        } else |err| if (err != error.FileNotFound) return err;
         try self.count(from, name, 0);
         clearLeftovers(io, self.records_folder.slice());
         self.phase.store(.copying, .release);
@@ -461,12 +596,7 @@ pub const Paste = struct {
         try self.copyWhole(from, name, to, &part);
         if (!self.is_move) return;
         self.phase.store(.removing, .release);
-        // The new name must be on the disk before the original goes.
-        flush(to) catch |err| {
-            self.original_stays = err;
-            return;
-        };
-        remove(io, from, name, 0) catch |err| {
+        self.retireOriginal(from, to) catch |err| {
             self.original_stays = err;
         };
     }
@@ -474,6 +604,7 @@ pub const Paste = struct {
     fn run(self: *Paste) void {
         defer self.done.store(true, .release);
         self.result = self.work();
+        self.copied.clearAndFree(allocator);
     }
 
     pub fn isRunning(self: *const Paste) bool {
@@ -567,13 +698,14 @@ const Trying = struct {
 
     /// Pastes an entry of "from" into "to", and waits for the end.
     fn paste(self: *Trying, name: []const u8, options: struct { is_move: bool = false, replaces: bool = false }) !void {
+        var buffer: [max_name + 3]u8 = undefined;
         try test_paste.start(std.testing.io, .{
             .source_folder = self.from.slice(),
             .target_folder = self.to.slice(),
             .name = name,
             .target_name = name,
             .is_move = options.is_move,
-            .replaces = options.replaces,
+            .replaces = if (options.replaces) try .of(std.testing.io, self.directory.dir, try std.fmt.bufPrint(&buffer, "to/{s}", .{name})) else null,
             .records_folder = self.records.slice(),
         });
         while (!test_paste.finished()) std.testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
@@ -696,6 +828,152 @@ test "a taken name is never replaced unless the user agreed, and then the old en
         try trying.paste("trip", .{ .is_move = is_move, .replaces = true });
         try expectTrip(&trying, "to");
         try trying.expectOnly("to", &.{ "a", "trip" });
+    }
+}
+
+test "only what had the name when the user agreed is replaced" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]bool{ false, true }) |is_other_disk| {
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        test_paste.trial.is_other_disk = is_other_disk;
+        try trying.write("from/a", "new");
+        try trying.write("to/a", "old");
+        const seen: Identity = try .of(io, trying.directory.dir, "to/a");
+        const request: Request = .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = "a", .target_name = "a", .is_move = true, .replaces = seen };
+        // The file moves away, and a folder takes its name.
+        try trying.directory.dir.rename("to/a", trying.directory.dir, "to/b", io);
+        try trying.directory.dir.createDir(io, "to/a", .default_dir);
+        try trying.write("to/a/personal.md", "mine");
+        try test_paste.start(io, request);
+        while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try std.testing.expectError(error.Changed, test_paste.result);
+        try trying.expectFile("to/a/personal.md", "mine");
+        try trying.expectFile("from/a", "new");
+        try trying.expectOnly("to", &.{ "a", "b" });
+        // Nothing has the name now, so nothing is lost.
+        try trying.directory.dir.deleteTree(io, "to/a");
+        try test_paste.start(io, request);
+        while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try test_paste.result;
+        try trying.expectFile("to/a", "new");
+    }
+}
+
+test "an entry that takes the name while a copy runs isn't replaced" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var trying: Trying = undefined;
+    try trying.init();
+    defer trying.deinit();
+    try trying.write("from/a", "new");
+    try trying.write("to/a", "old");
+    const seen: Identity = try .of(io, trying.directory.dir, "to/a");
+    test_paste.trial.holds.store(true, .release);
+    try test_paste.start(io, .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = "a", .target_name = "a", .replaces = seen });
+    while (test_paste.progress().bytes == 0) io.sleep(.fromMilliseconds(1), .awake) catch {};
+    try trying.write("to/saved", "saved meanwhile");
+    try trying.directory.dir.rename("to/saved", trying.directory.dir, "to/a", io);
+    test_paste.trial.holds.store(false, .release);
+    while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+    try std.testing.expectError(error.Changed, test_paste.result);
+    try trying.expectFile("to/a", "saved meanwhile");
+    try trying.expectOnly("to", &.{"a"});
+}
+
+/// A folder with two files, one of them in a folder, and a link.
+fn makeNotes(trying: *Trying) !void {
+    try trying.directory.dir.createDirPath(std.testing.io, "from/notes/more");
+    try trying.write("from/notes/one", "abc");
+    try trying.write("from/notes/more/two", "def");
+    try trying.directory.dir.symLink(std.testing.io, "one", "from/notes/link", .{});
+}
+
+test "a move to another disk keeps files that were saved while it copied" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const files = [_][]const u8{ "from/notes/one", "from/notes/more/two" };
+    const old: Dir.SetTimestampsOptions = .{ .modify_timestamp = .{ .new = .fromNanoseconds(1_700_000_000 * std.time.ns_per_s) } };
+    // Files that changed lately are compared, and the others are known by their marks.
+    for ([_]bool{ false, true }) |is_old| for ([_]enum { nothing, renamed_over, written, written_with_old_time }{ .nothing, .renamed_over, .written, .written_with_old_time }) |change| {
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        const dir = trying.directory.dir;
+        try makeNotes(&trying);
+        if (is_old) for (files) |path| try dir.setTimestamps(io, path, old);
+        test_paste.trial.is_other_disk = true;
+        test_paste.trial.holds.store(true, .release);
+        try test_paste.start(io, .{ .source_folder = trying.from.slice(), .target_folder = trying.to.slice(), .name = "notes", .target_name = "notes", .is_move = true });
+        // The first file has been read now, and the other hasn't.
+        while (test_paste.progress().bytes == 0) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        for (files) |path| switch (change) {
+            .nothing => {},
+            .renamed_over => {
+                try trying.write("xyz", "xyz");
+                try dir.rename("xyz", dir, path, io);
+            },
+            .written, .written_with_old_time => {
+                try trying.write(path, "xyz");
+                if (change == .written_with_old_time) try dir.setTimestamps(io, path, old);
+            },
+        };
+        test_paste.trial.holds.store(false, .release);
+        while (!test_paste.finished()) io.sleep(.fromMilliseconds(1), .awake) catch {};
+        try test_paste.result;
+        try trying.expectOnly("to/notes", &.{ "one", "more", "link" });
+        if (change == .nothing) {
+            try std.testing.expectEqual(null, test_paste.original_stays);
+            try trying.expectOnly("from", &.{});
+            continue;
+        }
+        try std.testing.expectEqual(error.Changed, test_paste.original_stays.?);
+        try trying.expectOnly("from/notes", &.{ "one", "more", "link" });
+        for (files) |path| try trying.expectFile(path, "xyz");
+    };
+}
+
+test "the original stays whole when its list changed after it was copied" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    for ([_]enum { file_came, folder_came, file_went, link_changed, folder_is_file }{ .file_came, .folder_came, .file_went, .link_changed, .folder_is_file }) |change| {
+        var trying: Trying = undefined;
+        try trying.init();
+        defer trying.deinit();
+        const dir = trying.directory.dir;
+        try makeNotes(&trying);
+        try trying.paste("notes", .{});
+        switch (change) {
+            .file_came => try trying.write("from/notes/more/three", "new"),
+            .folder_came => try dir.createDir(io, "from/notes/more/three", .default_dir),
+            .file_went => try dir.deleteFile(io, "from/notes/more/two"),
+            .link_changed => {
+                try dir.deleteFile(io, "from/notes/link");
+                try dir.symLink(io, "two", "from/notes/link", .{});
+            },
+            .folder_is_file => {
+                try dir.deleteTree(io, "from/notes/more");
+                try trying.write("from/notes/more", "a file");
+            },
+        }
+        var from = try dir.openDir(io, "from", .{});
+        defer from.close(io);
+        var to = try dir.openDir(io, "to", .{ .iterate = true });
+        defer to.close(io);
+        try std.testing.expect(std.meta.isError(test_paste.retireOriginal(from, to)));
+        try trying.expectOnly("from/notes", &.{ "one", "more", "link" });
+        try trying.expectFile("from/notes/one", "abc");
+        // What comes at the last moment, when the rest goes already, stays too.
+        test_paste.retire(from, "notes", to, "notes", 0) catch {};
+        switch (change) {
+            .file_came => try trying.expectFile("from/notes/more/three", "new"),
+            .folder_came => _ = try dir.statFile(io, "from/notes/more/three", .{}),
+            .link_changed => _ = try dir.statFile(io, "from/notes/link", .{ .follow_symlinks = false }),
+            .folder_is_file => try trying.expectFile("from/notes/more", "a file"),
+            .file_went => {},
+        }
     }
 }
 

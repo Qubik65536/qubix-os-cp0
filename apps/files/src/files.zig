@@ -10,6 +10,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const kit = @import("kit");
+const Identity = @import("identity.zig").Identity;
 const listing = @import("listing.zig");
 const pastes = @import("paste.zig");
 const paths = @import("paths.zig");
@@ -52,6 +53,8 @@ const Conflict = struct {
     /// The name that the entry gets beside the one that is there.
     free: pastes.Name,
     in_the_way: pastes.Conflict,
+    /// What the question is about. Replace acts on that alone.
+    seen: ?Identity = null,
     /// Keep both starts selected: it loses nothing.
     list: kit.ListState = .{},
 
@@ -112,6 +115,8 @@ pub const Files = struct {
     /// The question before deleting, while the delete form is open. Delete starts selected, so
     /// that D and Enter delete, and Esc or Keep leave the entry.
     question: kit.Confirmation = undefined,
+    /// What the question before deleting is about. Nothing else is deleted.
+    seen: ?Identity = null,
     /// The question's text, with the entry's name: the question shows it from here.
     question_text: [4 * dialog_name_room + 64]u8 = undefined,
     /// The keys that are down, so that the one that opened a form doesn't type in it.
@@ -280,13 +285,21 @@ pub const Files = struct {
         return self.selectedName() != null and self.entries.entries[self.selected].kind == .folder;
     }
 
-    /// Writes the question before deleting, with the selected entry's name, into its text.
+    fn identify(self: *const Files, name: []const u8) !Identity {
+        var parent = try std.Io.Dir.cwd().openDir(self.io, self.folder(), .{});
+        defer parent.close(self.io);
+        return .of(self.io, parent, name);
+    }
+
+    /// Writes the question before deleting, with the selected entry's name, into its text. It says
+    /// what the entry is now, which the list may not know yet.
     fn deleteQuestion(self: *Files) []const u8 {
         var name: [4 * dialog_name_room]u8 = undefined;
-        const is_folder = self.isSelectedFolder();
+        const is_link = self.seen.?.kind == .sym_link;
+        const is_folder = self.seen.?.kind == .directory or (is_link and self.isSelectedFolder());
         const shown = kit.fit(self.selectedName().?, dialog_name_room, .{ .suffix = if (is_folder) "/" else "" }, &name);
         // The text has room for the longest name the question shows.
-        if (self.entries.entries[self.selected].is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
+        if (is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
         return std.fmt.bufPrint(&self.question_text, "Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
     }
 
@@ -297,6 +310,11 @@ pub const Files = struct {
             self.message = "This folder is outside home.";
             return;
         }
+        if (form == .delete) self.seen = self.identify(self.selectedName().?) catch |err| {
+            self.message = describeError(err);
+            if (err == error.FileNotFound) self.read(null);
+            return;
+        };
         self.form = form;
         _ = self.held.handOver();
         if (form == .delete) self.question = .init(.{
@@ -342,6 +360,7 @@ pub const Files = struct {
             error.IntoItself => "A folder can't go into itself.",
             error.TooDeep => "It has too many folders in folders.",
             error.Cancelled => "Cancelled. Nothing changed.",
+            error.Changed => "It has changed, so it stays.",
             else => "It didn't work.",
         };
     }
@@ -401,13 +420,17 @@ pub const Files = struct {
             return;
         };
         defer parent.close(self.io);
-        const stat = parent.statFile(self.io, name, .{ .follow_symlinks = false }) catch |err| {
+        const found = Identity.of(self.io, parent, name) catch |err| {
             self.message = describeError(err);
             // Something else deleted it, so the list is old.
             if (err == error.FileNotFound) self.read(null);
             return;
         };
-        if (stat.kind == .directory) {
+        if (!self.seen.?.isSame(found)) {
+            self.message = describeError(error.Changed);
+            return self.reread();
+        }
+        if (found.kind == .directory) {
             var real: [paths.max_path]u8 = undefined;
             const length = parent.realPathFile(self.io, name, &real) catch |err| {
                 self.message = describeError(err);
@@ -468,7 +491,7 @@ pub const Files = struct {
         if (is_cut) self.say("Ctrl+V moves {s}.", name) else self.say("Ctrl+V pastes {s}.", name);
     }
 
-    fn startPaste(self: *Files, name: []const u8, replaces: bool) void {
+    fn startPaste(self: *Files, name: []const u8, replaces: ?Identity) void {
         const taken = &self.taken.?;
         self.paste.start(self.io, .{
             .source_folder = taken.folder.slice(),
@@ -502,12 +525,18 @@ pub const Files = struct {
             if (err == error.FileNotFound) self.say("{s} is gone.", name) else self.message = describeError(err);
             return;
         };
-        if (conflict == .none) return self.startPaste(name, false);
+        if (conflict == .none) return self.startPaste(name, null);
         if (conflict == .itself and taken.is_cut) {
             self.say("{s} is already here.", name);
             return;
         }
-        var question: Conflict = .{ .free = .{}, .in_the_way = conflict };
+        const seen = self.identify(name) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        var question: Conflict = .{ .free = .{}, .in_the_way = conflict, .seen = seen };
+        // It may have changed since the line before, and the answers name its kind.
+        if (conflict == .taken or conflict == .taken_by_folder) question.in_the_way = if (seen.kind == .directory) .taken_by_folder else .taken;
         const free = pastes.freeName(self.io, self.folder(), name, taken.is_folder, &question.free.bytes) catch |err| {
             self.message = describeError(err);
             return;
@@ -526,10 +555,11 @@ pub const Files = struct {
             .cancel => self.conflict = null,
             .confirm => |index| {
                 const free = question.free;
+                const seen = question.seen;
                 self.conflict = null;
                 switch (answers[index]) {
-                    .keep_both => self.startPaste(free.slice(), false),
-                    .replace => self.startPaste(self.taken.?.name.slice(), true),
+                    .keep_both => self.startPaste(free.slice(), null),
+                    .replace => self.startPaste(self.taken.?.name.slice(), seen),
                     .cancel => {},
                 }
             },
@@ -1305,6 +1335,54 @@ test "D asks first; Esc keeps the entry, Enter deletes it, and the row stays" {
     _ = files.handleKey(letterKey('d'));
     _ = files.handleKey(namedKey(.enter));
     try std.testing.expectEqualStrings(kept[0..before_last.len], files.selectedName().?);
+}
+
+test "an entry that takes the name while the question is open is neither deleted nor replaced" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    const dir = directory.dir;
+    var buffer: [16]u8 = undefined;
+    try files.goTo("", "todo.txt");
+    _ = files.handleKey(letterKey('d'));
+    try dir.rename("home/todo.txt", dir, "home/moved.txt", io);
+    try dir.createDir(io, "home/todo.txt", .default_dir);
+    try dir.writeFile(io, .{ .sub_path = "home/todo.txt/personal.md", .data = "mine" });
+    files.focused(false);
+    files.focused(true);
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("mine", try dir.readFile(io, "home/todo.txt/personal.md", &buffer));
+    try std.testing.expectEqualStrings("It has changed, so it stays.", files.message.?);
+    try std.testing.expectEqual(null, files.form);
+    // The list shows the folder now, and the next question is about it.
+    try std.testing.expect(files.isSelectedFolder());
+    _ = files.handleKey(letterKey('d'));
+    try std.testing.expect(std.mem.indexOf(u8, files.question_text[0..], "all it holds") != null);
+    _ = files.handleKey(namedKey(.esc));
+    // The same for Replace.
+    try dir.writeFile(io, .{ .sub_path = "home/photos/notes.md", .data = "older" });
+    try files.goTo("", "notes.md");
+    tap(files, ctrlKey('c'));
+    try files.goTo("photos", null);
+    tap(files, ctrlKey('v'));
+    tap(files, letterKey('x'));
+    try dir.deleteFile(io, "home/photos/notes.md");
+    try dir.createDir(io, "home/photos/notes.md", .default_dir);
+    try dir.writeFile(io, .{ .sub_path = "home/photos/notes.md/personal.md", .data = "mine" });
+    tap(files, namedKey(.enter));
+    settle(files);
+    try std.testing.expectEqualStrings("mine", try dir.readFile(io, "home/photos/notes.md/personal.md", &buffer));
+    try std.testing.expectEqualStrings("It has changed, so it stays.", files.message.?);
+    // An entry that is gone brings no question.
+    try dir.deleteTree(io, "home/photos/notes.md");
+    try files.goTo("", "notes.md");
+    _ = files.handleKey(letterKey('d'));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("It is gone.", files.message.?);
 }
 
 test "nothing outside home is deleted: a link goes and not its folder, and a folder seen through a link can't change" {

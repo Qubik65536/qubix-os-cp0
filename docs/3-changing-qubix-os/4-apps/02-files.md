@@ -44,6 +44,8 @@ This was built on Dec 22, 2026.
 | If the name is taken, it asks, and **Keep Both** is selected. | It loses nothing. |
 | **Replace** puts the new folder in the place of the old one and doesn't mix them. The question says so. It isn't offered for the entry itself, or for a folder that has the entry inside. | That would delete both. |
 | A copy has a hidden name until it is whole. What it replaces stays until then, and the original of a move until the disk has the copy. | A full disk, a missing permission, a cancel or a crash loses nothing. |
+| The original of a move to another disk goes only if it is still what was copied. Otherwise it stays whole, and the message says so. | Another app may have saved a file while the copy ran. |
+| **Delete** and **Replace** act only on the entry that the question was about. | Another app may have given its name to something else while the question was open. |
 | A paste cleans up only what Files has a record of. A hidden entry that merely has such a name stays. | It could be the only copy of someone's work. |
 | A link is copied as a link. | Deleting treats it like this too. A link that names its target from its own folder may point to nothing in another folder. |
 | Through a link out of the home folder you can copy in, but not cut or paste there. | Copying changes nothing there. |

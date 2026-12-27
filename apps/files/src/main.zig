@@ -22,6 +22,7 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = @import("files.zig");
+    _ = @import("identity.zig");
     _ = @import("listing.zig");
     _ = @import("paste.zig");
     _ = @import("paths.zig");

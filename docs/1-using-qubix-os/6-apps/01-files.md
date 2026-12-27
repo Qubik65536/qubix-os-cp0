@@ -63,7 +63,8 @@ A large copy shows how far it is. You can use another app meanwhile. Esc cancels
 | `A name can't have /.` | Leave out the `/`. |
 | `The disk is full.` | Delete something. The original is still there. |
 | `You have no permission here.` or `Can't read this file.` | The file or folder belongs to the system. Leave it as it is. |
-| `Copied, but the original stays.` | The copy is good, but the original couldn't be deleted. |
+| `Copied, but the original stays.` | The original couldn't be deleted, or it changed while it was copied. Compare both, then delete the one that you don't need. |
+| `It has changed, so it stays.` | Something else got this name while the question was open. Nothing was deleted or replaced. Look at it, and try again. |
 | `This folder is outside home.` | You followed a link out of your home folder. You can look and copy there, but Files changes nothing. |
 
 ## Good to Know
