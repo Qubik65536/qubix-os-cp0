@@ -189,8 +189,12 @@ pub const Input = struct {
     }
 };
 
-/// The delay asked of PipeWire, in milliseconds: small, so that the sound follows the screen.
-const latency_option = "--latency-msec=50";
+/// The delay asked of PipeWire, in milliseconds: small, so that the sound follows the screen. A recorder brings its samples in
+/// pieces of this length.
+pub const latency_ms = 50;
+const latency_option = std.fmt.comptimePrint("--latency-msec={d}", .{latency_ms});
+/// Without it arecord takes pieces of a quarter of its buffer, up to 125 ms.
+const period_option = std.fmt.comptimePrint("--period-time={d}", .{latency_ms * 1000});
 
 const Recorder = enum { parec, arecord };
 
@@ -206,8 +210,8 @@ fn startRecorder(io: std.Io, recorder: Recorder, rate: u32, device_name: ?[]cons
     return switch (recorder) {
         .parec => .start(io, &.{ "parec", "--raw", "--format=s16le", "--channels=1", std.fmt.bufPrint(&buffer, "--rate={d}", .{rate}) catch unreachable, latency_option }, .{}),
         .arecord => .start(io, &.{
-            "arecord", "-q",                                                        "-t", "raw",                        "-f", "S16_LE", "-c", "1",
-            "-r",      std.fmt.bufPrint(&buffer, "{d}", .{rate}) catch unreachable, "-D", device_name orelse "default",
+            "arecord", "-q",                                                        "-t", "raw",                        "-f",          "S16_LE", "-c", "1",
+            "-r",      std.fmt.bufPrint(&buffer, "{d}", .{rate}) catch unreachable, "-D", device_name orelse "default", period_option,
         }, .{}),
     };
 }

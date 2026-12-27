@@ -202,6 +202,9 @@ The private channels are our own design, and no other app has them.
 | Voice uses Codec 2 at 1,300 bit/s, through the programs `c2enc` and `c2dec` of Debian's package `codec2`. | It is made for speech at this rate, and Debian 13 has it for arm64: 0.5 MB, with a library of 16.5 MB. Qubix only starts the programs and holds none of their code, which has the licence LGPL-2.1. A codec of our own would take months. |
 | Without the package, Talk shows the command that installs it. A missing microphone is named in the same place. | Texts work without both. |
 | The microphone runs while Talk is in front. What it hears before Space goes down is dropped at once. Before a region is chosen, it doesn't start. | It needs about 0.3 s to start, and begins with a click. |
+| After Space goes down, the first 0.12 s of sound are dropped too. | Sound arrives late: the recorder brings it in pieces of 50 ms, and PipeWire can hold one more piece. Without the pause, up to 0.1 s from before Space would be sent. The user loses 0.12 s of speech at most. This is a calculation, and wasn't measured on the device. |
+| When Space comes up, what has arrived by then is still sent, but no more than one piece of 50 ms. | The end of a word isn't lost in the app. More than one piece waits only when the device was busy, and could be from after the release. |
+| A turn without any new sound sends nothing and costs no airtime. | There is nothing to hear. |
 | Whoever sends first has the channel, which is after 0.2 s of speech. | Two people who press Space within that time talk over each other, as on any two-way radio. |
 | A packet that finds the channel busy waits for 160 ms and is then dropped: `1 Lost`. | Later it would come too late. |
 | On release, silence fills the last packet, which carries a mark. If the mark is lost, the turn ends after 0.6 s. | The end is clear to both. |

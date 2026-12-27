@@ -719,8 +719,8 @@ pub const Messages = struct {
     fn stopTalking(self: *Messages) void {
         if (self.talk_ms == null) return;
         self.talk_ms = null;
-        const talker = &(self.sound.?.talker orelse return);
-        talker.finish() catch self.sound.?.endTurn();
+        const sound = self.sound orelse return;
+        sound.finishTurn() catch sound.endTurn();
     }
 
     /// Sends the packet of my turn that is ready, if the channel is clear and it reaches those whom it is for.
@@ -1725,6 +1725,50 @@ test "speech stays in its channel, and goes on when the listener is back in the 
         release(app, .{ .named = .space });
         runPair(2000);
         try std.testing.expect(!other.isPeerTalking() and !listener.isPlaying());
+    };
+}
+
+test "nothing that the microphone heard before Space went down is sent, and the rest is" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const Way = enum { nothing_new, half_a_sample, recorder_hung, recorder_late, speech };
+    const before = 30_000;
+    for (std.enums.values(airtime.Kind)) |radio_kind| for ([_]bool{ true, false }) |is_open| for (std.enums.values(Way)) |way| {
+        errdefer std.debug.print("{t}, open: {}, {t}\n", .{ radio_kind, is_open, way });
+        setUpPairWith(radio_kind, null, .{}, 0x9b31);
+        const app = &test_apps[0];
+        const other = &test_apps[1];
+        defer app.sound.?.close();
+        if (is_open) for (&test_apps) |*each| each.openChannel(channels.open_id);
+        for (&test_apps) |*each| _ = press(each, .{ .named = .tab });
+        runPair(100);
+        const microphone = try voices.pipeMicrophone(app.sound.?);
+        const used = app.link.?.budget.used(app.now_ms);
+        // It waits in the pipe, and the recorder brings the rest after Space is down.
+        try voices.speak(microphone, 1280, before);
+        const half = std.mem.toBytes(std.mem.nativeToLittle(i16, before));
+        if (way == .half_a_sample) try microphone.write(half[0..1]);
+        _ = press(app, .{ .named = .space });
+        if (way == .half_a_sample) try microphone.write(half[1..]);
+        if (way == .recorder_late) runPair(200);
+        try voices.speak(microphone, if (way == .recorder_hung) 5000 else 800, before);
+        runPair(140);
+        if (way == .speech) {
+            for (0..40) |_| {
+                try voices.speak(microphone, 160, 5000);
+                runPair(20);
+            }
+            // The end of the last word comes just before the release.
+            try voices.speak(microphone, 160, 9000);
+        }
+        release(app, .{ .named = .space });
+        // What is said after it is nobody's business either.
+        try voices.speak(microphone, 1280, before);
+        runPair(3000);
+        try std.testing.expectEqual(null, app.sound.?.talker);
+        try std.testing.expectEqual(way == .speech, app.has_talked);
+        try std.testing.expectEqual(way == .speech, app.link.?.budget.used(app.now_ms) > used);
+        try std.testing.expectEqual(@as(u16, if (way == .speech) 9000 else 0), heardPeak(other));
+        try std.testing.expect(!other.isPeerTalking());
     };
 }
 

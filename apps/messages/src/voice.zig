@@ -17,6 +17,10 @@ const VoicePacket = frame.VoicePacket;
 
 /// The microphone starts with a loud click.
 const click_samples = codec.rate / 10;
+/// What the recorder and PipeWire may still hold of the time before Space went down: the piece that is being filled, and a round
+/// of the sound card, which is no longer than a piece. The rest is for changing the rate, and for a busy device.
+const guard_ms = 2 * kit.audio.latency_ms + 20;
+const guard_samples = guard_ms * codec.rate / 1000;
 /// What is left of a turn after Space comes up has this long to find a clear channel. Later the
 /// peer would throw it away.
 const finish_ms = 400;
@@ -372,7 +376,10 @@ pub const Sound = struct {
     options: Options,
     has_codec: bool,
     microphone: ?kit.audio.Input = null,
-    click_left: usize = 0,
+    /// What the microphone sends next and nobody may hear: its click, or what it heard before Space went down. It ends after so
+    /// many samples, but not before the time is over: a recorder that hung brings more at once.
+    skip_left: usize = 0,
+    skip_ms: u32 = 0,
     talker: ?Talker = null,
     listener: Listener,
     /// A WAV file in place of the microphone.
@@ -384,7 +391,8 @@ pub const Sound = struct {
         self.options = options;
         self.has_codec = false;
         self.microphone = null;
-        self.click_left = 0;
+        self.skip_left = 0;
+        self.skip_ms = 0;
         self.talker = null;
         self.listener = .{ .io = io, .output = output, .kind = options.kind, .route = .{ .io = io } };
         self.look();
@@ -420,7 +428,7 @@ pub const Sound = struct {
         if (self.microphone) |*microphone| if (microphone.problem == null) return;
         self.closeMicrophone();
         self.microphone = kit.audio.openSpec(self.io, self.options.input, self.options.device, codec.rate, &self.file);
-        self.click_left = if (self.microphone.?.source == .device) click_samples else 0;
+        self.skip_left = if (self.microphone.?.source == .device) click_samples else 0;
     }
 
     pub fn closeMicrophone(self: *Sound) void {
@@ -452,32 +460,56 @@ pub const Sound = struct {
         return .{ .title = "There is no microphone.", .detail = microphone.problem orelse return null };
     }
 
-    /// Starts a turn of mine. A turn before it that is still being sent ends as it is.
-    pub fn startTurn(self: *Sound, session: u8) !void {
-        self.endTurn();
-        self.listener.stop();
-        self.talker = .{ .encoder = try .start(self.io, self.options.kind), .session = session };
-    }
-
     pub fn endTurn(self: *Sound) void {
         if (self.talker) |*talker| talker.encoder.close();
         self.talker = null;
     }
 
+    /// Leaves out what nobody may hear of the samples that have just come.
+    fn afterSkipped(self: *Sound, samples: []const i16) []const i16 {
+        const skipped = if (self.skip_ms > 0) samples.len else @min(self.skip_left, samples.len);
+        self.skip_left -|= skipped;
+        return samples[skipped..];
+    }
+
     /// Takes what the microphone has heard: into my turn while Space is down, else nowhere.
     pub fn record(self: *Sound, elapsed_ms: u32, is_talking: bool) codec.Error!void {
         const microphone = if (self.microphone) |*open| open else return;
+        // After the last sample, since a part of this time was before Space.
+        defer self.skip_ms -|= elapsed_ms;
         // Half a second, for a slow tick.
         var buffer: [codec.rate / 2]i16 = undefined;
         var elapsed = elapsed_ms;
         while (true) {
             const count = microphone.read(elapsed, &buffer);
             elapsed = 0;
-            const click = @min(self.click_left, count);
-            self.click_left -= click;
-            if (is_talking) if (self.talker) |*talker| try talker.give(buffer[click..count]);
+            const samples = self.afterSkipped(buffer[0..count]);
+            if (is_talking) if (self.talker) |*talker| try talker.give(samples);
             if (count < buffer.len) return;
         }
+    }
+
+    /// Starts a turn of mine. A turn before it that is still being sent ends as it is. Nothing that the microphone heard until now
+    /// may be in it: the user hasn't pressed Space yet.
+    pub fn startTurn(self: *Sound, session: u8) !void {
+        self.endTurn();
+        self.record(0, false) catch unreachable;
+        // A tone or a file has nothing from before.
+        if (self.microphone) |*microphone| if (microphone.source == .device) {
+            self.skip_left = @max(self.skip_left, guard_samples);
+            self.skip_ms = guard_ms;
+        };
+        self.listener.stop();
+        self.talker = .{ .encoder = try .start(self.io, self.options.kind), .session = session };
+    }
+
+    /// Space came up. The piece that has come since the last tick was said before that. More than one is only there when the app
+    /// was busy, and may be from after it.
+    pub fn finishTurn(self: *Sound) codec.Error!void {
+        const talker = if (self.talker) |*mine| mine else return;
+        var piece: [kit.audio.latency_ms * codec.rate / 1000]i16 = undefined;
+        if (self.microphone) |*microphone| try talker.give(self.afterSkipped(piece[0..microphone.read(0, &piece)]));
+        try talker.finish();
     }
 
     pub fn heard(self: *Sound, voice: *const frame.Voice) void {
@@ -486,6 +518,26 @@ pub const Sound = struct {
         self.listener.heard(voice) catch |err| std.log.info("can't start {s}: {t}", .{ codec.decoder_name, err });
     }
 };
+
+/// For the tests: gives a sound a microphone that is a real pipe. What is written to its `command` has reached the app at once.
+pub fn pipeMicrophone(sound: *Sound) !*kit.Command {
+    var ends: [2]std.posix.fd_t = undefined;
+    const failed = if (builtin.os.tag == .linux) std.os.linux.pipe2(&ends, .{ .CLOEXEC = true }) != 0 else std.c.pipe(&ends) != 0;
+    if (failed) return error.NoPipe;
+    sound.closeMicrophone();
+    var command: kit.Command = try .start(sound.io, &.{ "sleep", "600" }, .{ .output = false });
+    command.child.stdout = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    command.child.stdin = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    sound.microphone = .{ .io = sound.io, .rate = codec.rate, .source = .{ .device = .{ .command = command } } };
+    return &sound.microphone.?.source.device.command;
+}
+
+/// Speaks samples of one loudness into such a microphone.
+pub fn speak(microphone: *kit.Command, count: usize, level: i16) !void {
+    const samples: [codec.rate]i16 = @splat(level);
+    var bytes: [2 * codec.rate]u8 = undefined;
+    try microphone.write(kit.wav.encode(samples[0..count], &bytes));
+}
 
 var test_sounds: [2]Sound = undefined;
 

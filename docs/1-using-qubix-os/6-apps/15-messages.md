@@ -236,7 +236,7 @@ Each channel keeps its own draft. What you wrote for one never moves to another 
 1. Install the voice program once. Type `sudo apt install codec2` in [Terminal](21-terminal.md).
 2. Open a channel, and press **Tab** for Talk.
 3. In Public, and in every channel with the CC1101 cap, **the others open Talk too.** `Both Open Talk` reminds you.
-4. Hold **Space** and speak. The bars show how loud you are.
+4. Hold **Space**, wait a moment and speak. The bars show how loud you are. Nothing from before you press Space is sent. To be sure of that, Messages also leaves out about the first tenth of a second after it.
 5. Release Space to listen. A turn lasts 30 seconds at most.
 
 | Channel | LoRa Cap | CC1101 Cap |
