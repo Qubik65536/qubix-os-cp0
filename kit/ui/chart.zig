@@ -67,8 +67,10 @@ const Data = struct {
 /// The height of a value above the baseline, in a chart this high.
 fn heightOf(value: i32, options: ChartOptions, room: i32) i32 {
     if (options.high <= options.low) return 0;
-    const clamped = std.math.clamp(value, options.low, options.high);
-    return @divTrunc((clamped - options.low) * room, options.high - options.low);
+    // As wide as the whole range of an i32 times a height, such as for a count of bytes.
+    const low: i64 = options.low;
+    const above = std.math.clamp(value, options.low, options.high) - low;
+    return @intCast(@divTrunc(above * room, options.high - low));
 }
 
 /// The gap between bars: the one asked for, or less where many values share the width, so that
@@ -372,4 +374,32 @@ test "labels wider than the chart leave no plot and no crash" {
     const shown = chart(&ui, &.{ 1, 2 }, .{ .low = 0, .high = 2, .guides = &.{.{ .value = 1, .label = "far too long" }} });
     ui.add(ui.box().size(20, 5).child(shown));
     ui.end();
+}
+
+test "a chart of large values draws what one of small values does" {
+    const theme = themes.BuiltIn.default.load();
+    const least = missing + 1;
+    const most = std.math.maxInt(i32);
+    const Scale = struct { low: i32, high: i32, guide: i32, values: [3]i32 };
+    // The same heights three times: small, as counts of bytes, and over the whole range.
+    const scales = [_]Scale{
+        .{ .low = 0, .high = 64, .guide = 32, .values = .{ 0, 32, 64 } },
+        .{ .low = 0, .high = 64_000_000, .guide = 32_000_000, .values = .{ 1_000, 32_000_000, 64_000_000 } },
+        .{ .low = least, .high = most, .guide = 0, .values = .{ least, 0, most } },
+    };
+    var expected: [128 * 71]canvases.Color = undefined;
+    for (scales, 0..) |scale, number| {
+        var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        test_canvas.clear(theme.background);
+        const shown = chart(&ui, &scale.values, .{ .low = scale.low, .high = scale.high, .guides = &.{.{ .value = scale.guide }} });
+        ui.add(ui.box().size(128, 71).child(shown));
+        ui.end();
+        for (0..71) |y| for (0..128) |x| {
+            const color = at(shown.rect.x + @as(i32, @intCast(x)), shown.rect.y + @as(i32, @intCast(y)));
+            if (number == 0) expected[y * 128 + x] = color else try std.testing.expectEqual(expected[y * 128 + x], color);
+        };
+    }
+    // Without a range every value is at the baseline.
+    const flat: ChartOptions = .{ .low = most, .high = most };
+    try std.testing.expectEqual(0, heightOf(most, flat, 70));
 }

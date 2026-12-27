@@ -15,6 +15,13 @@
 static qubix_canvas *canvas;
 static const qubix_context *context;
 
+/* An OCaml integer has more bits than most fields of C. One that doesn't fit becomes the nearest that
+ * does: cut to size, -1 would be the largest number and 256 would be 0. */
+static int64_t nearest(value number, int64_t low, int64_t high) {
+    int64_t wide = Long_val(number);
+    return wide < low ? low : wide > high ? high : wide;
+}
+
 static qubix_color color_of(value color) {
     long rgb = Long_val(color);
     return (qubix_color){(uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb};
@@ -1007,7 +1014,8 @@ value qubix_ml_ui_input(value field, value prompt) {
 }
 
 value qubix_ml_ui_scroll_bar(value first, value visible, value total) {
-    return Val_long(qubix_ui_scroll_bar((uint32_t)Long_val(first), (uint32_t)Long_val(visible), (uint32_t)Long_val(total)));
+    return Val_long(qubix_ui_scroll_bar((uint32_t)nearest(first, 0, UINT32_MAX), (uint32_t)nearest(visible, 0, UINT32_MAX),
+                                        (uint32_t)nearest(total, 0, UINT32_MAX)));
 }
 
 value qubix_ml_ui_tile(value icon, value name, value selected) {
@@ -1091,26 +1099,31 @@ value qubix_ml_ui_table(value columns, value rows, value selected, value compact
     return Val_long(qubix_ui_table(table_columns, width, table_cells, height, Int_val(selected), Bool_val(compact), Bool_val(disabled)));
 }
 
+/* The number of a missing sample stays what it is, and no other value becomes it. */
+static int32_t sample_of(value number) {
+    return Long_val(number) == INT32_MIN ? INT32_MIN : (int32_t)nearest(number, INT32_MIN + 1, INT32_MAX);
+}
+
 /* marks are the cursor, or -1, and the threshold, or QUBIX_CHART_MISSING for none. look is the
  * style, the gap in pixels, the role of unlit values and whether it is disabled. A guide is its
  * value and its label. */
 value qubix_ml_ui_chart(value values, value range, value marks, value look, value guides) {
     int32_t numbers[QUBIX_MAX_CHART_VALUES];
     size_t count = Wosize_val(values) < QUBIX_MAX_CHART_VALUES ? Wosize_val(values) : QUBIX_MAX_CHART_VALUES;
-    for (size_t index = 0; index < count; index++) numbers[index] = Int_val(Field(values, index));
+    for (size_t index = 0; index < count; index++) numbers[index] = sample_of(Field(values, index));
     qubix_chart_guide lines[QUBIX_MAX_CHART_GUIDES];
     size_t line_count = Wosize_val(guides) < QUBIX_MAX_CHART_GUIDES ? Wosize_val(guides) : QUBIX_MAX_CHART_GUIDES;
     for (size_t index = 0; index < line_count; index++) {
         value guide = Field(guides, index);
-        lines[index] = (qubix_chart_guide){Int_val(Field(guide, 0)), string_of(Field(guide, 1))};
+        lines[index] = (qubix_chart_guide){sample_of(Field(guide, 0)), string_of(Field(guide, 1))};
     }
     qubix_chart_options options = {
-        .low = Int_val(Field(range, 0)),
-        .high = Int_val(Field(range, 1)),
+        .low = sample_of(Field(range, 0)),
+        .high = sample_of(Field(range, 1)),
         .cursor = Int_val(Field(marks, 0)),
         .style = (uint32_t)Int_val(Field(look, 0)),
         .disabled = Bool_val(Field(look, 3)),
-        .threshold = Int_val(Field(marks, 1)),
+        .threshold = sample_of(Field(marks, 1)),
         .gap = Int_val(Field(look, 1)),
         .unlit = (uint32_t)Int_val(Field(look, 2)),
         .guides = lines,

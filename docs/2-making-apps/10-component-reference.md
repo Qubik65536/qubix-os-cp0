@@ -52,7 +52,7 @@ or a `bool`. What is past a limit is left out, and [the log says so](08-layout.m
 | [`ui.keyBadge`](../../kit/ui/components.zig) | None | It shows a key as the hint bar does. | None |
 | [`ui.emptyState`](../../kit/ui/components.zig) | `detail: []const u8 = ""` | It shows what an empty list says. | None |
 | [`ui.input`](../../kit/ui/components.zig) | None | It shows a `TextField`. `ui.focus = field;` gives it the candidates and the hints of a word. | Fields have the limit of `TextField`. |
-| [`ui.scrollBar`](../../kit/ui/components.zig) | None | It shows which part of a long list is in view, and nothing when every row shows. | The thumb has a height of `@min(height, @max(6, @divTrunc(height * visible, total)))` pixels. |
+| [`ui.scrollBar`](../../kit/ui/components.zig) | None | It shows which part of a long list is in view, and nothing when every row shows. | The thumb is as much of the track as shows of the list, and at least 6 pixels high. |
 | [`ui.tile`](../../kit/ui/components.zig) | None | It shows an icon and a name, as on Home. Its size is `.size(102, 62)`. | None |
 | [`Marquee`](../../kit/marquee.zig) | `elapsed_ms: u32 = 0` | `offset(hidden)` says how far a line that is too long has moved, and `tickInterval(hidden)` is null when the line fits. | It rests 1 s at each end, and moves 30 pixels a second between. Use `restart` for another line. |
 | [`ui.pair`, `ui.descriptionList`](../../kit/ui/components.zig) | `label_width: ?i32 = null, selected: bool = false`. A list has `selected: ?usize = null`. | They show labels and values in two columns. | Through the C interface, pairs have the limit of labels. |

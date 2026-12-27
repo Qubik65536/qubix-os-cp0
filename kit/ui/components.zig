@@ -321,12 +321,12 @@ pub const ScrollData = struct { first: usize, visible: usize, total: usize };
 /// The thumb of a scroll bar: as long as the part in view, but at least a pixel, at the top for
 /// the first rows and at the bottom for the last.
 fn thumbOf(data: ScrollData, height: i32) struct { top: i32, length: i32 } {
-    const total: i32 = @intCast(data.total);
-    const visible: i32 = @intCast(data.visible);
+    // Wide enough for every count times a height. What comes out is never more than the height.
+    const room: u128 = @intCast(@max(0, height));
     // Of a very long list it stays large enough to see.
-    const length = @min(height, @max(6, @divTrunc(height * visible, total)));
-    const first: i32 = @intCast(@min(data.first, data.total - data.visible));
-    return .{ .top = @divTrunc((height - length) * first, total - visible), .length = length };
+    const length = @min(room, @max(6, room * data.visible / data.total));
+    const hidden = data.total - data.visible;
+    return .{ .top = @intCast((room - length) * @min(data.first, hidden) / hidden), .length = @intCast(length) };
 }
 
 /// The scroll bar on a canvas, for a screen that draws itself. Nothing when every row is in view.
@@ -353,6 +353,24 @@ test "the thumb of a long list shows at the top, in the middle and at the bottom
     // A short list scrolled to its end ends at the bottom too.
     const short = thumbOf(.{ .first = 2, .visible = 4, .total = 6 }, 104);
     try std.testing.expectEqual(104, short.top + short.length);
+}
+
+test "the thumb of a list of millions of rows is where that of a shorter list is" {
+    const most = std.math.maxInt(usize);
+    for ([_]ScrollData{
+        .{ .first = 24_000_000, .visible = 6, .total = 25_000_000 },
+        .{ .first = most / 25 * 24, .visible = 6, .total = most },
+    }) |data| {
+        const thumb = thumbOf(data, 104);
+        try std.testing.expectEqual(6, thumb.length);
+        try std.testing.expectEqual(94, thumb.top);
+    }
+    // Half of it is in view, and the other half after it.
+    const half = thumbOf(.{ .first = most / 2 + 1, .visible = most / 2 + 1, .total = most }, 104);
+    try std.testing.expectEqual(104, half.top + half.length);
+    try std.testing.expectEqual(52, half.length);
+    // A track with no room for a thumb.
+    try std.testing.expectEqual(0, thumbOf(.{ .first = 1, .visible = 4, .total = 9 }, 0).length);
 }
 
 const TileData = struct { icon: icons.Icon, name: []const u8, selected: bool };
