@@ -12,6 +12,7 @@
 //! The record is written before a transmission. To write it less often it is ahead of the use by up to two seconds of airtime.
 
 const std = @import("std");
+const kit = @import("kit");
 const airtime = @import("airtime.zig");
 
 const Budget = airtime.Budget;
@@ -113,7 +114,8 @@ pub const Ledger = struct {
             try out.print("used {d} {d}\n", .{ minute, slot.us });
         }
         try out.writeAll(last_line);
-        var file = try std.Io.Dir.cwd().createFileAtomic(self.io, self.path, .{ .make_path = true, .replace = true });
+        const folder = std.Io.Dir.cwd();
+        var file = try folder.createFileAtomic(self.io, self.path, .{ .permissions = kit.paths.permissionsFor(self.io, folder, self.path), .make_path = true, .replace = true });
         defer file.deinit(self.io);
         try file.file.writeStreamingAll(self.io, out.buffered());
         // A device that loses its power must not come back with less.
@@ -185,6 +187,21 @@ test "airtime counts after the app starts again, and frees after its hour" {
     second = .init(.europe);
     again.load(&second, start + 61 * minute_ms);
     try std.testing.expectEqual(0, second.used(start + 61 * minute_ms));
+}
+
+test "a record that only the user can read stays private" {
+    // Windows has no such rights.
+    if (!std.Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
+    const io = std.testing.io;
+    var folder: TestFolder = .{ .directory = std.testing.tmpDir(.{}) };
+    defer folder.directory.cleanup();
+    var budget: Budget = .init(.europe);
+    budget.spend(0, 3_000_000);
+    var ledger = try folder.ledger('a');
+    try ledger.keep(&budget, 0);
+    try folder.directory.dir.setFilePermissions(io, "qubix/airtime", .fromMode(0o600), .{});
+    ledger.finish(&budget, 0);
+    try std.testing.expectEqual(0o600, (try folder.directory.dir.statFile(io, "qubix/airtime", .{})).permissions.toMode() & 0o777);
 }
 
 test "a test copy with a home of its own goes on with the same hour" {

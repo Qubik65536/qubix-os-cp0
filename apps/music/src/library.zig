@@ -332,7 +332,7 @@ pub const Library = struct {
     }
 
     fn writeCache(self: *Library, path: []const u8) !void {
-        var file = try Dir.cwd().createFileAtomic(self.io, path, .{ .make_path = true, .replace = true });
+        var file = try Dir.cwd().createFileAtomic(self.io, path, .{ .permissions = kit.paths.permissionsFor(self.io, .cwd(), path), .make_path = true, .replace = true });
         defer file.deinit(self.io);
         var buffer: [16 << 10]u8 = undefined;
         var file_writer = file.file.writer(self.io, &buffer);
@@ -706,6 +706,20 @@ test "songs are found in all folders, sorted, and kept for the next start" {
     walk(&again);
     try expectSongs(&again, &.{ "Paper Boats", "Night Bus", "Low Tide", "Later" });
     try std.testing.expect(again.generation > generation);
+}
+
+test "a list that only the user can read stays private" {
+    // Windows has no such rights.
+    if (!std.Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
+    const io = std.testing.io;
+    var folder: TestFolder = undefined;
+    try folder.init();
+    defer folder.deinit();
+    var library = libraryOf(&folder);
+    library.save();
+    try Dir.cwd().setFilePermissions(io, folder.cache, .fromMode(0o600), .{});
+    library.save();
+    try std.testing.expectEqual(0o600, (try Dir.cwd().statFile(io, folder.cache, .{})).permissions.toMode() & 0o777);
 }
 
 test "links aren't followed" {

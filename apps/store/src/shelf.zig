@@ -80,10 +80,7 @@ const Versions = struct {
 
 /// Writes a new file and renames it over the old one, so half a file never stays.
 pub fn keep(io: std.Io, path: []const u8, text: []const u8) !void {
-    var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
-    defer file.deinit(io);
-    try file.file.writeStreamingAll(io, text);
-    try file.replace(io);
+    try kit.paths.replaceFile(io, path, text);
 }
 
 /// Reads a registry, dpkg's list or both, beside the app.

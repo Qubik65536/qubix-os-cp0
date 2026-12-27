@@ -286,13 +286,7 @@ pub const Radio = struct {
         }
         var writer: std.Io.Writer = .fixed(&file_text);
         self.settings.write(&writer) catch return false;
-        const written = write: {
-            var file = std.Io.Dir.cwd().createFileAtomic(system.io, system.path, .{ .make_path = true, .replace = true }) catch |err| break :write err;
-            defer file.deinit(system.io);
-            file.file.writeStreamingAll(system.io, writer.buffered()) catch |err| break :write err;
-            file.replace(system.io) catch |err| break :write err;
-        };
-        written catch |err| {
+        kit.paths.replaceFile(system.io, system.path, writer.buffered()) catch |err| {
             std.log.info("can't save {s}: {t}", .{ system.path, err });
             return false;
         };

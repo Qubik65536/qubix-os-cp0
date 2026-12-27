@@ -121,12 +121,29 @@ pub fn makeParent(io: std.Io, path: []const u8) !void {
     try std.Io.Dir.cwd().createDirPath(io, parent);
 }
 
+const Permissions = std.Io.File.Permissions;
+/// Windows has no such rights: there a file takes those of its folder.
+const has_modes = @hasDecl(Permissions, "fromMode");
+
+/// The permissions for a new file that is to replace the one at a path. Other users get no more than they
+/// had, so a private file stays private. Create the new file with them: a change afterwards would leave a
+/// moment in which others can open it. Without an old file it is what every new file gets.
+pub fn permissionsFor(io: std.Io, folder: std.Io.Dir, path: []const u8) Permissions {
+    if (!has_modes) return .default_file;
+    const stat = folder.statFile(io, path, .{}) catch |err|
+        // What can't be seen may be private.
+        return if (err == error.FileNotFound) .default_file else .fromMode(0o600);
+    // The owner reads and writes the file in any case, as the app that saves it does.
+    return .fromMode(0o600 | (stat.permissions.toMode() & 0o066));
+}
+
 /// Gives a file new contents, whole or not at all, and makes its folder. The text goes into a new
 /// file beside the old one first, whose random name no other file has, and a rename replaces the old
 /// one in a single step. So a failed save leaves the old file, two programs that save at once don't mix
-/// their texts, and nothing else in the folder is touched.
+/// their texts, and nothing else in the folder is touched. A private file stays private.
 pub fn replaceFile(io: std.Io, path: []const u8, text: []const u8) !void {
-    var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+    const folder = std.Io.Dir.cwd();
+    var file = try folder.createFileAtomic(io, path, .{ .permissions = permissionsFor(io, folder, path), .make_path = true, .replace = true });
     defer file.deinit(io);
     try file.file.writeStreamingAll(io, text);
     try file.replace(io);
@@ -244,4 +261,34 @@ test "a save replaces its own file, and leaves its neighbours alone" {
     var count: usize = 0;
     while (try entries.next(io)) |_| count += 1;
     try std.testing.expectEqual(3, count);
+}
+
+test "a save never gives other users more than they had" {
+    if (!has_modes) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [std.fs.max_path_bytes]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &folder);
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buffer, "{s}/list.conf", .{folder[0..length]});
+    // What a new file gets here depends on the umask, so an ordinary file is compared with one.
+    try directory.dir.writeFile(io, .{ .sub_path = "ordinary", .data = "" });
+    const ordinary = (try directory.dir.statFile(io, "ordinary", .{})).permissions.toMode() & 0o777;
+    try replaceFile(io, path, "new");
+    try std.testing.expectEqual(ordinary, (try directory.dir.statFile(io, "list.conf", .{})).permissions.toMode() & 0o777);
+    for ([_][2]std.posix.mode_t{ .{ 0o600, 0o600 }, .{ 0o640, 0o640 & ordinary }, .{ 0o400, 0o600 }, .{ 0o777, ordinary } }) |modes| {
+        const before, const after = modes;
+        try directory.dir.setFilePermissions(io, "list.conf", .fromMode(before), .{});
+        // The temporary file has these rights from its first byte.
+        try std.testing.expectEqual(0, permissionsFor(io, .cwd(), path).toMode() & 0o066 & ~before);
+        try replaceFile(io, path, "saved");
+        try std.testing.expectEqual(after, (try directory.dir.statFile(io, "list.conf", .{})).permissions.toMode() & 0o777);
+    }
+    // Behind a link, the private file is meant. A link to nothing is no file.
+    try directory.dir.writeFile(io, .{ .sub_path = "secret", .data = "", .flags = .{ .permissions = .fromMode(0o600) } });
+    try directory.dir.symLink(io, "secret", "link", .{});
+    try std.testing.expectEqual(0o600, permissionsFor(io, directory.dir, "link").toMode());
+    try directory.dir.deleteFile(io, "secret");
+    try std.testing.expectEqual(Permissions.default_file, permissionsFor(io, directory.dir, "link"));
 }

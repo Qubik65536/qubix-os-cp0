@@ -22,6 +22,7 @@ may run down.
 
 **Never write into the old file.** A crash in the middle would leave half of it. `kit.paths.replaceFile` writes a new file beside the old one
 first, under a random name that nothing else has, and then gives it the real name in one step. So a failure leaves the old file, and no other file in the folder is touched.
+A file that only the user can read stays that way, from the first byte of the new one on.
 SSH saves its list of known computers this way:
 
 <!-- from ../../apps/ssh/src/pins.zig -->
@@ -32,7 +33,7 @@ pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
 }
 ```
 
-In another language, make the new file so that it fails when the name is taken, and then rename it. The Christmas tree does this in Rust, in
+In another language, make the new file so that it fails when the name is taken, give it the rights of the old one, and then rename it. The Christmas tree does this in Rust, in
 [settings.rs](../../apps/christmas-tree/src/settings.rs).
 
 **Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed

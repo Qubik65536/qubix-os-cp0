@@ -590,7 +590,7 @@ pub fn saveText(io: std.Io, folder_path: []const u8, name: []const u8, text: []c
     defer folder.close(io);
     var buffer: [max_name + 8]u8 = undefined;
     const file_name = try std.fmt.bufPrint(&buffer, "{s}.txt", .{name});
-    var file = try folder.createFileAtomic(io, file_name, .{ .replace = true });
+    var file = try folder.createFileAtomic(io, file_name, .{ .permissions = kit.paths.permissionsFor(io, folder, file_name), .replace = true });
     defer file.deinit(io);
     try file.file.writeStreamingAll(io, text);
     // On disk first, so that a power cut can't leave an empty text.
@@ -834,7 +834,10 @@ test "a transcript is saved beside its recording and read back" {
     // The user's own file, with a name that a save could want.
     try directory.dir.writeFile(io, .{ .sub_path = ".packing-list.txt.new", .data = "mine" });
     const first = try saveText(io, folder, "packing-list", transcripts.sample, null);
+    // Whoever may not read the text now may not read the next one either.
+    if (std.Io.File.Permissions.has_executable_bit) try directory.dir.setFilePermissions(io, "packing-list.txt", .fromMode(0o600), .{});
     _ = try saveText(io, folder, "packing-list", transcripts.sample, first);
+    if (std.Io.File.Permissions.has_executable_bit) try std.testing.expectEqual(0o600, (try directory.dir.statFile(io, "packing-list.txt", .{})).permissions.toMode() & 0o777);
     var draft: [16]u8 = undefined;
     try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, ".packing-list.txt.new", &draft));
     const loaded = loadText(io, folder, "packing-list", &Static.transcript, &Static.text);
