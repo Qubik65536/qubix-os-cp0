@@ -41,6 +41,7 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 | Only a sentence with a right checksum counts. | One that was cut short changes nothing. |
 | A point needs the RMC and the GGA of the same moment, in either order. | Receivers differ in which of them comes first. With only one order, each point of the others would have the altitude of the next second. |
 | Only RMC and GGA say whether there is a fix. GSA adds whether it has a height. | Each satellite system sends its own GSA, and one of them may have no satellite in use. The fix of the others goes on. |
+| When the clock of the receiver goes back, or jumps by more than 10 minutes, the track starts a new stretch and no time is added. A midnight without a date is the next day. | A receiver puts its clock right after the first fix. That isn't a day more, and the moving time, the stretches and the times in the file have to agree. |
 | GPS locks the port. | Two programs on one port each get only some of the bytes. That would spoil a recording without a word. The official app locks it too. A port in `QUBIX_GPS` is locked in the same way, and a file isn't, as many can read it. |
 | A console on the port is named only when no sentence comes. | GPS may work beside it, so it isn't refused. |
 | Enter tries again when there is no receiver. | GPS stays open in the background, so you can turn on the power in Settings and come back. |

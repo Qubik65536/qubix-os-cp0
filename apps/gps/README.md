@@ -52,6 +52,8 @@ A field that can't be right, such as a latitude without `N` or `S`, a quality th
 ### Tracks
 
 - The distance is added up from every fix, in metres east and north of the first point. A lost fix starts a new stretch, and the gap adds nothing.
+- Time goes by the clock of the receiver. When that goes back, or forward by more than 10 minutes, a new stretch starts too, and no time is added. A sentence without a date
+  has the date of the last one, or that of the next day when midnight has passed.
 - The track holds 4,096 points. When it is full, every second point goes, and from then on only half as many new ones are kept, down to one of 64 fixes. So a long track keeps its
   shape, its newest point is always there, and there is room for each new stretch.
 - The file is **GPX 1.1**, an XML format that map programs read. Each stretch is a `trkseg`, and each point has latitude, longitude, altitude and the time in UTC.

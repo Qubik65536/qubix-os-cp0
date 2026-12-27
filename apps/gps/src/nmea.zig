@@ -127,8 +127,40 @@ fn parseDate(text: []const u8) ?[3]u16 {
     const year = std.fmt.parseInt(u16, text[4..6], 10) catch return null;
     if (month < 1 or month > 12) return null;
     // A day that the month doesn't have would date a point of the track on another day.
-    if (day < 1 or day > std.time.epoch.getDaysInMonth(2000 + year, @fromBackingInt(@intCast(month)))) return null;
+    if (day < 1 or day > daysIn(2000 + year, month)) return null;
     return .{ 2000 + year, month, day };
+}
+
+fn daysIn(year: u16, month: u16) u16 {
+    return std.time.epoch.getDaysInMonth(year, @fromBackingInt(@intCast(month)));
+}
+
+fn nextDay(date: [3]u16) [3]u16 {
+    if (date[2] < daysIn(date[0], date[1])) return .{ date[0], date[1], date[2] + 1 };
+    return if (date[1] < 12) .{ date[0], date[1] + 1, 1 } else .{ date[0] + 1, 1, 1 };
+}
+
+fn dayBefore(date: [3]u16) [3]u16 {
+    if (date[2] > 1) return .{ date[0], date[1], date[2] - 1 };
+    if (date[1] == 1) return .{ date[0] - 1, 12, 31 };
+    return .{ date[0], date[1] - 1, daysIn(date[0], date[1] - 1) };
+}
+
+/// The furthest that a clock without a date is taken to have gone. RMC comes each second.
+const longest_step_s = 600;
+
+/// The day of a sentence that gives only the time. Just after midnight it is the next day, and a clock that
+/// was put back over midnight is in the day before. Null when the time doesn't say which day it is.
+fn dayAt(before: [3]u16, last: [3]u8, time: [3]u8) ?[3]u16 {
+    const seconds = struct {
+        fn of(clock: [3]u8) i64 {
+            return @as(i64, clock[0]) * 3600 + @as(i64, clock[1]) * 60 + clock[2];
+        }
+    }.of;
+    const step = seconds(time) - seconds(last);
+    if (step <= longest_step_s - 86_400) return nextDay(before);
+    if (step >= 86_400 - longest_step_s) return dayBefore(before);
+    return if (step >= -longest_step_s) before else null;
 }
 
 /// The moment of a sentence as it writes it, with its fractions, or null for a time that no clock has.
@@ -159,8 +191,10 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
     }.at;
     const all = fields[0..count];
     if (std.mem.eql(u8, name, "RMC")) {
-        reading.time = parseTime(field(all, 1)) orelse reading.time;
-        reading.date = parseDate(field(all, 9)) orelse reading.date;
+        const last = reading.time;
+        const time = parseTime(field(all, 1));
+        reading.time = time orelse last;
+        reading.date = parseDate(field(all, 9)) orelse if (reading.date != null and last != null and time != null) dayAt(reading.date.?, last.?, time.?) else reading.date;
         reading.rmc_at = moment(field(all, 1));
         const latitude = parseCoordinate(.latitude, field(all, 3), field(all, 4));
         const longitude = parseCoordinate(.longitude, field(all, 5), field(all, 6));
@@ -367,6 +401,31 @@ test "a point needs an axis, a quality and a time that can be read" {
 test "a day that the month doesn't have is no date" {
     try std.testing.expectEqual([3]u16{ 2028, 2, 29 }, parseDate("290228").?);
     for ([_][]const u8{ "300226", "290226", "310426", "000126", "320126", "011326" }) |text| try std.testing.expectEqual(null, parseDate(text));
+}
+
+test "a midnight without a date is a new day, and a small step back isn't" {
+    var buffer: [128]u8 = undefined;
+    for ([_]struct { []const u8, []const u8, []const u8, ?[3]u16 }{
+        .{ "235959", "191226", "000000", .{ 2026, 12, 20 } },
+        .{ "235960", "311226", "000000", .{ 2027, 1, 1 } },
+        .{ "235959", "280228", "000001", .{ 2028, 2, 29 } },
+        .{ "235959", "290228", "000001", .{ 2028, 3, 1 } },
+        .{ "000000", "010328", "235959", .{ 2028, 2, 29 } },
+        .{ "000000", "010127", "235959", .{ 2026, 12, 31 } },
+        .{ "120002", "191226", "120001", .{ 2026, 12, 19 } },
+        .{ "120002", "191226", "130002", .{ 2026, 12, 19 } },
+        // Six hours back is no correction, and not the next day either.
+        .{ "180000", "191226", "120000", null },
+    }) |case| {
+        var reading: Reading = .{};
+        var body: [96]u8 = undefined;
+        _ = apply(sentence(try std.fmt.bufPrint(&body, "GNRMC,{s}.00,A,0000.0060,N,00000.0060,E,2.62,60.0,{s},,,A", .{ case[0], case[1] }), &buffer), &reading);
+        _ = apply(sentence(try std.fmt.bufPrint(&body, "GNRMC,{s}.00,A,0000.0060,N,00000.0060,E,2.62,60.0,,,,A", .{case[2]}), &buffer), &reading);
+        try std.testing.expectEqual(case[3], reading.date);
+        // The date that the receiver gives always counts.
+        _ = apply(sentence("GNRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A", &buffer), &reading);
+        try std.testing.expectEqual([3]u16{ 2026, 12, 19 }, reading.date.?);
+    }
 }
 
 test "random lines never crash" {

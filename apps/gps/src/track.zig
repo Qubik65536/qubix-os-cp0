@@ -1,6 +1,7 @@
 //! A recorded track: its points in metres from the first one, and the trip's statistics.
 //! A lost fix ends a segment and counts one gap. The gap adds nothing to the distance, the
-//! moving time or the changes in elevation. A long track is thinned to fit its points, so it
+//! moving time or the changes in elevation. A clock that is put right while recording does the
+//! same, so that the times in each segment only go forward. A long track is thinned to fit its points, so it
 //! keeps its whole shape in bounded memory.
 
 const std = @import("std");
@@ -9,6 +10,8 @@ pub const max_points = 4096;
 /// The most fixes between two kept ones, about a minute of them. Many short stretches fill the
 /// points without being thinned out, and without a limit nothing would be left of the next long one.
 const max_step = 64;
+/// The longest time between two fixes of a segment. A receiver gives one every second, so more is its clock being set.
+const longest_step_s = 600;
 /// Metres per degree of latitude.
 const metres_per_degree = 111_320.0;
 
@@ -28,7 +31,16 @@ pub const Point = struct {
     starts_segment: bool,
 };
 
-const Last = struct { latitude: f64, longitude: f64, altitude: ?f64, seconds: f64 };
+const Last = struct { latitude: f64, longitude: f64, altitude: ?f64, seconds: f64, utc_s: ?i64 };
+
+/// The seconds since the last fix, or null when the clock of the receiver was set in between. With only the
+/// time of day, a time before the last one is tomorrow's, and too far away unless it was just before midnight.
+fn elapsedSince(last: Last, seconds: f64, utc_s: ?i64) ?f64 {
+    const elapsed: f64 = if (last.utc_s != null and utc_s != null)
+        @floatFromInt(utc_s.? - last.utc_s.?)
+    else if (seconds < last.seconds) seconds - last.seconds + 86_400 else seconds - last.seconds;
+    return if (elapsed >= 0 and elapsed <= longest_step_s) elapsed else null;
+}
 
 pub const Track = struct {
     points: [max_points]Point = undefined,
@@ -101,16 +113,25 @@ pub const Track = struct {
         }
     }
 
+    /// The way stops here: count one gap, and start a new segment at the next point.
+    pub fn lose(self: *Track) void {
+        if (self.last == null) return;
+        self.last = null;
+        self.gaps += 1;
+    }
+
     /// Adds a point with a fix. `seconds` is the time of day in seconds, from the receiver, and
     /// `utc_s` the whole time when the receiver has sent the date.
     pub fn add(self: *Track, latitude: f64, longitude: f64, altitude: ?f64, speed_kmh: ?f64, seconds: f64, utc_s: ?i64) void {
         if (self.origin == null) self.origin = .{ .latitude = latitude, .longitude = longitude };
         const here = self.local(latitude, longitude);
+        const elapsed: f64 = if (self.last) |last| elapsedSince(last, seconds, utc_s) orelse blk: {
+            self.lose();
+            break :blk 0;
+        } else 0;
         if (self.last) |last| {
             const before = self.local(last.latitude, last.longitude);
             self.distance += std.math.hypot(here[0] - before[0], here[1] - before[1]);
-            var elapsed = seconds - last.seconds;
-            if (elapsed < 0) elapsed += 86_400; // past midnight
             self.moving += elapsed;
             if (altitude != null and last.altitude != null) {
                 const change = altitude.? - last.altitude.?;
@@ -122,14 +143,7 @@ pub const Track = struct {
             .{ .east = @floatCast(here[0]), .north = @floatCast(here[1]), .starts_segment = self.last == null },
             .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .utc_s = utc_s },
         );
-        self.last = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .seconds = seconds };
-    }
-
-    /// The fix is gone: count one gap, and start a new segment at the next point.
-    pub fn lose(self: *Track) void {
-        if (self.last == null) return;
-        self.last = null;
-        self.gaps += 1;
+        self.last = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .seconds = seconds, .utc_s = utc_s };
     }
 };
 
@@ -174,6 +188,27 @@ test "a track that crosses midnight keeps counting" {
     track.add(0, 0.0001, null, null, 1, null);
     try std.testing.expectEqual(2, track.moving);
     try std.testing.expectEqual(null, (Track{}).averageKmh());
+}
+
+test "a clock that is put right starts a segment, and adds no time" {
+    const noon = 1_797_681_600;
+    // The seconds after noon, then what they add up to and how many gaps there are.
+    for ([_]struct { []const i64, f64, u32 }{
+        .{ &.{ 0, 1, 2, 1, 2, 3 }, 4, 1 },
+        .{ &.{ 0, 2, 1, 3 }, 4, 1 }, // one that came late
+        .{ &.{ 0, 1, 1, 2 }, 2, 0 },
+        .{ &.{ 0, 1, 7200, 7201 }, 2, 1 },
+        .{ &.{ 7200, 7201, 0, 1 }, 2, 1 },
+    }) |case| for ([_]bool{ true, false }) |is_dated| {
+        var track: Track = .{};
+        for (case[0], 0..) |second, index| track.add(@as(f64, @floatFromInt(index)) * 0.00001, 0, null, null, @floatFromInt(43_200 + second), if (is_dated) noon + second else null);
+        try std.testing.expectEqual(case[1], track.moving);
+        try std.testing.expectEqual(case[2], track.gaps);
+        try std.testing.expectEqual(case[0].len, track.count);
+        for (track.points[1..track.count], track.fixes[1..track.count], track.fixes[0 .. track.count - 1]) |point, fix, before| {
+            if (is_dated and !point.starts_segment) try std.testing.expect(fix.utc_s.? >= before.utc_s.?);
+        }
+    };
 }
 
 test "a long track is thinned to fit, keeps its segments, and still counts every metre" {

@@ -875,6 +875,44 @@ test "a position that isn't renewed goes, whatever else the receiver sends" {
     try std.testing.expectEqual(3, gps.track.gaps);
 }
 
+/// RMC and GGA of one moment, in either order, with a date or without.
+fn testMoment(gps: *Gps, time: []const u8, date: []const u8, gga_first: bool) !void {
+    var buffers: [2][128]u8 = undefined;
+    const bodies = [2][]const u8{
+        try std.fmt.bufPrint(&buffers[0], "$GNRMC,{s}.00,A,0000.0060,N,00000.0060,E,2.62,60.0,{s},,,A", .{ time, date }),
+        try std.fmt.bufPrint(&buffers[1], "$GNGGA,{s}.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,", .{time}),
+    };
+    for (if (gga_first) [2]usize{ 1, 0 } else .{ 0, 1 }) |index| {
+        var sum: u8 = 0;
+        for (bodies[index][1..]) |character| sum ^= character;
+        var line: [140]u8 = undefined;
+        gps.take(try std.fmt.bufPrint(&line, "{s}*{X:0>2}", .{ bodies[index], sum }));
+    }
+}
+
+test "the moving time and the times in the file agree over a correction and over midnight" {
+    const evening = gpx.utcSeconds(.{ 2028, 2, 28 }, .{ 23, 59, 58 });
+    for ([_]bool{ false, true }) |gga_first| {
+        test_gps = .{ .io = std.testing.io, .recording = true };
+        const track = &test_gps.track;
+        try testMoment(&test_gps, "235958", "280228", gga_first);
+        try testMoment(&test_gps, "235959", "280228", gga_first);
+        // No date, into a leap day.
+        try testMoment(&test_gps, "000000", "", gga_first);
+        try testMoment(&test_gps, "000001", "290228", gga_first);
+        try std.testing.expectEqual(3, track.moving);
+        try std.testing.expectEqual(0, track.gaps);
+        for (track.fixes[0..track.count], 0..) |fix, second| try std.testing.expectEqual(evening + @as(i64, @intCast(second)), fix.utc_s.?);
+        // The receiver puts its clock back by a second.
+        try testMoment(&test_gps, "000000", "290228", gga_first);
+        try testMoment(&test_gps, "000001", "290228", gga_first);
+        try std.testing.expectEqual(4, track.moving);
+        try std.testing.expectEqual(1, track.gaps);
+        try std.testing.expect(track.points[4].starts_segment and !track.points[5].starts_segment);
+        try std.testing.expectEqual(evening + 3, track.fixes[5].utc_s.?);
+    }
+}
+
 test "one satellite system without a fix doesn't end the fix of the others" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const gps = &test_gps;
