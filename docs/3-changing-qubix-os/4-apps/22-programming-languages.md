@@ -58,7 +58,7 @@ The [README of the app](../../../apps/python/README.md) says how it works: the c
 - **On the device, on Dec 21, 2026:** Python's prompt, `input()` and Ctrl+C were tested. The other languages say there which program is missing.
 - Yaegi is one static program, 43 MB on arm64. At the prompt it used about 70 MB of memory, measured on x86-64.
 - **On the device, on Dec 22, 2026:** Go's prompt was tested with the yaegi of a rehearsed release.
-- **Pausing and ending with the app** was tested on macOS, with a script that ignores the hangup. **It hasn't been tried on the device.**
+- **Pausing and ending with the app** was tested on macOS, on Linux and on the device (Dec 27, 2026), with a script that ignores the hangup.
 - Whether `rustc` and `cargo` fit in its memory **hasn't been tried there**.
 
 `yaegi` is a download of each release, since the device is too small to build it.

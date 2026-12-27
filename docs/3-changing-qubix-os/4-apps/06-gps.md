@@ -60,6 +60,7 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
   can't be written, drafts, and recording behind Editor.
 - It ran in a Linux container with a simulated serial port that sent GGA first. This covered `--check`, the lock, data that can't be read, Enter after the
   power was missing, and a saved track.
-- A real receiver **hasn't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- **On the device, on Dec 27, 2026:** The GPS of the LoRa Cap sent 73 sentences in 5 s, and none was damaged. The port and the power are as before after GPS was closed, and also after its program was killed.
+- The cap was indoors and found no place. A walk with it **hasn't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 **Next:** [Messages](07-messages.md) · **Back:** [The Design of the Apps](README.md)

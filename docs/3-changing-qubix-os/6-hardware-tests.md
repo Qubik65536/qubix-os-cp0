@@ -114,7 +114,6 @@ Grove port works too, but not together with the cap, because both use the same s
 | 7 | Record for 6 minutes, and cut the power without shutting down. Turn the device on and open GPS. | You see `A track cut short was saved.` The track has at least its first 5 minutes. | |
 | 8 | With GPS open, run `./qubix-gps --check`. Then quit GPS, open the official GPS app, and open GPS beside it. | `--check` says that another app uses the port. GPS says `The GPS is in use.` After you quit the official app, Enter finds the receiver. | |
 | 9 | Turn EXT Power off in Settings while GPS is open, turn it on again, and press Enter in GPS. | GPS says what is missing, and finds the receiver again without a restart. | |
-| 10 | Quit GPS, and run `stty -F /dev/serial0 -g`. Open GPS, wait for sentences, quit it, and run the line again. Do the same after you closed GPS from the App Switcher. | The line is the same each time, so the port is as before. | |
 
 **If it fails:** With 0 bytes, there is no power, or the receiver isn't on this port. With bytes but 0 sentences,
 the speed is wrong. When `console` names `cmdline.txt`, the system itself uses the port. Then turn it off in

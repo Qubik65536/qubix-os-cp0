@@ -193,13 +193,14 @@ change says `Not Saved`.
 ## Tested
 
 - **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
-- **On the device** the new games ran without its screen and without sound (Dec 26, 2026). A game takes about a third of one of the four processor cores, and nothing in a pause:
+- **On the device** the new games ran without its screen and without sound (Dec 27, 2026). A game draws every 33 ms, and Christmas Tree every 16 ms. What a key does was in the frame buffer after 9 to 17 ms. The way to the
+  display comes on top, and nobody has measured that. A game takes up to a quarter of one of the four processor cores, and nothing in a pause:
 
 | App | One Core | App | One Core |
 | --- | --- | --- | --- |
-| Firework | 30% | Road Fighter | 33% |
-| Snake | 29% | Tank Battle | 27% |
-| Christmas Tree | 42% | | |
+| Firework | 24% | Road Fighter | 22% |
+| Snake | 15% | Tank Battle | 15% |
+| Christmas Tree | 41% | | |
 
 - **Not tried yet:** Nobody has played the new games on the screen of the device or heard their sounds. Christmas Tree was opened there on Dec 21, 2026.
 

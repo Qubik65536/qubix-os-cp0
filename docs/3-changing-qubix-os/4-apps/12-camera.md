@@ -38,7 +38,7 @@ The [README of Camera](../../../apps/camera/README.md) explains the code: the ca
 
 - **On the device, on Dec 21, 2026:** The picture is upright. A photo shows what the viewfinder framed, at 1x and zoomed.
   One press takes one photo. Other programs can use the camera while the app is out of the front.
-- **Checked on the device** (Dec 27, 2026): The camera gives a whole picture of 704 x 528 every 40 ms. With a stand-in for the camera, a picture is in the frame buffer 35 ms after it was sent, and it was 142 ms before. The time in the sensor and on the way to the display comes on top, and nobody has measured that.
+- **Checked on the device** (Dec 27, 2026): The camera gives a whole picture of 704 x 528 every 40 ms. With a stand-in for the camera, a picture is in the frame buffer 27 ms after it was sent, and it was 142 ms before. Camera takes about half of one processor core. The time in the sensor and on the way to the display comes on top, and nobody has measured that.
 - It was tested **headless**, without a screen, with stand-ins for the camera programs.
 - A webcam, and a CardputerZero Lite, which has no camera, **haven't been tried**.
 
