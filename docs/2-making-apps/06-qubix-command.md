@@ -471,6 +471,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
 | `Qubix isn't on the device yet.` | [Install Qubix OS](#put-qubix-os-on-the-device), or send a test copy with `./qubix push`. |
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |
+| `It can't be known whether Qubix OS runs on the device, …` | A program that looks for it, `pgrep` or `pkill`, is missing on the device or fails. Type `adb shell apt-get install -y procps`, and run the command again. `./qubix package --install` brings it too. |
 | `More than one user has a session on the device, …` | Log the others out on the device, and run the command again. |
 | `… isn't the app …` | Something else is at the place of the app, and it stays. Look at it, move it away or delete it yourself, and run the command again. |
 | `The last change of … was interrupted. The version from before is back.` | Nothing is lost. Install the app again for the new one. |

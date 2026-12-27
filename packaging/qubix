@@ -69,9 +69,13 @@ name_of() { if [ "$1" = qubix ]; then echo Qubix; else echo Stock; fi; }
 # prerm and postrm have this function too. A test compares them.
 # ./qubix push puts a test copy of Qubix OS on the screen without a service of the package. Its script stops the launcher before, and
 # brings it back after. Only processes count, of any user: a file could stay after a crash.
+# It ends with the status of pgrep: 0 if one runs, and 1 if none does. With any other one, such as 127 for a missing pgrep, nobody knows.
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
+
+say() { echo "qubix: $1" >&2; }
+unknown="It can't be known whether a test copy has the screen, as pgrep is missing or fails. Install the package procps."
 
 starts_with() { if [ "$(cat "$default" 2>/dev/null)" = qubix ]; then echo qubix; else echo stock; fi; }
 
@@ -79,7 +83,11 @@ running() {
   if manager is-active --quiet qubix.service; then echo Qubix
   elif manager is-active --quiet "$stock"; then echo Stock
   elif test_copy_runs; then echo "Test Copy"
-  else echo None; fi
+  elif [ $? = 1 ]; then echo None
+  else
+    echo Unknown
+    say "$unknown"
+  fi
 }
 
 need_stock() {
@@ -88,8 +96,6 @@ need_stock() {
     exit 1
   fi
 }
-
-say() { echo "qubix: $1" >&2; }
 
 # It ends with the first failure, also where the caller asks how it went and the shell wouldn't stop by itself.
 set_default() {
@@ -111,6 +117,9 @@ no_session() {
 no_test_copy() {
   if test_copy_runs; then
     say "A test copy of Qubix OS has the screen. End it first, with ./qubix stop on your computer."
+    exit 1
+  elif [ $? != 1 ]; then
+    say "$unknown"
     exit 1
   fi
 }

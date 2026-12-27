@@ -38,13 +38,28 @@ package=${QUBIX_DEVICE_PACKAGE:-/usr/lib/qubix}
 as_user() {
   if [ "$(id -u)" = 0 ]; then runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" "$@"; else "$@"; fi
 }
+# What went wrong, as a sentence for the user.
+refuse() {
+  echo "error: $1"
+  exit 1
+}
+# Takes the status of pgrep or pkill: 0 is a match, and 1 is none. Any other one is no answer, such as 127 for a missing tool. Taken for
+# none, a second launcher would start, or files would change under the one that runs. So the script ends there.
+known() {
+  if [ "$1" -gt 1 ]; then refuse "It can't be known whether Qubix OS runs on the device, as pgrep or pkill is missing there or fails, so the command stopped. Install the package procps on the device and try again."; fi
+  return "$1"
+}
+runs() { pgrep -f "$1" >/dev/null 2>&1; known $?; }
 # By its path: an installed Qubix OS has a program of the same name, and is a launcher like the stock one.
 program="^$dir/bin/qubix-system"
-qubix_running() { pgrep -f "$program" >/dev/null; }
+qubix_running() { runs "$program"; }
 # This script while it keeps a test copy: it stops the launcher before, and brings it back after.
 keeper="^[^ ]*sh $dir/device\.sh run"
-copy_running() { qubix_running || pgrep -f "$keeper" >/dev/null; }
-installed_running() { pgrep -f "^$package/qubix-system" >/dev/null; }
+copy_running() { qubix_running || runs "$keeper"; }
+installed_running() { runs "^$package/qubix-system"; }
+# Before every command, also where only the stock launcher is: a test copy takes the screen from that one, and has to be found and ended later.
+command -v pkill >/dev/null 2>&1 || known 127
+copy_running
 if [ "${1:-} ${5:-}" != "add test-copy" ] && [ -x "$package/qubix-system" ] && ! qubix_running; then
   target=installed programs=$package apps="$home/.local/share/qubix/apps"
 else
@@ -91,15 +106,14 @@ repair() {
   done
   rm -rf "$work"/gone-*
 }
-# What went wrong, as a sentence for the user.
-refuse() {
-  echo "error: $1"
-  exit 1
-}
 # Asks the test copy to end, and waits until its keeper has ended too. Otherwise that one would bring its launcher back over whatever
 # starts next. Qubix OS gives its apps 5 seconds.
 end_copy() {
-  pkill -f "$program" || pkill -f "$keeper"
+  pkill -f "$program" 2>/dev/null
+  if ! known $?; then
+    pkill -f "$keeper" 2>/dev/null
+    known $?
+  fi
   tries=0
   while copy_running; do
     tries=$((tries + 1))
@@ -109,7 +123,9 @@ end_copy() {
 }
 # Whether the test copy has the display open. One that is about to fail runs for a moment too.
 copy_draws() {
-  for one in $(pgrep -f "$program"); do
+  found=$(pgrep -f "$program" 2>/dev/null)
+  known $? || return 1
+  for one in $found; do
     if ls -l "/proc/$one/fd" 2>/dev/null | grep -Eq ' -> /dev/fb(0|_lcd)$'; then return 0; fi
   done
   return 1
@@ -259,6 +275,9 @@ add)
   discard() { rm -rf "$incoming"; rmdir "$dir" 2>/dev/null; }
   # The place was chosen before the app was built, and may be another by now.
   if [ "$apps" != "$4" ]; then discard; echo changed; exit 0; fi
+  # Asked before anything moves, as there may be no answer.
+  state=stopped
+  if qubix_running || { [ $target = installed ] && installed_running; }; then state=running; fi
   if [ $target = test-copy ]; then mkdir -p "$dir/home" && chown "$user:" "$dir/home" || exit 1; fi
   alone
   repair
@@ -286,7 +305,7 @@ add)
     exit 0
   fi
   discard
-  if qubix_running || { [ $target = installed ] && installed_running; }; then echo "$target running $before"; else echo "$target stopped $before"; fi
+  echo "$target $state $before"
   ;;
 remove)
   if [ ! -e "$apps/$2" ] && [ ! -L "$apps/$2" ] && [ ! -d "$work" ]; then echo missing; exit 0; fi
@@ -719,9 +738,12 @@ let key ?(any = false) arguments =
     let* serial = connected () in
     (* Keys reach whatever reads the keyboard. Without Qubix in front they would drive the stock
        launcher, so they go only to Qubix unless --any says otherwise. *)
-    let* running = adb ~serial [ "shell"; "pgrep -x qubix-system >/dev/null && echo yes || echo no" ] in
-    if String.trim running <> "yes" && not any then Error "Qubix isn't running on the device, so the keys would go to the stock launcher. Run ./qubix push first, or add --any."
-    else adb ~input:(key_script presses) ~serial [ "shell"; "sh"; "-s" ] |> Result.map ignore
+    let* status = adb ~serial [ "shell"; "pgrep -x qubix-system >/dev/null 2>&1; echo $?" ] in
+    match String.trim status with
+    | "1" when not any -> Error "Qubix isn't running on the device, so the keys would go to the stock launcher. Run ./qubix push first, or add --any."
+    | status when status <> "0" && not any ->
+        Error "It can't be known whether Qubix OS runs on the device, as pgrep is missing there or fails, so no keys were sent. Install the package procps on the device, or add --any."
+    | _ -> adb ~input:(key_script presses) ~serial [ "shell"; "sh"; "-s" ] |> Result.map ignore
 
 let stop () =
   let* serial = connected () in

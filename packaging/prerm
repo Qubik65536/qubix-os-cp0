@@ -4,12 +4,15 @@ set -e
 # While a system in another folder is made or changed, the sessions here aren't those of that system.
 if [ -n "${DPKG_ROOT:-}" ]; then exit 0; fi
 # The command qubix and postrm have this function too. A test compares them.
+# It ends with the status of pgrep: 0 if one runs, and 1 if none does. With any other one, such as 127 for a missing pgrep, nobody knows.
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
   # The test copy starts the launcher from before when it ends. That one may be gone by then, and the stock launcher must not come beside it.
-  if test_copy_runs; then
+  found=0
+  test_copy_runs || found=$?
+  if [ $found = 0 ]; then
     echo "qubix-os: A test copy of Qubix OS runs, so the package stays and nothing has changed. End the test copy with ./qubix stop on your computer, or restart the device. Then try again." >&2
     exit 1
   fi
@@ -19,6 +22,13 @@ if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     runuser -u "$(id -nu "$uid")" -- env HOME="$(getent passwd "$uid" | cut -d: -f6)" XDG_RUNTIME_DIR="$folder" \
       /usr/bin/qubix launcher set stock >/dev/null || true
   done
+  # Nobody knows whether a test copy runs. A refusal would come again at every try, and dpkg has no way around it, so where pgrep can't be
+  # repaired the package could never be removed. So the removal goes on. It stops no launcher, as none may start in its place now: two must
+  # never draw at once. The restart ends every test copy, and the stock launcher is the default by then.
+  if [ $found -gt 1 ]; then
+    echo "qubix-os: It can't be known whether a test copy of Qubix OS runs, as pgrep is missing or fails, so the screen stays as it is until you restart the device. Then the stock launcher is back." >&2
+    exit 0
+  fi
   # Typed in Qubix's own Terminal, this would end with Qubix, halfway through.
   if grep -q '/qubix\.service' /proc/self/cgroup; then
     echo "Qubix stays on the screen until you restart the device. Then the stock launcher is back."

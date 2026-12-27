@@ -761,6 +761,38 @@ let device () =
   Sys.remove path;
   check "script syntax" (status = 0)
 
+(* Calls [act] without [tools] on the PATH, as on a system that lacks their package. Links to all other programs take the place of the folders. *)
+let without_tools ~at tools act =
+  let path = Sys.getenv "PATH" in
+  let bare = at [ "bare" ] in
+  Files.make_folder bare;
+  List.iter
+    (fun folder ->
+      let names = try Sys.readdir folder with Sys_error _ -> [||] in
+      Array.iter
+        (fun name ->
+          let link = Filename.concat bare name in
+          if (not (List.mem name tools)) && Files.kind link = Files.Nothing then Unix.symlink (Filename.concat folder name) link)
+        names)
+    (String.split_on_char ':' path);
+  Unix.putenv "PATH" bare;
+  act ();
+  Unix.putenv "PATH" path;
+  Files.remove bare
+
+(* All the ways in which nobody can tell what runs. The stand-ins for the tools end with the status in the file of their name. *)
+let with_broken_tools ~at tools act =
+  List.iter
+    (fun tool ->
+      without_tools ~at [ tool ] (fun () -> act (tool ^ " is missing"));
+      List.iter
+        (fun status ->
+          Files.write (at [ tool ^ "-status" ]) status;
+          act (tool ^ " ends with " ^ status);
+          Sys.remove (at [ tool ^ "-status" ]))
+        [ "2"; "3"; "126" ])
+    tools
+
 (* Stand-ins for adb, zig and the device's getent and pgrep, so that the script really runs, on
    a folder of this computer. No test may reach a real device: their folder comes first on
    the PATH, and the programs of the system after it have no adb. *)
@@ -794,7 +826,8 @@ if [ -e "$FAKE/ends" ]; then rm "$FAKE/ends" "$FAKE/running"; fi|});
     ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
     (* The test copy and the installed Qubix OS are asked for by their paths. *)
     ( "pgrep",
-      {|[ "$1" = -f ] || exit 1
+      {|if [ -e "$FAKE/pgrep-status" ]; then exit "$(cat "$FAKE/pgrep-status")"; fi
+[ "$1" = -f ] || exit 1
 case "$2" in
 "^$FAKE/user/qubix-dev/bin/qubix-system") [ -e "$FAKE/running" ] && echo 7 ;;
 "^$FAKE/package/qubix-system") [ -e "$FAKE/installed-running" ] ;;
@@ -803,7 +836,8 @@ esac|} );
     ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
     ("systemd-run", {|echo "$*" >"$FAKE/started"; : >"$FAKE/running"|});
-    ("pkill", {|[ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && [ ! -e "$FAKE/stubborn" ] && rm "$FAKE/running"|});
+    ("pkill", {|if [ -e "$FAKE/pkill-status" ]; then exit "$(cat "$FAKE/pkill-status")"; fi
+[ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && [ ! -e "$FAKE/stubborn" ] && rm "$FAKE/running"|});
     ("sleep", ":");
     ("ls", {|if [ "$*" = "-l /proc/7/fd" ]; then echo "5 -> /dev/fb0"; else exec /bin/ls "$@"; fi|});
   ]
@@ -861,6 +895,40 @@ let device_apps () =
   is "nothing to stop" "Qubix isn't running." (Device.stop ());
   is "an empty device" "[]" (installed ());
   check "nothing is built for a device that can't take it" (not (Sys.file_exists (at [ "built" ])));
+
+  (* Without an answer about what runs, nothing is built, sent, started or ended, and the device stays as it is. *)
+  let rec tree path =
+    match Files.kind path with
+    | Files.Folder -> path :: List.concat_map (fun name -> tree (Filename.concat path name)) (List.sort compare (Array.to_list (Sys.readdir path)))
+    | Files.File -> [ path ^ ": " ^ Files.read path ]
+    | _ -> [ path ]
+  in
+  let nobody_knows () =
+    let state () = (tree (at [ "user" ]), Sys.file_exists (at [ "running" ])) in
+    let before = state () in
+    let refused commands broken =
+      List.iter (fun name -> Files.remove (at [ name ])) [ "built"; "started"; "called" ];
+      List.iter
+        (fun (command, act) -> is (command ^ ", and " ^ broken) "error: It can't be known whether Qubix OS runs on the device, as pgrep " (act ()))
+        commands;
+      check ("nothing is built or started, and " ^ broken) (not (Sys.file_exists (at [ "built" ]) || Sys.file_exists (at [ "started" ])));
+      check ("nothing is sent, and " ^ broken) (not (Str_find.contains (Files.read (at [ "called" ])) " push"));
+      check ("the device is as it was, and " ^ broken) (state () = before)
+    in
+    let push app () = Device.push ~root:fake ~cwd:fake app in
+    let commands =
+      [
+        ("a push", push None); ("a push with an app", push (Some "pet")); ("an install", fun () -> install "pet"); ("an uninstall", fun () -> Device.uninstall "pet");
+        ("the apps", installed); ("a stop", Device.stop); ("the log", Device.log);
+      ]
+    in
+    let key any () = Device.key ~any [ "a" ] |> Result.map (fun () -> "") in
+    with_broken_tools ~at [ "pgrep" ] (fun broken ->
+        refused (("keys", key false) :: commands) broken;
+        is "keys for whatever reads them" "error: adb shell sh -s failed" (key true ()));
+    without_tools ~at [ "pkill" ] (fun () -> refused commands "pkill is missing")
+  in
+  nobody_knows ();
 
   Files.make_folder (at [ "user"; "qubix-dev"; "bin" ]);
   List.iter
@@ -1095,9 +1163,11 @@ let device_apps () =
   is "the next push" "A test copy of Qubix OS runs on the device" (push None);
   is "a push with an app" "A test copy of Qubix OS runs on the device" (push (Some "pet"));
   check "the one from before had ended" (Files.read (at [ "early" ]) = "");
+  nobody_knows ();
   check "everything is new" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ] && Files.read (at (bin @ [ "qubix-calculator" ])) = "new" && Files.read (at (there @ [ "app" ])) = "new\n");
   is "it ends" "Stopped Qubix. The launcher from before comes back." (Device.stop ());
   is "and only once" "Qubix isn't running." (Device.stop ());
+  nobody_knows ();
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
   is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
@@ -1458,7 +1528,7 @@ let debian () =
   check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
   List.iter
     (fun text -> check ("the package has " ^ text) (Str_find.contains package text))
-    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin"; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
+    [ "Package: qubix-os\nVersion: 1.2.3\nArchitecture: arm64\n"; "librime1t64 | librime1, rime-data-luna-pinyin, procps\nRecommends: "; "./usr/lib/systemd/user/default.target.wants/qubix.service"; "  usr/bin/qubix\n"; "./postinst" ]
 
 (* A scratch folder with stand-ins for programs of the device, in front of the PATH. [act] gets the path of a file in it
    and a function that runs a script there, with its output and exit status. *)
@@ -1675,8 +1745,9 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
-(* A stand-in that looks for the pattern in the command lines of the file "processes". *)
-let pgrep = {|[ "$1" = -f ] && grep -Eq "$2" "$FAKE/processes" 2>/dev/null|}
+(* A stand-in that looks for the pattern in the command lines of the file "processes". Without the file nothing runs. *)
+let pgrep = {|if [ -e "$FAKE/pgrep-status" ]; then exit "$(cat "$FAKE/pgrep-status")"; fi
+[ "$1" = -f ] && [ -e "$FAKE/processes" ] && grep -Eq "$2" "$FAKE/processes"|}
 
 (* Command lines that are a test copy or its script, and some that aren't. *)
 let test_copies = [ "/home/ada/qubix-dev/bin/qubix-system"; "/home/eve/qubix-dev/bin/qubix-system"; "sh /home/ada/qubix-dev/device.sh run "; "/usr/bin/sh /home/ada/qubix-dev/device.sh run pet" ]
@@ -1795,6 +1866,19 @@ esac|} );
         test_copies;
       put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n");
       check "other programs are none" (status "ended" = "Running    None\nNext Boot  Qubix\n");
+      with_broken_tools ~at [ "pgrep" ] (fun broken ->
+          check ("a service is known: " ^ broken) (status "active" = "Running    Qubix\nNext Boot  Qubix\n");
+          let said = status "ended" in
+          check (Printf.sprintf "status, and %s: %S" broken said)
+            (Str_find.contains said "Running    Unknown\nNext Boot  Qubix\n" && Str_find.contains said "qubix: It can't be known whether a test copy has the screen");
+          List.iter
+            (fun arguments ->
+              let said = is ("no launcher opens, and " ^ broken) [ session ] 1 (asked ~has_screen:false arguments) in
+              check "it says why" (Str_find.contains said "It can't be known whether a test copy has the screen" && Str_find.contains said "Install the package procps.");
+              check "Qubix OS may not start later either" (not (there marker)))
+            [ [ "open"; "stock" ]; [ "open"; "qubix" ]; [ "set"; "stock"; "--now" ]; [ "set"; "qubix"; "--now" ] ];
+          ignore (is "the choice alone still works" [ session ] 0 (asked [ "set"; "stock" ]));
+          ignore (is "and the way back after crashes" back 0 (asked ~state:"failed" [ "return" ])));
       Files.remove (at [ "processes" ]);
       Unix.putenv "HOME" home)
 
@@ -1817,8 +1901,10 @@ case "$1 $2" in
   if [ -e "$FAKE/other" ]; then draws 99999999; fi ;;
 *) exec /bin/ls "$@" ;;
 esac|} );
-    ("pgrep", {|case "$2" in *qubix-system) [ -e "$FAKE/copy" ] && echo 99999997 ;; *"device\.sh run") [ -e "$FAKE/keeper" ] ;; *) exit 1 ;; esac|});
-    ("pkill", {|echo "end $2" >>"$FAKE/ends"; if [ -e "$FAKE/stubborn" ]; then exit 1; fi; case "$2" in *qubix-system) rm "$FAKE/copy" 2>/dev/null ;; *) exit 1 ;; esac|});
+    ("pgrep", {|if [ -e "$FAKE/pgrep-status" ]; then exit "$(cat "$FAKE/pgrep-status")"; fi
+case "$2" in *qubix-system) [ -e "$FAKE/copy" ] && echo 99999997 ;; *"device\.sh run") [ -e "$FAKE/keeper" ] ;; *) exit 1 ;; esac|});
+    ("pkill", {|if [ -e "$FAKE/pkill-status" ]; then exit "$(cat "$FAKE/pkill-status")"; fi
+echo "end $2" >>"$FAKE/ends"; if [ -e "$FAKE/stubborn" ]; then exit 1; fi; case "$2" in *qubix-system) rm "$FAKE/copy" 2>/dev/null ;; *) exit 1 ;; esac|});
     ( "systemctl",
       {|shift
 case "$1" in
@@ -1921,6 +2007,32 @@ echo hello
       check "the launcher is on the screen" (launcher () && not (there "slow"));
       begin_anew ~launcher:false [ "copy"; "too-often"; "never" ];
       is "a launcher that doesn't come back stops no push" [ "end" ] [ "The launcher from before, APPLaunch.service, didn't come back."; "ended" ] 0;
+
+      (* Nobody can tell what runs, before anything runs and beside a test copy. Nothing starts or ends then. *)
+      let unknown = "error: It can't be known whether Qubix OS runs on the device" in
+      let refused commands broken =
+        put [ "events" ] "";
+        List.iter (fun command -> is (Printf.sprintf "%s, and %s" command broken) [ command ] [ unknown; "Install the package procps" ] 1) commands;
+        happened ("nothing has changed, and " ^ broken) []
+      in
+      let all = [ "where"; "start"; "run"; "end"; "stop"; "state" ] in
+      begin_anew [];
+      with_broken_tools ~at [ "pgrep" ] (refused all);
+      without_tools ~at [ "pkill" ] (fun () -> refused all "pkill is missing");
+      check "the launcher goes on" (launcher () && not (there "keeper"));
+      is "one runs" [ "start" ] [ "started" ] 0;
+      with_broken_tools ~at [ "pgrep" ] (refused all);
+      without_tools ~at [ "pkill" ] (fun () -> refused all "pkill is missing");
+      List.iter (fun status -> put [ "pkill-status" ] status; refused [ "start"; "end"; "stop" ] ("pkill ends with " ^ status)) [ "2"; "3"; "126" ];
+      Files.remove (at [ "pkill-status" ]);
+      check "the test copy goes on" (there "copy" && there "keeper" && (not (launcher ())) && not (there "ends"));
+      (* The answers stop while the new test copy opens. Its script brings the launcher back later, and nobody else does. *)
+      begin_anew ~plays:({|echo 2 >"$FAKE/pgrep-status"; |} ^ plays) [];
+      is "no answer after the start" [ "start" ] [ unknown ] 1;
+      happened "no launcher comes beside it" [ "stop APPLaunch.service"; "test copy" ];
+      Files.remove (at [ "pgrep-status" ]);
+      is "a stop when it is known again" [ "stop" ] [ "Stopped Qubix." ] 0;
+      check "the launcher is back" (launcher ());
 
       (* The launcher keeps the screen, or somebody else does. *)
       begin_anew [ "keeps" ];
@@ -2058,6 +2170,20 @@ let maintainers () =
         check "other programs don't count" (status = 0 && (not marked) && Str_find.contains requests "stop qubix.service");
         let _, _, requests, _ = runs "" ("postrm", "remove") in
         check "the stock launcher starts" (Str_find.contains requests " start APPLaunch.service");
+        (* A refusal would come back at every try. So the package goes, and whoever has the screen keeps it until the restart. *)
+        with_broken_tools ~at [ "pgrep" ] (fun broken ->
+            List.iter
+              (fun argument ->
+                let said, status, requests, marked = runs "" ("prerm", argument) in
+                check (Printf.sprintf "%s goes on, and %s: %S" argument broken said)
+                  (status = 0 && marked && Str_find.contains said "It can't be known whether a test copy of Qubix OS runs" && Str_find.contains said "until you restart the device"
+                  && Str_find.contains requests "launcher set stock" && not (Str_find.contains requests " stop ")))
+              [ "remove"; "deconfigure" ];
+            let said, status, requests, _ = runs "" ("postrm", "remove") in
+            check (Printf.sprintf "no launcher starts, and %s: %S" broken said)
+              (status = 0 && Str_find.contains said "The stock launcher wasn't started" && Str_find.contains requests "daemon-reload" && not (Str_find.contains requests " start "));
+            check "an update says nothing of it" (runs "" ("prerm", "upgrade") = ("", 0, "", true));
+            check "nor does another system" (runs (at [ "root" ]) ("prerm", "remove") = ("", 0, "", true) && runs (at [ "root" ]) ("postrm", "remove") = ("", 0, "", true)));
         Unix.close socket)
 
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)

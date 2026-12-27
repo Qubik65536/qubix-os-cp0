@@ -14,6 +14,7 @@ whose() {
   else echo ours; fi
 }
 # The command qubix and prerm have this function too. A test compares them.
+# It ends with the status of pgrep: 0 if one runs, and 1 if none does. With any other one, such as 127 for a missing pgrep, nobody knows.
 test_copy_runs() {
   pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
 }
@@ -35,7 +36,12 @@ if [ "$1" = remove ]; then
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
     session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }
     session daemon-reload || true
-    if session is-active --quiet qubix.service || test_copy_runs; then continue; fi
-    if session is-enabled --quiet APPLaunch.service 2>/dev/null; then session start APPLaunch.service || true; fi
+    if session is-active --quiet qubix.service || session is-active --quiet APPLaunch.service; then continue; fi
+    found=0
+    test_copy_runs || found=$?
+    # The package is gone already, so this is no error. But only a clear no starts a launcher, as two must never draw at once.
+    if [ $found -gt 1 ]; then
+      echo "qubix-os: The stock launcher wasn't started, as pgrep is missing or fails and a test copy of Qubix OS may have the screen. If the screen is empty, restart the device." >&2
+    elif [ $found = 1 ] && session is-enabled --quiet APPLaunch.service 2>/dev/null; then session start APPLaunch.service || true; fi
   done
 fi

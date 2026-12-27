@@ -24,9 +24,9 @@ It applies on the next boot.
 
 | Command on the Device | What It Does |
 | --- | --- |
-| `qubix launcher status` | It says which launcher runs and which one starts next. `Running    Test Copy` stands for a [test copy](#the-test-copy). After many crashes it also tells the reason. |
+| `qubix launcher status` | It says which launcher runs and which one starts next. `Running    Test Copy` stands for a [test copy](#the-test-copy), and `Unknown` means that [nobody can tell](#when-nobody-can-tell-what-runs). After many crashes it also tells the reason. |
 | `qubix launcher set qubix` or `set stock` | It chooses the one that starts with the device. With `--now` it also opens it. |
-| `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. While a [test copy](#the-test-copy) has the screen, it refuses. |
+| `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. While a [test copy](#the-test-copy) has the screen, or [nobody can tell](#when-nobody-can-tell-what-runs), it refuses. |
 
 With a word too many, the command shows its usage and changes nothing.
 
@@ -45,6 +45,8 @@ With a word too many, the command shows its usage and changes nothing.
 | Giving the screen back comes before saving the default and the reason. | A full or damaged card must not leave the screen empty. |
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
 | While a [test copy](#the-test-copy) runs, the package can't be removed, and nothing changes. It can be updated. | The stock launcher would draw over the test copy, and the launcher from before would be gone when the test copy ends. |
+| The package depends on `procps`, the package with `pgrep` and `pkill`. | Without them nobody can tell whether a test copy has the screen. Every image of Raspberry Pi OS has it. |
+| When nobody can tell whether a test copy runs, no launcher opens and `./qubix` changes nothing. The package can be removed all the same. | A guess could put two launchers on the screen. A refused removal would be refused for ever where `pgrep` can't be repaired. |
 | An update of either launcher leaves the running one alone. | Neither may close apps with unsaved work. |
 | Home and All Apps don't show Qubix's own tile. | It would open what is open already. |
 | The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. [What the rule allows](#what-the-rule-allows) says what this costs. |
@@ -89,13 +91,28 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
 | `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest. The file is ours only if both lines are in their places and the checksum is right. An older version wrote no checksum, and its file counts as ours too. Any other file with our name in it was changed by someone and stays: with a note above or between the two lines, or with a damaged checksum. Both scripts have the same function for this, `whose`. After a removal that was refused, `postinst` does nothing. |
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
-| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. Before an update it does nothing. |
+| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. When [nobody can tell](#when-nobody-can-tell-what-runs), it goes on, but stops no launcher. Before an update it does nothing. |
 
 When a start of Qubix OS is refused, `qubix launcher open qubix` deletes the second file again if it has made it. `prerm`, `postinst` and `postrm` leave all
 sessions alone when dpkg works on a system in another folder (`DPKG_ROOT`), as for an image.
 
 Stopping a launcher ends everything that it started, which may be the command itself. So the change runs as a service of its own.
 For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
+
+### When Nobody Can Tell What Runs
+
+`pgrep` looks for the processes of a test copy. It ends with 0 when it finds one and with 1 when it finds none. With 2 or 3 it failed, and the shell gives 126 or 127
+when it can't be run or is missing. Those are no answer, so they never count as "none":
+
+| Who Asks | What Happens Without an Answer |
+| --- | --- |
+| `./qubix push`, `stop`, `log`, and the commands for apps on the device | The script looks for `pgrep` and `pkill` before anything else, also where only the stock launcher is. It says that it can't be known what runs, and nothing is built, sent, started or ended. If the answers stop later, the command stops there. |
+| `./qubix key` | It sends no keys, unless `--any` is there. |
+| `./qubix package --install` | It doesn't ask, as it starts and stops nothing. `apt` installs `procps` with the package. |
+| `qubix launcher status` | It says `Unknown` if no service of a launcher runs either, and why. |
+| `qubix launcher open` and `set … --now` | They open nothing. `set` still saves the choice. |
+| `prerm` | It makes the stock launcher the default, and leaves whatever has the screen alone until the restart. |
+| `postrm` | It starts no launcher, and says that a restart helps if the screen is empty. |
 
 ### Whose Session Is Meant
 
@@ -213,7 +230,7 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, removing and updating the package beside a test copy, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, removing and updating the package beside a test copy, all of this with `pgrep` and `pkill` missing or failing, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.

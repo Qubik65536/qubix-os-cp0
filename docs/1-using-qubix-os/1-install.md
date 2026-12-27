@@ -94,7 +94,7 @@ It counts from the next start of the device. These commands do the same, in Term
 
 | Command | What It Does |
 | --- | --- |
-| `qubix launcher status` | It says which one runs, and which one starts next time. `Test Copy` is one from a computer, see [Remove](#remove). |
+| `qubix launcher status` | It says which one runs, and which one starts next time. `Test Copy` is one from a computer, see [Remove](#remove). `Unknown` means that it [can't tell](7-troubleshooting.md#installing-and-starting). |
 | `qubix launcher set qubix` | It lets Qubix OS start with the device from now on. |
 | `qubix launcher set stock` | It lets the stock launcher start with the device from now on. |
 | `qubix launcher set stock --now` | It does the same, and opens the stock launcher at once. |
@@ -135,6 +135,9 @@ Install the newer package [in the same way](#install). Your apps, settings and f
 
 **If it says that a test copy runs,** nothing is removed and nothing has changed. A [test copy](../2-making-apps/06-qubix-command.md#send-a-test-copy) is a second Qubix OS,
 which somebody who changes Qubix OS sent from a computer. End it there with `./qubix stop`, or restart the device. Then remove the package.
+
+**If it says that this can't be known,** the package is removed all the same. The screen stays as it is until you restart the device, and then the stock
+launcher is back.
 
 You can also type `sudo apt remove qubix-os` in Qubix's own Terminal. Qubix OS then stays on the screen until you restart the
 device.
