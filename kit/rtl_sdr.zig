@@ -66,7 +66,7 @@ pub const Problem = enum {
     pub fn advice(self: Problem, comptime band: []const u8) []const u8 {
         return switch (self) {
             .missing => "In Terminal: sudo apt install rtl-sdr. It takes under 1 MB.",
-            .no_receiver => "Plug an RTL-SDR Blog V3 or a Nooelec NESDR SMArt v5, with an antenna for " ++ band ++ ", into the left USB-A port. Set the side switch to Host.",
+            .no_receiver => "Plug an RTL-SDR Blog V3 (RTL2832U) with an antenna for " ++ band ++ " into the left USB-A port. Set the side switch to Host. Radio's guide has a budget and a newer choice.",
             .no_permission => "In Terminal: sudo usermod -aG plugdev $USER. Then restart the device.",
             .busy => "Close the other program that uses it. If there is none, unplug the receiver and plug it in again.",
             .taken => "The app that came to the front last has it. This one goes on when that one lets go.",

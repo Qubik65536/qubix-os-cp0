@@ -3,6 +3,19 @@
 Aircraft receives the radio messages of the aircraft nearby and shows them on a radar and in a list. [How to Use It](../../docs/1-using-qubix-os/6-apps/13-aircraft.md) ·
 [Design and Decisions](../../docs/3-changing-qubix-os/4-apps/19-aircraft.md)
 
+## The Receiver
+
+The app needs a USB stick with the chip **RTL2832U**, and an antenna for 1090 MHz. The screen names the balanced choice. [Hardware](../../docs/3-changing-qubix-os/5-hardware.md#usb-receivers) has the facts and their sources, and
+[the guide](../../docs/1-using-qubix-os/6-apps/14-radio.md#set-up-the-receiver) says how to connect one.
+
+| Choice | Stick | Tuner | Why |
+| --- | --- | --- | --- |
+| Budget | Nooelec NESDR Mini 2 | R820T2 | It comes with a small antenna. Its frequency drifts more, and its antenna plug is MCX. |
+| Balanced | RTL-SDR Blog V3 | R820T2 or R860 | It is exact within about 1 ppm, has a metal case and an SMA plug, and is sold with antennas for both apps. |
+| Newer | Nooelec NESDR SMArt v5 | R820T2 or R860 | It is exact within 0.5 ppm, and the maker promises less noise. |
+
+All three have a USB-A plug for the left USB-A port, with the side switch on **Host**. If one drops out, put a USB hub with its own power supply between them. No stick has been tried on this device yet.
+
 ## Parts
 
 | File | What It Is For |

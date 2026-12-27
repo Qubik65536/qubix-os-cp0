@@ -32,15 +32,16 @@ the pictures are invented.
 
 ### Set Up the Receiver
 
-You need a USB stick that receives radio, and an antenna for the band that you want to hear. [Aircraft](13-aircraft.md) uses the same stick. Buy one of these two. Neither can send. Amazon
-lists both in the United States and in Canada (Dec 2026), under these names:
+You need a USB stick that receives radio, and an antenna for the band that you want to hear. [Aircraft](13-aircraft.md) uses the same stick. **If you aren't sure, take the RTL-SDR Blog V3 with its antennas.**
+All three have the chip RTL2832U and a USB-A plug, and none can send. Search for these names on Amazon, in the United States or in Canada:
 
-| Stick | With Antennas | Its Power |
-| --- | --- | --- |
-| **RTL-SDR Blog V3** | `with Dipole Antenna Kit`: The two long antennas are for FM, and the two short ones for Aircraft. | It typically takes 270 to 280 mA. |
-| **Nooelec NESDR SMArt v5** | `Bundle`: The telescopic antenna is for FM. | It takes 270 to 330 mA. |
+| Choice | Stick | What You Get | Antenna | Its Power |
+| --- | --- | --- | --- | --- |
+| **Budget** | Nooelec NESDR Mini 2 | It is enough for FM stations and Aircraft. Its frequency drifts as it gets warm, so narrow signals such as amateur radio need a small correction now and then. | One comes with it. It is for FM, and has a small MCX plug. Other antennas need an adapter. | The maker gives no number for this one. |
+| **Balanced** | RTL-SDR Blog V3 | Its frequency stays right within about 1 part in a million, and its metal case keeps it cooler. It has the usual SMA plug for antennas. | Take the one `with Dipole Antenna Kit`: The two long antennas are for FM, and the two short ones for Aircraft. | It typically takes 270 to 280 mA. |
+| **Newer** | Nooelec NESDR SMArt v5 | It is twice as exact, 0.5 parts in a million, and slimmer. The maker promises less noise than the V3 has. Nobody has compared them on this device. | Take the `Bundle`: The telescopic antenna is for FM. | It takes 270 to 330 mA. |
 
-The sticks alone have no antenna. Both have a USB-A plug and the chip RTL2832U.
+For FM stations and Aircraft the antenna and its place matter more than the stick. Prices change, and the V3 can cost as little as the Mini 2, so compare them with the antenna. The V3 and the v5 are also sold alone, without one.
 
 1. Connect the device to the internet. Type this in [Terminal](21-terminal.md), and your password when it asks. It takes less
    than 1 MB.
@@ -54,8 +55,8 @@ The sticks alone have no antenna. Both have a USB-A plug and the chip RTL2832U.
 
 | About the Stick | What to Know |
 | --- | --- |
-| **Its Power** | The numbers above are from the data sheets. M5Stack doesn't say how much the port can give, and nobody has tried a stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
-| **Another Stick** | Others with the chip RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. |
+| **Its Power** | The numbers above are from the makers. M5Stack doesn't say how much the port can give, and nobody has tried a stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
+| **Another Stick** | Others with the chip RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. **Don't buy the RTL-SDR Blog V4L:** It needs newer software, and receives nothing without it. |
 | **One with USB-C** | The RTL-SDR Blog V3 is also sold with a USB-C socket, marked `USB-C` in its name. It comes without a cable. Use a data cable from USB-A to USB-C for the left USB-A port, or one from USB-C to USB-C for the left USB-C port, which is on the same USB hub inside the device. Nobody has tried either. A cable that only charges doesn't do. |
 
 ### Find a Station

@@ -24,7 +24,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [9. Settings](#9-settings) | It is partly done. Pictures and the screen timeout were tried. Radios, networks, the clock, ADB and 5 V are open. | You need a second way in, and Bluetooth headphones. |
 | [10. Copying in Files](#10-copying-in-files) | It is partly done. A big file was copied in the background, and a copy was cancelled. The USB stick is open. | You need a file of 500 MB, and a USB stick. |
 | [11. Satellites](#11-satellites) | It is partly done. The lists and the passes came. Comparing them with the sky is open. | You need a network once, and a clear evening. |
-| [12. Aircraft](#12-aircraft) | It is open. | You need a USB receiver with an RTL2832U chip, such as the RTL-SDR Blog V3 or the Nooelec NESDR SMArt v5, and an antenna for 1090 MHz. |
+| [12. Aircraft](#12-aircraft) | It is open. | You need a USB receiver with an RTL2832U chip, such as the RTL-SDR Blog V3, and an antenna for 1090 MHz. |
 | [13. External Keyboards](#13-external-keyboards) | It is open. Only a keyboard that Linux simulates was tried. | You need a USB or a Bluetooth keyboard. |
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
@@ -603,7 +603,7 @@ run `sudo apt install curl`.
 
 ## 12. Aircraft
 
-**You need** a USB receiver with an RTL2832U chip, such as the [RTL-SDR Blog V3 or the Nooelec NESDR SMArt v5](5-hardware.md#caps), an antenna for 1090 MHz, and a window with much
+**You need** a USB receiver with an RTL2832U chip, one of the [three that the guides name](5-hardware.md#usb-receivers), an antenna for 1090 MHz, and a window with much
 sky. A whip antenna of 6.9 cm, or the shortest that came with the receiver, is enough. The app only receives.
 
 **Prepare:** Install the program with `sudo apt install rtl-sdr`. Set the side switch to **Host**, and plug the
