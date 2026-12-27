@@ -142,8 +142,10 @@ script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/d
 
 1. It finds [whose session is meant](#whose-session-is-meant). This is the user Qubix OS runs as, and the service of the program that
    has the display is the launcher to come back to: the stock one, or an installed Qubix OS. So no user or service name is written in the repository.
-2. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files. Then the built-in apps that this build doesn't have are deleted there.
-3. A test copy that runs already ends first, and its launcher comes back. The script waits up to 20 seconds for both, or else it changes nothing.
+2. A test copy that runs already ends once everything is built, and its launcher comes back. The script waits up to 20 seconds for both. If the test copy goes on,
+   nothing is sent, and its files stay as they were. Otherwise it could open programs of two builds.
+3. The programs go to `~/qubix-dev/bin` with `adb push --sync`, which skips unchanged files. Then the built-in apps that this build doesn't have are deleted there,
+   and an app of your own that `push` names is installed. If something fails here, no test copy runs, and the launcher from before has the screen.
 4. The script goes on in a service of its own (`systemd-run`), because the device ends everything that ADB started when ADB disconnects. A lock lets
    only one do this. It stops the launcher, and looks whether the screen is free: whether the service has ended, and no other program of the user has `/dev/fb0` open.
    A service that isn't there is no error. If the screen isn't free after 5 seconds, it starts nothing.
@@ -204,7 +206,7 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.

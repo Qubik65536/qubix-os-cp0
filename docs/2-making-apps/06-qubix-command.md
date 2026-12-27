@@ -259,10 +259,13 @@ $ ./qubix stop
 Stopped Qubix. The launcher from before comes back.
 ```
 
-`push` builds Qubix OS and all its apps for the device, copies the files that changed, stops the
+`push` builds Qubix OS and all its apps for the device, ends a test copy that runs already, copies the files that changed, stops the
 launcher that runs, and starts the test copy in its place. A built-in app that this build has left out, as those in Rust on a computer without
 Rust, also goes from the test copy. The first build takes several minutes.
 The test copy keeps running after you unplug the cable.
+
+If the test copy from before doesn't end within 20 seconds, `push` sends nothing, and its files stay as they were. If the copying fails, as with a pulled cable, no test copy
+runs and the launcher from before has the screen. Run `push` again.
 
 `push` says that the test copy runs only when it has the screen. If it ends right after its start, or takes longer than about 30 seconds, the command shows the last lines
 of its log, and the launcher from before comes back. If another program keeps the screen, the test copy doesn't start. `stop` too waits
@@ -471,7 +474,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `app.conf has … bytes` | Make [the file](03-screens.md#the-icon-and-appconf) shorter. A long comment can go into `README.md`. |
 | `The test copy didn't start. …` | Read the lines of its log that follow. The launcher from before is back, unless the message says otherwise. |
 | `Another program keeps the screen: …` | End the program with that name on the device, or restart the device. Two programs would draw over each other. |
-| `The test copy still runs after 20 seconds and keeps the screen.` | It may be waiting for an app. Press a key on the device and try again. If it doesn't answer, restart the device. The same goes for `The test copy from before still runs …`. |
+| `The test copy still runs after 20 seconds and keeps the screen.` | It may be waiting for an app. Press a key on the device and try again. If it doesn't answer, restart the device. The same goes for `The test copy from before still runs …`, and then nothing was sent. |
 | `The test copy has ended, but the launcher from before, …, didn't come back.` | Restart the device. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |

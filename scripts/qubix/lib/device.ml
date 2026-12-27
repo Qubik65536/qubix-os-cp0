@@ -8,7 +8,7 @@
    copy. An app goes to it while it runs, or else to the installed Qubix OS if there is one. state, receive, add, remove and
    apps answer with words or with names, which the commands below read. *)
 let script =
-  {|# Qubix on the device. Usage: sh device.sh where | start [app] | run [app] | stop | state [app] | receive | add <app> <incoming> <apps folder> [test-copy] | remove <app> | apps | log
+  {|# Qubix on the device. Usage: sh device.sh where | start [app] | run [app] | end | stop | state [app] | receive | add <app> <incoming> <apps folder> [test-copy] | remove <app> | apps | log
 set -u
 # ADB's shell lets everyone write to what it makes, and these files are programs.
 umask 022
@@ -123,6 +123,13 @@ bring_back() {
   as_user systemctl --user reset-failed "$unit"
   as_user systemctl --user start "$unit"
 }
+# Whether the launcher from before is back after the test copy. The keeper has done this, unless it was killed. The user may also have opened
+# another launcher.
+is_back() {
+  unit=$(cat "$dir/stock-unit" 2>/dev/null)
+  if [ -z "$unit" ] || unit_active || [ -n "$(drawing)" ]; then return 0; fi
+  bring_back && unit_active
+}
 case "${1:-}" in
 where) echo "$user $home" ;;
 start)
@@ -210,17 +217,28 @@ run)
   as_user env -u TMPDIR HOME="$home" SHELL="$shell" USER="$user" LOGNAME="$user" QUBIX_HOME="$dir/home" QUBIX_APPS="$test_apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 8<&- || status=$?
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
+end)
+  # A push asks for this before it writes anything: a test copy that goes on would open programs of two builds, and its script would
+  # change while it runs. If the transfer fails, the launcher from before has the screen.
+  if copy_running; then
+    end_copy || refuse "The test copy from before still runs after 20 seconds and keeps the screen, so nothing was sent. If it doesn't answer, restart the device and try again."
+    is_back || echo "The launcher from before, $unit, didn't come back." >&2
+    # Whose session is meant is asked again, and with two users only the launcher on the screen tells. It takes a moment to open the display.
+    tries=0
+    while unit_active && [ -z "$(drawing)" ] && [ $tries -lt 20 ]; do
+      tries=$((tries + 1))
+      sleep 0.5
+    done
+  fi
+  echo ended
+  ;;
 stop)
   if ! copy_running; then
     echo "Qubix isn't running."
     exit 0
   fi
   end_copy || refuse "The test copy still runs after 20 seconds and keeps the screen. If it doesn't answer, restart the device."
-  unit=$(cat "$dir/stock-unit" 2>/dev/null)
-  # Its keeper has done this, unless that one was killed. The user may also have opened another launcher.
-  if [ -n "$unit" ] && ! unit_active && [ -z "$(drawing)" ]; then
-    bring_back && unit_active || refuse "The test copy has ended, but the launcher from before, $unit, didn't come back. Restart the device."
-  fi
+  is_back || refuse "The test copy has ended, but the launcher from before, $unit, didn't come back. Restart the device."
   echo "Stopped Qubix. The launcher from before comes back."
   ;;
 state)
@@ -298,7 +316,7 @@ log)
   elif [ -e "$dir/qubix.log" ]; then cat "$dir/qubix.log"
   else echo missing; fi
   ;;
-*) echo "Usage: sh device.sh where | start [app] | run [app] | stop | state [app] | receive | add <app> <incoming> <apps folder> [test-copy] | remove <app> | apps | log" >&2; exit 2 ;;
+*) echo "Usage: sh device.sh where | start [app] | run [app] | end | stop | state [app] | receive | add <app> <incoming> <apps folder> [test-copy] | remove <app> | apps | log" >&2; exit 2 ;;
 esac
 |}
 
@@ -570,6 +588,9 @@ let push ~root ~cwd app =
     if now = (user, home) then Ok ()
     else Error (Printf.sprintf "The screen of the device was %s's before the build, and is %s's now. Nothing was sent. Run the command again." user (fst now))
   in
+  (* From here on the files of the test copy change, so the one from before has to be over. *)
+  let* ended = on_device ~serial [ "end" ] in
+  let* () = if ended = "ended" then Ok () else unexpected ended in
   let* _ = adb ~serial [ "shell"; "mkdir"; "-p"; dir; "&&"; "chmod"; "go-w"; dir ] in
   let local = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-device-%d.sh" (Unix.getpid ())) in
   Files.write local script;

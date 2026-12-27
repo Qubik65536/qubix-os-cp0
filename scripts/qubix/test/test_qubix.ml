@@ -695,10 +695,13 @@ let fake_programs =
   echo "$serial $1" >>"$FAKE/called"
   grep -q "^$serial	device$" "$FAKE/devices" || { echo "adb: device '$serial' not found" >&2; exit 1; }
 elif [ "$1" != devices ]; then echo "nobody $1" >>"$FAKE/called"; fi
+# What a push does while a test copy still runs, but for the two questions before it.
+if [ -e "$FAKE/running" ]; then case "$*" in devices | "shell sh -s -- 'where'" | "shell sh -s -- 'end'") ;; *) echo "$*" >>"$FAKE/early" ;; esac; fi
 case "$1" in
 devices) printf 'List of devices attached\n'; cat "$FAKE/devices" ;;
 shell) shift; echo "$*" >>"$FAKE/calls"; exec sh -c "$*" ;;
-push) if [ -e "$FAKE/leaves" ]; then rm "$FAKE/leaves"; : >"$FAKE/devices"; exit 1; fi
+push) if [ -e "$FAKE/breaks" ] && [ "$2" = --sync ]; then cp "$3/qubix-system" "$4/bin"; exit 1; fi
+  if [ -e "$FAKE/leaves" ]; then rm "$FAKE/leaves"; : >"$FAKE/devices"; exit 1; fi
   [ "$2" != --sync ] || { cp -R "$3" "$4"; exit; }; [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
 exec-out) head -c 108800 /dev/zero ;;
 *) exit 1 ;;
@@ -722,7 +725,7 @@ esac|} );
     ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
     ("systemd-run", {|echo "$*" >"$FAKE/started"; : >"$FAKE/running"|});
-    ("pkill", {|[ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && rm "$FAKE/running"|});
+    ("pkill", {|[ "$2" = "^$FAKE/user/qubix-dev/bin/qubix-system" ] && [ ! -e "$FAKE/stubborn" ] && rm "$FAKE/running"|});
     ("sleep", ":");
     ("ls", {|if [ "$*" = "-l /proc/7/fd" ]; then echo "5 -> /dev/fb0"; else exec /bin/ls "$@"; fi|});
   ]
@@ -989,6 +992,32 @@ let device_apps () =
   check "an app that the build left out goes" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ]);
   check "the others are new" (Files.read (at (bin @ [ "qubix-calculator" ])) = "new");
   check "an installed app stays" (Sys.file_exists (at (there @ [ "app" ])));
+
+  (* A push over a test copy that runs. Nothing changes on the device before that one has ended, or if it doesn't end. *)
+  let running () = Sys.file_exists (at [ "running" ]) in
+  let script_there = [ "user"; "qubix-dev"; "device.sh" ] in
+  let push app = Files.write (at [ "early" ]) ""; Device.push ~root:fake ~cwd:fake app in
+  Files.write (at script_there) "its script";
+  Files.write (at (bin @ [ "qubix-snake" ])) "old";
+  Files.write (at (bin @ [ "qubix-calculator" ])) "old";
+  Files.write (at (there @ [ "app" ])) "old";
+  Files.write (at [ "stubborn" ]) "";
+  List.iter
+    (fun app ->
+      is "a test copy that doesn't end" "error: The test copy from before still runs after 20 seconds and keeps the screen, so nothing was sent." (push app);
+      check "it is as it was"
+        (running () && Files.read (at [ "early" ]) = ""
+        && List.map (fun path -> Files.read (at path)) [ script_there; bin @ [ "qubix-snake" ]; bin @ [ "qubix-calculator" ]; there @ [ "app" ] ] = [ "its script"; "old"; "old"; "old" ]))
+    [ None; Some "pet"; Some "calculator" ];
+  Sys.remove (at [ "stubborn" ]);
+  Files.write (at [ "breaks" ]) "";
+  is "a transfer that breaks" "error: adb push --sync" (push None);
+  check "no test copy runs with a part of it" ((not (running ())) && Files.read (at [ "early" ]) = "");
+  Sys.remove (at [ "breaks" ]);
+  is "the next push" "A test copy of Qubix OS runs on the device" (push None);
+  is "a push with an app" "A test copy of Qubix OS runs on the device" (push (Some "pet"));
+  check "the one from before had ended" (Files.read (at [ "early" ]) = "");
+  check "everything is new" (names bin = [ "mine"; "qubix-calculator"; "qubix-pinyin"; "qubix-system" ] && Files.read (at (bin @ [ "qubix-calculator" ])) = "new" && Files.read (at (there @ [ "app" ])) = "new\n");
   is "it ends" "Stopped Qubix. The launcher from before comes back." (Device.stop ());
   is "and only once" "Qubix isn't running." (Device.stop ());
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
@@ -1630,7 +1659,7 @@ let handoff_programs =
     ("id", {|if [ "$1" = -u ]; then echo 1000; else exec /usr/bin/id -un; fi|});
     ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
     ("stat", "echo 1000");
-    ("sleep", "exec /bin/sleep 0.02");
+    ("sleep", {|rm -f "$FAKE/slow"; exec /bin/sleep 0.02|});
     ("flock", {|[ ! -e "$FAKE/locked" ]|});
     ( "ls",
       {|draws() { echo "l 1 ada /proc/$1/fd/5 -> /dev/fb0"; }
@@ -1638,7 +1667,7 @@ case "$1 $2" in
 "-l /proc/99999997/fd") if [ -e "$FAKE/copy" ] && [ -e "$FAKE/draws" ]; then draws 99999997; fi ;;
 "-ld /proc/"*)
   if [ -e "$FAKE/copy" ] && [ -e "$FAKE/draws" ]; then draws 99999997; fi
-  if [ -e "$FAKE/units/APPLaunch.service" ]; then draws 99999998; fi
+  if [ -e "$FAKE/units/APPLaunch.service" ] && [ ! -e "$FAKE/slow" ]; then draws 99999998; fi
   if [ -e "$FAKE/other" ]; then draws 99999999; fi ;;
 *) exec /bin/ls "$@" ;;
 esac|} );
@@ -1726,6 +1755,26 @@ echo hello
       is "a stop that is refused" [ "stop" ] [ "error: The test copy still runs" ] 1;
       is "no second one starts" [ "start" ] [ "error: The test copy from before still runs" ] 1;
       happened "nothing has changed" [];
+
+      (* A push asks for the end before it writes anything. The launcher is back then, also if the push goes no further. *)
+      begin_anew [];
+      is "nothing to end" [ "end" ] [ "ended" ] 0;
+      happened "the launcher goes on" [];
+      is "one runs" [ "start" ] [ "started" ] 0;
+      put [ "events" ] "";
+      put [ "stubborn" ] "";
+      is "an end that is refused" [ "end" ] [ "error: The test copy from before still runs"; "so nothing was sent" ] 1;
+      happened "it goes on" [];
+      check "with its script" (there "copy" && there "keeper");
+      Files.remove (at [ "stubborn" ]);
+      is "an end" [ "end" ] [ "ended" ] 0;
+      happened "the launcher comes back" [ "start APPLaunch.service" ];
+      check "its script has ended too" (launcher () && (not (there "copy")) && not (there "keeper"));
+      begin_anew ~launcher:false [ "copy"; "slow" ];
+      is "an end without its script" [ "end" ] [ "ended" ] 0;
+      check "the launcher is on the screen" (launcher () && not (there "slow"));
+      begin_anew ~launcher:false [ "copy"; "too-often"; "never" ];
+      is "a launcher that doesn't come back stops no push" [ "end" ] [ "The launcher from before, APPLaunch.service, didn't come back."; "ended" ] 0;
 
       (* The launcher keeps the screen, or somebody else does. *)
       begin_anew [ "keeps" ];
