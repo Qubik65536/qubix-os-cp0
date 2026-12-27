@@ -109,7 +109,7 @@ Infrared is light, as from a remote control. It doesn't go through walls, hands 
 | `Nobody has answered. Is a game hosted there?` | Press Enter to ask again. The host must still wait on its screen. |
 | `Nobody has answered. Is a game hosted there, with the same cap as here?` | Check that both devices have the LoRa Cap, or both the CC1101 Cap. Then press Enter to ask again. |
 | `The other device has another version of the game.` | [Update Qubix OS](../1-install.md#update) on both devices. |
-| `Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).` | No cap answers. Do what the screen says. If a cap is on, push it on firmly. When only one cap is named, see [Messages](15-messages.md#when-it-doesnt-work). |
+| `Turn the device off and put on the LoRa Cap (Cap-LoRa-1262) or the CC1101 Cap (Cap-CC1101).` | No cap answers. Do what the screen says. If a cap is on, push it on firmly. When only one cap is named, see [Messages](15-messages.md#if-it-doesnt-work). |
 | `The radio stopped.` | Leave the game and start it again. If it stops once more, turn the device off, push the cap on firmly, and start again. |
 | `The host heard you, but no game began. Look at its screen.` | The host says why, such as a wrong clock. If it says nothing, go closer and press Enter. |
 | `The clocks differ by more than 10 minutes. Set both in Settings.` | [Set the clock](../5-settings.md#set-the-clock) of both devices, and start again. The device that shows this isn't always the one with the wrong clock. |

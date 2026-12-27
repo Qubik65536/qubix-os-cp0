@@ -6,7 +6,7 @@ right after it is built.
 
 Each test stands alone: do them in any order, and stop after any of them.
 
-**Few tests with a cap have been done yet.** The owner has read a tag with NFC, and tried Public of Messages with the official apps. With [their old version](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) 1.0.1 no text arrived on either side, because it only knows another frequency. With new versions texts arrived, over LoRa and over Sub-GHz (Dec 24, 2026). A LoRa cap has also answered to `--check`, and its GPS has sent sentences without a fix (Dec 26, 2026). In the rest, simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
+**Few tests with a cap have been done yet.** The owner has read a tag with NFC, and tried Public of Messages with the official apps. With [their old version](../1-using-qubix-os/6-apps/15-messages.md#write-with-the-official-apps) 1.0.1 no text arrived on either side, because it only knows another frequency. With new versions texts arrived, over LoRa and over Sub-GHz (Dec 24, 2026). A LoRa cap has also answered to `--check`, and its GPS has sent sentences without a fix (Dec 26, 2026). One short packet has gone out in a private channel, and the cap listened again after it (Dec 27, 2026). No second device was there to hear it. In the rest, simulated chips have answered. When you do a test, write what you saw into the Result column, such as "It worked." or what was different. An empty Result means that nobody has noted one.
 
 ## What Is Still Open
 
@@ -129,7 +129,7 @@ wireless doorbell. Don't use the remote of a garage, a gate or a car. The app on
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Run `./qubix-listener --check`. | You see `chip CC1101, version 0x14`, five `signal` lines around -110 to -80 dBm, and `state 0x0D`. | |
+| 1 | Run `./qubix-listener --check`. | You see `chip CC1101, version 0x14` or `0x04`, five `signal` lines around -110 to -80 dBm, and `state 0x0D`. | |
 | 2 | Open Listener. | It shows six channels, each with a bar that moves a little. | |
 | 3 | Select 433.92 and let the sender send a few times. | The bar jumps while it sends. | |
 | 4 | Press `C` for Scope, and send again. Press `C` again for Bursts, and send again. | Scope has a high bar over "now", and Bursts has a new row. | |
@@ -214,7 +214,7 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, `registers` with the sync word 0x34 or 0x12, a high gain and a clamp that is set, and five `signal` lines around -120 to -90 dBm. | It worked (Dec 26, 2026). |
+| 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` with its registers before and now (the older cap has no switch), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, `registers` with the sync word 0x34 or 0x12, a high gain and a clamp that is set, `listening` with a status of 0x50 to 0x5F or 0xD0 to 0xDF, and five `signal` lines around -120 to -90 dBm. | It worked (Dec 27, 2026). |
 | 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` If you chose a region on another day, `Confirm Your Region to Send` stands over the text field. | |
 | 3 | Leave Messages open, and run `./qubix-messages --check` in Terminal. | The line `chip` says that another app uses the cap. Messages goes on as before. | |
 | 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. Open the list again, select your place and press **L**: it says `Messages only listens now.`, and again nothing was sent. | |
@@ -222,7 +222,7 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 | 6 | Quit Messages, open it again, and send another text in Public. In Europe, look at Airtime in Talk before and after you quit. | It doesn't ask for the region again. In Europe the airtime that is left doesn't go back to 360 s. | |
 | 7 | Restart the device, and open Messages. | It says `Confirm Your Region to Send`. Press Enter twice: the region of last time was selected. In Europe Airtime in Talk still counts what was sent before. | |
 | 8 | Open GPS, go Home, open Messages, and quit GPS from the App Switcher. | Messages keeps its radio. Both apps share the cap's power, and the last one turns it off. | |
-| 9 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | |
+| 9 | Quit both, and then run `cat /sys/class/leds/ext_5v_out/brightness`. | It prints `0`, as before. | It worked, with `--check` in place of the open app (Dec 27, 2026). |
 | 10 | Turn on EXT Power in Settings, open Messages, send a text, quit it, and run the command of step 9. | Messages works. Afterwards it prints `1`: the 5 V were on before, so they stay on. Turn them off again. | |
 | 11 | Add a private channel, and open it. Type a text there without sending it, go to Public, and come back. | The text isn't in Public, and it is there when you come back. The title says `Private` in one and `Open` in the other. | |
 | 12 | Send that text, and open Public at once. | It says `Public waits for your text.` When the text has `No Reply`, it says `Private channels are paused.` | |
@@ -233,7 +233,11 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 | 17 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets, the strength in dBm and the delay. | |
 | 18 | Open Public on both, press Tab on both, and talk each way. Then go back to Chat on one, and talk to it. | With Talk open on both you hear each other. The one in Chat hears nothing, and gets texts again. | |
 | 19 | Hold Space for 35 seconds. | The turn ends after 30 seconds. | |
-| 20 | Walk away and send texts in a private channel, until they show `No Reply`. Then do the same in Public, and let the other person look which texts arrive: in Public the sender always sees `Sent`. | Note both distances, the last strength in dBm, and whether houses stood between. In North America and Australia private channels should do for chatting nearby. | |
+| 20 | Speak a sentence without a key. Stop, wait a second, press Space and hold it for 2 seconds in silence. | The other device plays nothing of the sentence. | |
+| 21 | Press Space, wait a moment, say "one, two, three", and release Space with the last sound. | The other device plays all three words. Note whether the start or the end is cut. | |
+| 22 | Leave Messages open for 10 minutes on both devices, and change between Public and a private channel now and then. | `Radio Stopped` never appears. | One device was open for a minute without it (Dec 27, 2026). |
+| 23 | Turn on EXT Power in Settings, open Messages, and turn EXT Power off again there. | Note what Messages says. If `Radio Stopped` comes, it does so within about two seconds. Turn EXT Power on and press Enter: it says that the radio works again. Then turn EXT Power off. | |
+| 24 | Walk away and send texts in a private channel, until they show `No Reply`. Then do the same in Public, and let the other person look which texts arrive: in Public the sender always sees `Sent`. | Note both distances, the last strength in dBm, and whether houses stood between. In North America and Australia private channels should do for chatting nearby. | |
 
 **With the Official Apps**
 
@@ -702,7 +706,7 @@ The results are from Dec 22, 2026, over ADB with written key events.
 
 **What Changed Since Then**
 
-Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, and step 6 the internet and 100 MB of storage.
+Steps 1 to 4 need the package of this change. Step 5 needs a second user with `sudo adduser`, step 6 the internet and 100 MB of storage, and steps 7, 8 and 10 the repository on a computer with a USB cable.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
@@ -712,6 +716,11 @@ Steps 1 to 4 need the package of this change. Step 5 needs a second user with `s
 | 4 | Run `adb shell qubix launcher status` while Qubix OS runs, and while the stock launcher runs. | It answers for your user both times. | |
 | 5 | Log in as the second user over SSH, and choose Turn Off in Settings, Power. | A count can show for a moment. Then Settings asks for your password, and no count covers the question. After the password the count starts from 15. | |
 | 6 | Run `qubix rime-ice install` twice. The second time, press Ctrl+C during the 30 examples, and type Chinese in Editor. | The dictionary from before still works. `qubix rime-ice status` says that it is in use. | |
+| 7 | Run `./qubix push` twice, and then `./qubix stop`. Do it once with the stock launcher from before, and once with Qubix OS. | Each push ends when the test copy has the screen. After the stop the launcher from before is back, and no two programs ever draw over each other. | |
+| 8 | Run `./qubix push`, and choose another launcher in Settings, Launcher in the test copy. | It says that a test copy has the screen, and nothing opens beside it. | |
+| 9 | Restart with Qubix OS as the default, and run `journalctl --user -b -u qubix.service`. | It starts as fast as before, and no `ExecStartPre` has failed. | |
+| 10 | Run `./qubix mirror --record short.mp4 --fps 1`, and end it at once with Ctrl+C. Do it again, and pull the cable instead. | The first command saves a short video that plays, or says that there was no picture. The second says that the device is gone, and keeps what it has. | |
+| 11 | Open nine apps, one after the other. | The ninth opens, and the one that you haven't used for longest is closed. | |
 
 ## 16. The Battery Warning
 
