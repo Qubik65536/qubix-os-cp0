@@ -68,10 +68,21 @@ The two can't hear each other, so everyone needs the same kind of cap.
 
 **After Enter in Region, Messages also sends by itself.** When a text comes in a private channel, it answers that the text has arrived. Over Sub-GHz it does so in Public too. Nobody has to press a key for that.
 
-**Nobody has tested the LoRa cap near a person at the power that Messages uses.** That holds for private channels, for voice, and outside of North America for Public too. Its makers had it tested with less: Messages uses about one and a half times that power in North America, three times in Australia, and twenty times in Europe, in New Zealand, and in Public with an amateur radio licence. So as a precaution:
+**Nobody has tested the LoRa cap near a person with what Messages sends.** Its makers had one signal tested, with 8 mW. This is how strong Messages is against that. Talk always sends like a private channel, so the power can change when you go from a text in Public to Talk:
+
+| Where You Are | Texts in Public | Private Channels, and Talk in Every Channel |
+| --- | --- | --- |
+| North America | A Fiftieth | One and a Half Times |
+| North America, with an Amateur Radio Licence | Twenty Times | One and a Half Times |
+| Europe and New Zealand | Twenty Times | Twenty Times |
+| Australia | Two Thirds | Three Times |
+
+The CC1101 cap sends with less than 9 mW everywhere, and nobody has tested it near a person either. Less than the test isn't a proof that it is safe either: the signal and the frequency are others. So as a precaution:
 
 - Put the device on a table, and stay at least 20 cm away from the antenna with your head and body. This distance isn't tested either, and nobody knows a safe one for your hands.
 - Don't touch the antenna, and don't carry the device on your body while it may send.
+
+**Whether you may send with this cap where you are is for you to check.** Messages keeps to the numbers of the rules by a calculation. That is no approval of the cap, and [its certificates](../../../apps/messages/README.md#what-the-certificates-cover) are for other signals.
 
 **In North America and Australia private channels over LoRa send with less power than in Europe and New Zealand.** The rules there limit how strong each narrow part of a signal may be. In North America they also limit what a sender lets out on other frequencies by accident, and there the cap itself is the limit. In open air they reach about a quarter as far in North America, and 40 % as far in Australia, as the cap could with all its power. That is for chatting nearby. How much is allowed was estimated from a test of the cap, and nobody has measured Messages itself. [The details](../../../apps/messages/README.md#the-power-in-3-khz) say which measurement would allow more.
 

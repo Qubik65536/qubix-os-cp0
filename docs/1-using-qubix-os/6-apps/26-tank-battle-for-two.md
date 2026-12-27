@@ -60,8 +60,10 @@ When both plans are there, both devices show the same three seconds.
 
 ## Over the Radio
 
-- **Open [Messages](15-messages.md) once** after you turned the device on, and say there which region you are in. Until then the game sends nothing.
-- **Never use the LoRa cap without its antenna.** It can break.
+- **Read [Before It Sends](15-messages.md#before-it-sends) first.** The game sends like a private channel of Messages, and also answers by itself. Nobody has tested that near a person. As a precaution put both devices on a table, and keep your head and body at least 20 cm away from the antenna. That distance isn't tested, and nobody knows a safe one for hands on the keys.
+- **Use only the antenna that came with the cap,** and [the one for your region](15-messages.md#connect-the-cap). Never use the LoRa cap without it: it can break.
+- **Check whether you may send with the cap where you are.** That Messages has your region is no permission. If you aren't sure, play over the network, Bluetooth or infrared.
+- **Then open [Messages](15-messages.md) once** after you turned the device on, and say there which region you are in. Until then the game sends nothing.
 - **The game sends as rarely as the rules demand.** It shares the time on the air with your messages. When it says `The radio may send in 5 s.`, your plan goes out by itself.
 
 | Radio | Time Between Two Plans at Least |

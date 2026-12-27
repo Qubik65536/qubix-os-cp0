@@ -40,9 +40,9 @@ Each test stands alone: do them in any order, and stop after any of them.
 - **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
 - **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
   which uses the same cap.
-- **Messages sends** over LoRa with up to 22 dBm in Europe, 14 dBm in Australia and 11 dBm in North America, and over the CC1101 cap with up to 8 dBm, plus the gain of the antenna. Use only an antenna that came
+- **Messages sends** over LoRa with up to 22 dBm in Europe, in New Zealand and in Public with an amateur radio licence, 14 dBm in Australia and 11 dBm in North America, and over the CC1101 cap with up to 9.4 dBm, plus the gain of the antenna. Use only an antenna that came
   with the cap, and the one [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap): [the calculation](../../apps/messages/README.md#regions) holds for no other, and nothing was measured. Choose the region where you are on **every**
-  device before you send: the frequencies of another one may be forbidden. An official app sends too, by its own rules: do only the steps that the table names for your region. Don't send outside of the USA, Canada, the EU and Australia. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
+  device before you send: the frequencies of another one may be forbidden. An official app sends too, by its own rules: do only the steps that the table names for your region. Don't send outside of the USA, Canada, the EU, Australia and New Zealand. Nothing else sends through a cap, except NFC, whose field reaches a few centimetres. Infrared sends light, and Wi-Fi and Bluetooth send as they always do.
 - Keyboard over USB needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
   left USB-C port, and ADB drops for some seconds. Do that part of the Keyboard test last, and have another way in,
   such as SSH over Wi-Fi.
@@ -785,7 +785,7 @@ somewhere, and not whether the processor has stopped. When only another light is
 
 **You need** a second CardputerZero with the same version of Qubix OS. For the radio both need the same cap, **with the antenna**, and for infrared you need no cap. Each step stands alone. [The guide](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md) says how to host and how to join.
 
-**Prepare for steps 4 to 6:** Open Messages on both devices and confirm your region. The game sends with the power and the pace of a private channel, and never faster.
+**Prepare for steps 4 to 6 and 8:** They send, so read [Before It Sends](../1-using-qubix-os/6-apps/15-messages.md#before-it-sends) first. Put both devices on a table with the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap), and keep your head and body at least 20 cm away from it. That is a precaution and no tested distance. Check whether you may send with this cap where you are: the calculation in Messages is no approval. If you aren't sure, do only the other steps, which need no cap. Then open Messages on both devices and confirm your region. The game sends with the power of a private channel.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
