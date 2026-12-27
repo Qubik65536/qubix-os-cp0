@@ -24,10 +24,8 @@ const poll_ms = 10;
 /// How long a goodbye may wait for the light of others after the game has gone.
 const farewell_ms = 1_000;
 
-/// Windows would let nobody read a file that is locked.
-const has_locks = builtin.os.tag != .windows;
-
-/// The light between copies on one computer: a line of timings for each packet.
+/// The light between copies on one computer: a line of timings for each packet. The first byte of a file says nothing: a
+/// lock is on it, and Windows keeps the bytes under a lock from everyone else.
 pub const Folder = struct {
     io: std.Io,
     dir: std.Io.Dir,
@@ -35,13 +33,15 @@ pub const Folder = struct {
     /// a game that is over.
     own: std.Io.File,
     own_name: [name_len]u8,
-    written: u64 = 0,
+    written: u64 = locked_size,
     others: [4]?Other = @splat(null),
 
     /// Another copy, and how much of its file was read. The file stays open, so a goodbye is still there when the copy has
     /// deleted it, and a new one with the same name is another file.
-    const Other = struct { name: [name_len]u8, inode: std.Io.File.INode, file: std.Io.File, offset: u64 };
+    const Other = struct { inode: std.Io.File.INode, file: std.Io.File, offset: u64 };
 
+    /// How much of a file the lock of the standard library covers on Windows, from its start.
+    const locked_size = 1;
     const name_len = "12345678.ir".len;
     const max_line = packet.max_len * 6;
 
@@ -50,7 +50,7 @@ pub const Folder = struct {
         errdefer dir.close(io);
         // Somebody may still read an old one of this name, so it isn't written over.
         dir.deleteFile(io, &name) catch |err| if (err != error.FileNotFound) return err;
-        var self: Folder = .{ .io = io, .dir = dir, .own = try dir.createFile(io, &name, .{ .exclusive = true, .lock = if (has_locks) .exclusive else .none }), .own_name = name };
+        var self: Folder = .{ .io = io, .dir = dir, .own = try dir.createFile(io, &name, .{ .exclusive = true, .lock = .exclusive }), .own_name = name };
         // What was sent before this copy looked is gone, as with light.
         self.findOthers(true);
         return self;
@@ -67,9 +67,8 @@ pub const Folder = struct {
     pub fn close(self: *Folder) void {
         for (&self.others) |*place| if (place.*) |other| other.file.close(self.io);
         // First the name, so that nobody finds a file whose copy has ended.
-        if (has_locks) self.dir.deleteFile(self.io, &self.own_name) catch {};
+        self.dir.deleteFile(self.io, &self.own_name) catch {};
         self.own.close(self.io);
-        if (!has_locks) self.dir.deleteFile(self.io, &self.own_name) catch {};
         self.dir.close(self.io);
     }
 
@@ -83,12 +82,7 @@ pub const Folder = struct {
     }
 
     /// Whether the copy that writes this file still runs.
-    fn isAlive(self: *Folder, name: []const u8, other: std.Io.File) bool {
-        if (!has_locks) {
-            const again = self.dir.openFile(self.io, name, .{}) catch return false;
-            again.close(self.io);
-            return true;
-        }
+    fn isAlive(self: *const Folder, other: std.Io.File) bool {
         const is_free = other.tryLock(self.io, .shared) catch return true;
         if (is_free) other.unlock(self.io);
         return !is_free;
@@ -109,19 +103,19 @@ pub const Folder = struct {
             } else return;
             const found = kit.paths.openFile(self.io, self.dir, entry.name, .{}) catch continue;
             const stat = found.stat(self.io) catch null;
-            if (stat == null or self.isKnown(stat.?.inode) or !self.isAlive(entry.name, found)) {
+            if (stat == null or self.isKnown(stat.?.inode) or !self.isAlive(found)) {
                 found.close(self.io);
                 continue;
             }
-            place.* = .{ .name = entry.name[0..name_len].*, .inode = stat.?.inode, .file = found, .offset = if (from_end) stat.?.size else 0 };
+            place.* = .{ .inode = stat.?.inode, .file = found, .offset = if (from_end) @max(stat.?.size, locked_size) else locked_size };
         }
     }
 
-    fn receive(self: *Folder, out: *[packet.max_len]u32) ?[]const u32 {
-        self.findOthers(false);
+    /// The next packet of the copies that are known. One that has ended gives its place away after its last packet.
+    fn hear(self: *Folder, out: *[packet.max_len]u32) ?[]const u32 {
         for (&self.others) |*place| while (place.*) |*other| {
             // Asked before reading, as its last packet may come in between.
-            const is_alive = self.isAlive(&other.name, other.file);
+            const is_alive = self.isAlive(other.file);
             var buffer: [max_line]u8 = undefined;
             const length = other.file.readPositionalAll(self.io, &buffer, other.offset) catch 0;
             const end = std.mem.indexOfScalar(u8, buffer[0..length], '\n') orelse {
@@ -141,6 +135,13 @@ pub const Folder = struct {
             if (is_packet) return out[0..count];
         };
         return null;
+    }
+
+    fn receive(self: *Folder, out: *[packet.max_len]u32) ?[]const u32 {
+        if (self.hear(out)) |frame| return frame;
+        // Now the places of those that have ended are free for new ones.
+        self.findOthers(false);
+        return self.hear(out);
     }
 };
 
@@ -292,7 +293,7 @@ test "a game that is over isn't heard again, and a new one is heard from its fir
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const path = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
     var out: [packet.max_len]u32 = undefined;
-    if (has_locks) try directory.dir.writeFile(io, .{ .sub_path = "00000001.ir", .data = "100 200 300 \n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "00000001.ir", .data = "100 200 300 \n" });
     var reader: Folder = try .open(io, path);
     defer reader.close();
     // The file of a copy that crashed.
@@ -310,11 +311,8 @@ test "a game that is over isn't heard again, and a new one is heard from its fir
         try std.testing.expectEqual(null, late.receive(&out));
         try writer.send(&.{ 100, 200, 302 });
         try std.testing.expectEqualSlices(u32, &.{ 100, 200, 302 }, late.receive(&out).?);
-        // The goodbye is heard after the copy has gone. Windows keeps nothing of a file that is deleted.
-        if (!has_locks and game != 1) _ = reader.receive(&out);
-        if (!has_locks) _ = reader.receive(&out);
+        // The goodbye is heard after the copy has gone.
         writer.close();
-        if (!has_locks) continue;
         if (game != 1) try std.testing.expectEqualSlices(u32, &.{ 100, 200, 301 }, reader.receive(&out).?);
         try std.testing.expectEqualSlices(u32, &.{ 100, 200, 302 }, reader.receive(&out).?);
         try std.testing.expectEqual(null, reader.receive(&out));
@@ -327,7 +325,55 @@ test "a game that is over isn't heard again, and a new one is heard from its fir
     var second: Folder = try .openAs(io, path, "00000002.ir".*);
     defer second.close();
     try second.send(&.{ 100, 200, 304 });
-    if (has_locks) try std.testing.expectEqualSlices(u32, &.{ 100, 200, 304 }, reader.receive(&out).?);
+    try std.testing.expectEqualSlices(u32, &.{ 100, 200, 304 }, reader.receive(&out).?);
+}
+
+test "nothing that a copy says is in the byte that Windows keeps from the others" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
+    var out: [packet.max_len]u32 = undefined;
+    var reader: Folder = try .open(io, path);
+    defer reader.close();
+    var writer: Folder = try .openAs(io, path, "00000001.ir".*);
+    defer writer.close();
+    try writer.send(&.{ 100, 200, 301 });
+    const file = try directory.dir.openFile(io, "00000001.ir", .{ .mode = .write_only });
+    defer file.close(io);
+    // Windows refuses this. Other systems let anyone write under a lock, so there it shows what the byte is for.
+    file.writePositionalAll(io, "x", 0) catch {};
+    try std.testing.expectEqualSlices(u32, &.{ 100, 200, 301 }, (reader.receive(&out) orelse return error.TestUnexpectedResult));
+    try std.testing.expect(reader.isAlive(reader.others[0].?.file));
+}
+
+test "a new copy is heard at once where all places belong to ones that have ended" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try directory.dir.realPath(io, &path_buffer)];
+    var out: [packet.max_len]u32 = undefined;
+    var reader: Folder = try .open(io, path);
+    defer reader.close();
+    for (0..3) |_| {
+        // As many as there are places, all with the names of ones before.
+        var writers: [reader.others.len]Folder = undefined;
+        for (&writers, 1..) |*writer, number| {
+            var name = "00000000.ir".*;
+            name[7] = '0' + @as(u8, @intCast(number));
+            writer.* = try .openAs(io, path, name);
+        }
+        try std.testing.expectEqual(null, reader.receive(&out));
+        for (&writers) |*writer| writer.close();
+        var next: Folder = try .openAs(io, path, "00000001.ir".*);
+        defer next.close();
+        try next.send(&.{ 100, 200, 300 });
+        try std.testing.expectEqualSlices(u32, &.{ 100, 200, 300 }, (reader.receive(&out) orelse return error.TestUnexpectedResult));
+    }
+    try std.testing.expectEqual(null, reader.receive(&out));
+    for (&reader.others) |other| try std.testing.expect(other == null);
 }
 
 test "a goodbye goes out after the light before it, and its own light may end" {

@@ -82,19 +82,23 @@ pub const Air = struct {
 
 /// The air between copies of the app on one computer: a shared folder. Each copy appends the
 /// frames it sends to a file of its own, each after a length byte and four for the settings, and reads the others.
-/// The file begins with a mark of this run, so a copy that starts with the number of an earlier one isn't taken for it.
+/// The first byte says nothing: a lock is on it, and Windows keeps the bytes under a lock from everyone else.
+/// Then comes a mark of this run, so a copy that starts with the number of an earlier one isn't taken for it.
 pub const Folder = struct {
     io: std.Io,
     dir: std.Io.Dir,
     own: std.Io.File,
     own_name: [8]u8,
-    written: u64 = mark_size,
+    written: u64 = first_frame,
     peers: [max_peers]Peer = undefined,
     peer_count: usize = 0,
 
     const max_peers = 4;
     const before = 5;
+    /// How much of a file the lock of the standard library covers on Windows, from its start.
+    const locked_size = 1;
     const mark_size = 8;
+    const first_frame = locked_size + mark_size;
     const Mark = [mark_size]u8;
     /// A mark of null is that of a copy that has only begun its file.
     const Peer = struct { name: [8]u8, mark: ?Mark, offset: u64 };
@@ -112,7 +116,7 @@ pub const Folder = struct {
         errdefer folder.own.close(io);
         var mark: Mark = undefined;
         io.random(&mark);
-        try folder.own.writePositionalAll(io, &mark, 0);
+        try folder.own.writePositionalAll(io, &mark, locked_size);
         // What others sent before this copy started is history, not news.
         folder.scan(true);
         return folder;
@@ -128,7 +132,7 @@ pub const Folder = struct {
     /// The mark of the run that a file is from, or null while it isn't written yet.
     fn markOf(self: *Folder, file: std.Io.File) ?Mark {
         var mark: Mark = undefined;
-        const length = file.readPositionalAll(self.io, &mark, 0) catch return null;
+        const length = file.readPositionalAll(self.io, &mark, locked_size) catch return null;
         return if (length == mark.len) mark else null;
     }
 
@@ -139,7 +143,7 @@ pub const Folder = struct {
         // Another copy has started with the same number, and began its file anew.
         if (peer.mark == null or !std.mem.eql(u8, &peer.mark.?, &mark)) {
             peer.mark = mark;
-            peer.offset = mark_size;
+            peer.offset = first_frame;
         }
         var record: [before + frame.max_packet]u8 = undefined;
         const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
@@ -521,6 +525,29 @@ test "a copy that starts again with the same number is heard from its first fram
     late.put("new", 7);
     const packet = reader.take() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("new", packet.bytes[0..packet.len]);
+}
+
+test "nothing that a copy says is in the byte that Windows keeps from the others" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try tmp.dir.realPath(io, &path_buffer)];
+    var reader = try Folder.open(io, path, 1);
+    defer reader.close();
+    var writer = try Folder.open(io, path, 2);
+    defer writer.close();
+    const file = try tmp.dir.openFile(io, "0002.air", .{ .mode = .write_only });
+    defer file.close(io);
+    for ([_][]const u8{ "one", "two" }) |text| {
+        // Windows refuses this. Other systems let anyone write under a lock, so there it shows what the byte is for.
+        file.writePositionalAll(io, text[0..1], 0) catch {};
+        writer.put(text, 7);
+        const packet = reader.take() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqualStrings(text, packet.bytes[0..packet.len]);
+        try std.testing.expectEqual(null, reader.take());
+        try std.testing.expect(!reader.hasLeft("0002.air"));
+    }
 }
 
 test "a pipe in the shared folder isn't waited for" {
