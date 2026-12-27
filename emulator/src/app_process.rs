@@ -280,10 +280,12 @@ mod tests {
         })
     }
 
-    /// Starts with no apps, settings or order of Home of the person who runs the tests.
+    /// Starts with no apps, settings or order of Home of the person who runs the tests, and outside the seasons: Home has
+    /// one more page around New Year.
     fn without_own_files(command: &mut Command) {
         let nowhere = std::env::temp_dir().join(format!("qubix-test-home-{}", std::process::id()));
         command.env("QUBIX_APPS", nowhere.join("apps")).env("QUBIX_HOME", nowhere);
+        command.env("QUBIX_SEASONAL_DATE", "2026-07-01");
     }
 
     fn spawn_system() -> AppProcess {

@@ -67,10 +67,10 @@ fn indexOf(list: []const App, name: []const u8) ?usize {
 }
 
 pub const Installed = struct {
-    const known = apps.bundled ++ apps.demos;
+    const known = apps.bundled ++ apps.optional;
 
-    /// The apps that come with the system, with the programs that were found. A demo is here
-    /// only when it has one.
+    /// The apps that come with the system, with the programs that were found. An optional
+    /// one is here only when it has one.
     bundled: [known.len]App = undefined,
     bundled_count: usize = 0,
     /// Two lists, so that the one that Home shows lasts while the other is read again.
@@ -169,7 +169,7 @@ pub const Installed = struct {
     /// Gives each app that comes with the system its program, if one lies in `folder`.
     pub fn findBundled(self: *Installed, gpa: std.mem.Allocator, io: std.Io, folder: ?[]const u8) void {
         self.bundled_count = 0;
-        for (known) |app| {
+        for (known, 0..) |app, index| {
             var found = app;
             if (folder) |path| {
                 const suffix = if (builtin.os.tag == .windows) ".exe" else "";
@@ -182,7 +182,8 @@ pub const Installed = struct {
                     } else |_| {}
                 } else |_| {};
             }
-            if (app.kind == .demos and found.program == null) continue;
+            const is_optional = index >= apps.bundled.len;
+            if (is_optional and found.program == null) continue;
             self.bundled[self.bundled_count] = found;
             self.bundled_count += 1;
         }
@@ -242,7 +243,7 @@ const Sample = struct {
     }
 };
 
-test "an app that comes with the system runs when its program lies beside it, and a demo shows only then" {
+test "an app that comes with the system runs when its program lies beside it, and an optional one shows only then" {
     var sample: Sample = undefined;
     try sample.init();
     defer sample.deinit();

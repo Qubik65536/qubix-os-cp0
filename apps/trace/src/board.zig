@@ -1,14 +1,14 @@
-//! The Trace board: where the chips and contacts are, and the trace laid between them.
+//! The Trace board: where the chips and contacts are, and the trace laid between them. It has the board that was made
+//! by hand. generator.zig makes the others.
 
 const std = @import("std");
 
 pub const columns = 15;
 pub const rows = 7;
-pub const contact_count = 3;
 
 /// The board of the design, one line per row: # is a chip, o a contact and s where the trace
 /// starts.
-const layout =
+const classic_text =
     \\............#..
     \\...##.....o....
     \\.s......#......
@@ -17,10 +17,6 @@ const layout =
     \\....###......o.
     \\...............
 ;
-
-comptime {
-    std.debug.assert(layout.len == rows * (columns + 1) - 1);
-}
 
 pub const Tile = enum { empty, chip, contact };
 
@@ -50,35 +46,65 @@ pub const Direction = enum {
     }
 };
 
-fn find(mark: u8) Cell {
-    const index = std.mem.indexOfScalar(u8, layout, mark).?;
-    return .{ .x = @intCast(index % (columns + 1)), .y = @intCast(index / (columns + 1)) };
-}
+/// What lies on a board before the first move.
+pub const Layout = struct {
+    tiles: [rows][columns]Tile = @splat(@splat(.empty)),
+    start: Cell = .{ .x = 0, .y = 0 },
+    contact_count: u8 = 0,
 
-pub const start = find('s');
+    /// Reads a board from its text, one line per row.
+    pub fn parse(comptime text: []const u8) Layout {
+        std.debug.assert(text.len == rows * (columns + 1) - 1);
+        var layout: Layout = .{};
+        for (0..rows) |y| for (0..columns) |x| switch (text[y * (columns + 1) + x]) {
+            '#' => layout.tiles[y][x] = .chip,
+            'o' => {
+                layout.tiles[y][x] = .contact;
+                layout.contact_count += 1;
+            },
+            's' => layout.start = .{ .x = x, .y = y },
+            else => {},
+        };
+        return layout;
+    }
 
-pub fn tile(cell: Cell) Tile {
-    return switch (layout[@as(usize, cell.y) * (columns + 1) + cell.x]) {
-        '#' => .chip,
-        'o' => .contact,
-        else => .empty,
-    };
-}
+    pub fn tile(self: *const Layout, cell: Cell) Tile {
+        return self.tiles[cell.y][cell.x];
+    }
+};
+
+pub const classic: Layout = parsed: {
+    @setEvalBranchQuota(10_000);
+    break :parsed .parse(classic_text);
+};
 
 /// What a move did.
 pub const Move = enum { moved, blocked, finished };
 
 pub const Board = struct {
+    layout: Layout,
     /// The cells of the trace in the order it was laid. The first is the start, the last the head.
-    path: [columns * rows]Cell = @splat(start),
+    path: [columns * rows]Cell,
     length: usize = 1,
-    on_path: [rows][columns]bool = marked: {
-        var cells: [rows][columns]bool = @splat(@splat(false));
-        cells[start.y][start.x] = true;
-        break :marked cells;
-    },
+    on_path: [rows][columns]bool = @splat(@splat(false)),
     /// Contacts on the trace.
     connected: u8 = 0,
+
+    /// A board with nothing on it but the start of the trace.
+    pub fn init(layout: Layout) Board {
+        var board: Board = .{ .layout = layout, .path = @splat(layout.start) };
+        board.on_path[layout.start.y][layout.start.x] = true;
+        return board;
+    }
+
+    pub fn tile(self: *const Board, cell: Cell) Tile {
+        return self.layout.tile(cell);
+    }
+
+    /// The moves of the trace so far.
+    pub fn steps(self: *const Board) u16 {
+        return @intCast(self.length - 1);
+    }
 
     pub fn head(self: *const Board) Cell {
         return self.path[self.length - 1];
@@ -89,7 +115,7 @@ pub const Board = struct {
     }
 
     pub fn isComplete(self: *const Board) bool {
-        return self.connected == contact_count;
+        return self.connected == self.layout.contact_count;
     }
 
     /// Extends the trace by one cell. The edge, a chip and the trace itself block it, and a
@@ -97,11 +123,11 @@ pub const Board = struct {
     pub fn move(self: *Board, direction: Direction) Move {
         if (self.isComplete()) return .finished;
         const next = direction.from(self.head()) orelse return .blocked;
-        if (tile(next) == .chip or self.isOnPath(next)) return .blocked;
+        if (self.tile(next) == .chip or self.isOnPath(next)) return .blocked;
         self.path[self.length] = next;
         self.length += 1;
         self.on_path[next.y][next.x] = true;
-        if (tile(next) == .contact) self.connected += 1;
+        if (self.tile(next) == .contact) self.connected += 1;
         return .moved;
     }
 
@@ -111,9 +137,9 @@ pub const Board = struct {
         const last = self.head();
         self.length -= 1;
         // So that a board taken back to the start equals a new one.
-        self.path[self.length] = start;
+        self.path[self.length] = self.layout.start;
         self.on_path[last.y][last.x] = false;
-        if (tile(last) == .contact) self.connected -= 1;
+        if (self.tile(last) == .contact) self.connected -= 1;
         return true;
     }
 };
@@ -128,16 +154,16 @@ fn play(board: *Board, moves: []const u8) void {
 }
 
 test "three presses of C reach the first contact from the board in the design" {
-    var board: Board = .{};
+    var board: Board = .init(classic);
     play(&board, "fcxxc");
     try std.testing.expectEqual(0, board.connected);
     play(&board, "ccc");
     try std.testing.expectEqual(1, board.connected);
-    try std.testing.expectEqual(Tile.contact, tile(board.head()));
+    try std.testing.expectEqual(Tile.contact, board.tile(board.head()));
 }
 
 test "the edge, chips and the trace itself block a move" {
-    var board: Board = .{};
+    var board: Board = .init(classic);
     try std.testing.expectEqual(Move.moved, board.move(.left));
     try std.testing.expectEqual(Move.blocked, board.move(.left));
     _ = board.undo();
@@ -150,7 +176,7 @@ test "the edge, chips and the trace itself block a move" {
 }
 
 test "undo takes a contact back off the trace" {
-    var board: Board = .{};
+    var board: Board = .init(classic);
     play(&board, "fcxxcccc" ++ "f");
     try std.testing.expectEqual(1, board.connected);
     try std.testing.expect(board.undo() and board.undo());
@@ -158,14 +184,14 @@ test "undo takes a contact back off the trace" {
     try std.testing.expect(!board.isOnPath(.{ .x = 6, .y = 3 }));
     while (board.undo()) {}
     try std.testing.expectEqual(1, board.length);
-    try std.testing.expect(std.meta.eql(Board{}, board));
+    try std.testing.expect(std.meta.eql(Board.init(classic), board));
 }
 
 /// A way through the board in the design, past all three contacts.
 pub const solution = "fcxxc" ++ "ccc" ++ "fff" ++ "cccc" ++ "x" ++ "ccc" ++ "xxxx";
 
 test "connecting all three contacts finishes the board" {
-    var board: Board = .{};
+    var board: Board = .init(classic);
     play(&board, solution);
     try std.testing.expect(board.isComplete());
     try std.testing.expectEqual(Move.finished, board.move(.left));

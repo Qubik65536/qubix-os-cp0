@@ -1,4 +1,5 @@
-//! The Bank Shot arena: walls, mirrors and receivers, the rover, and the path of its beam.
+//! The Bank Shot arena: walls, mirrors and receivers, the rover, and the path of its beam. It has the arena that was made
+//! by hand. generator.zig makes the others.
 
 const std = @import("std");
 
@@ -6,8 +7,8 @@ pub const columns = 15;
 pub const rows = 7;
 
 /// The arena of the design, one line per row: # is a wall, \ and / are mirrors, o a receiver
-/// and r where the rover starts.
-const layout =
+/// and r where the rover starts. It faces right.
+const classic_text =
     \\.....\.........
     \\.#.....o.#.....
     \\....#......\...
@@ -16,10 +17,6 @@ const layout =
     \\..r..../..##...
     \\...............
 ;
-
-comptime {
-    std.debug.assert(layout.len == rows * (columns + 1) - 1);
-}
 
 pub const Tile = enum {
     empty,
@@ -89,37 +86,58 @@ pub const Direction = enum {
     }
 };
 
-pub fn tile(cell: Cell) Tile {
-    return switch (layout[@as(usize, cell.y) * (columns + 1) + cell.x]) {
-        '#' => .wall,
-        '\\' => .mirror_falling,
-        '/' => .mirror_rising,
-        'o' => .receiver,
-        else => .empty,
-    };
-}
+/// The most receivers of an arena.
+pub const max_receivers = 4;
 
-fn cellAt(index: usize) Cell {
-    return .{ .x = @intCast(index % (columns + 1)), .y = @intCast(index / (columns + 1)) };
-}
+/// What stands in an arena before the first move.
+pub const Layout = struct {
+    tiles: [rows][columns]Tile = @splat(@splat(.empty)),
+    start: Cell = .{ .x = 0, .y = 0 },
+    facing: Direction = .right,
+    /// The receivers, in reading order. The rest of the list isn't used.
+    receiver_cells: [max_receivers]Cell = @splat(.{ .x = 0, .y = 0 }),
+    receiver_count: u8 = 0,
 
-pub const start = cellAt(std.mem.indexOfScalar(u8, layout, 'r').?);
+    /// Reads an arena from its text, one line per row.
+    pub fn parse(comptime text: []const u8) Layout {
+        std.debug.assert(text.len == rows * (columns + 1) - 1);
+        var layout: Layout = .{};
+        for (0..rows) |y| for (0..columns) |x| switch (text[y * (columns + 1) + x]) {
+            '#' => layout.tiles[y][x] = .wall,
+            '\\' => layout.tiles[y][x] = .mirror_falling,
+            '/' => layout.tiles[y][x] = .mirror_rising,
+            'o' => layout.addReceiver(.{ .x = x, .y = y }),
+            'r' => layout.start = .{ .x = x, .y = y },
+            else => {},
+        };
+        return layout;
+    }
 
-/// The receivers, in reading order.
-pub const receivers = found: {
-    var cells: [std.mem.countScalar(u8, layout, 'o')]Cell = undefined;
-    var count = 0;
-    for (layout, 0..) |mark, index| if (mark == 'o') {
-        cells[count] = cellAt(index);
-        count += 1;
-    };
-    break :found cells;
+    /// Puts a receiver behind the others in the list.
+    pub fn addReceiver(self: *Layout, cell: Cell) void {
+        self.tiles[cell.y][cell.x] = .receiver;
+        self.receiver_cells[self.receiver_count] = cell;
+        self.receiver_count += 1;
+    }
+
+    pub fn tile(self: *const Layout, cell: Cell) Tile {
+        return self.tiles[cell.y][cell.x];
+    }
+
+    pub fn receivers(self: *const Layout) []const Cell {
+        return self.receiver_cells[0..self.receiver_count];
+    }
+
+    fn receiverAt(self: *const Layout, cell: Cell) ?usize {
+        for (self.receivers(), 0..) |receiver, index| if (receiver.eql(cell)) return index;
+        return null;
+    }
 };
 
-fn receiverAt(cell: Cell) ?usize {
-    for (receivers, 0..) |receiver, index| if (receiver.eql(cell)) return index;
-    return null;
-}
+pub const classic: Layout = parsed: {
+    @setEvalBranchQuota(10_000);
+    break :parsed .parse(classic_text);
+};
 
 /// A beam visits each cell at most once in each direction.
 pub const max_beam = columns * rows * 4;
@@ -144,10 +162,20 @@ pub const Beam = struct {
 };
 
 pub const Arena = struct {
-    rover: Cell = start,
-    facing: Direction = .right,
+    layout: Layout = classic,
+    rover: Cell = classic.start,
+    facing: Direction = classic.facing,
     /// Receivers the beam has hit.
-    lit: [receivers.len]bool = @splat(false),
+    lit: [max_receivers]bool = @splat(false),
+
+    /// An arena with the rover at its start and no receiver lit.
+    pub fn init(layout: Layout) Arena {
+        return .{ .layout = layout, .rover = layout.start, .facing = layout.facing };
+    }
+
+    pub fn tile(self: *const Arena, cell: Cell) Tile {
+        return self.layout.tile(cell);
+    }
 
     pub fn turn(self: *Arena, clockwise: bool) void {
         self.facing = if (clockwise) self.facing.clockwise() else self.facing.opposite().clockwise();
@@ -157,7 +185,7 @@ pub const Arena = struct {
     pub fn drive(self: *Arena, forward: bool) bool {
         const heading = if (forward) self.facing else self.facing.opposite();
         const next = heading.from(self.rover) orelse return false;
-        if (tile(next) != .empty) return false;
+        if (self.tile(next) != .empty) return false;
         self.rover = next;
         return true;
     }
@@ -173,7 +201,7 @@ pub const Arena = struct {
                 beam.end = .rover;
                 break;
             }
-            switch (tile(next)) {
+            switch (self.tile(next)) {
                 .wall => {
                     beam.end = .wall;
                     break;
@@ -181,7 +209,7 @@ pub const Arena = struct {
                 .receiver => {
                     beam.add(next);
                     beam.end = .receiver;
-                    beam.receiver = receiverAt(next);
+                    beam.receiver = self.layout.receiverAt(next);
                     break;
                 },
                 .mirror_falling, .mirror_rising => |mirror| {
@@ -209,7 +237,7 @@ pub const Arena = struct {
     }
 
     pub fn isComplete(self: *const Arena) bool {
-        return self.litCount() == receivers.len;
+        return self.litCount() == self.layout.receiver_count;
     }
 };
 
@@ -218,7 +246,7 @@ test "the first shot bounces off a mirror into a receiver" {
     const beam = arena.shoot();
     try std.testing.expectEqual(End.receiver, beam.end);
     try std.testing.expect(beam.cells[beam.count - 1].eql(.{ .x = 7, .y = 1 }));
-    try std.testing.expectEqual(Tile.mirror_rising, tile(beam.cells[4]));
+    try std.testing.expectEqual(Tile.mirror_rising, arena.tile(beam.cells[4]));
     try std.testing.expectEqual(Direction.up, beam.heading);
     try std.testing.expect(arena.land(&beam));
     try std.testing.expect(!arena.land(&beam)); // counted once

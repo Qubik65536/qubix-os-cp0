@@ -10,12 +10,17 @@
 //! `before` names those that were there before Qubix. They start off Home. It is there also when
 //! it names none: an app that comes later isn't taken for one of them.
 //!
+//! The apps for a time of the year have a page of their own after all others. It is there on their days, and nothing in
+//! the file changes when it comes or goes: the file names one of these apps only when it is hidden.
+//!
 //! The file orders apps, and never decides which there are. An app that it doesn't name is
 //! added at the end, so a broken file loses only the order.
 
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const seasons = @import("season.zig");
+const Date = kit.Date;
 
 const App = apps.App;
 
@@ -91,7 +96,12 @@ pub const Layout = struct {
     /// Every app, those that come with the system first.
     apps: []const App,
     pages: [max_pages]Page = @splat(.{}),
+    /// The pages that the user orders. After them comes the seasonal one: see pageCount.
     count: usize = 0,
+    /// The apps whose season it is, but for the hidden ones.
+    seasonal: Page = .{},
+    /// Decides which season it is. Null while nobody knows.
+    today: ?Date = null,
     hidden: AppSet = .empty,
     /// The official apps that were there before Qubix. Home starts without them, but you may have
     /// put one there since.
@@ -104,9 +114,39 @@ pub const Layout = struct {
         is_new: bool,
     };
 
+    /// The pages that Home shows, with the seasonal one when there is one.
+    pub fn pageCount(self: *const Layout) usize {
+        return self.count + @intFromBool(self.seasonal.count > 0);
+    }
+
+    fn isSeasonal(self: *const Layout, index: usize) bool {
+        return index == self.count and self.seasonal.count > 0;
+    }
+
     pub fn page(self: *const Layout, index: usize) []const u8 {
-        const shown = &self.pages[index];
+        const shown = if (self.isSeasonal(index)) &self.seasonal else &self.pages[index];
         return shown.slots[0..shown.count];
+    }
+
+    /// Whether it is the time of the year for an app. For most it always is.
+    pub fn isInSeason(self: *const Layout, app: usize) bool {
+        const season = self.apps[app].season orelse return true;
+        return if (self.today) |date| season.has(date) else false;
+    }
+
+    /// Fills the seasonal page for today.
+    fn arrangeSeason(self: *Layout) void {
+        self.seasonal = .{};
+        for (self.apps, 0..) |*app, index| {
+            if (app.season == null or self.hidden.isSet(index) or !self.isInSeason(index)) continue;
+            if (self.seasonal.count < per_page) self.seasonal.insert(self.seasonal.count, @intCast(index));
+        }
+    }
+
+    /// Shows the page for the season of a date, or none.
+    pub fn setDate(self: *Layout, date: ?Date) void {
+        self.today = date;
+        self.arrangeSeason();
     }
 
     pub fn at(self: *const Layout, place: Place) *const App {
@@ -121,7 +161,7 @@ pub const Layout = struct {
 
     /// Where Home shows an app. Null when it is hidden.
     pub fn placeOf(self: *const Layout, app: usize) ?Place {
-        for (0..self.count) |index| {
+        for (0..self.pageCount()) |index| {
             if (std.mem.indexOfScalar(u8, self.page(index), @intCast(app))) |slot| return .{ .page = index, .slot = slot };
         }
         return null;
@@ -168,7 +208,8 @@ pub const Layout = struct {
     fn addRest(self: *Layout, known: AppSet) bool {
         var is_any_new = false;
         for (0..self.apps.len) |index| {
-            if (known.isSet(index)) continue;
+            // The date places those with a season.
+            if (known.isSet(index) or self.apps[index].season != null) continue;
             if (self.before.isSet(index)) {
                 self.hidden.set(index);
             } else {
@@ -177,7 +218,10 @@ pub const Layout = struct {
             }
         }
         // Every app may be off Home where Settings is missing.
-        if (self.count == 0 and self.apps.len > 0) self.show(0);
+        if (self.count == 0) for (self.apps, 0..) |app, index| if (app.season == null) {
+            self.show(index);
+            break;
+        };
         return is_any_new;
     }
 
@@ -202,6 +246,8 @@ pub const Layout = struct {
                     if (!known.isSet(index) and isNamed(app, written)) break index;
                 } else continue;
                 if (named_before == null and layout.before.isSet(app)) continue;
+                // In a file from before there were seasons, such an app is on a page.
+                if (is_page and list[app].season != null) continue;
                 if (!is_page) {
                     if (isPinned(&list[app])) continue;
                     layout.hidden.set(app);
@@ -224,8 +270,9 @@ pub const Layout = struct {
     /// Puts the apps back in the order Home starts with. Those from before Qubix go off Home again,
     /// and every other one comes back.
     pub fn reset(self: *Layout) void {
-        self.* = .{ .apps = self.apps, .before = self.before };
+        self.* = .{ .apps = self.apps, .before = self.before, .today = self.today };
         _ = self.addRest(.empty);
+        self.arrangeSeason();
     }
 
     fn writeNames(self: *const Layout, writer: *std.Io.Writer, word: []const u8, app: usize, is_first: bool) !void {
@@ -260,6 +307,7 @@ pub const Layout = struct {
     }
 
     fn removeFrom(self: *Layout, place: Place) void {
+        if (self.isSeasonal(place.page)) return self.seasonal.remove(place.slot);
         self.pages[place.page].remove(place.slot);
         if (self.pages[place.page].count > 0) return;
         std.mem.copyForwards(Page, self.pages[place.page .. self.count - 1], self.pages[place.page + 1 .. self.count]);
@@ -270,14 +318,14 @@ pub const Layout = struct {
         return self.count == 1 and self.pages[0].count == 1;
     }
 
-    /// Whether a tile can go to another place.
-    pub fn canMove(self: *const Layout) bool {
-        return !self.isAlone();
+    /// Whether a tile can go to another place. The seasonal ones stay on their page.
+    pub fn canMove(self: *const Layout, place: Place) bool {
+        return !self.isSeasonal(place.page) and !self.isAlone();
     }
 
     /// Whether a tile can go off Home. Settings stays, and so does the last tile.
     pub fn canHide(self: *const Layout, place: Place) bool {
-        return !isPinned(self.at(place)) and !self.isAlone();
+        return !isPinned(self.at(place)) and (self.isSeasonal(place.page) or !self.isAlone());
     }
 
     /// Takes a tile off Home. Its page closes up, and goes when it was the last one there.
@@ -290,7 +338,7 @@ pub const Layout = struct {
     pub fn show(self: *Layout, app: usize) void {
         if (!self.hidden.isSet(app)) return;
         self.hidden.unset(app);
-        self.add(app);
+        if (self.apps[app].season != null) self.arrangeSeason() else self.add(app);
     }
 
     /// Takes an app that came back as one from before Qubix, as it was: those start off Home.
@@ -302,30 +350,35 @@ pub const Layout = struct {
 
     /// The nearest tile, such as after one went away.
     pub fn nearest(self: *const Layout, place: Place) Place {
-        const index = @min(place.page, self.count - 1);
-        return .{ .page = index, .slot = @min(place.slot, self.pages[index].count - 1) };
+        const index = @min(place.page, self.pageCount() - 1);
+        return .{ .page = index, .slot = @min(place.slot, self.page(index).len - 1) };
     }
 
-    /// The tile beside another one. The edge leads to the next page, in the same row if it has
-    /// one. At the end it is the tile itself.
-    pub fn step(self: *const Layout, place: Place, direction: Direction) Place {
-        const last = self.pages[place.page].count - 1;
+    /// As `step`, among the first pages alone.
+    fn stepWithin(self: *const Layout, page_count: usize, place: Place, direction: Direction) Place {
+        const last = self.page(place.page).len - 1;
         const column = place.slot % columns;
         switch (direction) {
             .up => return .{ .page = place.page, .slot = if (place.slot >= columns) place.slot - columns else place.slot },
             .down => return .{ .page = place.page, .slot = if (place.slot + columns <= last) place.slot + columns else place.slot },
             .left => if (column > 0) return .{ .page = place.page, .slot = place.slot - 1 } else if (place.page > 0) return self.enter(place, place.page - 1, columns - 1),
-            .right => if (column < columns - 1 and place.slot < last) return .{ .page = place.page, .slot = place.slot + 1 } else if (place.page + 1 < self.count) return self.enter(place, place.page + 1, 0),
+            .right => if (column < columns - 1 and place.slot < last) return .{ .page = place.page, .slot = place.slot + 1 } else if (place.page + 1 < page_count) return self.enter(place, place.page + 1, 0),
         }
         return place;
+    }
+
+    /// The tile beside another one. The edge leads to the next page, in the same row if it has
+    /// one. At the end it is the tile itself.
+    pub fn step(self: *const Layout, place: Place, direction: Direction) Place {
+        return self.stepWithin(self.pageCount(), place, direction);
     }
 
     /// As `step`, but past the last page comes the first one again, and before the first the last.
     pub fn stepAround(self: *const Layout, place: Place, direction: Direction) Place {
         const to = self.step(place, direction);
-        if (self.count == 1 or !std.meta.eql(to, place)) return to;
+        if (self.pageCount() == 1 or !std.meta.eql(to, place)) return to;
         return switch (direction) {
-            .left => self.enter(place, self.count - 1, columns - 1),
+            .left => self.enter(place, self.pageCount() - 1, columns - 1),
             .right => self.enter(place, 0, 0),
             .up, .down => place,
         };
@@ -333,24 +386,24 @@ pub const Layout = struct {
 
     /// The same place on the next page, or on the one before. `around` goes on past the ends.
     pub fn turn(self: *const Layout, place: Place, is_forward: bool, around: bool) Place {
-        const last = self.count - 1;
+        const last = self.pageCount() - 1;
         if (!around and place.page == if (is_forward) last else 0) return place;
-        const target = (place.page + if (is_forward) 1 else last) % self.count;
-        return .{ .page = target, .slot = @min(place.slot, self.pages[target].count - 1) };
+        const target = (place.page + if (is_forward) 1 else last) % self.pageCount();
+        return .{ .page = target, .slot = @min(place.slot, self.page(target).len - 1) };
     }
 
     fn enter(self: *const Layout, from: Place, index: usize, column: usize) Place {
-        const last = self.pages[index].count - 1;
+        const last = self.page(index).len - 1;
         const row = from.slot / columns * columns;
         return .{ .page = index, .slot = @min(if (row > last) column else row + column, last) };
     }
 
     /// Moves a tile one place and says where it went. It changes places with the tile there, but
     /// on another page with room it goes in between the others. Right of the last page is a new
-    /// one.
+    /// one, before the seasonal one.
     pub fn carry(self: *Layout, from: Place, direction: Direction) Place {
         const app = self.page(from.page)[from.slot];
-        const to = self.step(from, direction);
+        const to = self.stepWithin(self.count, from, direction);
         if (to.page != from.page and self.pages[to.page].count < per_page) {
             const target = &self.pages[to.page];
             // From the right it goes after the tile it meets, when the row has room there.
@@ -410,19 +463,25 @@ fn expectPage(layout: *const Layout, index: usize, names: []const []const u8) !v
     for (names, 0..) |name, slot| try std.testing.expectEqualStrings(name, layout.at(.{ .page = index, .slot = slot }).name);
 }
 
-/// Every app is in one place: on one page or hidden. No page is empty.
+/// Every app is in one place: on one page or hidden, or it waits for its season. No page is empty.
 pub fn expectWhole(layout: *const Layout) !void {
     var found = layout.hidden;
     var total = layout.hidden.count();
     try std.testing.expect(layout.count > 0);
-    for (0..layout.count) |index| {
-        try std.testing.expect(layout.pages[index].count > 0);
+    for (0..layout.pageCount()) |index| {
+        try std.testing.expect(layout.page(index).len > 0);
         for (layout.page(index)) |app| {
             try std.testing.expect(!found.isSet(app));
+            // The apps with a season have a page of their own, on their days.
+            try std.testing.expectEqual(index == layout.count, layout.apps[app].season != null);
+            try std.testing.expect(layout.isInSeason(app));
             found.set(app);
             total += 1;
         }
     }
+    for (layout.apps, 0..) |app, index| if (app.season != null and !layout.isInSeason(index) and !layout.hidden.isSet(index)) {
+        total += 1;
+    };
     try std.testing.expectEqual(layout.apps.len, total);
 }
 
@@ -548,6 +607,84 @@ test "an app from before that you put on Home stays there, until Home is reset" 
     try expectWhole(&layout);
 }
 
+/// An app of the system, one of it for a season, and an installed one.
+const with_seasonal = [_]App{
+    .{ .name = "settings", .kind = .system },
+    .{ .name = "tree", .kind = .seasonal, .season = seasons.christmas },
+    .{ .name = "firework", .kind = .seasonal, .season = seasons.new_year },
+    .{ .name = "pet" },
+};
+
+test "the seasonal page comes last on its days, and leaves nothing behind" {
+    var layout = Layout.arrange(&with_seasonal, "").layout;
+    const bare = layout;
+    for ([_]struct { []const u8, []const []const u8 }{
+        .{ "2026-12-09", &.{} },
+        .{ "2026-12-10", &.{"tree"} },
+        .{ "2026-12-20", &.{ "tree", "firework" } },
+        .{ "2027-01-05", &.{ "tree", "firework" } },
+        .{ "2027-01-06", &.{"firework"} },
+        .{ "2027-01-21", &.{} },
+    }) |case| {
+        layout.setDate(try .parse(case[0]));
+        try expectWhole(&layout);
+        try std.testing.expectEqual(@as(usize, if (case[1].len > 0) 3 else 2), layout.pageCount());
+        for (case[1], 0..) |name, slot| try std.testing.expectEqualStrings(name, layout.at(.{ .page = 2, .slot = slot }).name);
+        // The file has the same order all year.
+        var buffers: [2][max_text]u8 = undefined;
+        try std.testing.expectEqualStrings(try textOf(&bare, &buffers[0]), try textOf(&layout, &buffers[1]));
+    }
+    layout.setDate(null);
+    try std.testing.expectEqual(2, layout.pageCount());
+}
+
+test "every way to turn a page reaches the seasonal one, and no tile moves onto it" {
+    var layout = Layout.arrange(&with_seasonal, "").layout;
+    layout.setDate(try .parse("2026-12-25"));
+    const seasonal: Place = .{ .page = 2 };
+    try std.testing.expectEqual(seasonal, layout.turn(.{}, false, true));
+    try std.testing.expectEqual(seasonal, layout.turn(.{ .page = 1 }, true, false));
+    try std.testing.expectEqual(seasonal, layout.step(.{ .page = 1 }, .right));
+    try std.testing.expectEqual(Place{ .page = 2, .slot = 1 }, layout.stepAround(.{}, .left));
+    try std.testing.expectEqual(Place{}, layout.stepAround(.{ .page = 2, .slot = 1 }, .right));
+    try std.testing.expectEqual(Place{}, layout.turn(seasonal, true, true));
+    try std.testing.expectEqual(Place{ .page = 2, .slot = 1 }, layout.nearest(.{ .page = 9, .slot = 5 }));
+    // A tile at the end stays there, rather than going among the seasonal ones, and those don't move.
+    try std.testing.expectEqual(Place{ .page = 1 }, layout.carry(.{ .page = 1 }, .right));
+    try std.testing.expect(layout.canMove(.{}) and !layout.canMove(seasonal));
+    try expectWhole(&layout);
+}
+
+test "a seasonal app that was hidden stays so in every season, until it is shown again" {
+    var layout = Layout.arrange(&with_seasonal, "").layout;
+    layout.setDate(try .parse("2026-12-25"));
+    layout.hide(layout.placeOf(1).?);
+    layout.hide(layout.placeOf(2).?);
+    try expectWhole(&layout);
+    try std.testing.expectEqual(2, layout.pageCount());
+    var buffer: [max_text]u8 = undefined;
+    const again = Layout.arrange(&with_seasonal, try textOf(&layout, &buffer));
+    try std.testing.expect(!again.is_new);
+    layout = again.layout;
+    layout.setDate(try .parse("2027-12-25"));
+    try std.testing.expectEqual(2, layout.pageCount());
+    layout.show(2);
+    try std.testing.expectEqual(Place{ .page = 2 }, layout.placeOf(2).?);
+    layout.reset();
+    try std.testing.expectEqual(Place{ .page = 2 }, layout.placeOf(1).?);
+    try expectWhole(&layout);
+}
+
+test "an order from before there were seasons loses only the place of the seasonal app" {
+    // The tree was on a page with others, and on one of its own.
+    for ([_][]const u8{ "page settings\npage tree, pet\nbefore\n", "page settings, pet\npage tree\nbefore\n" }) |text| {
+        const arranged = Layout.arrange(&with_seasonal, text);
+        try std.testing.expect(!arranged.is_new);
+        try expectWhole(&arranged.layout);
+        try std.testing.expect(arranged.layout.placeOf(3) != null and arranged.layout.placeOf(1) == null);
+    }
+}
+
 test "a broken line of the apps from before loses no app, and hides only official ones" {
     const layout = Layout.arrange(&with_official, "before settings, files, gone, official:pet,, \t\nbefore official:files\npage official:pet, official:pet\n").layout;
     try expectWhole(&layout);
@@ -557,7 +694,7 @@ test "a broken line of the apps from before loses no app, and hides only officia
 }
 
 test "random files never lose an app, and come back the same once saved" {
-    const list = apps.bundled ++ with_official[2..].* ++ sample(4);
+    const list = apps.bundled ++ apps.optional ++ with_official[2..].* ++ sample(4);
     const words = [_][]const u8{ "page", "hidden", "before", "pages", "", " ", ", ", ",", "\n", "\r\n", "\x00", "\xff", "gone", "settings", "official:", "official:ink slow" };
     var prng: std.Random.DefaultPrng = .init(0x4e57);
     const random = prng.random();
@@ -576,6 +713,7 @@ test "random files never lose an app, and come back the same once saved" {
         }
         const arranged = Layout.arrange(&list, writer.buffered());
         var layout = arranged.layout;
+        layout.setDate(.fromDays(random.uintLessThan(u16, 30_000)));
         try expectWhole(&layout);
         try std.testing.expect(layout.placeOf(0) != null); // Settings
         // Without the line, every official app is from before and off Home.
@@ -686,7 +824,7 @@ test "Settings and the last tile can't be hidden, and a hidden app comes back" {
     const list = sample(2);
     layout = Layout.arrange(&list, "hidden a").layout;
     try std.testing.expect(!layout.canHide(.{}));
-    try std.testing.expect(!layout.canMove());
+    try std.testing.expect(!layout.canMove(.{}));
 }
 
 test "the most apps fit the pages and the text, also when every page has one" {

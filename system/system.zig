@@ -22,6 +22,7 @@ const Lock = @import("lock.zig").Lock;
 const Power = @import("power.zig").Power;
 const Quick = @import("quick.zig").Quick;
 const Removing = @import("removing.zig").Removing;
+const seasons = @import("season.zig");
 const Search = search_module.Search;
 const switcher = @import("switcher.zig");
 const tours = @import("tour.zig");
@@ -158,6 +159,8 @@ pub const System = struct {
     /// Reads the installed apps again when an app quits, as the Store may have changed them.
     /// The list before must last until Home shows the new one.
     reload_apps: ?*const fn () []const App = null,
+    /// Stands in for the date of the device in choosing the season. See season.zig.
+    season_date: ?kit.Date = null,
     /// The settings as the file had them when it was read last. The emulator can choose another
     /// theme since.
     values: kit.settings.Values = .{},
@@ -338,6 +341,11 @@ pub const System = struct {
         return self.controls;
     }
 
+    /// The day may be another one, and with it the season.
+    pub fn statusChanged(self: *System, status: kit.widgets.DeviceStatus) void {
+        self.home.setDate(seasons.today(self.season_date, status.date));
+    }
+
     /// An orange key has changed a level.
     pub fn levelChanged(self: *System, _: kit.Level) void {
         self.asked = null;
@@ -460,7 +468,9 @@ pub const System = struct {
     pub fn loadOrder(self: *System, list: []const App, saved: Saved) void {
         self.order_saved = saved;
         const arranged = layouts.load(saved.io, saved.path, list);
+        const today = self.home.layout.today;
         self.home.layout = arranged.layout;
+        self.home.layout.setDate(today);
         if (arranged.is_new) self.saveOrder();
     }
 
@@ -598,7 +608,7 @@ pub const System = struct {
             // Its menu has keys of its own.
             .on_home = self.screen == .home and self.isClear() and self.home.mode == .tiles,
             .page = self.home.place.page,
-            .page_count = self.home.layout.count,
+            .page_count = self.home.layout.pageCount(),
             .locked = self.lock != null,
             .in_search = self.screen == .search and self.isClear(),
             .values = &self.values,
@@ -1756,7 +1766,7 @@ fn typesAtEnd(field: *const kit.TextField) bool {
 fn expectRules(system: *const System) !void {
     // The selection is on a tile of a page that exists.
     const layout = &system.home.layout;
-    try std.testing.expect(system.home.place.page < layout.count);
+    try std.testing.expect(system.home.place.page < layout.pageCount());
     try std.testing.expect(system.home.place.slot < layout.page(system.home.place.page).len);
     try layouts.expectWhole(layout);
     // Settings keeps its tile, where it is.
@@ -1798,7 +1808,7 @@ test "random keys, holds, programs and time never break the system" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
-    const list = apps.bundled ++ installed;
+    const list = apps.bundled ++ apps.optional ++ installed;
     var prng: std.Random.DefaultPrng = .init(0x51ab);
     const random = prng.random();
     const named = std.enums.values(kit.NamedKey);
@@ -1845,6 +1855,7 @@ test "random keys, holds, programs and time never break the system" {
                     @memcpy(programs[0..program_count], fuzz_programs[0..program_count]);
                     system.left(leaves[random.uintLessThan(usize, leaves.len)], random.intRangeAtMost(u32, 1, 6), programs[0..program_count]);
                 },
+                10 => system.statusChanged(.{ .date = .fromDays(random.uintLessThan(u16, 30_000)) }),
                 else => _ = system.start(),
             }
             try expectRules(&system);
@@ -1862,6 +1873,50 @@ test "random keys, holds, programs and time never break the system" {
             }
         }
     }
+}
+
+/// The status of the device on a day.
+fn onDay(text: []const u8) !kit.widgets.DeviceStatus {
+    return .{ .date = try .parse(text) };
+}
+
+test "the seasonal page comes and goes with the date, also while the system runs" {
+    const list = apps.bundled ++ apps.optional;
+    var system: System = .{ .home = .init(&list) };
+    const pages = system.home.layout.count;
+    // Before the device knows the date there is no season.
+    system.statusChanged(.{});
+    try std.testing.expectEqual(pages, system.home.layout.pageCount());
+    system.statusChanged(try onDay("2026-12-31"));
+    try std.testing.expect(system.home.select("firework"));
+    try std.testing.expectEqual(pages, system.home.place.page);
+    // At midnight between two seasons the firework stays selected, though its tile moves.
+    system.statusChanged(try onDay("2027-01-06"));
+    try std.testing.expectEqualStrings("firework", system.home.app().name);
+    try std.testing.expectEqual(0, system.home.place.slot);
+    // With the last day its page goes, and the selection is on a page that is there.
+    system.statusChanged(try onDay("2027-01-21"));
+    try expectRules(&system);
+    try std.testing.expectEqual(pages - 1, system.home.place.page);
+    // All Apps and Search have it all year.
+    try std.testing.expectEqualStrings("firework", system.home.find("firework").?.name);
+    system.season_date = try .parse("2026-12-12");
+    system.statusChanged(try onDay("2027-07-01"));
+    try std.testing.expect(system.home.select("christmas-tree") and !system.home.select("firework"));
+}
+
+test "a menu that is open when the season ends keeps its tile until it closes" {
+    const list = apps.bundled ++ apps.optional;
+    var system: System = .{ .home = .init(&list) };
+    system.statusChanged(try onDay("2027-01-05"));
+    try std.testing.expect(system.home.select("christmas-tree"));
+    tap(&system, .tab);
+    system.statusChanged(try onDay("2027-01-06"));
+    try std.testing.expectEqualStrings("christmas-tree", system.home.app().name);
+    tap(&system, .esc);
+    system.statusChanged(try onDay("2027-01-06"));
+    try std.testing.expect(!system.home.select("christmas-tree"));
+    try expectRules(&system);
 }
 
 /// Opens the menu of the selected tile and gives it keys.

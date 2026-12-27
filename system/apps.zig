@@ -3,10 +3,11 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const seasons = @import("season.zig");
 
 /// The kinds of the apps that come with the system. Each has a page of its own on Home, in this
 /// order.
-pub const Kind = enum { system, hardware, media, tools, code, games, demos };
+pub const Kind = enum { system, hardware, media, tools, code, games, demos, seasonal };
 
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
@@ -42,6 +43,8 @@ pub const App = struct {
     own_title: []const u8 = "",
     /// Null for an app that was installed.
     kind: ?Kind = null,
+    /// When Home shows an app for a time of the year, on the page of those apps.
+    season: ?seasons.Season = null,
     /// The program that the app runs. One that comes with the system is a placeholder until its
     /// program exists.
     program: ?[]const u8 = null,
@@ -172,12 +175,17 @@ pub const bundled = [_]App{
     .{ .kind = .games, .icon = .key_lab, .name = "key-lab" },
 };
 
-/// The demo apps. They show only where their program is, as not every build has them.
-pub const demos = [_]App{
+/// The apps that not every build has, as most of them need Rust. They show only where their program is.
+pub const optional = [_]App{
+    .{ .kind = .games, .name = "snake", .bitmap = iconOf(@embedFile("snake-icon")) },
+    // It ends a game for two when it leaves the front. Paused at once, the program that has the radio for it couldn't turn the radio off.
+    .{ .kind = .games, .name = "tank-battle", .bitmap = iconOf(@embedFile("tank-battle-icon")), .background = true },
+    .{ .kind = .games, .name = "road-fighter", .bitmap = iconOf(@embedFile("road-fighter-icon")) },
     .{ .kind = .demos, .name = "catalogue", .bitmap = iconOf(@embedFile("catalogue-icon")) },
-    .{ .kind = .demos, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
+    .{ .kind = .seasonal, .season = seasons.christmas, .name = "christmas-tree", .bitmap = iconOf(@embedFile("christmas-tree-icon")) },
+    .{ .kind = .seasonal, .season = seasons.new_year, .name = "firework", .bitmap = iconOf(@embedFile("firework-icon")) },
 };
-const demo_count = 2;
+const optional_count = 6;
 
 fn iconOf(comptime text: []const u8) kit.IconBitmap {
     @setEvalBranchQuota(20_000);
@@ -187,7 +195,7 @@ fn iconOf(comptime text: []const u8) kit.IconBitmap {
 pub const per_page = 6;
 /// Home and Search show this many installed apps.
 pub const max_installed = 96;
-pub const max_apps = bundled.len + demo_count + max_installed;
+pub const max_apps = bundled.len + optional_count + max_installed;
 /// The longest name of an app in bytes. More of an installed app's name is left out.
 pub const max_name = 64;
 /// The longest id of an official app in bytes. One with a longer file name isn't shown.
@@ -196,12 +204,14 @@ pub const max_id = 128;
 test "each kind of app fits the page it starts on" {
     for (std.enums.values(Kind)) |kind| {
         var count: usize = 0;
-        for (bundled ++ demos) |app| {
+        for (bundled ++ optional) |app| {
+            // An app has a season exactly when it is on the page for them.
+            try std.testing.expectEqual(app.kind == .seasonal, app.season != null);
             if (app.kind == kind) count += 1;
         }
         try std.testing.expect(count > 0 and count <= per_page);
     }
-    try std.testing.expectEqual(demo_count, demos.len);
+    try std.testing.expectEqual(optional_count, optional.len);
 }
 
 test "an app shows its own title or one made from its name, and an official app the name it has" {
@@ -219,7 +229,7 @@ test "an app shows its own title or one made from its name, and an official app 
 }
 
 test "only keyboard gets the volume keys" {
-    for (bundled ++ demos) |app| {
+    for (bundled ++ optional) |app| {
         const runs: App = .{ .name = app.name, .program = "/bin/app", .takes_volume = app.takes_volume };
         try std.testing.expectEqual(std.mem.eql(u8, app.name, "keyboard"), runs.launch().?.takes_volume);
     }

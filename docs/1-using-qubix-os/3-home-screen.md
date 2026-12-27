@@ -28,6 +28,15 @@ are, in this order: system, radio and hardware, media, tools, code, games, and d
 installed, and the [official apps](6-apps/08-official-apps.md) that you installed since you have Qubix OS. A name too long
 for its tile scrolls.
 
+### The Seasonal Page
+
+![The last page of Home has the tiles Christmas Tree and Firework.](../pictures/home-seasonal.png)
+
+Around New Year Home has one more page, the last one. **Christmas Tree** is there from Dec 10 to Jan 5, and **Firework** from Dec 20 to
+Jan 20. Then the page goes by itself. [All Apps](#all-apps) and Search have both apps all year.
+
+You can hide them, but they always stay on this page. If the page doesn't come, check the date in [Settings](5-settings.md).
+
 ### Arrange Home
 
 ![The menu of Files has Move, Favourite Key, Hide and Reset Home.](../pictures/home-menu.png)

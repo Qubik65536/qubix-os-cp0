@@ -13,6 +13,7 @@ const promptOf = @import("home.zig").promptOf;
 const Power = @import("power.zig").Power;
 const Practice = @import("practice.zig").Practice;
 const Removing = @import("removing.zig").Removing;
+const seasons = @import("season.zig");
 const userOf = @import("home.zig").userOf;
 const System = @import("system.zig").System;
 const walkthrough = @import("walkthrough.zig");
@@ -93,7 +94,7 @@ pub fn main(init: std.process.Init) !void {
     // The apps that it pauses learn from this which stay in front they are in.
     try kit.front.begin(init.io, init.environ_map);
     installed.load(arena, init.io, init.environ_map);
-    var system: System = .{ .home = .init(installed.all()), .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .network_name = networkName };
+    var system: System = .{ .home = .init(installed.all()), .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .season_date = seasons.asked(init.environ_map), .network_name = networkName };
     if (readPrompt(init.io, init.environ_map)) |read| system.home.prompt = read;
     simulation = .{ .io = init.io, .path = "", .scan_path = wifi.samplePath(init.environ_map, &scan_path) };
     const settings = kit.settings.path(init.environ_map, &settings_path);
@@ -152,5 +153,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("leaving.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("strings.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("power.zig"), @import("practice.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("leaving.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("strings.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("power.zig"), @import("practice.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("season.zig"), @import("switcher.zig"), System };
 }

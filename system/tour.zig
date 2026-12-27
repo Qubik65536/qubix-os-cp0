@@ -177,7 +177,7 @@ pub const stops = [_]Stop{
     } },
     .{ .title = "Messages by Radio", .task = "Talk while your draft stays in Chat.", .effect = "A made-up contact answers. Nothing is sent.", .takeaway = "Talk shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .name = "messages-radio", .how = .{
         "In Messages, press Tab to switch from Chat to Talk.",
-        "Hold Space to talk. Voice needs a private channel.",
+        "Hold Space to talk. Release it to listen.",
         "Tab returns to Chat. Esc returns.",
     } },
     .{ .title = "NFC Cards", .task = "Share the note from this tag.", .effect = "It reads a sample tag. The cap isn't used.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .name = "nfc-share", .how = .{

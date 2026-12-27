@@ -63,6 +63,8 @@ const Snapshot = struct {
     /// official ones after those, or with as many as Home shows. Or with official ones that were
     /// there before Qubix and are only in All Apps.
     apps: enum { bundled, installed, official, many, before } = .bundled,
+    /// The date that Home takes the seasonal page from.
+    season: ?[]const u8 = null,
     /// The app that has just ended with an error, by its key.
     failed: ?[]const u8 = null,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
@@ -242,8 +244,9 @@ const take_tour = accept_tour ++ "key down enter\n";
 const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
-/// From page one to the last demo, then on to the second installed app.
-const demo_page = repeated(second_page, 6) ++ "key down right\n";
+/// From page one to the page of games, to that of the demos, and on to the second installed app.
+const game_page = repeated(second_page, 5);
+const demo_page = repeated(second_page, 6);
 const installed_page = demo_page ++ "key down right\nkey down right\n";
 /// The menu of the selected tile, with an entry further down chosen.
 const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
@@ -278,7 +281,7 @@ fn typed(comptime line: []const u8) []const u8 {
     return drafted(line) ++ "key down enter\n";
 }
 
-const built = apps.bundled ++ apps.demos;
+const built = apps.bundled ++ apps.optional;
 const with_installed = built ++ [_]apps.App{
     .{ .icon = .files, .name = "field-notes" },
     .{ .icon = .apps, .name = "moon-phase-calendar" },
@@ -419,7 +422,12 @@ const snapshots = [_]Snapshot{
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "on-charger", .events = "clock 14:07\nbattery 97\nplugged on\nwifi 3\n", .in_documents = false },
     .{ .name = "battery-unknown", .events = "clock 14:07\nbattery unknown\nwifi 3\n", .in_documents = false },
+    .{ .name = "home-games", .events = device ++ game_page },
     .{ .name = "home-demos", .events = device ++ demo_page, .apps = .installed },
+    // The page before the first one is the last one.
+    .{ .name = "home-seasonal", .events = device ++ "key down l\n", .season = "2026-12-24" },
+    .{ .name = "home-seasonal-orange", .events = device ++ "theme orange\nkey down l\n", .season = "2026-12-24", .in_documents = false },
+    .{ .name = "home-seasonal-menu", .events = device ++ "key down l\nkey down c\n" ++ tab, .season = "2026-12-24", .in_documents = false },
     .{ .name = "home-installed", .events = device ++ installed_page ++ "key down right\n", .apps = .installed },
     // A long name on its way to its end.
     .{ .name = "home-scrolled", .events = device ++ installed_page ++ "key down right\nwait 3000\n", .apps = .installed },
@@ -1102,6 +1110,8 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .before => system.home = .init(&with_before),
         .many => system.home = .init(&many_apps),
     }
+    // Without one Home looks as it does in the middle of the year.
+    if (snapshot.season) |date| system.statusChanged(.{ .date = try .parse(date) });
     system.walkthrough = switch (snapshot.walkthrough) {
         .none => null,
         .first_launch => Walkthrough.atLaunch(.{}, false, .{}),

@@ -284,10 +284,26 @@ pub const Home = struct {
         var writer: std.Io.Writer = .fixed(&buffer);
         self.layout.write(&writer) catch {};
         const arranged = Layout.arrange(list, writer.buffered());
+        const today = self.layout.today;
         self.layout = arranged.layout;
+        self.layout.setDate(today);
         self.place = self.layout.nearest(self.place);
         _ = self.select(key);
         return arranged.is_new;
+    }
+
+    /// Shows the page for the season of a date, or takes it away. The selected tile stays selected, or the nearest one
+    /// is when it goes. While a menu is open or a tile moves nothing changes: the next minute asks again.
+    pub fn setDate(self: *Home, date: ?kit.Date) void {
+        if (self.mode != .tiles or std.meta.eql(date, self.layout.today)) return;
+        const key = self.app().key();
+        self.layout.setDate(date);
+        if (self.layout.placeOf(self.layout.find(key).?)) |place| {
+            self.place = place;
+            return;
+        }
+        self.place = self.layout.nearest(self.place);
+        self.marquee.restart();
     }
 
     /// Finds an app by its key (see apps.zig), also a hidden one.
@@ -341,9 +357,10 @@ pub const Home = struct {
         for (std.enums.values(Entry)) |entry| {
             const is_listed = self.listed != null;
             const is_offered = switch (entry) {
-                .add => self.tile() == null,
+                // Outside of its season an app wouldn't show.
+                .add => self.tile() == null and (self.listed == null or self.layout.isInSeason(self.listed.?)),
                 .hide_from => is_listed and if (self.tile()) |place| self.layout.canHide(place) else false,
-                .move => !is_listed and self.layout.canMove(),
+                .move => !is_listed and self.layout.canMove(self.place),
                 // The settings keep a favourite as one word.
                 .favourite => Favourite.of(self.app().key()) != null,
                 .hide => !is_listed and self.layout.canHide(self.place),
@@ -525,7 +542,7 @@ pub const Home = struct {
         kit.widgets.drawTitleBar(canvas, context.theme, self.title(&buffer), context.status);
         const keys: []const kit.widgets.Hint = if (self.mode == .moving) &moving_hints else &hints;
         kit.help.offer(context, keys, if (self.mode == .moving) &everywhere else &(others ++ everywhere));
-        kit.widgets.drawHintBarWith(canvas, context.theme, keys, .{ .count = self.layout.count, .current = self.place.page }, .tight);
+        kit.widgets.drawHintBarWith(canvas, context.theme, keys, .{ .count = self.layout.pageCount(), .current = self.place.page }, .tight);
     }
 
     pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context, favourites: []const Favourite) void {
@@ -712,6 +729,26 @@ test "enter opens the selected app, once for a press" {
     try std.testing.expectEqualStrings("files", press(&home, .enter).open.name);
     var favourites = default_favourites;
     try std.testing.expect(home.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true }, &favourites) == .none);
+}
+
+test "the menu of a seasonal tile hides it, and All Apps adds it only in its season" {
+    const list = apps.bundled ++ apps.optional;
+    var home: Home = .init(&list);
+    home.setDate(try .parse("2026-12-24"));
+    try std.testing.expect(home.select("christmas-tree"));
+    var buffer: [max_entries]Entry = undefined;
+    home.openMenu();
+    try std.testing.expectEqualSlices(Entry, &.{ .favourite, .hide, .reset }, home.entries(&buffer));
+    try std.testing.expect(home.choose(.hide) == .hidden);
+    try std.testing.expectEqualStrings("firework", home.app().name);
+    const tree = home.layout.find("christmas-tree").?;
+    home.openMenuOf(tree);
+    try std.testing.expectEqualSlices(Entry, &.{ .add, .favourite }, home.entries(&buffer));
+    try std.testing.expect(home.choose(.add) == .ordered);
+    try std.testing.expect(home.select("christmas-tree"));
+    home.setDate(try .parse("2027-03-01"));
+    home.openMenuOf(tree);
+    try std.testing.expectEqualSlices(Entry, &.{.favourite}, home.entries(&buffer));
 }
 
 test "an installed app gets its own page and can be selected by name" {

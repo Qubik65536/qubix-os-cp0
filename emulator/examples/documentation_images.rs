@@ -168,11 +168,15 @@ impl Studio {
 }
 
 fn main() {
-    // No apps, settings or files of the person who runs it. No other thread reads the environment yet.
+    // No apps, settings or files of the person who runs it, and no page for the season. No other thread reads the
+    // environment yet.
     let nowhere = std::env::temp_dir().join(format!("qubix-pictures-{}", std::process::id()));
-    for (name, folder) in [("QUBIX_HOME", nowhere.clone()), ("QUBIX_APPS", nowhere.join("apps"))] {
+    let season = "2026-07-01".into();
+    for (name, value) in
+        [("QUBIX_HOME", nowhere.clone()), ("QUBIX_APPS", nowhere.join("apps")), ("QUBIX_SEASONAL_DATE", season)]
+    {
         // SAFETY: this is the only thread.
-        unsafe { std::env::set_var(name, folder) };
+        unsafe { std::env::set_var(name, value) };
     }
     let mut studio = Studio::open(false, 2.0, |_| ());
     studio.save("emulator");

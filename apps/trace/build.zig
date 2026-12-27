@@ -30,9 +30,15 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     const run = b.addRunArtifact(app);
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
+    // In the fresh folder too, so that the test never touches the real file.
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    run.setStdIn(.{ .bytes = "key down c\nkey down f\nkey down space\nkey down c\nkey down c\ntick 200\n" ++
-        "key down enter\nkey down x\nkey down esc\n" });
+    // Classic, then a new board from the menu, a code, a new start, the menu again, and out.
+    run.setStdIn(.{ .bytes = "key down c\nkey up c\nkey down f\nkey up f\nkey down space\nkey up space\nkey down c\nkey up c\nkey down c\nkey up c\ntick 200\n" ++
+        "key down enter\nkey up enter\nkey down x\nkey up x\nkey down m\nkey up m\nkey down enter\nkey up enter\nkey down c\nkey up c\n" ++
+        "key down m\nkey up m\nkey down f\nkey up f\nkey down enter\nkey up enter\n" ++
+        "key down x\nkey up x\nkey down 4\nkey up 4\nkey down 2\nkey up 2\nkey down enter\nkey up enter\n" ++
+        "key down enter\nkey up enter\nkey down m\nkey up m\nkey down esc\nkey up esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }
