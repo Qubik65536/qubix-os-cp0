@@ -20,12 +20,20 @@ packets also carry a checksum of the battle. When the two devices differ, the ga
 | Infrared | In Rounds | Pulses at 38 kHz, by [Infrared](10-infrared.md). A packet takes up to 0.3 s. | The light needs a clear line, and only one device can send at a time. |
 
 **Live** sends every second step, 15 times a second. Each packet repeats all orders that the other side hasn't confirmed, so a lost one costs nothing. An order counts 3 to 12 steps after its key, by how slow the connection is.
-After ten seconds of silence the other player counts as gone.
+After ten seconds of silence the other player counts as gone. When this device itself can't send for five seconds, the game ends with that reason.
 
 **In Rounds** each player plans six orders of half a second. One packet of 12 bytes carries them, and three seconds of battle follow. Nothing is sent while somebody thinks.
+A device plays a round only when it has both plans and knows that its own has arrived. So nobody goes on alone.
+
+**The time for a plan** starts on each side by itself. Whoever still plans when the other plan is there has 120 seconds, and a plan from the last moment has 20 more to arrive. The one who waits stays for 150, until no plan can come any more.
+
+**Another game** has the next number, also from 65535 to 0, and only the next one can replace a game. The guest's question names the last game that it knows. So a packet that comes late or twice never brings an earlier game back, and starts none. In rounds the host sends its plan only when the
+guest has the word about the new game. Messages answers for that packet, and over infrared the guest does. The host repeats the word over infrared for about 20 seconds, and over the radio only when the player presses Enter. All of it waits for the pace.
+
+**The version** is in the first byte of each packet. A host that hears a question of another version answers with a packet of its own, and both screens say that the versions differ.
 
 **The end** lets go of the connection at once, also while the last screen is still open: the socket closes, and the program with the radio or the light ends. Whoever leaves says so in a last packet. That packet keeps all rules of the radio, so it may not go out.
-So whoever waits for a plan sees how long that can still take, and gives up after two minutes.
+So whoever waits for a plan sees how long that can still take, and gives up after two and a half minutes.
 
 **The clocks** may differ by ten minutes over the radio, as for every text of a private channel. Messages answers a packet beyond that, but tells the game only that it came. The player there reads that the clocks differ.
 
@@ -70,6 +78,11 @@ for a clear channel, and the answer. The game has no code for a radio. Infrared 
 
 | Choice | Why |
 | --- | --- |
+| W A S D steer, and Space, Enter, L and K fire. F X Z C steer too. | Two hands hold the device. W A S D lie under the left thumb and the others under the right one, so nobody drives and fires with one hand. The arrows are printed on F X Z C, and every other app uses them. |
+| No setting chooses the keys. | All of them always work, so there is nothing to choose, to save or to explain. The keys stay on the device, as only orders travel. |
+| In a plan Enter sends, and doesn't fire. | Enter ends an input everywhere else. A plan takes time, so nobody needs two keys to fire. |
+| An Enter in the first half second of a card counts for nothing. | It was still meant for the gun. Otherwise it would leave the game, or start the next one before you see the result. |
+| A round waits until the other side has the plan. | Otherwise a device would play a round alone when the other player has gone. The wait is short: the answer to a packet comes at once. |
 | The slow connections play in rounds. | The radio may send so little that a live game would jump. Planning in turns is a good game of its own, and not a bad copy of the other. |
 | A row of the list says `Live` or `In Rounds`. | You know before you choose. |
 | Nothing is sent before somebody asks to join. A host only listens. | A host that waits for an hour uses no airtime. |
@@ -78,7 +91,7 @@ for a clear channel, and the answer. The game has no code for a radio. Infrared 
 | Squares show the way of your own plan. The other tank's plan stays hidden. | You see what you typed, and still have to guess. |
 | An order to fire fires once. | Otherwise a plan would be over before the second shot counts. |
 | The host's map and mode count. | One of the two has to decide. |
-| Nobody waits longer than two minutes for a plan, and the screen says so. | The word that somebody has left can't be certain: the radio has to keep its pace, and light can miss. More packets to ask for a sign of life would cost airtime. |
+| Nobody has longer than two minutes for a plan, and the screen says so. | The word that somebody has left can't be certain: the radio has to keep its pace, and light can miss. More packets to ask for a sign of life would cost airtime. |
 | A packet with a wrong time is still dropped. | Otherwise somebody could record a packet and send it again. The game says why, and the players set the clocks. |
 | The game ends when one of the two opens another app. | The system pauses an app behind another one, and the other player would wait for nothing. It would also leave the radio on. |
 | A device of Tailscale is in the list even if nobody hosts there. | To ask each one would call devices that have nothing to do with the game. |
@@ -94,7 +107,8 @@ for a clear channel, and the answer. The game has no code for a radio. Infrared 
 | What | How It Was Tested |
 | --- | --- |
 | The Battle on Both Sides | Two games play each other over a made-up connection that is slow, loses packets and brings them twice or late. Both end in the same battle. |
-| Leaving | Somebody left 0.2 s after a packet, through the simulated radio and light. The other player read it over infrared, and over LoRa in Europe and North America. Over Sub-GHz in Australia the word didn't go out so soon, but it did two seconds after a packet. Without that word the wait ends after two minutes, which a test checks without a radio. |
+| The End of the Time and the Next Game | Contact was lost before and after the last moment for a plan, with and without the goodbye, over made-up connections. Both sides ended without a step alone. The word about the next game was lost, and old packets came again, also where the numbers start over. |
+| Leaving | Somebody left 0.2 s after a packet, through the simulated radio and light. The other player read it over infrared, and over LoRa in Europe and North America. Over Sub-GHz in Australia the word didn't go out so soon, but it did two seconds after a packet. Without that word the wait ends after two and a half minutes, which a test checks without a radio. |
 | The Network | A device and a computer played a duel over Wi-Fi, and showed the same battle (Dec 26, 2026). The host was found in the list, and by its address. |
 | Tailscale | A computer listed its devices. Nobody has played over it. |
 | Bluetooth | On the device the host waits, for paired devices only. **Two devices haven't been tried.** |

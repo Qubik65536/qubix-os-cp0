@@ -33,6 +33,8 @@ columns on the left mostly free, because the starts, the base and the gates are 
 
 **The computer** plans the way of its tanks over the field, and counts bricks as slow ground. With each wave more tanks come, harder ones, and they hunt more often instead of strolling.
 
+**The keys** of a battle are in [view.rs](src/view.rs): the crate `arcade` steers, and `fire_bit` lists the keys that fire. [Decisions](../../docs/3-changing-qubix-os/4-apps/24-tank-battle-for-two.md#decisions) says why they are these.
+
 **A new screen** gets a line in the enum `Screen`, with `handle_key`, `render` and `tick`. A screen with a battle uses `View`: it asks `take_order` for the order of this device, and gives the orders of both players to
 `step`. `Pace` turns the time that passed into steps.
 
@@ -56,7 +58,7 @@ Both devices compute the same battle, and only the orders go between them.
 
 **A new connection** implements the trait `Transport`: `send` for a packet, `next` for what has happened, and `pace`, which says whether the game runs live or in rounds. None of them waits. `leave` hands over the last packet, and dropping the connection has to free its socket or its program. Then it gets a line in [connect.rs](src/connect.rs).
 
-**The packets** have a head, the number of the game, the fields and a checksum. The longest one of a round has 12 bytes. A packet of another version, another game or something else on the same port is passed over.
+**The packets** have a head, the number of the game, the fields and a checksum. The longest one of a round has 12 bytes. A packet of an earlier game or something else on the same port is passed over. One of another version is refused with a sentence on both sides: raise `VERSION` in [packet.rs](src/net/packet.rs) when you change a packet. It has two bits, so 0 follows 3.
 
 **The radio and infrared** belong to the programs beside this one. [kit/relay.zig](../../kit/relay.zig) describes the lines that go through the pipe. Messages decides about the region, the power and the airtime. When the game ends or crashes, the pipe
 closes, and the other program turns its radio off. A goodbye may wait there for the pace, for 2.5 s at most.

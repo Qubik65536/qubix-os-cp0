@@ -108,9 +108,10 @@ Drive your tank over a field of bricks and steel, and keep your base safe from w
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Drive while you hold the key. In the menu, **F X** choose the game, and **Z C** the map. |
-| **Space** | Fire. Hold it to fire again and again. |
-| **Enter** | Start the game. |
+| **W A S D** | Drive while you hold the key, with the left thumb. In the menu, **W S** choose the game, and **A D** the map. |
+| **Space** or **Enter** | Fire, with the right thumb. Hold it to fire again and again. **L** and **K** fire too. |
+| **F X Z C** | They do the same as W A S D. |
+| **Enter** | In the menu, start the game. |
 | **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |
 | **Fn+H** | Show the keys, the pickups and the tanks. |
@@ -118,6 +119,7 @@ Drive your tank over a field of bricks and steel, and keep your base safe from w
 
 The game ends when your base takes three hits, or when you have no tank left. You start with three tanks, and each takes two hits. The bars at the right show the hits that your tank and your base still
 take. Your own shells don't hurt the base. Every third wave gives you one more tank, up to five.
+The waves have no end. They get harder for some time, and then stay as hard as they are.
 
 **The field:** Bricks break. Steel stops shells, and water stops only tanks. Bushes hide you from tanks that are far away. On ice you slide on.
 
