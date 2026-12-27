@@ -121,6 +121,9 @@ see [Update](1-install.md#update).
 - **`The lists are old. R tries again.`** Some lists of packages couldn't be fetched, so newer updates can be missing. Check the network, then press
   **R**. You can still install what is listed.
 - **`The package lists are old.`** Nothing is listed, but that doesn't mean that everything is up to date. Check the network, then press **Enter**.
+- **`3 updates are held back.`**, or `Held Back` beside the number of updates: `apt` leaves these packages as they are, and names some of them here. Somebody holds them, or they need another change of the system first. Type
+  `apt list --upgradable` in Terminal to see all of them.
+- **To look once more,** press **R** in any list.
 - **`The First 200 of 205 Updates`** The list has room for 200. **Update All** installs all of them.
 
 ## Use the Device from a Computer

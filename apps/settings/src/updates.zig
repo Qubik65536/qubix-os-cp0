@@ -53,8 +53,43 @@ const Packages = struct {
     }
 };
 
+/// The packages that apt doesn't bring up to date: those that somebody holds, and those that need another change first.
+const HeldBack = struct {
+    const start = "The following packages have been kept back:";
+
+    /// How many, from the line "1 upgraded, 0 newly installed, 0 to remove and 2 not upgraded."
+    fn count(text: []const u8) usize {
+        var lines = std.mem.tokenizeScalar(u8, text, '\n');
+        while (lines.next()) |line| {
+            const rest = std.mem.cutSuffix(u8, line, " not upgraded.") orelse continue;
+            const space = std.mem.lastIndexOfScalar(u8, rest, ' ') orelse continue;
+            return std.fmt.parseInt(usize, rest[space + 1 ..], 10) catch continue;
+        }
+        return 0;
+    }
+
+    /// Their names with a comma between them, as many as fit.
+    fn names(text: []const u8, out: *kit.Text(max_held)) void {
+        out.length = 0;
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.next()) |line| if (std.mem.startsWith(u8, line, start)) break;
+        while (lines.next()) |line| {
+            if (!std.mem.startsWith(u8, line, " ")) return;
+            var words = std.mem.tokenizeScalar(u8, line, ' ');
+            while (words.next()) |name| {
+                if (!isPackage(name)) continue;
+                var buffer: [max_held]u8 = undefined;
+                const longer = std.fmt.bufPrint(&buffer, "{s}{s}{s}", .{ out.get(), if (out.length > 0) ", " else "", name }) catch return;
+                out.set(longer);
+            }
+        }
+    }
+};
+
 /// The longest name of a package that is kept.
 const max_name = 100;
+/// Room for the names of those that are held back, in two lines of the page.
+const max_held = 72;
 
 // Large, and only used while the packages are counted.
 var said: [512 * 1024]u8 = undefined;
@@ -77,6 +112,9 @@ pub const Updates = struct {
     question_text: kit.Text(96) = .{},
     names: [max_listed]kit.Text(max_name) = undefined,
     total: usize = 0,
+    /// How many have a newer version that apt doesn't install, and the names of the first ones.
+    held: usize = 0,
+    held_names: kit.Text(max_held) = .{},
     /// Some lists couldn't be fetched, so newer packages can be missing here.
     is_old: bool = false,
     /// The number of the package to install, or null for all of them.
@@ -152,6 +190,8 @@ pub const Updates = struct {
         while (packages.next()) |name| : (self.total += 1) {
             if (self.total < max_listed) self.names[self.total].setForeign(name);
         }
+        self.held = HeldBack.count(text);
+        HeldBack.names(text, &self.held_names);
         self.list.reset();
         self.stage = .ready;
     }
@@ -276,7 +316,7 @@ pub const Updates = struct {
             return .none;
         }
         if (self.stage != .ready) return .none;
-        if (self.is_old and event.key == .character and std.ascii.toLower(event.key.character) == 'r') {
+        if (event.key == .character and std.ascii.toLower(event.key.character) == 'r') {
             if (!event.repeat) self.look();
             return .none;
         }
@@ -308,6 +348,10 @@ pub const Updates = struct {
             .ready => {},
         }
         if (self.total == 0 and self.is_old) return b.emptyState("The package lists are old.", .{ .detail = "Some couldn't be fetched, so there can be updates. Check the network, then try again." });
+        if (self.total == 0 and self.held > 0) return b.emptyState(
+            b.format("{d} update{s} held back.", .{ self.held, if (self.held == 1) " is" else "s are" }),
+            .{ .detail = if (self.held_names.length > 0) b.format("apt doesn't install {s}.", .{self.held_names.get()}) else "apt doesn't install what somebody holds, or what needs other changes." },
+        );
         if (self.total == 0) return b.emptyState("Everything is up to date.", .{});
         var items: [5]kit.ui.ListItem = undefined;
         const all = self.rows();
@@ -317,11 +361,13 @@ pub const Updates = struct {
             .{ .label = "Update All", .value = b.format("{d}", .{self.total}) }
         else
             .{ .label = b.format("{s}", .{self.names[row - 1].get()}) };
+        const held = if (self.held > 0) b.format(", {d} Held Back", .{self.held}) else "";
         return b.column(.{
             (if (self.total > max_listed)
-                b.textf("The First {d} of {d} Updates", .{ max_listed, self.total })
+                // The line has room for only one of the two.
+                b.textf("{s}{d} of {d} Updates{s}", .{ if (self.held > 0) "" else "The First ", max_listed, self.total, held })
             else
-                b.textf("{d} Update{s}", .{ self.total, if (self.total == 1) "" else "s" })).color(.highlight).paddingLeft(.small),
+                b.textf("{d} Update{s}{s}", .{ self.total, if (self.total == 1) "" else "s", held })).color(.highlight).paddingLeft(.small),
             b.listWindow(&self.list, shown, all, .{ .density = .compact, .scroll_bar = true }),
             if (self.is_old) b.text(old_text).color(.highlight).paddingLeft(.small) else null,
         }).gap(.screen);
@@ -331,6 +377,7 @@ pub const Updates = struct {
         const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         const main_body = self.body(b);
         const asks = self.password.isOpen();
+        if (self.stage == .ready and !asks and self.question == null) b.help(&.{.{ .key = "R", .action = "Look Again" }});
         return .{
             .title = "Device / Updates",
             .body = main_body,
@@ -359,6 +406,18 @@ var test_updates: Updates = .{};
 var test_canvas: kit.Canvas = .{};
 const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
 
+/// Whether some text of the frame has this in it.
+fn shows(updates: *const Updates, wanted: []const u8) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, updates);
+    for (0..ui.count) |index| switch (ui.element(@intCast(index)).content) {
+        .text => |text| if (std.mem.indexOf(u8, text, wanted) != null) return true,
+        else => {},
+    };
+    return false;
+}
+
 test "updates are looked for, listed and installed after a question" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -369,7 +428,7 @@ test "updates are looked for, listed and installed after a question" {
         \\#!/bin/sh
         \\cd "$(dirname "$0")"
         \\case "$*" in
-        \\  "-s upgrade") [ -e installed ] || { printf 'NOTE\nInst libc6 [2.41-12] (2.41-13 Debian [arm64])\nInst --yes [1]\n'; [ -e curl ] || printf 'Inst curl [8] (9 Debian [arm64])\n'; echo 'Conf libc6'; };;
+        \\  "-s upgrade") [ -e held ] && printf 'The following packages have been kept back:\n  linux-image-sample\n0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.\n'; [ -e installed ] || { printf 'NOTE\nInst libc6 [2.41-12] (2.41-13 Debian [arm64])\nInst --yes [1]\n'; [ -e curl ] || printf 'Inst curl [8] (9 Debian [arm64])\n'; echo 'Conf libc6'; };;
         \\  update*) echo 'dlstatus:1:50.0:Retrieving'
         \\    if [ -e offline ]; then printf 'E: Failed to fetch https://example.org/InRelease\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n' >&2; exit 100; fi;;
         \\  "install --only-upgrade"*" curl") touch curl;;
@@ -440,15 +499,44 @@ test "updates are looked for, listed and installed after a question" {
     _ = updates.handleKey(enter);
     try pass(updates);
     try std.testing.expect(updates.total == 1 and !updates.is_old);
-    // With new lists R does nothing.
+    // R looks again with new lists too: what is newer can have come since. A package that apt holds back isn't up to date.
     const retry: kit.KeyEvent = .{ .key = .{ .character = 'r' }, .down = true };
-    _ = updates.handleKey(retry);
-    try std.testing.expect(!updates.isRunning());
-    updates.is_old = true;
+    try directory.dir.writeFile(io, .{ .sub_path = "held", .data = "" });
     _ = updates.handleKey(retry);
     try std.testing.expectEqual(Stage.fetching, updates.stage);
     try pass(updates);
-    try std.testing.expect(updates.stage == .ready and !updates.is_old);
+    try std.testing.expect(updates.stage == .ready and updates.total == 1 and updates.held == 1);
+    kit.ui.draw(updates, &test_canvas, .{ .theme = &theme, .status = .{} });
+    for (confirm) |event| _ = updates.handleKey(event);
+    try pass(updates);
+    try std.testing.expect(updates.total == 0 and updates.held == 1);
+    try std.testing.expectEqualStrings("linux-image-sample", updates.held_names.get());
+    try std.testing.expect(shows(updates, "1 update is held back.") and !shows(updates, "Everything is up to date."));
+    try directory.dir.deleteFile(io, "held");
+    _ = updates.handleKey(retry);
+    try pass(updates);
+    try std.testing.expect(updates.held == 0 and shows(updates, "Everything is up to date."));
+}
+
+test "what apt holds back is counted, and named as far as it fits" {
+    const said_text =
+        \\Reading package lists...
+        \\The following packages have been kept back:
+        \\  libsample2 linux-image-sample
+        \\  --yes a-package-with-a-long-name-that-has-no-room-here-any-more
+        \\The following packages will be upgraded:
+        \\  curl
+        \\1 upgraded, 0 newly installed, 0 to remove and 13 not upgraded.
+        \\Inst curl [8] (9 Debian [arm64])
+        \\
+    ;
+    test_updates = .{ .stage = .counting };
+    test_updates.takeNames(said_text);
+    try std.testing.expect(test_updates.total == 1 and test_updates.held == 13);
+    try std.testing.expectEqualStrings("libsample2, linux-image-sample", test_updates.held_names.get());
+    try std.testing.expect(shows(&test_updates, "1 Update, 13 Held Back"));
+    test_updates.takeNames("0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n");
+    try std.testing.expect(test_updates.held == 0 and test_updates.held_names.length == 0);
 }
 
 test "more updates than the list holds are counted, and it says how many it shows" {
