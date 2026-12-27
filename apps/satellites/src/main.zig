@@ -39,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, source, "sample")) {
         satellites.useSamples();
     } else if (source.len > 0) {
-        const text = std.Io.Dir.cwd().readFile(io, source, &satellites.file) catch |err| text: {
+        const text = satellites.read(io, source, "the file") catch |err| text: {
             std.log.info("can't read {s}: {t}", .{ source, err });
             break :text "";
         };

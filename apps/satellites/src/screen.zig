@@ -28,6 +28,7 @@ const least_clock = 1767225600.0;
 /// The brightest hundred or so are still faint stars, which haze and lamps hide low in the sky.
 const least_eye_top = 30.0;
 const shown_rows = 4;
+const notice_ms = 4000;
 const path_points = 64;
 
 pub const Tab = enum {
@@ -161,7 +162,11 @@ pub const Satellites = struct {
     /// The minute that the screen shows, to draw only what changed.
     is_changed: bool = true,
     drawn_second: i64 = 0,
-    file: [library.max_file]u8 = undefined,
+    /// One byte more than is read tells that there is more.
+    file: [library.max_file + 1]u8 = undefined,
+    /// A file of which only the beginning was read.
+    cut: ?[]const u8 = null,
+    notice_left_ms: u32 = 0,
 
     fn place(self: *const Satellites) ?kit.geo.Place {
         return (self.places.current() orelse return null).place;
@@ -278,20 +283,29 @@ pub const Satellites = struct {
         self.filter();
     }
 
+    /// Reads a file, or as many whole lines of it as fit.
+    pub fn read(self: *Satellites, io: std.Io, path: []const u8, name: []const u8) ![]const u8 {
+        const text = try std.Io.Dir.cwd().readFile(io, path, &self.file);
+        if (text.len <= library.max_file) return text;
+        self.cut = name;
+        self.notice_left_ms = notice_ms;
+        return text[0 .. std.mem.lastIndexOfScalar(u8, text[0..library.max_file], '\n') orelse 0];
+    }
+
     /// Reads the files again. Without any it takes the samples, if there are to be some.
     pub fn loadFiles(self: *Satellites, folder: []const u8, has_samples: bool) void {
         const system = self.system orelse return;
-        const cwd = std.Io.Dir.cwd();
         self.library = .{};
+        self.cut = null;
         self.radios.count = 0;
         var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         if (folder.len > 0) {
             if (std.fmt.bufPrint(&buffer, "{s}/radios.txt", .{folder})) |path| {
-                if (cwd.readFile(system.io, path, &self.file)) |text| self.radios.add(text) else |_| {}
+                if (self.read(system.io, path, "radios.txt")) |text| self.radios.add(text) else |_| {}
             } else |_| {}
             for (std.enums.values(library.Group)) |group| {
                 const path = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ folder, group.fileName() }) catch continue;
-                _ = self.library.add(cwd.readFile(system.io, path, &self.file) catch continue, group);
+                _ = self.library.add(self.read(system.io, path, group.fileName()) catch continue, group);
             }
         }
         self.radios.addBuiltIn();
@@ -442,6 +456,10 @@ pub const Satellites = struct {
 
     pub fn tick(self: *Satellites, elapsed_ms: u32) void {
         const was_unset = self.now < least_clock;
+        if (self.notice_left_ms > 0) {
+            self.notice_left_ms -|= elapsed_ms;
+            if (self.notice_left_ms == 0) self.is_changed = true;
+        }
         if (self.system != null and self.real_clock) {
             self.now = @as(f64, @floatFromInt(std.Io.Clock.real.now(self.system.?.io).toMilliseconds())) / 1000;
         } else self.now += @as(f64, @floatFromInt(elapsed_ms)) / 1000;
@@ -695,7 +713,10 @@ pub const Satellites = struct {
         const is_running = if (fetcher) |known| known.isRunning() else false;
         var buffer: [24]u8 = undefined;
         const problem = if (fetcher) |known| known.problem else null;
-        const says = if (is_running)
+        const cut = if (is_running or problem != null) null else self.cut;
+        const says = if (cut) |name|
+            b.format("Only the first 256 KiB of {s} are read.", .{name})
+        else if (is_running)
             b.format("Fetching {s}...", .{fetcher.?.current.?.title()})
         else if (problem) |found|
             found.message()
@@ -708,18 +729,22 @@ pub const Satellites = struct {
         const back: kit.widgets.Hint = .{ .key = "Esc", .action = "Back" };
         return .{
             .title = "Satellites / Data",
-            .body = b.column(.{ rows, b.text(says).wrap().color(if (problem != null and !is_running) .highlight else .text).paddingX(.small) }).gap(.large),
+            .body = b.column(.{ rows, b.text(says).wrap().color(if ((problem != null and !is_running) or cut != null) .highlight else .text).paddingX(.small) }).gap(.large),
             .hints = if (is_running or wait > 0) kit.Hints.of(&.{back}) else kit.Hints.of(&.{ .{ .key = "Ent", .action = "Fetch" }, back }),
         };
     }
 
     pub fn view(self: *const Satellites, b: kit.Builder) kit.Screen {
-        return switch (self.page) {
+        var screen = switch (self.page) {
             .list => self.listView(b),
             .sky => self.skyView(b),
             .elements => self.elementsView(b),
             .place => |*page| page.view(b, "Satellites", &self.places, @intFromFloat(self.now)),
         };
+        if (self.notice_left_ms > 0) if (self.cut) |name| {
+            screen.notification = b.format("Only a part of {s} is read.", .{name});
+        };
+        return screen;
     }
 
     /// The whole frame, for the snapshots, which draw it outside the runtime.
@@ -860,6 +885,31 @@ test "a frequency before the pass is told apart from the one to tune to now" {
     app.now = app.sky.pass.top.at;
     app.tick(0);
     try std.testing.expect(shows(app, "Tune") and !shows(app, "At Rise"));
+}
+
+test "a file over the limit is read up to its last whole line, and the screens say so" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = buffer[0 .. try directory.dir.realPath(io, &buffer) + "/own.txt".len];
+    @memcpy(path[path.len - "/own.txt".len ..], "/own.txt");
+    const app = &test_app;
+    for ([_]usize{ library.max_file, library.max_file + 1 }) |length| {
+        const text = try std.testing.allocator.alloc(u8, length);
+        defer std.testing.allocator.free(text);
+        @memset(text, 'x');
+        text[99] = '\n';
+        try directory.dir.writeFile(io, .{ .sub_path = "own.txt", .data = text });
+        initSample(app);
+        const is_whole = length == library.max_file;
+        try std.testing.expectEqual(if (is_whole) length else 99, (try app.read(io, path, "own.txt")).len);
+        try std.testing.expectEqual(!is_whole, shows(app, "Only a part of own.txt is read."));
+        app.tick(notice_ms);
+        try std.testing.expect(!shows(app, "Only a part"));
+        _ = press(app, .{ .character = 'u' });
+        try std.testing.expectEqual(!is_whole, shows(app, "Only the first 256 KiB of own.txt are read."));
+    }
 }
 
 test "every screen renders in both themes, with and without data" {

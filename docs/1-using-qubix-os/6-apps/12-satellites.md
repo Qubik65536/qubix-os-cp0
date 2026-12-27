@@ -82,6 +82,7 @@ Clouds and street lights are up to you.
 | `There is nothing to see in 24 hours.` | No satellite meets the rules of this list. Look into the list **All**. |
 | You hear nothing during a pass. | The satellite may not send now. See [Listen for a Satellite](#listen-for-a-satellite). |
 | `These are the newest.` | You can fetch every 2 hours. The website asks for that. |
+| You see that only a part of a file is read. | The file is over 256 KiB, such as your own `own.txt`. Make it shorter. |
 | `curl isn't installed.` | Type `sudo apt install curl` in [Terminal](21-terminal.md). |
 
 ## Good to Know

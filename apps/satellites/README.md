@@ -84,7 +84,7 @@ The place comes from the last fix of GPS or is typed, as [The User's Place](../.
 | --- | --- | --- |
 | Satellites | 512 | The three lists have fewer, and the search stays short. |
 | Passes | 2,048 | They have a fixed place in memory. |
-| A File | 256 KiB | That is about 1,500 satellites. |
+| A File | 256 KiB | That is about 1,500 satellites. Of a longer one the app reads the lines that fit, and says so. |
 | Frequencies | 128, and 8 Shown for a Satellite | They have a fixed place in memory. |
 
 ## When Something Fails
