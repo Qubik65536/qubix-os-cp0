@@ -1742,7 +1742,7 @@ let handoff () =
         {|#!/bin/sh
 echo "test copy" >>"$FAKE/events"
 if [ -e "$FAKE/units/APPLaunch.service" ] || [ -e "$FAKE/copy" ]; then echo "two at once" >>"$FAKE/events"; fi
-if { : <&8; } 2>/dev/null; then echo "it has the lock" >>"$FAKE/events"; fi
+if (: <&8) 2>/dev/null; then echo "it has the lock" >>"$FAKE/events"; fi
 echo hello
 : >"$FAKE/copy"
 . "$FAKE/plays"
