@@ -132,7 +132,8 @@ The app writes one file: `~/.local/state/qubix/cap` has the cap that was found l
 
 ## When Something Fails
 
-- Without the chip the screen says what is missing, for example that the chip gives the wrong identity, or that the overlay needs a password.
+- Without the chip the screen says what is missing and what to connect. The identities `0x00` and `0xFF` mean that no cap is there, and another one that it is another cap. An app that has the cap, a missing power
+  and an overlay that needs a password have texts of their own.
 - A tag that is not of type 2, or is damaged, gives `This tag can't be read.` with its kind and its ID.
 - Several tags at once give `There is more than one tag.`
 - If the chip loses its settings, the app starts it again. If it doesn't answer any more, the app says so and tries again at every look for a tag.

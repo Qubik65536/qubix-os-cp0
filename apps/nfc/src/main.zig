@@ -73,18 +73,26 @@ fn openChip(io: std.Io) !st25r3916.Device {
 }
 
 /// Why the chip didn't open, and what to do.
-fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
+fn problemOf(io: std.Io, err: anyerror) screen.Problem {
     std.log.info("no NFC chip: {t}, identity 0x{X:0>2}", .{ err, identity });
     return switch (err) {
-        error.Unsupported => null,
+        error.Unsupported => .{},
         error.NoPower => if (power.needsPassword())
-            "The chip needs an overlay, which root loads. Open NFC, and it asks for your password."
+            .{ .title = "The cap isn't set up yet.", .advice = "The chip needs an overlay, which root loads. Open NFC, and it asks for your password." }
         else
-            std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}", .{power.problem().?}) catch null,
-        error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2A. Turn the device off, push the CC1101 cap on and start again.", .{identity}) catch null,
-        error.OtherField => "Another reader's field is here. Move away from it and open NFC again.",
-        error.NoOscillator, error.NoField => std.fmt.bufPrint(&problem_buffer, "The chip answers but doesn't start ({t}).", .{err}) catch null,
-        else => kit.caps.deviceProblem(io, st25r3916.default_path, "Run sudo dtoverlay " ++ st25r3916.overlay ++ " and open NFC again.", &problem_buffer),
+            .{ .title = "The cap has no power.", .advice = power.problem().? },
+        error.NotFound => .{
+            // Without a chip the wire stays low or high.
+            .title = if (identity == 0x00 or identity == 0xFF) "The CC1101 Cap isn't there." else "This isn't the CC1101 Cap.",
+            .detail = std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2A.", .{identity}) catch unreachable,
+        },
+        error.OtherField => .{ .title = "Another reader is near.", .advice = "Its field is here. Move away from it and open NFC again." },
+        error.NoOscillator, error.NoField => .{
+            .title = "The NFC chip doesn't start.",
+            .advice = "Turn the device off, and push the CC1101 Cap on firmly.",
+            .detail = std.fmt.bufPrint(&problem_buffer, "The chip answers, and then: {t}.", .{err}) catch unreachable,
+        },
+        else => .{ .title = "The cap can't be reached.", .advice = kit.caps.deviceProblem(io, st25r3916.default_path, "Run sudo dtoverlay " ++ st25r3916.overlay ++ " and open NFC again.", &problem_buffer) },
     };
 }
 
@@ -171,7 +179,7 @@ pub fn main(init: std.process.Init) !void {
         } else {
             nfc.problem = problemOf(init.io, err);
         },
-        .none => nfc.problem = "The emulator uses no cap. QUBIX_NFC_SIM names a folder of sample tags to try it.",
+        .none => nfc.problem = .{ .title = "There is no NFC reader here.", .advice = "The emulator uses no cap. QUBIX_NFC_SIM names a folder of sample tags to try it." },
     }
     nfc.library = kit.paths.music(init.io, environment, &library_buffer) orelse "";
     try kit.run(init, &nfc);

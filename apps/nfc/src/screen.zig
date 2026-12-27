@@ -332,8 +332,15 @@ fn drawArt(art: Art, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
     }
 }
 
+/// Why there is no reader: what is missing, what to do, and last a detail for who wants to look further.
+pub const Problem = struct {
+    title: []const u8 = "There is no NFC reader.",
+    advice: []const u8 = "Turn the device off, then put on the CC1101 Cap (Cap-CC1101).",
+    detail: []const u8 = "",
+};
+
 /// What opening the cap's chip gave: a reader, or why there is none.
-pub const Opened = union(enum) { reader: Reader, problem: ?[]const u8 };
+pub const Opened = union(enum) { reader: Reader, problem: Problem };
 
 pub const Nfc = struct {
     io: std.Io,
@@ -345,8 +352,8 @@ pub const Nfc = struct {
     open_cap: ?*const fn (io: std.Io, is_first: bool) ?Opened = null,
     is_opening: bool = false,
     problem_buffer: [160]u8 = undefined,
-    /// Why there is no reader, for the screen, when more is known than that.
-    problem: ?[]const u8 = null,
+    /// Why there is no reader, for the screen.
+    problem: Problem = .{},
     /// The music library's folder.
     library: []const u8 = "",
     /// Where the user is, for the date of a new event.
@@ -1221,7 +1228,10 @@ pub const Nfc = struct {
         // The prompt has every key, releases too.
         if (self.password.isOpen()) {
             if (self.password.handleKey(event) == .cancelled)
-                self.problem = std.fmt.bufPrint(&self.problem_buffer, "The chip needs an overlay, which root loads ({s}). Open NFC again to try.", .{self.password.reason()}) catch unreachable;
+                self.problem = .{
+                    .title = "The cap isn't set up yet.",
+                    .advice = std.fmt.bufPrint(&self.problem_buffer, "The chip needs an overlay, which root loads ({s}). Open NFC again to try.", .{self.password.reason()}) catch unreachable,
+                };
             return .none;
         }
         // A question has every key, its repeats and releases too.
@@ -1389,7 +1399,7 @@ pub const Nfc = struct {
         });
         switch (self.reader) {
             .none => ui.add(.{
-                ui.emptyState("There is no NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." }),
+                ui.emptyState(self.problem.title, .{ .detail = self.problem.advice }).child(if (self.problem.detail.len > 0) ui.text(self.problem.detail).font(.small) else null),
                 self.actions(ui, ""),
             }),
             .device => ui.add(.{
@@ -1606,7 +1616,7 @@ pub const Nfc = struct {
                 ui.print("All {d} records. Z takes record {d} only.", .{ self.recordCount(), self.record + 1 })
             else
                 ui.print("Record {d} of {d}. C takes all of them.", .{ self.record + 1, self.recordCount() }),
-            .no_reader => "This needs the CC1101 cap for NFC.",
+            .no_reader => "This needs the CC1101 Cap (Cap-CC1101).",
             .written => "Written and verified.",
             .write_cancelled => "Cancelled. The tag is unchanged.",
             .write_unfinished => "Its message is empty. Write it again.",
@@ -3600,7 +3610,7 @@ const FakeCap = struct {
     fn open(_: std.Io, is_first: bool) ?Opened {
         looks = if (is_first) 0 else looks + 1;
         if (looks < 2) return null;
-        return if (works) .{ .reader = .{ .simulated = &test_simulator } } else .{ .problem = "The overlay didn't load." };
+        return if (works) .{ .reader = .{ .simulated = &test_simulator } } else .{ .problem = .{ .title = "The overlay didn't load." } };
     }
 };
 
@@ -3641,7 +3651,7 @@ test "the cap opens after the password, and without it the screen says why there
         while (screen.is_opening) screen.tick(50);
         renderBoth(screen);
         try std.testing.expectEqual(works, screen.reader == .simulated);
-        if (!works) try std.testing.expectEqualStrings("The overlay didn't load.", screen.problem.?);
+        if (!works) try std.testing.expectEqualStrings("The overlay didn't load.", screen.problem.title);
     }
     // Esc closes the prompt, not NFC, also while it is held.
     const screen = startSamples();
@@ -3650,7 +3660,7 @@ test "the cap opens after the password, and without it the screen says why there
     screen.askPassword(.{ .sudo = sudo });
     try std.testing.expectEqual(kit.Action.none, pressNamed(screen, .esc));
     try std.testing.expectEqual(kit.Action.none, screen.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
-    try std.testing.expectEqualStrings("The chip needs an overlay, which root loads (Password Needed). Open NFC again to try.", screen.problem.?);
+    try std.testing.expectEqualStrings("The chip needs an overlay, which root loads (Password Needed). Open NFC again to try.", screen.problem.advice);
     try std.testing.expectEqual(null, screen.tickInterval());
     renderBoth(screen);
     try std.testing.expectEqual(kit.Action.quit, pressNamed(screen, .esc));

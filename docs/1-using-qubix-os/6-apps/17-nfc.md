@@ -27,7 +27,7 @@ In a form, **Fn+F** and **Fn+X** or **Tab** go to another field, **Z** and **C**
 
 ### Connect the Cap
 
-1. Turn the device off, plug in the CC1101 cap, and turn the device on.
+1. Turn the device off, put on the CC1101 Cap (`Cap-CC1101`), and turn the device on.
 2. Open NFC. Setting up the cap [asks for your password](../2-first-steps.md#when-qubix-asks-for-your-password).
 
 ### Read a Tag
@@ -116,10 +116,13 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 
 | What You See | What to Do |
 | --- | --- |
-| You see a message to push the CC1101 cap on. | Turn the device off, push the cap on firmly, and start again. |
+| `The CC1101 Cap isn't there.` or `The NFC chip doesn't start.` | Turn the device off, push the CC1101 Cap on firmly, and start again. |
+| `This isn't the CC1101 Cap.` | Another cap is on the device. Turn the device off, and change it. |
+| `The cap has no power.` or `The cap can't be reached.` | The line below says why, and what to do. |
+| `The cap isn't set up yet.` | Open NFC again, and type your password when it asks. |
 | `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
-| `Another app uses the cap.` | The cap serves one app at a time. Quit the other one, such as Listener or Messages, in the App Switcher. Then open NFC again. |
-| `Another reader's field is here.` | Take phones and other NFC readers away. |
+| `The cap is in use.` | The cap serves one app at a time. Quit the other one, such as Listener or Messages, in the App Switcher. Then open NFC again. |
+| `Another reader is near.` or `Another reader's field is here.` | Take phones and other NFC readers away. |
 | `The NFC chip doesn't answer.` | NFC tries again by itself. If the line stays, turn the device off and push the cap on firmly. |
 | `This tag already holds this message.` | There is nothing to do. Hold another tag there to write it too. |
 | `It will be replaced and can't be brought back.` | The tag isn't blank. Choose `Cancel`, unless you know that nobody needs what is on it. |
@@ -146,7 +149,7 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 
 ## Good to Know
 
-- **Hardware:** NFC needs a [cap](../../glossary.md#on-the-device), the CC1101 cap, which has the NFC chip.
+- **Hardware:** NFC needs a [cap](../../glossary.md#on-the-device), the CC1101 Cap (`Cap-CC1101`), which has the NFC chip.
 - **Tags:** NFC works with NTAG213, NTAG215 and NTAG216.
 - **Whose tag:** Read and copy only tags that are yours or that are there for everyone.
 - **Behind other apps:** NFC looks for tags only while you see it. Behind another app its radio field is off, and a write or Share by Tap stops.
