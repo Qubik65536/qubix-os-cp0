@@ -134,6 +134,8 @@ pub const Ssh = struct {
     config_state: enum { missing, unreadable, read } = .missing,
     pins_path: [max_path]u8 = undefined,
     pins_path_len: usize = 0,
+    /// The pins file is there, but couldn't be read. Nothing is saved over it until it can be.
+    pins_are_unread: bool = false,
     /// Terminal's program, or "" when there is no folder to look in.
     terminal: [max_path]u8 = undefined,
     terminal_len: usize = 0,
@@ -174,6 +176,15 @@ pub const Ssh = struct {
         self.showSelected();
     }
 
+    /// Reads the pins. The ones that are known stay when the file can't be read.
+    fn readPins(self: *Ssh) void {
+        if (self.pins_path_len == 0) return;
+        const path = self.pins_path[0..self.pins_path_len];
+        const pinned = pins.load(self.io, path);
+        self.pins_are_unread = std.meta.isError(pinned);
+        self.pinned = pinned catch |err| return std.log.info("can't read {s}: {t}", .{ path, err });
+    }
+
     /// Reads the configuration and the pins again.
     fn read(self: *Ssh) void {
         var kept: config.Name = .{};
@@ -188,10 +199,11 @@ pub const Ssh = struct {
             self.hosts = .{};
             self.config_state = if (err == error.FileNotFound) .missing else .unreadable;
         }
-        self.pinned = if (self.pins_path_len > 0) pins.load(self.io, self.pins_path[0..self.pins_path_len]) else .{};
+        self.readPins();
         self.rearrange(wanted);
         const total = self.hosts.count + self.hosts.left_out;
         if (self.hosts.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} hosts fit here.", .{ self.hosts.count, total }) catch unreachable;
+        if (self.pins_are_unread and self.count() > 0) self.message = "The pins can't be read.";
     }
 
     pub fn init(self: *Ssh, io: std.Io, places: Places) void {
@@ -265,6 +277,10 @@ pub const Ssh = struct {
         self.pinned.toggle(kept.slice());
         self.rearrange(kept.slice());
         if (self.pins_path_len == 0) return;
+        if (self.pins_are_unread) {
+            self.message = "Not saved. The pins can't be read.";
+            return;
+        }
         pins.save(self.io, self.pins_path[0..self.pins_path_len], &self.pinned) catch {
             self.message = "The pins couldn't be saved.";
         };
@@ -476,6 +492,34 @@ test "the sample lists its pins first, and P keeps the same host selected" {
     _ = ssh.handleKey(letterKey('p'));
     try std.testing.expectEqualStrings("Media", ssh.hostAt(ssh.selected).name.slice());
     try std.testing.expectEqualStrings("Build Archive Media Notes Studio Tunnel Weather Workshop", names(ssh, &buffer));
+}
+
+test "pins that can't be read stay on the disk, and count again once they can be" {
+    const io = std.testing.io;
+    var scratch: Scratch = undefined;
+    try scratch.init();
+    defer scratch.directory.cleanup();
+    const long: [16 * 1024]u8 = @splat('#');
+    try scratch.directory.dir.writeFile(io, .{ .sub_path = "pins", .data = &long });
+    const ssh = &test_ssh;
+    ssh.init(io, scratch.places());
+    try std.testing.expectEqualStrings("The pins can't be read.", ssh.message.?);
+    _ = ssh.handleKey(letterKey('p'));
+    try std.testing.expectEqualStrings("Not saved. The pins can't be read.", ssh.message.?);
+    try std.testing.expectEqual(1, ssh.pinned_count);
+    try std.testing.expectEqual(long.len, (try scratch.directory.dir.statFile(io, "pins", .{})).size);
+    // Back in front, the pin that is only known here is still there.
+    ssh.focused(true);
+    try std.testing.expectEqual(1, ssh.pinned_count);
+    try scratch.directory.dir.writeFile(io, .{ .sub_path = "pins", .data = "Workshop\nMedia\n" });
+    ssh.focused(true);
+    try std.testing.expectEqual(2, ssh.pinned_count);
+    ssh.selected = ssh.count() - 1;
+    _ = ssh.handleKey(letterKey('p'));
+    try std.testing.expectEqual(null, ssh.message);
+    var text: [256]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, try scratch.directory.dir.readFile(io, "pins", &text), "\nWorkshop\nMedia\n") != null);
+    try std.testing.expectEqual(3, ssh.pinned_count);
 }
 
 test "the sample's own pins file puts Workshop and Media first" {
@@ -739,7 +783,7 @@ test "thousands of random keys keep every rule" {
         }
         if (step % 500 == 0) {
             // What is saved is what is shown, as when the app opens again.
-            const saved = pins.load(std.testing.io, scratch.pins[0..scratch.pins_len]);
+            const saved = try pins.load(std.testing.io, scratch.pins[0..scratch.pins_len]);
             try std.testing.expectEqual(ssh.pinned.count, saved.count);
             var environment: kit.Environment = .init();
             const before = ssh.selected;

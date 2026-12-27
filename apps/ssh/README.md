@@ -68,6 +68,7 @@ With more computers a message says how many are shown. A longer name is left out
 - **The configuration is missing, empty or cannot be read:** The screen says which of these it is.
 - **Terminal is not beside the app:** `Terminal isn't installed.`
 - **The pins cannot be saved:** `The pins couldn't be saved.` They count until the files are read again.
+- **The pins are there but cannot be read,** or are longer than the app writes: `The pins can't be read.` The app keeps the pins that it knows, and writes nothing until it can read the file. It tries again when it comes to the front.
 - **The connection fails:** Terminal keeps the message of `ssh` until a key.
 
 ## Run and Test

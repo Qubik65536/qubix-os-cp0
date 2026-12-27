@@ -61,11 +61,12 @@ pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const 
     return kit.paths.config(environment, "ssh-pins", buffer);
 }
 
-/// Reads the pins. A missing or unreadable file has none.
-pub fn load(io: std.Io, file_path: []const u8) Pins {
-    var buffer: [max_file_size]u8 = undefined;
-    const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
-    return .parse(text);
+/// Reads the pins. A missing file has none. One that is longer than the app writes isn't read whole, and a
+/// save would cut its end off, so that is an error too.
+pub fn load(io: std.Io, file_path: []const u8) !Pins {
+    var buffer: [max_file_size + 1]u8 = undefined;
+    const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+    return if (text.len <= max_file_size) .parse(text) else error.FileTooBig;
 }
 
 /// Replaces the file in one step, so that a failed save leaves the old one whole.
@@ -92,12 +93,12 @@ test "the pins file is saved and read back, in a folder made for it" {
     defer directory.cleanup();
     var path_buffer: [256]u8 = undefined;
     const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/config/qubix/ssh-pins", .{directory.sub_path});
-    try std.testing.expectEqual(0, load(io, file_path).count);
+    try std.testing.expectEqual(0, (try load(io, file_path)).count);
     var pins: Pins = .{};
     pins.toggle("build");
     pins.toggle("archive");
     try save(io, file_path, &pins);
-    const read = load(io, file_path);
+    const read = try load(io, file_path);
     try std.testing.expectEqual(2, read.count);
     try std.testing.expectEqualStrings("archive", read.names[1].slice());
 }
