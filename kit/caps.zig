@@ -39,8 +39,8 @@ pub const Item = union(enum) {
     /// A switch of the board, such as ext_5v_out, by its name in the LED class.
     switched: struct { name: []const u8, on: bool = true, optional: bool = false },
     /// A pin of the header, and its state as the program pinctrl says it, such as "op dh": an
-    /// output that drives high. Without a state the chip's own driver sets the pin, and it is only put back.
-    pin: struct { number: []const u8, state: ?[]const u8 },
+    /// output that drives high. With an empty state the chip's own driver sets the pin, and it is only put back.
+    pin: struct { number: []const u8, state: []const u8 },
     /// A device tree overlay, and the device that is there once it is loaded.
     overlay: struct { name: []const u8, device: []const u8 },
 
@@ -51,7 +51,7 @@ pub const Item = union(enum) {
     /// Pin 1 of the header, GPIO26, which is POWER_EN of the caps that have one.
     pub const enable_pin: Item = .{ .pin = .{ .number = "26", .state = "op dh" } };
     /// The same pin where it is the reset of a chip, for the driver of that chip.
-    pub const reset_pin: Item = .{ .pin = .{ .number = enable_pin.pin.number, .state = null } };
+    pub const reset_pin: Item = .{ .pin = .{ .number = enable_pin.pin.number, .state = "" } };
 
     /// Whether the chips of a cap need it for as long as the cap has 5 V.
     fn followsPower(self: Item) bool {
@@ -195,7 +195,7 @@ const Board = struct {
     fn wanted(item: Item) ?[]const u8 {
         return switch (item) {
             .switched => |one| if (one.on) "1" else "0",
-            .pin => |one| one.state,
+            .pin => |one| if (one.state.len == 0) null else one.state,
             .overlay => "loaded",
         };
     }
