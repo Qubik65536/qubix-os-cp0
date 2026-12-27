@@ -501,6 +501,8 @@ pub fn without_own_files(command: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Only the tests with a shell script as the app need it.
+    #[cfg(unix)]
     use crate::test_files;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
