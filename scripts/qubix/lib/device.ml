@@ -243,31 +243,35 @@ let screenshot_png frame =
 
 let no_adb = "adb isn't on this computer's PATH. It is part of Android's SDK Platform-Tools; on macOS, brew install --cask android-platform-tools installs it."
 
-(* Runs adb and returns its standard output; stdin, when given, goes to the command. *)
-let adb ?input arguments =
+(* Runs adb and returns its standard output, and whether it ended well; stdin, when given, goes to the command. *)
+let run_adb ?input arguments =
   match Unix.open_process_args "adb" (Array.of_list ("adb" :: arguments)) with
   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error no_adb
   | output, into -> (
       set_binary_mode_in output true;
-      Option.iter (Out_channel.output_string into) input;
-      close_out into;
+      (* One that ends before it has read all, as without its device, says why itself. *)
+      (try Option.iter (Out_channel.output_string into) input with Sys_error _ -> ());
+      close_out_noerr into;
       let text = In_channel.input_all output in
       match Unix.close_process (output, into) with
-      | Unix.WEXITED 0 -> Ok text
+      | Unix.WEXITED 0 -> Ok (text, true)
       | Unix.WEXITED 127 when text = "" -> Error no_adb
-      | _ -> Error ("adb " ^ String.concat " " arguments ^ " failed" ^ if text = "" then "." else ":\n" ^ String.trim text))
+      | _ -> Ok (text, false))
 
-(* Whether adb devices lists one device to use, or what to do about it. adb itself uses the one
-   that ANDROID_SERIAL names. *)
+let failure arguments text = Error ("adb " ^ String.concat " " arguments ^ " failed" ^ if text = "" then "." else ":\n" ^ String.trim text)
+
+(* The serial numbers of adb devices, each with its state. *)
+let listed_devices text =
+  List.filter_map
+    (fun line -> match String.split_on_char '\t' (String.trim line) with [ serial; state ] -> Some (serial, state) | _ -> None)
+    (String.split_on_char '\n' text)
+
+(* The serial number of the one device to use, or what to do about it. *)
 let parse_devices ~serial text =
-  let listed =
-    List.filter_map
-      (fun line -> match String.split_on_char '\t' (String.trim line) with [ serial; state ] -> Some (serial, state) | _ -> None)
-      (String.split_on_char '\n' text)
-  in
+  let listed = listed_devices text in
   let listed = match serial with Some serial -> List.filter (fun (name, _) -> name = serial) listed | None -> listed in
   match (listed, serial) with
-  | [ (_, "device") ], _ -> Ok ()
+  | [ (name, "device") ], _ -> Ok name
   | [ (_, state) ], _ -> Error (Printf.sprintf "The device is on ADB, but adb calls it %s. Unplug it, plug it in again and check adb devices." state)
   | [], Some serial -> Error (Printf.sprintf "ANDROID_SERIAL names %s, which isn't on ADB. Check adb devices." serial)
   | [], None -> Error "There is no device on ADB. Set the side switch to Slave, connect the right USB-C port, switch ADB on in the Settings of the device, and check adb devices."
@@ -277,10 +281,28 @@ let parse_devices ~serial text =
            (String.concat ", " (List.map fst listed))
            (fst (List.hd listed)))
 
+(* The serial number of the device that a command is for. A command asks once and names it in every call of adb, as another
+   device may be connected during a build. *)
 let connected () =
-  let* listed = adb [ "devices" ] in
+  let arguments = [ "devices" ] in
+  let* listed, ended_well = run_adb arguments in
   let serial = match Sys.getenv_opt "ANDROID_SERIAL" with Some "" -> None | serial -> serial in
-  parse_devices ~serial listed
+  if ended_well then parse_devices ~serial listed else failure arguments listed
+
+(* Why adb failed: the device went away, or what adb says. *)
+let failure_on ~serial arguments text =
+  match run_adb [ "devices" ] with
+  | Ok (listed, true) when List.assoc_opt serial (listed_devices listed) <> Some "device" ->
+      Error
+        (Printf.sprintf
+           "The device %s isn't on ADB any more, so the command stopped there. Nothing went to another device. Connect it, check adb devices, and run the command again."
+           serial)
+  | _ -> failure arguments text
+
+(* Runs adb for one device and returns its standard output. *)
+let adb ?input ~serial arguments =
+  let* text, ended_well = run_adb ?input ("-s" :: serial :: arguments) in
+  if ended_well then Ok text else failure_on ~serial arguments text
 
 (* The script says so when it can't tell whose session is meant. *)
 let understood answer =
@@ -291,15 +313,18 @@ let understood answer =
            (String.concat " and " users))
   | _ -> Ok answer
 
+(* What a command of the script answers. *)
+let answer ?input ~serial arguments =
+  let* text, ended_well = run_adb ?input ("-s" :: serial :: arguments) in
+  let* understood = understood (String.trim text) in
+  if ended_well then Ok understood else failure_on ~serial arguments text
+
 (* Runs a command of the script on the device, also when the script there is of an older push. The device's shell reads
    the arguments, so each is quoted. *)
-let on_device arguments =
-  let* answer = adb ~input:script ([ "shell"; "sh"; "-s"; "--" ] @ List.map Filename.quote arguments) in
-  understood (String.trim answer)
+let on_device ~serial arguments = answer ~input:script ~serial ([ "shell"; "sh"; "-s"; "--" ] @ List.map Filename.quote arguments)
 
-let where () =
-  let* () = connected () in
-  let* answer = on_device [ "where" ] in
+let where ~serial =
+  let* answer = on_device ~serial [ "where" ] in
   parse_where answer
 
 let folder home = home ^ "/qubix-dev"
@@ -356,21 +381,21 @@ type sent = { target : target; running : bool; over_link : bool }
 (* Sends a built app into a folder of its own in ~/qubix-dev, and moves it into [apps], the apps folder of the Qubix OS
    that was chosen before. The device chooses again just before that, and refuses if it comes to another one.
    [test_copy]: push opens the app there next. *)
-let send_app ?(test_copy = false) ~apps name files =
-  let* incoming = on_device [ "receive" ] in
+let send_app ?(test_copy = false) ~serial ~apps name files =
+  let* incoming = on_device ~serial [ "receive" ] in
   let sent =
     List.fold_left
       (fun result (file, there) ->
         let* () = result in
-        adb [ "push"; file; incoming ^ "/" ^ there ] |> Result.map ignore)
+        adb ~serial [ "push"; file; incoming ^ "/" ^ there ] |> Result.map ignore)
       (Ok ()) files
   in
   match sent with
   | Error message ->
-      let _ = adb [ "shell"; "rm"; "-rf"; Filename.quote incoming ] in
+      let _ = adb ~serial [ "shell"; "rm"; "-rf"; Filename.quote incoming ] in
       Error message
   | Ok () -> (
-      let* answer = on_device ([ "add"; name; incoming; apps ] @ if test_copy then [ "test-copy" ] else []) in
+      let* answer = on_device ~serial ([ "add"; name; incoming; apps ] @ if test_copy then [ "test-copy" ] else []) in
       match String.split_on_char ' ' answer with
       | [ "changed" ] ->
           Error
@@ -394,8 +419,8 @@ let no_qubix = "Qubix isn't on the device yet. Install the package, or send a te
 let install ~root ~cwd argument =
   let* ((folder, conf, _) as app) = open_app ~root ~cwd argument in
   let* () = Commands.check_name ~root folder conf in
-  let* () = connected () in
-  let* state = on_device [ "state"; conf.App.name ] in
+  let* serial = connected () in
+  let* state = on_device ~serial [ "state"; conf.App.name ] in
   let* apps =
     match first_words 2 state with
     | [ "ready"; _; apps ] -> Ok apps
@@ -404,7 +429,7 @@ let install ~root ~cwd argument =
     | _ -> unexpected state
   in
   let* files = build_app app in
-  let* sent = send_app ~apps conf.name files in
+  let* sent = send_app ~serial ~apps conf.name files in
   Ok
     (Printf.sprintf "Installed %s on the device, in %s. " conf.name (target_name sent.target)
     ^ (match sent with
@@ -416,8 +441,8 @@ let install ~root ~cwd argument =
 let uninstall name =
   if not (App.valid_name name) then Error (name ^ " isn't an app name.")
   else
-    let* () = connected () in
-    let* answer = on_device [ "remove"; name ] in
+    let* serial = connected () in
+    let* answer = on_device ~serial [ "remove"; name ] in
     match String.split_on_char ' ' answer with
     | [ ("removed" | "link") as what; target ] when target_of target <> None ->
         Ok
@@ -430,8 +455,8 @@ let uninstall name =
 
 (* The apps installed on the device: in which Qubix OS, in which folder, and their names. *)
 let apps () =
-  let* () = connected () in
-  let* answer = on_device [ "apps" ] in
+  let* serial = connected () in
+  let* answer = on_device ~serial [ "apps" ] in
   match String.split_on_char '\n' answer with
   | first :: names -> (
       match first_words 1 first with
@@ -442,7 +467,8 @@ let apps () =
 (* Builds, sends and opens Qubix. [app] is opened at start when given: a built-in app by its
    name, or an app of one's own, as for ./qubix run. *)
 let push ~root ~cwd app =
-  let* user, home = where () in
+  let* serial = connected () in
+  let* user, home = where ~serial in
   let* prefix = build ~root in
   let dir = folder home in
   let* app, files =
@@ -455,41 +481,40 @@ let push ~root ~cwd app =
     | None -> Ok ("", [])
   in
   (* The builds take minutes, in which another user may have got the screen. *)
-  let* now = where () in
+  let* now = where ~serial in
   let* () =
     if now = (user, home) then Ok ()
     else Error (Printf.sprintf "The screen of the device was %s's before the build, and is %s's now. Nothing was sent. Run the command again." user (fst now))
   in
-  let* _ = adb [ "shell"; "mkdir"; "-p"; dir; "&&"; "chmod"; "go-w"; dir ] in
+  let* _ = adb ~serial [ "shell"; "mkdir"; "-p"; dir; "&&"; "chmod"; "go-w"; dir ] in
   let local = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-device-%d.sh" (Unix.getpid ())) in
   Files.write local script;
-  let sent = adb [ "push"; local; dir ^ "/device.sh" ] in
+  let sent = adb ~serial [ "push"; local; dir ^ "/device.sh" ] in
   Sys.remove local;
   let* _ = sent in
-  let* _ = adb [ "push"; "--sync"; Filename.concat prefix "bin"; dir ] in
+  let* _ = adb ~serial [ "push"; "--sync"; Filename.concat prefix "bin"; dir ] in
   (* A build without Rust leaves out some apps. ADB deletes nothing, so those of the last push would still be there. *)
   let left_out = List.filter (fun name -> not (Sys.file_exists (List.fold_left Filename.concat prefix [ "bin"; "qubix-" ^ name ]))) (App.names_of_system ~root) in
-  let* _ = if left_out = [] then Ok "" else adb ([ "shell"; "rm"; "-f" ] @ List.map (fun name -> Filename.quote (dir ^ "/bin/qubix-" ^ name)) left_out) in
-  let* _ = adb [ "shell"; "chown"; "-R"; user ^ ":"; dir ] in
-  let* () = if files = [] then Ok () else send_app ~test_copy:true ~apps:(dir ^ "/home/.local/share/qubix/apps") app files |> Result.map ignore in
-  let* said = adb [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
-  let* _ = understood (String.trim said) in
+  let* _ = if left_out = [] then Ok "" else adb ~serial ([ "shell"; "rm"; "-f" ] @ List.map (fun name -> Filename.quote (dir ^ "/bin/qubix-" ^ name)) left_out) in
+  let* _ = adb ~serial [ "shell"; "chown"; "-R"; user ^ ":"; dir ] in
+  let* () = if files = [] then Ok () else send_app ~test_copy:true ~serial ~apps:(dir ^ "/home/.local/share/qubix/apps") app files |> Result.map ignore in
+  let* _ = answer ~serial [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
   Ok "A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back."
 
 (* Copies the package to the device and installs it there. apt skips a package whose version is
    installed already, also when its content is new, unless it is told to reinstall. *)
-let install_package path =
+let install_package ~serial path =
   (* A folder of its own, so that two installations at once don't mix. apt reads the package as a user of its own. *)
-  let* folder = adb [ "shell"; "mktemp"; "-d"; "/tmp/qubix-package.XXXXXX" ] |> Result.map String.trim in
-  let* _ = adb [ "shell"; "chmod"; "755"; folder ] in
+  let* folder = adb ~serial [ "shell"; "mktemp"; "-d"; "/tmp/qubix-package.XXXXXX" ] |> Result.map String.trim in
+  let* _ = adb ~serial [ "shell"; "chmod"; "755"; folder ] in
   let there = folder ^ "/" ^ Filename.basename path in
-  let sent = adb [ "push"; path; there ] in
+  let sent = adb ~serial [ "push"; path; there ] in
   (* ADB names a folder for temporary files that the device may not have. *)
   let installed =
     let* _ = sent in
-    adb [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--no-remove"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ]
+    adb ~serial [ "shell"; "TMPDIR=/tmp"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--no-remove"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ]
   in
-  let _ = adb [ "shell"; "rm"; "-rf"; folder ] in
+  let _ = adb ~serial [ "shell"; "rm"; "-rf"; folder ] in
   let* said = installed in
   let notes = List.filter (String.starts_with ~prefix:"Restart the device once") (String.split_on_char '\n' said) in
   Ok
@@ -498,9 +523,9 @@ let install_package path =
 
 (* Makes the package and installs it. The device is asked first, as the build takes minutes. *)
 let package ~root =
-  let* () = connected () in
+  let* serial = connected () in
   let* path = Package.make ~root in
-  install_package path
+  install_package ~serial path
 
 (* The keyboard's event file. Writing input events into it, as root, reaches every program that
    reads the keyboard, as if the keys were pressed. *)
@@ -585,28 +610,30 @@ let key ?(any = false) arguments =
   in
   if presses = [] then Error "./qubix key needs keys, such as h i enter."
   else
-    let* () = connected () in
+    let* serial = connected () in
     (* Keys reach whatever reads the keyboard. Without Qubix in front they would drive the stock
        launcher, so they go only to Qubix unless --any says otherwise. *)
-    let* running = adb [ "shell"; "pgrep -x qubix-system >/dev/null && echo yes || echo no" ] in
+    let* running = adb ~serial [ "shell"; "pgrep -x qubix-system >/dev/null && echo yes || echo no" ] in
     if String.trim running <> "yes" && not any then Error "Qubix isn't running on the device, so the keys would go to the stock launcher. Run ./qubix push first, or add --any."
-    else adb ~input:(key_script presses) [ "shell"; "sh"; "-s" ] |> Result.map ignore
+    else adb ~input:(key_script presses) ~serial [ "shell"; "sh"; "-s" ] |> Result.map ignore
 
 let stop () =
-  let* _ = where () in
-  on_device [ "stop" ]
+  let* serial = connected () in
+  let* _ = where ~serial in
+  on_device ~serial [ "stop" ]
 
 (* Of the installed Qubix OS while that runs, or else of the test copy. *)
 let log () =
-  let* _ = where () in
-  let* text = on_device [ "log" ] in
+  let* serial = connected () in
+  let* _ = where ~serial in
+  let* text = on_device ~serial [ "log" ] in
   if text = "missing" then Error no_qubix else Ok (text ^ "\n")
 
 (* Saves what the display shows. Without a path it goes into the temporary folder, so a picture
    that may show private details never lands in the repository by accident. *)
 let screenshot path =
-  let* () = connected () in
-  let* frame = adb [ "exec-out"; "head"; "-c"; string_of_int frame_size; "/dev/fb_lcd" ] in
+  let* serial = connected () in
+  let* frame = adb ~serial [ "exec-out"; "head"; "-c"; string_of_int frame_size; "/dev/fb_lcd" ] in
   let* png = screenshot_png frame in
   let path =
     match path with

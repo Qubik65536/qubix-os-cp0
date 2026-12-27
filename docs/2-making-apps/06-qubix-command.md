@@ -190,6 +190,8 @@ Uninstalled my-app from the device, from the installed Qubix OS. A running Home 
 - **Languages.** Zig, C++ and Rust apps run on the device. OCaml apps have no build for it yet.
 - **Built-in apps** come with Qubix OS, so `install` refuses them. To try a change to Calculator, use
   `./qubix run calculator` or `./qubix push calculator`.
+- **Another device.** A command stays with the device that it found at its start, also after a long build. If you unplug that one, the command stops
+  and says so. It never goes on with another device: run it again for that one.
 - **Several users.** The device's user is the one whose program has the screen. If nobody has it, it is the only one with a session. If two could be
   meant, the command stops and says so.
 
@@ -397,7 +399,7 @@ Commands that you type in Terminal still see the user's own home folder in `$HOM
 | Variable | What It Changes |
 | --- | --- |
 | `QUBIX_APPS` | It names the folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. Empty is the same as not set. |
-| `ANDROID_SERIAL` | It says which device `adb` uses when there are several. |
+| `ANDROID_SERIAL` | It says which device a command uses when there are several, by its name in `adb devices`. |
 | `QUBIX_HOME` | It gives the apps in the emulator another home folder. |
 | `QUBIX_SETUP` | It names the file that remembers the greeting and the tour. The emulator shows them only when it is set. |
 
@@ -444,6 +446,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `There is no device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
 | `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
 | `More than one device is on ADB: …` | Unplug the other one, such as a phone, or name the CardputerZero: `ANDROID_SERIAL=<serial> ./qubix push`. |
+| `The device … isn't on ADB any more, …` | Its cable was pulled, or it restarts. Check `adb devices`, and run the command again. If you connected another device meanwhile, it got nothing. |
 | `ffplay isn't on this computer's PATH, …` | [Install FFmpeg](#the-live-screen). The same goes for `ffmpeg`. |
 | `The screen of the device has a layout that ./qubix mirror doesn't know: …` | The driver of the display gives its pixels in another way than that of the CardputerZero. Check that `ANDROID_SERIAL` names the right device. |
 | `The device can't send its screen: …` | Read what comes after it. The device needs `python3`, which its system has, and ADB a user who may read `/dev/fb0`. |

@@ -654,6 +654,7 @@ let guide () =
       "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
       "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
       "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
+      " isn't on ADB any more, ";
     ]
 
 let device () =
@@ -688,14 +689,23 @@ let device () =
 let fake_programs =
   [
     ( "adb",
-      {|case "$1" in
+      {|if [ "$1" = -s ]; then
+  # As adb itself: it knows only what is connected. What a device gets is written down with its name.
+  serial=$2; shift 2
+  echo "$serial $1" >>"$FAKE/called"
+  grep -q "^$serial	device$" "$FAKE/devices" || { echo "adb: device '$serial' not found" >&2; exit 1; }
+elif [ "$1" != devices ]; then echo "nobody $1" >>"$FAKE/called"; fi
+case "$1" in
 devices) printf 'List of devices attached\n'; cat "$FAKE/devices" ;;
 shell) shift; echo "$*" >>"$FAKE/calls"; exec sh -c "$*" ;;
-push) [ "$2" != --sync ] || { cp -R "$3" "$4"; exit; }; [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
+push) if [ -e "$FAKE/leaves" ]; then rm "$FAKE/leaves"; : >"$FAKE/devices"; exit 1; fi
+  [ "$2" != --sync ] || { cp -R "$3" "$4"; exit; }; [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
+exec-out) head -c 108800 /dev/zero ;;
 *) exit 1 ;;
 esac|} );
-    (* The test copy may start or end during a build. *)
+    (* The test copy may start or end during a build, and another device may take the place of the first. *)
     ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet
+if [ -e "$FAKE/swap" ]; then mv "$FAKE/swap" "$FAKE/devices"; fi
 if [ -e "$FAKE/ends" ]; then rm "$FAKE/ends" "$FAKE/running"; fi|});
     (* macOS has no flock. *)
     ("flock", {|[ "$1" = 9 ]|});
@@ -807,7 +817,8 @@ let device_apps () =
   Sys.remove (at [ "stuck" ]);
 
   (* Two at once: each has a folder of its own. One that was interrupted goes after an hour. *)
-  let receive () = Device.on_device [ "receive" ] |> Result.get_ok in
+  let serial = "one" in
+  let receive () = Device.on_device ~serial [ "receive" ] |> Result.get_ok in
   let first = receive () and second = receive () in
   check "a folder for each" (first <> second && Sys.is_directory first && Sys.is_directory second);
   Unix.utimes first 1. 1.;
@@ -879,7 +890,7 @@ let device_apps () =
   Files.write (at (apps_there @ [ "notes"; "notes.txt" ])) "mine";
   is "a folder that isn't the app" "apps/notes on the device isn't the app notes" (Device.uninstall "notes");
   app "notes" "zig";
-  is "and an install" "isn't the app notes" (Device.send_app ~apps:(at apps_there) "notes" [ (at [ "apps"; "pet"; "icon.txt" ], "app"); (at [ "apps"; "notes"; "app.conf" ], "app.conf") ] |> Result.map (fun _ -> ""));
+  is "and an install" "isn't the app notes" (Device.send_app ~serial ~apps:(at apps_there) "notes" [ (at [ "apps"; "pet"; "icon.txt" ], "app"); (at [ "apps"; "notes"; "app.conf" ], "app.conf") ] |> Result.map (fun _ -> ""));
   check "it is still there" (Files.read (at (apps_there @ [ "notes"; "notes.txt" ])) = "mine");
   Files.remove (at (apps_there @ [ "notes" ]));
   Files.make_folder (at [ "linked" ]);
@@ -904,6 +915,43 @@ let device_apps () =
   is "a path isn't a name" "error: ../bin isn't an app name." (Device.uninstall "../bin");
   is "none left" "[]" (installed ());
 
+  (* Another device takes the place of the only one during a build. It gets nothing, and the command says so. *)
+  let gone = "error: The device one isn't on ADB any more, so the command stopped there. Nothing went to another device." in
+  let called () = List.sort_uniq compare (List.map (fun line -> List.hd (String.split_on_char ' ' line)) (String.split_on_char '\n' (String.trim (Files.read (at [ "called" ]))))) in
+  let swapped label act =
+    devices "one\tdevice\n";
+    Files.write (at [ "swap" ]) "two\tdevice\n";
+    Files.write (at [ "called" ]) "";
+    is label gone (act ());
+    check (label ^ ": it was swapped") (Files.read (at [ "devices" ]) = "two\tdevice\n");
+    check (label ^ ": the other one gets nothing") (called () = [ "one" ])
+  in
+  swapped "a swap" (fun () -> install "pet");
+  swapped "a swap during a push" (fun () -> Device.push ~root:fake ~cwd:fake None);
+  Unix.putenv "ANDROID_SERIAL" "one";
+  swapped "a swap of a chosen device" (fun () -> install "pet");
+  Unix.putenv "ANDROID_SERIAL" "";
+  is "a package after a swap" gone (Device.install_package ~serial "nothing.deb");
+  devices "one\tdevice\n";
+  Files.write (at [ "leaves" ]) "";
+  is "a cable that is pulled while a file goes" gone (install "pet");
+  devices "one\toffline\n";
+  is "a device that doesn't answer" gone (Device.on_device ~serial [ "where" ]);
+  (* With several devices every command stays with the one that was chosen. *)
+  devices "two\tdevice\none\tdevice\n";
+  Unix.putenv "ANDROID_SERIAL" "one";
+  Files.write (at [ "called" ]) "";
+  let picture = at [ "picture.png" ] in
+  is "a chosen device gets the app" "Installed pet on the device" (install "pet");
+  is "it lists its apps" "[pet]" (installed ());
+  is "it loses the app" "Uninstalled pet" (Device.uninstall "pet");
+  is "its screenshot" picture (Device.screenshot (Some picture));
+  is "its keys" "Qubix isn't running on the device" (Device.key [ "a" ] |> Result.map (fun () -> ""));
+  is "its log, which isn't there" "error: " (Device.log ());
+  check "no other one is asked" (called () = [ "one" ]);
+  Unix.putenv "ANDROID_SERIAL" "";
+  devices "one\tdevice\n";
+
   (* With the package installed, the test copy gets the apps only while it runs. *)
   Files.make_folder (at [ "package" ]);
   List.iter
@@ -920,7 +968,7 @@ let device_apps () =
   is "with the package" "in the installed Qubix OS. Home shows it after the built-in pages when Qubix OS starts: choose the Qubix tile" (install "pet");
   check "it goes to the installed one" (Files.read (at own) = "new\n");
   Files.remove (at there);
-  check "a push takes it along" (Device.send_app ~test_copy:true ~apps:(at apps_there) "pet" [ (at [ "apps"; "pet"; "app.conf" ], "app"); (at [ "apps"; "pet"; "app.conf" ], "app.conf") ] = Ok { Device.target = Test_copy; running = false; over_link = false });
+  check "a push takes it along" (Device.send_app ~test_copy:true ~serial ~apps:(at apps_there) "pet" [ (at [ "apps"; "pet"; "app.conf" ], "app"); (at [ "apps"; "pet"; "app.conf" ], "app.conf") ] = Ok { Device.target = Test_copy; running = false; over_link = false });
   check "to the test copy" (Sys.file_exists (at (there @ [ "app" ])));
   Files.write (at [ "installed-running" ]) "";
   is "while the installed one runs" "open any app and leave it" (install "pet");
@@ -940,11 +988,11 @@ let device_apps () =
   check "an installed app stays" (Sys.file_exists (at (there @ [ "app" ])));
   let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
   Files.write deb "package";
-  is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package deb);
+  is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package ~serial deb);
   check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
   check "its copy on the device is gone" (not (Array.exists (fun name -> String.starts_with ~prefix:"qubix-package." name && Sys.file_exists ("/tmp/" ^ name ^ "/" ^ Filename.basename deb)) (Sys.readdir "/tmp")));
   Files.write (at [ "refuse" ]) "";
-  is "a package that apt refuses" "E: held" (Device.install_package deb);
+  is "a package that apt refuses" "E: held" (Device.install_package ~serial deb);
   Files.remove (at [ "user"; "qubix-dev" ]);
   is "without any push" "Installed pet on the device" (install "pet");
   check "no folder of a push is left" (not (Sys.file_exists (at [ "user"; "qubix-dev" ])));
@@ -1696,6 +1744,7 @@ let mirror_programs =
     ( "adb",
       system
       ^ {|echo $$ >"$FAKE/adb"
+if [ "$1" = -s ]; then echo "$2" >"$FAKE/serial"; shift 2; fi
 case "$1" in
 devices) printf 'List of devices attached\none\tdevice\n' ;;
 exec-out) shift; rm -f "$FAKE/cable"; mkfifo "$FAKE/cable"
@@ -1781,6 +1830,7 @@ let mirroring () =
       List.iter (fun part -> check ("ffplay gets " ^ part) (Str_find.contains (read "window") part))
         [ "-pixel_format rgb565le"; "-video_size 2x2"; "scale=iw*3:ih*3:flags=neighbor"; "-autoexit" ];
       check "nothing is recorded" (not (Sys.file_exists (at [ "ffmpeg" ])));
+      check "the device is named" (read "serial" = "one\n");
 
       begin_anew ~sends:(heading ^ frame ^ frame ^ frame) ();
       is "the device goes" [ "error: The device sends nothing any more."; "Saved " ^ at [ "home.mp4" ] ] (mirror ~record:"home.mp4" ());

@@ -252,7 +252,7 @@ let clean_up ~adb ~source ~sinks ~stopped =
     sinks
 
 (* Shows and records until something ends it. Returns why, and whether there is a recording. *)
-let stream ~program ~path ~shows ~scale ~fps ~stopped =
+let stream ~serial ~program ~path ~shows ~scale ~fps ~stopped =
   let from_adb, adb_out = Unix.pipe ~cloexec:true () in
   let command = Printf.sprintf "exec python3 -c %s %d" (Filename.quote program) fps in
   let adb =
@@ -260,7 +260,7 @@ let stream ~program ~path ~shows ~scale ~fps ~stopped =
       ~finally:(fun () -> Unix.close adb_out)
       (fun () ->
         let nothing = Unix.openfile Filename.null [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
-        Fun.protect ~finally:(fun () -> Unix.close nothing) (fun () -> start [ "adb"; "exec-out"; command ] ~input:nothing ~output:adb_out))
+        Fun.protect ~finally:(fun () -> Unix.close nothing) (fun () -> start [ "adb"; "-s"; serial; "exec-out"; command ] ~input:nothing ~output:adb_out))
   in
   let sinks = ref [] and count = ref 0 in
   let ending =
@@ -312,9 +312,9 @@ let until_stopped act =
 let run ?(program = program) ~cwd ~record ~scale ~fps () =
   let* path = match record with None -> Ok None | Some name -> Result.map Option.some (recording ~cwd name) in
   let* () = match missing ~records:(path <> None) ~has:is_on_path with Some message -> Error message | None -> Ok () in
-  let* () = Device.connected () in
+  let* serial = Device.connected () in
   let shows = is_on_path "ffplay" in
-  let ending, saved = until_stopped (fun stopped -> stream ~program ~path ~shows ~scale ~fps ~stopped) in
+  let ending, saved = until_stopped (fun stopped -> stream ~serial ~program ~path ~shows ~scale ~fps ~stopped) in
   let about_file =
     match (path, saved) with
     | _, Some path -> Some (Printf.sprintf "Saved %s." path)

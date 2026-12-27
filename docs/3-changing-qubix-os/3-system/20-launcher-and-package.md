@@ -149,6 +149,12 @@ script, `device.sh`, which is a text in [device.ml](../../../scripts/qubix/lib/d
 4. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, the script turns the light on if it was off, and starts the
    launcher from before.
 
+### One Device for the Whole Command
+
+A command asks `adb devices` once, and then gives the serial number to every call of `adb` with `-s`, also to those that clean up. A build takes minutes,
+in which someone may connect another device. When a call fails and the serial number isn't in `adb devices` any more, the command says so and stops.
+Two devices that give the same serial number can't be told apart in this way.
+
 ### Installing One App
 
 `./qubix install --device` first asks the device whether Qubix OS is there and whether the app comes with it, since a build takes
@@ -190,7 +196,7 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.
