@@ -60,7 +60,7 @@ add up to 1, and the sum is made a tenth quieter, so the mix never clips. The sa
 
 ### Playing
 
-While the app plays, a [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) comes every 20 ms. It writes samples until they are 60 ms ahead of the clock, so a change is heard almost at once. If the app falls behind, it skips to now. Before each piece it looks whether the pipe has room. A player that doesn't read, as with a busy device, gets nothing more until it does, and the keys go on working. The
+While the app plays, a [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) comes every 20 ms. It writes samples until they are 60 ms ahead of the clock, so a change is heard almost at once. On Linux the clock starts when the player takes the first samples, as the start of the player would else make every sound later. If the app falls behind, it skips to now. Before each piece it looks whether the pipe has room. A player that doesn't read, as with a busy device, gets nothing more until it does, and the keys go on working. The
 marker on the grid stands on the step that you hear: the clock less the delay of the player.
 
 [kit/audio.zig](../../kit/audio.zig) starts the player, `pacat` or `aplay` on Linux. `afplay` on macOS takes only files, so there the app writes clips of 16 seconds. Each has a new name, only you can read it, and it goes when the sound ends.

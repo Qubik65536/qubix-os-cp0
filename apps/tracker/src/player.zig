@@ -12,6 +12,8 @@ const Pattern = patterns.Pattern;
 /// How far a stream is written ahead of the clock. More than a tick, so that the player never
 /// runs dry; little, so that an edit is heard within a step.
 pub const lead_ms = 60;
+/// A player that takes nothing for this long is stuck, and the clock goes on without it.
+const longest_start_ms = 1000;
 /// How often the app wants a tick while it plays.
 pub const tick_ms = 20;
 /// The samples made at a time for a stream. A pipe with room takes them at once: that is 4 KB on
@@ -35,6 +37,10 @@ pub const Player = struct {
     elapsed_ms: u64 = 0,
     /// Samples handed to the output, counted from the start.
     written: u64 = 0,
+    /// The player has taken the first samples, or it was given up.
+    has_begun: bool = false,
+    /// How long it has been waited for.
+    waited_ms: u32 = 0,
 
     fn clock(self: *const Player) u64 {
         return samplesOf(self.elapsed_ms);
@@ -92,9 +98,19 @@ pub const Player = struct {
         self.playing = false;
     }
 
+    /// Whether the player still starts. The clock waits for it: else the sound stayed behind the steps on the screen for as
+    /// long as that took, and an edit came later too. Only Linux tells it.
+    fn isStarting(self: *Player, elapsed_ms: u32) bool {
+        if (self.has_begun) return false;
+        self.waited_ms += elapsed_ms;
+        const unread = if (self.output.command) |*command| command.unread() orelse 0 else 0;
+        self.has_begun = unread < self.written * 2 or self.waited_ms >= longest_start_ms;
+        return !self.has_begun;
+    }
+
     /// Time has passed.
     pub fn advance(self: *Player, pattern: *const Pattern, elapsed_ms: u32) void {
-        if (!self.playing) return;
+        if (!self.playing or self.isStarting(elapsed_ms)) return;
         self.elapsed_ms += elapsed_ms;
         self.feed(pattern);
     }
@@ -160,6 +176,19 @@ test "a player that doesn't read never makes the app wait" {
     try std.testing.expectEqual(null, player.output.problem);
     player.stop();
     try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - began < 5000);
+
+    // The clock waits for one that starts, where the system tells it.
+    player.output.stand_in = &.{ "/bin/sh", "-c", "sleep 0.5; exec cat > /dev/null" };
+    player.start(&pattern);
+    for (0..5) |_| player.advance(&pattern, tick_ms);
+    try std.testing.expectEqual(if (builtin.os.tag == .linux) 0 else samplesOf(5 * tick_ms), player.clock());
+    for (0..500) |_| {
+        if (player.clock() >= samplesOf(200) and player.written >= player.clock()) break;
+        io.sleep(.fromMilliseconds(10), .awake) catch {};
+        player.advance(&pattern, tick_ms);
+    }
+    try std.testing.expectEqual(player.clock() + samplesOf(lead_ms), player.written);
+    player.stop();
 
     // Once it reads on, the samples go on from now.
     player.output.stand_in = &.{ "/bin/sh", "-c", "sleep 0.3; exec cat > /dev/null" };
