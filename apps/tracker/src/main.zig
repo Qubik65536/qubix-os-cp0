@@ -17,7 +17,6 @@ const synth = @import("synth.zig");
 const wav = @import("wav.zig");
 
 var tracker: screen.Tracker = undefined;
-var clip_path: [1024]u8 = undefined;
 
 fn fail(comptime format: []const u8, arguments: anytype) noreturn {
     std.log.err(format, arguments);
@@ -41,9 +40,8 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const environment = init.environ_map;
     const home = kit.paths.home(environment);
-    const temporary = environment.get("TMPDIR") orelse "/tmp";
-    const clip = try std.fmt.bufPrint(&clip_path, "{s}/qubix-tracker.wav", .{std.mem.trimEnd(u8, temporary, "/")});
-    tracker.init(io, .init(io, environment, synth.rate, clip), home);
+    const temporary = std.mem.trimEnd(u8, environment.get("TMPDIR") orelse "/tmp", "/");
+    tracker.init(io, .init(io, environment, synth.rate, temporary), home);
 
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len > 1 and std.mem.eql(u8, arguments[1], "--export")) {

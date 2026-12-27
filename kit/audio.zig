@@ -300,6 +300,42 @@ pub const Kind = enum {
     clip,
 };
 
+/// A file with sound for a player that reads only files. Its name is new, and only this user can read it, so that no
+/// other file and no other copy of the app is in its way.
+pub const Clip = struct {
+    path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    path_length: usize = 0,
+
+    /// Where the file is, or nothing when there is none.
+    pub fn path(self: *const Clip) []const u8 {
+        return self.path_buffer[0..self.path_length];
+    }
+
+    /// Makes the empty file in a folder, instead of the one before. The caller closes it, and `remove` deletes it.
+    pub fn create(self: *Clip, io: std.Io, folder: []const u8) !std.Io.File {
+        self.remove(io);
+        while (true) {
+            var number: u64 = undefined;
+            io.random(std.mem.asBytes(&number));
+            const name = try std.fmt.bufPrint(&self.path_buffer, "{s}/.qubix-clip-{x:0>16}.wav", .{ if (folder.len > 0) folder else ".", number });
+            const file = std.Io.Dir.cwd().createFile(io, name, .{
+                .read = true,
+                .exclusive = true,
+                .permissions = if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file,
+            }) catch |err| if (err == error.PathAlreadyExists) continue else return err;
+            self.path_length = name.len;
+            return file;
+        }
+    }
+
+    /// Deletes the file. Doing it twice is harmless.
+    pub fn remove(self: *Clip, io: std.Io) void {
+        if (self.path_length == 0) return;
+        std.Io.Dir.cwd().deleteFile(io, self.path()) catch |err| std.log.info("can't delete {s}: {t}", .{ self.path(), err });
+        self.path_length = 0;
+    }
+};
+
 /// The buffer that aplay keeps, in microseconds: small, so that the sound follows the screen.
 const aplay_buffer_us = 50_000;
 
@@ -314,16 +350,18 @@ pub const Output = struct {
     choice: Choice = .auto,
     /// The tests play samples to a program of their own.
     stand_in: ?[]const []const u8 = null,
-    /// Where a clip goes, for a player that reads only files.
-    clip_path: []const u8 = "",
+    /// The folder for the clips, for a player that reads only files.
+    clip_folder: []const u8 = "",
+    /// The clip that plays.
+    clip: Clip = .{},
     running: ?Player = null,
     command: ?Command = null,
     /// Why there is no sound, for the screen.
     problem: ?[]const u8 = null,
 
     /// An output that QUBIX_AUDIO_OUT chooses. `open` or `playFile` starts the player.
-    pub fn init(io: std.Io, environment: *const Map, rate: u32, clip_path: []const u8) Output {
-        return .{ .io = io, .rate = rate, .choice = .parse(environment.get("QUBIX_AUDIO_OUT")), .clip_path = clip_path };
+    pub fn init(io: std.Io, environment: *const Map, rate: u32, clip_folder: []const u8) Output {
+        return .{ .io = io, .rate = rate, .choice = .parse(environment.get("QUBIX_AUDIO_OUT")), .clip_folder = clip_folder };
     }
 
     pub fn kind(self: *const Output) Kind {
@@ -362,23 +400,7 @@ pub const Output = struct {
     /// Starts a player: on the samples of its standard input, or on a file.
     fn start(self: *Output, player: Player, file: ?[]const u8) !Command {
         if (self.stand_in) |argv| return .start(self.io, argv, .{ .input = true, .output = false });
-        var rate_buffer: [16]u8 = undefined;
-        const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
-        var rate_option_buffer: [24]u8 = undefined;
-        const rate_option = std.fmt.bufPrint(&rate_option_buffer, "--rate={d}", .{self.rate}) catch unreachable;
-        var channels_buffer: [4]u8 = undefined;
-        const channels = std.fmt.bufPrint(&channels_buffer, "{d}", .{self.channels}) catch unreachable;
-        var channels_option_buffer: [16]u8 = undefined;
-        const channels_option = std.fmt.bufPrint(&channels_option_buffer, "--channels={d}", .{self.channels}) catch unreachable;
-        const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
-        const stream_argv: []const []const u8 = switch (player) {
-            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option },
-            .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", channels, buffer_option, "-" },
-            .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", channels, "-L", "-" },
-            // The smallest probe, so that it starts with the first samples.
-            .ffmpeg => &.{ "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", rate, "-ac", channels, "-i", "-", "-f", "audiotoolbox", "-" },
-            .afplay => return error.NoStream,
-        };
+        // First, as afplay plays files and has no command for a stream.
         if (file) |path| {
             const argv: []const []const u8 = switch (player) {
                 .pacat => &.{ "paplay", path },
@@ -389,7 +411,24 @@ pub const Output = struct {
             };
             return .start(self.io, argv, .{ .output = false });
         }
-        return .start(self.io, stream_argv, .{ .input = true, .output = false });
+        var rate_buffer: [16]u8 = undefined;
+        const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
+        var rate_option_buffer: [24]u8 = undefined;
+        const rate_option = std.fmt.bufPrint(&rate_option_buffer, "--rate={d}", .{self.rate}) catch unreachable;
+        var channels_buffer: [4]u8 = undefined;
+        const channels = std.fmt.bufPrint(&channels_buffer, "{d}", .{self.channels}) catch unreachable;
+        var channels_option_buffer: [16]u8 = undefined;
+        const channels_option = std.fmt.bufPrint(&channels_option_buffer, "--channels={d}", .{self.channels}) catch unreachable;
+        const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
+        const argv: []const []const u8 = switch (player) {
+            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option },
+            .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", channels, buffer_option, "-" },
+            .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", channels, "-L", "-" },
+            // The smallest probe, so that it starts with the first samples.
+            .ffmpeg => &.{ "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", rate, "-ac", channels, "-i", "-", "-f", "audiotoolbox", "-" },
+            .afplay => return error.NoStream,
+        };
+        return .start(self.io, argv, .{ .input = true, .output = false });
     }
 
     fn fail(self: *Output, problem: []const u8) void {
@@ -398,10 +437,11 @@ pub const Output = struct {
         self.problem = problem;
     }
 
-    /// Ends what is playing, at once.
+    /// Ends what is playing, at once, and deletes its clip.
     pub fn stop(self: *Output) void {
         if (self.command) |*command| command.stop();
         self.command = null;
+        self.clip.remove(self.io);
     }
 
     /// Finds a player for samples made as they play. A streaming one starts now; afplay
@@ -442,14 +482,20 @@ pub const Output = struct {
         }
     }
 
-    /// Writes samples to the clip file and plays it with afplay, instead of the last one.
+    fn writeClip(self: *Output, samples: []const i16) !void {
+        const file = try self.clip.create(self.io, self.clip_folder);
+        defer file.close(self.io);
+        try wav.writeTo(self.io, file, self.rate, samples);
+    }
+
+    /// Writes samples to a clip and plays it with afplay, instead of the last one.
     pub fn playClip(self: *Output, samples: []const i16) void {
         self.stop();
-        wav.writeFile(self.io, self.clip_path, self.rate, samples) catch |err| {
-            std.log.info("can't write {s}: {t}", .{ self.clip_path, err });
+        self.writeClip(samples) catch |err| {
+            std.log.info("can't write a clip in {s}: {t}", .{ self.clip_folder, err });
             return self.fail("The clip can't be saved.");
         };
-        self.command = self.start(.afplay, self.clip_path) catch |err| {
+        self.command = self.start(.afplay, self.clip.path()) catch |err| {
             std.log.info("can't start afplay: {t}", .{err});
             return self.fail("There is no audio player.");
         };
@@ -609,6 +655,109 @@ test "QUBIX_AUDIO_OUT chooses the player" {
     try std.testing.expectEqual(Choice.off, Choice.parse("none"));
     try std.testing.expectEqual(Choice{ .player = .aplay }, Choice.parse("aplay"));
     try std.testing.expectEqual(Choice.auto, Choice.parse("speakers"));
+}
+
+/// A folder with stand-ins for the players, which write down their words, as the only place where programs are.
+const TestPlayers = struct {
+    directory: std.testing.TmpDir,
+    path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined,
+    variable: [std.Io.Dir.max_path_bytes + 8]u8 = undefined,
+    variables: [1:null]?[*:0]const u8 = .{null},
+    threaded: std.Io.Threaded = undefined,
+
+    fn init(self: *TestPlayers, names: []const []const u8) !void {
+        self.* = .{ .directory = std.testing.tmpDir(.{ .iterate = true }) };
+        for (names) |name| try self.directory.dir.writeFile(std.testing.io, .{
+            .sub_path = name,
+            .data = "#!/bin/sh\nprintf '%s ' \"${0##*/}\" \"$@\" > \"${0%/*}/said\"\nexec /bin/sleep 9\n",
+            .flags = .{ .permissions = .executable_file },
+        });
+        self.variables[0] = try std.fmt.bufPrintSentinel(&self.variable, "PATH={s}", .{self.folder()}, 0);
+        self.threaded = .init(std.testing.allocator, .{ .environ = .{ .block = .{ .slice = &self.variables } } });
+    }
+
+    fn deinit(self: *TestPlayers) void {
+        self.threaded.deinit();
+        self.directory.cleanup();
+    }
+
+    fn folder(self: *TestPlayers) []const u8 {
+        return self.path_buffer[0 .. self.directory.dir.realPathFile(std.testing.io, ".", &self.path_buffer) catch unreachable];
+    }
+
+    /// The words of the player that ran last, once it has said them.
+    fn expectSaid(self: *TestPlayers, expected: []const u8) !void {
+        var buffer: [2 * std.Io.Dir.max_path_bytes]u8 = undefined;
+        for (0..1000) |_| {
+            const said = self.directory.dir.readFile(std.testing.io, "said", &buffer) catch "";
+            if (std.mem.eql(u8, said, expected)) return self.directory.dir.deleteFile(std.testing.io, "said");
+            try std.testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        return error.TestUnexpectedResult;
+    }
+
+    /// Whether a clip lies in the folder.
+    fn hasClip(self: *TestPlayers) !bool {
+        var entries = self.directory.dir.iterate();
+        while (try entries.next(std.testing.io)) |entry| if (std.mem.startsWith(u8, entry.name, ".qubix-clip-")) return true;
+        return false;
+    }
+};
+
+test "a file is played by the player that is chosen, and by the one that is left" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var players: TestPlayers = undefined;
+    try players.init(&.{"afplay"});
+    defer players.deinit();
+    // On macOS play comes first, and isn't there.
+    for ([_]Choice{ .{ .player = .afplay }, .auto }) |choice| {
+        if (choice == .auto and builtin.os.tag != .macos) continue;
+        var output: Output = .{ .io = players.threaded.io(), .rate = 44100, .choice = choice };
+        defer output.close();
+        try std.testing.expect(output.playFile("two words.wav"));
+        try std.testing.expectEqual(null, output.problem);
+        try players.expectSaid("afplay two words.wav ");
+        output.open();
+        try std.testing.expectEqual(Kind.clip, output.kind());
+    }
+    // It still takes no stream.
+    var stream: Output = .{ .io = players.threaded.io(), .rate = 44100, .choice = .{ .player = .afplay } };
+    try std.testing.expectError(error.NoStream, stream.start(.afplay, null));
+}
+
+test "a clip is a file of its own, and is gone afterwards" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var players: TestPlayers = undefined;
+    try players.init(&.{"afplay"});
+    defer players.deinit();
+    const io = players.threaded.io();
+    var outputs: [2]Output = @splat(.{ .io = io, .rate = 44100, .choice = .{ .player = .afplay }, .clip_folder = players.folder() });
+    for (&outputs) |*output| {
+        output.open();
+        output.playClip(&.{ 1, 2, 3 });
+        try std.testing.expectEqual(null, output.problem);
+        var words: [std.Io.Dir.max_path_bytes + 16]u8 = undefined;
+        try players.expectSaid(try std.fmt.bufPrint(&words, "afplay {s} ", .{output.clip.path()}));
+        const stat = try std.Io.Dir.cwd().statFile(io, output.clip.path(), .{});
+        try std.testing.expectEqual(wav.header_size + 6, stat.size);
+        try std.testing.expectEqual(0o600, stat.permissions.toMode() & 0o777);
+    }
+    try std.testing.expect(!std.mem.eql(u8, outputs[0].clip.path(), outputs[1].clip.path()));
+    // The one that ends leaves the other's.
+    outputs[0].close();
+    try std.Io.Dir.cwd().access(io, outputs[1].clip.path(), .{});
+    // The next clip replaces the last one, and a player that is gone leaves none behind.
+    outputs[1].playClip(&.{4});
+    outputs[1].stop();
+    try std.testing.expect(!try players.hasClip());
+    try players.directory.dir.deleteFile(io, "afplay");
+    outputs[1].playClip(&.{5});
+    try std.testing.expectEqualStrings("There is no audio player.", outputs[1].problem.?);
+    try std.testing.expect(!try players.hasClip());
+    // A folder that isn't there is said.
+    outputs[1].clip_folder = "/no/such/folder";
+    outputs[1].playClip(&.{6});
+    try std.testing.expectEqualStrings("The clip can't be saved.", outputs[1].problem.?);
 }
 
 test "sound off makes no sound and says so, and a missing player is no crash" {

@@ -101,11 +101,9 @@ pub fn encode(samples: []const i16, bytes: []u8) []u8 {
     return bytes[0 .. samples.len * 2];
 }
 
-/// Writes a mono file of samples, a piece at a time.
-pub fn writeFile(io: std.Io, path: []const u8, rate: u32, samples: []const i16) !void {
+/// Writes the header and the samples of a mono file into an empty one, a piece at a time.
+pub fn writeTo(io: std.Io, file: std.Io.File, rate: u32, samples: []const i16) !void {
     if (samples.len > (std.math.maxInt(u32) - 36) / 2) return error.FileTooBig;
-    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
-    defer file.close(io);
     var buffer: [8192]u8 = undefined;
     var writer = file.writer(io, &buffer);
     const out = &writer.interface;
@@ -118,6 +116,13 @@ pub fn writeFile(io: std.Io, path: []const u8, rate: u32, samples: []const i16) 
         at += piece.len;
     }
     out.flush() catch return writer.err orelse error.WriteFailed;
+}
+
+/// Writes a mono file of samples.
+pub fn writeFile(io: std.Io, path: []const u8, rate: u32, samples: []const i16) !void {
+    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+    defer file.close(io);
+    try writeTo(io, file, rate, samples);
 }
 
 test "a header that is written reads back" {
