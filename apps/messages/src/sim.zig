@@ -102,9 +102,45 @@ pub const Folder = struct {
         var name: [8]u8 = undefined;
         _ = std.fmt.bufPrint(&name, "{x:0>4}.air", .{id}) catch unreachable;
         var folder: Folder = .{ .io = io, .dir = dir, .own = try dir.createFile(io, &name, .{ .truncate = true }), .own_name = name };
+        // While a copy runs it holds its file, so that the others know when it has left.
+        _ = folder.own.tryLock(io, .exclusive) catch false;
         // What others sent before this copy started is history, not news.
         folder.scan(true);
         return folder;
+    }
+
+    /// Whether the copy that writes a file has ended.
+    fn hasLeft(self: *Folder, name: *const [8]u8) bool {
+        const file = self.dir.openFile(self.io, name, .{}) catch return true;
+        defer file.close(self.io);
+        return file.tryLock(self.io, .shared) catch false;
+    }
+
+    fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
+        const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
+        defer file.close(self.io);
+        // Another copy has started with the same number, and begins its file anew.
+        if ((file.stat(self.io) catch return null).size < peer.offset) peer.offset = 0;
+        var record: [before + frame.max_packet]u8 = undefined;
+        const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
+        // A record still being written waits for the next poll.
+        if (length == 0 or record[0] > frame.max_packet or length < before + @as(usize, record[0])) return null;
+        peer.offset += before + @as(usize, record[0]);
+        return .of(record[before..][0..record[0]], std.mem.readInt(u32, record[1..before], .little));
+    }
+
+    /// A place for one more: a new one, or that of a copy that has left and whose last frames were all heard. Null while there
+    /// is none.
+    fn place(self: *Folder) ?*Peer {
+        if (self.peer_count < max_peers) {
+            self.peer_count += 1;
+            return &self.peers[self.peer_count - 1];
+        }
+        for (&self.peers) |*peer| {
+            var rest = peer.*;
+            if (self.hasLeft(&peer.name) and self.takeFrom(&rest) == null) return peer;
+        }
+        return null;
     }
 
     fn scan(self: *Folder, skip_existing: bool) void {
@@ -115,11 +151,18 @@ pub const Folder = struct {
             const known = for (self.peers[0..self.peer_count]) |peer| {
                 if (std.mem.eql(u8, &peer.name, entry.name)) break true;
             } else false;
-            if (known or self.peer_count == max_peers) continue;
-            const size = if (skip_existing) (self.dir.statFile(self.io, entry.name, .{}) catch continue).size else 0;
-            self.peers[self.peer_count] = .{ .name = entry.name[0..8].*, .offset = size };
-            self.peer_count += 1;
+            if (known) continue;
+            const name = entry.name[0..8];
+            // One that has left may have given its place away, and must not come back with all that it ever said.
+            if (self.peer_count == max_peers and self.hasLeft(name)) continue;
+            const size = if (skip_existing) (self.dir.statFile(self.io, name, .{}) catch continue).size else 0;
+            (self.place() orelse return).* = .{ .name = name.*, .offset = size };
         }
+    }
+
+    pub fn close(self: *Folder) void {
+        self.own.close(self.io);
+        self.dir.close(self.io);
     }
 
     fn put(self: *Folder, bytes: []const u8, tag: u32) void {
@@ -129,17 +172,6 @@ pub const Folder = struct {
         @memcpy(record[before..][0..bytes.len], bytes);
         self.own.writePositionalAll(self.io, record[0 .. before + bytes.len], self.written) catch return;
         self.written += before + bytes.len;
-    }
-
-    fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
-        const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
-        defer file.close(self.io);
-        var record: [before + frame.max_packet]u8 = undefined;
-        const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
-        // A record still being written waits for the next poll.
-        if (length == 0 or record[0] > frame.max_packet or length < before + @as(usize, record[0])) return null;
-        peer.offset += before + @as(usize, record[0]);
-        return .of(record[before..][0..record[0]], std.mem.readInt(u32, record[1..before], .little));
     }
 
     fn take(self: *Folder) ?Packet {
@@ -392,6 +424,40 @@ test "a frame that arrives while sending is lost" {
     try radios[1].send("two", 0);
     try std.testing.expectEqual(null, radios[1].receive(1000, &buffer));
     try std.testing.expectEqual(null, radios[0].receive(1000, &buffer));
+}
+
+test "a folder serves any number of copies, one after another, and never brings old frames back" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = path_buffer[0..try tmp.dir.realPath(io, &path_buffer)];
+    var buffer: [frame.max_packet]u8 = undefined;
+    // One copy stays, as the host of a game does, and its partner comes back again and again.
+    var host_folder = try Folder.open(io, path, 1);
+    var host: Sim = .init(.{ .folder = &host_folder }, .{}, 1);
+    var now: u64 = 0;
+    for (0..12) |round| {
+        // The last one has the number of one that has left.
+        var folder = try Folder.open(io, path, @intCast(2 + round % 11));
+        var guest: Sim = .init(.{ .folder = &folder }, .{}, 2);
+        for ([_]*Sim{ &guest, &host }, [_]*Sim{ &host, &guest }) |from, to| {
+            const text = [_]u8{ 'a' + @as(u8, @intCast(round)), if (from == &host) 'h' else 'g' };
+            try from.send(&text, now);
+            _ = try to.channelBusy(now);
+            now += 1000;
+            errdefer std.debug.print("round {d}\n", .{round});
+            try std.testing.expectEqualStrings(&text, to.receive(now, &buffer) orelse "nothing");
+            try std.testing.expectEqual(null, to.receive(now, &buffer));
+            try std.testing.expectEqual(null, from.receive(now, &buffer));
+        }
+        // What it sends as it leaves still arrives.
+        try guest.send("bye", now);
+        folder.close();
+        _ = try host.channelBusy(now);
+        now += 1000;
+        try std.testing.expectEqualStrings("bye", host.receive(now, &buffer).?);
+    }
 }
 
 test "two copies talk through a folder" {
