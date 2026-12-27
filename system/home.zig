@@ -284,11 +284,8 @@ pub const Home = struct {
         var writer: std.Io.Writer = .fixed(&buffer);
         self.layout.write(&writer) catch {};
         const arranged = Layout.arrange(list, writer.buffered());
-        const today = self.layout.today;
-        self.layout = arranged.layout;
-        self.layout.setDate(today);
-        self.place = self.layout.nearest(self.place);
-        _ = self.select(key);
+        self.arrange(arranged.layout);
+        self.follow(key);
         return arranged.is_new;
     }
 
@@ -298,12 +295,8 @@ pub const Home = struct {
         if (self.mode != .tiles or std.meta.eql(date, self.layout.today)) return;
         const key = self.app().key();
         self.layout.setDate(date);
-        if (self.layout.placeOf(self.layout.find(key).?)) |place| {
-            self.place = place;
-            return;
-        }
-        self.place = self.layout.nearest(self.place);
-        self.marquee.restart();
+        // Its name scrolls on.
+        self.place = self.layout.placeOf(self.layout.find(key).?) orelse return self.follow(key);
     }
 
     /// Finds an app by its key (see apps.zig), also a hidden one.
@@ -318,9 +311,28 @@ pub const Home = struct {
         return true;
     }
 
-    /// Puts a hidden app on Home again.
+    /// Follows the tile of an app after the layout has changed, or selects the nearest one when it has gone. A place from before
+    /// may be on a page that is another one now, or on none.
+    fn follow(self: *Home, key: []const u8) void {
+        if (self.select(key)) return;
+        self.place = self.layout.nearest(self.place);
+        self.marquee.restart();
+    }
+
+    /// Puts a hidden app on Home again. The selected tile stays selected, though it may move for the new one.
     pub fn unhide(self: *Home, key: []const u8) void {
-        self.layout.show(self.layout.find(key) orelse return);
+        const app_index = self.layout.find(key) orelse return;
+        const selected = self.layout.at(self.place).key();
+        self.layout.show(app_index);
+        self.follow(selected);
+    }
+
+    /// Shows another order of the apps, with the season of the same day.
+    pub fn arrange(self: *Home, layout: Layout) void {
+        const today = self.layout.today;
+        self.layout = layout;
+        self.layout.setDate(today);
+        self.place = self.layout.nearest(self.place);
     }
 
     /// The app that a number key opens: a visible tile from 1 to 6, or a favourite from 7 to 0.
@@ -394,7 +406,7 @@ pub const Home = struct {
     pub fn takeBefore(self: *Home, key: []const u8) void {
         const selected = self.app().key();
         self.layout.takeBefore(self.layout.find(key) orelse return);
-        if (!self.select(selected)) self.place = self.layout.nearest(self.place);
+        self.follow(selected);
     }
 
     fn choose(self: *Home, entry: Entry) Outcome {
@@ -410,7 +422,7 @@ pub const Home = struct {
                 const selected = self.layout.at(self.place).key();
                 self.layout.hide(self.tile() orelse return .none);
                 // The selected tile stays so, unless it is the one that went.
-                if (!self.select(selected)) self.place = self.layout.nearest(self.place);
+                self.follow(selected);
                 self.closeMenu();
                 return if (entry == .hide) .hidden else .ordered;
             },
@@ -430,7 +442,7 @@ pub const Home = struct {
         const key = self.app().key();
         self.layout.reset();
         self.closeMenu();
-        if (!self.select(key)) self.place = self.layout.nearest(self.place);
+        self.follow(key);
         return .ordered;
     }
 
@@ -878,6 +890,80 @@ test "an official app with the name of another has its own tile and its own favo
     try std.testing.expectEqualStrings("official:pet", home.app().key());
 }
 
+/// Opens the menu of an app of All Apps and chooses an entry.
+fn chooseListed(home: *Home, key: []const u8, entry: Entry, favourites: *Favourites) !Home.Outcome {
+    home.openMenuOf(home.layout.find(key).?);
+    var buffer: [max_entries]Entry = undefined;
+    const index = std.mem.indexOfScalar(Entry, home.entries(&buffer), entry) orelse return error.NotOffered;
+    for (0..index) |_| _ = pressWith(home, .{ .character = 'x' }, favourites);
+    return pressWith(home, .{ .named = .enter }, favourites);
+}
+
+/// Fails unless the place is a tile of a page that is there.
+fn expectValid(home: *const Home) !void {
+    try std.testing.expect(home.place.page < home.layout.pageCount());
+    try std.testing.expect(home.place.slot < home.layout.page(home.place.page).len);
+}
+
+test "the selected tile stays selected when a page or a tile comes back before it" {
+    const list = apps.bundled ++ apps.optional ++ [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
+    var home: Home = .init(&list);
+    home.setDate(try .parse("2026-12-26"));
+    // Catalogue has a page of its own, and so has the installed app. Both are before the seasonal page.
+    for ([_][]const u8{ "catalogue", "pet" }) |key| {
+        try std.testing.expect(home.select(key));
+        try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
+        try expectValid(&home);
+        try std.testing.expect(home.select("firework"));
+        const page = home.place.page;
+        home.unhide(key);
+        try std.testing.expectEqual(page + 1, home.place.page);
+        try std.testing.expectEqualStrings("firework", home.app().key());
+        // The same from the menu of All Apps.
+        home.layout.hide(home.layout.placeOf(home.layout.find(key).?).?);
+        try std.testing.expect(home.select("firework"));
+        var favourites = default_favourites;
+        try std.testing.expect(try chooseListed(&home, key, .add, &favourites) == .ordered);
+        try std.testing.expectEqualStrings("firework", home.app().key());
+    }
+    // The tree comes back before it on the same page.
+    try std.testing.expect(home.select("christmas-tree"));
+    try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
+    try std.testing.expectEqualStrings("firework", home.app().key());
+    home.unhide("christmas-tree");
+    try std.testing.expectEqual(1, home.place.slot);
+    try std.testing.expectEqualStrings("firework", home.app().key());
+}
+
+test "whatever changes the layout, the selection is on a tile, and on the same one as long as it is there" {
+    const list = apps.bundled ++ apps.optional ++ [_]App{ .{ .name = "pet" }, .{ .id = "official:dice", .name = "Dice Cup" } };
+    const shorter = apps.bundled ++ apps.optional;
+    var prng: std.Random.DefaultPrng = .init(0x0e14);
+    const random = prng.random();
+    var home: Home = .init(&list);
+    for (0..20_000) |_| {
+        _ = home.select(home.layout.apps[random.uintLessThan(usize, home.layout.apps.len)].key());
+        const selected = home.app().key();
+        const key = home.layout.apps[random.uintLessThan(usize, home.layout.apps.len)].key();
+        switch (random.uintLessThan(u8, 8)) {
+            0, 1, 2 => home.unhide(key),
+            3, 4 => {
+                home.openMenuOf(home.layout.find(key).?);
+                if (home.tile()) |place| if (home.mode == .menu and home.layout.canHide(place)) {
+                    _ = home.choose(.hide_from);
+                };
+                home.cancel();
+            },
+            5 => home.setDate(.fromDays(random.uintLessThan(u16, 30_000))),
+            6 => home.takeBefore("official:dice"),
+            else => _ = home.show(if (random.boolean()) &list else &shorter),
+        }
+        try expectValid(&home);
+        const index = home.layout.find(selected) orelse continue;
+        if (home.layout.placeOf(index) != null) try std.testing.expectEqualStrings(selected, home.app().key());
+    }
+}
+
 test "a hidden tile goes, and Reset Home brings everything back after asking" {
     var home: Home = .{};
     try std.testing.expect(home.select("key-lab"));
@@ -968,15 +1054,6 @@ test "Reset Home takes the official apps from before off Home again, and keeps a
     try std.testing.expect(press(&home, .enter) == .ordered);
     try std.testing.expect(home.layout.isSame(&Layout.arrange(&list, "").layout));
     try expectSelected(&home, 6, "pet");
-}
-
-/// Opens the menu of an app of All Apps and chooses an entry.
-fn chooseListed(home: *Home, key: []const u8, entry: Entry, favourites: *Favourites) !Home.Outcome {
-    home.openMenuOf(home.layout.find(key).?);
-    var buffer: [max_entries]Entry = undefined;
-    const index = std.mem.indexOfScalar(Entry, home.entries(&buffer), entry) orelse return error.NotOffered;
-    for (0..index) |_| _ = pressWith(home, .{ .character = 'x' }, favourites);
-    return pressWith(home, .{ .named = .enter }, favourites);
 }
 
 test "the menu for All Apps adds and hides an app, and the selected tile stays selected" {
