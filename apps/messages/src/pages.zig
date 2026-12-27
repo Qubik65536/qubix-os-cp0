@@ -207,7 +207,11 @@ pub const Pages = struct {
         const made = self.maker.take() orelse return .none;
         const channel = made catch |err| {
             std.log.info("no key: {t}", .{err});
-            return .{ .say = if (err == error.OutOfMemory) "Memory is full. Close some apps." else "The key couldn't be made." };
+            return .{ .say = switch (err) {
+                error.OutOfMemory => "Memory is full. Close some apps.",
+                error.ConcurrencyUnavailable => "The system is busy. Close some apps.",
+                else => "The key couldn't be made.",
+            } };
         };
         const is_new = saved.find(channel.id()) == null;
         _ = saved.add(channel);
