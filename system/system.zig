@@ -1965,10 +1965,24 @@ test "a menu that is open when the season ends keeps its tile until it closes" {
     tap(&system, .tab);
     system.statusChanged(try onDay("2027-01-06"));
     try std.testing.expectEqualStrings("christmas-tree", system.home.app().name);
+    // The kit told the new day once.
     tap(&system, .esc);
-    system.statusChanged(try onDay("2027-01-06"));
     try std.testing.expect(!system.home.select("christmas-tree"));
     try expectRules(&system);
+    // The same when a tile is dropped or put back, and when the device forgets the day.
+    for ([_]kit.NamedKey{ .enter, .esc }) |key| {
+        system.statusChanged(try onDay("2027-01-05"));
+        system.home.goToStart();
+        tap(&system, .tab);
+        tap(&system, .enter);
+        try std.testing.expect(system.home.mode == .moving);
+        system.statusChanged(.{});
+        try std.testing.expectEqual(try kit.Date.parse("2027-01-05"), system.home.layout.today.?);
+        tap(&system, key);
+        try std.testing.expect(system.home.mode == .tiles);
+        try std.testing.expect(!system.home.select("christmas-tree") and !system.home.select("firework"));
+        try expectRules(&system);
+    }
 }
 
 /// Opens the menu of the selected tile and gives it keys.

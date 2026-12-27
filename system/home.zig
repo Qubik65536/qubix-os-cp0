@@ -206,6 +206,8 @@ pub const Home = struct {
     removable: bool = false,
     /// Scrolls the name of the selected app when it is too long for its room.
     marquee: kit.Marquee = .{},
+    /// The last day that the system told, or null while the device doesn't know it. The layout has it once nothing is open over Home.
+    date: ?kit.Date = null,
 
     const Mode = union(enum) {
         tiles,
@@ -249,10 +251,29 @@ pub const Home = struct {
         return if (self.listed) |index| self.layout.placeOf(index) else self.place;
     }
 
+    /// Follows the tile of an app after the layout has changed, or selects the nearest one when it has gone. A place from before
+    /// may be on a page that is another one now, or on none.
+    fn follow(self: *Home, key: []const u8) void {
+        if (self.select(key)) return;
+        self.place = self.layout.nearest(self.place);
+        self.marquee.restart();
+    }
+
+    /// Shows the page for the season of the day, unless something is open over the tiles.
+    fn followDate(self: *Home) void {
+        if (self.mode != .tiles or std.meta.eql(self.date, self.layout.today)) return;
+        const key = self.app().key();
+        self.layout.setDate(self.date);
+        // Its name scrolls on.
+        self.place = self.layout.placeOf(self.layout.find(key).?) orelse return self.follow(key);
+    }
+
+    /// Goes back to the tiles. The day may have changed meanwhile, and nobody tells it again.
     fn closeMenu(self: *Home) void {
         self.mode = .tiles;
         self.listed = null;
         self.removable = false;
+        self.followDate();
     }
 
     /// Puts back a tile that is being moved, and closes the menu.
@@ -290,13 +311,10 @@ pub const Home = struct {
     }
 
     /// Shows the page for the season of a date, or takes it away. The selected tile stays selected, or the nearest one
-    /// is when it goes. While a menu is open or a tile moves nothing changes: the next minute asks again.
+    /// is when it goes. While a menu is open or a tile moves nothing changes until that ends.
     pub fn setDate(self: *Home, date: ?kit.Date) void {
-        if (self.mode != .tiles or std.meta.eql(date, self.layout.today)) return;
-        const key = self.app().key();
-        self.layout.setDate(date);
-        // Its name scrolls on.
-        self.place = self.layout.placeOf(self.layout.find(key).?) orelse return self.follow(key);
+        self.date = date;
+        self.followDate();
     }
 
     /// Finds an app by its key (see apps.zig), also a hidden one.
@@ -309,14 +327,6 @@ pub const Home = struct {
         self.place = self.layout.placeOf(self.layout.find(key) orelse return false) orelse return false;
         self.marquee.restart();
         return true;
-    }
-
-    /// Follows the tile of an app after the layout has changed, or selects the nearest one when it has gone. A place from before
-    /// may be on a page that is another one now, or on none.
-    fn follow(self: *Home, key: []const u8) void {
-        if (self.select(key)) return;
-        self.place = self.layout.nearest(self.place);
-        self.marquee.restart();
     }
 
     /// Puts a hidden app on Home again. The selected tile stays selected, though it may move for the new one.
@@ -490,7 +500,7 @@ pub const Home = struct {
                 self.cancel();
             } else if (is_press and event.is(.enter)) {
                 const is_same = self.layout.isSame(&before.layout);
-                self.mode = .tiles;
+                self.closeMenu();
                 return if (is_same) .none else .ordered;
             } else if (event.down) if (directionOf(event)) |direction| {
                 self.place = self.layout.carry(self.place, direction);
