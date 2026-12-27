@@ -467,7 +467,8 @@ pub const Output = struct {
         }
     }
 
-    /// Hands samples to a streaming player. This waits only while its buffer is full.
+    /// Hands samples to a streaming player. This waits while its pipe is full, for as long as the player
+    /// doesn't read. An app asks `command.room()` first, and gives at most 256 samples after each answer.
     pub fn write(self: *Output, samples: []const i16) void {
         const command = if (self.command) |*running| running else return;
         var bytes: [4096]u8 = undefined;

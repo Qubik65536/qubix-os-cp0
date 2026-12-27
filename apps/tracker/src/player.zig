@@ -1,6 +1,7 @@
 //! Playback: makes the samples a little ahead of the clock and hands them to the output, and
 //! says which step is heard now, so that the screen follows the sound.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const patterns = @import("pattern.zig");
@@ -13,8 +14,9 @@ const Pattern = patterns.Pattern;
 pub const lead_ms = 60;
 /// How often the app wants a tick while it plays.
 pub const tick_ms = 20;
-/// The samples made at a time for a stream.
-const piece = 512;
+/// The samples made at a time for a stream. A pipe with room takes them at once: that is 4 KB on
+/// Linux, and 512 bytes elsewhere.
+const piece = 240;
 /// How long a clip for afplay is.
 const clip_seconds = 16;
 
@@ -46,12 +48,18 @@ pub const Player = struct {
         self.written = from + clip.len;
     }
 
+    fn isFull(self: *const Player) bool {
+        return if (self.output.command) |*command| command.room() == .full else false;
+    }
+
     /// Hands the output what it needs until the next tick.
     fn feed(self: *Player, pattern: *const Pattern) void {
         const now = self.clock();
         switch (self.output.kind()) {
             .none => {},
             .stream, .discard => {
+                // The player is far behind. The keys go on, and it skips to now once it reads.
+                if (self.isFull()) return;
                 // Behind the clock, as after a pause: skip to now rather than play late.
                 if (self.written < now) {
                     self.synth.seek(now);
@@ -59,7 +67,7 @@ pub const Player = struct {
                 }
                 var samples: [piece]i16 = undefined;
                 const target = now + samplesOf(lead_ms);
-                while (self.written < target and self.output.kind() != .none) {
+                while (self.written < target and self.output.kind() != .none and !self.isFull()) {
                     const part = samples[0..@min(piece, target - self.written)];
                     self.synth.render(pattern, part);
                     self.output.write(part);
@@ -136,5 +144,45 @@ test "playing again starts from the first step" {
     try std.testing.expectEqual(5, player.heardStep(pattern.tempo));
     player.start(&pattern);
     try std.testing.expectEqual(0, player.heardStep(pattern.tempo));
+    player.stop();
+}
+
+test "a player that doesn't read never makes the app wait" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var pattern: Pattern = .{};
+    pattern.tempo = 120;
+    var player: Player = .{ .output = .{ .io = io, .rate = synth.rate, .choice = .{ .player = .aplay }, .stand_in = &.{ "/bin/sleep", "9" } } };
+    const began = std.Io.Clock.awake.now(io).toMilliseconds();
+    player.start(&pattern);
+    for (0..200) |_| player.advance(&pattern, tick_ms);
+    try std.testing.expect(player.written < player.clock());
+    try std.testing.expectEqual(null, player.output.problem);
+    player.stop();
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - began < 5000);
+
+    // Once it reads on, the samples go on from now.
+    player.output.stand_in = &.{ "/bin/sh", "-c", "sleep 0.3; exec cat > /dev/null" };
+    player.start(&pattern);
+    for (0..100) |_| player.advance(&pattern, tick_ms);
+    try std.testing.expect(player.written < player.clock());
+    for (0..500) |_| {
+        io.sleep(.fromMilliseconds(10), .awake) catch {};
+        player.advance(&pattern, tick_ms);
+        if (player.written >= player.clock()) break;
+    }
+    try std.testing.expectEqual(player.clock() + samplesOf(lead_ms), player.written);
+    try std.testing.expectEqual(player.written, player.synth.sample);
+    player.stop();
+
+    // One that has ended is said.
+    player.output.stand_in = &.{"/usr/bin/true"};
+    player.start(&pattern);
+    for (0..500) |_| {
+        if (player.output.problem != null) break;
+        io.sleep(.fromMilliseconds(10), .awake) catch {};
+        player.advance(&pattern, tick_ms);
+    }
+    try std.testing.expectEqualStrings("The audio player stopped.", player.output.problem.?);
     player.stop();
 }
