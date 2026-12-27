@@ -153,8 +153,13 @@ To remove the rule, see [Install Qubix OS](../../1-using-qubix-os/1-install.md#w
 writes them itself, so Debian's tools aren't needed, only `xz`. No file has a time in it: building
 the same source again in the same folder, with the same versions of Zig, Rust and `xz`, gives the same package. In another folder the apps in Rust can differ
 a little, as Cargo makes names from the place of the source, and these decide the order of the code. The programs have no debug information, and no path
-of the computer that built them: the build shortens those that Rust writes for its messages. It can't do so when a file of settings for Cargo has `rustflags`
-for one target, or when the path of the checkout has a space.
+of the computer that built them: the build shortens those that Rust writes for its messages, also when the path of the checkout has a space. Your own flags for
+Rust stay. There are two cases in which the paths stay too, both from a file of settings for Cargo, such as `~/.cargo/config.toml`:
+
+- It has `rustflags` for one target. Cargo then ignores those for all targets, and the build can't see what is in the file.
+- It has `rustflags` as one text rather than a list, and the path of the checkout has a space.
+
+`./qubix package` looks for the path of the checkout in each program, and names those that have it. The package is made all the same.
 
 `./qubix package --install` copies the package to `/tmp` on the device and runs `apt-get install --reinstall` there, as root over
 [ADB](../../glossary.md). Without `--reinstall`, `apt` calls a package of the same version "already the newest" and keeps the old programs.

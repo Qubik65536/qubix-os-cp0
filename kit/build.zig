@@ -36,33 +36,66 @@ fn valueOf(answer: []const u8, name: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Adds a flag for rustc to those of the caller.
-fn addRustFlag(run: *std.Build.Step.Run, flag: []const u8) void {
+/// The variable of cargo's settings with the flags for a target, such as CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS.
+fn targetVariable(b: *std.Build, triple: []const u8) []const u8 {
+    const name = b.fmt("CARGO_TARGET_{s}_RUSTFLAGS", .{triple});
+    for (name) |*letter| letter.* = if (letter.* == '-' or letter.* == '.') '_' else std.ascii.toUpper(letter.*);
+    return name;
+}
+
+/// Flags as cargo keeps them in CARGO_ENCODED_RUSTFLAGS, where one may have a space in it.
+fn encodeFlags(b: *std.Build, flags: []const []const u8) []const u8 {
+    return std.mem.join(b.allocator, "\x1f", flags) catch @panic("out of memory");
+}
+
+/// Adds flags for rustc to those of the caller. Cargo takes them from only one of four places, the first that has any: two variables,
+/// the settings for the target, and the settings for all targets. So they go where those of the caller are.
+fn addRustFlags(run: *std.Build.Step.Run, triple: []const u8, flags: []const []const u8) void {
     const b = run.step.owner;
     const environment = run.getEnvMap();
-    // Cargo reads only the first of these that is there. The last one adds to the flags of cargo's configuration files.
-    // Flags for one target in such a file go before it: then those count, and this one doesn't.
-    const name = for ([_][]const u8{ "CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS" }) |name| {
-        if (environment.get(name) != null) break name;
-    } else "CARGO_BUILD_RUSTFLAGS";
-    const is_encoded = std.mem.eql(u8, name, "CARGO_ENCODED_RUSTFLAGS");
-    // Spaces separate the flags of the other two, so a flag with a space in it can't be there.
-    if (!is_encoded and std.mem.findAny(u8, flag, &std.ascii.whitespace) != null) return;
-    const flags = environment.get(name) orelse "";
-    const separator = if (flags.len == 0) "" else if (is_encoded) "\x1f" else " ";
-    run.setEnvironmentVariable(name, b.fmt("{s}{s}{s}", .{ flags, separator, flag }));
+    const encoded = "CARGO_ENCODED_RUSTFLAGS";
+    if (environment.get(encoded)) |given|
+        return run.setEnvironmentVariable(encoded, if (given.len == 0) encodeFlags(b, flags) else b.fmt("{s}\x1f{s}", .{ given, encodeFlags(b, flags) }));
+    if (environment.get("RUSTFLAGS")) |given| {
+        // Cargo reads the encoded ones first, so those of RUSTFLAGS go along.
+        var all: std.ArrayList([]const u8) = .empty;
+        var words = std.mem.tokenizeScalar(u8, given, ' ');
+        while (words.next()) |word| all.append(b.allocator, word) catch @panic("out of memory");
+        all.appendSlice(b.allocator, flags) catch @panic("out of memory");
+        return run.setEnvironmentVariable(encoded, encodeFlags(b, all.items));
+    }
+    // Of the settings, the files are cargo's to read. Flags for the target that are only there go before these, and these don't count.
+    const for_target = targetVariable(b, triple);
+    const has_target = std.mem.trim(u8, environment.get(for_target) orelse "", &std.ascii.whitespace).len > 0;
+    const name = if (has_target) for_target else "CARGO_BUILD_RUSTFLAGS";
+    const has_space = for (flags) |flag| {
+        if (std.mem.findAny(u8, flag, &std.ascii.whitespace) != null) break true;
+    } else false;
+    if (!has_space) {
+        const added = std.mem.join(b.allocator, " ", flags) catch @panic("out of memory");
+        const given = environment.get(name) orelse "";
+        return run.setEnvironmentVariable(name, if (given.len == 0) added else b.fmt("{s} {s}", .{ given, added }));
+    }
+    // A space separates the flags of a variable, but not those of a list. A list in JSON is one in TOML too.
+    const list = std.json.Stringify.valueAlloc(b.allocator, flags, .{}) catch @panic("out of memory");
+    const setting = if (has_target) b.fmt("target.\"{s}\".rustflags={s}", .{ triple, list }) else b.fmt("build.rustflags={s}", .{list});
+    // Cargo adds a list to a list. Where a file of settings has its flags as one text, it would stop the build instead.
+    const answer = b.runFallible(&.{ "cargo", "locate-project", "--config", setting }, .{ .cwd = .{ .dir = b.root.root_dir.handle }, .stderr_behavior = .ignore });
+    if (answer == .success) run.addArgs(&.{ "--config", setting });
 }
 
 /// Rust writes the paths of source files into a program, for its messages about a panic. This takes the folders of this computer
 /// out of them, so that a program doesn't tell who built it and where. A message then has apps/snake/src/rules.rs:12:5.
-fn shortenPaths(run: *std.Build.Step.Run, kit_folder: []const u8, about_rust: []const u8) void {
+fn shortenPaths(run: *std.Build.Step.Run, triple: []const u8, kit_folder: []const u8, about_rust: []const u8) void {
     const b = run.step.owner;
-    if (std.fs.path.dirname(kit_folder)) |above| addRustFlag(run, b.fmt("--remap-path-prefix={s}=", .{above}));
+    var flags: std.ArrayList([]const u8) = .empty;
+    if (std.fs.path.dirname(kit_folder)) |above| flags.append(b.allocator, b.fmt("--remap-path-prefix={s}=", .{above})) catch @panic("out of memory");
     // With its source installed, Rust names its own files by their place here, and otherwise by its revision.
-    const revision = valueOf(about_rust, "commit-hash: ") orelse return;
+    const revision = valueOf(about_rust, "commit-hash: ") orelse "unknown";
     const rust_folder = askRust(b, &.{ "--print", "sysroot" });
-    if (rust_folder.len == 0 or std.mem.eql(u8, revision, "unknown")) return;
-    addRustFlag(run, b.fmt("--remap-path-prefix={s}=/rustc/{s}", .{ b.pathJoin(&.{ rust_folder, "lib/rustlib/src/rust" }), revision }));
+    if (rust_folder.len > 0 and !std.mem.eql(u8, revision, "unknown"))
+        flags.append(b.allocator, b.fmt("--remap-path-prefix={s}=/rustc/{s}", .{ b.pathJoin(&.{ rust_folder, "lib/rustlib/src/rust" }), revision })) catch @panic("out of memory");
+    if (flags.items.len > 0) addRustFlags(run, triple, flags.items);
 }
 
 /// The folder of the kit that the build.zig.zon of an app names, in full.
@@ -101,7 +134,7 @@ pub fn linkRustLibrary(b: *std.Build, kit: *std.Build.Dependency, program: *std.
     // Without a compiler cargo fails at any name, and says what is missing.
     const triple = options.target orelse valueOf(about_rust, "host: ") orelse "unknown";
     const run = cargo(b, kit, &.{ "build", "--release", "--quiet", "--target", triple, "--target-dir", options.output });
-    shortenPaths(run, folderOf(kit), about_rust);
+    shortenPaths(run, triple, folderOf(kit), about_rust);
     program.root_module.addObjectFile(b.path(b.fmt("{s}/{s}/release/lib{s}.a", .{ options.output, triple, options.name })));
     program.step.dependOn(&run.step);
     // Rust's standard library unwinds with libunwind, which Zig links together with libc++. On macOS the system provides it.

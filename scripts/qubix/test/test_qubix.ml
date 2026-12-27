@@ -1524,6 +1524,11 @@ let debian () =
       let status = Sys.command (Filename.quote_command "sh" [ "-n"; Filename.concat root ("packaging/" ^ name) ]) in
       check (name ^ " is a shell script") (Sys.win32 || status = 0))
     [ "qubix"; "rime-ice"; "postinst"; "prerm"; "postrm"; "dark-when-off"; "light-pin" ];
+  let programs = [ ("snake", "\x7fELF/home/ada/\000/home/ada/my qubix/kit/lib.rs"); ("music", "\x7fELF/home/ada/my qubi"); ("empty", "") ] in
+  (match Package.folder_warning ~folder:"/home/ada/my qubix" programs with
+  | Some text -> check "only the program with the path is named" (Str_find.contains text ": snake.\n")
+  | None -> check "a program with the path of the folder is named" false);
+  check "no program has the path" (Package.folder_warning ~folder:"/home/ada/other" programs = None);
   let package = Package.assemble ~version:"1.2.3" ~scripts:[ ("postinst", "#!/bin/sh\n") ] ~files ~compress:Result.ok |> Result.get_ok in
   check "a Debian package" (String.starts_with ~prefix:"!<arch>\ndebian-binary   " package);
   List.iter
@@ -2847,22 +2852,23 @@ pub fn build(b: *std.Build) void {
 |}
   in
   let cargo =
-    {|folder=${CARGO_TARGET_DIR:-target} target=$CARGO_BUILD_TARGET
+    {|[ "$1" = locate-project ] && exit "${REFUSES:-0}"
+folder=${CARGO_TARGET_DIR:-target} target=$CARGO_BUILD_TARGET
 while [ $# -gt 0 ]; do
-  case $1 in --target-dir) folder=$2 ;; --target) target=$2 ;; esac
+  case $1 in --target-dir) folder=$2 ;; --target) target=$2 ;; --config) setting=$2 ;; esac
   shift
 done
 mkdir -p "$folder/$target/release"
-echo "$SOURCE $CARGO_ENCODED_RUSTFLAGS|$RUSTFLAGS|$CARGO_BUILD_RUSTFLAGS" >"$folder/$target/release/libapp.a"|}
+echo "$SOURCE $CARGO_ENCODED_RUSTFLAGS|$RUSTFLAGS|$CARGO_BUILD_RUSTFLAGS|$CARGO_TARGET_HERE_NOW_RUSTFLAGS|$setting" >"$folder/$target/release/libapp.a"|}
   in
-  let rustc = {|case $1 in -vV) printf 'host: here\ncommit-hash: 12ab\n' ;; *) echo /opt/rust ;; esac|} in
+  let rustc = {|case $1 in -vV) printf 'host: here-now\ncommit-hash: 12ab\n' ;; *) echo "${SYSROOT:-/opt/rust}" ;; esac|} in
   let own_path = Sys.getenv "PATH" in
   with_stand_ins "rust" [ ("cargo", cargo); ("rustc", rustc) ] (fun ~at ~put ~run:_ ->
       Unix.putenv "PATH" (at [ "path" ] ^ ":" ^ own_path);
       check "an app in Rust" (Result.is_ok (Commands.create ~root ~cwd:(at []) ~language:"rust" ~catalogue:false "./app"));
       put [ "app"; "build.zig" ] build;
       let library arguments environment =
-        let unset = List.concat_map (fun name -> [ "-u"; name ]) [ "CARGO_TARGET_DIR"; "CARGO_BUILD_TARGET"; "CARGO_ENCODED_RUSTFLAGS"; "RUSTFLAGS"; "CARGO_BUILD_RUSTFLAGS" ] in
+        let unset = List.concat_map (fun name -> [ "-u"; name ]) [ "CARGO_TARGET_DIR"; "CARGO_BUILD_TARGET"; "CARGO_ENCODED_RUSTFLAGS"; "RUSTFLAGS"; "CARGO_BUILD_RUSTFLAGS"; "CARGO_TARGET_HERE_NOW_RUSTFLAGS" ] in
         let command = Filename.quote_command "env" ~stdout:(at [ "said" ]) ~stderr:(at [ "said" ]) (unset @ environment @ [ "zig"; "build" ] @ arguments) in
         let status = Sys.command ("cd " ^ Filename.quote (at [ "app" ]) ^ " && " ^ command) in
         check ("zig build: " ^ Files.read (at [ "said" ])) (status = 0);
@@ -2876,17 +2882,35 @@ echo "$SOURCE $CARGO_ENCODED_RUSTFLAGS|$RUSTFLAGS|$CARGO_BUILD_RUSTFLAGS" >"$fol
           check "the first library" (String.starts_with ~prefix:"first " (library arguments [ "SOURCE=first" ]));
           check "never the library of an earlier build" (String.starts_with ~prefix:"second " (library arguments ("SOURCE=second" :: elsewhere))))
         [ []; [ "-Drust=device" ] ];
-      (* A flag with a space can be only in the encoded list. *)
-      let flag folder = if String.contains folder ' ' then "" else " --remap-path-prefix=" ^ folder ^ "=" in
-      let short = flag root ^ " --remap-path-prefix=/opt/rust/lib/rustlib/src/rust=/rustc/12ab" in
-      let without_space = String.sub short 1 (String.length short - 1) in
-      let is label expected environment = check ("flags for rustc: " ^ label) (library [] ("SOURCE=a" :: environment) = "a " ^ expected) in
-      is "none of the user" ("||" ^ without_space) [];
-      is "RUSTFLAGS" ("|--cfg mine" ^ short ^ "|") [ "RUSTFLAGS=--cfg mine" ];
-      is "of cargo's settings" ("||--cfg mine" ^ short) [ "CARGO_BUILD_RUSTFLAGS=--cfg mine" ];
-      is "encoded"
-        (Printf.sprintf "--cfg\x1fmine\x1f--remap-path-prefix=%s=\x1f--remap-path-prefix=/opt/rust/lib/rustlib/src/rust=/rustc/12ab|--cfg other|" root)
-        [ "CARGO_ENCODED_RUSTFLAGS=--cfg\x1fmine"; "RUSTFLAGS=--cfg other" ])
+      (* The flags of the user stay, and those of the build go where cargo reads them too. *)
+      let flags rust = [ "--remap-path-prefix=" ^ root ^ "="; "--remap-path-prefix=" ^ rust ^ "/lib/rustlib/src/rust=/rustc/12ab" ] in
+      let is label expected environment =
+        let found = library [] ("SOURCE=a" :: environment) in
+        check ("flags for rustc: " ^ label ^ ": " ^ found) (found = "a " ^ String.concat "|" expected)
+      in
+      let encoded rust = String.concat "\x1f" ("--cfg" :: "mine" :: flags rust) in
+      let everywhere rust sysroot =
+        is "RUSTFLAGS" [ encoded rust; "--cfg mine"; ""; ""; "" ] ("RUSTFLAGS=--cfg mine" :: sysroot);
+        is "encoded" [ encoded rust; "--cfg other"; ""; ""; "" ] ("CARGO_ENCODED_RUSTFLAGS=--cfg\x1fmine" :: "RUSTFLAGS=--cfg other" :: sysroot)
+      in
+      everywhere "/opt/rust" [];
+      everywhere "/opt/my rust" [ "SYSROOT=/opt/my rust" ];
+      let of_build = "CARGO_BUILD_RUSTFLAGS=--cfg mine" and of_target = "CARGO_TARGET_HERE_NOW_RUSTFLAGS=--cfg mine" in
+      let short = String.concat " " (flags "/opt/rust") in
+      if not (String.contains root ' ') then begin
+        is "none of the user" [ ""; ""; short; ""; "" ] [];
+        is "of cargo's settings" [ ""; ""; "--cfg mine " ^ short; ""; "" ] [ of_build ];
+        (* With these cargo doesn't look at the ones for all targets. *)
+        is "of the target" [ ""; ""; ""; "--cfg mine " ^ short; "" ] [ of_target ]
+      end;
+      (* Spaces separate the flags of these variables, so a flag with a space goes into a list of settings. *)
+      let spaced = "SYSROOT=/opt/my rust" in
+      let list = "[" ^ String.concat "," (List.map (fun flag -> "\"" ^ flag ^ "\"") (flags "/opt/my rust")) ^ "]" in
+      is "a space, none of the user" [ ""; ""; ""; ""; "build.rustflags=" ^ list ] [ spaced ];
+      is "a space, of cargo's settings" [ ""; ""; "--cfg mine"; ""; "build.rustflags=" ^ list ] [ of_build; spaced ];
+      is "a space, of the target" [ ""; ""; ""; "--cfg mine"; "target.\"here-now\".rustflags=" ^ list ] [ of_target; spaced ];
+      (* Cargo can't add a list to the text in a file of settings. The build goes on without it. *)
+      is "a space, and settings that are a text" [ ""; ""; "--cfg mine"; ""; "" ] [ of_build; spaced; "REFUSES=101" ])
 
 let () =
   (* As in the command itself: an app that has ended is a result. *)

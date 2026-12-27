@@ -129,6 +129,26 @@ let assemble ~version ~scripts ~files ~compress =
   let* data = compress (Archive.tar entries) in
   Ok (Archive.ar [ ("debian-binary", "2.0\n"); ("control.tar", Archive.tar about); ("data.tar.xz", data) ])
 
+(* Whether a program names a folder, such as the one it was built in. A program has some million bytes, so only a slash
+   starts a comparison. *)
+let names_folder folder contents =
+  let length = String.length folder in
+  let rec from at =
+    match String.index_from_opt contents at folder.[0] with
+    | Some at when at + length <= String.length contents -> String.sub contents at length = folder || from (at + 1)
+    | _ -> false
+  in
+  length > 0 && from 0
+
+(* Says which programs would tell others where this folder is. [programs] are (name, contents). *)
+let folder_warning ~folder programs =
+  match List.filter_map (fun (name, contents) -> if names_folder folder contents then Some name else None) programs with
+  | [] -> None
+  | names ->
+      Some
+        (Printf.sprintf "These programs have the path of this folder in them: %s.\nIf others shouldn't see it, take the rustflags out of cargo's settings, or build in another folder."
+           (String.concat ", " names))
+
 (* Makes the package and returns its path. *)
 let make ~root =
   let at path = Filename.concat root path in
@@ -139,6 +159,7 @@ let make ~root =
   if Sys.file_exists programs_folder then Files.remove programs_folder;
   let* () = Commands.run_in root [ "zig"; "build"; "-Dtarget=aarch64-linux"; "-Dmax-scale=1"; "-Dstrip"; "--prefix"; prefix ] in
   let programs = Sys.readdir programs_folder |> Array.to_list |> List.sort compare |> List.map (fun name -> (name, Files.read (Filename.concat programs_folder name))) in
+  Option.iter prerr_endline (folder_warning ~folder:(Unix.realpath root) programs);
   let scripts = List.map (fun name -> (name, read ("packaging/" ^ name))) scripts in
   let* package = assemble ~version ~scripts ~files:(files ~read ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
   let path = Filename.concat prefix (Printf.sprintf "%s_%s_%s.deb" name version architecture) in
