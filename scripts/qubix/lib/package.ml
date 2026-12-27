@@ -81,7 +81,7 @@ let control ~version ~size =
       "Architecture: " ^ architecture;
       "Maintainer: Qubix OS (https://github.com/Qubik65536/qubix-os-cp0/issues)";
       Printf.sprintf "Installed-Size: %d" size;
-      (* Only the Pinyin program needs the C library. The rest is static. *)
+      (* Pinyin and the apps in Rust need the C library, 2.36 at most. The rest is static. *)
       (* Rime and its words make Chinese input. Debian 12 has librime under its older name. *)
       (* gpiod 2 sets the pin of the display's light. *)
       "Depends: libc6 (>= 2.36), systemd, passwd, util-linux, gpiod (>= 2), librime1t64 | librime1, rime-data-luna-pinyin";

@@ -133,7 +133,11 @@ To remove the rule, see [Install Qubix OS](../../1-using-qubix-os/1-install.md#w
 
 `./qubix package` builds the programs for arm64 Linux without debug information, and packs them with the files of
 [packaging](../../../packaging). A Debian package is an `ar` archive of two `tar` archives. [archive.ml](../../../scripts/qubix/lib/archive.ml)
-writes them itself, so Debian's tools aren't needed, only `xz`. No file has a time in it: the same source gives the same package.
+writes them itself, so Debian's tools aren't needed, only `xz`. No file has a time in it: building
+the same source again in the same folder, with the same versions of Zig, Rust and `xz`, gives the same package. In another folder the apps in Rust can differ
+a little, as Cargo makes names from the place of the source, and these decide the order of the code. The programs have no debug information, and no path
+of the computer that built them: the build shortens those that Rust writes for its messages. It can't do so when a file of settings for Cargo has `rustflags`
+for one target, or when the path of the checkout has a space.
 
 `./qubix package --install` copies the package to `/tmp` on the device and runs `apt-get install --reinstall` there, as root over
 [ADB](../../glossary.md). Without `--reinstall`, `apt` calls a package of the same version "already the newest" and keeps the old programs.

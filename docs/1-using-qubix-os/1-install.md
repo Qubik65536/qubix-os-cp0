@@ -145,7 +145,7 @@ also your settings and installed apps. To delete those too, look through the fol
 
 ## What Changes on the Device
 
-The package takes 3 MB to download and 55 MB of storage.
+The package with all apps takes 4 MB to download and 66 MB of storage. The programs that `apt` installs with it come on top.
 
 | What It Adds | What It Is For |
 | --- | --- |

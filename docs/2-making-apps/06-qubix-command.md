@@ -243,10 +243,12 @@ Without `--install` you get only the file, and need no device:
 
 ```console
 $ ./qubix package
-/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb has 3 MB.
+/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb has 4 MB.
 On the device, sudo apt install ./qubix-os_0.1.0_arm64.deb installs it.
 Over USB, ./qubix package --install builds and installs it in one go.
 ```
+
+This package has all apps. On a computer without Rust for the device, the five apps in Rust are left out and the package is smaller.
 
 ## Send a Test Copy
 
