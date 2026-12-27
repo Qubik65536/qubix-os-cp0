@@ -27,6 +27,11 @@ let anchor ~cwd =
   in
   List.iter fix [ "QUBIX_APPS"; "QUBIX_HOME" ]
 
+(* Two apps folders side by side, such as apps and apps-try, share the folder beside them. So a note tells which of them a
+   waiting version is from. An older version of this command wrote none, and takes the note for something half made. *)
+let note work name = Filename.concat work ("for-" ^ name)
+let is_from_here work name = Files.kind (note work name) = Files.File && Files.read (note work name) = Filename.basename (folder ())
+
 let error_text = function
   | Sys_error text -> Some text
   | Unix.Unix_error (code, _, path) -> Some (if path = "" then Unix.error_message code else path ^ ": " ^ Unix.error_message code)
@@ -61,6 +66,8 @@ let not_ours name why =
 let alone act =
   let work = work_folder () in
   Files.make_folder work;
+  (* Much of what is in it is deleted, so it must not lead to someone's own folder. *)
+  if Files.kind work <> Files.Folder then raise (Sys_error (work ^ " is no folder"));
   let lock = Unix.openfile (Filename.concat work "lock") [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_CLOEXEC ] 0o644 in
   Fun.protect
     ~finally:(fun () -> Unix.close lock)
@@ -68,61 +75,93 @@ let alone act =
       Unix.lockf lock Unix.F_LOCK 0;
       act work)
 
-(* Finishes what an interrupted command left. An app that was being replaced comes back if its place is empty.
-   Everything else there was half made or on its way out. Returns the names of those that came back. *)
-let repair work =
-  let from name =
-    let path = Filename.concat work name in
-    let app = if String.starts_with ~prefix:"old-" name then String.sub name 4 (String.length name - 4) else "" in
-    let home = Filename.concat (folder ()) app in
-    if app <> "" && Files.kind home = Files.Nothing then begin
-      Files.make_folder (folder ());
-      Unix.rename path home;
-      Some app
-    end
-    else begin
-      if name <> "lock" then Files.remove path;
-      None
-    end
-  in
-  List.filter_map from (List.sort compare (Array.to_list (Sys.readdir work)))
+let old_version work name = Filename.concat work ("old-" ^ name)
 
-let tell_repaired names =
-  List.iter (Printf.eprintf "The last change of %s was interrupted. The version from before is back.\n%!") names
+(* Finishes what an interrupted command left, and tells of it. A version that was being replaced comes back if its place
+   in its own folder is empty, and goes if the app is there. It waits if another folder has to take it back, if that isn't
+   known, or if something else has its place. What was half made or on its way out goes. *)
+let repair work =
+  let names = List.sort compare (Array.to_list (Sys.readdir work)) in
+  let after prefix name =
+    if String.starts_with ~prefix name then Some (String.sub name (String.length prefix) (String.length name - String.length prefix)) else None
+  in
+  let forget app = Files.remove (note work app) in
+  let bring_back app =
+    let old = old_version work app in
+    let waits why = Printf.eprintf "The last change of %s was interrupted, and the version from before waits in %s: %s\n%!" app old why in
+    if is_from_here work app then
+      match place app with
+      | Free ->
+          Files.make_folder (folder ());
+          Unix.rename old (Filename.concat (folder ()) app);
+          forget app;
+          Printf.eprintf "The last change of %s was interrupted. The version from before is back.\n%!" app
+      | App ->
+          Files.remove old;
+          forget app
+      | Linked | Foreign _ -> waits (Printf.sprintf "something else is at %s. Move that away, and the next command puts it back." (Filename.concat (folder ()) app))
+    else if Files.kind (note work app) = Files.Nothing then
+      waits "it isn't known which apps folder it is from. Move it there yourself, or delete it."
+  in
+  List.iter (fun name -> if after "new-" name <> None || after "gone-" name <> None then Files.remove (Filename.concat work name)) names;
+  List.iter (fun name -> match after "old-" name with Some app when App.valid_name app -> bring_back app | _ -> ()) names;
+  (* A note without its version is from just before or just after the move. *)
+  List.iter (fun name -> match after "for-" name with Some app when Files.kind (old_version work app) = Files.Nothing -> forget app | _ -> ()) names
 
 (* Puts a new version of an app in place of the one that is there. [fill] makes it in an empty folder first. The old
    one comes back if anything fails. Returns a note about a link that was there. *)
 let replace ?(rename = Unix.rename) name fill =
   let there = Filename.concat (folder ()) name in
   let change work =
-    tell_repaired (repair work);
-    let* note =
-      match place name with
+    repair work;
+    let before = place name in
+    let* said =
+      match before with
       | Foreign why -> not_ours name why
       | Linked -> Ok (Printf.sprintf " It takes the place of a link. The folder that the link led to, %s, is as it was." (Unix.readlink there))
       | Free | App -> Ok ""
     in
-    let fresh = Filename.concat work ("new-" ^ name) and old = Filename.concat work ("old-" ^ name) in
+    let fresh = Filename.concat work ("new-" ^ name) and old = old_version work name in
+    let* () =
+      if before = Free || Files.kind old = Files.Nothing then Ok ()
+      else if is_from_here work name || Files.kind (note work name) = Files.Nothing then
+        Error (Printf.sprintf "%s wasn't installed, as an older version of it still waits in %s. Move that away or delete it, and try again." name old)
+      else
+        let its_folder = Filename.concat (Filename.dirname (folder ())) (Files.read (note work name)) in
+        Error
+          (Printf.sprintf "%s wasn't installed, as its version for another apps folder still waits in %s. QUBIX_APPS=%s ./qubix apps puts that one back." name old
+             (Filename.quote its_folder))
+    in
+    let moved = ref false in
     match
       Files.make_folder fresh;
       fill fresh;
       Files.make_folder (folder ());
-      if Files.kind there <> Files.Nothing then rename there old;
+      if Files.kind there <> Files.Nothing then begin
+        Files.write (note work name) (Filename.basename (folder ()));
+        rename there old;
+        moved := true
+      end;
       rename fresh there
     with
     | () ->
         (* The app is installed. What can't be deleted now goes with the next change. *)
-        (try Files.remove old with Sys_error _ | Unix.Unix_error _ -> ());
-        Ok note
+        (try
+           if !moved then begin
+             Files.remove old;
+             Files.remove (note work name)
+           end
+         with Sys_error _ | Unix.Unix_error _ -> ());
+        Ok said
     | exception failure when error_text failure <> None ->
         (try Files.remove fresh with Sys_error _ | Unix.Unix_error _ -> ());
         let reason = Option.get (error_text failure) in
-        let had_old = Files.kind old <> Files.Nothing in
-        (try if had_old then Unix.rename old there with Unix.Unix_error _ -> ());
+        (try if !moved then Unix.rename old there with Unix.Unix_error _ -> ());
+        (try if Files.kind old = Files.Nothing then Files.remove (note work name) with Sys_error _ | Unix.Unix_error _ -> ());
         Error
           (Printf.sprintf "%s couldn't be installed: %s. %s" name reason
              (if Files.kind there <> Files.Nothing then "The version from before is still there."
-              else if had_old then Printf.sprintf "The version from before is in %s. The next ./qubix install puts it back." old
+              else if !moved then Printf.sprintf "The version from before is in %s. The next ./qubix install puts it back." old
               else "Nothing has changed."))
   in
   try alone change with failure when error_text failure <> None -> Error (Option.get (error_text failure) ^ ".")
@@ -131,7 +170,7 @@ let replace ?(rename = Unix.rename) name fill =
 let remove name =
   let there = Filename.concat (folder ()) name in
   let change work =
-    tell_repaired (repair work);
+    repair work;
     match place name with
     | Free -> Error (name ^ " isn't installed.")
     | Foreign why -> not_ours name why
@@ -153,7 +192,7 @@ let remove name =
    or a program, and so does this. *)
 let apps () =
   let into = folder () in
-  if Files.kind (work_folder ()) = Files.Folder then (try tell_repaired (alone repair) with Sys_error _ | Unix.Unix_error _ -> ());
+  if Files.kind (work_folder ()) = Files.Folder then (try alone repair with Sys_error _ | Unix.Unix_error _ -> ());
   let complete name =
     let path = Filename.concat into name in
     Files.kind path = Files.Folder && List.for_all (fun file -> Sys.file_exists (Filename.concat path file)) [ "app.conf"; program ]

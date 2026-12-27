@@ -319,7 +319,7 @@ nothing when all went well.
 | `apps/<app>/zig-out` | It has the programs of the app: `bin` for your computer, `device` for the CardputerZero. |
 | `zig-out/bin`, `zig-out/device/bin` | They have Qubix OS and its apps, for your computer and for the device. |
 | `~/.local/share/qubix/apps/<name>` | It has an app installed for the emulator: `app`, `app.conf` and `icon.txt`. |
-| `~/.local/share/qubix/.qubix-install` | It has an app while `install` puts it in place, and the version from before. |
+| `~/.local/share/qubix/.qubix-install` | It has an app while `install` puts it in place, and the version from before, with the name of its apps folder. |
 | The Temporary Folder | It has screenshots without a name, and the pictures of a failed `compare`. |
 
 **On the device,** an installed app is in `~/.local/share/qubix/apps/<name>`, as on your computer.
@@ -402,7 +402,9 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |
 | `More than one user has a session on the device, …` | Log the others out on the device, and run the command again. |
 | `… isn't the app …` | Something else is at the place of the app, and it stays. Look at it, move it away or delete it yourself, and run the command again. |
-| `The last change of … was interrupted.` | Nothing is lost: the version from before is back. Install the app again for the new one. |
+| `The last change of … was interrupted. The version from before is back.` | Nothing is lost. Install the app again for the new one. |
+| `… and the version from before waits in …` | Nothing is lost here either, but the command can't tell where that version belongs, or something else is at its place. Do what the message says. |
+| `… wasn't installed, as …` | An older version of the app still waits, and another one would have no place beside it. Do what the message says, and install the app again. |
 | `app.conf has … bytes` | Make [the file](03-screens.md#the-icon-and-appconf) shorter. A long comment can go into `README.md`. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |

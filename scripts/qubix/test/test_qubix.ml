@@ -798,9 +798,25 @@ let device_apps () =
   is "it comes back with the next command" "[pet]" (installed ());
   check "as it was" (Files.read (at (there @ [ "app" ])) = "old");
   nothing_left "nothing is left of the interruption";
+  Files.make_folder (at (work @ [ "old-pet" ]));
+  is "the app is there already" "[pet]" (installed ());
+  nothing_left "so the version from before goes";
+
+  (* Something else has the place of a version that waits. *)
+  let apps_there = List.rev (List.tl (List.rev there)) in
+  Unix.rename (at there) (at (work @ [ "old-pet" ]));
+  Files.make_folder (at there);
+  Files.write (at (there @ [ "notes.txt" ])) "mine";
+  is "a folder in the way" "[]" (installed ());
+  Files.remove (at there);
+  Unix.symlink (at [ "linked" ]) (at there);
+  is "a link in the way" "pet wasn't installed, as an older version of it still waits in " (install "pet");
+  check "it waits" (Files.read (at (work @ [ "old-pet"; "app" ])) = "old" && Files.kind (at there) = Files.Link);
+  Files.remove (at there);
+  is "it comes back when the place is free" "[pet]" (installed ());
+  nothing_left "and nothing waits any more";
 
   (* What isn't the app stays, and what a link leads to. *)
-  let apps_there = List.rev (List.tl (List.rev there)) in
   Files.make_folder (at (apps_there @ [ "notes" ]));
   Files.write (at (apps_there @ [ "notes"; "notes.txt" ])) "mine";
   is "a folder that isn't the app" "apps/notes on the device isn't the app notes" (Device.uninstall "notes");
@@ -938,10 +954,48 @@ let emulator_apps () =
   check "nothing is there" (Files.kind (at [ "apps"; "new-one" ]) = Files.Nothing);
 
   (* The computer went off after the old version moved out. *)
-  Unix.rename (at [ "apps"; "pet" ]) (at [ ".qubix-install"; "old-pet" ]);
+  let interrupted () =
+    put [ ".qubix-install"; "for-pet" ] "apps";
+    Unix.rename (at [ "apps"; "pet" ]) (at [ ".qubix-install"; "old-pet" ])
+  in
+  interrupted ();
   put [ ".qubix-install"; "new-pet"; Installed.program ] "half";
   put [ ".qubix-install"; "gone-tree"; "app.conf" ] "name = tree\n";
   check "it comes back with the next command" (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+
+  (* Another apps folder beside this one takes nothing that isn't its own, and loses nothing for it either. *)
+  interrupted ();
+  let waits label = check label (Files.read (at [ ".qubix-install"; "old-pet"; Installed.program ]) = "two" && left () = [ "for-pet"; "lock"; "old-pet" ]) in
+  Unix.putenv "QUBIX_APPS" (at [ "apps-try" ]);
+  check "another folder stays empty" (Installed.apps () = (at [ "apps-try" ], []));
+  waits "the version waits";
+  is "a first version there" "" (install "pet" "other");
+  waits "it still waits";
+  check "both are there" (Files.read (at [ "apps-try"; "pet"; Installed.program ]) = "other");
+  is "a second one has no place for the first" "QUBIX_APPS=" (install "pet" "another");
+  check "the first one stays" (Files.read (at [ "apps-try"; "pet"; Installed.program ]) = "other");
+  is "uninstall there" "Uninstalled pet." (Installed.remove "pet");
+  waits "it waits after all this";
+  Unix.putenv "QUBIX_APPS" apps;
+
+  (* Something else is at its place, then the app itself. *)
+  put [ "apps"; "pet"; "notes.txt" ] "mine";
+  ignore (Installed.apps ());
+  waits "it waits while a folder has its place";
+  check "the folder stays" (Files.read (at [ "apps"; "pet"; "notes.txt" ]) = "mine");
+  Files.remove (at [ "apps"; "pet" ]);
+  check "it comes back to its own folder" (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+  put [ ".qubix-install"; "for-pet" ] "apps";
+  put [ ".qubix-install"; "old-pet"; Installed.program ] "one";
+  check "one that was replaced goes" (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+
+  (* A version without a note, from an older command: nobody knows its folder. *)
+  Unix.rename (at [ "apps"; "pet" ]) (at [ ".qubix-install"; "old-pet" ]);
+  check "it isn't guessed" (Installed.apps () = (apps, [ "tree" ]) && left () = [ "lock"; "old-pet" ]);
+  is "the app may be installed anew" "" (install "pet" "two");
+  is "but not a version after it" "an older version of it still waits in" (install "pet" "three");
+  check "nothing has changed" (program "pet" = "two" && left () = [ "lock"; "old-pet" ]);
+  Files.remove (at [ ".qubix-install"; "old-pet" ]);
 
   (* What isn't the app stays, and what a link leads to. *)
   put [ "work"; "notes.txt" ] "mine";
@@ -974,6 +1028,13 @@ let emulator_apps () =
   end;
   is "uninstall an unknown one" "error: gone isn't installed." (Installed.remove "gone");
   is "a path isn't a name" "error: ../work isn't an app name." (Installed.remove "../work");
+  if not Sys.win32 then begin
+    Files.remove (at [ ".qubix-install" ]);
+    Unix.symlink (at [ "work" ]) (at [ ".qubix-install" ]);
+    put [ "work"; "gone-fishing" ] "mine";
+    is "a link in place of the folder for the work" ".qubix-install is no folder." (install "tree" "two");
+    check "what it leads to stays" (Files.read (at [ "work"; "gone-fishing" ]) = "mine")
+  end;
   Files.remove base
 
 (* What ./qubix check finds in an app, and the package it makes. *)

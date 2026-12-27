@@ -156,8 +156,10 @@ script move the folder, so Home never finds half an app. If the test copy starte
 | The Installed One | `~/.local/share/qubix/apps/<name>` |
 
 **The Swap.** On the computer and on the device, a version that is there moves to a folder beside the apps first, `.qubix-install`, and the new one then
-moves to its place. If the second move fails, the first is taken back. If the command dies in between, the next one that changes an app finds the old
-version there and puts it back. A lock lets one command at a time do this. [installed.ml](../../../scripts/qubix/lib/installed.ml) does it on the computer.
+moves to its place. If the second move fails, the first is taken back. If the command dies in between, the next one finds the old
+version there and puts it back if its place is empty. If the app is there, the old version goes. If something else is there, it waits. A lock lets one command at a time do this. [installed.ml](../../../scripts/qubix/lib/installed.ml) does it on the computer.
+There, `QUBIX_APPS` can name several apps folders side by side, which share this one. So the file `for-<name>` has the name of the folder that an old version is
+from, and only a command for that folder touches it. An old version without this file is from an older command. It stays, and the command names it.
 
 Home reads that folder at its start and each time an app leaves the front (`resumed` in [system.zig](../../../system/system.zig)).
 Nothing tells a Home in front about a new app. `uninstall --device` and `apps --device` send the script along, so

@@ -55,16 +55,6 @@ alone() {
   exec 9<"$work/lock"
   flock 9
 }
-# Finishes what an interrupted command left: an app that was being replaced comes back if its place is empty.
-repair() {
-  for old in "$work"/old-*; do
-    name=${old##*/old-}
-    if [ ! -e "$old" ] && [ ! -L "$old" ]; then continue; fi
-    if [ -e "$apps/$name" ] || [ -L "$apps/$name" ]; then rm -rf "$old"
-    else mv "$old" "$apps/$name" && echo "The last change of $name was interrupted. The version from before is back." >&2; fi
-  done
-  rm -rf "$work"/gone-*
-}
 # What is at the place of an app: free, link, app, or foreign for anything else. A link isn't followed.
 place() {
   conf="$apps/$1/app.conf"
@@ -72,6 +62,21 @@ place() {
   elif [ ! -e "$apps/$1" ]; then echo free
   elif [ -f "$conf" ] && [ ! -L "$conf" ] && [ "$(sed -n 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*//p' "$conf" | sed 's/[[:space:]]*$//;q')" = "$1" ]; then echo app
   else echo foreign; fi
+}
+# Finishes what an interrupted command left. A version that was being replaced comes back if its place is empty, and goes
+# if the app is there. If something else has the place, it waits. Only one apps folder is beside this one here, so its
+# versions can't be from another.
+repair() {
+  for old in "$work"/old-*; do
+    name=${old##*/old-}
+    if [ ! -e "$old" ] && [ ! -L "$old" ]; then continue; fi
+    case "$(place "$name")" in
+    free) mv "$old" "$apps/$name" && echo "The last change of $name was interrupted. The version from before is back." >&2 ;;
+    app) rm -rf "$old" ;;
+    *) echo "The last change of $name was interrupted, and the version from before waits in $old, as something else is at $apps/$name." >&2 ;;
+    esac
+  done
+  rm -rf "$work"/gone-*
 }
 case "${1:-}" in
 where) echo "$user $home" ;;
@@ -150,6 +155,8 @@ add)
   if [ "$before" = foreign ]; then discard; echo "foreign $apps/$2"; exit 0; fi
   # The new version is whole before the old one moves, and the old one comes back if the new one can't move in.
   there="$apps/$2" old="$work/old-$2"
+  # Another version that waits must not be lost, nor take this one into itself.
+  if [ -e "$old" ] || [ -L "$old" ]; then discard; echo "waiting $old"; exit 0; fi
   if [ -s "$incoming/app" ] && [ -f "$incoming/app.conf" ] &&
     chown -R "$user:" "$incoming" && chmod -R go-w "$incoming" && chmod 755 "$incoming" "$incoming/app" &&
     { [ "$before" = free ] || mv "$there" "$old"; } && mv "$incoming" "$there"; then
@@ -350,6 +357,10 @@ let send_app ?(test_copy = false) ~apps name files =
                name)
       | [ "failed" ] -> Error (Printf.sprintf "The device couldn't put %s in its place, for example because its disk is full. If there was a version before, it is still there." name)
       | "foreign" :: path -> foreign_there name (String.concat " " path)
+      | "waiting" :: path ->
+          Error
+            (Printf.sprintf "%s wasn't installed, as an older version of it still waits in %s on the device. Move that away there, or delete it, and try again." name
+               (String.concat " " path))
       | [ target; state; before ] when target_of target <> None ->
           Ok { target = Option.get (target_of target); running = state = "running"; over_link = before = "link" }
       | _ -> unexpected answer)
