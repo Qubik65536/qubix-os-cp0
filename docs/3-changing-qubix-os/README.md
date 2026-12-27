@@ -120,7 +120,7 @@ of each app, such as [that of Messages](../../apps/messages/README.md), explains
 | Media | [Music](4-apps/11-music.md) · [Camera](4-apps/12-camera.md) · [Recorder](4-apps/13-recorder.md) · [Scope](4-apps/14-scope.md) · [Tracker](4-apps/15-tracker.md) |
 | Tools | [Store](4-apps/16-store.md) · [Calculator](4-apps/17-calculator.md) · [Satellites](4-apps/18-satellites.md) · [Aircraft](4-apps/19-aircraft.md) · [Radio](4-apps/20-radio.md) |
 | Code | [Editor](4-apps/21-editor.md) · [Python, OCaml, Rust and Go](4-apps/22-programming-languages.md) |
-| Games and Demos | [Trace, Bank Shot, Key Lab and the Demos](4-apps/23-games.md) |
+| Games and Demos | [The Games and the Demos](4-apps/23-games.md) · [Tank Battle for Two](4-apps/24-tank-battle-for-two.md) |
 
 ## All Decisions
 

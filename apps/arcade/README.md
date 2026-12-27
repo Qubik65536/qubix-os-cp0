@@ -1,0 +1,29 @@
+# Arcade
+
+This crate has what the games in Rust share. It is no app: Firework, Snake, Tank Battle and Road Fighter are built with it.
+[Making Apps in Rust](../../docs/2-making-apps/12-cpp-rust-and-ocaml.md) · [The Games](../../docs/3-changing-qubix-os/4-apps/23-games.md)
+
+## Parts
+
+| File | What It Does |
+| --- | --- |
+| [picture.rs](src/picture.rs) | It has a picture of the size of the screen, and sprites written as text. |
+| [held.rs](src/held.rs) | It knows which direction keys are down. |
+| [sound.rs](src/sound.rs) | It makes short sounds and hands them to the player of the system. |
+| [store.rs](src/store.rs) | It keeps choices and best scores in a small file. |
+| [random.rs](src/random.rs) | It makes random numbers that are the same everywhere for the same seed. |
+| [place.rs](src/place.rs) | It knows where files go, and whether the hardware may be used. |
+| [build.zig](build.zig) | It builds a game: the `build.zig` of each one calls `addGame`. |
+
+## How It Works
+
+**One workspace.** `Cargo.toml` here names all four games. So Cargo compiles the shared code once, and everything it builds is in the folder `target` here.
+
+**Sound.** The [kit](../../docs/glossary.md#making-apps) gives sound only to apps in Zig, so this crate starts a player itself: `pacat` or else `aplay` on Linux, and `play` on macOS.
+It starts with the first sound and ends after 1.5 s of silence. `QUBIX_AUDIO_OUT=none` turns it off.
+
+**Files.** A game keeps a file such as `~/.config/qubix/snake.conf`, with a key and a value on each line. It is written under a temporary name and then renamed.
+
+## Test
+
+`zig build test` in this folder runs the tests of the shared parts. `./qubix test snake` runs those of a game.

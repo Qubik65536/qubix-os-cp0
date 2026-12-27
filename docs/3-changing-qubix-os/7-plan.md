@@ -41,10 +41,14 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
 | [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a USB receiver. |
-| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. Messages talks to the official apps in Public, but private channels haven't been tried between two devices. |
+| [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. GPS reads the real receiver, but hasn't had a fix. Messages talks to the official apps in Public, but private channels and voice haven't been tried between two devices. |
+| [Recorder](4-apps/13-recorder.md) with the Microphone: Pause, Faster Playing, and Speech to Text | Only made-up speech was written down. Someone has to talk and listen. |
 | [Turn Off](6-hardware-tests.md#17-turn-off-and-restart) on a Second Device | It works on one device. The other one has an older version. |
 | How Loud a Voice in Messages Is, on the Speaker and with Headphones | Only the numbers were checked. Someone has to listen. |
 | [Low Battery](6-hardware-tests.md#16-the-battery-warning), with the Turn Off at 3% | The battery has to run down. |
+| [The New Games](4-apps/23-games.md), with Their Sounds | Nobody has played them on the screen of the device yet. Someone has to play and listen. |
+| [Tank Battle for Two](6-hardware-tests.md#20-tank-battle-for-two) | It needs a second device. Over the radio both need the same cap. |
+| [Firework at Midnight](6-hardware-tests.md#21-new-year-with-firework) | The countdown comes only on Dec 31. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
 
@@ -68,7 +72,6 @@ the middle.
 | --- | --- |
 | Keyboard | A key deletes a macro. |
 | Tracker | A key sets the tempo. |
-| Recorder | You can rename and delete a recording. |
 | Terminal | You can select and copy with the keyboard. |
 | Calculator | It understands `2pi` without a sign, `%` and factorial. |
 | Official Apps | The password prompt of Qubix OS appears when one needs `sudo`. |
@@ -99,9 +102,11 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 - **How strongly does Messages really send?** The [power for each region](../../apps/messages/README.md#regions) is calculated for the antennas that come with the caps. Someone with a
   measuring receiver has to check [these values](../../apps/messages/README.md#what-nobody-has-measured).
 - **May private channels send more strongly over LoRa in North America and Australia?** They send with 11 and 14 dBm, which was [estimated from a laboratory's report](../../apps/messages/README.md#the-power-in-3-khz)
-  on the owner's decision to use the most that we can defend. A measurement of the peak in 3 kHz with our settings, SF8 and 500 kHz, could allow about 3 dB more. It could also show that less is needed.
-- **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions). Its
-  makers may have measured it. Until we know, the guide advises that it only reads there.
+  on the owner's decision to use the most that we can defend. In North America the [harmonics of the cap](../../apps/messages/README.md#why-not-more-in-north-america) are the limit, so someone has to measure those with more power. In Australia a measurement of the peak in 3 kHz with SF8 and 500 kHz could allow about 3 dB more. It could also show that less is needed.
+- **Is New Zealand's licence the same in the Gazette?** We read its numbers in the public register, and couldn't open the notice.
+- **Is a call sign in front of a text enough** for an amateur station in the USA and Canada? The rules don't mention packets of LoRa. Someone with a licence should look at the region `N. America, Amateur`.
+- **May the official LoRa app send in North America and Australia?** It uses 22 dBm for a signal of 125 kHz, which is [more than we would allow ourselves](../../apps/messages/README.md#regions) without an amateur radio licence. Its
+  makers may have measured it. Until we know, the guide advises to only read with it there, and says [what else you can do](../1-using-qubix-os/6-apps/15-messages.md#why-they-only-read-in-two-places).
 - **Are two licence texts right?** The library `rust-mac` names Apache-2.0 but has no text, so it gets the standard one. The text of SeaHash is from its former repository. Someone who knows
   licences should look at both.
 
@@ -123,6 +128,8 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 23 | After Turn Off, the screen of one of two devices stayed lit. Now Turn Off and Restart count down every second. Turn Off makes the screen dark as its last step, and Restart leaves it lit. This ran in a container. Messages names the version of the official apps that shares its public channel, and makes voices louder on the speaker. The Lock Screen shows the cap that an app has found. NFC makes and edits messages, overwrites a tag after a question, and lets a phone read them from the device. |
 | Dec 24 | No app draws while the count of Turn Off or Restart has the display, so Settings doesn't flicker through it. Qubix OS sets the [pin of the display's light](5-hardware.md#checked-on-a-device) at the start, as the stock launcher does. Without that the screen stayed lit after Turn Off when Qubix OS had started with the device. The owner tried Turn Off and Restart, and both work. |
 | Dec 24 | Qubix OS follows a low battery as the stock launcher does: a reminder from 20%, a warning at 4%, and a count at 3% after which the device [turns off by itself](3-system/07-screen-lock-and-battery.md#low-battery). It ran with stand-ins for the battery, and is [still to try](6-hardware-tests.md#16-the-battery-warning) on the device. |
+| Dec 26 | We compared Messages, NFC, GPS and Recorder with the official apps. Messages has voice in every channel and over both radios, more power in Public in Australia, and regions for New Zealand and for licensed amateurs. NFC names cards that it can't read. GPS says how good its fix is, and Enter looks for the receiver again. Recorder pauses, renames, deletes and plays faster, and writes down long recordings in pieces. The LoRa cap and its GPS answered on the device. |
+| Dec 26 | We added four apps in Rust: Snake, Tank Battle, Road Fighter and Firework. [Tank Battle](4-apps/24-tank-battle-for-two.md) is also for two devices, over the network, Bluetooth, the radio of a cap or infrared. Christmas Tree and Firework have a [page of their own](3-system/01-home-screen.md#the-seasonal-page) on Home around New Year. Trace and Bank Shot make their own boards, 9,999 for each of four difficulties, and solve each one before you see it. All of them ran on the device without its screen, and a device and a computer played a duel over Wi-Fi. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

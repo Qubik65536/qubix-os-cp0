@@ -91,7 +91,7 @@ let names_of_system () =
     | Some line -> String.split_on_char '"' line |> List.filteri (fun index _ -> index mod 2 = 1)
     | None -> failwith ("build.zig has no " ^ prefix)
   in
-  let built = listed "const built_in_apps" @ listed "const languages" @ [ "christmas-tree"; "pinyin"; "system" ] in
+  let built = listed "const built_in_apps" @ listed "const languages" @ listed "const rust_apps" @ [ "pinyin"; "system" ] in
   check "the build has a list" (List.length built > 30);
   List.iter (fun name -> check (name ^ " is a name of Qubix OS") (List.mem name names)) built;
   List.iter (fun name -> check (name ^ " is in the build") (List.mem name built)) names;
@@ -533,7 +533,7 @@ let documents () =
   List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
   (* A page is named by its place and its app, such as 04-music.md. Some apps share one. *)
   let has_page folder name = Array.exists (fun file -> Filename.check_suffix file ("-" ^ name ^ ".md")) (Sys.readdir (at folder)) in
-  let page is_design = function "ssh" | "tailscale" | "network" when is_design -> "network-ssh-and-tailscale" | "python" -> "programming-languages" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
+  let page is_design = function "ssh" | "tailscale" | "network" when is_design -> "network-ssh-and-tailscale" | "python" -> "programming-languages" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" | "firework" | "snake" | "road-fighter" | "tank-battle" -> "games" | name -> name in
   List.iter
     (fun app ->
       if app <> "settings" then

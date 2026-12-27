@@ -79,6 +79,7 @@ pub const place = @import("place.zig");
 /// PNG files: reads them row by row, and writes their parts.
 pub const png = @import("png.zig");
 /// Runs a program that receives with a USB receiver, and says why when it can't.
+pub const relay = @import("relay.zig");
 pub const rtl_sdr = @import("rtl_sdr.zig");
 /// Screenshots, which the system takes with Fn+J.
 pub const screenshot = @import("screenshot.zig");
@@ -373,5 +374,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, audio_route, battery, canvas, cap_record, caps, child, clipboard, command, cover, date, dbus, debian, dial, event, example, fitting, font, front, geo, held_keys, helper, host, icon, input, input_method, keyboard, leaving, linux, low_battery, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, relay, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

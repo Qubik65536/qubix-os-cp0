@@ -1,0 +1,98 @@
+# Tank Battle for Two
+
+Two people play [Tank Battle](25-games.md#tank-battle) together, each on a device of their own. In a **Duel** the first with five points wins. In **Co-op** both keep the base safe from the waves.
+
+| The Host's Code | Planning a Round |
+| --- | --- |
+| ![The host waits for the other player and shows a code of six digits.](../../pictures/tank-battle-code.png) | ![Four of six orders are planned, and orange squares show the way of the tank.](../../pictures/tank-battle-rounds.png) |
+
+## Which Connection
+
+| Connection | How You Play | What You Need |
+| --- | --- | --- |
+| **Network** | Live | Both devices are in the same network, or both use [Tailscale](20-tailscale.md). |
+| **Bluetooth** | Live | Both devices are paired, and in the same room. |
+| **LoRa or Sub-GHz** | In Rounds | Both have the same cap. |
+| **Infrared** | In Rounds | Both point at each other, close by. |
+
+**Live** means that both drive at the same time, as in the game for one. **In Rounds** you both plan three seconds at a time, and then watch what happens. These connections carry too little for a live game.
+
+**Only the network was tried with two running games so far.** The others were tried with a simulation in place of the radio, and not between two real devices.
+
+## Start a Game
+
+1. In Tank Battle choose the map, then **Two Devices**, and then the same connection on both devices.
+2. One of you is the **host** and chooses **Host a Game**, with **Duel** or **Co-op** beside it. The host's map counts.
+3. The other one joins, as below. The battle starts by itself.
+
+| Connection | How to Join |
+| --- | --- |
+| Network | Choose the host's name in the list. If it isn't there, choose **Join by Address** and type the address that the host shows. |
+| Tailscale | Choose the device with the mark `Tailscale`, or type its name or its address, such as `100.101.0.7`. |
+| Bluetooth | Choose the device with the mark `Paired`. [Pair the two](#pair-the-two-devices) first. |
+| LoRa or Sub-GHz | Choose **Join a Game** and type the six digits that the host shows. |
+| Infrared | Choose **Join a Game**, and point the devices at each other. |
+
+**Don't go to another app.** That ends the game for both. Esc asks before it does.
+
+### Pair the Two Devices
+
+1. On one device open **Settings**, **Wireless** and then **Bluetooth Devices**. Press **C** on **Visible to Others**. It lasts three minutes.
+2. On the other device open the same page, wait until the first one is in the list, and press **Enter** on it.
+3. Check on both that the number is the same, and say yes.
+4. It may then say `It has nothing that works here.` This is about headphones and the like, and the two are paired all the same.
+
+You do this once. [Settings](../5-settings.md#pair-a-bluetooth-device) says more about pairing.
+
+## Play in Rounds
+
+Plan six orders. Each takes half a second. Squares on the field show where your tank will go, if nothing is in its way.
+
+| Key | What It Does |
+| --- | --- |
+| **F X Z C** | Add an order to drive. |
+| **Space** | Fire with the last order. |
+| **S** | Add an order to stand still. |
+| **Backspace**, Shown as `del` | Take the last order back. |
+| **Enter** | Send the plan. You don't have to use all six. |
+
+When both plans are there, both devices show the same three seconds.
+
+## Over the Radio
+
+- **Open [Messages](15-messages.md) once** after you turned the device on, and say there which region you are in. Until then the game sends nothing.
+- **Never use the LoRa cap without its antenna.** It can break.
+- **The game sends as rarely as the rules demand.** It shares the time on the air with your messages. When it says `The radio may send in 5 s.`, your plan goes out by itself.
+
+| Radio | Time Between Two Plans at Least |
+| --- | --- |
+| LoRa in Europe | 2 Seconds |
+| LoRa Elsewhere | 1 Second |
+| Sub-GHz in Europe | 8 Seconds |
+| Sub-GHz Elsewhere | 3 Seconds |
+
+- **The code isn't a secret.** It only keeps games apart. Others with a receiver can follow a game over the radio.
+
+## Over Infrared
+
+Infrared is light, as from a remote control. It doesn't go through walls, hands or pockets.
+
+- **Stay close,** about a metre apart at first, and point the devices at each other. How far it really goes wasn't measured yet.
+- **Avoid bright sunlight.** It blinds the receiver.
+- **Turn both a little** when a plan doesn't arrive. The game sends it again and again for a while.
+- **Only two devices** should play in one room, since every device sees the light of all others.
+
+## When It Doesn't Work
+
+| What You See | What to Do |
+| --- | --- |
+| `Nobody has answered. Is a game hosted there?` | Press Enter to ask again. The host must still wait on its screen. |
+| The host isn't in the list. | Some networks, such as those for guests, keep devices apart. Try **Join by Address**, or Tailscale. |
+| `The other player is gone.` | Nothing came for ten seconds. Go closer together, and start a new game. |
+| `No answer. Enter tries again.` | The plan didn't arrive. Go closer or point better, and press Enter. |
+| `No airtime is left in this hour.` | The region allows only so much sending in an hour. Play later, or over the network. |
+| `The two games no longer agree.` | This is a fault. Start a new game, and please [report it](https://github.com/Qubik65536/qubix-os-cp0/issues). |
+
+**Who can see it?** Over your own network the game isn't encrypted, so others there could follow it. Tailscale and Bluetooth encrypt everything. The other player sees the name of your device.
+
+**Next:** [Troubleshooting](../7-troubleshooting.md) · **Back:** [Games and Demos](25-games.md)

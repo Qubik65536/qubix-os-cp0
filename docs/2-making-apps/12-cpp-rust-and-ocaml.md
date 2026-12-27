@@ -251,7 +251,9 @@ presses keys. The stand-ins type plain letters and Space, but no Pinyin.
 
 An app that computes every pixel, such as the [Christmas tree](../../apps/christmas-tree), gives a
 buffer of colours to `qubix_image` (`Canvas.image` in Zig): one red, green and blue value for each
-of the 320 by 170 pixels.
+of the 320 by 170 pixels. The games in Rust do it with a crate of their own,
+[apps/arcade](../../apps/arcade), which also has held keys, sounds and a file for best scores. It is a
+part of Qubix OS and not of the kit, so it can change at any time: copy from it what you need.
 
 ## When the Build Names a Revision
 

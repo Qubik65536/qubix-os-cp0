@@ -1,0 +1,27 @@
+# The parts that the games in Rust share, and the workspace that builds them all into one target folder.
+[workspace]
+resolver = "2"
+members = ["../firework", "../snake", "../road-fighter", "../tank-battle"]
+
+[package]
+name = "arcade"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+qubix = { path = "../../kit/bindings/rust" }
+
+# The tests run without the kit, with stand-ins for its C functions.
+[dev-dependencies]
+qubix = { path = "../../kit/bindings/rust", features = ["stand-ins"] }
+
+[profile.dev]
+panic = "abort"
+# The tests play whole games, and these are slow without it.
+opt-level = 1
+
+[profile.release]
+panic = "abort"

@@ -1,0 +1,11 @@
+.{
+    .name = .road_fighter,
+    .version = "0.1.0",
+    .fingerprint = 0x2440f9f40745e377, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .arcade = .{ .path = "../arcade" },
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "Cargo.toml", "rustfmt.toml", "src" },
+}

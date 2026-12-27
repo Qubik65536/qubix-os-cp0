@@ -21,7 +21,8 @@
 //!
 //! Voice needs the programs c2enc and c2dec of the package codec2.
 //!
-//! `qubix-messages --check` says line by line what it finds of the radio, without a screen.
+//! `qubix-messages --check` says line by line what it finds of the radio, without a screen. `qubix-messages --relay` sends
+//! and hears for a game: see relay.zig.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -33,6 +34,7 @@ const links = @import("link.zig");
 const Messages = @import("screen.zig").Messages;
 const Peer = @import("peer.zig").Peer;
 const Radio = @import("radio.zig").Radio;
+const relays = @import("relay.zig");
 const saved = @import("saved.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
@@ -301,6 +303,41 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
     }
 }
 
+/// How long the relay waits for the channel that the game names first.
+const join_ms = 5000;
+
+/// Passes the packets of a game on. It says a sentence when it can't, for the screen of the game.
+fn relay(init: std.process.Init, path: [:0]const u8, id: u16, seed: u64) !void {
+    const io = init.io;
+    const environment = init.environ_map;
+    var lines: kit.relay.Lines = .init(io);
+    const line = lines.next(join_ms) catch return orelse return;
+    const channel = try relays.channelOf(io, line) orelse return lines.say("problem The game named no channel.", .{});
+    const simulation = environment.get("QUBIX_LORA_SIM");
+    const start = ledger.Ledger.bootId(io);
+    const wanted = radioFor(environment) catch return lines.say("problem {s}", .{unknown_radio});
+    const regions = regionsFor(environment, &messages.saved, start, simulation != null) catch return lines.say("problem {s}", .{unknown_region});
+    var options: links.Options = .{ .kind = wanted orelse .lora, .region = regions.sends_in, .listens_in = regions.listens_in, .seed = seed };
+    // A game with one player who can only listen makes no sense, so the radio stays off.
+    if (options.region == null) return lines.say("problem Open Messages first and confirm your region. It asks after each start of the device.", .{});
+    defer power.off();
+    var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const radio: Radio = if (simulation) |place| .{ .simulated = simulatedRadio(io, environment, place, id, options) catch |err| return lines.say("problem The simulated radio can't use {s}: {t}.", .{ place, err }) } else real: {
+        const opened = openRadio(io, environment, path, wanted, regions.listens_in) catch |err|
+            return lines.say("problem {s}", .{problemOf(io, path, err) orelse "An emulator has no radio."});
+        options.kind = if (opened == .sub_ghz) .sub_ghz else .lora;
+        options.ledger = .{ .io = io, .path = ledger.Ledger.pathOf(environment, options.kind, &state_buffer) orelse "", .boot = start };
+        break :real opened;
+    };
+    var link: links.Link = .init(radio, id, options, steadyClock(io));
+    defer {
+        link.close(steadyClock(io));
+        closeRadio(radio);
+    }
+    var passing: relays.Relay = .init(&link, channel);
+    try relays.run(&passing, &lines, steadyClock);
+}
+
 pub fn main(init: std.process.Init) !void {
     if (try kit.helper.serve(init, &.{ .{ .name = kit.caps.step_name, .run = keepLoraPower }, .{ .name = sub_ghz_step, .run = keepSubGhzPower } })) return;
     const environment = init.environ_map;
@@ -317,6 +354,7 @@ pub fn main(init: std.process.Init) !void {
 
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
     if (try kit.caps.Check.isAsked(init)) return check(init.io, .init(init.io), environment, path, messages.saved.region);
+    if (try kit.relay.isAsked(init)) return relay(init, path, id, seed);
     const wanted = radioFor(environment) catch null;
     if (std.meta.isError(radioFor(environment))) messages.problem = unknown_radio;
 
@@ -535,6 +573,7 @@ test {
     _ = @import("peer.zig");
     _ = @import("public.zig");
     _ = @import("radio.zig");
+    _ = @import("relay.zig");
     _ = @import("saved.zig");
     _ = @import("screen.zig");
     _ = @import("sim.zig");

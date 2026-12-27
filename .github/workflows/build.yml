@@ -96,10 +96,15 @@ jobs:
         if: matrix.name != 'windows'
         working-directory: templates/rust
         run: zig build test --summary all
-      - name: Test the Christmas tree app
+      - name: Test the apps in Rust
         if: matrix.name != 'windows'
-        working-directory: apps/christmas-tree
-        run: zig build test --summary all
+        run: |
+          for app in christmas-tree arcade firework snake road-fighter tank-battle; do
+            (cd "apps/$app" && zig build test --summary all)
+          done
+          cd apps/arcade
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test the Rust starter
         if: matrix.name != 'windows'
         working-directory: templates/starter/rust

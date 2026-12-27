@@ -1,0 +1,588 @@
+//! A game for two devices on the screen: the connection, the wait for the other player, and the battle, which runs all the
+//! time or in rounds. net/duo.rs has the game itself.
+
+use arcade::{Direction, Note, Random, Wave};
+use qubix::{key, Canvas, Color, Context, Hint, Key, Rect, Role as Paint, Space, Theme, Ui};
+
+use crate::battle::field::{PIXEL, TANK};
+use crate::battle::{Mode, Order, Outcome};
+use crate::connect::{Connect, Opened, Went};
+use crate::draw::{FIELD, FIELD_HEIGHT, FIELD_WIDTH};
+use crate::menu::Menu;
+use crate::net::duo::{Duo, Game, Status};
+use crate::net::packet::ROUND_ORDERS;
+use crate::net::rounds::Phase;
+use crate::screen::{Next, Screen};
+use crate::shared::Shared;
+use crate::ui;
+use crate::view::{Pace, View, FRAME};
+
+/// After the end the field is seen for so long before the card comes.
+const LAST_LOOK_MS: u32 = 1200;
+/// A shorter wait isn't worth a word.
+const LONG_WAIT_MS: u32 = 700;
+const SLOT: i32 = 17;
+const CLICK: [Note; 1] = [Note::new(Wave::Triangle, 700.0, 760.0, 30, 0.2)];
+const JOINED: [Note; 2] =
+    [Note::new(Wave::Triangle, 520.0, 520.0, 70, 0.25), Note::new(Wave::Triangle, 780.0, 780.0, 110, 0.25)];
+
+struct Match {
+    duo: Duo,
+    code: Option<String>,
+    notes: Vec<String>,
+    /// None until both have met.
+    view: Option<View>,
+    pace: Pace,
+    /// The time since the end.
+    over_ms: u32,
+    /// The question whether to leave is open. The battle goes on behind it.
+    asks: bool,
+}
+
+/// A line at the bottom of the field.
+fn strip(canvas: &mut Canvas, theme: &Theme, text: &str, color: Color) {
+    let width = qubix::text_width(text) + 16;
+    let area = Rect::new(FIELD.0 + (FIELD_WIDTH - width) / 2, FIELD.1 + FIELD_HEIGHT - 21, width, 19);
+    canvas.fill(area, theme.tile);
+    canvas.stroke(area, 1, theme.main);
+    canvas.text(area.x + 8, area.y + 5, text, color);
+}
+
+/// The six orders of a plan, in the title bar: an arrow, or a square for standing still. A shot fills the box.
+fn draw_plan(canvas: &mut Canvas, theme: &Theme, left: i32, plan: &[Order]) {
+    for slot in 0..ROUND_ORDERS {
+        let area = Rect::new(left + slot as i32 * SLOT, 2, SLOT - 2, SLOT - 2);
+        let Some(order) = plan.get(slot) else {
+            canvas.stroke(area, 1, theme.disabled);
+            continue;
+        };
+        let color = if order.fire { theme.text_on_main } else { theme.name };
+        canvas.fill(area, if order.fire { theme.main } else { theme.tile });
+        let (x, y) = ((area.x + area.w / 2) as f32 + 0.5, (area.y + area.h / 2) as f32 + 0.5);
+        match order.direction.map(Direction::step) {
+            // The tip, and two corners across the way.
+            Some((dx, dy)) => {
+                let (dx, dy) = (dx as f32 * 4.0, dy as f32 * 4.0);
+                canvas.polygon(&[x + dx, y + dy, x - dx - dy, y - dy + dx, x - dx + dy, y - dy - dx], color);
+            }
+            None => canvas.fill(Rect::new(area.x + area.w / 2 - 2, area.y + area.h / 2 - 2, 5, 5), color),
+        }
+    }
+}
+
+/// Where the plan leads: a dot after each order, and a frame at the end.
+fn draw_way(canvas: &mut Canvas, theme: &Theme, places: &[(i32, i32)]) {
+    let on_screen = |(x, y): (i32, i32)| (FIELD.0 + x / PIXEL, FIELD.1 + y / PIXEL);
+    let side = TANK / PIXEL;
+    for place in places {
+        let (x, y) = on_screen(*place);
+        canvas.fill(Rect::new(x + side / 2 - 2, y + side / 2 - 2, 4, 4), theme.highlight);
+    }
+    if let Some((x, y)) = places.last().map(|place| on_screen(*place)) {
+        canvas.stroke(Rect::new(x, y, side, side), 1, theme.highlight);
+    }
+}
+
+impl Match {
+    fn new(opened: Opened, random: Random) -> Match {
+        Match {
+            duo: Duo::new(opened.transport, opened.role, random),
+            code: opened.code,
+            notes: opened.notes,
+            view: None,
+            pace: Pace::default(),
+            over_ms: 0,
+            asks: false,
+        }
+    }
+
+    fn is_battle(&self) -> bool {
+        self.view.is_some() && matches!(self.duo.status(), Status::Playing | Status::Finished)
+    }
+
+    fn is_card_open(&self) -> bool {
+        self.duo.status() == Status::Finished && self.over_ms >= LAST_LOOK_MS
+    }
+
+    /// The keys of a round's plan. True when the key was one of them.
+    fn plan(&mut self, key: &Key) -> bool {
+        let Some(rounds) = self.duo.rounds() else { return false };
+        if rounds.phase() != Phase::Planning {
+            return false;
+        }
+        if let Some(direction) = Direction::of(key) {
+            return rounds.add(Order { direction: Some(direction), fire: false });
+        }
+        match key.named {
+            key::BACKSPACE => rounds.take_back(),
+            _ if key.repeat => false,
+            key::SPACE => rounds.toggle_fire(),
+            key::ENTER => rounds.commit(),
+            _ if key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'s')) => {
+                rounds.add(Order::default())
+            }
+            _ => false,
+        }
+    }
+
+    /// False when the player leaves.
+    fn handle_key(&mut self, key: &Key, shared: &mut Shared) -> bool {
+        let is_live = self.is_battle() && self.duo.rounds().is_none();
+        if is_live && self.view.as_mut().is_some_and(|view| view.handle_key(key)) || !key.down || key.ctrl || key.alt {
+            return true;
+        }
+        let is_playing = self.is_battle() && self.duo.status() == Status::Playing;
+        if key.is(key::ESC) && !key.repeat {
+            // A slip of the finger doesn't end the game of two people.
+            if !is_playing {
+                return false;
+            }
+            self.asks = !self.asks;
+        } else if self.asks && is_playing {
+            return !key.is(key::ENTER) || key.repeat;
+        } else if self.plan(key) {
+            shared.play(&CLICK);
+        } else if key.is(key::ENTER) && !key.repeat {
+            if self.duo.status() != Status::Finished || self.is_card_open() {
+                self.duo.retry();
+            }
+        } else if !key.repeat && key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'m')) {
+            shared.toggle_sound();
+            if let Some(view) = &mut self.view {
+                view.say(shared.sound_label());
+            }
+        }
+        true
+    }
+
+    fn tick_interval(&self) -> Option<u32> {
+        let moves = self.view.as_ref().is_some_and(|view| !view.is_quiet()) || self.is_battle() && !self.is_card_open();
+        let is_planning = matches!(self.duo.game(), Some(Game::Rounds(rounds)) if rounds.phase() != Phase::Playing);
+        let own = if moves && !is_planning { Some(FRAME) } else { None };
+        own.into_iter().chain(self.duo.tick_interval()).min()
+    }
+
+    fn tick(&mut self, elapsed_ms: u32, shared: &Shared) {
+        let order = self.view.as_mut().map_or(Order::default(), View::take_order);
+        let own = self.duo.player();
+        let view = &mut self.view;
+        let mut has_stepped = false;
+        self.duo.tick(elapsed_ms, order, &mut |battle| {
+            let is_new = view.as_ref().is_none_or(|view| view.battle().setup() != battle.setup());
+            let view = if is_new {
+                view.insert(View::new(battle.setup(), own))
+            } else {
+                view.as_mut().expect("There is one.")
+            };
+            // After the end the battle stands still, and its last sounds aren't played again.
+            if battle.steps() > view.battle().steps() {
+                view.show_step(battle, &shared.sound);
+                has_stepped = true;
+            }
+        });
+        let Some(game) = self.duo.game() else { return };
+        if self.view.as_ref().is_none_or(|view| view.battle().setup() != game.battle().setup()) {
+            self.view = Some(View::new(game.battle().setup(), own));
+        }
+        let Some(view) = &mut self.view else { return };
+        if !has_stepped {
+            (0..self.pace.steps(elapsed_ms)).for_each(|_| view.settle());
+        }
+        view.title = match game {
+            Game::Live(_) => None,
+            Game::Rounds(rounds) => Some(format!("Round {}", rounds.number())),
+        };
+        if view.battle().steps() == 0 && self.over_ms != 0 || view.battle().outcome().is_none() {
+            self.over_ms = 0;
+        } else {
+            self.over_ms = self.over_ms.saturating_add(elapsed_ms);
+        }
+    }
+
+    /// What the player waits for.
+    fn word(&self) -> Option<(String, bool)> {
+        let waiting = ("Waiting for the other player.".to_string(), false);
+        match self.duo.game()? {
+            Game::Live(live) => {
+                (live.waiting_ms() >= LONG_WAIT_MS && live.battle().outcome().is_none()).then_some(waiting)
+            }
+            Game::Rounds(rounds) => match rounds.phase() {
+                Phase::Planning => rounds.is_other_ready().then(|| ("The other player is ready.".into(), false)),
+                Phase::Sending if self.duo.notice().is_some() => self.duo.notice().map(|notice| (notice.into(), true)),
+                Phase::Sending if rounds.has_stopped() => Some(("No answer. Enter tries again.".into(), true)),
+                Phase::Sending => Some(match self.duo.wait_ms().div_ceil(1000) {
+                    0 | 1 => ("Sending your plan.".into(), false),
+                    seconds => (format!("The radio may send in {seconds} s."), false),
+                }),
+                Phase::Waiting => Some(waiting),
+                Phase::Playing | Phase::Over => None,
+            },
+        }
+    }
+
+    fn result(&self, theme: &Theme) -> Vec<(String, Color)> {
+        let Some(battle) = self.duo.game().map(Game::battle) else { return Vec::new() };
+        let own = self.duo.player();
+        if battle.setup().mode == Mode::Duel {
+            let word = if battle.outcome() == Some(Outcome::Winner(own)) { "You Won" } else { "You Lost" };
+            return vec![
+                (word.to_string(), theme.highlight),
+                (format!("{} : {}", battle.score(own), battle.score(1 - own)), theme.name),
+            ];
+        }
+        let reason = if battle.base() == 0 { "The Base Fell" } else { "No Tanks Left" };
+        vec![
+            (reason.to_string(), theme.highlight),
+            (format!("Wave {}", battle.wave()), theme.text),
+            (format!("Score {}", battle.score(0) + battle.score(1)), theme.name),
+        ]
+    }
+
+    fn render_battle(&mut self, canvas: &mut Canvas, context: &Context) {
+        let theme = *context.theme();
+        let is_card_open = self.is_card_open();
+        let is_finished = self.duo.status() == Status::Finished;
+        let word = self.word();
+        let asks = self.asks && !is_finished;
+        let Some(view) = &mut self.view else { return };
+        view.render(canvas, context, !is_card_open && !asks);
+        let mut hints = vec![
+            Hint { key: "FXZC", action: "Drive" },
+            Hint { key: "Spc", action: "Fire" },
+            Hint { key: "Esc", action: "Leave" },
+        ];
+        if let Some(Game::Rounds(rounds)) = self.duo.game() {
+            if !is_finished {
+                let title = format!("Round {}", rounds.number());
+                draw_plan(canvas, &theme, 14 + qubix::text_width(&title), rounds.plan());
+            }
+            hints = match rounds.phase() {
+                Phase::Planning => {
+                    draw_way(canvas, &theme, &rounds.preview());
+                    vec![
+                        Hint { key: "FXZC", action: "Plan" },
+                        Hint { key: "Spc", action: "Fire" },
+                        Hint { key: "Ent", action: "Send" },
+                    ]
+                }
+                Phase::Sending if rounds.has_stopped() => {
+                    vec![Hint { key: "Ent", action: "Try Again" }, Hint { key: "Esc", action: "Leave" }]
+                }
+                _ => vec![Hint { key: "Esc", action: "Leave" }],
+            };
+        }
+        if let Some((text, is_urgent)) = word {
+            strip(canvas, &theme, &text, if is_urgent { theme.highlight } else { theme.text });
+        }
+        if is_card_open {
+            ui::card(canvas, &theme, &self.result(&theme));
+            hints = vec![Hint { key: "Ent", action: "Play Again" }, Hint { key: "Esc", action: "Leave" }];
+        } else if asks {
+            ui::card(
+                canvas,
+                &theme,
+                &[("Leave the Game?".to_string(), theme.highlight), ("It ends for both.".to_string(), theme.text)],
+            );
+            hints = vec![Hint { key: "Ent", action: "Leave" }, Hint { key: "Esc", action: "Go On" }];
+        }
+        canvas.hint_bar(&hints, 0, 0);
+    }
+
+    fn render(&mut self, canvas: &mut Canvas, context: &Context) {
+        if self.is_battle() {
+            return self.render_battle(canvas, context);
+        }
+        canvas.clear(context.theme().background);
+        let status = self.duo.status();
+        let (title, sentence) = match &status {
+            Status::Opening => ("Two Devices", "Connecting."),
+            Status::Waiting => ("Two Devices", "Waiting for the other player."),
+            Status::NoAnswer => ("No Answer", "Nobody has answered. Is a game hosted there?"),
+            Status::Closed(why) => ("The Game Has Ended", why.as_str()),
+            _ => ("Two Devices", "Asking to join."),
+        };
+        let is_closed = matches!(status, Status::Closed(_));
+        let about = if is_closed { String::new() } else { self.duo.about() };
+        let code = self.code.as_ref().filter(|_| !is_closed);
+        let notes: &[String] = if is_closed { &[] } else { &self.notes };
+        Ui::frame(canvas, context, |ui| {
+            ui.title(title);
+            let mut column = ui.column().fill_width().padding(Space::Medium).gap(Space::Medium);
+            column =
+                column.child(ui.text(sentence).wrap().color(if is_closed { Paint::Highlight } else { Paint::Name }));
+            column = column.child(code.map(|code| ui.text(code).font(qubix::Font::Clock).color(Paint::Highlight)));
+            for note in notes {
+                column = column.child(ui.text(note).wrap().color(Paint::Text));
+            }
+            ui.add(column.child((!about.is_empty()).then(|| ui.text(&about).color(Paint::Text))));
+            if status == Status::NoAnswer {
+                ui.hint("Ent", "Try Again");
+            }
+            ui.hint("Esc", if is_closed { "Back" } else { "Stop" });
+        });
+    }
+}
+
+pub struct Two {
+    connect: Connect,
+    /// In a box, because it is much larger than the lists.
+    game: Option<Box<Match>>,
+    /// Another app is in front. This one isn't paused then, so it has to be quiet by itself.
+    is_away: bool,
+}
+
+impl Two {
+    pub fn new() -> Two {
+        Two { connect: Connect::new(), game: None, is_away: false }
+    }
+
+    fn leave(&mut self) {
+        if let Some(mut game) = self.game.take() {
+            game.duo.leave();
+        }
+    }
+
+    fn go(&mut self, went: Went) -> Next {
+        match went {
+            Went::Stay => {}
+            Went::Back => return Next::Open(Screen::Menu(Menu::new(1))),
+            Went::Play(opened) => self.game = Some(Box::new(Match::new(opened, Random::from_clock()))),
+        }
+        Next::Stay
+    }
+
+    pub fn handle_key(&mut self, key: &Key, shared: &mut Shared) -> Next {
+        match &mut self.game {
+            Some(game) => {
+                if !game.handle_key(key, shared) {
+                    self.leave();
+                }
+                Next::Stay
+            }
+            None => {
+                let went = self.connect.handle_key(key, shared);
+                self.go(went)
+            }
+        }
+    }
+
+    pub fn render(&mut self, canvas: &mut Canvas, context: &Context, shared: &Shared) {
+        match &mut self.game {
+            Some(game) => game.render(canvas, context),
+            None => self.connect.render(canvas, context, shared),
+        }
+    }
+
+    pub fn tick_interval(&self) -> Option<u32> {
+        match &self.game {
+            _ if self.is_away => None,
+            Some(game) => game.tick_interval(),
+            None => self.connect.tick_interval(),
+        }
+    }
+
+    pub fn tick(&mut self, elapsed_ms: u32, shared: &mut Shared) -> Next {
+        match &mut self.game {
+            Some(game) => {
+                let was_waiting = game.view.is_none();
+                game.tick(elapsed_ms, shared);
+                if was_waiting && game.view.is_some() {
+                    shared.play(&JOINED);
+                }
+                Next::Stay
+            }
+            None => {
+                let went = self.connect.tick(elapsed_ms);
+                self.go(went)
+            }
+        }
+    }
+
+    /// A card covers the screen. The game goes on behind it, as the other player can't be asked to wait.
+    pub fn rest(&mut self) {
+        self.connect.rest();
+        if let Some(view) = self.game.as_mut().and_then(|game| game.view.as_mut()) {
+            view.release();
+        }
+    }
+
+    pub fn enter_front(&mut self) {
+        self.is_away = false;
+    }
+
+    /// Another app comes to the front. Nobody plays here then, so the game is over, and the other player hears it.
+    pub fn leave_front(&mut self) {
+        self.is_away = true;
+        self.rest();
+        if self.game.is_some() {
+            self.leave();
+            self.connect.problem = Some("The game has ended, as another app came to the front.".into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::battle::tests::simple_player;
+    use crate::draw::palette::tests::themes;
+    use crate::net::duo::tests::wired;
+    use crate::net::transport::Pace as Kind;
+    use crate::shared::tests::quiet;
+
+    fn pair(pace: Kind) -> [Two; 2] {
+        wired(pace, 0).map(|duo| {
+            let game = Match {
+                duo,
+                code: Some("271828".into()),
+                notes: vec!["A note.".into()],
+                view: None,
+                pace: Pace::default(),
+                over_ms: 0,
+                asks: false,
+            };
+            Two { connect: Connect::new(), game: Some(Box::new(game)), is_away: false }
+        })
+    }
+
+    fn show(two: &mut Two) {
+        for theme in &themes() {
+            two.render(&mut Canvas::new(std::ptr::null_mut()), &qubix::stand_ins::context(theme), &quiet());
+        }
+    }
+
+    fn press(two: &mut Two, key: Key) {
+        two.handle_key(&key, &mut quiet());
+        two.handle_key(&Key { down: false, ..key }, &mut quiet());
+    }
+
+    fn run(both: &mut [Two; 2], ms: u32) {
+        for _ in (0..ms).step_by(FRAME as usize) {
+            both.iter_mut().for_each(|two| _ = two.tick(FRAME, &mut quiet()));
+        }
+    }
+
+    fn battle(two: &Two) -> &crate::battle::Battle {
+        two.game.as_ref().unwrap().duo.game().unwrap().battle()
+    }
+
+    #[test]
+    fn a_live_battle_shows_the_same_on_both_sides() {
+        let mut both = pair(Kind::Live);
+        both.iter_mut().for_each(show);
+        run(&mut both, 500);
+        both[0].handle_key(&Key::typed('c'), &mut quiet());
+        press(&mut both[1], Key::named(key::SPACE));
+        run(&mut both, 1000);
+        both.iter_mut().for_each(show);
+        for two in &both {
+            let game = two.game.as_ref().unwrap();
+            assert_eq!(game.view.as_ref().unwrap().battle().checksum(), battle(two).checksum());
+            assert!(battle(two).steps() > 30 && two.tick_interval() == Some(FRAME));
+        }
+        // Esc asks first, and the battle goes on behind the question.
+        let steps = battle(&both[0]).steps();
+        press(&mut both[0], Key::named(key::ESC));
+        run(&mut both, 300);
+        show(&mut both[0]);
+        assert!(battle(&both[0]).steps() > steps);
+        press(&mut both[0], Key::named(key::ESC));
+        assert!(!both[0].game.as_ref().unwrap().asks);
+        press(&mut both[0], Key::named(key::ESC));
+        press(&mut both[0], Key::named(key::ENTER));
+        assert!(both[0].game.is_none());
+        run(&mut both, 100);
+        show(&mut both[1]);
+        assert!(matches!(both[1].game.as_ref().unwrap().duo.status(), Status::Closed(_)));
+        press(&mut both[1], Key::named(key::ESC));
+        assert!(both[1].game.is_none());
+    }
+
+    #[test]
+    fn rounds_are_planned_with_the_keys_and_played_by_both() {
+        for pace in [Kind::Answered, Kind::Repeated] {
+            let mut both = pair(pace);
+            run(&mut both, 3000);
+            let keys = [
+                Key::typed('c'),
+                Key::named(key::SPACE),
+                Key::typed('f'),
+                Key::typed('s'),
+                Key::typed('x'),
+                Key::named(key::BACKSPACE),
+            ];
+            keys.into_iter().for_each(|key| press(&mut both[0], key));
+            show(&mut both[0]);
+            let plan = both[0].game.as_mut().unwrap().duo.rounds().unwrap().plan().to_vec();
+            let order = |direction, fire| Order { direction, fire };
+            assert_eq!(
+                plan,
+                [order(Some(Direction::Right), true), order(Some(Direction::Up), false), order(None, false)]
+            );
+            press(&mut both[0], Key::named(key::ENTER));
+            run(&mut both, 1500);
+            both.iter_mut().for_each(show);
+            assert_eq!(battle(&both[0]).steps(), 0);
+            assert!(both.iter().all(|two| two.game.as_ref().unwrap().word().is_some()));
+            press(&mut both[1], Key::named(key::ENTER));
+            run(&mut both, 6000);
+            both.iter_mut().for_each(show);
+            assert_eq!((battle(&both[0]).steps(), battle(&both[1]).steps()), (90, 90));
+            assert_eq!(battle(&both[0]).checksum(), battle(&both[1]).checksum());
+        }
+    }
+
+    #[test]
+    fn after_the_end_both_see_the_result_and_can_play_again() {
+        let mut both = pair(Kind::Live);
+        let mut random = Random::new(6);
+        for _ in 0..100_000 {
+            for two in both.iter_mut() {
+                let game = two.game.as_mut().unwrap();
+                let own = game.duo.player();
+                let order = game.duo.game().map(|game| simple_player(game.battle(), own));
+                // The host is the better player. A turn now and then frees both when steel is between them.
+                let mut order = order.filter(|_| own == 0 || random.chance(30)).unwrap_or_default();
+                if random.chance(10) {
+                    order.direction = Some(Direction::ALL[random.below(4) as usize]);
+                }
+                game.duo.tick(FRAME, order, &mut |_| ());
+                game.tick(0, &quiet());
+            }
+            if both.iter().all(|two| two.game.as_ref().unwrap().duo.status() == Status::Finished) {
+                break;
+            }
+        }
+        run(&mut both, 3000);
+        both.iter_mut().for_each(show);
+        let words = both.each_ref().map(|two| two.game.as_ref().unwrap().result(&themes()[0])[0].0.clone());
+        let states = both.each_ref().map(|two| two.game.as_ref().unwrap().duo.status());
+        assert!(words[0] != words[1], "{states:?} {}", battle(&both[0]).steps());
+        press(&mut both[1], Key::named(key::ENTER));
+        run(&mut both, 1500);
+        assert!(both.iter().all(|two| two.game.as_ref().unwrap().duo.status() == Status::Playing));
+        assert!(both.iter().all(|two| battle(two).steps() < 60));
+    }
+
+    #[test]
+    fn leaving_the_front_ends_the_game_and_a_card_does_not() {
+        let mut both = pair(Kind::Live);
+        run(&mut both, 500);
+        both[0].rest();
+        assert!(both[0].game.is_some());
+        both[0].leave_front();
+        assert!(both[0].game.is_none() && both[0].connect.problem.is_some());
+        assert_eq!(both[0].tick_interval(), None);
+        show(&mut both[0]);
+        run(&mut both, 100);
+        assert!(matches!(both[1].game.as_ref().unwrap().duo.status(), Status::Closed(_)));
+    }
+
+    #[test]
+    fn every_line_fits_on_the_field() {
+        for text in ["No answer. Enter tries again.", "The radio may send in 12 s.", "No airtime is left in this hour."]
+        {
+            assert!(text.len() as i32 * 8 + 16 <= FIELD_WIDTH, "{text}");
+        }
+    }
+}

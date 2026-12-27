@@ -55,7 +55,9 @@ jobs:
           folder=qubix-emulator-${{ matrix.name }}
           mkdir "$folder"
           # The build leaves an app out when it can't build it. Only on Windows that is meant to be.
-          [ "${{ matrix.name }}" = windows ] || test -f zig-out/bin/qubix-christmas-tree
+          for app in christmas-tree firework snake road-fighter tank-battle; do
+            [ "${{ matrix.name }}" = windows ] || test -f "zig-out/bin/qubix-$app"
+          done
           cp zig-out/bin/qubix-* emulator/target/release/qubix-emulator* "$folder"/
           rm -f "$folder"/*.d "$folder"/*.pdb
           cp packaging/emulator-readme.txt "$folder"/README.txt
@@ -86,7 +88,9 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target aarch64-unknown-linux-gnu
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build the package
-        run: ./qubix package
+        run: |
+          ./qubix package
+          for app in christmas-tree firework snake road-fighter tank-battle; do test -f "zig-out/package/bin/qubix-$app"; done
       - uses: actions/upload-artifact@v7
         with:
           name: qubix-os-device

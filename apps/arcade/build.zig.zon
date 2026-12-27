@@ -1,0 +1,10 @@
+.{
+    .name = .arcade,
+    .version = "0.1.0",
+    .fingerprint = 0xadb70c7d47997236, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "Cargo.toml", "Cargo.lock", "rustfmt.toml", "src" },
+}

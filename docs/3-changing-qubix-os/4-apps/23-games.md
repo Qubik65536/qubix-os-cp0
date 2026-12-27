@@ -1,24 +1,60 @@
 # Games and Demos
 
-There are three small games and two demos of what the screen can do. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
+There are six games, two shows for the season and the Catalogue. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
 
-| Trace | Bank Shot | Key Lab |
+| Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
+| ![The snake goes around six pillars. There is an apple, and a star worth 55 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 352 km/h.](../../pictures/road-fighter.png) |
+| **Trace** | **Bank Shot** | **Key Lab** |
 | ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-Trace, Bank Shot and Key Lab are on the page of games on Home. The [Catalogue](../3-system/17-app-templates.md) and Christmas
-Tree are on the page of demos after it.
+The games are on one page of Home. Christmas Tree and Firework have [a page of their own](../3-system/01-home-screen.md#the-seasonal-page) around New Year, and the [Catalogue](../3-system/17-app-templates.md)
+is on the page of demos.
+
+**Trace, Bank Shot and Key Lab are in Zig. The others are in Rust**, and each draws its scene pixel by pixel. Snake, Tank Battle, Road Fighter and Firework share [apps/arcade](../../../apps/arcade), which has the picture, the held keys, the notes of the sounds,
+the random numbers and the file of settings. They are one Cargo workspace, so the kit and arcade are built once for all four.
 
 ### Trace
 
-[Source](../../../apps/trace). You draw one line through three contacts of a circuit board. It can't cross a chip, the edge or
-itself. There is one board of 15 by 7 cells. [Its README](../../../apps/trace/README.md) explains the code, and how to change the board.
+[Source](../../../apps/trace). You draw one line through all contacts of a circuit board. It can't cross a chip, the edge or
+itself. A board has 15 by 7 cells. Classic was made by hand, and a generator makes 9999 boards for each of four tiers: Easy, Normal, Hard and Expert,
+with 3 to 6 contacts.
+[Its README](../../../apps/trace/README.md) explains the code, the generator and what it measures.
+
+| Choice | Why |
+| --- | --- |
+| On Normal and above, going straight to the nearest contact costs more steps or gets stuck. | Looking ahead is the game. |
+| Par is the length of the finished trace, without the steps that were taken back. | Trying things out costs nothing. |
 
 ### Bank Shot
 
-[Source](../../../apps/bank-shot). You turn and drive a rover, and bounce its beam off mirrors into two receivers. Each mirror
-turns the beam by a right angle. The title counts the receivers that were hit. [Its README](../../../apps/bank-shot/README.md)
-explains the code, and how to change the arena.
+[Source](../../../apps/bank-shot). You turn and drive a rover, and bounce its beam off mirrors into all receivers. Each mirror
+turns the beam by a right angle. The title counts the receivers that were hit. A board has 15 by 7 cells. Classic was made by hand, and a
+generator makes 9999 boards for each of four tiers: Easy, Normal, Hard and Expert, with 2 to 4 receivers.
+[Its README](../../../apps/bank-shot/README.md) explains the code, the generator and what it measures.
+
+| Choice | Why |
+| --- | --- |
+| On Hard and Expert no place can hit a receiver without a mirror. | The mirrors are the game. |
+| Mirrors that the shortest solution doesn't touch become walls. | Every mirror has a job. |
+| Each turn, each cell driven and each shot counts as a step. | A held key would otherwise make driving free. |
+
+### The Boards of Trace and Bank Shot
+
+| Choice | Why |
+| --- | --- |
+| Classic, the board made by hand, opens first. Enter leads from it to Easy. | It is small enough to learn the game without a text. |
+| A program makes the others, and solves each one before you see it. | There is always a new one, and none is impossible. |
+| The difficulty is measured on the solution. | Boards with many obstacles can still be easy. |
+| A board has a short code, such as `H-0427`. | You can tell it to someone or come back to it. The same code gives the same board on every computer. |
+| Enter goes on when the board is done, and starts over before that. | One key is enough to keep playing. |
+| The menu is behind M, and the key bar shows it. | Esc still leaves the game at once. |
+| At the end the bar shows your steps and the fewest that are possible, called par. | It gives a reason to try once more. |
+| The work for one board has a limit. After it, one of 16 good ones takes its place. | On the device a board of the tier Expert takes about 0.05 s, and the slowest one of 60 took 0.2 s. |
+| After a finished board, the next one opens the next time. | You don't have to play one again to go on. |
+
+**A board counts as solvable only when a solver has found its shortest solution** under the rules of the game itself. The tests play that solution, key by key, with the code of the game, for boards of every tier. They also check that
+no tier lets a trivial board through, and that the tiers get harder.
 
 ### Key Lab
 
@@ -26,6 +62,71 @@ explains the code, and how to change the arena.
 88, or `01011000`. A letter counts as the capital that is printed on its key, with Shift or without, so that each key has one
 number. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
 [Its README](../../../apps/key-lab/README.md) explains the code.
+
+### Snake
+
+[Source](../../../apps/snake). You steer a growing snake over a field of 26 by 11 tiles. It is written in Rust, and draws every pixel of the field itself.
+[Its README](../../../apps/snake/README.md) explains the code, the speeds and the settings file.
+
+| Choice | Why |
+| --- | --- |
+| A tile has 12 pixels. | The head has eyes and a mouth that you can see at arm's length, and the field still fills the room between the bars. |
+| The snake slides from tile to tile, and its pattern moves along with it. | Steps of a whole tile look rough at the slow speed. |
+| The eyes look to the next turn. | You see that your key counted before the snake turns. |
+| Two turns can wait. A third one, or one straight back, is ignored. | A quick turn around works within one step, and turning straight back by mistake never ends the game. |
+| The snake stops for 80 ms before a crash. | A turn that comes a moment late still counts. |
+| Holding the direction hurries. | A long way to the food isn't boring. Space stays for the pause. |
+| The star loses a point with each step, not with time. | It is as fair at Slow as at Fast, and a hurry costs nothing. |
+| Points don't depend on the speed. Each mix of speed, edge and field has its own best score. | You compare only games that were equally hard. |
+| The best score is saved in a pause too, not only at the end. | A game that is left or stopped by the system loses nothing. |
+| Esc pauses first. | A slip of the finger doesn't end a good game. |
+| The panel of a pause or of the end takes the half of the field where the head isn't. | You see what happened, and where you go on. |
+| The colours are those of the theme, and mixes of them. | The game follows the theme, as every screen does. |
+| Nothing ticks in the menu, in a pause and after the end. | The processor sleeps. |
+
+### Road Fighter
+
+[Source](../../../apps/road-fighter). You race up a road that runs from top to bottom between the instruments, through traffic, and catch fuel cars before the tank is empty. It is written in Rust. There are six stages, City, Coast, Forest, Desert,
+Snow and Night, which begin again and get harder, and three levels of difficulty. [Its README](../../../apps/road-fighter/README.md) explains the code, the file that it keeps, and how to change a stage.
+
+| Choice | Why |
+| --- | --- |
+| The road runs from top to bottom in the middle, and the instruments are at its sides. | The screen is wide and low, so the sides are free, and the eyes stay on the road. |
+| Signs at the top show what comes in each lane. | At 400 km/h only half a second of road is in the picture. |
+| A group of cars and hazards blocks two lanes at most, and the road has three or more. | Every race is fair: a crash is never forced. The rule is checked before each move of a car. |
+| A car blinks for 0.8 s before it changes lanes, and never moves into the player. | You can see it and react. |
+| A push makes the car slide, and steering against it catches it. | A mistake costs something, and skill saves you. |
+| Fuel is the only clock. Speed costs fuel, but it brings you to the next fuel car sooner. | To drive fast is fun and pays off, and a careful driver also gets far. |
+| With an empty tank the car rolls on, and fuel still saves it. | The last seconds are exciting, and the end is never sudden. |
+| The snow has half the grip. | Each stage plays differently, and doesn't only look different. |
+| All colours are mixes of the theme. Sand takes its warmer strong colour, and water the cooler one. | The game follows the theme, and a desert looks warm in each. |
+| There is no hum of the engine. | Short notes can't make a good one, and it would soon be a nuisance. |
+| The race pauses when it leaves the front, and waits until you go on. | Nobody loses a race to a message. |
+
+The best score of each level, the level and the sound are kept in `~/.config/qubix/road-fighter.conf`.
+
+**Tested:** The tests search for a way through all traffic in every stage at every level, and a simple driver gets through more than six stages at Easy for each of twelve seeds. The game was run without a screen in both themes.
+
+### Tank Battle
+
+[Source](../../../apps/tank-battle). You drive a tank over a field seen from above, and hold a base against waves of the computer. Two devices can also play against the waves together, or a duel to five points: see [Tank Battle for Two](24-tank-battle-for-two.md).
+[Its README](../../../apps/tank-battle/README.md) explains the code, and how to add a map or a screen.
+
+| Choice | Why |
+| --- | --- |
+| The rules are a simulation in whole numbers with random numbers from a seed. | Two devices see the same battle when they exchange only their orders, which are four bits. |
+| There are 30 steps a second, whatever the screen does. | The speed is the same everywhere, and it is enough for movement that looks smooth. |
+| A step reports events, and only the drawing and the sounds take them. | Something that is only for show can't make two devices differ. |
+| The field has 34 x 16 cells of 8 pixels, and a panel stands beside it. | Tanks of 16 pixels can be told apart at arm's length, and the title keeps its place for the score. |
+| Each map is written as its left half. The other half is a mirror image or turned. | Both sides of a duel are equal, whatever somebody draws. |
+| A tank slides into the line of the cells when it drives. | It never hangs at a corner, although a gap is just as wide as a tank. |
+| A tank takes two hits, and shells pass tanks of their own side. | One mistake isn't the end, and nobody has to watch for friends. |
+| In a duel a tank comes back at the place farthest from the other, with a shield. | Nobody can wait at a start for easy points. |
+| Pickups of a duel appear on the middle line. | They are as far from one player as from the other. |
+| A draw at five points goes on. | Both tanks can fall in the same step, and the next hit decides. |
+| The two players differ in brightness and shape: a round turret with one gun, and a square one with two. | They can be told apart without seeing the difference in colour. |
+| All colours are mixed from the roles of the theme. | The game looks right in both themes. In the orange one the water is orange. |
+| The best score counts for each map. | The maps aren't equally hard. |
 
 ### Christmas Tree
 
@@ -43,12 +144,51 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 | Choice | Why |
 | --- | --- |
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
-| Home shows it only where its program was built. | A build without Rust leaves it out. |
+| Home shows it only where its program was built, and from Dec 10 to Jan 5. | A build without Rust leaves it out. Out of season it would take a place on Home for nothing. |
 
 What you choose is kept for the next time, except a pause. When it can't be saved, the notice about the change says `Not Saved`.
 
+### Firework
+
+[Source](../../../apps/firework). It shows fireworks over a city by the water, as an automatic show and from a boat that you
+steer. [Its README](../../../apps/firework/README.md) explains the code, which is written in Rust, the settings file, and how fast
+it is.
+
+| Key | What It Does |
+| --- | --- |
+| Space or Enter · 1 to 9 and 0 | Launch any pattern, or a certain one: Peony, Chrysanthemum, Willow, Ring, Palm, Crossette, Crackle, Strobe, Heart or Two Stages. |
+| Z C · F X | Move the boat, or make the show livelier or calmer. |
+| A · S | Turn the automatic show on or off, or pause. |
+| P · M | Show the next colours, or turn the sound on or off. The colours are Festival, Dusk, Gold, Ice, Rose, Mint and Theme. |
+| Fn+H | Show every key with its value, then the patterns. Esc closes the list. |
+
+| Choice | Why |
+| --- | --- |
+| F and X, Fn+H and Esc work as in Christmas Tree, and Z and C move left and right. | Whoever knows one of the two knows the other. F gives more, and X gives less. |
+| Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
+| Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
+| The boat with its lantern marks the launch place. | A mark that belongs to the picture needs no explanation. |
+| The greeting looks ahead from July on. | In summer the last New Year is farther away than the next. |
+| The countdown shows only when the clock agrees with the status about the minute. | A wrong countdown is worse than none. |
+| The grand finale comes at midnight even with the automatic show off. If the app was paused or behind another one, it comes later. | It happens once a year, and nobody should miss it because of a setting. |
+| The sound is off at first, and soft. | The show starts by itself, so nobody has asked for a sound yet. |
+| A launch ends a pause and closes the list of keys. | Otherwise the rocket would rise unseen. |
+| A pause, the list of keys and another app in front stop all ticks. An empty sky has ten frames a second instead of thirty. | The processor can sleep. |
+
+What you choose is kept for the next time, except a pause and the place of the boat. When it can't be saved, the notice about the
+change says `Not Saved`.
+
 ## Tested
 
-All five are tested headless, without a screen. The Catalogue's tests are in [its template](../3-system/17-app-templates.md). Christmas Tree was also opened on the device, on Dec 21, 2026.
+- **Headless,** without a screen, all of them are tested: whole games by simple players, thousands of random keys, saved files, and in Road Fighter a way through all traffic. The Catalogue's tests are in [its template](../3-system/17-app-templates.md).
+- **On the device** the new games ran without its screen and without sound (Dec 26, 2026). A game takes about a third of one of the four processor cores, and nothing in a pause:
 
-**Next:** [The Hardware](../5-hardware.md) · **Back:** [The Design of the Apps](README.md)
+| App | One Core | App | One Core |
+| --- | --- | --- | --- |
+| Firework | 30% | Road Fighter | 33% |
+| Snake | 29% | Tank Battle | 27% |
+| Christmas Tree | 42% | | |
+
+- **Not tried yet:** Nobody has played the new games on the screen of the device or heard their sounds. Christmas Tree was opened there on Dec 21, 2026.
+
+**Next:** [Tank Battle for Two](24-tank-battle-for-two.md) · **Back:** [The Design of the Apps](README.md)

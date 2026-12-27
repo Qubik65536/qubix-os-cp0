@@ -1,0 +1,543 @@
+//! What comes before a game for two: the kind of connection, who hosts, and the address or the code that has to be typed.
+
+use std::net::{Ipv4Addr, SocketAddr};
+
+use arcade::{place, Random};
+use qubix::{
+    key, Canvas, Context, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Role as Paint,
+};
+use qubix::{Space, Ui};
+
+use crate::battle::maps::MAPS;
+use crate::battle::{Mode, Setup};
+use crate::net::bluetooth::{self, Bluetooth};
+use crate::net::duo::Role;
+use crate::net::ip::{self, Addresses, Found, Ip, Later, Search};
+use crate::net::packet::Packet;
+use crate::net::relay::{Kind, Relay, CODE_LENGTH};
+use crate::net::transport::Transport;
+use crate::shared::Shared;
+
+const ROWS: u32 = 5;
+const ASK_EVERY_MS: u32 = 1000;
+const LOOK_MS: u32 = 100;
+const ADDRESS_LIMIT: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Network,
+    Bluetooth,
+    Radio,
+    Infrared,
+}
+
+impl Way {
+    const ALL: [Way; 4] = [Way::Network, Way::Bluetooth, Way::Radio, Way::Infrared];
+
+    pub fn name(self) -> &'static str {
+        ["Network", "Bluetooth", "LoRa or Sub-GHz", "Infrared"][self as usize]
+    }
+
+    fn pace(self) -> &'static str {
+        match self {
+            Way::Network | Way::Bluetooth => "Live",
+            Way::Radio | Way::Infrared => "In Rounds",
+        }
+    }
+
+    fn about(self) -> &'static str {
+        match self {
+            Way::Network => "Both devices are in the same network, or both use Tailscale.",
+            Way::Bluetooth => "Both devices are paired, and in the same room.",
+            Way::Radio => "Both have the same cap. The radio may send only a little, so you plan in turns.",
+            Way::Infrared => "Both point at each other, close by. Light is slow, so you plan in turns.",
+        }
+    }
+}
+
+/// A row behind a kind of connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Door {
+    Host(Mode),
+    /// Asks for the address of a host.
+    Address,
+    /// Infrared, and the radio after its code.
+    Join,
+    Found(Found),
+    Tailscale(String, Ipv4Addr),
+    Paired(String, bluetooth::Address),
+}
+
+impl Door {
+    fn row(&self) -> (&str, &str) {
+        let mode = |is_duel: bool| if is_duel { "Duel" } else { "Co-op" };
+        match self {
+            Door::Host(mode) => ("Host a Game", if *mode == Mode::Duel { "Duel" } else { "Co-op" }),
+            Door::Address => ("Join by Address", ""),
+            Door::Join => ("Join a Game", ""),
+            Door::Found(found) => (&found.name, mode(found.is_duel)),
+            Door::Tailscale(name, _) => (name, "Tailscale"),
+            Door::Paired(name, _) => (name, "Paired"),
+        }
+    }
+}
+
+/// A connection that has begun, and what the player should know while it waits.
+pub struct Opened {
+    pub transport: Box<dyn Transport>,
+    pub role: Role,
+    /// The code that the other player has to type.
+    pub code: Option<String>,
+    pub notes: Vec<String>,
+}
+
+pub enum Went {
+    Stay,
+    Back,
+    Play(Opened),
+}
+
+/// What a thread has found out about this device.
+struct Known {
+    addresses: Addresses,
+    paired: Vec<(String, bluetooth::Address)>,
+}
+
+struct Typing {
+    field: Field,
+    is_code: bool,
+}
+
+pub struct Connect {
+    /// The tests press random keys, and must call nobody.
+    may_connect: bool,
+    way: Option<Way>,
+    ways: ListState,
+    doors: ListState,
+    known: Option<Known>,
+    looking: Option<Later<Known>>,
+    search: Option<Search>,
+    since_ask_ms: u32,
+    typing: Option<Typing>,
+    /// The name that is being looked up, and the answer.
+    resolving: Option<(String, Later<Result<SocketAddr, String>>)>,
+    /// Why the last try didn't work.
+    pub problem: Option<String>,
+}
+
+fn has_bluetooth() -> bool {
+    place::may_use_hardware(place::environment)
+}
+
+/// A code as it was typed, or None when it can't be one.
+fn code_of(typed: &str) -> Option<String> {
+    let code = typed.trim();
+    (code.len() == CODE_LENGTH && code.bytes().all(|digit| digit.is_ascii_digit())).then(|| code.to_string())
+}
+
+fn new_code(random: &mut Random) -> String {
+    (0..CODE_LENGTH).map(|_| char::from(b'0' + random.below(10) as u8)).collect()
+}
+
+fn guest(transport: impl Transport + 'static, notes: &[&str]) -> Opened {
+    let notes = notes.iter().map(|note| note.to_string()).collect();
+    Opened { transport: Box::new(transport), role: Role::Guest, code: None, notes }
+}
+
+impl Connect {
+    pub fn new() -> Connect {
+        Connect {
+            may_connect: !cfg!(test),
+            way: None,
+            ways: ListState::new(),
+            doors: ListState { rows: ROWS, ..ListState::new() },
+            known: None,
+            looking: None,
+            search: None,
+            since_ask_ms: 0,
+            typing: None,
+            resolving: None,
+            problem: None,
+        }
+    }
+
+    fn rows(&self) -> Vec<Door> {
+        let mut doors = vec![Door::Host(Mode::Duel), Door::Host(Mode::Coop)];
+        match self.way {
+            Some(Way::Network) => {
+                doors.push(Door::Address);
+                doors.extend(self.search.iter().flat_map(Search::found).cloned().map(Door::Found));
+                let others = self.known.iter().flat_map(|known| &known.addresses.others);
+                doors.extend(others.map(|(name, address)| Door::Tailscale(name.clone(), *address)));
+            }
+            Some(Way::Bluetooth) => {
+                let paired = self.known.iter().flat_map(|known| &known.paired);
+                doors.extend(paired.map(|(name, address)| Door::Paired(name.clone(), *address)));
+            }
+            _ => doors.push(Door::Join),
+        }
+        doors
+    }
+
+    /// Changes the list, and keeps the same row selected.
+    fn change(&mut self, change: impl FnOnce(&mut Connect)) {
+        let selected = self.rows().into_iter().nth(self.doors.selected as usize);
+        change(self);
+        let rows = self.rows();
+        self.doors.selected = rows.iter().position(|door| Some(door) == selected.as_ref()).unwrap_or(0) as u32;
+    }
+
+    fn enter(&mut self, way: Way) {
+        self.way = Some(way);
+        self.doors.selected = 0;
+        self.problem = None;
+        self.known = None;
+        self.search = None;
+        match way {
+            _ if !self.may_connect => {}
+            Way::Network => {
+                self.looking = Some(Later::new(|| Known { addresses: Addresses::look(), paired: Vec::new() }));
+                self.search = Search::new().ok();
+                self.since_ask_ms = ASK_EVERY_MS;
+            }
+            Way::Bluetooth if has_bluetooth() => {
+                self.looking =
+                    Some(Later::new(|| Known { addresses: Addresses::default(), paired: bluetooth::paired() }));
+            }
+            _ => {}
+        }
+    }
+
+    fn type_in(&mut self, is_code: bool, text: &str) {
+        let limit = if is_code { CODE_LENGTH } else { ADDRESS_LIMIT };
+        self.typing = Field::new(limit, false).map(|mut field| {
+            field.set_text(text);
+            Typing { field, is_code }
+        });
+    }
+
+    fn host(&self, mode: Mode, map: u8) -> Result<Opened, String> {
+        // The seed comes when someone joins.
+        let role = Role::Host(Setup { mode, map, seed: 0 });
+        let (transport, code, notes): (Box<dyn Transport>, _, _) = match self.way {
+            Some(Way::Network) => {
+                let mut addresses = self.known.as_ref().map(|known| known.addresses.clone()).unwrap_or_default();
+                if addresses.name.is_empty() {
+                    // Enter was faster than the look at the network.
+                    addresses.name = "a Cardputer".into();
+                }
+                let here = Packet::Here { mode, map, name: addresses.name.clone() };
+                let mut notes = vec![format!("In this network you are listed as {}.", addresses.name)];
+                notes.extend(addresses.network.map(|address| format!("Address: {address}")));
+                notes.extend(addresses.tailscale.map(|address| format!("Tailscale: {address}")));
+                (Box::new(Ip::host(&here)?), None, notes)
+            }
+            Some(Way::Bluetooth) if !has_bluetooth() => return Err("An emulator has no Bluetooth.".into()),
+            Some(Way::Bluetooth) => {
+                let notes = vec!["The other player chooses this device in the list of paired ones.".to_string()];
+                (Box::new(Bluetooth::host()?), None, notes)
+            }
+            Some(Way::Radio) => {
+                let code = new_code(&mut Random::from_clock());
+                let notes = vec!["The other player chooses Join a Game and types this code.".to_string()];
+                (Box::new(Relay::open(Kind::Radio, &code)?), Some(code), notes)
+            }
+            _ => {
+                let notes = vec!["Point both devices at each other, with nothing in between.".to_string()];
+                (Box::new(Relay::open(Kind::Infrared, "")?), None, notes)
+            }
+        };
+        Ok(Opened { transport, role, code, notes })
+    }
+
+    fn open(&mut self, door: Door, shared: &Shared) -> Result<Went, String> {
+        if !self.may_connect && !matches!(door, Door::Address | Door::Join) {
+            return Err("A test connects to nobody.".into());
+        }
+        Ok(Went::Play(match door {
+            Door::Host(mode) => self.host(mode, shared.map)?,
+            Door::Address => {
+                self.type_in(false, &shared.address());
+                return Ok(Went::Stay);
+            }
+            Door::Join if self.way == Some(Way::Radio) => {
+                self.type_in(true, "");
+                return Ok(Went::Stay);
+            }
+            Door::Join => {
+                let relay = Relay::open(Kind::Infrared, "")?;
+                guest(relay, &["Point both devices at each other, with nothing in between."])
+            }
+            Door::Found(found) => guest(Ip::join(found.address)?, &[]),
+            Door::Tailscale(_, address) => guest(Ip::join((address, ip::PORT).into())?, &[]),
+            Door::Paired(_, address) => guest(Bluetooth::join(address)?, &[]),
+        }))
+    }
+
+    /// Enter in the text field.
+    fn confirm(&mut self, shared: &mut Shared) -> Result<Went, String> {
+        let Some(typing) = self.typing.take() else { return Ok(Went::Stay) };
+        let text = typing.field.text().trim().to_string();
+        if typing.is_code {
+            let Some(code) = code_of(&text) else {
+                self.typing = Some(typing);
+                return Err(format!("A code has {CODE_LENGTH} digits."));
+            };
+            return Ok(Went::Play(guest(Relay::open(Kind::Radio, &code)?, &[])));
+        }
+        if !text.is_empty() && self.may_connect {
+            shared.keep_address(&text);
+            let name = text.clone();
+            self.resolving = Some((text, Later::new(move || ip::resolve(&name))));
+        }
+        Ok(Went::Stay)
+    }
+
+    fn settle(&mut self, went: Result<Went, String>) -> Went {
+        self.problem = None;
+        went.unwrap_or_else(|problem| {
+            self.problem = Some(problem);
+            Went::Stay
+        })
+    }
+
+    pub fn handle_key(&mut self, key: &Key, shared: &mut Shared) -> Went {
+        if let Some(typing) = &mut self.typing {
+            // The field gets every key first, as Enter may belong to a word that is being spelled.
+            if typing.field.key(*key) != FieldOutcome::Ignored || !key.down || key.repeat {
+                return Went::Stay;
+            }
+            if key.is(key::ENTER) {
+                let went = self.confirm(shared);
+                return self.settle(went);
+            }
+            if key.is(key::ESC) {
+                self.typing = None;
+                self.problem = None;
+            }
+            return Went::Stay;
+        }
+        if !key.down || key.ctrl || key.alt {
+            return Went::Stay;
+        }
+        if self.resolving.is_some() {
+            if key.is(key::ESC) {
+                self.resolving = None;
+            }
+            return Went::Stay;
+        }
+        let Some(way) = self.way else {
+            match self.ways.handle_key(key, Way::ALL.len()) {
+                Some(ListEvent::Confirm(row)) if !key.repeat => self.enter(Way::ALL[row]),
+                Some(ListEvent::Cancel) => return Went::Back,
+                Some(_) => self.problem = None,
+                None => {}
+            }
+            return Went::Stay;
+        };
+        let mut rows = self.rows();
+        match self.doors.handle_key(key, rows.len()) {
+            Some(ListEvent::Confirm(row)) if !key.repeat => {
+                let went = self.open(rows.swap_remove(row), shared);
+                return self.settle(went);
+            }
+            Some(ListEvent::Cancel) => {
+                self.enter(way);
+                self.search = None;
+                self.looking = None;
+                self.way = None;
+            }
+            Some(_) => self.problem = None,
+            None => {}
+        }
+        Went::Stay
+    }
+
+    pub fn tick_interval(&self) -> Option<u32> {
+        (self.looking.is_some() || self.search.is_some() || self.resolving.is_some()).then_some(LOOK_MS)
+    }
+
+    pub fn tick(&mut self, elapsed_ms: u32) -> Went {
+        if let Some(known) = self.looking.as_ref().and_then(Later::take) {
+            self.change(|connect| connect.known = Some(known));
+            self.looking = None;
+        }
+        if self.search.is_some() {
+            self.since_ask_ms += elapsed_ms;
+            if self.since_ask_ms >= ASK_EVERY_MS {
+                self.since_ask_ms = 0;
+                self.search.iter().for_each(Search::ask);
+            }
+            self.change(|connect| _ = connect.search.as_mut().map(Search::listen));
+        }
+        let Some(address) = self.resolving.as_ref().and_then(|(_, later)| later.take()) else { return Went::Stay };
+        self.resolving = None;
+        let went = address.and_then(|address| Ok(Went::Play(guest(Ip::join(address)?, &[]))));
+        self.settle(went)
+    }
+
+    /// The game leaves the front, and nobody hears its question then.
+    pub fn rest(&mut self) {
+        if let Some(typing) = &mut self.typing {
+            typing.field.leave();
+        }
+    }
+
+    fn note(&self, map: u8) -> String {
+        let row = self.rows().into_iter().nth(self.doors.selected as usize);
+        let addresses = self.known.as_ref().map(|known| &known.addresses);
+        match (self.way, row) {
+            (_, Some(Door::Host(_))) => format!("You choose the map, now {}.", MAPS[map as usize].name),
+            (Some(Way::Network), Some(Door::Address)) => match addresses {
+                None => "Looking for the network.".into(),
+                Some(Addresses { network: None, tailscale: None, .. }) => {
+                    "There is no network. Settings has Wi-Fi.".into()
+                }
+                Some(known) => {
+                    let own = [("Address", known.network), ("Tailscale", known.tailscale)];
+                    let lines =
+                        own.iter().filter_map(|(name, address)| address.map(|address| format!("{name}: {address}")));
+                    lines.collect::<Vec<_>>().join("\n")
+                }
+            },
+            (_, Some(Door::Tailscale(..))) => "Someone has to host a game there.".into(),
+            (Some(Way::Radio), _) => "Messages must know your region first.".into(),
+            (Some(Way::Infrared), _) => "Stay close, and point both devices at each other.".into(),
+            _ => String::new(),
+        }
+    }
+
+    pub fn render(&self, canvas: &mut Canvas, context: &Context, shared: &Shared) {
+        canvas.clear(context.theme().background);
+        let line = |text: &str, paint: Paint| (text.to_string(), paint);
+        let note = |usual: String| match &self.problem {
+            Some(problem) => (problem.clone(), Paint::Highlight),
+            None => (usual, Paint::Text),
+        };
+        Ui::frame(canvas, context, |ui| {
+            let below = |(text, paint): (String, Paint)| {
+                let column = ui.column().fill_width().padding_x(Space::Small);
+                text.lines().fold(column, |column, line| column.child(ui.text(line).wrap().color(paint)))
+            };
+            if let Some((name, _)) = &self.resolving {
+                ui.title("Two Devices");
+                ui.add(below(line(&format!("Looking for {name}."), Paint::Text)));
+                ui.hints(&[Hint { key: "Esc", action: "Stop" }]);
+            } else if let Some(typing) = &self.typing {
+                let (title, prompt, usual) = if typing.is_code {
+                    ("Join a Game", "Code", "The other device shows it.")
+                } else {
+                    ("Address", "Host", "A device in this network or in Tailscale, by its name or address.")
+                };
+                ui.title(title);
+                ui.add([ui.input(&typing.field, prompt), below(note(usual.into()))]);
+                ui.hints(&[Hint { key: "Ent", action: "Join" }, Hint { key: "Esc", action: "Back" }]);
+            } else if let Some(way) = self.way {
+                let doors = self.rows();
+                let items: Vec<ListItem> = doors
+                    .iter()
+                    .map(|door| {
+                        let (label, value) = door.row();
+                        ListItem { label, value: Some(value), ..ListItem::default() }
+                    })
+                    .collect();
+                let options =
+                    ListOptions { compact: true, scroll_bar: doors.len() > ROWS as usize, ..ListOptions::default() };
+                ui.title(way.name());
+                ui.add([ui.list(&self.doors, &items, options), below(note(self.note(shared.map)))]);
+                ui.hints(&[
+                    Hint { key: "Ent", action: "Choose" },
+                    Hint { key: "Fn+H", action: "Keys" },
+                    Hint { key: "Esc", action: "Back" },
+                ]);
+            } else {
+                let items =
+                    Way::ALL.map(|way| ListItem { label: way.name(), value: Some(way.pace()), ..ListItem::default() });
+                let about = Way::ALL[self.ways.selected as usize % Way::ALL.len()].about();
+                let options = ListOptions { compact: true, ..ListOptions::default() };
+                ui.title("Two Devices");
+                ui.add([ui.list(&self.ways, &items, options), below(note(about.into()))]);
+                ui.hints(&[
+                    Hint { key: "Ent", action: "Choose" },
+                    Hint { key: "Fn+H", action: "Keys" },
+                    Hint { key: "Esc", action: "Back" },
+                ]);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::draw::palette::tests::themes;
+    use crate::shared::tests::quiet;
+
+    pub fn show(connect: &Connect) {
+        for theme in &themes() {
+            connect.render(&mut Canvas::new(std::ptr::null_mut()), &qubix::stand_ins::context(theme), &quiet());
+        }
+    }
+
+    #[test]
+    fn a_code_has_six_digits_and_a_wrong_one_is_refused() {
+        assert_eq!(code_of(" 271828 "), Some("271828".into()));
+        assert!(["", "27182", "2718281", "27182o", "2718é"].iter().all(|bad| code_of(bad).is_none()));
+        let mut random = Random::new(3);
+        assert!((0..100).all(|_| code_of(&new_code(&mut random)).is_some()));
+    }
+
+    #[test]
+    fn each_kind_of_connection_has_its_rows() {
+        let mut shared = quiet();
+        let mut connect = Connect::new();
+        for way in [Way::Bluetooth, Way::Radio, Way::Infrared] {
+            connect.way = Some(way);
+            show(&connect);
+            assert_eq!(connect.rows().len(), if way == Way::Bluetooth { 2 } else { 3 });
+        }
+        connect.way = Some(Way::Network);
+        let other = ("workbench".to_string(), Ipv4Addr::new(100, 101, 0, 2));
+        let addresses = Addresses { others: vec![other.clone()], ..Addresses::default() };
+        connect.doors.selected = 2;
+        connect.change(|connect| connect.known = Some(Known { addresses, paired: Vec::new() }));
+        assert_eq!(connect.doors.selected, 2);
+        assert_eq!(connect.rows()[3], Door::Tailscale(other.0, other.1));
+        show(&connect);
+        // The radio asks for the code, and stays there until it is one.
+        connect.way = Some(Way::Radio);
+        assert!(matches!(connect.handle_key(&Key::named(key::ENTER), &mut shared), Went::Stay));
+        for letter in "27a".chars() {
+            connect.handle_key(&Key::typed(letter), &mut shared);
+        }
+        assert!(matches!(connect.handle_key(&Key::named(key::ENTER), &mut shared), Went::Stay));
+        assert!(connect.typing.is_some() && connect.problem.is_some());
+        show(&connect);
+        connect.handle_key(&Key::named(key::ESC), &mut shared);
+        assert!(connect.typing.is_none() && connect.way.is_some());
+        connect.handle_key(&Key::named(key::ESC), &mut shared);
+        assert!(connect.way.is_none());
+        assert!(matches!(connect.handle_key(&Key::named(key::ESC), &mut shared), Went::Back));
+    }
+
+    #[test]
+    fn a_typed_address_is_kept_and_a_wrong_one_says_so() {
+        let mut shared = quiet();
+        let mut connect = Connect::new();
+        connect.may_connect = true;
+        connect.way = Some(Way::Network);
+        connect.type_in(false, "no-such-device.invalid");
+        connect.handle_key(&Key::named(key::ENTER), &mut shared);
+        assert_eq!(shared.address(), "no-such-device.invalid");
+        show(&connect);
+        for _ in 0..1000 {
+            connect.tick(LOOK_MS);
+            if connect.problem.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(connect.problem.as_ref().is_some_and(|problem| problem.contains("no-such-device")));
+        show(&connect);
+    }
+}

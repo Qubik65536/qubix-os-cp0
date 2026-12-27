@@ -15,6 +15,7 @@ Infrared is a remote control: it learns the commands of other remotes and sends 
 | [command.zig](src/command.zig) | It decides what is sent for a press, and while a button is held. |
 | [lirc.zig](src/lirc.zig) | It uses the receiver and transmitter of Linux. |
 | [port.zig](src/port.zig) | It chooses these devices or a simulation. |
+| [packet.zig](src/packet.zig), [relay.zig](src/relay.zig) | They send and hear short packets for a [game for two](../../docs/3-changing-qubix-os/4-apps/24-tank-battle-for-two.md), with `--relay`. |
 | [remote.ir](src/remote.ir) | It is a sample remote to learn from. |
 
 ## How It Works

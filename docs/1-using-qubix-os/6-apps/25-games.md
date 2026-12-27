@@ -1,38 +1,65 @@
 # Games and Demos
 
-| Trace | Bank Shot | Key Lab |
+| Snake | Tank Battle | Road Fighter |
 | --- | --- | --- |
-| ![A trace goes around two chips to the first contact.](../../pictures/trace.png) | ![The first beam has bounced into a receiver.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
+| ![The snake goes around six pillars. There is an apple, and a star worth 55 points.](../../pictures/snake.png) | ![Tanks fight on a frozen lake, and the base with its flag is on the left.](../../pictures/tank-battle.png) | ![An orange car overtakes two others in the city at 352 km/h.](../../pictures/road-fighter.png) |
+| **Trace** | **Bank Shot** | **Key Lab** |
+| ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-These are three small games and two demos, on two pages of Home. **Esc** leaves each of them.
+There are six games on the page of games, and three demos. In all of them **Fn+H** shows the keys.
 
-| Page | What Is on It |
+| Page of Home | What Is on It |
 | --- | --- |
-| Games | Trace, Bank Shot and Key Lab |
-| Demos | Catalogue and Christmas Tree |
+| Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle and Road Fighter |
+| Demos | Catalogue |
+| Seasonal, Only Around New Year | [Christmas Tree](#christmas-tree) and [Firework](#firework). [All Apps](../3-home-screen.md#all-apps) and Search have them all year. |
+
+If a game says `Not Saved`, your choice or your score lasts only until you leave: the disk may be full. If one of Snake, Tank Battle, Road
+Fighter, Christmas Tree and Firework is missing also in All Apps, your copy of Qubix OS was made without it.
 
 ## Trace
 
-Draw one line through all three round contacts. It can't cross itself or the chips.
+Draw one line through all round contacts. It can't cross itself or the chips.
 
 | Key | What It Does |
 | --- | --- |
 | **F X Z C** | Draw the line. |
 | **Space** | Take back a step. |
-| **Enter** | Start over. |
+| **Enter** | Start over, or go to the next board when this one is done. |
+| **M** | Open [the menu](#more-boards). |
 
-The title counts the contacts, such as `1/3`, and says `Done` at the end.
+The title counts the contacts, such as `1/3`. Steps that you took back don't count at the end.
 
 ## Bank Shot
 
-Hit both round receivers with a beam. The mirrors turn the beam, and the walls stop it.
+Hit all round receivers with a beam. The mirrors turn the beam, and the walls stop it.
 
 | Key | What It Does |
 | --- | --- |
 | **Z C** | Turn left or right. |
 | **F X** | Drive forward or back. |
 | **Space** | Fire the beam. |
-| **Enter** | Start over. |
+| **Enter** | Start over, or go to the next board when this one is done. |
+| **M** | Open [the menu](#more-boards). |
+
+The title counts the receivers, such as `1/2`. Each turn, each cell that you drive and each shot is a step.
+
+## More Boards
+
+![The menu has New Board, Start Over, Classic, Easy, Normal, Hard, Expert and Enter a Code.](../../pictures/trace-menu.png)
+
+Trace and Bank Shot start with a board called Classic. After it, **Enter** brings one new board after the other, and all of them can be solved. At the end
+`Done in 40. Par 31.` says how many steps you took, and how few are enough. **M** opens the menu:
+
+| Choice | What It Does |
+| --- | --- |
+| **New Board** | It opens the next one of the same difficulty, also when you haven't finished this one. |
+| **Start Over** | It begins this one again. Beside it are par and your best. |
+| **Classic**, **Easy**, **Normal**, **Hard**, **Expert** | They change the difficulty. Beside them is how many you have done. |
+| **Enter a Code** | It opens the board with this code. |
+
+Each board has a code in the title, such as `H-0427`. Give it to a friend, who gets the same one. You can type `h427` too. The game remembers the board, your
+counts and your best.
 
 ## Key Lab
 
@@ -46,11 +73,105 @@ higher: `a` is 97. Key Lab doesn't show that one.
 | **Space** | Play your last eight keys again. |
 | **Esc** | Clear them. Press it again to leave. |
 
+## Snake
+
+Steer the snake to its food. It grows with each meal, and must hit neither a wall nor itself.
+
+| Key | What It Does |
+| --- | --- |
+| **F X Z C** | Steer. Hold the direction in which the snake goes, and it hurries. |
+| **Space** or **P** | Pause, or go on. |
+| **Enter** | Start, or start again after the end. |
+| **M** | Turn the sound on or off. |
+| **Fn+H** | Show all keys. |
+| **Esc** | Pause. Press it again for the menu, and once more to leave. |
+
+In the menu, **F** and **X** choose a row, and **Z** and **C** change it:
+
+| Row | What You Can Choose |
+| --- | --- |
+| Speed | Slow, Normal or Fast. The snake gets a little faster with each meal, up to a limit. |
+| Edge | With Walls, the edge ends the game. With Wrap, the snake leaves on one side and comes back on the other. |
+| Field | Open is empty. Pillars has six blocks to go around, and Rooms has three rooms with wide doors. |
+| Sound | On or Off. |
+
+- **Food** gives 10 points. Every fifth meal brings a **star**. It is worth 60 points at first, and one less with each step of the snake. The title counts down, such as `Bonus 43`, and the line
+  around the star gets shorter. The star doesn't make the snake longer.
+- **Two quick turns** both count, one after the other. A turn straight back does nothing.
+- **Each mix** of speed, edge and field has its own best score. The menu shows it. A score counts even if you leave the game early.
+- **You win** when the snake fills the whole field.
+- The game pauses by itself when you go to another app.
+
+## Tank Battle
+
+Drive your tank over a field of bricks and steel, and keep your base safe from waves of other tanks.
+
+| Key | What It Does |
+| --- | --- |
+| **F X Z C** | Drive while you hold the key. In the menu, **F X** choose the game, and **Z C** the map. |
+| **Space** | Fire. Hold it to fire again and again. |
+| **Enter** | Start the game. |
+| **P** | Pause, or go on. |
+| **M** | Turn the sound on or off. |
+| **Fn+H** | Show the keys, the pickups and the tanks. |
+| **Esc** | Pause, and press it again to go back to the menu. |
+
+The game ends when your base takes three hits, or when you have no tank left. You start with three tanks, and each takes two hits. The bars at the right show the hits that your tank and your base still
+take. Your own shells don't hurt the base. Every third wave gives you one more tank, up to five.
+
+**The field:** Bricks break. Steel stops shells, and water stops only tanks. Bushes hide you from tanks that are far away. On ice you slide on.
+
+| Pickup | What It Does |
+| --- | --- |
+| Shield | No shell hurts you for ten seconds. |
+| Shells | Your shells fly faster. The second one lets you fire two at a time, and the third one breaks steel. You lose this with your tank. |
+| Repair | Your tank takes three hits again, and your base and its wall are whole. |
+| Freeze | The other tanks stand still for six seconds. |
+| Bomb | It hits every other tank on the field twice. |
+
+A blinking tank leaves a pickup when you destroy it. There are eight maps, and the game keeps the best score of each.
+
+**With a friend:** Choose **Two Devices** in the menu. [Tank Battle for Two](26-tank-battle-for-two.md) explains it.
+
+## Road Fighter
+
+Race up the road through the traffic, and catch the fuel cars before your tank is empty.
+
+| Key | What It Does |
+| --- | --- |
+| **F** · **X** | Accelerate, or brake, while you hold it. |
+| **Z C** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
+| **Enter** | Start a race. |
+| **P** or **Space** | Pause, or go on. |
+| **M** | Turn the sound on or off. |
+| **Fn+H** | Show all keys. |
+| **Esc** | Pause. Press it again to leave the race, and once more to leave the game. |
+
+**The road** goes through City, Coast, Forest, Desert, Snow and Night. Each stage is a bit harder, and in the snow the car slides. After Night they begin again, with more traffic, more thirst and a higher top speed. A checkpoint gives fuel.
+
+**Fuel** falls all the time, and faster at high speed. A car that blinks and carries a can is a fuel car: drive into it. Each one that you catch without missing one is worth more points, up to five in a row. When the gauge says `Low Fuel`,
+look for the next one. With an empty tank the car still rolls a little, and a fuel car or a checkpoint saves it.
+
+**Signs at the top of the road** show what comes next:
+
+| Sign | What Comes |
+| --- | --- |
+| A Small Arrow | A car is in this lane. |
+| A Drop | A fuel car is in this lane. |
+| A Triangle | Oil, a rock or road works are in this lane. |
+
+A car whose lamps blink, with an arrow beside it, will change lanes. There is always a way through.
+
+**If the car slides,** steer against it at once. Then you catch it and get points. If you don't, it spins and loses fuel. A rock, road works or a truck in front of you stop the car, and so does the rail when the car slides into it. Grass
+slows it down.
+
+**Points** come from the distance, from each car that you pass, and more from one that you pass close by. Normal and Hard give more for the same. The best score of each level is kept, also when you leave a race.
+
+The race pauses by itself when you go to another app.
+
 ## Christmas Tree
 
-A tree of lights turns in the snow. It remembers what you choose. If it says `Not Saved`, your choice
-lasts only until you leave: the disk may be full. If it isn't on [Home](../3-home-screen.md#all-apps) or in All
-Apps, your copy of Qubix OS was made without it.
+A tree of lights turns in the snow. It remembers what you choose. Home shows it from Dec 10 to Jan 5.
 
 | Key | What It Does |
 | --- | --- |
@@ -59,6 +180,38 @@ Apps, your copy of Qubix OS was made without it.
 | **Space** | Stop turning, or go on. |
 | **F X** | Make the cloud of lights looser or tighter. |
 | **S** · **L** | Change the snow, or turn the fairy lights on or off. |
+
+## Firework
+
+![Rockets burst over a city by the water, one of them as a heart, under the words Happy New Year 2027.](../../pictures/firework.png)
+
+Fireworks burst over a city by the water and wish you a happy new year. The show runs by itself, with a finale every minute or
+so. Launch your own rockets from the small boat, at any time of the year. Firework remembers what you choose, but not where the
+boat was. Home shows it from Dec 20 to Jan 20.
+
+| Key | What It Does |
+| --- | --- |
+| **Space** or **Enter** | Launch a rocket with any pattern. Hold it for more. |
+| **1** to **9**, **0** | Launch a certain pattern. **Fn+H** twice shows which is which. |
+| **Z C** | Move the boat left or right. |
+| **F X** | Make the show livelier or calmer. |
+| **A** | Turn the automatic show off or on. With it off, only you launch. |
+| **P** | Change the colours. |
+| **M** | Turn the sound on or off. It is off at first. |
+| **S** | Pause, or go on. A rocket also ends a pause. |
+| **Fn+H** | Show all keys, and then the patterns. |
+| **Esc** | Close the list of keys, or leave. |
+
+| Key | Pattern | Key | Pattern |
+| --- | --- | --- | --- |
+| **1** | Peony | **6** | Crossette, Whose Stars Split Again |
+| **2** | Chrysanthemum, with Long Trails | **7** | Crackle |
+| **3** | Willow, Which Hangs and Falls | **8** | Strobe |
+| **4** | Ring | **9** | Heart |
+| **5** | Palm | **0** | Two Stages, the Second in Another Colour |
+
+**On Dec 31** open Firework before midnight. It counts down the last ten seconds, and a grand finale writes the new year into
+the sky. From July on the greeting names the coming year. If it names no year, the device doesn't know the date.
 
 ## Catalogue
 
@@ -71,4 +224,4 @@ This is for people who make apps. It has 72 small demos of the parts that screen
 | **Fn+H** | Explain the demo. |
 | **Esc** | Go back. |
 
-**Next:** [Troubleshooting](../7-troubleshooting.md) · **Back:** [The Apps](README.md)
+**Next:** [Tank Battle for Two](26-tank-battle-for-two.md) · **Back:** [The Apps](README.md)

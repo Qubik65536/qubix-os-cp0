@@ -6,11 +6,12 @@
 //! LIRC devices of the receiver and transmitter, but not in the emulator; see kit/hardware.zig. QUBIX_IR_SIM names a file of recorded timings to
 //! learn from instead, such as src/remote.ir, and QUBIX_IR_SENT a file that gets what the
 //! simulation sends. `qubix-infrared --check` says line by line what it finds, and waits five
-//! seconds for a button of a remote. It sends nothing.
+//! seconds for a button of a remote. It sends nothing. `qubix-infrared --relay` sends and hears for a game: see relay.zig.
 
 const std = @import("std");
 const kit = @import("kit");
 const lirc = @import("lirc.zig");
+const relays = @import("relay.zig");
 const screen = @import("screen.zig");
 const timings = @import("timings.zig");
 
@@ -69,8 +70,29 @@ fn check(init: std.process.Init) void {
     out.line("first data", "nothing arrived", .{});
 }
 
+/// Passes the packets of a game on. It says a sentence when it can't, for the screen of the game.
+fn relay(init: std.process.Init) void {
+    const io = init.io;
+    var lines: kit.relay.Lines = .init(io);
+    if (init.environ_map.get("QUBIX_IR_SIM")) |path| {
+        var folder = relays.Folder.open(io, path) catch |err| return lines.say("problem The simulated infrared can't use {s}: {t}.", .{ path, err });
+        defer folder.close();
+        var simulating: relays.Relay = .{ .light = .{ .folder = &folder } };
+        return relays.run(&simulating, &lines);
+    }
+    if (!lirc.supported or !kit.hardware.mayUse(init.environ_map)) return lines.say("problem An emulator has no infrared.", .{});
+    device = lirc.Device.open() catch return lines.say("problem This system has no infrared.", .{});
+    defer device.close();
+    if (device.transmitter == null) return lines.say("problem No infrared transmitter: {s}", .{device.problem(lirc.transmitter_missing)});
+    if (device.receiver == null) return lines.say("problem No infrared receiver: {s}", .{device.problem(lirc.receiver_missing)});
+    var passing: relays.Relay = .{ .light = .{ .lirc = &device } };
+    device.listen(&passing.assembler);
+    relays.run(&passing, &lines);
+}
+
 pub fn main(init: std.process.Init) !void {
     if (try kit.caps.Check.isAsked(init)) return check(init);
+    if (try kit.relay.isAsked(init)) return relay(init);
     const environment = init.environ_map;
     const path = kit.paths.config(environment, "infrared.conf", &path_buffer);
     infrared = .{ .io = init.io, .port = openPort(init.io, environment), .path = path };
@@ -90,7 +112,9 @@ test {
     _ = @import("command.zig");
     _ = @import("lirc.zig");
     _ = @import("nec.zig");
+    _ = @import("packet.zig");
     _ = @import("port.zig");
+    _ = @import("relay.zig");
     _ = @import("remotes.zig");
     _ = @import("screen.zig");
     _ = @import("timings.zig");

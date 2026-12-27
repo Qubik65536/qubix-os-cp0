@@ -6,6 +6,10 @@
     .dependencies = .{
         .kit = .{ .path = "kit" },
         .christmas_tree = .{ .path = "apps/christmas-tree" },
+        .firework = .{ .path = "apps/firework" },
+        .snake = .{ .path = "apps/snake" },
+        .road_fighter = .{ .path = "apps/road-fighter" },
+        .tank_battle = .{ .path = "apps/tank-battle" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "templates/zig", "LICENSE" },
 }

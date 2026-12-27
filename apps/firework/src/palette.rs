@@ -1,0 +1,242 @@
+//! The palettes of the scene: the colours of the shells, the night, the city and the water, all in this one table.
+//!
+//! The scene is artwork, like the pixels of a photo, so a palette may have fixed colours. They were chosen together,
+//! and the roles of a theme can't make the same picture. All that lies over the scene, such as messages and the keys
+//! card, has the colour roles of the theme. The last palette, Theme, takes every colour from the theme.
+
+use qubix::{Color, Theme};
+
+use crate::patterns::{EMBER, GOLD, SHELL_TONES, TONES, WHITE};
+
+/// Red, green and blue, from 0 to 255.
+pub type Rgb = [f32; 3];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Palette {
+    pub name: &'static str,
+    /// Six colours of shells, then gold, white and the ember of a rocket.
+    pub tones: [Rgb; TONES],
+    /// The night, above and at the horizon.
+    pub night: Rgb,
+    pub horizon: Rgb,
+    pub star: Rgb,
+    /// The hills behind the city, and the houses in front of them.
+    pub hills: Rgb,
+    pub city: Rgb,
+    pub window: Rgb,
+    pub water: Rgb,
+    /// The greeting, from its first letter to its last.
+    pub greeting: (Rgb, Rgb),
+}
+
+/// A colour written as in a theme file: 0x56728B is #56728B.
+const fn hex(value: u32) -> Rgb {
+    [((value >> 16) & 0xFF) as f32, ((value >> 8) & 0xFF) as f32, (value & 0xFF) as f32]
+}
+
+pub fn mix(from: Rgb, to: Rgb, part: f32) -> Rgb {
+    std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * part)
+}
+
+pub fn rgb(color: Color) -> Rgb {
+    [color.r as f32, color.g as f32, color.b as f32]
+}
+
+pub fn color(rgb: Rgb) -> Color {
+    let [r, g, b] = rgb.map(|value| value.round().clamp(0.0, 255.0) as u8);
+    Color { r, g, b }
+}
+
+/// The colours that a night over the city has in every fixed palette, but for the tints.
+const WARM_WHITE: u32 = 0xFFF2DC;
+const WARM_GOLD: u32 = 0xFFB648;
+const GLOWING: u32 = 0xFF9A50;
+
+/// The night, the horizon, the hills, the city and the water, from above to below.
+const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene: [u32; 5]) -> Palette {
+    let [a, b, c, d, e, f] = shells;
+    let [night, horizon, hills, city, water] = scene;
+    Palette {
+        name,
+        tones: [hex(a), hex(b), hex(c), hex(d), hex(e), hex(f), hex(WARM_GOLD), hex(WARM_WHITE), hex(GLOWING)],
+        night: hex(night),
+        horizon: hex(horizon),
+        star: hex(0xDDE6FF),
+        hills: hex(hills),
+        city: hex(city),
+        window: hex(0xFFC878),
+        water: hex(water),
+        greeting: (hex(greeting.0), hex(greeting.1)),
+    }
+}
+
+/// The palettes with fixed colours, in the order in which P goes through them.
+const FIXED: [Palette; 6] = [
+    fixed(
+        "Festival",
+        [0xFF4848, 0xFFC040, 0x4CE874, 0x4C9CFF, 0xC070FF, 0xFF74B8],
+        (0xFFD070, 0xFF7EA8),
+        [0x000008, 0x101430, 0x080C18, 0x000408, 0x000410],
+    ),
+    // The slate blue and the orange of the system.
+    fixed(
+        "Dusk",
+        [0xFF7E30, 0x7EA8CC, 0xFFB070, 0x56728B, 0xFFD8B0, 0x9CC4E8],
+        (0x9CC4E8, 0xFF9A58),
+        [0x000408, 0x201820, 0x101418, 0x000408, 0x000810],
+    ),
+    fixed(
+        "Gold",
+        [0xFFC050, 0xFFE0A0, 0xFF9030, 0xFFF4D8, 0xFFB028, 0xFF7040],
+        (0xFFE8B0, 0xFFA838),
+        [0x000000, 0x181008, 0x100C08, 0x080400, 0x080400],
+    ),
+    fixed(
+        "Ice",
+        [0x60B0FF, 0xD0F0FF, 0x50E0F0, 0x8088FF, 0xFFFFFF, 0x40D0C0],
+        (0xD8F4FF, 0x70B4FF),
+        [0x000008, 0x001828, 0x000C18, 0x000408, 0x000810],
+    ),
+    fixed(
+        "Rose",
+        [0xFF5888, 0xFFB0D0, 0xE060E0, 0xFF8060, 0xFFD8E8, 0xB070FF],
+        (0xFFD0E0, 0xFF6CA0),
+        [0x080008, 0x200C20, 0x100818, 0x080008, 0x080410],
+    ),
+    fixed(
+        "Mint",
+        [0x50F0A0, 0xD8FFC0, 0x40D8E0, 0xA0F050, 0xF0FFE8, 0xFFE070],
+        (0xD8FFE0, 0x58E0A0),
+        [0x000408, 0x001C20, 0x000C10, 0x000408, 0x000808],
+    ),
+];
+
+/// How many palettes there are: the fixed ones and Theme.
+pub const COUNT: usize = FIXED.len() + 1;
+
+/// The palette made of the roles of the theme, on its background.
+fn from_theme(theme: &Theme) -> Palette {
+    let (main, highlight) = (rgb(theme.main), rgb(theme.highlight));
+    let (icon, name, background) = (rgb(theme.icon), rgb(theme.name), rgb(theme.background));
+    let mut tones = [name; TONES];
+    tones[..SHELL_TONES as usize].copy_from_slice(&[
+        highlight,
+        mix(main, name, 0.25),
+        name,
+        icon,
+        mix(highlight, name, 0.5),
+        mix(icon, name, 0.5),
+    ]);
+    // The orange of one theme and the blue of the other stand in for gold.
+    tones[GOLD as usize] = mix(highlight, name, 0.2);
+    tones[WHITE as usize] = name;
+    tones[EMBER as usize] = highlight;
+    Palette {
+        name: "Theme",
+        tones,
+        night: background,
+        horizon: mix(background, rgb(theme.wallpaper), 0.35),
+        star: name,
+        hills: mix(background, rgb(theme.tile), 0.6),
+        city: mix(background, hex(0), 0.5),
+        window: highlight,
+        water: background,
+        greeting: (name, highlight),
+    }
+}
+
+/// Palette number `index`: 0 is Festival, and the last one is Theme.
+pub fn palette(index: usize, theme: &Theme) -> Palette {
+    FIXED.get(index).copied().unwrap_or_else(|| from_theme(theme))
+}
+
+/// The name of palette `index`, without making it.
+pub fn name_of(index: usize) -> &'static str {
+    FIXED.get(index).map_or("Theme", |palette| palette.name)
+}
+
+/// The palette with a name, in any case.
+pub fn find(name: &str) -> Option<usize> {
+    (0..COUNT).find(|index| name_of(*index).eq_ignore_ascii_case(name))
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::{color, find, hex, name_of, palette, rgb, COUNT, FIXED};
+    use crate::patterns::SHELL_TONES;
+    use qubix::Theme;
+
+    /// The two themes that come with the system, as kit/assets/themes has them.
+    pub fn themes() -> [Theme; 2] {
+        let theme = |roles: [u32; 11], selected_fill| {
+            let [main, text_on_main, highlight, background, tile, selected_tile, icon, name, text, wallpaper, disabled] =
+                roles.map(|value| color(hex(value)));
+            Theme {
+                main,
+                text_on_main,
+                highlight,
+                background,
+                tile,
+                selected_tile,
+                icon,
+                name,
+                text,
+                wallpaper,
+                disabled,
+                selected_fill,
+            }
+        };
+        [
+            theme(
+                [
+                    0x56728B, 0xFFFFFF, 0xFF7E30, 0x081018, 0x182029, 0x56728B, 0x7490A9, 0xCFDAE2, 0x94A9BA, 0x2F4252,
+                    0x647A8E,
+                ],
+                true,
+            ),
+            theme(
+                [
+                    0xFF7E30, 0x16181A, 0x8CB4D5, 0x101010, 0x181C21, 0x292C31, 0xFF7E30, 0xE6E8EA, 0xA6ABB0, 0x3A3F44,
+                    0x70757A,
+                ],
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn names_are_unique_and_found_in_any_case() {
+        for index in 0..COUNT {
+            assert_eq!(find(name_of(index)), Some(index));
+            assert_eq!(find(&name_of(index).to_uppercase()), Some(index));
+        }
+        assert_eq!(find("Plaid"), None);
+    }
+
+    #[test]
+    fn only_the_last_palette_follows_the_theme() {
+        let [blue, orange] = themes();
+        for index in 0..FIXED.len() {
+            assert_eq!(palette(index, &blue), palette(index, &orange));
+        }
+        let (first, second) = (palette(COUNT - 1, &blue), palette(COUNT - 1, &orange));
+        assert_eq!((first.name, first.night), ("Theme", rgb(blue.background)));
+        assert_ne!(first.tones, second.tones);
+    }
+
+    #[test]
+    fn shells_differ_and_shine_against_the_night() {
+        for theme in &themes() {
+            for index in 0..COUNT {
+                let palette = palette(index, theme);
+                let shells = &palette.tones[..SHELL_TONES as usize];
+                for (at, shell) in shells.iter().enumerate() {
+                    let light = shell.iter().fold(0.0f32, |most, value| most.max(*value));
+                    let night = palette.horizon.iter().fold(0.0f32, |most, value| most.max(*value));
+                    assert!(light > 120.0 && light > 2.0 * night, "{} {at}", palette.name);
+                    assert!(shells[..at].iter().all(|other| other != shell), "{} {at}", palette.name);
+                }
+            }
+        }
+    }
+}

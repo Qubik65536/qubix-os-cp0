@@ -11,7 +11,7 @@ This page is for changing the kit. To use it in an app, read [Screens](../../2-m
 ### Layout and Components
 
 The [Ui](../../../kit/ui/ui.zig) builds a screen from elements: rows, columns, text, icons and components. A `view` says what is on the screen, and the kit places it and paints it. Every built-in app
-uses it, except the three games, which draw every pixel themselves. All 72 demos of the [catalogue](17-app-templates.md#catalogue-entries) use it in four languages.
+uses it, except the games and the two shows for the season, which draw every pixel of their scenes themselves. All 72 demos of the [catalogue](17-app-templates.md#catalogue-entries) use it in four languages.
 
 | Kind | Components |
 | --- | --- |

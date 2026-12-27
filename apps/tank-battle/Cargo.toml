@@ -1,0 +1,20 @@
+# The Rust code of Tank Battle, built as a library. Zig builds the program around it: see build.zig.
+[package]
+name = "tank-battle"
+version = "0.1.0"
+edition = "2021"
+# All games in Rust are built together, into one target folder.
+workspace = "../arcade"
+
+[lib]
+# staticlib for the program, rlib for cargo test.
+crate-type = ["staticlib", "rlib"]
+
+# The Rust binding of the kit that build.zig.zon names. zig build checks that both name one kit.
+[dependencies]
+arcade = { path = "../arcade" }
+qubix = { path = "../../kit/bindings/rust" }
+
+# The tests run without the kit, with stand-ins for its C functions.
+[dev-dependencies]
+qubix = { path = "../../kit/bindings/rust", features = ["stand-ins"] }

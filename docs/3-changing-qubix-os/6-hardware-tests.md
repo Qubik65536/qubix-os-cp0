@@ -32,6 +32,8 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [17. Turn Off and Restart](#17-turn-off-and-restart) | It is mostly done. Turn Off and Restart work on one device. The second device and some details are open. | You need ten minutes, and a watch. |
 | [18. The Tour with a Cap](#18-the-tour-with-a-cap) | It is open. | You need the CC1101 cap, and ten minutes. |
 | [19. The Cap on the Lock Screen](#19-the-cap-on-the-lock-screen) | It is done. | You need a cap, better both, and five minutes. |
+| [20. Tank Battle for Two](#20-tank-battle-for-two) | It is open. A device and a computer have played over Wi-Fi. | You need a second device, and for the radio the same cap on both. |
+| [21. New Year with Firework](#21-new-year-with-firework) | It is open. | You need the device at midnight on Dec 31. |
 
 ## Safety
 
@@ -103,13 +105,15 @@ Grove port works too, but not together with the cap, because both use the same s
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Run `./qubix-gps --check`. | You see `power on`, `console not on this port`, some `sentence` lines such as `$GNGGA`, and more than 0 sentences. | |
+| 1 | Run `./qubix-gps --check`. | You see `power on`, `console not on this port`, some `sentence` lines such as `$GNGGA`, more than 0 sentences and 0 damaged. | It worked: 73 sentences in 5 seconds, also `$GNGSA` (Dec 26, 2026). |
 | 2 | Open GPS. | It shows numbers, not `The GPS says nothing.` The satellites in view rise within a minute or two. | |
-| 3 | Wait outside, up to 15 minutes the first time. | You get a fix, with speed, altitude and course. | |
+| 3 | Wait outside, up to 15 minutes the first time. Then press Z on the first page. | It says `2D Fix`, and then `3D Fix`, with speed, altitude and course. The page Receiver has PDOP, HDOP, VDOP and the date, and `Damaged` stays near 0. | |
 | 4 | Press Enter, walk 200 m, and press Enter. | The trail is on the left, and a notification has the name of the saved track. The file is in `~/tracks`. | |
 | 5 | Record again, hold Esc to go Home, open another app for a minute, and come back. | The recording went on. | |
 | 6 | Go on recording, and close GPS from the App Switcher. Open Files. | The track is in `tracks`. | |
 | 7 | Record for 6 minutes, and cut the power without shutting down. Turn the device on and open GPS. | You see `A track cut short was saved.` The track has at least its first 5 minutes. | |
+| 8 | With GPS open, run `./qubix-gps --check`. Then quit GPS, open the official GPS app, and open GPS beside it. | `--check` says that another app uses the port. GPS says `Another app reads the GPS.` After you quit the official app, Enter finds the receiver. | |
+| 9 | Turn EXT Power off in Settings while GPS is open, turn it on again, and press Enter in GPS. | GPS says what is missing, and finds the receiver again without a restart. | |
 
 **If it fails:** With 0 bytes, there is no power, or the receiver isn't on this port. With bytes but 0 sentences,
 the speed is wrong. When `console` names `cmdline.txt`, the system itself uses the port. Then turn it off in
@@ -164,7 +168,7 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 7 | Read the tag with the phone. | The phone shows the text. | |
 | 8 | Write a web link on a tag with the phone and hold it at the cap. | You see the whole address. Enter asks before it opens it. | |
 | 9 | With the phone, write a tag that has a text and a link, as two records. Read it with NFC, press C, then S and C. | You see `Record 2/2`. Share says `Whole Tag` and `2 Records`, and names both kinds. | |
-| 10 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, and nothing is written. | |
+| 10 | Hold the spare test card at the cap. Don't use a bank, travel or door card. | It says `This tag can't be read.`, names the kind of the card, such as `MIFARE Classic 1K`, and shows its ID. Nothing is written. | |
 | 11 | Write a long text on the second blank tag. Take it away in the middle of writing, and once at the very end. Hold it there again. | It says `Writing stopped` and what that means for the tag, or `The result is unknown.`, never `Written and verified.` With the tag back, it asks to write again, or says what the tag holds. | |
 | 12 | Leave a tag with a note on the cap. Go to Home, wait a moment and come back to NFC. | The note is still there. Another tag is read as before. | |
 | 13 | With an NFC reader app on the phone, or a field detector card, look at the cap while NFC is open, then from Home. | The field is there only while NFC is open. | |
@@ -179,7 +183,9 @@ To undo it without a restart, run `sudo dtoverlay -r spi0-spidev2-gpio22-overlay
 | 22 | Write a long text over a tag with a note, and press Esc in the middle. Then read the tag with the phone. | It says `Cancelled. The tag is unchanged.`, and the phone shows the old note. | |
 | 23 | Share by Tap five times, and leave the phone on the cap until NFC says something. | It says `Read once. The card has ended.` each time. Note how often it says `The phone may have it. Check there.` instead. | |
 | 24 | In the evening or early in the morning, press `N` and choose Event. | The date is today's date in your time zone. | |
-| 25 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
+| 25 | Hold two tags at the cap at once, and then only one. | It says `There is more than one tag.`, and then reads the one. | |
+| 26 | Hold a FeliCa card at the cap, if you have a spare one. Some phones answer like one too. | It names FeliCa and shows an ID of eight bytes. | |
+| 27 | Quit with Esc and use Home for a minute. | The display still changes, as after Listener. | |
 
 **If Share by Tap fails:** Note the phone and its system, where you held it, whether it reacted at all, and the lines of the log with `nfc:`. Try another phone. When none reacts, the settings of the antenna as a tag
 are the first thing to look at.
@@ -197,10 +203,10 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 
 **Prepare** each device in this order, before it has power:
 
-1. Check that you are in the USA, Canada, the EU or Australia. **Anywhere else, do only steps 1 to 3 over LoRa, and 1 and 2 over Sub-GHz.** They send nothing, because
+1. Check that you are in the USA, Canada, the EU, Australia or New Zealand. **Anywhere else, do only steps 1 to 3 over LoRa, and 1 and 2 over Sub-GHz.** They send nothing, because
    Messages only listens until you press Enter in Region. Don't press it there.
 2. Turn the device off.
-3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA and Canada, and the one for 433 MHz in the EU and Australia.
+3. Screw the antenna [for your region](../1-using-qubix-os/6-apps/15-messages.md#connect-the-cap) on the cap, and plug the cap in. The CC1101 cap needs the one for 868 MHz in the USA and Canada, and the one for 433 MHz in the EU, Australia and New Zealand.
 4. Turn the device on. If you loaded the overlay of NFC since the last restart, remove it as above.
 5. Confirm the region on both devices when a step says so. Both need the same one: the place where you are.
 
@@ -208,7 +214,7 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, and five `signal` lines around -120 to -90 dBm. | |
+| 1 | Run `./qubix-messages --check`. | You see `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, `registers` with the sync word 0x34 or 0x12, a high gain and a clamp that is set, and five `signal` lines around -120 to -90 dBm. | It worked (Dec 26, 2026). |
 | 2 | Open Messages. | The title says `LoRa / Open`, and it doesn't say `There is no radio.` If you chose a region on another day, `Confirm Your Region to Send` stands over the text field. | |
 | 3 | Leave Messages open, and run `./qubix-messages --check` in Terminal. | The line `chip` says that another app uses the cap. Messages goes on as before. | |
 | 4 | Type a text in Public and press Enter once. Look at the list of regions, and press Esc. | The list starts with `Not Chosen`, or with the region of last time selected and `Are you there now?` below. Nothing was sent, and the text is still there. Open the list again, select your place and press **L**: it says `Messages only listens now.`, and again nothing was sent. | |
@@ -220,12 +226,14 @@ they send with [as much power as an estimate allows](../../apps/messages/README.
 | 10 | Turn on EXT Power in Settings, open Messages, send a text, quit it, and run the command of step 9. | Messages works. Afterwards it prints `1`: the 5 V were on before, so they stay on. Turn them off again. | |
 | 11 | Add a private channel, and open it. Type a text there without sending it, go to Public, and come back. | The text isn't in Public, and it is there when you come back. The title says `Private` in one and `Open` in the other. | |
 | 12 | Send that text, and open Public at once. | It says `Public waits for your text.` When the text has `No Reply`, it says `Private channels are paused.` | |
-| 13 | Run `sudo apt install codec2`, open Messages **in the private channel**, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. In Public it says `Voice needs a private channel.` | |
+| 13 | Run `sudo apt install codec2`, open Messages **in the private channel**, press Tab and hold Space for 3 seconds. | You see `Talking` and bars. Note any message. In Public it does the same, and says `Private channels are paused.` or `Public texts are paused.` when the radio changes. | |
 | 14 | Start Messages on both devices with the same region. Send a text each way in Public. | It arrives once, after about 2 seconds, and shows `Sent` at the sender. | |
 | 15 | Add a channel with the same name and password on both, compare the codes, and send a text each way. | The codes are the same, the texts arrive, and the sender sees `OK`. | |
 | 16 | Add a channel with the same name and another password on one device, and send a text there. | The codes differ. The other device shows nothing, and the sender `No Reply`. | |
-| 17 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets and the delay. | |
-| 18 | Walk away and send texts in a private channel, until they show `No Reply`. Then do the same in Public, and let the other person look which texts arrive: in Public the sender always sees `Sent`. | Note both distances, and whether houses stood between. In North America and Australia private channels should do for chatting nearby. | |
+| 17 | Talk in the private channel, each way. | You understand the speech. Note `Lost` packets, the strength in dBm and the delay. | |
+| 18 | Open Public on both, press Tab on both, and talk each way. Then go back to Chat on one, and talk to it. | With Talk open on both you hear each other. The one in Chat hears nothing, and gets texts again. | |
+| 19 | Hold Space for 35 seconds. | The turn ends after 30 seconds. | |
+| 20 | Walk away and send texts in a private channel, until they show `No Reply`. Then do the same in Public, and let the other person look which texts arrive: in Public the sender always sees `Sent`. | Note both distances, the last strength in dBm, and whether houses stood between. In North America and Australia private channels should do for chatting nearby. | |
 
 **With the Official Apps**
 
@@ -240,13 +248,15 @@ column.
 | North America | Region `US`. Do steps 1, 2 and 5. | 915.000 MHz and -10 dBm. Do steps 1 and 6. |
 | Europe | Region `EU_868`. Do steps 1 to 5. | 433.920 MHz and 5 dBm. Do steps 1 and 6. |
 | Australia | Region `ANZ`. Do steps 1, 2 and 5. | 433.920 MHz and 7 dBm. Do steps 1 and 6. |
+| New Zealand | Region `ANZ`. Do steps 1 to 5. | 433.920 MHz and 7 dBm. Do steps 1 and 6. |
+| N. America, Amateur, with a Licence | Region `US`, and a call sign as the name in both apps. Do steps 1 to 5. | As in North America |
 
-**Steps 3 and 4 outside of Europe:** the official LoRa app sends with 22 dBm there, which is more than we calculate for its narrow signal. The radios hear each other in that direction too, so Messages has to show the text. Whoever
+**Steps 3 and 4 in North America without a licence, and in Australia:** the official LoRa app sends with 22 dBm there, which is more than we calculate for its narrow signal. The radios hear each other in that direction too, so Messages has to show the text. Whoever
 writes decides whether to send it. On a computer this direction was compared with [packets that their code made](../../apps/messages/README.md#where-this-comes-from).
 
 | # | Step | What You Should See | Result |
 | --- | --- | --- | --- |
-| 1 | Update the official app in the stock launcher, in its settings under **Update apps**. Run `QUBIX_LORA_REGION=north-america /usr/lib/qubix/qubix-messages --check` on that device, with your own region. | The line `official` says that the version is new enough, what to set, and whether to write there or only to read. An older version has no setting that fits. Without a region it names no setting. | |
+| 1 | Update the official app in the stock launcher, in its settings under **Update apps**. Run `QUBIX_LORA_REGION=north-america /usr/lib/qubix/qubix-messages --check` on that device, with your own region. | The line `official` says that the version is new enough, what to set, and whether to write there or only to read, with the reason. An older version has no setting that fits. Without a region it names no setting. | |
 | 2 | Over LoRa, open Public in Messages and send a text. | While Public is empty, it names the version and the setting that the other side needs, and whether they should only read. The official app shows the text with your name. | |
 | 3 | Write in the official LoRa app. | Messages shows the text, and the name that is set there. | |
 | 4 | Reply to a text in the official LoRa app. | Messages shows only the text of the reply. | |
@@ -261,7 +271,7 @@ writes decides whether to send it. On a computer this direction was compared wit
 | 2 | Open Messages. | The title says `Sub-GHz / Open`. | |
 | 3 | Choose or confirm the same region on both. Send a text each way in Public, and in a private channel. Then send one of 100 letters in the private channel. | Each arrives once and shows `OK`. The long one takes about 2 seconds. | |
 | 4 | Stay in Public while the other device writes in the private channel. | A notice names the channel of the new text. | |
-| 5 | Press Tab. | Talk says `Voice needs the LoRa cap.` | |
+| 5 | Press Tab on both, in the same private channel, and talk each way. Do the same in Public. | Both say `Ready / Both Open Talk`, and `Texts are paused in Talk.` shows once. You understand the speech. Note `Lost` packets, the strength and the distance. | |
 | 6 | Open Listener while Messages is open. | Listener says that another app uses the cap, and Messages goes on. | |
 | 7 | Quit both, and open Listener. | Listener works as before. | |
 
@@ -766,5 +776,34 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 3 | Do the same with NFC after a restart. | It says `Was Radio + NFC` before NFC was open, and `Radio + NFC` after it. | |
 | 4 | Turn the device off, change to the LoRa cap, turn it on, open Messages, and lock. | It says `LoRa + GPS`. | |
 | 5 | Turn the device off, take the cap away, turn it on, open Messages, and lock. | Messages says that it needs a cap, and the Lock Screen says `None`. | |
+
+## 20. Tank Battle for Two
+
+**You need** a second CardputerZero with the same version of Qubix OS. For the radio both need the same cap, **with the antenna**, and for infrared you need no cap. Each step stands alone. [The guide](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md) says how to host and how to join.
+
+**Prepare for steps 4 to 6:** Open Messages on both devices and confirm your region. The game sends with the power and the pace of a private channel, and never faster.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Play a Duel over **Network**, with both devices in the same Wi-Fi. | The guest sees the host in the list. Both screens show the same battle, and your tank reacts at once. | A device and a computer have played, and it worked (Dec 26, 2026). |
+| 2 | Play over Tailscale, with one device in another network, such as the hotspot of a phone. | It feels a little slower, but doesn't stop. | |
+| 3 | [Pair the two](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md#pair-the-two-devices), and play a Duel over **Bluetooth**. Then walk ten metres apart. | It works as over the network. When the connection breaks, both say within ten seconds that the other player is gone. | |
+| 4 | Host over **LoRa or Sub-GHz**, and type the code on the other device. Play three rounds with the LoRa cap. | After both have pressed Enter, both show the same three seconds. Note how long you wait for a plan. | |
+| 5 | Type a wrong code on the guest. | It says that nobody has answered. The host still waits. | |
+| 6 | Do step 4 with the CC1101 cap on both. | It works too, but slower: up to 8 seconds between two plans in Europe, and 3 seconds elsewhere. | |
+| 7 | Play three rounds over **Infrared**, half a metre apart. Then try one metre, two and three. | Both show the same rounds. Note the largest distance, and which side of the device has to point at the other one. | |
+| 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The other player reads that you have left. The text goes out, so the game has let go of the radio. | |
+
+**If step 7 fails,** run `./qubix-infrared --check` on one device, and press Enter in [Infrared](#1-infrared) on the other. If data arrives there, note the distance and the angle.
+
+## 21. New Year with Firework
+
+**You need** the device before midnight on Dec 31, with the right date and time.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Open Firework at 23:55, and turn its sound on with M. | The show runs smoothly. Note whether the sound is too loud or too soft. | |
+| 2 | Wait for midnight. | It counts the last ten seconds, and a grand finale writes the new year into the sky. | |
+| 3 | Go Home on Jan 6, and on Jan 21. | On Jan 6 the last page has only Firework. On Jan 21 the page is gone, and Home works as before. | |
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

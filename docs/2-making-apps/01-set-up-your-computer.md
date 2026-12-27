@@ -13,7 +13,7 @@ Install only what your goal needs:
 | Try Qubix OS in the Emulator | Install Zig and Rust. |
 | **Make an App** in Zig, C++, Rust or OCaml | Install Zig, Rust and OCaml. Every language needs all three: Rust builds the emulator, and OCaml the `./qubix` command. |
 | Put an App on a CardputerZero | Also install `adb`, and get a USB-C data cable. For an app in Rust, also run `rustup target add aarch64-unknown-linux-gnu`. |
-| Put Qubix OS on a CardputerZero, from the Source | Install Zig, OCaml, `adb` and `xz`. With Rust and the same `rustup` line it also has the Christmas tree. |
+| Put Qubix OS on a CardputerZero, from the Source | Install Zig, OCaml, `adb` and `xz`. With Rust and the same `rustup` line it also has the apps in Rust, such as Snake and Tank Battle. |
 | Build the Browser Pages | Install Zig and Python 3. |
 
 | Tool | What It Does Here | Version |
@@ -155,7 +155,7 @@ Every command in this guide starts in this folder.
 | It Says | Do This |
 | --- | --- |
 | `struct 'std' has no member named 'lang'` | Zig is too old. `zig version` must start with 0.17. The same goes for another error in a `build.zig`. |
-| `left out christmas-tree, which needs Rust` | Nothing is wrong. Install Rust if you want this demo. For the device it also needs `rustup target add aarch64-unknown-linux-gnu`. |
+| `left out the apps in Rust` | Nothing is wrong. Install Rust if you want Snake, Tank Battle, Road Fighter, Firework and Christmas Tree. For the device they also need `rustup target add aarch64-unknown-linux-gnu`. |
 | ``linker `cc` not found`` | Install a C compiler, which brings the linker: `sudo apt install build-essential`, or `xcode-select --install` on macOS. |
 | `The pkg-config command could not be found` | Install the libraries of the [Linux part](#linux). |
 | ``can't find crate for `std` `` and `the … target may not be installed` | Run `rustup target add aarch64-unknown-linux-gnu`. |

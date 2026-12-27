@@ -32,8 +32,9 @@ The apps are in the order of Home. The name leads to the page about the design, 
 | [Radio](20-radio.md) | It plays FM, narrow FM and AM. | The Same as Aircraft | [Radio](../../1-using-qubix-os/6-apps/14-radio.md) |
 | [Editor](21-editor.md) | It edits text and code. | | [Editor](../../1-using-qubix-os/6-apps/02-editor.md) |
 | [Python, OCaml, Rust, Go](22-programming-languages.md) | They run code in each language. | The Tools of the Language | [Python, OCaml, Rust and Go](../../1-using-qubix-os/6-apps/22-programming-languages.md) |
-| [Trace, Bank Shot, Key Lab](23-games.md) | They are three games. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
-| [Catalogue, Christmas Tree](23-games.md) | They are demos. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
+| [Trace, Bank Shot, Key Lab, Snake, Tank Battle, Road Fighter](23-games.md) | They are games. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
+| [Tank Battle for Two](24-tank-battle-for-two.md) | Two devices play together. | A Second Device, and for the Radio [the Same Cap](../5-hardware.md) | [Tank Battle for Two](../../1-using-qubix-os/6-apps/26-tank-battle-for-two.md) |
+| [Catalogue, Christmas Tree, Firework](23-games.md) | They show what the screen can do. | | [Games and Demos](../../1-using-qubix-os/6-apps/25-games.md) |
 
 [Official Apps](../3-system/19-official-apps.md) aren't part of Qubix OS, but run on it. The guide for users is [Official Apps](../../1-using-qubix-os/6-apps/08-official-apps.md).
 
@@ -43,12 +44,12 @@ The apps are in the order of Home. The name leads to the page about the design, 
   [How an App Works](../../2-making-apps/07-how-an-app-works.md) explains it.
 - **Each app is one folder** in `apps/`, with an `app.conf`, an icon and its source. Python, OCaml, Rust and Go share `apps/python`, and Catalogue is a template. Zig apps use the kit directly, and C++, Rust and OCaml through its C interface.
 - **Esc and Tab** mean the same everywhere, as [System Keys](../3-system/05-system-keys.md) describes.
-- **Colours** come from the roles of the [theme](../2-design-principles.md#themes), never as fixed values. Only artwork, such as photos and Christmas Tree, has colours of its own.
+- **Colours** come from the roles of the [theme](../2-design-principles.md#themes), never as fixed values. Only artwork, such as photos, Christmas Tree and Firework, has colours of its own.
 - **Every text field** takes [English and Pinyin](../3-system/10-chinese-input.md), except those for passwords and other secrets, and the name of the sender in Messages.
 - **Behind another app** an app is paused, unless its `app.conf` says `background = yes`. Then it goes on without drawing and without keys.
   [How Apps Run](../3-system/15-how-apps-run.md) has the details.
-- **An app keeps its own settings** in files in `~/.config/qubix`. Settings keeps lines that it doesn't know in `settings.conf`, so apps can have lines there too, such as `store-url` and
-  `speech-model`. The file has room for 8 KB. When it is longer or can't be read, Settings saves nothing and says so, and the file stays as it is. Of a longer one, only the lines count that are whole within the first 8,192 bytes.
+- **An app keeps its own settings** in files in `~/.config/qubix`. Settings keeps lines that it doesn't know in `settings.conf`, so apps can have lines there too, such as `store-url`,
+  `speech-model` and `speech-language`. The file has room for 8 KB. When it is longer or can't be read, Settings saves nothing and says so, and the file stays as it is. Of a longer one, only the lines count that are whole within the first 8,192 bytes.
 
 ## Installed Apps
 
@@ -74,8 +75,8 @@ The apps are in the order of Home. The name leads to the page about the design, 
 
 The root build makes each app in `apps/<name>` as `qubix-<name>`, beside `qubix-system`, which opens it from its tile. Each also builds on its own in its folder. A built-in tile without its program shows a placeholder.
 
-**The demos** show on Home only when their program is there. `qubix-catalogue` is the app in `templates/zig`. `qubix-christmas-tree` needs Rust, and a build without Rust leaves it out and says so. For the
-device, Rust needs its library once: `rustup target add aarch64-unknown-linux-gnu`. A release for Windows has no Christmas Tree.
+**The Catalogue and the apps in Rust** show on Home only when their program is there. `qubix-catalogue` is the app in `templates/zig`. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter need Rust, and a build without Rust leaves them
+out and says so. For the device, Rust needs its library once: `rustup target add aarch64-unknown-linux-gnu`. A release for Windows has none of them. A package that is built without Rust has none of them either.
 
 ## Samples for Hardware That Isn't There
 
@@ -91,18 +92,19 @@ The emulator has no caps, and tests run **headless**, without a screen. These va
 | `QUBIX_TAILSCALE_SAMPLE` | Tailscale | It gives a folder of `tailscale` outputs, such as `apps/tailscale/sample`. Without it the app does nothing in the emulator. |
 | `QUBIX_GPS` | GPS | It gives another serial port, or a file of NMEA sentences, played a second at a time. Without it GPS reads nothing in the emulator. |
 | `QUBIX_MESSAGES_RADIO` | Messages | It gives the radio, `lora` or `sub-ghz`. |
-| `QUBIX_LORA_SIM` | Messages | It gives a simulated radio, with settings of its own. It can be `peer` for a peer that writes, talks aloud in a made-up voice and says back what you say, or a folder that two copies share. |
+| `QUBIX_LORA_SIM` | Messages, Tank Battle | It gives a simulated radio, with settings of its own. It can be `peer` for a peer that writes, talks aloud in a made-up voice and says back what you say, or a folder that two copies share. |
 | `QUBIX_LORA_FAULTS` | Messages | It gives loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`. |
 | `QUBIX_LORA_REGION`, `QUBIX_LORA_SETTINGS`, `QUBIX_LORA_SPI` | Messages | They give the region for this run, which the user still confirms with a real radio, and where an unknown one sends nothing. They also give the settings of the simulated radio such as `sf9-125`, and the SPI device of the cap. |
 | `QUBIX_RADIO` | Listener | It gives a recording of signal strengths, such as `apps/listener/src/sample.rec`. |
 | `QUBIX_NFC_SIM` | NFC | It gives a folder of tag images, such as `apps/nfc/sample/tags`. `t` taps. |
-| `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | They give recorded timings to learn from, and a file that records what is sent. |
+| `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared, Tank Battle | They give recorded timings to learn from, and a file that records what is sent. For a game between two copies, `QUBIX_IR_SIM` is a folder that they share. |
 | `QUBIX_AUDIO_IN` | Recorder, Scope, Messages | It gives a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts`, `silence`, or `none` for no microphone. Without it the emulator has no microphone. |
-| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio | It gives the player to use: `pacat`, `aplay`, `play`, `ffmpeg` or `afplay`. `none` or `off` is silent. |
+| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker, Messages, Radio, and the Games in Rust | It gives the player to use: `pacat`, `aplay`, `play`, `ffmpeg` or `afplay`. `none` or `off` is silent. The games in Rust know only the first three. |
 | `QUBIX_MUSIC` | Music, NFC | It gives another Music folder. |
 | `QUBIX_HEADPHONES` | Music | It gives a file with `1` while headphones are plugged in, and `0` when not. |
 | `QUBIX_WPCTL` | Music, Settings | It gives the program that sets the volume and mutes another device, instead of `wpctl`. |
 | `DBUS_SYSTEM_BUS_ADDRESS` | Music | It gives another D-Bus to look for BlueZ on. It counts only where `QUBIX_HARDWARE` allows the hardware, so in the emulator only with `real`. |
+| `QUBIX_SEASONAL_DATE` | Home | It gives the date that counts for [the seasonal page](../3-system/01-home-screen.md#the-seasonal-page), such as `2026-12-26`. The clock doesn't change. |
 | `QUBIX_CAMERA` | Camera | It can be `scene` for a drawn scene, a PNG file, `rpicam` or `/dev/videoN`. |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | They give the program that turns speech into text, and its model. |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | They give a folder of apps such as `apps/store/sample/store`, or its web address. |

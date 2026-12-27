@@ -18,7 +18,7 @@ itself.
 They are the same on macOS, Linux and Windows. The first build of each takes some minutes, and later ones only build what changed. After a change to the system or an app, run `zig build` again and then
 `cargo run`.
 
-`left out christmas-tree, which needs Rust` is no error: this demo is written in Rust, and Home leaves its tile out.
+`left out the apps in Rust` is no error. Christmas Tree, Firework, Snake, Tank Battle and Road Fighter are written in Rust. Without it the build goes on, and Home leaves their tiles out.
 
 ### One Program Alone
 
@@ -96,7 +96,7 @@ rustup target add aarch64-unknown-linux-gnu
 
 | What | Command | Result |
 | --- | --- | --- |
-| Qubix OS and Its Apps | `zig build -Dtarget=aarch64-linux --prefix zig-out/device` | It is in `zig-out/device/bin`. Without Rust's library the build leaves out the Christmas tree. |
+| Qubix OS and Its Apps | `zig build -Dtarget=aarch64-linux --prefix zig-out/device` | It is in `zig-out/device/bin`. Without Rust's library the build leaves out the apps in Rust. |
 | One App, in Its Folder | `zig build device` | It is in `zig-out/device`. |
 
 You rarely need them: `./qubix push`, `./qubix package` and `./qubix install --device` build first. [The ./qubix Command](../2-making-apps/06-qubix-command.md#send-a-test-copy) says what they change on the device and how to
