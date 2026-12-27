@@ -73,21 +73,27 @@ Install it in Terminal:
 2. Get the program, version b5907 for 64-bit ARM. The download has 4.6 MB, and 11 MB on the card.
 
    ```sh
-   mkdir -p ~/.local/share/whisper
-   cd ~/.local/share/whisper
-   curl -LO https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz
-   echo "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef  whisper-bin-ubuntu-arm64.tar.gz" | sha256sum -c
-   tar -xzf whisper-bin-ubuntu-arm64.tar.gz --strip-components=1
+   mkdir -p ~/.local/share/whisper/download &&
+   cd ~/.local/share/whisper/download &&
+   curl -fLO https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz &&
+   echo "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef  whisper-bin-ubuntu-arm64.tar.gz" | sha256sum -c &&
+   tar -xzf whisper-bin-ubuntu-arm64.tar.gz -C .. --strip-components=1
    ```
 
-   `sha256sum` compares the file with the one that these steps were written for. It has to say `OK`.
+   Copy all lines at once. `&&` runs the next line only if the one before it worked. `sha256sum` compares the file with the one that these steps were
+   written for, and has to say `OK`. If it says `FAILED`, or `curl` shows an error, nothing is unpacked: do this step again.
 
 3. Get a **model**, the file with what the program has learned. This one understands English and has 78 MB.
 
    ```sh
-   curl -LO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
-   echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c
+   mkdir -p ~/.local/share/whisper/download &&
+   cd ~/.local/share/whisper/download &&
+   curl -fLO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin &&
+   echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c &&
+   mv ggml-tiny.en.bin ..
    ```
+
+   The last line puts the model where Recorder finds it, and runs only after `OK`.
 
 Then record something. The text comes by itself afterwards. For an older recording press **T**.
 
@@ -128,10 +134,9 @@ The official app has its own folder, `~/Recordings` with a capital R. Its files 
 Recorder as 16-bit files at 16 kHz:
 
 ```sh
-sudo apt install ffmpeg
-mkdir -p ~/recordings
-cd ~/Recordings
-for file in *.wav; do ffmpeg -nostdin -n -i "$file" -ac 1 -ar 16000 -c:a pcm_s16le ~/recordings/"$file"; done
+sudo apt install ffmpeg &&
+mkdir -p ~/recordings &&
+sh -c 'cd ~/Recordings && for file in *.wav; do ffmpeg -nostdin -n -i "$file" -ac 1 -ar 16000 -c:a pcm_s16le ~/recordings/"$file"; done'
 ```
 
 The originals stay as they are. `-n` leaves out a file whose name is already taken. Then open Recorder again.
@@ -141,7 +146,7 @@ The originals stay as they are. `-n` leaves out a file whose name is already tak
 | What You See | What to Do |
 | --- | --- |
 | `There is no speech-to-text program.` | `whisper-cli` is missing. Recording works without it. Do steps 1 and 2 above. |
-| `There is no speech model.` | Put a model in the folder above. For another language than English it is one without `.en`. |
+| `There is no speech model.` | Put a model in `~/.local/share/whisper`. For another language than English it is one without `.en`. |
 | `Memory is short for this model.` | Close other apps, or take a smaller model. **T** a second time tries anyway. |
 | `The speech program was stopped.` | The memory was probably full. Do the same. What was written so far is kept. |
 | `The speech model can't be read.` | The download was probably cut short. Do step 3 again. |
