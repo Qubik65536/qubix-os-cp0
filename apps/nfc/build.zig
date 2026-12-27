@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -37,11 +38,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     // Read the note, look at its tag and share it by writing: tap past the read-only tags, keep
     // the music card when it asks to overwrite that, and write to the blank tag. Then share by tap
     // until a phone reads it, back out, and read the next tag.
-    run.setStdIn(.{ .bytes = "key down t\nkey down tab\nkey down esc\nkey down s\nkey down enter\n" ++
-        "key down t\nkey down t\nkey down t\nkey down t\nkey down t\nkey down esc\n" ++
-        "key down t\nkey down t\nkey down enter\nkey down enter\n" ++
-        "tick 2000\nkey down enter\nkey down x\nkey down enter\nkey down t\nkey down esc\nkey down esc\n" ++
-        "key down t\nkey down enter\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("t tab esc s enter t t t t t esc t t enter enter") ++ "tick 2000\n" ++
+        taps("enter x enter t esc esc t enter esc esc") });
     run.expectExitCode(0);
     return run;
 }

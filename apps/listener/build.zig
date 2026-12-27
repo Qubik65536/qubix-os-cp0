@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -42,8 +43,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Play 20 seconds, pick a channel, follow it in Scope, open Bursts, pick an older one, save.
-    run.setStdIn(.{ .bytes = comptime repeated("tick 100\n", 200) ++ "key down f\nkey down c\ntick 1000\nkey down c\nkey down x\n" ++
-        "key down enter\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = comptime repeated("tick 100\n", 200) ++ taps("f c") ++ "tick 1000\n" ++ taps("c x enter esc") });
     run.expectExitCode(0);
     return run;
 }

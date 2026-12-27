@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -34,8 +35,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_TAILSCALE_SAMPLE", "sample");
     // Details of nas and a check, then switch to the second network and quit.
-    run.setStdIn(.{ .bytes = "key down x\nkey down enter\nkey down p\nkey down esc\nkey down t\n" ++
-        "key down x\nkey down enter\nkey down enter\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("x enter p esc t x enter enter esc") });
     run.expectExitCode(0);
     return run;
 }

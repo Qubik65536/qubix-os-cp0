@@ -8,6 +8,7 @@
 //! ./qubix run and ./qubix test call these for you.
 
 const std = @import("std");
+const taps = @import("kit").taps;
 
 // A package name can't have a hyphen, so the program has its name here.
 const program_name = "key-lab";
@@ -31,8 +32,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    run.setStdIn(.{ .bytes = "key down q\nkey down u\nkey down b\nkey down i\nkey down x\nkey down space\ntick 500\n" ++
-        "tick 500\nkey down esc\nkey down 7\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("q u b i x space") ++ "tick 500\ntick 500\n" ++ taps("esc 7 esc esc") });
     run.expectExitCode(0);
     return run;
 }

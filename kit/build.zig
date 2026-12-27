@@ -9,6 +9,17 @@ const std = @import("std");
 
 pub const version: []const u8 = @import("build.zig.zon").version;
 
+/// The lines of whole taps, for the run of an app without a screen: each key of a list with spaces, such as "ctrl+c esc", goes down and
+/// comes up. The kit follows only a few keys that are down, and says so when more of them never came up.
+pub inline fn taps(comptime keys: []const u8) []const u8 {
+    comptime {
+        var lines: []const u8 = "";
+        var names = std.mem.tokenizeScalar(u8, keys, ' ');
+        while (names.next()) |name| lines = lines ++ "key down " ++ name ++ "\nkey up " ++ name ++ "\n";
+        return lines;
+    }
+}
+
 /// The tests of c_app.zig, with the header translated for a target.
 fn addInterfaceTests(b: *std.Build, kit: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const header = b.addTranslateC(.{ .root_source_file = b.path("include/qubix.h"), .target = target, .optimize = optimize });

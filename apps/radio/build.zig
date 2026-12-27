@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -33,8 +34,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_SDR", "sample");
     run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     run.setEnvironmentVariable("QUBIX_HOME", ".");
-    run.setStdIn(.{ .bytes = "tick 500\nkey down c\ntick 100\nkey down n\ntick 3000\nkey down m\nkey down w\ntick 300\n" ++
-        "key down 9\nkey down enter\nkey down esc\nkey up esc\nkey up enter\nkey down enter\ntick 100\nkey down esc\nkey up esc\nkey down space\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = "tick 500\n" ++ taps("c") ++ "tick 100\n" ++ taps("n") ++ "tick 3000\n" ++ taps("m w") ++ "tick 300\n" ++
+        taps("9 enter esc enter") ++ "tick 100\n" ++ taps("esc space esc") });
     run.expectExitCode(0);
     return run;
 }

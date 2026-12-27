@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -39,8 +40,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile, radio: []const u8) 
     run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     // Type and send a text, wait for the peer's first text, open Radio and talk for a second,
     // then back to Chat and out.
-    run.setStdIn(.{ .bytes = "key down h\nkey down i\nkey down enter\ntick 2000\ntick 2000\n" ++
-        "key down tab\nkey down space\ntick 500\ntick 500\nkey up space\nkey down tab\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("h i enter") ++ "tick 2000\ntick 2000\n" ++ taps("tab") ++
+        "key down space\ntick 500\ntick 500\nkey up space\n" ++ taps("tab esc") });
     run.expectExitCode(0);
     return run;
 }

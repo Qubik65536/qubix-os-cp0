@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -34,8 +35,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Zoom in twice, pan, take a photo, open Gallery, browse, back to Camera, zoom out, quit.
-    run.setStdIn(.{ .bytes = "key down c\nkey down c\nkey down right\nkey down 6\ntick 300\nkey down enter\n" ++
-        "key down 4\nkey down z\nkey down c\nkey down esc\nkey down z\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("c c right 6") ++ "tick 300\n" ++ taps("enter 4 z c esc z esc") });
     run.expectExitCode(0);
     return run;
 }

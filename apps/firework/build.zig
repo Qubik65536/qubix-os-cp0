@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const arcade = @import("arcade");
+const taps = @import("kit").taps;
 
 /// Two seconds of the show: enough for a rocket to rise and burst.
 const tick = "tick 100\n";
@@ -18,9 +19,8 @@ const ticks = some_ticks ++ some_ticks ++ some_ticks ++ some_ticks ++ some_ticks
 pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "firework",
-        .keys = "key down 0\nkey up 0\nkey down space\nkey up space\n" ++ ticks ++
-            "key down p\nkey down f\nkey down c\nkey down m\nkey down s\ntick 100\nkey down s\ntheme orange\n" ++
-            "date 2026-12-31\nclock 23:59\ntick 100\ndate 2027-01-01\nclock 00:00\n" ++ ticks ++ ticks ++
-            "key down help\nkey down help\nkey down esc\nkey up esc\nkey down esc\n",
+        .keys = taps("0 space") ++ ticks ++ taps("p f c m s") ++ "tick 100\n" ++ taps("s") ++
+            "theme orange\ndate 2026-12-31\nclock 23:59\ntick 100\ndate 2027-01-01\nclock 00:00\n" ++ ticks ++ ticks ++
+            taps("help help esc esc"),
     });
 }

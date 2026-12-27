@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -44,10 +45,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Tab to Qubix's catalogue. Field Notes: details, install, back. Installed: details, remove. Find N42, open, back.
     // Tab to the official one: its categories, then out.
-    run.setStdIn(.{ .bytes = "key down tab\nkey down enter\nkey down enter\ntick 20\ntick 20\ntick 20\ntick 20\nkey down esc\n" ++
-        "key down c\nkey down enter\nkey down d\nkey down enter\nkey down esc\nkey up c\nkey up d\n" ++
-        "key down space\nkey down n\nkey down 4\nkey down 2\nkey up n\nkey up 4\nkey up 2\nkey down enter\nkey down esc\nkey down esc\n" ++
-        "key down tab\ntick 50\nkey down g\nkey down enter\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("tab enter enter") ++ "tick 20\ntick 20\ntick 20\ntick 20\n" ++
+        taps("esc c enter d enter esc space n 4 2 enter esc esc tab") ++ "tick 50\n" ++ taps("g enter esc esc") });
     run.expectExitCode(0);
     return run;
 }

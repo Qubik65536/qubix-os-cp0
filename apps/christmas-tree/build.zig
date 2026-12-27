@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 /// What Rust calls the CardputerZero.
 const device_rust_target = "aarch64-unknown-linux-gnu";
@@ -64,8 +65,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", ".");
-    run.setStdIn(.{ .bytes = "key down enter\nkey down 3\nkey down s\nkey down l\nkey down c\nkey down x\n" ++
-        "key down space\nkey down m\nkey down help\nkey down f\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("enter 3 s l c x space m help f esc esc") });
     run.expectExitCode(0);
     return run;
 }

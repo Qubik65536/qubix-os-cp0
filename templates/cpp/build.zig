@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 /// The C++ files besides the demos. Every file in src/demos is compiled too.
 const sources = [_][]const u8{ "main.cpp", "catalogue.cpp", "ui.cpp", "demos.cpp" };
@@ -75,8 +76,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     const run = b.addRunArtifact(app);
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
-    run.setStdIn(.{ .bytes = "key down enter\nkey down x\nkey down enter\nkey down help\nkey down esc\nkey down esc\n" ++
-        "key down space\nkey down m\nkey down enter\nkey down c\nkey down esc\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("enter x enter help esc esc space m enter c esc esc esc") });
     run.expectExitCode(0);
     return run;
 }

@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -40,9 +41,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Raise the first note, add a drum hit on step 06, play two seconds, stop and leave.
-    run.setStdIn(.{ .bytes = "key down +\nkey down +\nkey down +\nkey down x\nkey down x\nkey down x\n" ++
-        "key down c\nkey down c\nkey down c\nkey down c\nkey down c\nkey down enter\nkey down space\n" ++
-        comptime repeated("tick 20\n", 100) ++ "key down space\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("+ + + x x x c c c c c enter space") ++ comptime repeated("tick 20\n", 100) ++ taps("space esc") });
     run.expectExitCode(0);
     return run;
 }

@@ -9,11 +9,11 @@
 
 const std = @import("std");
 const arcade = @import("arcade");
+const taps = @import("kit").taps;
 
 pub fn build(b: *std.Build) void {
     arcade.addGame(b, .{
         .name = "tank-battle",
-        .keys = "key down c\nkey up c\nkey down enter\nkey up enter\nkey down c\nkey down space\nkey up space\nkey up c\n" ++
-            "key down help\nkey down c\nkey down esc\nkey down p\nkey down p\nkey down esc\nkey down esc\nkey down esc\n",
+        .keys = taps("c enter") ++ "key down c\n" ++ taps("space") ++ "key up c\n" ++ taps("help c esc p p esc esc esc"),
     });
 }

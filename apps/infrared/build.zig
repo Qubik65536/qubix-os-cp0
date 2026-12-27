@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -44,8 +45,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Learn Mute and save it, hold it for three repeats, then switch remotes, turn the page, start
     // renaming and cancel it, and leave.
-    run.setStdIn(.{ .bytes = "key down x\nkey down l\n" ++ comptime repeated("tick 100\n", 6) ++ "key down enter\nkey down enter\n" ++
-        repeated("tick 108\n", 3) ++ "key up enter\nkey down tab\nkey up tab\nkey down n\nkey down r\nkey down a\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("x l") ++ comptime repeated("tick 100\n", 6) ++ taps("enter") ++ "key down enter\n" ++
+        repeated("tick 108\n", 3) ++ "key up enter\n" ++ taps("tab n r a esc esc") });
     run.expectExitCode(0);
     return run;
 }

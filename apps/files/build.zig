@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -35,9 +36,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     // Into projects/hello, open main.zig (no Editor beside the test build), show hidden
     // entries, show the other key hints, open each form and leave it, take a file, which changes
     // nothing before it is pasted, then back out to quit.
-    run.setStdIn(.{ .bytes = "key down x\nkey down enter\nkey down enter\nkey down enter\nkey down .\n" ++
-        "key down tab\nkey down n\nkey down a\nkey down esc\nkey down m\nkey down esc\nkey down r\nkey down esc\n" ++
-        "key down d\nkey down esc\nkey down ctrl+c\nkey down tab\nkey down c\nkey down backspace\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("x enter enter enter . tab n a esc m esc r esc d esc ctrl+c tab c backspace esc esc") });
     run.expectExitCode(0);
     return run;
 }

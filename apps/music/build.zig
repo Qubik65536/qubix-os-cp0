@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -34,9 +35,9 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_HOME", ".");
     run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "none");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    run.setStdIn(.{ .bytes = "tick 100\nkey down space\nkey up space\ntick 1000\nkey down v\ntick 100\nkey down v\ntick 100\nkey down c\n" ++
-        "tick 500\nkey down enter\nkey down x\nkey down enter\ntick 500\nkey down s\nkey down x\nkey down enter\n" ++
-        "tick 1000\ntick 1000\ntick 1000\ntick 1000\nkey down enter\ntick 1000\ntick 1000\nkey down space\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = "tick 100\n" ++ taps("space") ++ "tick 1000\n" ++ taps("v") ++ "tick 100\n" ++ taps("v") ++ "tick 100\n" ++
+        taps("c") ++ "tick 500\n" ++ taps("enter x enter") ++ "tick 500\n" ++ taps("s x enter") ++
+        "tick 1000\ntick 1000\ntick 1000\ntick 1000\n" ++ taps("enter") ++ "tick 1000\ntick 1000\n" ++ taps("space esc esc") });
     run.expectExitCode(0);
     return run;
 }

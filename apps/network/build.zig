@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -35,8 +36,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_LINUX_ROOT", "sample");
     // Select Ethernet and back, open the channels, move, change bands, then back out to quit.
-    run.setStdIn(.{ .bytes = "key down x\nkey down f\nkey down enter\nkey down c\nkey down b\nkey down z\n" ++
-        "key down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("x f enter c b z esc esc") });
     run.expectExitCode(0);
     return run;
 }

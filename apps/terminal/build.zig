@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -33,8 +34,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     // The app quits at the end of its input, which ends the shell.
     run.setEnvironmentVariable("SHELL", "/bin/sh");
-    run.setStdIn(.{ .bytes = "key down e\nkey down c\nkey down h\nkey down o\nkey down enter\nkey down f6\n" ++
-        "key down f5\nkey down ctrl+f5\nkey down up\nkey down esc\nkey up esc\nkey down f6\n" });
+    run.setStdIn(.{ .bytes = taps("e c h o enter f6 f5 ctrl+f5 up esc f6") });
     run.expectExitCode(0);
     return run;
 }
@@ -46,7 +46,7 @@ fn addCommandSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.S
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test-command.frame");
     run.addArg("/usr/bin/printf hi; exit 3");
-    run.setStdIn(.{ .bytes = "tick 100\nkey down f6\nkey down a\n" });
+    run.setStdIn(.{ .bytes = "tick 100\n" ++ taps("f6 a") });
     run.expectExitCode(0);
     return run;
 }

@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -34,10 +35,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     // Drafts go to the temporary folder too, and time passes only with "tick".
     run.setEnvironmentVariable("XDG_STATE_HOME", "state");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    run.setStdIn(.{ .bytes = "key down enter\nkey down h\nkey down i\nkey down enter\nkey down tab\nkey down ctrl+s\n" ++
-        "key down ctrl+f\nkey down h\nkey down enter\nkey down ctrl+h\nkey down j\nkey down ctrl+a\nkey down esc\n" ++
-        "key down ctrl+s\nkey down esc\nkey down ctrl+m\nkey down x\nkey down ctrl+c\nkey down ctrl+v\ntick 3000\n" ++
-        "key down ctrl+z\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("enter h i enter tab ctrl+s ctrl+f h enter ctrl+h j ctrl+a esc ctrl+s esc ctrl+m x ctrl+c ctrl+v") ++
+        "tick 3000\n" ++ taps("ctrl+z esc") });
     run.expectExitCode(0);
     return run;
 }

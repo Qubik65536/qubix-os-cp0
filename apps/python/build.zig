@@ -9,6 +9,7 @@
 //! ./qubix run and ./qubix test call these for you.
 
 const std = @import("std");
+const taps = @import("kit").taps;
 
 /// One program for each language; the program's name chooses the language.
 const languages = [_][]const u8{ "python", "ocaml", "rust", "go" };
@@ -43,9 +44,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     // notice shows, and the key closes it). Run and edit the newest file (no Editor
     // beside the test build, so a notice shows), then quit. New is never pressed, so
     // the sample stays as it is.
-    run.setStdIn(.{ .bytes = "key down x\nkey down x\nkey down enter\ntick 100\nkey down 1\nkey down enter\n" ++
-        "tick 100\nkey down ctrl+u\nkey down ctrl+d\nkey down f\nkey down f\nkey down f\n" ++
-        "key down enter\nkey down e\nkey down up\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("x x enter") ++ "tick 100\n" ++ taps("1 enter") ++ "tick 100\n" ++
+        taps("ctrl+u ctrl+d f f f enter e up esc") });
     run.expectExitCode(0);
     return run;
 }

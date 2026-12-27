@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -31,8 +32,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_SETTINGS", "settings.conf");
     // Display: brightness down; Quick Controls: swap rows 3 and 7; then out.
-    run.setStdIn(.{ .bytes = "key down enter\nkey down z\nkey down esc\nkey down down\nkey down x\nkey down x\n" ++
-        "key down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\nkey down 7\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = taps("enter z esc down x x x x x x enter 3 7 esc esc") });
     run.expectExitCode(0);
     return run;
 }

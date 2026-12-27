@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const manifest = @import("build.zig.zon");
+const taps = @import("kit").taps;
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");
@@ -31,7 +32,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setEnvironmentVariable("QUBIX_ELEMENTS", "sample");
-    run.setStdIn(.{ .bytes = "tick 100\ntick 100\nkey down enter\ntick 1000\nkey down c\nkey down esc\nkey down c\nkey down u\nkey down esc\nkey down esc\n" });
+    run.setStdIn(.{ .bytes = "tick 100\ntick 100\n" ++ taps("enter") ++ "tick 1000\n" ++ taps("c esc c u esc esc") });
     run.expectExitCode(0);
     return run;
 }
