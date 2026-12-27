@@ -1383,6 +1383,61 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
+(* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
+let comparing () =
+  let program answer = Printf.sprintf "cp \"$FAKE/frame\" \"$QUBIX_FRAMEBUFFER\"\necho $$ >\"$FAKE/process\"\nwhile read -r line; do [ \"$line\" != sync ] || { %s; }; done" answer in
+  with_stand_ins "compare" [ ("zig", "exit 0") ] (fun ~at ~put ~run:_ ->
+      put [ "frame" ] (String.make (Compare.width * Compare.height * 2) 'x');
+      let app name answer =
+        put [ name; "app.conf" ] (Printf.sprintf "name = %s\nlanguage = zig\n" name);
+        put ~mode:0o755 [ name; "zig-out"; "bin"; name ] ("#!/bin/sh\n" ^ program answer ^ "\n")
+      in
+      let steps = [ Compare.Send "tick 1"; Compare.frame "one"; Compare.frame "two" ] in
+      let tried ?(patience = 5.) answer =
+        app "one" answer;
+        match Compare.run_program ~patience ~program:(at [ "one"; "zig-out"; "bin"; "one" ]) ~framebuffer:(at [ "framebuffer" ]) ~log:(at [ "log" ]) steps with
+        | frames, ended -> Ok (List.map (fun (_, _, got) -> Option.map fst got) frames, ended)
+        | exception Failure message -> Error message
+      in
+      let has_ended () = match Unix.kill (int_of_string (String.trim (Files.read (at [ "process" ])))) 0 with () -> false | exception Unix.Unix_error _ -> true in
+      let good = Ok ([ Some "none"; Some "none" ], None) in
+      check "an answer" (tried "echo sync none" = good);
+      check "an answer right after another line" (tried {|printf 'note\nsync none\n'|} = good);
+      check "an answer in two parts" (tried {|printf 'note\nsy'; sleep 0.1; printf 'nc none\n'|} = good);
+      check "two answers at once" (tried {|[ -e "$FAKE/both" ] || printf 'sync 16\nsync 33\n'; : >"$FAKE/both"|} = Ok ([ Some "16"; Some "33" ], None));
+      check "an app that ends" (tried "exit 3" = Ok ([ None; None ], Some "exited with 3"));
+      check "an app that goes on after its end" (tried ~patience:0.5 "echo sync none; exec <&-; while :; do :; done" = Ok ([ Some "none"; None ], Some "didn't end within 0.5 seconds"));
+      check "it is ended" (has_ended ());
+      List.iter
+        (fun (label, answer) ->
+          let start = Unix.gettimeofday () in
+          let result = tried ~patience:0.5 answer in
+          check label (match result with Error text -> Str_find.contains text "didn't answer within 0.5 seconds" | Ok _ -> false);
+          check (label ^ ", in time") (Unix.gettimeofday () -. start < 4.);
+          check (label ^ ", and it has ended") (has_ended ()))
+        [ ("no answer", ":"); ("half an answer", "printf 'sync no'"); ("other lines without end", "while :; do echo note; done") ];
+
+      (* The whole command, in a folder for temporary files of its own. *)
+      app "one" "echo sync none";
+      app "two" "echo sync none";
+      let temporary = Filename.get_temp_dir_name () in
+      Files.make_folder (at [ "temporary" ]);
+      Filename.set_temp_dir_name (at [ "temporary" ]);
+      let compare () = Commands.compare ~root:(at []) ~cwd:(at []) ~only:[] ~fuzz:0 [ "./one"; "./two" ] in
+      let left () = Array.to_list (Sys.readdir (at [ "temporary" ])) in
+      check "the same" (match compare () with Ok text -> Str_find.contains text "are all the same" | Error text -> failwith text);
+      check "nothing is left" (left () = []);
+      app "two" "echo sync 16";
+      (match (compare (), left ()) with
+      | Error text, [ name ] ->
+          check "a difference names its folder" (Str_find.contains text (at [ "temporary"; name ]));
+          check "which is the user's alone" ((Unix.stat (at [ "temporary"; name ])).st_perm = 0o700);
+          Files.remove (at [ "temporary"; name ])
+      | _ -> failwith "a difference");
+      Sys.remove (at [ "two"; "zig-out"; "bin"; "two" ]);
+      check "an app that can't start" (match compare () with Ok _ -> false | Error _ -> true | exception Unix.Unix_error _ -> true);
+      Filename.set_temp_dir_name temporary)
+
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)
 let dark_when_off () =
   with_stand_ins "dark" [] (fun ~at ~put ~run ->
@@ -1557,6 +1612,8 @@ exec /bin/mv "$@"|} );
       Unix.putenv "XDG_DATA_HOME" "")
 
 let () =
+  (* As in the command itself: an app that has ended is a result. *)
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   names ();
   conf ();
   long_conf ();
@@ -1588,6 +1645,7 @@ let () =
   passwordless ();
   if not Sys.win32 then light_pin ();
   if not Sys.win32 then dark_when_off ();
+  if not Sys.win32 then comparing ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
     device_apps ();

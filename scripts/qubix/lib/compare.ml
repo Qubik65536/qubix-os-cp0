@@ -147,57 +147,117 @@ let counter_fuzz ~seed ~events =
     (List.init events (fun index ->
          event () @ if index mod 8 = 7 then [ frame (Printf.sprintf "seed %d, event %d" seed (index + 1)) ] else []))
 
+(* Whether there is something to read before the deadline, or the end of it all. *)
+let rec readable descriptor ~deadline =
+  let left = deadline -. Unix.gettimeofday () in
+  left > 0.
+  &&
+  match Unix.select [ descriptor ] [] [] left with
+  | ready, _, _ -> ready <> []
+  | exception Unix.Unix_error (Unix.EINTR, _, _) -> readable descriptor ~deadline
+
+(* The lines of a program. [rest] is what came after the last one that was taken: a program may send several at once. *)
+type lines = { descriptor : Unix.file_descr; chunk : Bytes.t; mutable rest : string }
+
+exception Too_late
+
+(* The next line, or None at the end. What comes after the last newline is no whole line, and doesn't count. *)
+let rec next_line lines ~deadline =
+  match String.index_opt lines.rest '\n' with
+  | Some at ->
+      let line = String.sub lines.rest 0 at in
+      lines.rest <- String.sub lines.rest (at + 1) (String.length lines.rest - at - 1);
+      Some line
+  | None when not (readable lines.descriptor ~deadline) -> raise Too_late
+  | None -> (
+      match Unix.read lines.descriptor lines.chunk 0 (Bytes.length lines.chunk) with
+      | 0 -> None
+      | count ->
+          lines.rest <- lines.rest ^ Bytes.sub_string lines.chunk 0 count;
+          next_line lines ~deadline)
+
+(* Waits until the program has ended, and takes what it still says, or it might wait for that. One that goes on past the
+   deadline is ended. *)
+let rec reap pid lines ~deadline =
+  match Unix.waitpid [ Unix.WNOHANG ] pid with
+  | 0, _ when Unix.gettimeofday () >= deadline ->
+      (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
+      ignore (Unix.waitpid [] pid);
+      None
+  | 0, _ ->
+      let soon = Float.min deadline (Unix.gettimeofday () +. 0.02) in
+      (* At the end of its output there is nothing to wait for but the program. *)
+      if readable lines.descriptor ~deadline:soon && Unix.read lines.descriptor lines.chunk 0 (Bytes.length lines.chunk) = 0 then Unix.sleepf 0.002;
+      reap pid lines ~deadline
+  | _, status -> Some status
+  | exception Unix.Unix_error (Unix.EINTR, _, _) -> reap pid lines ~deadline
+
 (* What came back for each frame: the tick interval the app asked for ("none" or milliseconds)
    and its bytes, or None when the app had quit. Then how the app ended: None when it quit
-   cleanly, or what went wrong. *)
-let run_program ~program ~framebuffer ~log steps =
+   cleanly, or what went wrong. The app has [patience] seconds for each answer, and for ending. *)
+let run_program ?(patience = 10.) ~program ~framebuffer ~log steps =
   let environment = Array.append (Unix.environment ()) [| "QUBIX_FRAMEBUFFER=" ^ framebuffer; "QUBIX_CLOCK=manual" |] in
+  (* The walk sends lines that are no events on purpose; their warnings go to a log. *)
+  let errors = Unix.openfile log [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND; Unix.O_CLOEXEC ] 0o600 in
   let into_read, into_write = Unix.pipe ~cloexec:true () in
   let from_read, from_write = Unix.pipe ~cloexec:true () in
-  (* The walk sends lines that are no events on purpose; their warnings go to a log. *)
-  let errors = Unix.openfile log [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND; Unix.O_CLOEXEC ] 0o644 in
-  let pid = Unix.create_process_env program [| program |] environment into_read from_write errors in
-  Unix.close into_read;
-  Unix.close from_write;
-  Unix.close errors;
-  let into = Unix.out_channel_of_descr into_write and from = Unix.in_channel_of_descr from_read in
-  let quit = ref false in
+  let pid =
+    Fun.protect
+      ~finally:(fun () -> List.iter Unix.close [ into_read; from_write; errors ])
+      (fun () ->
+        try Unix.create_process_env program [| program |] environment into_read from_write errors
+        with failure ->
+          List.iter Unix.close [ into_write; from_read ];
+          raise failure)
+  in
+  let into = Unix.out_channel_of_descr into_write in
+  let lines = { descriptor = from_read; chunk = Bytes.create 4096; rest = "" } in
+  let quit = ref false and is_reaped = ref false in
   let send line = if not !quit then try output_string into (line ^ "\n") with Sys_error _ -> quit := true in
   (* The answer is "sync" and the tick interval. Other lines, such as an app's own output, are
-     skipped. *)
-  let rec answered () =
-    match Unix.select [ from_read ] [] [] 10.0 with
-    | [], _, _ -> failwith (program ^ " didn't answer within 10 seconds.")
-    | _ -> (
-        match String.split_on_char ' ' (input_line from) with
+     skipped, and give no more time. *)
+  let rec answered ~deadline =
+    match next_line lines ~deadline with
+    | exception Too_late -> failwith (Printf.sprintf "%s didn't answer within %g seconds." program patience)
+    | None -> None
+    | Some line -> (
+        match String.split_on_char ' ' line with
         | [ "sync"; interval ] -> Some interval
         | [ "sync" ] -> Some "?"
-        | _ -> answered ()
-        | exception End_of_file -> None)
+        | _ -> answered ~deadline)
   in
-  let frames =
-    List.filter_map
-      (function
-        | Send line ->
-            send line;
-            None
-        | Frame { label; mask } ->
-            send "sync";
-            (try flush into with Sys_error _ -> quit := true);
-            let interval = if !quit then None else answered () in
-            if interval = None then quit := true;
-            Some (label, mask, Option.map (fun interval -> (interval, Files.read framebuffer)) interval))
-      steps
+  let exchange () =
+    let frames =
+      List.filter_map
+        (function
+          | Send line ->
+              send line;
+              None
+          | Frame { label; mask } ->
+              let deadline = Unix.gettimeofday () +. patience in
+              send "sync";
+              (try flush into with Sys_error _ -> quit := true);
+              let interval = if !quit then None else answered ~deadline in
+              if interval = None then quit := true;
+              Some (label, mask, Option.map (fun interval -> (interval, Files.read framebuffer)) interval))
+        steps
+    in
+    (try close_out into with Sys_error _ -> ());
+    let status = reap pid lines ~deadline:(Unix.gettimeofday () +. patience) in
+    is_reaped := true;
+    let ended =
+      match status with
+      | Some (Unix.WEXITED 0) -> None
+      | Some (Unix.WEXITED code) -> Some (Printf.sprintf "exited with %d" code)
+      | Some (Unix.WSIGNALED signal | Unix.WSTOPPED signal) -> Some (Printf.sprintf "was ended by signal %d" signal)
+      | None -> Some (Printf.sprintf "didn't end within %g seconds" patience)
+    in
+    (frames, ended)
   in
-  (try close_out into with Sys_error _ -> ());
-  close_in from;
-  let ended =
-    match snd (Unix.waitpid [] pid) with
-    | Unix.WEXITED 0 -> None
-    | Unix.WEXITED code -> Some (Printf.sprintf "exited with %d" code)
-    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Some (Printf.sprintf "was ended by signal %d" signal)
-  in
-  (frames, ended)
+  Fun.protect exchange ~finally:(fun () ->
+      if not !is_reaped then ignore (reap pid lines ~deadline:0.);
+      close_out_noerr into;
+      Unix.close from_read)
 
 (* Pixels that differ, outside the masked rows. *)
 let differences ~mask a b =

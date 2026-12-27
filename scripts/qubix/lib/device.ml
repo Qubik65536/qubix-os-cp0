@@ -589,7 +589,8 @@ let screenshot path =
   let path =
     match path with
     | Some path -> path
-    | None -> Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-screenshot-%d.png" (int_of_float (Unix.time ())))
+    (* It is new, and nobody else may read it. *)
+    | None -> Filename.temp_file "qubix-screenshot-" ".png"
   in
   Files.write path png;
   Ok path

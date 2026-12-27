@@ -234,9 +234,19 @@ let compare ~root ~cwd ~only ~fuzz arguments =
   let reference = List.hd apps and others = List.tl apps in
   let names = if only = [] then names else List.filter (fun name -> List.mem name only) names in
   let runs = if catalogue then Compare.catalogue_runs ~fuzz_runs:fuzz names else Compare.counter_runs ~fuzz_runs:fuzz () in
-  (* Its own folder, so that two compares at once don't share a framebuffer. *)
-  let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
-  let report = Compare.programs ~runs ~reference ~others ~output () in
+  (* Its own folder, so that two compares at once don't share a framebuffer, and which nobody else may open. It stays
+     only when there is something in it to look at. *)
+  let output = Filename.temp_dir "qubix-compare-" "" in
+  let discard () = try Files.remove output with Sys_error _ | Unix.Unix_error _ -> () in
+  let* report =
+    match Compare.programs ~runs ~reference ~others ~output () with
+    | report -> Ok report
+    | exception Failure message -> Error (Printf.sprintf "%s The apps' log is in %s." message output)
+    | exception failure ->
+        discard ();
+        raise failure
+  in
+  if report.Compare.differing = [] then discard ();
   if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "The %d frames of %d random runs are all the same." report.frames fuzz)
   else if report.differing = [] && catalogue then
     Ok (Printf.sprintf "The %d frames of %d demos are all the same." report.frames (List.length names))

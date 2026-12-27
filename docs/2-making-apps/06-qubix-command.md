@@ -213,7 +213,8 @@ compared with.
 | `--only Name,Name` | It compares only these demos of a catalogue. |
 | `--fuzz 100` | It presses random keys in 100 runs instead, or in any number from 1 to 10000. It doesn't go with `--only`. |
 
-When frames differ, it names the runs and the folder with the pictures.
+When frames differ, it names the runs and the folder with the pictures. Only you can open this folder. When all are the same, nothing stays. An app
+that takes more than 10 seconds for an answer is ended, and the command says so.
 
 ## Put Qubix OS on the Device
 
