@@ -4,7 +4,7 @@
 //!
 //! UNTESTED between two devices: only one was there. The host's side was started on a CardputerZero.
 
-use super::ip::output_of;
+use super::ip::Work;
 use super::transport::{News, Pace, Transport};
 
 /// A Bluetooth address, as it is written, from the highest byte.
@@ -26,8 +26,8 @@ fn devices_in(text: &str) -> Vec<(String, Address)> {
 }
 
 /// The devices that this one is paired with.
-pub fn paired() -> Vec<(String, Address)> {
-    devices_in(&output_of("bluetoothctl", &["devices", "Paired"]))
+pub fn paired(work: &Work) -> Vec<(String, Address)> {
+    devices_in(&work.output_of("bluetoothctl", &["devices", "Paired"]))
 }
 
 #[cfg(target_os = "linux")]

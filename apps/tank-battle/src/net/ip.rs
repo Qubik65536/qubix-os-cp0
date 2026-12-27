@@ -6,10 +6,12 @@
 
 use super::packet::Packet;
 use super::transport::{News, Pace, Transport};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Where a host waits.
@@ -19,27 +21,91 @@ const ANSWER_EVERY: Duration = Duration::from_millis(50);
 /// Packets taken in one go, so that a flood can't stop the game.
 const MOST_AT_ONCE: usize = 64;
 const MAX_FOUND: usize = 8;
+/// A host that hasn't answered so many questions in a row leaves the list. There is one a second, and Wi-Fi loses some.
+const MOST_MISSED: u32 = 6;
+/// So long a program may take, and so much it may say.
+const PROGRAM_TIME: Duration = Duration::from_secs(5);
+const MOST_OUTPUT: u64 = 1 << 18;
 
-/// Something that takes a while, done beside the game.
-pub struct Later<T>(Receiver<T>);
+#[derive(Default)]
+struct Running {
+    is_stopped: bool,
+    child: Option<Child>,
+}
+
+/// The programs that a lookup starts, one after the other. Whoever no longer wants the result ends them.
+#[derive(Clone, Default)]
+pub struct Work(Arc<Mutex<Running>>);
+
+impl Work {
+    fn lock(&self) -> MutexGuard<'_, Running> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends the program at once, and lets no other one start. The thread of the lookup waits for its end.
+    fn stop(&self) {
+        let mut running = self.lock();
+        running.is_stopped = true;
+        if let Some(child) = &mut running.child {
+            let _ = child.kill();
+        }
+    }
+
+    /// What a program says, or nothing when it isn't there or takes too long.
+    pub fn output_of(&self, program: &str, arguments: &[&str]) -> String {
+        let output = {
+            let mut running = self.lock();
+            let mut command = Command::new(program);
+            command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+            let Some(mut child) = (!running.is_stopped).then(|| command.spawn().ok()).flatten() else {
+                return String::new();
+            };
+            let output = child.stdout.take();
+            running.child = Some(child);
+            output
+        };
+        // Another thread reads, so that a program that never ends holds up nobody.
+        let (sender, said) = channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = output.map(|output| output.take(MOST_OUTPUT).read_to_end(&mut bytes));
+            sender.send(bytes)
+        });
+        let bytes = said.recv_timeout(PROGRAM_TIME).unwrap_or_default();
+        let child = self.lock().child.take();
+        if let Some(mut child) = child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+/// Something that takes a while, done beside the game. Dropping it ends the program that it waits for.
+pub struct Later<T> {
+    result: Receiver<T>,
+    work: Work,
+}
 
 impl<T: Send + 'static> Later<T> {
-    pub fn new(work: impl FnOnce() -> T + Send + 'static) -> Later<T> {
-        let (sender, receiver) = channel();
-        std::thread::spawn(move || sender.send(work()));
-        Later(receiver)
+    pub fn new(look: impl FnOnce(&Work) -> T + Send + 'static) -> Later<T> {
+        let (sender, result) = channel();
+        let work = Work::default();
+        let own = work.clone();
+        std::thread::spawn(move || sender.send(look(&own)));
+        Later { result, work }
     }
 
     /// The result, once.
     pub fn take(&self) -> Option<T> {
-        self.0.try_recv().ok()
+        self.result.try_recv().ok()
     }
 }
 
-/// What a program says, or nothing when it isn't there.
-pub fn output_of(program: &str, arguments: &[&str]) -> String {
-    let output = Command::new(program).args(arguments).stdin(Stdio::null()).stderr(Stdio::null()).output();
-    output.map_or(String::new(), |output| String::from_utf8_lossy(&output.stdout).into_owned())
+impl<T> Drop for Later<T> {
+    fn drop(&mut self) {
+        self.work.stop();
+    }
 }
 
 /// The name and the addresses of this device, and who else is in its Tailscale network.
@@ -69,14 +135,15 @@ fn others_in(status: &str, own: Option<Ipv4Addr>) -> Vec<(String, Ipv4Addr)> {
         let name = words.next()?;
         let system = words.nth(1)?.to_ascii_lowercase();
         let can_play = is_tailscale(address) && Some(address) != own && !PHONES.contains(&system.as_str());
-        let is_there = can_play && !line.contains("offline");
+        // The name of a device may have the word in it too.
+        let is_there = can_play && !words.any(|word| word.trim_matches([',', ';']) == "offline");
         is_there.then(|| (name.to_string(), address))
     };
     status.lines().filter_map(device).collect()
 }
 
 impl Addresses {
-    pub fn look() -> Addresses {
+    pub fn look(work: &Work) -> Addresses {
         // A socket that is connected knows its own address, and nothing is sent. The address is one for documents.
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {
             socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
@@ -89,23 +156,51 @@ impl Addresses {
             _ => None,
         };
         // Without the domain.
-        let name =
-            output_of("hostname", &[]).trim().split('.').next().map(str::to_string).filter(|name| !name.is_empty());
-        let tailscale = output_of("tailscale", &["ip", "-4"]).lines().find_map(|line| line.trim().parse().ok());
+        let name = work
+            .output_of("hostname", &[])
+            .trim()
+            .split('.')
+            .next()
+            .map(str::to_string)
+            .filter(|name| !name.is_empty());
+        let tailscale = work.output_of("tailscale", &["ip", "-4"]).lines().find_map(|line| line.trim().parse().ok());
         let others =
-            if tailscale.is_some() { others_in(&output_of("tailscale", &["status"]), tailscale) } else { Vec::new() };
+            tailscale.map_or(Vec::new(), |own| others_in(&work.output_of("tailscale", &["status"]), Some(own)));
         Addresses { name: name.unwrap_or("a Cardputer".into()), network, tailscale, others }
     }
 }
 
+fn parts(typed: &str) -> Result<(&str, u16), String> {
+    match typed.rsplit_once(':') {
+        Some((name, port)) => Ok((name, port.parse().map_err(|_| format!("{port} is no port."))?)),
+        None => Ok((typed, PORT)),
+    }
+}
+
+/// An address that the player typed in numbers. It needs no lookup.
+pub fn in_numbers(typed: &str) -> Option<SocketAddr> {
+    let (name, port) = parts(typed).ok()?;
+    name.parse::<Ipv4Addr>().ok().map(|address| (address, port).into())
+}
+
 /// The address of a host that the player typed: a name or an address, and a port if it isn't the usual one.
 pub fn resolve(typed: &str) -> Result<SocketAddr, String> {
-    let (name, port) = match typed.rsplit_once(':') {
-        Some((name, port)) => (name, port.parse().map_err(|_| format!("{port} is no port."))?),
-        None => (typed, PORT),
-    };
+    let (name, port) = parts(typed)?;
     let found = (name, port).to_socket_addrs().ok().and_then(|mut all| all.find(SocketAddr::is_ipv4));
     found.ok_or(format!("There is no device named {name}."))
+}
+
+/// Looks up what the player typed, unless a lookup before this one still runs. The system has no way to stop one that
+/// waits for the network, so they must not pile up.
+pub fn look_up(typed: String) -> Option<Later<Result<SocketAddr, String>>> {
+    static IS_BUSY: AtomicBool = AtomicBool::new(false);
+    (!IS_BUSY.swap(true, Ordering::SeqCst)).then(|| {
+        Later::new(move |_| {
+            let found = resolve(&typed);
+            IS_BUSY.store(false, Ordering::SeqCst);
+            found
+        })
+    })
 }
 
 /// Someone who waits for a second player.
@@ -137,7 +232,10 @@ fn receive(socket: &UdpSocket) -> Option<(Packet, Vec<u8>, SocketAddr)> {
 pub struct Search {
     socket: UdpSocket,
     targets: Vec<SocketAddr>,
-    found: Vec<Found>,
+    /// How many times it has asked.
+    asked: u32,
+    /// The hosts, each with the question that it answered last.
+    found: Vec<(Found, u32)>,
 }
 
 impl Search {
@@ -150,34 +248,39 @@ impl Search {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         socket.set_broadcast(true)?;
         socket.set_nonblocking(true)?;
-        Ok(Search { socket, targets, found: Vec::new() })
+        Ok(Search { socket, targets, asked: 0, found: Vec::new() })
     }
 
-    /// Asks everyone once. Call it about once a second.
-    pub fn ask(&self) {
+    /// Asks everyone once, and forgets who no longer answers. Call it about once a second.
+    pub fn ask(&mut self) {
+        self.asked += 1;
+        self.found.retain(|(_, last)| last + MOST_MISSED >= self.asked);
         // Without a network the list stays empty, and that says it.
         self.targets.iter().for_each(|target| _ = self.socket.send_to(&Packet::Find.encode(), target));
     }
 
-    /// Takes the answers. True when the list has changed.
-    pub fn listen(&mut self) -> bool {
-        let count = self.found.len();
+    /// Takes the answers.
+    pub fn listen(&mut self) {
         while let Some((packet, _, address)) = receive(&self.socket) {
             let Packet::Here { mode, name, .. } = packet else { continue };
             // This computer answers from two addresses.
-            let is_known = self
-                .found
-                .iter()
-                .any(|found| found.address == address || address.ip().is_loopback() && found.name == name);
-            if !is_known && self.found.len() < MAX_FOUND {
-                self.found.push(Found { name, address, is_duel: mode == crate::battle::Mode::Duel });
+            let is_double = address.ip().is_loopback()
+                && self.found.iter().any(|(found, _)| found.address != address && found.name == name);
+            if is_double {
+                continue;
+            }
+            let answer = (Found { name, address, is_duel: mode == crate::battle::Mode::Duel }, self.asked);
+            // Another game may be hosted there by now.
+            if let Some(known) = self.found.iter_mut().find(|(found, _)| found.address == address) {
+                *known = answer;
+            } else if self.found.len() < MAX_FOUND {
+                self.found.push(answer);
             }
         }
-        self.found.len() != count
     }
 
-    pub fn found(&self) -> &[Found] {
-        &self.found
+    pub fn found(&self) -> impl Iterator<Item = &Found> {
+        self.found.iter().map(|(found, _)| found)
     }
 }
 
@@ -286,9 +389,10 @@ pub mod tests {
         search.ask();
         soon(|| {
             host.next();
-            search.listen().then_some(())
+            search.listen();
+            search.found().next().map(drop)
         });
-        assert_eq!(search.found(), [Found { name: "ada".into(), address, is_duel: true }]);
+        assert!(search.found().eq([&Found { name: "ada".into(), address, is_duel: true }]));
         let mut guest = Ip::join(address).unwrap();
         let mut stranger = Ip::join(address).unwrap();
         assert_eq!(guest.next(), Some(News::Open));
@@ -317,6 +421,59 @@ pub mod tests {
         assert_eq!(resolve("192.0.2.7:4000"), Ok("192.0.2.7:4000".parse().unwrap()));
         assert!(resolve("192.0.2.7:port").is_err());
         assert!(resolve("no-such-device.invalid").unwrap_err().contains("no-such-device.invalid"));
+        assert_eq!(in_numbers("192.0.2.7:4000"), Some("192.0.2.7:4000".parse().unwrap()));
+        assert!(["ada", "192.0.2.7:port", "192.0.2"].iter().all(|typed| in_numbers(typed).is_none()));
+    }
+
+    #[test]
+    fn the_list_has_the_game_that_is_hosted_now_and_forgets_who_is_gone() {
+        let (mut host, address) = local_host();
+        let mut search = Search::among(vec![address]).unwrap();
+        let answer = |host: &mut Ip, search: &mut Search, name: &str| {
+            host.last_answer = None;
+            search.ask();
+            soon(|| {
+                host.next();
+                search.listen();
+                search.found().any(|found| found.name == name).then_some(())
+            });
+        };
+        answer(&mut host, &mut search, "ada");
+        host.here = Some(Packet::Here { mode: Mode::Coop, map: 1, name: "grace".into() }.encode());
+        answer(&mut host, &mut search, "grace");
+        assert!(search.found().eq([&Found { name: "grace".into(), address, is_duel: false }]));
+        drop(host);
+        (0..MOST_MISSED).for_each(|_| search.ask());
+        assert_eq!(search.found().count(), 1);
+        search.ask();
+        assert_eq!(search.found().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lookup_that_nobody_wants_any_more_leaves_no_program() {
+        let is_there =
+            |process: &str| Command::new("/bin/kill").args(["-0", process]).output().unwrap().status.success();
+        let folder = std::env::temp_dir().join(format!("qubix-tank-lookup-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for number in 0..3 {
+            let name = folder.join(number.to_string());
+            let script = format!("echo $$ > {0}.new; mv {0}.new {0}; exec sleep 60", name.display());
+            let later = Later::new(move |work| {
+                let first = work.output_of("/bin/sh", &["-c", &script]);
+                // Nothing starts after it was stopped.
+                first + &work.output_of("/bin/echo", &["more"])
+            });
+            let process = soon(|| std::fs::read_to_string(&name).ok());
+            assert!(is_there(process.trim()) && later.take().is_none());
+            let start = Instant::now();
+            drop(later);
+            assert!(start.elapsed() < Duration::from_millis(200));
+            soon(|| (!is_there(process.trim())).then_some(()));
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+        let later = Later::new(|work| work.output_of("/bin/echo", &["ada"]) + &work.output_of("/no/such/program", &[]));
+        assert_eq!(soon(|| later.take()), "ada\n");
     }
 
     #[test]
@@ -325,9 +482,17 @@ pub mod tests {
                       100.101.0.2   workbench   ada@   macOS   active; direct 192.0.2.9:41641\n\
                       100.101.0.3   attic       ada@   linux   offline, last seen 3d ago\n\
                       100.101.0.4   pocket      ada@   iOS     -\n\
+                      100.101.0.5   offline-lab ada@   linux   idle, tx 5 rx 9\n\
+                      100.101.0.6   cellar      ada@   linux   idle; offers exit node; offline, last seen 1h ago\n\
                       \n# Health check:\n#     - something\n";
         let own = Some(Ipv4Addr::new(100, 101, 0, 1));
-        assert_eq!(others_in(status, own), [("workbench".to_string(), Ipv4Addr::new(100, 101, 0, 2))]);
+        assert_eq!(
+            others_in(status, own),
+            [
+                ("workbench".to_string(), Ipv4Addr::new(100, 101, 0, 2)),
+                ("offline-lab".to_string(), Ipv4Addr::new(100, 101, 0, 5))
+            ]
+        );
         assert!(others_in("Tailscale is stopped.\n", None).is_empty());
         assert!(is_tailscale(Ipv4Addr::new(100, 64, 0, 1)) && !is_tailscale(Ipv4Addr::new(100, 128, 0, 1)));
     }

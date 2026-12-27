@@ -12,7 +12,7 @@ use crate::battle::maps::MAPS;
 use crate::battle::{Mode, Setup};
 use crate::net::bluetooth::{self, Bluetooth};
 use crate::net::duo::Role;
-use crate::net::ip::{self, Addresses, Found, Ip, Later, Search};
+use crate::net::ip::{self, Addresses, Found, Ip, Later, Search, Work};
 use crate::net::packet::Packet;
 use crate::net::relay::{Kind, Relay, CODE_LENGTH};
 use crate::net::transport::Transport;
@@ -21,6 +21,8 @@ use crate::shared::Shared;
 const ROWS: u32 = 5;
 const ASK_EVERY_MS: u32 = 1000;
 const LOOK_MS: u32 = 100;
+/// Nobody waits longer than this for the address of a name.
+const NAME_MS: u32 = 15_000;
 const ADDRESS_LIMIT: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +82,14 @@ impl Door {
             Door::Paired(name, _) => (name, "Paired"),
         }
     }
+
+    /// Whether it leads to the same place, also when another game is hosted there by now.
+    fn is_same(&self, other: &Door) -> bool {
+        match (self, other) {
+            (Door::Found(one), Door::Found(other)) => one.address == other.address,
+            _ => self == other,
+        }
+    }
 }
 
 /// A connection that has begun, and what the player should know while it waits.
@@ -103,6 +113,13 @@ struct Known {
     paired: Vec<(String, bluetooth::Address)>,
 }
 
+/// A name that is being looked up.
+struct Resolving {
+    name: String,
+    answer: Later<Result<SocketAddr, String>>,
+    waited_ms: u32,
+}
+
 struct Typing {
     field: Field,
     is_code: bool,
@@ -115,18 +132,27 @@ pub struct Connect {
     ways: ListState,
     doors: ListState,
     known: Option<Known>,
+    /// Finds out what is known, on a thread.
+    look: fn(Way, &Work) -> Known,
     looking: Option<Later<Known>>,
     search: Option<Search>,
     since_ask_ms: u32,
     typing: Option<Typing>,
-    /// The name that is being looked up, and the answer.
-    resolving: Option<(String, Later<Result<SocketAddr, String>>)>,
+    resolving: Option<Resolving>,
     /// Why the last try didn't work.
     pub problem: Option<String>,
 }
 
 fn has_bluetooth() -> bool {
     place::may_use_hardware(place::environment)
+}
+
+fn look(way: Way, work: &Work) -> Known {
+    if way == Way::Bluetooth {
+        Known { addresses: Addresses::default(), paired: bluetooth::paired(work) }
+    } else {
+        Known { addresses: Addresses::look(work), paired: Vec::new() }
+    }
 }
 
 /// A code as it was typed, or None when it can't be one.
@@ -152,6 +178,7 @@ impl Connect {
             ways: ListState::new(),
             doors: ListState { rows: ROWS, ..ListState::new() },
             known: None,
+            look,
             looking: None,
             search: None,
             since_ask_ms: 0,
@@ -184,26 +211,38 @@ impl Connect {
         let selected = self.rows().into_iter().nth(self.doors.selected as usize);
         change(self);
         let rows = self.rows();
-        self.doors.selected = rows.iter().position(|door| Some(door) == selected.as_ref()).unwrap_or(0) as u32;
+        self.doors.selected =
+            rows.iter().position(|door| selected.as_ref().is_some_and(|old| old.is_same(door))).unwrap_or(0) as u32;
     }
 
-    fn enter(&mut self, way: Way) {
-        self.way = Some(way);
+    /// Back to the kinds of connections. A lookup that still runs ends with its answer.
+    fn reset(&mut self) {
+        self.way = None;
         self.doors.selected = 0;
         self.problem = None;
         self.known = None;
+        self.looking = None;
         self.search = None;
+    }
+
+    fn start_looking(&mut self, way: Way) {
+        // The one before ends first.
+        self.looking = None;
+        let look = self.look;
+        self.looking = Some(Later::new(move |work| look(way, work)));
+    }
+
+    fn enter(&mut self, way: Way) {
+        self.reset();
+        self.way = Some(way);
         match way {
             _ if !self.may_connect => {}
             Way::Network => {
-                self.looking = Some(Later::new(|| Known { addresses: Addresses::look(), paired: Vec::new() }));
+                self.start_looking(way);
                 self.search = Search::new().ok();
                 self.since_ask_ms = ASK_EVERY_MS;
             }
-            Way::Bluetooth if has_bluetooth() => {
-                self.looking =
-                    Some(Later::new(|| Known { addresses: Addresses::default(), paired: bluetooth::paired() }));
-            }
+            Way::Bluetooth if has_bluetooth() => self.start_looking(way),
             _ => {}
         }
     }
@@ -287,8 +326,12 @@ impl Connect {
         }
         if !text.is_empty() && self.may_connect {
             shared.keep_address(&text);
-            let name = text.clone();
-            self.resolving = Some((text, Later::new(move || ip::resolve(&name))));
+            if let Some(address) = ip::in_numbers(&text) {
+                return Ok(Went::Play(guest(Ip::join(address)?, &[])));
+            }
+            let busy = "The name before this one is still looked up. Try again soon, or type an address in numbers.";
+            let answer = ip::look_up(text.clone()).ok_or(busy)?;
+            self.resolving = Some(Resolving { name: text, answer, waited_ms: 0 });
         }
         Ok(Went::Stay)
     }
@@ -326,7 +369,7 @@ impl Connect {
             }
             return Went::Stay;
         }
-        let Some(way) = self.way else {
+        if self.way.is_none() {
             match self.ways.handle_key(key, Way::ALL.len()) {
                 Some(ListEvent::Confirm(row)) if !key.repeat => self.enter(Way::ALL[row]),
                 Some(ListEvent::Cancel) => return Went::Back,
@@ -334,19 +377,14 @@ impl Connect {
                 None => {}
             }
             return Went::Stay;
-        };
+        }
         let mut rows = self.rows();
         match self.doors.handle_key(key, rows.len()) {
             Some(ListEvent::Confirm(row)) if !key.repeat => {
                 let went = self.open(rows.swap_remove(row), shared);
                 return self.settle(went);
             }
-            Some(ListEvent::Cancel) => {
-                self.enter(way);
-                self.search = None;
-                self.looking = None;
-                self.way = None;
-            }
+            Some(ListEvent::Cancel) => self.reset(),
             Some(_) => self.problem = None,
             None => {}
         }
@@ -366,11 +404,15 @@ impl Connect {
             self.since_ask_ms += elapsed_ms;
             if self.since_ask_ms >= ASK_EVERY_MS {
                 self.since_ask_ms = 0;
-                self.search.iter().for_each(Search::ask);
+                self.change(|connect| _ = connect.search.as_mut().map(Search::ask));
             }
             self.change(|connect| _ = connect.search.as_mut().map(Search::listen));
         }
-        let Some(address) = self.resolving.as_ref().and_then(|(_, later)| later.take()) else { return Went::Stay };
+        let Some(resolving) = &mut self.resolving else { return Went::Stay };
+        resolving.waited_ms += elapsed_ms;
+        let late = || Err(format!("The address of {} didn't come in time.", resolving.name));
+        let answer = resolving.answer.take().or_else(|| (resolving.waited_ms >= NAME_MS).then(late));
+        let Some(address) = answer else { return Went::Stay };
         self.resolving = None;
         let went = address.and_then(|address| Ok(Went::Play(guest(Ip::join(address)?, &[]))));
         self.settle(went)
@@ -419,7 +461,7 @@ impl Connect {
                 let column = ui.column().fill_width().padding_x(Space::Small);
                 text.lines().fold(column, |column, line| column.child(ui.text(line).wrap().color(paint)))
             };
-            if let Some((name, _)) = &self.resolving {
+            if let Some(Resolving { name, .. }) = &self.resolving {
                 ui.title("Two Devices");
                 ui.add(below(line(&format!("Looking for {name}."), Paint::Text)));
                 ui.hints(&[Hint { key: "Esc", action: "Stop" }]);
@@ -518,6 +560,38 @@ pub mod tests {
         connect.handle_key(&Key::named(key::ESC), &mut shared);
         assert!(connect.way.is_none());
         assert!(matches!(connect.handle_key(&Key::named(key::ESC), &mut shared), Went::Back));
+    }
+
+    #[test]
+    fn going_back_ends_the_lookup_and_starts_no_other() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static STARTED: AtomicU32 = AtomicU32::new(0);
+        static ENDED: AtomicU32 = AtomicU32::new(0);
+        let mut connect = Connect::new();
+        connect.may_connect = true;
+        connect.look = |_, work| {
+            STARTED.fetch_add(1, Ordering::SeqCst);
+            work.output_of("/bin/sleep", &["60"]);
+            ENDED.fetch_add(1, Ordering::SeqCst);
+            Known { addresses: Addresses::default(), paired: Vec::new() }
+        };
+        for round in 1..=3 {
+            connect.way = Some(Way::Bluetooth);
+            connect.start_looking(Way::Bluetooth);
+            while STARTED.load(Ordering::SeqCst) < round {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(connect.tick_interval().is_some());
+            connect.handle_key(&Key::named(key::ESC), &mut quiet());
+            assert!(connect.way.is_none() && connect.looking.is_none() && connect.tick_interval().is_none());
+        }
+        for _ in 0..400 {
+            if ENDED.load(Ordering::SeqCst) == 3 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!((STARTED.load(Ordering::SeqCst), ENDED.load(Ordering::SeqCst)), (3, 3));
     }
 
     #[test]
