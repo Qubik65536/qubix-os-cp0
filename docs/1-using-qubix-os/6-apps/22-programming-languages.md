@@ -75,6 +75,8 @@ These four apps are for programming languages. You write a program on the device
 | Go | `~/golang` | `go`, and [`yaegi`](#the-prompt-of-go) for the Prompt | No: `sudo apt install golang-go`, and the Download for `yaegi` |
 
 - **The list** shows the newest 64 files. In Rust it also shows folders of `cargo`, Rust's tool for larger programs.
+- **When you go to another app,** your program pauses, and goes on when you come back. A program that you run with **T** doesn't pause.
+- **When your program ends or you close the app,** everything that it started ends too.
 - **File names:** A new file is called `untitled-1.py`, `untitled-2.py` and so on. Rename it in [Files](01-files.md).
 
 ### The Prompt of Go

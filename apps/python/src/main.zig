@@ -27,6 +27,7 @@ pub fn main(init: std.process.Init) !void {
         .path = environment.get("PATH") orelse "",
         .environment = environment,
     });
+    defer runner.close();
     try kit.run(init, &runner);
 }
 

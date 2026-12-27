@@ -576,6 +576,12 @@ pub const Runner = struct {
         if (self.prompt_open) self.repl.tick(elapsed_ms);
     }
 
+    /// The app ends, however that came: so does what it started.
+    pub fn close(self: *Runner) void {
+        self.output.close();
+        self.repl.close();
+    }
+
     /// Puts the app on the output screen of the sample file for a documentation snapshot,
     /// without a program: a run that worked, or one that failed.
     pub fn showOutputExample(self: *Runner, chosen: Language, example: OutputExample) void {

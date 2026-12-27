@@ -47,6 +47,15 @@ A **pseudoterminal** (PTY) lets a program believe that it runs in a terminal, so
 
 Esc and Ctrl+C send the signal `SIGINT` to the program and all that it started. If it still runs, the next Esc sends `SIGKILL`, which no program can ignore. Closing the app does too.
 
+A program on a PTY has a session of its own, so it is outside the **process group** of the app, the processes that Qubix OS pauses and ends together. Two small processes make up for that:
+
+| Process | What It Does |
+| --- | --- |
+| The Supervisor | It starts the program, and ends with the same status. |
+| The Sentinel | It stays in the group of the app and only waits. |
+
+The system tells the supervisor when the sentinel is paused, goes on or ends. The supervisor then does the same to all that the program started. On Linux that includes programs in the background and in sessions of their own. It finds them in `/proc`. On macOS it reaches only the process group of the program. The sentinel also ends when the app has gone, so nothing runs on after a crash. When the program has ended by itself, what it left in the background ends too.
+
 The program doesn't see `QUBIX_FRAMEBUFFER`. In the emulator it gets `QUBIX_HARDWARE=none` in its place, so that an app started from it still knows that it isn't on the device.
 
 The screen reads without waiting, every 30 ms, and every 200 ms after 2 seconds without output or keys. A prompt that works on an entry stays at 30 ms.

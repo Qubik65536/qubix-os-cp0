@@ -42,6 +42,7 @@ This is one app with four tiles. It runs programs that you write on the device. 
 | Qubix builds yaegi 2 itself. | Linux distributions have the older version 0. |
 | **Esc does one thing at a time,** in all four languages, while a file is built or runs and at the prompt. It clears the typed line, then stops what runs, as Ctrl+C does, and goes back when nothing runs. | It used to end the program and close its output in one press. The result was gone. |
 | If the program goes on after Esc, the hint says `End Now`, and the next Esc ends it with `SIGKILL`. | A program can ignore the gentle way. |
+| A program pauses with the app and ends with it, with all that it started, also what ignores the hangup of its terminal or runs in the background. | You could neither see nor stop it, and it would use the battery. |
 | Only a fresh press of Esc counts. | An Esc that is held for Home, or from the step before, stops nothing. |
 | In Go's prompt Esc and Ctrl+C end the session, and the hint says `Esc End`. | Yaegi can't stop a running entry. |
 
@@ -57,6 +58,7 @@ The [README of the app](../../../apps/python/README.md) says how it works: the c
 - **On the device, on Dec 21, 2026:** Python's prompt, `input()` and Ctrl+C were tested. The other languages say there which program is missing.
 - Yaegi is one static program, 43 MB on arm64. At the prompt it used about 70 MB of memory, measured on x86-64.
 - **On the device, on Dec 22, 2026:** Go's prompt was tested with the yaegi of a rehearsed release.
+- **Pausing and ending with the app** was tested on macOS, with a script that ignores the hangup. **It hasn't been tried on the device.**
 - Whether `rustc` and `cargo` fit in its memory **hasn't been tried there**.
 
 `yaegi` is a download of each release, since the device is too small to build it.
