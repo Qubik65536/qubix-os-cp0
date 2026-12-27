@@ -26,7 +26,7 @@ Microphone ─> parec ─> pipe ─> last 4,096 samples ─┬─> peak ──�
 [kit/audio.zig](../../kit/audio.zig) starts `parec`, a program of the sound service, or `arecord` without it. It sends PCM, plain samples: 48,000 a second, one
 channel, 16 bits. The app keeps the last 4,096, which is 85 ms of sound.
 
-A [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) every 50 ms takes all that has arrived and analyses it, for all three views at once. **Space** freezes the samples. The ticks then come every
+A [tick](../../docs/2-making-apps/07-how-an-app-works.md#time) every 50 ms takes all that has arrived and analyses it, for all three views at once. **Space** freezes the samples, once some have come. The ticks then come every
 200 ms and still empty the pipe, so nothing old shows up later.
 
 ### Tuner

@@ -118,6 +118,8 @@ pub const Scope = struct {
     input: kit.audio.Input,
     mode: View = .tuner,
     frozen: bool = false,
+    /// Samples have come since the start.
+    has_samples: bool = false,
     gate_db: i32 = -54,
     /// The newest samples, the newest last.
     ring: [block]i16 = @splat(0),
@@ -140,6 +142,7 @@ pub const Scope = struct {
 
     /// Takes new samples into the ring.
     fn push(self: *Scope, samples: []const i16) void {
+        if (samples.len > 0) self.has_samples = true;
         if (samples.len >= block) {
             @memcpy(&self.ring, samples[samples.len - block ..]);
             return;
@@ -214,7 +217,8 @@ pub const Scope = struct {
         // Held keys go on changing the view and the gate, but freeze and leave only once.
         if (!event.repeat) {
             if (event.is(.esc)) return .quit;
-            if (event.is(.space) or character == ' ') self.frozen = !self.frozen;
+            // Without samples there is no moment to hold, and the reason has to stay on the screen.
+            if (event.is(.space) or character == ' ') self.frozen = !self.frozen and self.has_samples and self.hasSound();
         }
         const before = self.mode;
         const views = std.enums.values(View).len;
@@ -394,7 +398,7 @@ pub const Scope = struct {
 
     pub fn view(self: *const Scope, ui: *kit.Ui) void {
         ui.title(self.mode.title());
-        ui.hint("Spc", if (self.frozen) "Live" else "Hold");
+        if (self.hasSound()) ui.hint("Spc", if (self.frozen) "Live" else "Hold");
         ui.hint("Z/C", "View");
         ui.hint("F/X", "Gate");
         ui.pages(std.enums.values(View).len, @backingInt(self.mode));
@@ -607,5 +611,31 @@ test "thousands of random keys while audio flows keep the frozen samples and eve
             escape_scope = scope.*;
             try std.testing.expectEqual(kit.Action.quit, press(&escape_scope, .{ .named = .esc }));
         }
+    }
+}
+
+test "only samples that came can be frozen, and silence counts as some" {
+    var file_buffer: [16]u8 = undefined;
+    const scope = &test_scope;
+    // No microphone: the reason stays on the screen.
+    scope.init(std.testing.io, kit.audio.openSpec(std.testing.io, "none", null, rate, &file_buffer));
+    _ = press(scope, .{ .named = .space });
+    try std.testing.expect(!scope.frozen);
+    try std.testing.expect(!scope.hasSound());
+    // A microphone in a silent room.
+    scope.init(std.testing.io, kit.audio.openSpec(std.testing.io, "silence", null, rate, &file_buffer));
+    _ = press(scope, .{ .named = .space });
+    try std.testing.expect(!scope.frozen);
+    scope.tick(50);
+    _ = press(scope, .{ .named = .space });
+    try std.testing.expect(scope.frozen);
+    // Frozen, it stays when the microphone goes. Live again, there is nothing to freeze.
+    scope.input.close();
+    scope.input.problem = "The microphone stopped.";
+    try std.testing.expect(scope.hasSound());
+    for (0..2) |_| {
+        _ = press(scope, .{ .named = .space });
+        try std.testing.expect(!scope.frozen);
+        try std.testing.expect(!scope.hasSound());
     }
 }
