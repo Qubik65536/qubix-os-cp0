@@ -19,13 +19,14 @@ pub const Pins = struct {
         return null;
     }
 
-    fn add(self: *Pins, name: []const u8) void {
-        if (self.count == max_pins or name.len == 0 or self.position(name) != null) return;
+    fn add(self: *Pins, name: []const u8) error{Full}!void {
+        if (name.len == 0 or self.position(name) != null) return;
+        if (self.count == max_pins) return error.Full;
         if (self.names[self.count].set(name)) self.count += 1;
     }
 
-    /// Unpins a pinned name, and pins any other after the others.
-    pub fn toggle(self: *Pins, name: []const u8) void {
+    /// Unpins a pinned name, and pins any other after the others. Names that the configuration has no more take room too: they may come back.
+    pub fn toggle(self: *Pins, name: []const u8) error{Full}!void {
         const index = self.position(name) orelse return self.add(name);
         for (index..self.count - 1) |moved| self.names[moved] = self.names[moved + 1];
         self.count -= 1;
@@ -37,7 +38,7 @@ pub const Pins = struct {
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |raw| {
             const line = std.mem.trim(u8, raw, " \t\r");
-            if (line.len > 0 and line[0] != '#') pins.add(line);
+            if (line.len > 0 and line[0] != '#') pins.add(line) catch break;
         }
         return pins;
     }
@@ -79,9 +80,9 @@ test "pins keep their order; a toggle removes a pin or adds it last" {
     var pins: Pins = .parse("# comment\nworkshop\n\n  media  \nworkshop\r\n");
     try std.testing.expectEqual(2, pins.count);
     try std.testing.expectEqual(0, pins.position("workshop").?);
-    pins.toggle("workshop");
+    try pins.toggle("workshop");
     try std.testing.expectEqual(0, pins.position("media").?);
-    pins.toggle("workshop");
+    try pins.toggle("workshop");
     try std.testing.expectEqual(1, pins.position("workshop").?);
     var buffer: [max_file_size]u8 = undefined;
     try std.testing.expectEqualStrings(header ++ "media\nworkshop\n", pins.format(&buffer));
@@ -95,8 +96,8 @@ test "the pins file is saved and read back, in a folder made for it" {
     const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/config/qubix/ssh-pins", .{directory.sub_path});
     try std.testing.expectEqual(0, (try load(io, file_path)).count);
     var pins: Pins = .{};
-    pins.toggle("build");
-    pins.toggle("archive");
+    try pins.toggle("build");
+    try pins.toggle("archive");
     try save(io, file_path, &pins);
     const read = try load(io, file_path);
     try std.testing.expectEqual(2, read.count);

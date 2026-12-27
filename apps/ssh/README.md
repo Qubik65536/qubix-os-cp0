@@ -61,12 +61,13 @@ These sizes are fixed, as the app allocates no memory for the list.
 | An Address | 128 Bytes |
 | The Command Line | 2,048 Bytes |
 
-With more computers a message says how many are shown. A longer name is left out. The part of the configuration after 64 KiB is not read, and nothing says so.
+With more computers a message says how many are shown. A longer name is left out. Only the lines that are whole within the first 64 KiB of the configuration are read, and a message says that there is more.
 
 ## When Something Fails
 
 - **The configuration is missing, empty or cannot be read:** The screen says which of these it is.
 - **Terminal is not beside the app:** `Terminal isn't installed.`
+- **There are 128 pins already:** P says so and names the file. Pins of computers that the configuration has no more stay in it, as they may come back. Delete their lines there.
 - **The pins cannot be saved:** `The pins couldn't be saved.` They count until the files are read again.
 - **The pins are there but cannot be read,** or are longer than the app writes: `The pins can't be read.` The app keeps the pins that it knows, and writes nothing until it can read the file. It tries again when it comes to the front.
 - **The connection fails:** Terminal keeps the message of `ssh` until a key.

@@ -134,6 +134,8 @@ pub const Ssh = struct {
     config_state: enum { missing, unreadable, read } = .missing,
     pins_path: [max_path]u8 = undefined,
     pins_path_len: usize = 0,
+    /// The same for the screen, with ~ for the home folder.
+    pins_shown: kit.Text(40) = .{},
     /// The pins file is there, but couldn't be read. Nothing is saved over it until it can be.
     pins_are_unread: bool = false,
     /// Terminal's program, or "" when there is no folder to look in.
@@ -143,7 +145,7 @@ pub const Ssh = struct {
     title_len: usize = 0,
     /// Shown over the top of the list until the next key.
     message: ?[]const u8 = null,
-    message_buffer: [48]u8 = undefined,
+    message_buffer: [64]u8 = undefined,
     /// The command line for Terminal. The runtime uses it after handleKey returns.
     command: shell.Line = .{},
 
@@ -189,11 +191,16 @@ pub const Ssh = struct {
     fn read(self: *Ssh) void {
         var kept: config.Name = .{};
         const wanted = if (self.count() > 0 and kept.set(self.hostAt(self.selected).name.slice())) kept.slice() else null;
+        // One byte more says whether the file goes on.
         const buffer = struct {
-            var text: [max_config_size]u8 = undefined;
+            var text: [max_config_size + 1]u8 = undefined;
         };
+        var is_cut = false;
         if (std.Io.Dir.cwd().readFile(self.io, self.config_path[0..self.config_path_len], &buffer.text)) |text| {
-            config.parse(text, &self.hosts);
+            is_cut = text.len > max_config_size;
+            // The start of a name is the name of another computer, so a line that isn't whole is left out.
+            const whole = if (is_cut) text[0 .. std.mem.lastIndexOfScalar(u8, text, '\n') orelse 0] else text;
+            config.parse(whole, &self.hosts);
             self.config_state = .read;
         } else |err| {
             self.hosts = .{};
@@ -203,6 +210,7 @@ pub const Ssh = struct {
         self.rearrange(wanted);
         const total = self.hosts.count + self.hosts.left_out;
         if (self.hosts.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} hosts fit here.", .{ self.hosts.count, total }) catch unreachable;
+        if (is_cut) self.message = "The end of ~/.ssh/config isn't read.";
         if (self.pins_are_unread and self.count() > 0) self.message = "The pins can't be read.";
     }
 
@@ -219,6 +227,8 @@ pub const Ssh = struct {
         if (places.pins) |file| if (file.len <= self.pins_path.len) {
             @memcpy(self.pins_path[0..file.len], file);
             self.pins_path_len = file.len;
+            const below_home = if (places.home.len > 0) std.mem.cutPrefix(u8, file, places.home) else null;
+            if (below_home != null and std.mem.startsWith(u8, below_home.?, "/")) self.pins_shown.print("~{s}", .{below_home.?}) else self.pins_shown.set(file);
         };
         if (places.programs) |folder| {
             const terminal = std.fmt.bufPrint(&self.terminal, "{s}/{s}", .{ folder, terminal_name }) catch "";
@@ -274,7 +284,11 @@ pub const Ssh = struct {
         if (self.count() == 0) return;
         var kept: config.Name = .{};
         _ = kept.set(self.hostAt(self.selected).name.slice());
-        self.pinned.toggle(kept.slice());
+        self.pinned.toggle(kept.slice()) catch {
+            // Those of computers that are gone from the configuration can only be removed there.
+            self.message = std.fmt.bufPrint(&self.message_buffer, "Full. Edit {s}.", .{self.pins_shown.get()}) catch unreachable;
+            return;
+        };
         self.rearrange(kept.slice());
         if (self.pins_path_len == 0) return;
         if (self.pins_are_unread) {
@@ -636,6 +650,61 @@ test "a configuration that can't be read isn't called missing, and Esc goes back
     ssh.focused(true);
     try std.testing.expect(ssh.config_state == .read);
     try std.testing.expectEqual(1, ssh.count());
+}
+
+test "a configuration that is too long shows no half a name, and says so" {
+    const io = std.testing.io;
+    const filler = struct {
+        var text: [max_config_size + 64]u8 = undefined;
+    };
+    const last = "\nHost WorkshopBackup";
+    // Where the last line ends: over the limit, just before it, at it with a line after it, and at it with nothing after it.
+    for ([_]struct { end: usize, more: []const u8, is_listed: bool, is_told: bool }{
+        .{ .end = max_config_size + 6, .more = "", .is_listed = false, .is_told = true },
+        .{ .end = max_config_size, .more = "\n#", .is_listed = true, .is_told = true },
+        .{ .end = max_config_size - 1, .more = "", .is_listed = true, .is_told = false },
+        .{ .end = max_config_size, .more = "", .is_listed = true, .is_told = false },
+    }) |case| {
+        var scratch: Scratch = undefined;
+        try scratch.init();
+        defer scratch.directory.cleanup();
+        const start = "Host First\n";
+        @memset(&filler.text, '#');
+        @memcpy(filler.text[0..start.len], start);
+        @memcpy(filler.text[case.end - last.len ..][0..last.len], last);
+        @memcpy(filler.text[case.end..][0..case.more.len], case.more);
+        try scratch.directory.dir.createDirPath(io, ".ssh");
+        try scratch.directory.dir.writeFile(io, .{ .sub_path = ".ssh/config", .data = filler.text[0 .. case.end + case.more.len] });
+        var places = scratch.places();
+        places.home = scratch.folder[0..scratch.folder_len];
+        test_ssh.init(io, places);
+        var buffer: [128]u8 = undefined;
+        try std.testing.expectEqualStrings(if (case.is_listed) "First WorkshopBackup" else "First", names(&test_ssh, &buffer));
+        try std.testing.expectEqual(case.is_told, test_ssh.message != null);
+    }
+}
+
+test "a full list of pins says where the old ones are" {
+    var scratch: Scratch = undefined;
+    try scratch.init();
+    defer scratch.directory.cleanup();
+    const home = scratch.folder[0..scratch.folder_len];
+    var path: [max_path]u8 = undefined;
+    var places = scratch.places();
+    places.pins = try std.fmt.bufPrint(&path, "{s}/.config/qubix/ssh-pins", .{home});
+    places.home = home;
+    test_ssh.init(std.testing.io, places);
+    config.parse("Host New\n", &test_ssh.hosts);
+    for (0..pins.max_pins) |number| {
+        var name: [16]u8 = undefined;
+        try test_ssh.pinned.toggle(try std.fmt.bufPrint(&name, "old-{d}", .{number}));
+    }
+    test_ssh.rearrange(null);
+    _ = test_ssh.handleKey(letterKey('p'));
+    try std.testing.expect(!test_ssh.isPinned(test_ssh.selected));
+    try std.testing.expectEqualStrings("Full. Edit ~/.config/qubix/ssh-pins.", test_ssh.message.?);
+    try std.testing.expect(kit.mono.measure(test_ssh.message.?) <= kit.width - 2 * kit.ui.Space.medium.pixels() - 2);
+    try std.testing.expectError(error.FileNotFound, scratch.directory.dir.access(std.testing.io, ".config/qubix/ssh-pins", .{}));
 }
 
 test "more hosts than fit are told" {

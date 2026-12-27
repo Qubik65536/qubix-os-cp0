@@ -68,6 +68,8 @@ command `ssh-keygen -R` that the message shows.
 | `There is no ~/.ssh/config yet.` or `There are no saved connections.` | Add a computer, as above. |
 | A computer is missing in the list. | Lines with `Include`, `Match` or a `*` in the name don't count. |
 | `The pins can't be read.` | Your pins are still in their file, and SSH changes nothing in it. Repair `~/.config/qubix/ssh-pins`, such as its permissions, and open SSH again. Until then new pins last only until you leave. |
+| `Full. Edit ~/.config/qubix/ssh-pins.` | There are 128 pins already, also of computers that aren't in the list anymore. Open this file, and delete the lines of computers that you no longer have. |
+| `The end of ~/.ssh/config isn't read.` | The file is longer than 64 KiB, and the list shows the computers up to there. The others still work with `ssh` in Terminal. |
 | You see `REMOTE HOST IDENTIFICATION HAS CHANGED!` | Stop, and [compare the fingerprint](#compare-the-fingerprint). |
 | Terminal says that it can't connect. | See in [Network](18-network.md) whether you are online, and whether the address is right. |
 
