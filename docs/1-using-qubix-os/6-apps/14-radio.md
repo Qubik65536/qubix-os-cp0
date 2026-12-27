@@ -47,9 +47,9 @@ telescopic antenna. [Aircraft](13-aircraft.md) uses the same stick, with an ante
 
 | About the Stick | What to Know |
 | --- | --- |
-| **Its Power** | It takes up to 280 mA, by its data sheet. Nobody has tried it on this device yet. If it drops out, put a USB hub with its own power supply between them. |
+| **Its Power** | It typically takes 270 to 280 mA, by its data sheet, and that is no upper limit. M5Stack doesn't say how much the port can give, and nobody has tried the stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
 | **Another Stick** | Others with a chip called RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. |
-| **One with USB-C** | It needs a data cable from USB-C to USB-A, for the same port. A cable that only charges doesn't do. |
+| **One with USB-C** | One option is an adapter or a data cable from USB-C to USB-A, for the same port. Another is the left USB-C port, which is on the same USB hub inside the device. Nobody has tried either. A cable that only charges doesn't do. |
 
 ### Find a Station
 

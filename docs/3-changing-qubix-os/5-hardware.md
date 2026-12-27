@@ -103,8 +103,13 @@ See the [CC1101 cap ideas](7-plan.md#ideas).
 | CC1101 Cap, `Cap-CC1101` | Messages and Tank Battle over Sub-GHz, Listener, and NFC | The Same |
 | A USB Receiver with an RTL2832U, such as the RTL-SDR Blog V3 | Radio and Aircraft | The Left USB-A Port, with the Side Switch on Host |
 
-The [RTL-SDR Blog V3](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) has an RTL2832U and a tuner, the R820T2. It only receives. Its data sheet gives 270 to 280 mA. We found no number of M5Stack for how much the USB-A port gives, so
-use a powered USB hub if the receiver stops or the device restarts. The software side is in [Checked on a Device](#checked-on-a-device) under USB Receivers.
+The [RTL-SDR Blog V3](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) has an RTL2832U and a tuner, the R820T2. It only receives. The software side is in [Checked on a Device](#checked-on-a-device) under USB Receivers.
+
+| About Its Connection | What Is Known | Mark |
+| --- | --- | --- |
+| The Current of the V3 | Its data sheet gives a typical draw of 270 to 280 mA. That isn't a limit. | Official, from the Maker of the Stick |
+| The Current of the USB Ports | M5Stack gives no number. Use a powered USB hub if the receiver stops or the device restarts. | To Check |
+| A Receiver with USB-C | In Host mode the left USB-C port is on the same USB hub as the USB-A port. An adapter to the USB-A port is another option. | Official for the Hub, To Check with a Receiver |
 
 ## Keyboard
 
@@ -269,7 +274,7 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 
 **Receivers**
 
-- Try a USB receiver with an RTL2832U on the USB-A port, with the switch on Host. Check whether the port gives enough power while Wi-Fi and the speaker work too, whether librtlsdr really takes the receiver from the kernel's driver
+- Try a USB receiver with an RTL2832U on the USB-A port, with the switch on Host, and one with USB-C on the left USB-C port, directly and with an adapter to USB-A. Check whether the port gives enough power while Wi-Fi and the speaker work too, whether librtlsdr really takes the receiver from the kernel's driver
   `dvb_usb_rtl28xxu`, and how much of the processor `rtl_adsb` needs.
 - Check for [Radio](4-apps/20-radio.md) whether 1.44 million samples a second arrive without loss, and what `rtl_tcp` and `qubix-radio` need.
 
