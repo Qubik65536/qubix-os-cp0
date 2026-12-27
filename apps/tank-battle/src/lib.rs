@@ -66,6 +66,9 @@ impl Default for App {
 
 impl Render for App {
     fn handle_key(&mut self, key: &Key) -> Action {
+        if key.down {
+            self.shared.sound.wake();
+        }
         if let Some(help) = self.help.as_mut().filter(|_| key.down) {
             if App::is_sound_key(key) {
                 self.shared.toggle_sound();

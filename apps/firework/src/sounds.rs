@@ -6,14 +6,13 @@ use crate::patterns::Effects;
 
 /// A rocket leaves its tube.
 const THUMP: [Note; 1] = [Note::new(Wave::Triangle, 105.0, 48.0, 110, 0.4)];
-/// A shell bursts far away. Sound is slower than light, so it begins with a pause.
-const BOOM: [Note; 3] = [
-    Note::new(Wave::Noise, 0.0, 0.0, 130, 0.0),
-    Note::new(Wave::Noise, 520.0, 160.0, 90, 0.5),
-    Note::new(Wave::Noise, 260.0, 60.0, 420, 0.42),
-];
+/// A shell bursts far away. Sound is slower than light, so it begins with a pause. The player adds about as much again
+/// until it is heard.
+const FAR: Note = Note::new(Wave::Noise, 0.0, 0.0, 70, 0.0);
+const BOOM: [Note; 3] =
+    [FAR, Note::new(Wave::Noise, 520.0, 160.0, 90, 0.5), Note::new(Wave::Noise, 260.0, 60.0, 420, 0.42)];
 const CRACKLE: [Note; 5] = [
-    Note::new(Wave::Noise, 0.0, 0.0, 130, 0.0),
+    FAR,
     Note::new(Wave::Noise, 6200.0, 4200.0, 12, 0.16),
     Note::new(Wave::Noise, 0.0, 0.0, 26, 0.0),
     Note::new(Wave::Noise, 7400.0, 5200.0, 9, 0.12),

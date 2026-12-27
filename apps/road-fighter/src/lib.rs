@@ -412,6 +412,7 @@ impl Render for App {
         if !key.down || key.repeat || key.ctrl || key.alt {
             return Action::Stay;
         }
+        self.sound.wake();
         self.press(key)
     }
 

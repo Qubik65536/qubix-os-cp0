@@ -319,6 +319,7 @@ impl App {
         if key.ctrl || key.alt || key.repeat {
             return Action::Stay;
         }
+        self.sound.wake();
         self.press(key)
     }
 

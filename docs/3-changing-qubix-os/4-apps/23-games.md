@@ -217,6 +217,8 @@ change says `Not Saved`.
 | Snake | 15% | Tank Battle | 15% |
 | Christmas Tree | 41% | | |
 
-- **Not tried yet:** Nobody has played the new games on the screen of the device or heard their sounds. Christmas Tree was opened there on Dec 21, 2026.
+- **The sounds** were measured on the device through an output without a speaker (Dec 27, 2026). From the key to the first sample there it takes about 60 ms, also right after another sound and with three busy processor cores.
+  The first sound after a long silence takes about 170 ms, as the player starts then. While the player waits it takes about 1% of a core. The way to the speaker comes on top.
+- **Not tried yet:** Nobody has judged by ear whether the sounds fit the picture after this. Christmas Tree was opened there on Dec 21, 2026.
 
 **Next:** [Tank Battle for Two](24-tank-battle-for-two.md) · **Back:** [The Design of the Apps](README.md)

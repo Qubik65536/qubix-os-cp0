@@ -250,6 +250,7 @@ impl App {
         if !key.down || key.ctrl || key.alt {
             return false;
         }
+        self.sound.wake();
         let pressed = key.character().map(|character| character.to_ascii_lowercase());
         // These go on while the key is held. All others act once for each press.
         match (pressed, key.named) {
