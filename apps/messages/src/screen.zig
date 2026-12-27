@@ -478,7 +478,7 @@ pub const Messages = struct {
     fn keep(self: *Messages) bool {
         self.file.save(&self.saved) catch |err| {
             std.log.info("channels not kept: {t}", .{err});
-            self.say("This couldn't be saved.", .{});
+            self.say("{s}", .{if (err == error.Unreadable) settings_kept else "This couldn't be saved."});
             return false;
         };
         return true;
@@ -540,7 +540,14 @@ pub const Messages = struct {
 
     /// Whether the settings file already lets a radio send in this region, and only there.
     fn isPermitted(self: *const Messages, chosen: airtime.Region) bool {
-        return self.link != null and self.file.load().regionSince(self.start) == chosen;
+        const kept = self.file.read() catch return false;
+        return self.link != null and kept.regionSince(self.start) == chosen;
+    }
+
+    /// Whether a permission to send may still be in the file, also when nobody can tell.
+    fn mayBePermitted(self: *const Messages) bool {
+        const kept = self.file.read() catch return true;
+        return kept.regionSince(self.start) != null;
     }
 
     fn chooseRegion(self: *Messages, chosen: airtime.Region) void {
@@ -555,7 +562,7 @@ pub const Messages = struct {
         // confirmation doesn't count any more, so the app asks then as it does without one.
         if (!is_kept) self.file.withdraw() catch |err| {
             std.log.info("permission not withdrawn: {t}", .{err});
-            if (self.file.load().regionSince(self.start) != null) return self.say(old_region_stays, .{});
+            if (self.mayBePermitted()) return self.say(old_region_stays, .{});
         };
         const is_lora = if (self.link) |*link| link.kind == .lora else false;
         if (is_lora) self.say("{s}", .{if (is_kept) keep_away else keep_away_unsaved}) else if (!is_kept) self.say(region_unsaved, .{});
@@ -580,7 +587,7 @@ pub const Messages = struct {
         // A permission in the file from this start of the device would count again when the app opens.
         if (!is_kept) self.file.withdraw() catch |err| {
             std.log.info("permission not withdrawn: {t}", .{err});
-            if (self.file.load().regionSince(self.start) != null) return self.say(listens_once, .{});
+            if (self.mayBePermitted()) return self.say(listens_once, .{});
         };
         if (self.link == null) return;
         self.say("{s}", .{if (!is_tuned) radio_failed else if (is_kept) only_listens else listens_unsaved});
@@ -1369,7 +1376,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, texts_paused, public_waits, private_waits, talk_waits, needs_call_sign, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, confirm_region, choose_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
+    for ([_][]const u8{ no_radio, radio_failed, old_text, too_long, private_paused, public_paused, texts_paused, public_waits, private_waits, talk_waits, needs_call_sign, "New Text in Public (Private)", outbox_full, airtime_failed, airtime_unanswered, codec_stopped, radio_works, radio_still_fails, confirm_region, choose_region, region_changed, only_listens, listens_unsaved, listens_once, keep_away, keep_away_unsaved, region_unsaved, old_region_stays, record_failed, turn_dropped, settings_unread, settings_kept, "This couldn't be saved.", "Radio Stopped: Press Enter", "You Write as Name of 10", "Voice needs codec2.", "Wait 61 min for airtime.", "A text holds 120 bytes." }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -1926,6 +1933,61 @@ test "a permission that can't be taken out of the settings says so, and that not
         try directory.dir.setPermissions(io, .fromMode(0o755));
         try directory.dir.deleteFile(io, "messages.conf");
     }
+}
+
+test "settings that can't be read are said so, and no key replaces them" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path});
+    var settings: saved_file.Saved = .{ .region = .europe };
+    settings.chooseName("Grace");
+    _ = settings.add(saved_file.example("Friends", 1));
+    try (saved_file.File{ .io = io, .path = path }).save(&settings);
+    var before_buffer: [4096]u8 = undefined;
+    const before = try directory.dir.readFile(io, "messages.conf", &before_buffer);
+    try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(0), .{});
+    // Nothing stops root.
+    if ((saved_file.File{ .io = io, .path = path }).read()) |_| return error.SkipZigTest else |_| {}
+    setUpPair(.{}, 0x4e70);
+    const app = &test_apps[0];
+    app.start = @splat('b');
+    app.link.?.region = null;
+    app.openSettings(.{ .io = io, .path = path });
+    app.joinAll();
+    try std.testing.expectEqualStrings(settings_unread, noticeOf(app));
+    // Nobody has confirmed a region, so nothing goes out.
+    try std.testing.expect(app.needsRegion() and app.saved.regionSince(app.start) == null);
+    renderBoth(app);
+    // Your Name.
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .esc }, .{ .named = .down }, .{ .named = .down }, .{ .named = .enter } }) |key| tap(app, key, false);
+    tapText(app, "ada");
+    tap(app, .{ .named = .enter }, false);
+    try std.testing.expectEqualStrings("ada", app.saved.name.get());
+    try std.testing.expectEqualStrings(settings_kept, noticeOf(app));
+    // Another channel, a region and only listening.
+    _ = app.saved.add(saved_file.example("Project", 2));
+    app.channelsChanged();
+    try std.testing.expectEqualStrings(settings_kept, noticeOf(app));
+    app.openChannel(channels.open_id);
+    app.chooseRegion(.new_zealand);
+    try std.testing.expectEqual(.new_zealand, app.link.?.region.?);
+    try std.testing.expectEqualStrings(old_region_stays, noticeOf(app));
+    app.listenIn(.europe);
+    try std.testing.expectEqualStrings(listens_once, noticeOf(app));
+    try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(0o600), .{});
+    app.channelsChanged();
+    var after_buffer: [4096]u8 = undefined;
+    try std.testing.expectEqualStrings(before, try directory.dir.readFile(io, "messages.conf", &after_buffer));
+    // The next start has them.
+    setUpPair(.{}, 0x4e71);
+    app.openSettings(.{ .io = io, .path = path });
+    app.joinAll();
+    try std.testing.expectEqualStrings("Grace", app.saved.name.get());
+    try std.testing.expectEqual(1, app.saved.count);
+    app.channelsChanged();
+    try std.testing.expectEqual(null, app.notice);
 }
 
 test "a region that can't be saved doesn't leave the permission for the one before" {

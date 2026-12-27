@@ -57,6 +57,7 @@ var problem_buffer: [200]u8 = undefined;
 
 const unknown_radio = "QUBIX_MESSAGES_RADIO is lora or sub-ghz. With another word no radio is used.";
 const unknown_region = "QUBIX_LORA_REGION is north-america, europe or australia. With another word nothing is sent.";
+const unreadable_settings = "The settings of Messages can't be read. It saves nothing over them, and has no channels, name or region until it can.";
 
 /// The radio that the environment asks for, or null when it leaves the choice to the app. A word that isn't a radio is an error:
 /// whoever writes one wants one radio, and the app could switch the power of the other one on.
@@ -252,6 +253,7 @@ fn checkOfficial(io: std.Io, out: kit.caps.Check, region: ?airtime.Region) void 
 fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Environ.Map, path: [:0]const u8, kept: ?airtime.Region) void {
     const programs = environment.get("PATH") orelse "";
     const asked = regionFor(environment, kept);
+    if (messages.file.is_unreadable) out.line("settings", "{s}", .{unreadable_settings});
     if (std.meta.isError(asked)) out.line("region", "{s}", .{unknown_region});
     const chosen = asked catch null;
     // This only receives, so without a region it listens somewhere.
@@ -319,6 +321,7 @@ fn relay(init: std.process.Init, path: [:0]const u8, id: u16, seed: u64) !void {
     const regions = regionsFor(environment, &messages.saved, start, simulation != null) catch return lines.say("problem {s}", .{unknown_region});
     var options: links.Options = .{ .kind = wanted orelse .lora, .region = regions.sends_in, .listens_in = regions.listens_in, .seed = seed };
     // A game with one player who can only listen makes no sense, so the radio stays off.
+    if (options.region == null and messages.file.is_unreadable) return lines.say("problem {s}", .{unreadable_settings});
     if (options.region == null) return lines.say("problem Open Messages first and confirm your region. It asks after each start of the device.", .{});
     defer power.off();
     var state_buffer: [std.fs.max_path_bytes]u8 = undefined;
@@ -348,8 +351,7 @@ pub fn main(init: std.process.Init) !void {
     const id: u16 = @truncate(seed | 1);
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const simulation = environment.get("QUBIX_LORA_SIM");
-    messages.file = .{ .io = init.io, .path = kit.paths.config(environment, saved.fileName(simulation != null), &path_buffer) };
-    messages.saved = messages.file.load();
+    messages.openSettings(.{ .io = init.io, .path = kit.paths.config(environment, saved.fileName(simulation != null), &path_buffer) });
     messages.saved.useUserName(environment.get("USER") orelse environment.get("LOGNAME") orelse environment.get("USERNAME") orelse "");
 
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);

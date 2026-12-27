@@ -140,15 +140,32 @@ pub fn fileName(is_simulated: bool) []const u8 {
 pub const File = struct {
     io: std.Io = undefined,
     path: ?[]const u8 = null,
+    /// The file is there, but the app could not read it when it opened. What the app has then are not the user's settings, so
+    /// they never replace the file.
+    is_unreadable: bool = false,
 
-    pub fn load(self: File) Saved {
-        var buffer: [max_file_size]u8 = undefined;
+    /// What the file has now. Without a file there are no settings yet.
+    pub fn read(self: File) !Saved {
+        // One more than there may be, to tell a file that is too long.
+        var buffer: [max_file_size + 1]u8 = undefined;
         defer std.crypto.secureZero(u8, &buffer);
-        return .parse(std.Io.Dir.cwd().readFile(self.io, self.path orelse return .{}, &buffer) catch return .{});
+        const text = std.Io.Dir.cwd().readFile(self.io, self.path orelse return .{}, &buffer) catch |err| return if (err == error.FileNotFound) .{} else err;
+        return if (text.len > max_file_size) error.FileTooBig else .parse(text);
+    }
+
+    /// The settings that the app starts with.
+    pub fn load(self: *File) Saved {
+        self.is_unreadable = false;
+        return self.read() catch |err| {
+            std.log.info("the settings can't be read: {t}", .{err});
+            self.is_unreadable = true;
+            return .{};
+        };
     }
 
     /// Writes the file whole or not at all, for the user's eyes only.
     pub fn save(self: File, saved: *const Saved) !void {
+        if (self.is_unreadable) return error.Unreadable;
         var buffer: [max_file_size]u8 = undefined;
         defer std.crypto.secureZero(u8, &buffer);
         var out: std.Io.Writer = .fixed(&buffer);
@@ -180,7 +197,7 @@ pub const File = struct {
             // The same ends of a line as in `parse`.
             start = (std.mem.indexOfAnyPos(u8, text, start, "\r\n") orelse text.len) + 1;
         }
-        if (self.load().confirmed != null) return error.StillThere;
+        if ((try self.read()).confirmed != null) return error.StillThere;
     }
 };
 
@@ -219,7 +236,7 @@ test "region, name and channels come back from the file, which only the user can
     const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
     const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "qubix", "messages.conf" });
     defer std.testing.allocator.free(path);
-    const file: File = .{ .io = io, .path = path };
+    var file: File = .{ .io = io, .path = path };
     try std.testing.expectEqual(0, file.load().count);
     var saved: Saved = .{ .region = .europe, .confirmed = @splat('a'), .name = .init("Ada 2"), .has_chosen_name = true };
     for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
@@ -254,7 +271,7 @@ test "the permission can be taken out of a file, which keeps the rest" {
     const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
     const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "messages.conf" });
     defer std.testing.allocator.free(path);
-    const file: File = .{ .io = io, .path = path };
+    var file: File = .{ .io = io, .path = path };
     try file.withdraw();
     var saved: Saved = .{ .region = .europe, .confirmed = @splat('a') };
     _ = saved.add(example("confirmed x", 1));
@@ -297,12 +314,53 @@ test "a private channel that is called Public says that it is private" {
     for ([_][]const u8{ "Public", "PUBLIC", " public " }) |name| try std.testing.expect(Saved.isReserved(name));
 }
 
+test "settings that can't be read are neither lost nor replaced, and without a file they start empty" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path});
+    var file: File = .{ .io = io, .path = path };
+    // There is no file at the first start, so the settings are saved.
+    var first = file.load();
+    try std.testing.expect(!file.is_unreadable);
+    try std.testing.expect(first.add(example("Friends", 1)));
+    try file.save(&first);
+    const long: [max_file_size]u8 = @splat('#');
+    for ([_]enum { forbidden, too_long }{ .forbidden, .too_long }) |reason| {
+        var buffer: [2 * max_file_size]u8 = undefined;
+        if (reason == .too_long) try directory.dir.writeFile(io, .{ .sub_path = "messages.conf", .data = long ++ "\nregion europe\n" });
+        const kept = try std.testing.allocator.dupe(u8, try directory.dir.readFile(io, "messages.conf", &buffer));
+        defer std.testing.allocator.free(kept);
+        if (reason == .forbidden) try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(0), .{});
+        // Nothing stops root.
+        if (reason == .forbidden) if (file.read()) |_| return error.SkipZigTest else |_| {};
+        var saved = file.load();
+        try std.testing.expect(file.is_unreadable);
+        try std.testing.expectEqual(0, saved.count);
+        saved.chooseName("Ada");
+        try std.testing.expectError(error.Unreadable, file.save(&saved));
+        try directory.dir.setFilePermissions(io, "messages.conf", .fromMode(0o600), .{});
+        // The app still has other settings than the file, although that can be read again.
+        try std.testing.expectError(error.Unreadable, file.save(&saved));
+        try std.testing.expectEqualStrings(kept, try directory.dir.readFile(io, "messages.conf", &buffer));
+        if (reason == .too_long) break;
+        // The next start has them all, and saves again.
+        saved = file.load();
+        try std.testing.expectEqualStrings("Friends", saved.joined[0].name.get());
+        saved.chooseName("Ada");
+        try file.save(&saved);
+        try std.testing.expectEqualStrings("Ada", file.load().name.get());
+        try std.testing.expectEqual(1, file.load().count);
+    }
+}
+
 test "a permission is withdrawn however the lines end" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var path_buffer: [128]u8 = undefined;
-    const file: File = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path}) };
+    var file: File = .{ .io = io, .path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/messages.conf", .{directory.sub_path}) };
     // Without a file there is none.
     try file.withdraw();
     const start: Start = @splat('b');
