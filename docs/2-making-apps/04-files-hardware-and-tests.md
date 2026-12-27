@@ -33,8 +33,8 @@ pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
 }
 ```
 
-In another language, make the new file so that it fails when the name is taken, give it the rights of the old one, and then rename it. The Christmas tree does this in Rust, in
-[settings.rs](../../apps/christmas-tree/src/settings.rs).
+In another language, make the new file so that it fails when the name is taken, and then rename it. The Christmas tree does this in Rust, in
+[settings.rs](../../apps/christmas-tree/src/settings.rs). It has nothing private to save. If your file may be private, make the new one with its rights.
 
 **Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed
 apps:
