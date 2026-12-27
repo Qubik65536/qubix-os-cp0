@@ -24,6 +24,8 @@ function runChecks() {
     check(!['component', 'helper'].includes(entry.kind) || entry.api.length > 0, 'public names of ' + entry.name)
     check(entry.paths.length === 4 && entry.paths.every((path) => path.includes('/src/demos/')), 'sources of ' + entry.name)
   }
+  for (const name of ['width', 'height']) check(kitFile(name) === 'kit/canvas.zig', 'the source of ' + name)
+  check(kitFile('tickInterval') === 'kit/app.zig' && kitFile('widthOf') === 'kit/kit.zig', 'the sources of other names')
   check(entries[named('List')].paths[3].endsWith('/list_screen.ml'), "OCaml's List is list_screen.ml")
 
   for (const [query, name] of [

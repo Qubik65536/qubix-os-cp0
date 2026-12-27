@@ -12,14 +12,14 @@ const kitFiles = [
   [/^(Justify|Align)/, 'kit/ui/element.zig'],
   [/^TextField/, 'kit/text_field.zig'],
   [/^(KeyEvent|NamedKey)/, 'kit/event.zig'],
-  [/^(Canvas|Color|Rect)/, 'kit/canvas.zig'],
+  [/^(Canvas|Color|Rect|(width|height)$)/, 'kit/canvas.zig'],
   [/^(Theme|BuiltInTheme|Role)/, 'kit/theme.zig'],
   [/^Date/, 'kit/date.zig'],
   [/^(draw|PageIndicator|Hint$)/, 'kit/widgets.zig'],
   [/^Icon/, 'kit/icon.zig'],
   [/^(mono|small|clock|Font)$/, 'kit/font.zig'],
   [/^wallpaper/, 'kit/wallpaper.zig'],
-  [/^(Context|run|handleKey|view|tick|tickInterval|width|height)/, 'kit/app.zig'],
+  [/^(Context|run|handleKey|view|tick|tickInterval)/, 'kit/app.zig'],
 ]
 
 function kitFile(name) {
