@@ -163,7 +163,8 @@ script move the folder, so Home never finds half an app. If the test copy starte
 
 **The Swap.** On the computer and on the device, a version that is there moves to a folder beside the apps first, `.qubix-install`, and the new one then
 moves to its place. If the second move fails, the first is taken back. If the command dies in between, the next one finds the old
-version there and puts it back if its place is empty. If the app is there, the old version goes. If something else is there, it waits. A lock lets one command at a time do this. [installed.ml](../../../scripts/qubix/lib/installed.ml) does it on the computer.
+version there and puts it back if its place is empty. If the [complete](15-how-apps-run.md#where-installed-apps-are) app is there, the old version goes. If a damaged one or
+something else is there, it waits, and the command says so. A new version is checked in the same way before the old one moves. A lock lets one command at a time do this. [installed.ml](../../../scripts/qubix/lib/installed.ml) does it on the computer.
 There, `QUBIX_APPS` can name several apps folders side by side, which share this one. So the file `for-<name>` has the name of the folder that an old version is
 from, and only a command for that folder touches it. An old version without this file is from an older command. It stays, and the command names it.
 

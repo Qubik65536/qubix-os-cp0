@@ -55,16 +55,25 @@ alone() {
   exec 9<"$work/lock"
   flock 9
 }
-# What is at the place of an app: free, link, app, or foreign for anything else. A link isn't followed.
+# Whether the app.conf in the folder $1 is that of the app $2.
+is_of() {
+  [ -f "$1/app.conf" ] && [ ! -L "$1/app.conf" ] &&
+    [ "$(sed -n 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*//p' "$1/app.conf" | sed 's/[[:space:]]*$//;q')" = "$2" ]
+}
+# Whether Home can start it, as in installed.ml: an app.conf of up to 2,048 bytes, and a program that isn't empty and may be run.
+is_complete() {
+  [ "$(wc -c <"$1/app.conf")" -le 2048 ] && [ -n "$(find "$1/app" -prune -type f -size +0c -perm -100 2>/dev/null)" ]
+}
+# What is at the place of an app: free, link, app, damaged, or foreign for anything else. A link isn't followed.
 place() {
-  conf="$apps/$1/app.conf"
   if [ -L "$apps/$1" ]; then echo link
   elif [ ! -e "$apps/$1" ]; then echo free
-  elif [ -f "$conf" ] && [ ! -L "$conf" ] && [ "$(sed -n 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*//p' "$conf" | sed 's/[[:space:]]*$//;q')" = "$1" ]; then echo app
-  else echo foreign; fi
+  elif ! is_of "$apps/$1" "$1"; then echo foreign
+  elif is_complete "$apps/$1"; then echo app
+  else echo damaged; fi
 }
 # Finishes what an interrupted command left. A version that was being replaced comes back if its place is empty, and goes
-# if the app is there. If something else has the place, it waits. Only one apps folder is beside this one here, so its
+# if the complete app is there. If something else or a damaged app has the place, it waits. Only one apps folder is beside this one here, so its
 # versions can't be from another.
 repair() {
   for old in "$work"/old-*; do
@@ -73,6 +82,7 @@ repair() {
     case "$(place "$name")" in
     free) mv "$old" "$apps/$name" && echo "The last change of $name was interrupted. The version from before is back." >&2 ;;
     app) rm -rf "$old" ;;
+    damaged) echo "The last change of $name was interrupted, and the version from before waits in $old, as the one in $apps is damaged. ./qubix uninstall --device $name takes that one away and puts this one back." >&2 ;;
     *) echo "The last change of $name was interrupted, and the version from before waits in $old, as something else is at $apps/$name." >&2 ;;
     esac
   done
@@ -155,13 +165,20 @@ add)
   if [ "$before" = foreign ]; then discard; echo "foreign $apps/$2"; exit 0; fi
   # The new version is whole before the old one moves, and the old one comes back if the new one can't move in.
   there="$apps/$2" old="$work/old-$2"
-  # Another version that waits must not be lost, nor take this one into itself.
-  if [ -e "$old" ] || [ -L "$old" ]; then discard; echo "waiting $old"; exit 0; fi
-  if [ -s "$incoming/app" ] && [ -f "$incoming/app.conf" ] &&
+  aside=$old
+  # Another version that waits must not be lost, nor take this one into itself. If it waits because this place has a damaged
+  # one, it stays until the new one is there.
+  if [ -e "$old" ] || [ -L "$old" ]; then
+    if [ "$before" != damaged ]; then discard; echo "waiting $old"; exit 0; fi
+    aside="$work/gone-$2"
+  fi
+  if [ -f "$incoming/app" ] && [ -f "$incoming/app.conf" ] &&
     chown -R "$user:" "$incoming" && chmod -R go-w "$incoming" && chmod 755 "$incoming" "$incoming/app" &&
-    { [ "$before" = free ] || mv "$there" "$old"; } && mv "$incoming" "$there"; then
-    rm -rf "$old"
+    is_of "$incoming" "$2" && is_complete "$incoming" && [ "$(place "$2")" = "$before" ] &&
+    { [ "$before" = free ] || mv "$there" "$aside"; } && mv "$incoming" "$there"; then
+    rm -rf "$old" "$aside"
   else
+    if [ "$aside" != "$old" ] && [ -e "$aside" ] && [ ! -e "$there" ]; then mv "$aside" "$there"; fi
     repair
     discard
     echo failed
@@ -178,6 +195,7 @@ remove)
   free) echo missing ;;
   link) rm "$apps/$2" && echo "link $target" ;;
   app) mv "$apps/$2" "$work/gone-$2" && rm -rf "$work/gone-$2" && echo "removed $target" ;;
+  damaged) mv "$apps/$2" "$work/gone-$2" && rm -rf "$work/gone-$2" && repair && echo "removed $target" ;;
   *) echo "foreign $apps/$2" ;;
   esac
   ;;
@@ -185,7 +203,11 @@ apps)
   if [ -d "$work" ]; then alone; repair; fi
   echo "$target $apps"
   for app in "$apps"/*; do
-    if [ ! -L "$app" ] && [ -f "$app/app.conf" ] && [ -f "$app/app" ]; then basename "$app"; fi
+    name=${app##*/}
+    case "$(place "$name")" in
+    app) echo "$name" ;;
+    damaged) echo "$name is damaged, so Home leaves it out. Install it again, or take it away with ./qubix uninstall --device $name." >&2 ;;
+    esac
   done
   ;;
 log)

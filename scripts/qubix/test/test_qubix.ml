@@ -825,6 +825,41 @@ let device_apps () =
   is "the app is there already" "[pet]" (installed ());
   nothing_left "so the version from before goes";
 
+  (* A damaged version with the name of the app never costs the one that waits. *)
+  let program_there = at (there @ [ "app" ]) in
+  List.iter
+    (fun (what, damage) ->
+      let damaged_beside () =
+        Unix.rename (at there) (at (work @ [ "old-pet" ]));
+        Files.make_folder (at there);
+        Files.write (at (there @ [ "app.conf" ])) "name = pet\n";
+        Files.write program_there "damaged";
+        Unix.chmod program_there 0o755;
+        damage ()
+      in
+      let waits label = check (what ^ ": " ^ label) (Files.read (at (work @ [ "old-pet"; "app" ])) = "old" && names work = [ "lock"; "old-pet" ]) in
+      damaged_beside ();
+      is what "[]" (installed ());
+      waits "the version from before waits";
+      is what "Uninstalled pet from the device" (Device.uninstall "pet");
+      is what "[pet]" (installed ());
+      check (what ^ ": it is back") (Files.read program_there = "old");
+      damaged_beside ();
+      Files.write (at [ "stuck" ]) "";
+      is what "error: The device couldn't put pet in its place" (install "pet");
+      waits "it waits after an install that fails";
+      Sys.remove (at [ "stuck" ]);
+      is (what ^ ": installing repairs it") "Installed pet on the device" (install "pet");
+      check (what ^ ": the new one is there") (Files.read program_there = "new\n");
+      nothing_left (what ^ ": and nothing waits");
+      Files.write program_there "old")
+    [
+      ("no program", fun () -> Sys.remove program_there); ("a folder in its place", fun () -> Sys.remove program_there; Files.make_folder program_there);
+      ("an empty program", fun () -> Files.write program_there ""); ("a program that may not run", fun () -> Unix.chmod program_there 0o644);
+      ("a link in its place", fun () -> Sys.remove program_there; Unix.symlink "/bin/sh" program_there);
+      ("a long app.conf", fun () -> Files.write (at (there @ [ "app.conf" ])) ("name = pet\n#" ^ String.make 2048 'x'));
+    ];
+
   (* Something else has the place of a version that waits. *)
   let apps_there = List.rev (List.tl (List.rev there)) in
   Unix.rename (at there) (at (work @ [ "old-pet" ]));
@@ -954,6 +989,7 @@ let emulator_apps () =
   in
   let version name text into =
     Files.write (Filename.concat into Installed.program) text;
+    Unix.chmod (Filename.concat into Installed.program) 0o755;
     Files.write (Filename.concat into "app.conf") ("name = " ^ name ^ "\n")
   in
   let install ?rename name text = Installed.replace ?rename name (version name text) in
@@ -1022,6 +1058,52 @@ let emulator_apps () =
   put [ ".qubix-install"; "for-pet" ] "apps";
   put [ ".qubix-install"; "old-pet"; Installed.program ] "one";
   check "one that was replaced goes" (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+
+  (* A damaged version, which has the name of the app but can't be started, never costs the one that waits. *)
+  let without_program into = Files.remove (Filename.concat into Installed.program) in
+  let damages =
+    [
+      ("no program", without_program); ("a folder in its place", fun into -> without_program into; Files.make_folder (Filename.concat into Installed.program));
+      ("an empty program", fun into -> Files.write (Filename.concat into Installed.program) "");
+      ("a long app.conf", fun into -> Files.write (Filename.concat into "app.conf") ("name = pet\n#" ^ String.make 2048 'x'));
+    ]
+    @ if Sys.win32 then [] else
+      [
+        ("a link in its place", fun into -> without_program into; Unix.symlink (at [ "apps"; "tree"; Installed.program ]) (Filename.concat into Installed.program));
+        ("a program that may not run", fun into -> Unix.chmod (Filename.concat into Installed.program) 0o644);
+      ]
+  in
+  List.iter
+    (fun (what, damage) ->
+      let damaged_beside () =
+        interrupted ();
+        Files.make_folder (at [ "apps"; "pet" ]);
+        version "pet" "damaged" (at [ "apps"; "pet" ]);
+        damage (at [ "apps"; "pet" ])
+      in
+      damaged_beside ();
+      check (what ^ ": it isn't listed") (Installed.apps () = (apps, [ "tree" ]));
+      waits (what ^ ": the version from before waits");
+      is what "It was damaged. The version from before is there now." (Installed.remove "pet");
+      check (what ^ ": it is back") (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+      damaged_beside ();
+      List.iter
+        (fun call ->
+          is what "The version from before is still there." (install ~rename:(failing call) "pet" "three");
+          waits (what ^ ": it waits after an install that fails"))
+        [ 1; 2 ];
+      is (what ^ ": installing repairs it") "" (install "pet" "two");
+      check (what ^ ": and one is left") (Installed.apps () = (apps, [ "pet"; "tree" ]) && program "pet" = "two" && left () = [ "lock" ]);
+      (* The new one has the same defect, or the one that is there has it and nothing waits. *)
+      is what "couldn't be installed: the new version isn't complete." (Installed.replace "pet" (fun into -> version "pet" "three" into; damage into));
+      check (what ^ ": the last one stays") (program "pet" = "two" && left () = [ "lock" ]);
+      damage (at [ "apps"; "pet" ]);
+      is what "Uninstalled pet." (Installed.remove "pet");
+      is what "" (install "pet" "two"))
+    damages;
+  is "a place that was taken meanwhile" "something else is at " (Installed.replace "late" (fun into -> version "late" "one" into; put [ "apps"; "late"; "notes.txt" ] "mine"));
+  check "what came stays" (Files.read (at [ "apps"; "late"; "notes.txt" ]) = "mine" && left () = [ "lock" ]);
+  Files.remove (at [ "apps"; "late" ]);
 
   (* A version without a note, from an older command: nobody knows its folder. *)
   Unix.rename (at [ "apps"; "pet" ]) (at [ ".qubix-install"; "old-pet" ]);

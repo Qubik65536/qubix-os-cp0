@@ -160,6 +160,10 @@ Uninstalled my-app.
 file is there, they say so and change nothing. If the app's folder is a link to a folder elsewhere, only the link goes, and never what it leads
 to. Home shows no app behind a link.
 
+**A damaged app.** Home leaves out an app that it can't start: its program is missing, is empty or may not be run, or its `app.conf` is longer than 2,048 bytes.
+`apps` doesn't list it either, but says that it is damaged and why. Install it again to repair it, or uninstall it. If a version from before an interrupted
+install still waits, it stays until the new one is complete, and `uninstall` brings it back.
+
 **On the device,** add `--device`. Qubix OS must be there already: see
 [Install Qubix OS](../1-using-qubix-os/1-install.md). This sends only your app, and stops neither Qubix OS nor
 the app that you have open there.
