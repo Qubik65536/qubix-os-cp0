@@ -67,6 +67,8 @@ A **draft** covers what goes wrong. It is the same file in the state folder of t
 - **While it records,** GPS writes the draft every 5 minutes. A crash or a power cut costs what came after the last one.
 - **When `~/tracks` can't be written,** GPS writes the draft at once. The track stays on the screen until it is saved or discarded.
 - **At the next start,** GPS moves its drafts to `~/tracks` and says so. A draft that can't go there stays.
+- **A draft is locked** while its GPS runs. The lock ends with the process, so another GPS that starts leaves the draft of a running one alone. A state folder that knows no locks keeps its
+  drafts, and GPS says so. One where nothing can be deleted keeps them too, so that a track isn't saved again at each start.
 - **Each recording has its own draft.** When the name is taken by a draft that still waits, the new one gets `-2`, and so on up to `-99`.
 
 ### In the Background

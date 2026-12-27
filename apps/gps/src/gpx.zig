@@ -5,6 +5,7 @@
 //!
 //! A draft is the same file in the state folder of the app, for a track that isn't in ~/tracks yet.
 //! What a crash, or a folder that couldn't be written, leaves there is moved by the next start.
+//! The app that still needs a draft has it locked, and the lock ends with the program.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -16,6 +17,8 @@ const Track = tracks.Track;
 pub const folder_name = "tracks";
 /// The user alone reads and writes a track.
 const private: std.Io.File.Permissions = if (builtin.os.tag == .windows) .default_file else .fromMode(0o600);
+/// Windows can't rename a file that is still open, and GPS has no receiver there.
+const has_locks = builtin.os.tag != .windows;
 /// The name of a track without the number of a second one.
 const name_length = "track-20261219-120000.gpx".len;
 const Name = [name_length]u8;
@@ -119,8 +122,14 @@ fn numbered(wanted: *const Name, number: usize, buffer: []u8) ![]const u8 {
 fn wantedOf(name: []const u8) ?Name {
     if (name.len < name_length or name.len > max_name) return null;
     const stem = name_length - ".gpx".len;
-    if (!std.mem.startsWith(u8, name, "track-") or !std.mem.endsWith(u8, name, ".gpx")) return null;
-    if (name.len > name_length and name[stem] != '-') return null;
+    if (!std.mem.endsWith(u8, name, ".gpx")) return null;
+    for (name[0..stem], "track-00000000-000000") |character, wanted| {
+        if (if (wanted == '0') !std.ascii.isDigit(character) else character != wanted) return null;
+    }
+    if (name.len > name_length) {
+        const number = name[stem .. name.len - ".gpx".len];
+        if (number.len < 2 or number[0] != '-' or std.mem.indexOfNone(u8, number[1..], "0123456789") != null) return null;
+    }
     return (name[0..stem] ++ ".gpx").*;
 }
 
@@ -130,18 +139,40 @@ pub const Draft = struct {
     name: [max_name]u8 = undefined,
     /// 0 until the recording has a draft.
     length: usize = 0,
+    /// The newest draft, open and locked, so that no other start takes it for one that a crash left.
+    file: ?std.Io.File = null,
 
     /// Writes the track to the file `name`. Its first draft takes no name that is in use.
-    fn writeTo(self: *const Draft, io: std.Io, folder: std.Io.Dir, name: []const u8, track: *const Track) !void {
+    fn writeTo(self: *Draft, io: std.Io, folder: std.Io.Dir, name: []const u8, track: *const Track) !void {
         const is_first = self.length == 0;
-        var file = try folder.createFileAtomic(io, name, .{ .permissions = private, .replace = !is_first });
+        // With a name of its own until it is whole, also the first one: linking would close it, and that ends its lock.
+        var file = try folder.createFileAtomic(io, name, .{ .permissions = private, .replace = true });
         defer file.deinit(io);
         var buffer: [4096]u8 = undefined;
         var writer = file.file.writer(io, &buffer);
         write(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
         writer.interface.flush() catch return writer.err orelse error.WriteFailed;
         try file.file.sync(io);
-        if (is_first) try file.link(io) else try file.replace(io);
+        // Before it gets its name, so that nobody sees it without its lock.
+        if (has_locks) {
+            _ = file.file.tryLock(io, .exclusive) catch false;
+            file.file_open = false;
+        }
+        const whole = file.file;
+        errdefer if (has_locks) whole.close(io);
+        if (is_first) file.link(io) catch |err| switch (err) {
+            // The file system can't do that in one step. `keep` has looked whether the name is free.
+            error.OperationUnsupported => try file.replace(io),
+            else => return err,
+        } else try file.replace(io);
+        self.letGo(io);
+        if (has_locks) self.file = whole;
+    }
+
+    /// Ends the lock. A draft that is still there is moved by the next start.
+    pub fn letGo(self: *Draft, io: std.Io) void {
+        if (self.file) |file| file.close(io);
+        self.file = null;
     }
 
     /// Keeps a track in the folder of the drafts, in place of its last draft once the new one is whole.
@@ -166,6 +197,8 @@ pub const Draft = struct {
 
     /// Deletes the draft of a track that is saved or discarded, and no other one.
     pub fn delete(self: *Draft, io: std.Io, drafts: []const u8) void {
+        // The lock goes last, so that no other start saves the draft meanwhile.
+        defer self.letGo(io);
         if (self.length == 0) return;
         defer self.length = 0;
         var folder = std.Io.Dir.cwd().openDir(io, drafts, .{}) catch return;
@@ -185,8 +218,17 @@ pub const Recovered = struct {
     problem: ?anyerror = null,
 };
 
-/// Moves the drafts to ~/tracks. One that can't go there stays a draft. The name of the last one
-/// that was saved is at the start of the buffer.
+/// Whether nobody needs the draft `name` any more, which is open as `draft`. It then is locked until it is closed.
+fn isLeft(io: std.Io, folder: std.Io.Dir, name: []const u8, draft: std.Io.File) !bool {
+    if (!has_locks) return true;
+    if (!try draft.tryLock(io, .exclusive)) return false;
+    // Whoever had the lock may have replaced or deleted the draft before letting go.
+    const named = folder.statFile(io, name, .{ .follow_symlinks = false }) catch return false;
+    return (try draft.stat(io)).inode == named.inode;
+}
+
+/// Moves the drafts that nobody needs any more to ~/tracks. One that can't go there stays a draft. The
+/// name of the last one that was saved is at the start of the buffer.
 pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[48]u8) Recovered {
     var result: Recovered = .{};
     var folder = std.Io.Dir.cwd().openDir(io, drafts, .{ .iterate = true }) catch return result;
@@ -205,8 +247,18 @@ pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[
     for (names[0..count], lengths[0..count]) |*buffer_of_name, length| {
         const name = buffer_of_name[0..length];
         const wanted = wantedOf(name).?;
-        const draft = folder.openFile(io, name, .{}) catch continue;
+        const draft = folder.openFile(io, name, .{ .follow_symlinks = false }) catch continue;
         defer draft.close(io);
+        const is_left = isLeft(io, folder, name, draft) catch |err| {
+            result.problem = err;
+            continue;
+        };
+        if (!is_left) continue;
+        // A draft that can't be deleted would become one more track at each start.
+        if (has_locks) folder.access(io, ".", .{ .write = true }) catch {
+            result.problem = error.DraftStays;
+            continue;
+        };
         var buffer: [4096]u8 = undefined;
         var reader = draft.reader(io, &buffer);
         _ = saveWith(copyBytes, io, home, &wanted, &reader.interface, name_buffer) catch |err| {
@@ -227,6 +279,8 @@ pub fn reason(err: anyerror) []const u8 {
         error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
         error.PathAlreadyExists => "All its names are taken.",
         error.NotDir => "~/tracks is no folder.",
+        error.DraftStays => "Its draft can't be deleted.",
+        error.FileLocksUnsupported => "It is in ~/.local/state/qubix/gps.",
         else => "~/tracks can't be written.",
     };
 }
@@ -328,6 +382,7 @@ test "a draft goes to the tracks at the next start, or stays a draft" {
     try own.keep(io, drafts, started, &test_track);
     test_track.add(0.0002, 0.0001, 120, 5, 43_201, null);
     try own.keep(io, drafts, started, &test_track);
+    own.letGo(io);
     const draft_path = "state/gps/track-20261219-130000.gpx";
     if (builtin.os.tag != .windows) try std.testing.expectEqual(0o600, (try home.dir.statFile(io, draft_path, .{})).permissions.toMode() & 0o777);
     // A file has the name of the folder, so there is nowhere to put the track.
@@ -376,11 +431,79 @@ test "two recordings of the same second have two drafts, and both become tracks"
     second = .{};
     try second.keep(io, drafts, started, &test_track);
     try home.dir.writeFile(io, .{ .sub_path = "state/gps/track-of-another-kind-here.gpx", .data = "mine" });
+    first.letGo(io);
+    second.letGo(io);
     var name_buffer: [48]u8 = undefined;
     try std.testing.expectEqual(Recovered{ .saved = 2 }, recover(io, drafts, home_path, &name_buffer));
     var total: usize = 0;
     for ([_][]const u8{ "tracks/track-20261219-130000.gpx", "tracks/track-20261219-130000-2.gpx" }) |path| total += try readBack(try home.dir.readFile(io, path, &test_text), &points);
     try std.testing.expectEqual(3, total);
+}
+
+test "a draft that another GPS still writes is no crash" {
+    if (!has_locks) return error.SkipZigTest;
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var drafts_buffer: [1100]u8 = undefined;
+    const drafts = try std.fmt.bufPrint(&drafts_buffer, "{s}/state/gps", .{home_path});
+    const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
+    const draft_path = "state/gps/track-20261219-130000.gpx";
+    var name_buffer: [48]u8 = undefined;
+    var live: Draft = .{};
+    test_track = .{};
+    // From its first draft on, and after each new one.
+    for (0..3) |second| {
+        test_track.add(0.0001, 0.0001, 120, 5, 43_200 + @as(f64, @floatFromInt(second)), null);
+        try live.keep(io, drafts, started, &test_track);
+        try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+        _ = try home.dir.statFile(io, draft_path, .{});
+    }
+    // Another recording of the same second doesn't get its name either.
+    var second: Draft = .{};
+    try second.keep(io, drafts, started, &test_track);
+    try std.testing.expectEqualStrings("track-20261219-130000-2.gpx", second.name[0..second.length]);
+    live.delete(io, drafts);
+    try std.testing.expectError(error.FileNotFound, home.dir.statFile(io, draft_path, .{}));
+    try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+    try std.testing.expectError(error.FileNotFound, home.dir.statFile(io, "tracks", .{}));
+    // Its program is gone, and the lock with it.
+    second.letGo(io);
+    try std.testing.expectEqual(Recovered{ .saved = 1 }, recover(io, drafts, home_path, &name_buffer));
+    try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+}
+
+test "a draft that can't be deleted isn't saved again at each start" {
+    if (!has_locks) return error.SkipZigTest;
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var drafts_buffer: [1100]u8 = undefined;
+    const drafts = try std.fmt.bufPrint(&drafts_buffer, "{s}/state", .{home_path});
+    try home.dir.createDirPath(io, "state");
+    try home.dir.writeFile(io, .{ .sub_path = "state/track-20261219-130000.gpx", .data = "a track" });
+    // Files of others in the same folder stay as they are.
+    for ([_][]const u8{ "track-2026121x-130000.gpx", "track-20261219-130000-.gpx", "track-20261219-130000-x.gpx" }) |name| {
+        try std.testing.expectEqual(null, wantedOf(name));
+    }
+    try home.dir.setFilePermissions(io, "state", @fromBackingInt(0o555), .{});
+    defer home.dir.setFilePermissions(io, "state", .default_dir, .{}) catch {};
+    // Root writes anyway, so the test means nothing there.
+    if (home.dir.createFile(io, "state/probe", .{})) |probe| {
+        probe.close(io);
+        return error.SkipZigTest;
+    } else |_| {}
+    var name_buffer: [48]u8 = undefined;
+    for (0..2) |_| {
+        const stays = recover(io, drafts, home_path, &name_buffer);
+        try std.testing.expectEqual(0, stays.saved);
+        try std.testing.expectEqualStrings("Its draft can't be deleted.", reason(stays.problem.?));
+    }
+    try std.testing.expectError(error.FileNotFound, home.dir.statFile(io, "tracks", .{}));
 }
 
 fn writeHalf(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!void {

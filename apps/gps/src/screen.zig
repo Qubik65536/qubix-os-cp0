@@ -374,6 +374,7 @@ pub const Gps = struct {
         self.track = .{};
         self.elapsed_ms = 0;
         self.since_draft_ms = 0;
+        self.draft.letGo(self.io);
         self.draft = .{};
         self.started_s = self.now();
         self.recording = true;
@@ -420,6 +421,8 @@ pub const Gps = struct {
     /// Before the app ends, whoever ends it: a track that isn't saved is, or stays as a draft.
     pub fn close(self: *Gps) void {
         if (self.recording) self.stopRecording() else if (self.unsaved) self.save();
+        // From here on the next start may move the draft.
+        self.draft.letGo(self.io);
         self.closePort();
     }
 
