@@ -311,6 +311,10 @@ impl Match {
         let (title, sentence) = match &status {
             Status::Opening => ("Two Devices", "Connecting."),
             Status::Waiting => ("Two Devices", "Waiting for the other player."),
+            // Two different caps can't hear each other, and no device can tell.
+            Status::NoAnswer if self.duo.has_radio() => {
+                ("No Answer", "Nobody has answered. Is a game hosted there, with the same cap as here?")
+            }
             Status::NoAnswer => ("No Answer", "Nobody has answered. Is a game hosted there?"),
             Status::Closed(why) => ("The Game Has Ended", why.as_str()),
             _ => ("Two Devices", "Asking to join."),

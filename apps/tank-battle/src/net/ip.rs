@@ -23,6 +23,9 @@ const MOST_AT_ONCE: usize = 64;
 const MAX_FOUND: usize = 8;
 /// A host that hasn't answered so many questions in a row leaves the list. There is one a second, and Wi-Fi loses some.
 const MOST_MISSED: u32 = 6;
+/// Nothing could be sent for so long, and it isn't a moment without Wi-Fi any more. It is shorter than the time after
+/// which the other player counts as gone, so that the reason is the right one.
+const BLOCKED: Duration = Duration::from_secs(5);
 /// So long a program may take, and so much it may say.
 const PROGRAM_TIME: Duration = Duration::from_secs(5);
 const MOST_OUTPUT: u64 = 1 << 18;
@@ -172,9 +175,22 @@ impl Addresses {
 
 fn parts(typed: &str) -> Result<(&str, u16), String> {
     match typed.rsplit_once(':') {
-        Some((name, port)) => Ok((name, port.parse().map_err(|_| format!("{port} is no port."))?)),
+        // A socket of this device may ask for port 0 to get a free one, but nobody waits there.
+        Some((name, port)) => match port.parse() {
+            Ok(number) if number != 0 => Ok((name, number)),
+            _ => Err(format!("{port} is no port.")),
+        },
         None => Ok((typed, PORT)),
     }
+}
+
+/// Why nothing can be reached with what the player typed, as far as the text alone says it.
+pub fn check(typed: &str) -> Result<(), String> {
+    let (name, _) = parts(typed)?;
+    if name.is_empty() {
+        return Err("The name or the address before the port is missing.".into());
+    }
+    Ok(())
 }
 
 /// An address that the player typed in numbers. It needs no lookup.
@@ -284,10 +300,29 @@ impl Search {
     }
 }
 
+/// Whether sending works again soon by itself: the buffer is full, or the other device has said that nobody waits there.
+fn is_passing(error: &std::io::Error) -> bool {
+    /// ENOBUFS, which has no kind of its own, on Linux and on macOS.
+    const FULL: [i32; 2] = [105, 55];
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::ConnectionRefused)
+        || error.raw_os_error().is_some_and(|number| FULL.contains(&number))
+}
+
+fn sentence(error: &std::io::Error) -> String {
+    match error.kind() {
+        ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable | ErrorKind::NetworkDown => {
+            "This device has no way to the other one. Settings has Wi-Fi.".into()
+        }
+        _ => format!("This device can't send to that address: {error}."),
+    }
+}
+
 pub struct Ip {
     socket: UdpSocket,
     /// The other player. A host has none until someone joins.
     other: Option<SocketAddr>,
+    /// Since when nothing could be sent, and why.
+    blocked: Option<(Instant, String)>,
     /// What a host answers to those who look for one.
     here: Option<Vec<u8>>,
     last_answer: Option<Instant>,
@@ -295,6 +330,10 @@ pub struct Ip {
 }
 
 impl Ip {
+    fn on(socket: UdpSocket) -> Ip {
+        Ip { socket, other: None, blocked: None, here: None, last_answer: None, has_opened: false }
+    }
+
     /// Waits for a guest.
     pub fn host(here: &Packet) -> Result<Ip, String> {
         Ip::host_at((Ipv4Addr::UNSPECIFIED, PORT).into(), here)
@@ -306,7 +345,7 @@ impl Ip {
             ErrorKind::AddrInUse => "Another game on this device already waits for a player.".to_string(),
             _ => format!("This device can't wait for a player: {error}."),
         })?;
-        Ok(Ip { socket, other: None, here: Some(here.encode()), last_answer: None, has_opened: false })
+        Ok(Ip { here: Some(here.encode()), ..Ip::on(socket) })
     }
 
     /// Goes to a host.
@@ -314,7 +353,7 @@ impl Ip {
         let opened = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
             .and_then(|socket| socket.set_nonblocking(true).map(|()| socket));
         let socket = opened.map_err(|error| format!("The network can't be used: {error}."))?;
-        Ok(Ip { socket, other: Some(host), here: None, last_answer: None, has_opened: false })
+        Ok(Ip { other: Some(host), ..Ip::on(socket) })
     }
 }
 
@@ -324,9 +363,16 @@ impl Transport for Ip {
     }
 
     fn send(&mut self, bytes: &[u8]) -> bool {
-        // A packet that is lost, here or on the way, is made up for by the next one.
-        if let Some(other) = self.other {
-            let _ = self.socket.send_to(bytes, other);
+        // A packet that is lost, here or on the way, is made up for by the next one. Only when all are, something is wrong.
+        if let Some(to) = self.other {
+            match self.socket.send_to(bytes, to) {
+                Err(error) if !is_passing(&error) => {
+                    let since = self.blocked.take().map_or_else(Instant::now, |(since, _)| since);
+                    self.blocked = Some((since, sentence(&error)));
+                }
+                Err(_) => {}
+                Ok(_) => self.blocked = None,
+            }
         }
         true
     }
@@ -334,6 +380,9 @@ impl Transport for Ip {
     fn next(&mut self) -> Option<News> {
         if !std::mem::replace(&mut self.has_opened, true) {
             return Some(News::Open);
+        }
+        if self.blocked.as_ref().is_some_and(|(since, _)| since.elapsed() >= BLOCKED) {
+            return self.blocked.take().map(|(_, why)| News::Closed(why));
         }
         while let Some((packet, bytes, from)) = receive(&self.socket) {
             match (&packet, self.other, &self.here) {
@@ -398,16 +447,46 @@ pub mod tests {
         let mut stranger = Ip::join(address).unwrap();
         assert_eq!(guest.next(), Some(News::Open));
         guest.send(b"something else");
-        guest.send(&Packet::Join { token: 7 }.encode());
-        assert_eq!(soon(|| host.next()), News::Heard(Packet::Join { token: 7 }.encode()));
+        let join = |token: u16| Packet::Join { token };
+        guest.send(&join(7).encode());
+        assert_eq!(soon(|| host.next()), News::Heard(join(7).encode()));
         // Nobody else gets a word in.
-        stranger.send(&Packet::Join { token: 8 }.encode());
+        stranger.send(&join(8).encode());
         stranger.send(&Packet::Leave { session: 0 }.encode());
         let start = Packet::Start { token: 7, session: 1, setup: Setup { mode: Mode::Duel, map: 0, seed: 3 } };
         host.send(&start.encode());
         assert_eq!(soon(|| guest.next()), News::Heard(start.encode()));
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(host.next(), None);
+    }
+
+    #[test]
+    fn a_packet_that_never_leaves_this_device_is_said_and_a_moment_without_a_way_is_not() {
+        // Nobody may send to everyone without asking the system for it first, so this always fails here.
+        let mut guest = Ip::join((Ipv4Addr::BROADCAST, PORT).into()).unwrap();
+        assert_eq!(guest.next(), Some(News::Open));
+        guest.send(b"a packet");
+        assert!(guest.blocked.is_some());
+        assert_eq!(guest.next(), None);
+        guest.blocked.as_mut().unwrap().0 -= BLOCKED;
+        guest.send(b"a packet");
+        assert!(matches!(guest.next(), Some(News::Closed(why)) if why.contains("This device")));
+        // One that goes out ends it.
+        let (_host, address) = local_host();
+        guest.send(b"a packet");
+        guest.other = Some(address);
+        guest.send(b"a packet");
+        assert!(guest.blocked.is_none());
+        for (kind, passes) in [
+            (ErrorKind::WouldBlock, true),
+            (ErrorKind::Interrupted, true),
+            (ErrorKind::ConnectionRefused, true),
+            (ErrorKind::InvalidInput, false),
+            (ErrorKind::PermissionDenied, false),
+            (ErrorKind::NetworkUnreachable, false),
+        ] {
+            assert_eq!(is_passing(&kind.into()), passes);
+        }
     }
 
     #[test]
@@ -420,7 +499,11 @@ pub mod tests {
     fn an_address_has_a_name_or_numbers_and_maybe_a_port() {
         assert_eq!(resolve("192.0.2.7"), Ok("192.0.2.7:47655".parse().unwrap()));
         assert_eq!(resolve("192.0.2.7:4000"), Ok("192.0.2.7:4000".parse().unwrap()));
-        assert!(resolve("192.0.2.7:port").is_err());
+        for bad in ["192.0.2.7:port", "192.0.2.7:0", "ada:0", "192.0.2.7:65536", "192.0.2.7:", ":4000", ":"] {
+            assert!(check(bad).is_err() && in_numbers(bad).is_none(), "{bad}");
+        }
+        assert!(["ada", "ada:4000", "192.0.2.7", "192.0.2.7:1"].iter().all(|good| check(good).is_ok()));
+        assert!(resolve("192.0.2.7:port").is_err() && resolve("192.0.2.7:0").is_err());
         assert!(resolve("no-such-device.invalid").unwrap_err().contains("no-such-device.invalid"));
         assert_eq!(in_numbers("192.0.2.7:4000"), Some("192.0.2.7:4000".parse().unwrap()));
         assert!(["ada", "192.0.2.7:port", "192.0.2"].iter().all(|typed| in_numbers(typed).is_none()));

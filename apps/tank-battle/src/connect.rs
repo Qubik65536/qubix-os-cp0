@@ -24,6 +24,7 @@ const LOOK_MS: u32 = 100;
 /// Nobody waits longer than this for the address of a name.
 const NAME_MS: u32 = 15_000;
 const ADDRESS_LIMIT: usize = 64;
+const CAPS: &str = "Both need the same cap:\nCap-LoRa-1262 or Cap-CC1101.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -51,7 +52,7 @@ impl Way {
         match self {
             Way::Network => "Both devices are in the same network, or both use Tailscale.",
             Way::Bluetooth => "Both devices are paired, and in the same room.",
-            Way::Radio => "Both have the same cap. The radio may send only a little, so you plan in turns.",
+            Way::Radio => "Both need the LoRa Cap, or both the CC1101 Cap. It may send little, so you plan in turns.",
             Way::Infrared => "Both point at each other, close by. Light is slow, so you plan in turns.",
         }
     }
@@ -324,6 +325,12 @@ impl Connect {
             };
             return Ok(Went::Play(guest(Relay::open(Kind::Radio, &code)?, &[])));
         }
+        if !text.is_empty() {
+            if let Err(problem) = ip::check(&text) {
+                self.typing = Some(typing);
+                return Err(problem);
+            }
+        }
         if !text.is_empty() && self.may_connect {
             shared.keep_address(&text);
             if let Some(address) = ip::in_numbers(&text) {
@@ -429,6 +436,9 @@ impl Connect {
         let row = self.rows().into_iter().nth(self.doors.selected as usize);
         let addresses = self.known.as_ref().map(|known| &known.addresses);
         match (self.way, row) {
+            (Some(Way::Radio), Some(Door::Host(_))) => {
+                format!("You choose the map, now {}.\n{CAPS}", MAPS[map as usize].name)
+            }
             (_, Some(Door::Host(_))) => format!("You choose the map, now {}.", MAPS[map as usize].name),
             (Some(Way::Network), Some(Door::Address)) => match addresses {
                 None => "Looking for the network.".into(),
@@ -443,7 +453,7 @@ impl Connect {
                 }
             },
             (_, Some(Door::Tailscale(..))) => "Someone has to host a game there.".into(),
-            (Some(Way::Radio), _) => "Messages must know your region first.".into(),
+            (Some(Way::Radio), _) => format!("{CAPS}\nMessages must know your region."),
             (Some(Way::Infrared), _) => "Stay close, and point both devices at each other.".into(),
             _ => String::new(),
         }
@@ -592,6 +602,22 @@ pub mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!((STARTED.load(Ordering::SeqCst), ENDED.load(Ordering::SeqCst)), (3, 3));
+    }
+
+    #[test]
+    fn an_address_that_cant_be_one_stays_in_the_field_and_isnt_kept() {
+        let mut shared = quiet();
+        let mut connect = Connect::new();
+        connect.may_connect = true;
+        connect.way = Some(Way::Network);
+        for typed in ["192.0.2.7:0", "ada:0", ":4000"] {
+            connect.type_in(false, typed);
+            assert!(matches!(connect.handle_key(&Key::named(key::ENTER), &mut shared), Went::Stay));
+            assert!(connect.problem.is_some() && connect.resolving.is_none(), "{typed}");
+            assert_eq!(connect.typing.as_ref().map(|typing| typing.field.text()), Some(typed));
+            assert_eq!(shared.address(), "");
+            show(&connect);
+        }
     }
 
     #[test]

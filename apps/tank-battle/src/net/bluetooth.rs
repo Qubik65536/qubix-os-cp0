@@ -130,12 +130,11 @@ mod socket {
         Ok(socket)
     }
 
-    /// Someone who has connected, if there is one.
-    pub fn accept(host: &OwnedFd) -> Option<OwnedFd> {
+    /// Someone who has connected.
+    pub fn accept(host: &OwnedFd) -> Result<OwnedFd> {
         // SAFETY: null for the place says that nobody wants it. The new socket belongs to nobody else.
         unsafe {
             checked(accept4(host.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), SOCK_NONBLOCK | SOCK_CLOEXEC))
-                .ok()
                 .map(|raw| OwnedFd::from_raw_fd(raw))
         }
     }
@@ -167,10 +166,14 @@ mod socket {
         }
     }
 
-    pub fn write(socket: &OwnedFd, bytes: &[u8]) {
-        // A full buffer drops the packet, and the next one makes up for it.
+    pub fn write(socket: &OwnedFd, bytes: &[u8]) -> Result<()> {
         // SAFETY: the bytes live until the call returns, and their number is the one that is given.
-        unsafe { send(socket.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), MSG_NOSIGNAL) };
+        let sent = unsafe { send(socket.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), MSG_NOSIGNAL) };
+        if sent < 0 {
+            Err(Error::last_os_error())
+        } else {
+            Ok(())
+        }
     }
 
     /// The next packet, or None when there is none yet. An error says that the other side is gone.
@@ -211,8 +214,8 @@ mod socket {
         Err(ErrorKind::Unsupported.into())
     }
 
-    pub fn accept(_: &OwnedFd) -> Option<OwnedFd> {
-        None
+    pub fn accept(_: &OwnedFd) -> Result<OwnedFd> {
+        Err(ErrorKind::Unsupported.into())
     }
 
     pub fn join(_: Address) -> Result<OwnedFd> {
@@ -223,7 +226,9 @@ mod socket {
         Err(ErrorKind::Unsupported.into())
     }
 
-    pub fn write(_: &OwnedFd, _: &[u8]) {}
+    pub fn write(_: &OwnedFd, _: &[u8]) -> Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
 
     pub fn read(_: &OwnedFd) -> Result<Option<Vec<u8>>> {
         Err(ErrorKind::Unsupported.into())
@@ -239,6 +244,19 @@ enum Stage {
 
 pub struct Bluetooth {
     stage: Stage,
+    /// Why nothing goes out any more. What has come in before that is still read first.
+    failure: Option<std::io::Error>,
+}
+
+/// Whether a call works again soon by itself: nobody is there yet, the buffer is full, or who came has gone already.
+fn is_passing(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    /// ENOBUFS of Linux, which has no kind of its own.
+    const FULL: i32 = 105;
+    matches!(
+        error.kind(),
+        ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::ConnectionAborted | ErrorKind::OutOfMemory
+    ) || error.raw_os_error() == Some(FULL)
 }
 
 fn sentence(error: &std::io::Error) -> String {
@@ -259,14 +277,16 @@ fn sentence(error: &std::io::Error) -> String {
 }
 
 impl Bluetooth {
+    fn at(stage: Stage) -> Bluetooth {
+        Bluetooth { stage, failure: None }
+    }
+
     pub fn host() -> Result<Bluetooth, String> {
-        socket::host().map(|socket| Bluetooth { stage: Stage::Hosting(socket) }).map_err(|error| sentence(&error))
+        socket::host().map(|socket| Bluetooth::at(Stage::Hosting(socket))).map_err(|error| sentence(&error))
     }
 
     pub fn join(address: Address) -> Result<Bluetooth, String> {
-        socket::join(address)
-            .map(|socket| Bluetooth { stage: Stage::Joining(socket) })
-            .map_err(|error| sentence(&error))
+        socket::join(address).map(|socket| Bluetooth::at(Stage::Joining(socket))).map_err(|error| sentence(&error))
     }
 
     fn close(&mut self, error: &std::io::Error) -> Option<News> {
@@ -282,20 +302,26 @@ impl Transport for Bluetooth {
 
     fn send(&mut self, bytes: &[u8]) -> bool {
         if let Stage::Connected(socket) = &self.stage {
-            socket::write(socket, bytes);
+            // A full buffer drops the packet, and the next one makes up for it.
+            self.failure = socket::write(socket, bytes).err().filter(|error| !is_passing(error));
         }
         true
     }
 
     fn next(&mut self) -> Option<News> {
         match std::mem::replace(&mut self.stage, Stage::Over) {
-            Stage::Hosting(host) => {
+            Stage::Hosting(host) => match socket::accept(&host) {
                 // Nobody else can connect after the first one, as the waiting socket closes.
-                let guest = socket::accept(&host);
-                let has_guest = guest.is_some();
-                self.stage = guest.map_or(Stage::Hosting(host), Stage::Connected);
-                has_guest.then_some(News::Open)
-            }
+                Ok(guest) => {
+                    self.stage = Stage::Connected(guest);
+                    Some(News::Open)
+                }
+                Err(error) if is_passing(&error) => {
+                    self.stage = Stage::Hosting(host);
+                    None
+                }
+                Err(error) => self.close(&error),
+            },
             Stage::Joining(socket) => match socket::is_connected(&socket) {
                 Ok(is_done) => {
                     self.stage = if is_done { Stage::Connected(socket) } else { Stage::Joining(socket) };
@@ -303,12 +329,13 @@ impl Transport for Bluetooth {
                 }
                 Err(error) => self.close(&error),
             },
-            Stage::Connected(socket) => match socket::read(&socket) {
-                Ok(packet) => {
+            Stage::Connected(socket) => match (socket::read(&socket), self.failure.take()) {
+                (Ok(None), Some(error)) | (Err(error), _) => self.close(&error),
+                (Ok(packet), failure) => {
+                    self.failure = failure;
                     self.stage = Stage::Connected(socket);
                     packet.map(News::Heard)
                 }
-                Err(error) => self.close(&error),
             },
             Stage::Over => None,
         }
@@ -325,6 +352,28 @@ mod tests {
             "Device 02:00:00:00:00:01 Ada's Cardputer\nDevice 02:00:00:00:00 Broken\nNo default controller available\n";
         assert_eq!(devices_in(text), [("Ada's Cardputer".to_string(), [2, 0, 0, 0, 0, 1])]);
         assert!(devices_in("").is_empty() && address_of("02:00:00:00:00:0").is_none());
+    }
+
+    /// A file stands for a socket that is broken for good.
+    #[cfg(unix)]
+    #[test]
+    fn an_error_that_stays_ends_the_game_and_one_that_passes_does_not() {
+        let broken = || std::os::fd::OwnedFd::from(std::fs::File::open("/dev/null").unwrap());
+        let mut host = Bluetooth::at(Stage::Hosting(broken()));
+        assert!(matches!(host.next(), Some(News::Closed(why)) if why.contains("Bluetooth")));
+        assert_eq!(host.next(), None);
+        let mut guest = Bluetooth::at(Stage::Connected(broken()));
+        assert!(guest.send(&[1]) && guest.failure.is_some());
+        assert!(matches!(guest.next(), Some(News::Closed(why)) if why.contains("Bluetooth")));
+        for (error, passes) in [
+            (std::io::ErrorKind::WouldBlock.into(), true),
+            (std::io::ErrorKind::ConnectionAborted.into(), true),
+            (std::io::Error::from_raw_os_error(105), true),
+            (std::io::ErrorKind::NotConnected.into(), false),
+            (std::io::ErrorKind::ConnectionReset.into(), false),
+        ] {
+            assert_eq!(is_passing(&error), passes, "{error}");
+        }
     }
 
     #[cfg(not(target_os = "linux"))]

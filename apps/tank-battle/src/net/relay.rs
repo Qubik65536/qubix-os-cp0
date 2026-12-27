@@ -212,7 +212,11 @@ impl Relay {
                 }
                 "airtime" => self.finish(News::Lost(Loss::NoAirtime)),
                 "answer" => self.finish(News::Lost(Loss::NoAnswer)),
-                _ => Some(self.close("The radio can't send. Please leave the game and start it again.".into())),
+                "region" => Some(self.close("Open Messages and confirm your region. Then start the game again.".into())),
+                _ => Some(self.close(
+                    "The radio stopped. Turn the device off, push the LoRa Cap or the CC1101 Cap on firmly, and start again."
+                        .into(),
+                )),
             },
         }
     }
@@ -352,6 +356,19 @@ pub mod tests {
         ] {
             let News::Closed(why) = wait_for(&mut scripted(Kind::Radio, script)) else { panic!("{script}") };
             assert!(why.contains(words), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_radio_that_fails_names_the_caps_and_a_missing_region_does_not() {
+        for (word, says, never_says) in [("radio", "LoRa Cap or the CC1101 Cap", "region"), ("region", "region", "Cap")]
+        {
+            let script = format!("read join; echo ready lora europe 22 69 51 10 360000000 50; read packet; echo failed {word} 1; read more");
+            let mut relay = scripted(Kind::Radio, &script);
+            assert_eq!(wait_for(&mut relay), News::Open);
+            relay.send(&[1]);
+            let News::Closed(why) = wait_for(&mut relay) else { panic!("It went on.") };
+            assert!(why.contains(says) && !why.contains(never_says), "{why}");
         }
     }
 

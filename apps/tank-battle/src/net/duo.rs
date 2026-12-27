@@ -132,6 +132,11 @@ impl Duo {
         self.transport.as_ref().map_or(0, |transport| transport.wait_ms())
     }
 
+    /// Whether a radio of a cap carries the game. Only that one answers for each packet.
+    pub fn has_radio(&self) -> bool {
+        self.pace == Pace::Answered
+    }
+
     /// Something that the player should know, though the game goes on.
     pub fn notice(&self) -> Option<&'static str> {
         self.notice
