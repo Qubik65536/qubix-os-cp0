@@ -140,6 +140,7 @@ Only the volume keys repeat while you hold them.
 | A text is typed as on a US keyboard, 40 characters a second. A character without a key there, such as 你, is skipped. | A keyboard can only send keys. |
 | What will be skipped is named while you write the text, and in the list before Enter. Afterwards only the characters that were sent count: `Typed 7 of 9, without 你好.` | The count used to have the skipped ones in it, so the text looked complete. |
 | Such a text can still be saved. | It may come from an older file, and the rest of it is of use. |
+| Macros and computers that can't be read are left alone, and the screen says so. The samples show only when there is no file. | A save would replace what the user has with what the app knows. |
 | The guide says never to save a password. | The file is plain text, and a macro lands wherever the cursor is. |
 
 #### Editing Macros

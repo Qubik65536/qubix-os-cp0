@@ -103,6 +103,8 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 
 - A report that does not go out ends the session with `The connection is lost.`. Nothing is kept for the next one.
 - When a transport cannot start, the list says why, such as `Bluetooth is off.` or `No USB Device Port`.
+- A file that is missing is an empty one. When the macros or the computers are there but can't be read, or are longer than the app reads, the screen says so and nothing is saved over
+  them. Changes last until the app quits. When Keyboard comes to the front, it tries again and takes what the file has.
 - After a crash of the app BlueZ removes the service. The next start finds the state file and puts the settings back.
 
 ## Run and Test

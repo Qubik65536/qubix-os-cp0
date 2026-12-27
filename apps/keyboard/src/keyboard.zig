@@ -143,8 +143,44 @@ pub const Keyboard = struct {
         };
     }
 
+    fn readMacros(self: *Keyboard) bool {
+        if (self.macros_file) |*file| if (file.read(&macros_text)) |text| {
+            self.library = .parse(text);
+            return true;
+        };
+        return false;
+    }
+
+    fn readComputers(self: *Keyboard) bool {
+        var buffer: [computers.max_file_size]u8 = undefined;
+        if (self.computers_file) |*file| if (file.read(&buffer)) |text| {
+            self.computers = .parse(text);
+            return true;
+        };
+        return false;
+    }
+
+    /// Why the macros on the screen aren't those of the file.
+    pub fn macrosAreUnread(self: *const Keyboard) bool {
+        return if (self.macros_file) |file| file.is_unread else false;
+    }
+
+    pub fn computersAreUnread(self: *const Keyboard) bool {
+        return if (self.computers_file) |file| file.is_unread else false;
+    }
+
+    /// Reads both files at the start.
+    pub fn load(self: *Keyboard) void {
+        _ = self.readMacros();
+        // The samples are for a first start. Here they would look as if they had replaced the user's own.
+        if (self.macrosAreUnread()) self.library = .{};
+        _ = self.readComputers();
+    }
+
     fn saveComputers(self: *Keyboard) void {
         const file = self.computers_file orelse return;
+        // The screen says it as long as it is so.
+        if (file.is_unread) return;
         var buffer: [computers.max_file_size]u8 = undefined;
         file.write(self.computers.format(&buffer)) catch |err| {
             self.save_problem = err;
@@ -155,6 +191,7 @@ pub const Keyboard = struct {
 
     fn saveMacros(self: *Keyboard) void {
         const file = self.macros_file orelse return;
+        if (file.is_unread) return;
         file.write(self.library.format(&macros_text)) catch |err| {
             self.save_problem = err;
             return;
@@ -469,12 +506,15 @@ pub const Keyboard = struct {
         return action;
     }
 
-    /// Settings may have forgotten a computer while another app was in front.
-    fn reloadComputers(self: *Keyboard) void {
-        const file = self.computers_file orelse return;
+    /// Settings may have forgotten a computer while another app was in front, and a file that couldn't be read
+    /// may be repaired.
+    fn reload(self: *Keyboard) void {
+        if (self.macrosAreUnread() and self.editor == null and self.session.typing == null and self.readMacros()) {
+            self.session.clampSelection(&self.library);
+            self.changed();
+        }
         if (self.screen != .devices or self.dialog != null or self.forgetting != null or self.save_problem != null) return;
-        var buffer: [computers.max_file_size]u8 = undefined;
-        self.computers = .parse(storage.load(file.io, file.path, &buffer) orelse return);
+        if (!self.readComputers()) return;
         self.selected = @min(self.selected, self.rowCount() - 1);
         self.changed();
     }
@@ -483,7 +523,7 @@ pub const Keyboard = struct {
     /// the releases go to another program, but it keeps the session. It stops waiting for a
     /// computer over Bluetooth: nobody would see who asks.
     pub fn focused(self: *Keyboard, on: bool) void {
-        if (on) return self.reloadComputers();
+        if (on) return self.reload();
         self.password.leave();
         self.dialog = null;
         switch (self.screen) {
@@ -1315,7 +1355,7 @@ test "the macro form saves to the file, and no editing key reaches the computer"
     try std.testing.expectEqual(0, simulatedOf(app).sent);
 
     var read: [macros.max_file_size]u8 = undefined;
-    const saved = macros.Library.parse(storage.load(io, path, &read).?);
+    const saved = macros.Library.parse((try storage.load(io, path, &read)).?);
     try std.testing.expectEqualStrings("Back at 4", saved.get(.text, 2).?.text());
     try std.testing.expectEqualStrings("Save", saved.get(.shortcut, 4).?.name());
 
@@ -1323,6 +1363,60 @@ test "the macro form saves to the file, and no editing key reaches the computer"
     app.session.profile = .macos;
     _ = hit(app, "enter");
     try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .ctrl = true }, .keys = .{ 0x16, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+}
+
+test "macros and computers that can't be read stay on the disk, and the screen says so" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var paths: [2][1100]u8 = undefined;
+    const app = startApp(0);
+    app.macros_file = .{ .io = io, .path = try std.fmt.bufPrint(&paths[0], "{s}/macros", .{buffer[0..length]}) };
+    app.computers_file = .{ .io = io, .path = try std.fmt.bufPrint(&paths[1], "{s}/computers", .{buffer[0..length]}) };
+    // On a first start there is no file, and the samples show.
+    app.load();
+    try std.testing.expect(!app.macrosAreUnread() and !app.computersAreUnread() and app.library.count == 8);
+    const theme = kit.BuiltInTheme.default.load();
+    // Too long to be read whole.
+    var long: [macros.max_file_size + 1]u8 = @splat('#');
+    for ([_][]const u8{ "macros", "computers" }) |name| try directory.dir.writeFile(io, .{ .sub_path = name, .data = &long });
+    app.load();
+    try std.testing.expect(app.macrosAreUnread() and app.computersAreUnread() and app.library.count == 0);
+    app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    // A new system for the cable, and a new macro. Both count until Keyboard is closed.
+    _ = hit(app, "s");
+    try std.testing.expectEqual(profiles.Profile.linux.next(), app.computers.usb_profile);
+    app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    connectByUsb(app);
+    openMode(app, "5");
+    app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    _ = hit(app, "n");
+    _ = hit(app, "a");
+    _ = hit(app, "tab");
+    _ = hit(app, "f");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqual(1, app.library.count);
+    app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    for ([_][]const u8{ "macros", "computers" }) |name| try std.testing.expectEqual(long.len, (try directory.dir.statFile(io, name, .{})).size);
+    // Coming back while it still can't be read loses nothing.
+    app.focused(false);
+    app.focused(true);
+    try std.testing.expectEqual(1, app.library.count);
+    // Once they are repaired, Keyboard has them when it comes back, and saves again.
+    try directory.dir.writeFile(io, .{ .sub_path = "macros", .data = "text\tHi\tHello\ntext\tBye\tSee you\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "computers", .data = "usb linux\ncomputer macos Laptop\n" });
+    app.focused(false);
+    app.focused(true);
+    try std.testing.expect(!app.macrosAreUnread() and app.library.count == 2);
+    app.backToDevices(null);
+    app.focused(true);
+    try std.testing.expect(!app.computersAreUnread() and app.computers.count == 1);
+    app.selected = 0;
+    _ = hit(app, "s");
+    var text: [256]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "computers", &text), "\ncomputer macos Laptop\n"));
 }
 
 test "Esc discards a draft and the saved macro survives" {

@@ -125,6 +125,8 @@ Steps 1 to 3 worked with an iPhone, which showed the name without `Keyboard`. We
 | `The USB port is in use.` or `USB setup failed.` | Use Bluetooth instead. |
 | An iPhone doesn't list the keyboard, or you see `is connected for Music only.` | [Pair Keyboard first](#pair-an-iphone-that-plays-music-here). |
 | The mouse does nothing on an iPhone. | Turn AssistiveTouch on there. |
+| `The macros can't be read.` | Your file is still there, and Keyboard changes nothing in it. Repair [`keyboard-macros.txt`](#good-to-know), such as its permissions, and come back to Keyboard. Macros that you added meanwhile are lost then. |
+| `The list can't be read, so nothing is saved.` | The same is true of your computers in `keyboard.conf`. |
 
 `/usr/lib/qubix/qubix-keyboard --check` in Terminal says what is missing.
 

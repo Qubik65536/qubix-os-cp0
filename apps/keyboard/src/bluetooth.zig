@@ -466,8 +466,8 @@ pub const BluetoothLe = struct {
     fn readState(self: *BluetoothLe) bool {
         const path = self.state_path orelse return false;
         var buffer: [32]u8 = undefined;
-        const text = std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch return false;
-        // A file that makes no sense is the safe side: nobody can pair.
+        const text = std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch |err| if (err == error.FileNotFound) return false else "";
+        // A file that makes no sense, or can't be read, is the safe side: nobody can pair.
         if (self.before == null) self.before = Before.parse(text) orelse .{};
         return true;
     }

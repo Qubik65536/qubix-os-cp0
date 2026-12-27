@@ -70,7 +70,7 @@ fn footer(ui: *Ui, content: *Element) *Element {
 }
 
 fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
-    const notice = keyboard.notice orelse if (keyboard.save_problem != null) "The list isn't saved." else "Choose one.";
+    const notice = keyboard.notice orelse if (keyboard.computersAreUnread()) "The list can't be read, so nothing is saved." else if (keyboard.save_problem != null) "The list isn't saved." else "Choose one.";
     var items: [2 + @import("computers.zig").max_saved]kit.ui.ListItem = undefined;
     const count = keyboard.rowCount();
     for (items[0..count], 0..) |*item, index| {
@@ -317,6 +317,8 @@ fn macroPreview(keyboard: *const Keyboard, ui: *Ui) *Element {
         const done, const total = typing.progress();
         return ui.textf("Typing {d}/{d}", .{ done, total });
     }
+    // An empty list has it above already.
+    if (keyboard.macrosAreUnread()) return ui.text(if (keyboard.library.count > 0) "Not saved. The macros can't be read." else "");
     if (keyboard.save_problem) |err| return ui.textf("It isn't saved: {t}.", .{err});
     if (session.show_status) return ui.text(session.status());
     const macro = keyboard.library.get(session.tab, session.selected()) orelse return ui.text("");
@@ -350,7 +352,9 @@ fn macrosMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         var buffer: [40]u8 = undefined;
         item.* = .{ .label = macro.name(), .value = if (macro.kind == .shortcut) ui.keepBytes(macro.shortcut.label(session.profile, &buffer)) else "Text" };
     }
-    const list = if (count == 0)
+    const list = if (keyboard.macrosAreUnread() and library.count == 0)
+        ui.emptyState("The macros can't be read.", .{ .detail = "Their file stays as it is. New ones last until you quit." })
+    else if (count == 0)
         ui.emptyState("Nothing is saved yet.", .{ .detail = "N adds one." })
     else
         ui.list(&.{ .selected = session.selected(), .rows = shown_macros }, items[0..count], .{ .compact = true, .scroll_bar = true });

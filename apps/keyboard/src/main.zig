@@ -10,10 +10,8 @@
 const std = @import("std");
 const kit = @import("kit");
 const BluetoothLe = @import("bluetooth.zig").BluetoothLe;
-const computers = @import("computers.zig");
 const gadget = @import("gadget.zig");
 const macros = @import("macros.zig");
-const storage = @import("storage.zig");
 const Keyboard = @import("keyboard.zig").Keyboard;
 
 // Too large for the stack: the simulated computer keeps thousands of reports.
@@ -21,7 +19,6 @@ var keyboard: Keyboard = undefined;
 var macros_path: [1024]u8 = undefined;
 var computers_path: [1024]u8 = undefined;
 var state_path: [1024]u8 = undefined;
-var file_buffer: [macros.max_file_size]u8 = undefined;
 
 fn check(init: std.process.Init) void {
     const io = init.io;
@@ -64,14 +61,9 @@ pub fn main(init: std.process.Init) !void {
             .usb = .{ .io = io },
             .bluetooth = .{ .io = io, .environment = init.environ_map, .state_path = kit.paths.state(init.environ_map, "keyboard/bluetooth", &state_path) },
         } } } };
-    if (kit.paths.config(init.environ_map, macros.file_name, &macros_path)) |path| {
-        keyboard.macros_file = .{ .io = io, .path = path };
-        if (storage.load(io, path, &file_buffer)) |text| keyboard.library = .parse(text);
-    }
-    if (kit.paths.config(init.environ_map, "keyboard.conf", &computers_path)) |path| {
-        keyboard.computers_file = .{ .io = io, .path = path };
-        if (storage.load(io, path, file_buffer[0..computers.max_file_size])) |text| keyboard.computers = .parse(text);
-    }
+    if (kit.paths.config(init.environ_map, macros.file_name, &macros_path)) |path| keyboard.macros_file = .{ .io = io, .path = path };
+    if (kit.paths.config(init.environ_map, "keyboard.conf", &computers_path)) |path| keyboard.computers_file = .{ .io = io, .path = path };
+    keyboard.load();
     keyboard.out.transport.recover();
     defer keyboard.close();
     try kit.run(init, &keyboard);
