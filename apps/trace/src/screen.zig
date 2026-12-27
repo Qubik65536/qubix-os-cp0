@@ -84,14 +84,14 @@ fn drawHead(canvas: *kit.Canvas, at: [2]i32, color: kit.Color, inside: kit.Color
     canvas.stroke(square, 3, color);
 }
 
-/// F/X/Z/C, or the arrows that Fn makes of them.
+/// F/X/Z/C, or the arrows that Fn makes of them. W/S/A/D steer too, because the left thumb lies there.
 fn directionOf(event: kit.KeyEvent) ?board.Direction {
     return switch (event.key) {
         .character => |character| switch (std.ascii.toLower(character)) {
-            'f' => .up,
-            'x' => .down,
-            'z' => .left,
-            'c' => .right,
+            'f', 'w' => .up,
+            'x', 's' => .down,
+            'z', 'a' => .left,
+            'c', 'd' => .right,
             else => null,
         },
         .named => |named| switch (named) {
@@ -275,6 +275,16 @@ test "keys move, undo and reset, and Esc quits" {
     _ = press(&trace, .{ .named = .enter });
     try std.testing.expect(std.meta.eql(Board.init(board.classic), trace.board));
     try std.testing.expectEqual(kit.Action.quit, press(&trace, .{ .named = .esc }));
+}
+
+test "W, A, S and D steer like F, Z, X and C" {
+    var one: Trace = .{};
+    var other: Trace = .{};
+    for ("fczxxcC", "wdassdD") |arrow, letter| {
+        _ = press(&one, .{ .character = arrow });
+        _ = press(&other, .{ .character = letter });
+        try std.testing.expect(std.meta.eql(one.board, other.board));
+    }
 }
 
 test "a blocked move flashes the head, and then the app rests" {

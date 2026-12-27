@@ -6,7 +6,8 @@
 | **Trace** | **Bank Shot** | **Key Lab** |
 | ![A trace goes around the chips and has reached two of five contacts.](../../pictures/trace-hard.png) | ![The beam has bounced off a mirror into the first of three receivers.](../../pictures/bank-shot-hard.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-There are six games on the page of games, and three demos. In all of them **Fn+H** shows the keys.
+There are six games on the page of games, and three demos. In all of them **Fn+H** shows the keys. In Trace, Bank Shot, Snake, Tank Battle and Road Fighter you can steer with **W A S D** too, where the left
+thumb lies: **W** is the same as **F**, **A** as **Z**, **S** as **X**, and **D** as **C**.
 
 | Page of Home | What Is on It |
 | --- | --- |

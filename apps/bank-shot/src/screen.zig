@@ -241,8 +241,9 @@ pub const BankShot = struct {
             },
         };
         switch (key) {
-            'z', 'c' => self.arena.turn(key == 'c'),
-            'f', 'x' => if (!self.arena.drive(key == 'f')) return,
+            // The left thumb lies on W, A, S and D.
+            'z', 'a', 'c', 'd' => self.arena.turn(key == 'c' or key == 'd'),
+            'f', 'w', 'x', 's' => if (!self.arena.drive(key == 'f' or key == 'w')) return,
             else => return,
         }
         self.count();
@@ -405,6 +406,19 @@ test "a held Space fires once, and a held key drives on" {
     _ = press(bank_shot, .{ .character = 'f' });
     _ = bank_shot.handleKey(.{ .key = .{ .character = 'f' }, .down = true, .repeat = true });
     try std.testing.expectEqual(arena.classic.start.x + 2, bank_shot.arena.rover.x);
+}
+
+test "W, A, S and D drive like F, Z, X and C" {
+    const bank_shot = &test_bank_shot;
+    bank_shot.* = .{};
+    for ("fczx", "wdas") |arrow, letter| {
+        bank_shot.startOver();
+        _ = press(bank_shot, .{ .character = arrow });
+        const expected = .{ bank_shot.arena.rover, bank_shot.arena.facing, bank_shot.steps };
+        bank_shot.startOver();
+        _ = press(bank_shot, .{ .character = letter });
+        try std.testing.expect(std.meta.eql(expected, .{ bank_shot.arena.rover, bank_shot.arena.facing, bank_shot.steps }));
+    }
 }
 
 test "the keys of the design light both receivers, and Enter resets before the end and goes on after it" {
