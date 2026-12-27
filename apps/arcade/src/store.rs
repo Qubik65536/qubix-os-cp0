@@ -3,11 +3,11 @@
 //! can't be read stays as it is, as it may hold scores that nobody could bring back.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::{fs, io};
 
 use crate::place;
+use crate::replace::replace;
 
 #[derive(Clone, Debug, Default)]
 pub struct Store {
@@ -18,32 +18,6 @@ pub struct Store {
     values: BTreeMap<String, String>,
     /// There is a file, but it couldn't be read. Nothing may replace it.
     is_locked: bool,
-}
-
-/// Makes an empty file beside another one, under a name that nothing has yet.
-fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
-    for number in 0..100 {
-        let new = path.with_extension(format!("{}-{number}.tmp", std::process::id()));
-        match File::create_new(&new) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            created => return created.map(|file| (new, file)),
-        }
-    }
-    Err(io::ErrorKind::AlreadyExists.into())
-}
-
-/// Writes a file in one step, so that a failure leaves the one from before.
-fn replace(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let (temporary, mut file) = create_beside(path)?;
-    let written =
-        file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
 }
 
 impl Store {

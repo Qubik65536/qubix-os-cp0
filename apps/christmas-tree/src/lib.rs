@@ -13,6 +13,8 @@
 mod light;
 mod palette;
 mod random;
+#[path = "../../arcade/src/replace.rs"]
+mod replace;
 #[path = "../../arcade/src/season.rs"]
 mod season;
 mod settings;

@@ -5,6 +5,7 @@ pub mod held;
 pub mod picture;
 pub mod place;
 pub mod random;
+mod replace;
 pub mod season;
 pub mod sound;
 pub mod store;
