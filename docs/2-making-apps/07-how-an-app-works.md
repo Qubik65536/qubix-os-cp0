@@ -129,7 +129,7 @@ The kit calls each one that your app has:
 | Function | When |
 | --- | --- |
 | `start(self) kit.Action` | The kit calls it once, before the first event. |
-| `focused(self, on: bool)` | The app has left the front, or is back. End here what a held key started. In a `kit.MenuApp` the open page hears it, and first gets the release of each key that it holds. |
+| `focused(self, on: bool)` | The app has left the front, or is back. It leaves the front too when its input ends. End here what a held key started. In a `kit.MenuApp` the open page hears it, and first gets the release of each key that it holds. |
 | `changed(self) bool` | The kit calls it after each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |

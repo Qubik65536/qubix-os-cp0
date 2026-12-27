@@ -56,7 +56,8 @@
 //! Out of the front the runtime draws nothing and passes no keys, but ticks go on, so an app
 //! that works in the background, such as GPS while it records, keeps working. An app that
 //! wants to know has `pub fn focused(self: *App, on: bool) void`. It ends there what a held
-//! key started: that key's release goes elsewhere.
+//! key started: that key's release goes elsewhere. An app in front also leaves it when its input ends.
+//! That comes after a frame that shows everything before.
 //!
 //! A frame gets the state of the device with the context. An app that needs it before that, such as for rows that come and go with the
 //! charger, has `pub fn statusChanged(self: *App, status: kit.widgets.DeviceStatus) void`. It runs once at the start and then after each
@@ -293,6 +294,10 @@ const waiting_step_ms = 50;
 /// How long it takes events that go on coming before the app gets its time and a frame again.
 const drain_ms = 50;
 
+/// Where the answers to "sync" go, if not to standard output. Tests give a file, since the test runner's standard output carries its own
+/// protocol.
+var answers_to: ?std.Io.File = null;
+
 /// The volume and brightness of the device, in the app that owns their keys: the system.
 fn controlsOf(app: anytype) ?*DeviceControls {
     if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
@@ -496,6 +501,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var drained_from: ?i64 = null;
     // "sync" events still to answer.
     var syncs: usize = 0;
+    // No more input comes, and what the last of it changed gets its frame before the loop ends.
+    var has_ended = false;
     while (true) {
         const now = environment.now(io);
         if (@hasDecl(App, "statusChanged")) if (told_status == null or !std.meta.eql(told_status.?, environment.status)) {
@@ -562,8 +569,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         }
         // All that has arrived goes before a step of the app and its frame, which then show it. With a manual clock only what has been
         // read counts: what is there depends on how fast a test sends it.
-        const has_events = if (manual_clock) host.hasPending() else now - (drained_from orelse now) < drain_ms and (host.hasPending() or host.isReady());
-        if (has_ticks and can_tick and !has_events) if (pace) |*schedule| if (app.tickInterval()) |interval| if (schedule.dueIn(interval, now) == 0) {
+        const has_events = if (has_ended) false else if (manual_clock) host.hasPending() else now - (drained_from orelse now) < drain_ms and (host.hasPending() or host.isReady());
+        if (has_ticks and can_tick and !has_events and !has_ended) if (pace) |*schedule| if (app.tickInterval()) |interval| if (schedule.dueIn(interval, now) == 0) {
             can_tick = false;
             if (try tickApp(io, host, environment, &held, app, schedule.take(interval, now))) return;
             if (needsFrameAfterTick(app)) needs_frame = true;
@@ -606,12 +613,14 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             }
         }
         if (is_behind) shown_length = 0;
-        while (syncs > 0 and !host.hasPending()) : (syncs -= 1) {
+        // Out of the front and behind the count no frame comes, and whoever asks shouldn't wait for one.
+        const is_shown = !needs_frame or hidden or is_behind;
+        while (syncs > 0 and is_shown and !host.hasPending()) : (syncs -= 1) {
             // With the tick interval, so that a test sees whether a resting app asks for time.
             var answer: [32]u8 = undefined;
             const interval: ?u32 = if (has_ticks) app.tickInterval() else null;
             const line = if (interval) |ms| std.fmt.bufPrint(&answer, "sync {d}\n", .{ms}) catch unreachable else "sync none\n";
-            std.Io.File.stdout().writeStreamingAll(io, line) catch {};
+            (answers_to orelse std.Io.File.stdout()).writeStreamingAll(io, line) catch {};
         }
         if (!has_events) {
             can_tick = true;
@@ -642,9 +651,21 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             pinyin.wait(@intCast(@min(timeout_ms orelse answer_step_ms, answer_step_ms)));
             continue;
         }
+        if (has_ended) {
+            // It saves as when it leaves the front.
+            if (!hidden and @hasDecl(App, "focused")) app.focused(false);
+            return;
+        }
         if (pinyin.isBusy()) timeout_ms = @min(timeout_ms orelse answer_step_ms, answer_step_ms);
+        // What has arrived may be only a part of a line, and a frame that let it go first doesn't wait for the rest.
+        if (has_events and !is_shown) timeout_ms = 0;
         const event = host.next(io, timeout_ms) catch |err| switch (err) {
-            error.EndOfStream => return,
+            error.EndOfStream => {
+                // One that Linux asked to end has its own last frame, and the display may be another app's already. See farewell.
+                if (stopping.isAsked()) return;
+                has_ended = true;
+                continue;
+            },
             else => return err,
         } orelse continue;
         if (drained_from == null) drained_from = environment.now(io);
@@ -936,7 +957,8 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqual(1, counter.keys);
     try std.testing.expectEqual(1000, counter.ticked_ms);
     try std.testing.expectEqual(40, environment.status.battery);
-    try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
+    // It leaves the front once more when its input ends.
+    try std.testing.expectEqualSlices(bool, &.{ false, true, false }, counter.focus[0..counter.focus_count]);
 }
 
 /// An app that draws the same until B, and writes over the display's first pixel on A.
@@ -1268,6 +1290,133 @@ test "all keys that wait come in order before the next tick, and take one frame"
     try runSlow(&slow, &taps);
     try std.testing.expect(slow.in_order);
     try std.testing.expect(slow.keys < 200);
+}
+
+/// An app for the tests of the last frame: it shows how many keys came, and ends by itself when its input doesn't.
+const Finisher = struct {
+    answers: std.Io.File,
+    /// What comes with the first frame that shows a key, for an app whose input goes on.
+    rest: ?struct { to: std.Io.File, text: []const u8 } = null,
+    keys: u8 = 0,
+    waited: bool = false,
+    /// How often it left the front.
+    leaves: usize = 0,
+
+    const tick_ms = 5000;
+    var frames: usize = 0;
+    var shown_keys: u8 = 0;
+    /// An answer to "sync" was there before the frame that it stands for.
+    var answered_early = false;
+
+    pub fn focused(self: *Finisher, on: bool) void {
+        if (!on) self.leaves += 1;
+    }
+
+    pub fn handleKey(self: *Finisher, event: events.KeyEvent) Action {
+        self.keys += 1;
+        return if (event.is(.esc)) .quit else .none;
+    }
+
+    pub fn render(self: *const Finisher, target: *canvases.Canvas, _: Context) void {
+        const io = std.testing.io;
+        frames += 1;
+        if (self.keys > shown_keys and self.answers.length(io) catch unreachable > 0) answered_early = true;
+        if (shown_keys == 0 and self.keys > 0) if (self.rest) |rest| rest.to.writeStreamingAll(io, rest.text) catch unreachable;
+        shown_keys = self.keys;
+        target.clear(.{ .r = 32 * self.keys, .g = 0, .b = 0 });
+    }
+
+    pub fn tickInterval(_: *const Finisher) ?u32 {
+        return tick_ms;
+    }
+
+    pub fn tick(self: *Finisher, _: u32) Action {
+        self.waited = true;
+        return .quit;
+    }
+};
+
+/// Runs a Finisher on event lines, and closes its input after them unless something else comes later.
+fn finish(finisher: *Finisher, directory: std.Io.Dir, framebuffer: std.Io.File, lines: []const u8, rest: ?[]const u8, manual_clock: bool) !void {
+    const io = std.testing.io;
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    try writer.writeStreamingAll(io, lines);
+    if (rest == null) writer.close(io);
+    defer if (rest != null) writer.close(io);
+    const answers = try directory.createFile(io, "answers", .{ .read = true });
+    defer answers.close(io);
+    answers_to = answers;
+    defer answers_to = null;
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    finisher.* = .{ .answers = answers, .rest = if (rest) |text| .{ .to = writer, .text = text } else null };
+    Finisher.frames = 0;
+    Finisher.shown_keys = 0;
+    Finisher.answered_early = false;
+    try loop(io, &host, &environment, finisher, manual_clock);
+}
+
+test "what the last events changed is on the display when the input ends, and before sync is answered" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Case = struct { lines: []const u8, keys: u8, answer: []const u8 = "", is_front: bool = true };
+    for ([_]Case{
+        .{ .lines = "", .keys = 0 },
+        .{ .lines = "battery 82\nkey down enter\n", .keys = 1 },
+        .{ .lines = "key down 2\nkey up 2\nsync\n", .keys = 2, .answer = "sync 5000\n" },
+        // A line that is cut at the end counts for nothing, and takes nothing with it.
+        .{ .lines = "key down 2\nkey up 2\nkey do", .keys = 2 },
+        // Out of the front the display is another app's.
+        .{ .lines = "key down 2\nfocus off\nsync\n", .keys = 1, .answer = "sync 5000\n", .is_front = false },
+    }) |case| for ([_]bool{ false, true }) |manual_clock| for ([_]bool{ false, true }) |is_prefilled| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const size: usize = canvases.width * canvases.height * 2;
+        var shown: [size + 1]u8 = undefined;
+        const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+        defer framebuffer.close(io);
+        if (is_prefilled) try framebuffer.writePositionalAll(io, &@as([size]u8, @splat('Z')), 0);
+        var finisher: Finisher = undefined;
+        try finish(&finisher, directory.dir, framebuffer, case.lines, null, manual_clock);
+        try std.testing.expectEqual(case.keys, finisher.keys);
+        try std.testing.expect(!finisher.waited and !Finisher.answered_early);
+        // It saves once, whoever says that it leaves.
+        try std.testing.expectEqual(1, finisher.leaves);
+        var answer: [32]u8 = undefined;
+        try std.testing.expectEqualStrings(case.answer, try directory.dir.readFile(io, "answers", &answer));
+        const length = try framebuffer.readPositionalAll(io, &shown, 0);
+        if (!case.is_front) {
+            // A manual clock may show the first frame before the lines are read.
+            if (!manual_clock) try std.testing.expectEqual(if (is_prefilled) size else 0, length);
+            continue;
+        }
+        // All that came together takes one frame.
+        if (!manual_clock) try std.testing.expectEqual(1, Finisher.frames);
+        try std.testing.expectEqual(size, length);
+        const wanted = (@as(u16, 32 * case.keys) >> 3) << 11;
+        for (0..size / 2) |pixel| try std.testing.expectEqual(wanted, std.mem.readInt(u16, shown[2 * pixel ..][0..2], .little));
+    };
+}
+
+test "a frame doesn't wait for the rest of a line" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var finisher: Finisher = undefined;
+    // One read ends with the last whole line, and leaves the part in the pipe. The rest comes only when the key is on the display.
+    const read_size = @typeInfo(@FieldType(@import("input.zig").Input, "buffer")).array.len;
+    const whole = "key down 2\nbattery 82";
+    const padding: [read_size - whole.len - 1]u8 = @splat(' ');
+    const started = std.Io.Clock.awake.now(io).toMilliseconds();
+    try finish(&finisher, directory.dir, framebuffer, whole ++ padding ++ "\nkey do", "wn esc\n", false);
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - started < Finisher.tick_ms / 2);
+    try std.testing.expectEqual(2, finisher.keys);
 }
 
 test "back that reaches the runtime ends the app" {
