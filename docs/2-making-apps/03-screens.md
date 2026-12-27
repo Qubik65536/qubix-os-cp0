@@ -382,6 +382,7 @@ background = yes
 | `keep-screen-on = yes` | The Screen Timeout waits while the app is in front, as for a camera or a clock. It uses the battery. |
 | `version`, `summary`, `author`, `licence`, `title` | [The Store](05-share-an-app.md) uses them. |
 
-Home reads the first 2,048 bytes of the file. A line that starts with `#` is a comment.
+A line that starts with `#` is a comment. **The file has 2,048 bytes at most,** with its comments. Home reads no more, so `./qubix`
+refuses a longer one.
 
 **Next:** [Files, Hardware and Tests](04-files-hardware-and-tests.md) · **Back:** [Making Apps](README.md)

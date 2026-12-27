@@ -198,6 +198,7 @@ let pack ~into ~name ~conf ~icon ~program ~licences =
   in
   let version = Option.value (App.value conf "version") ~default:"" in
   let package = Printf.sprintf "packages/%s-%s.tar" name version in
+  let* _ = App.check_size conf in
   if String.length archive > max_package then
     Error (Printf.sprintf "The package has %d MB, and the Store takes 16 at most." (String.length archive / 1024 / 1024))
   else begin

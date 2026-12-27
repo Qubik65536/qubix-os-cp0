@@ -25,6 +25,22 @@ let conf () =
     (fun name -> check ("conf name " ^ name) (Result.is_error (App.parse_conf ("name = " ^ name ^ "\nlanguage = zig\n"))))
     [ ""; ".."; "../tree"; "a/b"; "Tree" ]
 
+(* The limit counts the whole file: a last line that crosses it would be cut for Home. *)
+let long_conf () =
+  let folder = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-conf-%d" (Unix.getpid ())) in
+  Files.make_folder folder;
+  let read length =
+    let start = "name = tree\nlanguage = zig\n" and last = "\nbackground = yes" in
+    Files.write (Filename.concat folder "app.conf") (start ^ "#" ^ String.make (length - String.length start - String.length last - 1) 'x' ^ last);
+    App.read_conf folder
+  in
+  check "an app.conf of 2048 bytes" (Result.is_ok (read 2048));
+  check "one byte more" (read 2049 = Error "app.conf has 2049 bytes, and Qubix OS reads 2048 at most. Make it shorter.");
+  check "none goes into a package"
+    (Result.is_error (Shelf.pack ~into:(Filename.concat folder "store") ~name:"tree" ~conf:(String.make 2049 '#') ~icon:"" ~program:"" ~licences:"")
+    && not (Sys.file_exists (Filename.concat folder "store")));
+  Files.remove folder
+
 let checksum () =
   (* The root package's fingerprint starts with this checksum of its name. *)
   check "crc32" (Zig.crc32 "qubix_os_cp0" = 0x537c01cb);
@@ -252,7 +268,7 @@ let new_apps () =
                 let conf = Files.read (Filename.concat folder "app.conf") in
                 List.iter (fun key -> check (label ^ " conf " ^ key) (Str_find.contains conf ("\n# " ^ key ^ " = "))) [ "summary"; "author"; "licence" ];
                 (* Home reads no more of it. *)
-                check (label ^ " conf size") (String.length conf < 2048)
+                check (label ^ " conf size") (String.length conf < App.max_conf)
               end;
               let kit = Files.relative ~from:folder (Filename.concat root "kit") in
               check (label ^ " manifest") (names folder "build.zig.zon" (Printf.sprintf ".kit = .{ .path = %S }," kit));
@@ -690,6 +706,12 @@ let device_apps () =
   is "a built-in app" "calculator comes with Qubix OS" (install "calculator");
   is "an OCaml app" "OCaml apps have no build for the device yet" (install "camel");
   is "an unknown app" "There is no app in" (install "nope");
+  let conf = Files.read (at [ "apps"; "pet"; "app.conf" ]) in
+  Files.write (at [ "apps"; "pet"; "app.conf" ]) ("# " ^ String.make 2048 'x' ^ "\n" ^ conf);
+  is "a long app.conf" "error: app.conf has " (install "pet");
+  is "also for a push" "error: app.conf has " (Device.push ~root:fake ~cwd:fake (Some "pet"));
+  Files.remove (at [ "built" ]);
+  Files.write (at [ "apps"; "pet"; "app.conf" ]) conf;
   is "install" "Installed pet on the device, in the test copy. Home shows it after the built-in pages when the test copy starts" (install "pet");
   check "only the app is built" (Files.read (at [ "built" ]) = "build device\n");
   check "its files are there" (List.map (fun file -> Files.read (at (there @ [ file ]))) [ "app"; "icon.txt" ] = [ "new\n"; "icon" ]);
@@ -1416,6 +1438,7 @@ exec /bin/mv "$@"|} );
 let () =
   names ();
   conf ();
+  long_conf ();
   checksum ();
   manifest ();
   kit_paths ();

@@ -403,6 +403,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `More than one user has a session on the device, …` | Log the others out on the device, and run the command again. |
 | `… isn't the app …` | Something else is at the place of the app, and it stays. Look at it, move it away or delete it yourself, and run the command again. |
 | `The last change of … was interrupted.` | Nothing is lost: the version from before is back. Install the app again for the new one. |
+| `app.conf has … bytes` | Make [the file](03-screens.md#the-icon-and-appconf) shorter. A long comment can go into `README.md`. |
 | `Qubix isn't running.` | After `stop` it means that no test copy runs. `stop` doesn't end an installed Qubix OS. |
 | `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |

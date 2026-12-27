@@ -64,7 +64,7 @@ let zig_built =
         match path with
         | "build.zig.zon" -> Zig.manifest ~name:(App.identifier name) ~kit text
         | "Cargo.toml" | "qubix/dune" | "test/dune" -> Zig.kit_paths ~template_kit ~kit ~path text
-        | "app.conf" -> Ok (conf_with_name name text)
+        | "app.conf" -> App.check_size (conf_with_name name text)
         | "README.md" | "AGENTS.md" -> Ok (guide ~name ~place ~template_kit ~kit text)
         | _ -> Ok text);
     build = [ "zig"; "build" ];

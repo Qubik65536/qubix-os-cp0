@@ -39,9 +39,16 @@ let parse_conf text =
   | Some name, Some language -> Ok { name; language; icon = Option.value (value "icon") ~default:"icon.txt" }
   | _ -> Error "app.conf needs a name and a language."
 
+(* Home and the Store read no more of an app.conf. A longer one may lose its name there, or a line such as background. *)
+let max_conf = 2048
+
+let check_size text =
+  if String.length text <= max_conf then Ok text
+  else Error (Printf.sprintf "app.conf has %d bytes, and Qubix OS reads %d at most. Make it shorter." (String.length text) max_conf)
+
 let read_conf folder =
   let path = Filename.concat folder "app.conf" in
-  if Sys.file_exists path then parse_conf (Files.read path)
+  if Sys.file_exists path then Result.bind (check_size (Files.read path)) parse_conf
   else if Sys.file_exists folder then Error (folder ^ " has no app.conf.")
   else Error ("There is no app in " ^ folder ^ ".")
 
