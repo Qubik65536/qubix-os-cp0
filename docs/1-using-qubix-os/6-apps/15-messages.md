@@ -302,7 +302,7 @@ These are rough values from the datasheets of the radios.
   To keep someone out, make a new channel.
 - **What it hears:** With the LoRa cap Messages hears either Public or all of your private channels: the kind that
   you have open. When you change while a text of yours is still going out, it finishes that text first, and a notice says so. Texts of the other kind are lost, and nobody tells you. With the CC1101 cap it hears the texts of all channels at once, but none while Talk is open. Speech
-  plays only from the channel that is open.
+  plays only from the channel that is open, and stops at once when you open another one.
 - **What stays on the device:** Your region, your name, the names and keys of your channels, and how long the radio has sent. Only you and an
   administrator can read the file with the keys. Passwords, texts, drafts and speech aren't saved: Messages has the last 64 texts until you close it.
 - **Airtime** is how long a device may send. In Europe it is 360 seconds an hour. With the LoRa cap that is about 13 minutes of speech. With the

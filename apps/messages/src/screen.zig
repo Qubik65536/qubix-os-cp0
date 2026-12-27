@@ -283,8 +283,9 @@ pub const Messages = struct {
     before_region: View = .chat,
     is_front: bool = true,
     peer_talking_until_ms: u64 = 0,
-    /// Who that is.
+    /// Who that is, and the channel of that speech. Null once nothing of it may sound any more.
     peer_talking: u16 = 0,
+    heard_channel: ?channels.Id = null,
     /// How strong their last packet came in, in dBm.
     peer_signal_dbm: ?i16 = null,
     /// Speech went out since the app opened, or would have with a codec and a microphone.
@@ -455,6 +456,16 @@ pub const Messages = struct {
         self.abortTurn();
     }
 
+    /// Ends the speech of a channel that isn't in use any more, and what says that someone talks there.
+    fn checkListening(self: *Messages) void {
+        const heard = self.heard_channel orelse return;
+        if (heard == self.channel()) return;
+        self.heard_channel = null;
+        self.is_old_voice = false;
+        self.peer_talking_until_ms = 0;
+        if (self.sound) |sound| sound.listener.stop();
+    }
+
     /// Tells the link which channels there are, and which one is in use. The simulated peer and the draft follow.
     pub fn joinAll(self: *Messages) void {
         self.showDraft();
@@ -464,6 +475,7 @@ pub const Messages = struct {
             link.current = self.channel();
         };
         if (self.link) |*link| link.name = self.saved.name;
+        self.checkListening();
         self.checkTurn();
     }
 
@@ -503,8 +515,6 @@ pub const Messages = struct {
             self.history[index % max_messages].is_read = true;
         };
         self.scroll = 0;
-        self.is_old_voice = false;
-        self.peer_talking_until_ms = 0;
         self.switchView(.chat);
         _ = self.keep();
     }
@@ -797,6 +807,7 @@ pub const Messages = struct {
                 // Speech of another channel stays silent, as on a radio that is set to this one.
                 if (voice.channel != self.channel()) return;
                 self.is_old_voice = voice.is_old;
+                self.heard_channel = voice.channel;
                 self.peer_talking = voice.heard.sender;
                 self.peer_signal_dbm = voice.signal_dbm;
                 self.peer_talking_until_ms = if (voice.heard.packet.last) 0 else self.now_ms + links.voice_timeout_ms;
@@ -1671,6 +1682,43 @@ test "speech goes from one copy to the other, also through a bad link, and is ne
         try std.testing.expectEqual(0, app.total + other.total);
         try std.testing.expectEqual(null, app.sound.?.talker);
     }
+}
+
+test "speech stays in its channel, and goes on when the listener is back in the same turn" {
+    for ([_]airtime.Kind{ .lora, .sub_ghz }) |radio_kind| for ([_]bool{ false, true }) |leaves| {
+        errdefer std.debug.print("{t}, leaves {}\n", .{ radio_kind, leaves });
+        setUpPairWith(radio_kind, null, .{}, 0x5a7e);
+        const app = &test_apps[0];
+        const other = &test_apps[1];
+        const friends = other.channel();
+        for (&test_apps) |*each| each.switchView(.radio);
+        runPair(500);
+        _ = press(app, .{ .named = .space });
+        runPair(1500);
+        const listener = &other.sound.?.listener;
+        try std.testing.expect(other.isPeerTalking() and listener.isPlaying() and heardPeak(other) > 11_000);
+        if (leaves) {
+            const kept = other.saved.joined[0];
+            other.saved.remove(0);
+            other.channelsChanged();
+            _ = other.saved.add(kept);
+        } else other.openChannel(channels.open_id);
+        other.switchView(.radio);
+        // Not one sample more, also not from the codec or the player.
+        try std.testing.expect(!other.isPeerTalking() and !listener.isPlaying());
+        const decoded = listener.decoded;
+        runPair(700);
+        try std.testing.expect(!other.isPeerTalking() and !listener.isPlaying());
+        try std.testing.expectEqual(decoded, listener.decoded);
+        other.openChannel(friends);
+        other.switchView(.radio);
+        runPair(1500);
+        try std.testing.expect(other.isPeerTalking() and listener.isPlaying() and heardPeak(other) > 11_000);
+        try std.testing.expectEqual(0, listener.late);
+        release(app, .{ .named = .space });
+        runPair(2000);
+        try std.testing.expect(!other.isPeerTalking() and !listener.isPlaying());
+    };
 }
 
 /// The second app hears one channel and is in no other, with Talk open.

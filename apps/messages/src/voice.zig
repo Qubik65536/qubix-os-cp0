@@ -132,10 +132,17 @@ pub const Talker = struct {
     }
 };
 
+/// Whether a packet comes after another one. The numbers begin again after the largest.
+fn isAfter(sequence: u16, other: u16) bool {
+    return @as(i16, @bitCast(sequence -% other)) > 0;
+}
+
 /// The peer's turn. The first packet that is heard starts a clock, and each packet has its time on
 /// it. What is missing by then is lost: the last sound fades, then silence.
 pub const Listener = struct {
     const Turn = struct { sender: u16, session: u8 };
+    /// A turn whose sound has stopped, and the newest packet of it that was heard. Its peer may still be talking.
+    const Ended = struct { turn: Turn, newest: u16, is_over: bool };
     /// Packets that wait for their time.
     const slots = 8;
     /// How the samples of a packet are played.
@@ -146,8 +153,8 @@ pub const Listener = struct {
     kind: codec.Kind,
     decoder: ?codec.Decoder = null,
     turn: ?Turn = null,
-    /// The turn that ended last, which a late packet doesn't start again.
-    ended: ?Turn = null,
+    /// The turn that ended last. A late packet doesn't start it again, but one that is newer than all before does.
+    ended: ?Ended = null,
     waiting: [slots]?VoicePacket = @splat(null),
     /// The sequence of the packet to play next, of the newest one heard, and of the turn's last
     /// one once it is known.
@@ -188,8 +195,14 @@ pub const Listener = struct {
         self.decoder = null;
         self.output.close();
         self.route.close();
-        if (self.turn) |turn| self.ended = turn;
+        if (self.turn) |turn| self.ended = .{ .turn = turn, .newest = self.newest, .is_over = self.last != null };
         self.turn = null;
+    }
+
+    /// Ends the sound of a decoder that failed. It would fail again with every packet of this turn.
+    fn giveUp(self: *Listener) void {
+        self.stop();
+        if (self.ended) |*ended| ended.is_over = true;
     }
 
     fn play(self: *Listener, samples: []const i16) void {
@@ -218,12 +231,14 @@ pub const Listener = struct {
     pub fn heard(self: *Listener, voice: *const frame.Voice) !void {
         const packet = &voice.packet;
         const turn: Turn = .{ .sender = voice.sender, .session = packet.session };
-        if (self.ended) |ended| if (std.meta.eql(ended, turn)) {
+        if (self.ended) |ended| if (std.meta.eql(ended.turn, turn) and (ended.is_over or !isAfter(packet.sequence, ended.newest))) {
             self.late += 1;
             return;
         };
+        // The end was guessed, from a silence, and the peer is heard again.
+        const goes_on = self.left_ms != null and self.last == null and isAfter(packet.sequence, self.newest);
         const is_new = if (self.turn) |current| !std.meta.eql(current, turn) else true;
-        if (is_new) {
+        if (is_new or goes_on) {
             // Someone else on the channel waits, as people do. The same peer has a new turn.
             if (self.turn) |current| if (current.sender != turn.sender and self.left_ms == null) return;
             // Only the end of it was heard.
@@ -231,7 +246,7 @@ pub const Listener = struct {
             try self.begin(turn, packet.sequence);
         }
         var ahead: i16 = @bitCast(packet.sequence -% self.next);
-        const is_newest = @as(i16, @bitCast(packet.sequence -% self.newest)) > 0;
+        const is_newest = isAfter(packet.sequence, self.newest);
         if (is_newest) self.newest = packet.sequence;
         if (ahead < 0 and is_newest and self.missing >= slip_packets) {
             // The peer has stalled for a moment. In its old place everything after that would be late.
@@ -255,7 +270,7 @@ pub const Listener = struct {
 
     /// Gives the decoder the packet that is due, or something to fill its place.
     fn playNext(self: *Listener) codec.Error!void {
-        if (self.last) |last| if (@as(i16, @bitCast(self.next -% last)) > 0) return self.finish();
+        if (self.last) |last| if (isAfter(self.next, last)) return self.finish();
         const slot = &self.waiting[self.next % slots];
         const packet = if (slot.*) |found| (if (found.sequence == self.next) found else null) else null;
         if (packet == null and self.clock_ms - self.heard_ms >= links.voice_timeout_ms + buffer_ms) return self.finish();
@@ -334,9 +349,9 @@ pub const Listener = struct {
             if (left.* == 0) return self.stop();
         }
         while (self.left_ms == null and self.clock_ms >= self.due_ms) : (self.due_ms += codec.packet_ms) {
-            self.playNext() catch return self.stop();
+            self.playNext() catch return self.giveUp();
         }
-        self.collect() catch return self.stop();
+        self.collect() catch return self.giveUp();
     }
 };
 
@@ -604,8 +619,27 @@ test "a turn whose end is lost ends by itself, and nothing late starts it again"
     try std.testing.expect(result.heard_ms <= 1600 + 2 * buffer_ms + links.voice_timeout_ms + drain_ms + codec.packet_ms);
     // What is missing at the end isn't lost as far as anyone knows.
     try std.testing.expectEqual(0, listener.lost);
-    try listener.heard(&.{ .sender = 7, .packet = .{ .session = 1, .sequence = 9, .speech = @splat(0) } });
+    try listener.heard(&.{ .sender = 7, .packet = .{ .session = 1, .sequence = 8, .speech = @splat(0) } });
     try std.testing.expect(!listener.isPlaying());
+    // Once the last packet was heard, nothing can come after it.
+    _ = try (Trip{}).run(2);
+    try listener.heard(&.{ .sender = 7, .packet = .{ .session = 2, .sequence = 11, .speech = @splat(0) } });
+    try std.testing.expect(!listener.isPlaying());
+}
+
+test "a turn sounds again after a gap that was too long to wait for" {
+    const listener = &test_sounds[1].listener;
+    // 2.2 s and 0.9 s without a packet: the sound has stopped, or is about to.
+    for ([_]u16{ 24, 16 }) |back| {
+        setUpTrip(.{ .kind = .imitation, .input = "tone:220" });
+        var lost: [14]u16 = undefined;
+        for (&lost, 10..) |*sequence, number| sequence.* = @intCast(number);
+        _ = try (Trip{ .lost = lost[0 .. back - 10], .talk_ms = 6400 }).run(1);
+        errdefer std.debug.print("back at {d}: next {d}, late {d}\n", .{ back, listener.next, listener.late });
+        try std.testing.expectEqual(0, listener.late);
+        try std.testing.expectEqual((40 - @as(usize, back)) * codec.packet_samples, listener.decoded);
+        try std.testing.expect(std.mem.max(u16, &listener.loudness.peaks) > 11_000);
+    }
 }
 
 test "one turn plays at a time" {

@@ -205,6 +205,8 @@ The private channels are our own design, and no other app has them.
 | Whoever sends first has the channel, which is after 0.2 s of speech. | Two people who press Space within that time talk over each other, as on any two-way radio. |
 | A packet that finds the channel busy waits for 160 ms and is then dropped: `1 Lost`. | Later it would come too late. |
 | On release, silence fills the last packet, which carries a mark. If the mark is lost, the turn ends after 0.6 s. | The end is clear to both. |
+| A turn that was only silent for longer goes on with its next packet. | Without the mark nobody knows that it has ended, and a long turn would stay silent to its end. |
+| Speech stops at once when its channel isn't in use any more. Back in the channel it goes on. | In Public nothing private may sound, not even the rest that waits for the player. |
 | A gap keeps its length: the last sound fades out, then it is silent. If everything is late from then on, the rest moves back. | Nothing is lost only because the other side stalled. |
 | A turn sounds wherever Messages runs, also behind another app, and isn't kept. Space silences it. | It is like a two-way radio on a desk. |
 | Texts wait while someone talks. | A text takes most of the pause between two packets. |
