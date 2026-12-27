@@ -1,5 +1,5 @@
-//! How the tanks of the computer think. They see what a player sees, and take their chances from the random numbers
-//! of the battle.
+//! How the tanks of the computer think. They fire at what a player could see, and know the way to what they hunt.
+//! Their chances come from the random numbers of the battle.
 
 use arcade::Direction;
 

@@ -117,7 +117,7 @@ impl Road {
             }
         }
         let (low, high) = room(left, right);
-        // Every third section is straight. The others swing to anywhere in the room.
+        // About every third section is straight. The others swing to anywhere in the room.
         let axis =
             if self.random.chance(30) { from.axis.clamp(low, high) } else { self.random.range(low, high + 0.01) };
         let to = Shape { axis: axis.clamp(low, high), left: left as f32, right: right as f32 };

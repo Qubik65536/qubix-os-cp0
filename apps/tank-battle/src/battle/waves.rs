@@ -21,7 +21,7 @@ const MOST_LIVES: u8 = 5;
 /// Each third wave gives a life.
 const LIFE_WAVES: u32 = 3;
 const WAVE_POINTS: u32 = 100;
-/// From this wave on nothing gets harder any more, however many still come.
+/// The numbers here reach their limits by this wave at the latest, however many still come.
 const HARDEST: u32 = 20;
 
 /// How many tanks a wave has.
