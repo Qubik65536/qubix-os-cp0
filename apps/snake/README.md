@@ -78,7 +78,7 @@ so does the speed. A new round has no other rules, so from the limit of the spee
 The random numbers are those of [Arcade](../arcade/README.md). They begin from the clock when the app starts, so nobody can choose a game or play it again, and there is no code for one. The crumbs that fly at a meal have
 numbers of their own, so what is only for show never moves the food.
 
-Each new game begins one number further on in the same sequence. Food takes two numbers, so the third game after a start of the app has its first food about where the first game had its second.
+Each new game takes a seed from this sequence and has a sequence of its own, so it doesn't repeat the food of an earlier one.
 
 ## Files and Settings
 

@@ -183,8 +183,8 @@ impl App {
 
     fn start(&mut self) {
         self.best_before = self.best();
-        self.random.bits();
-        self.play = Some(Play::new(self.choices, self.random));
+        // A seed for each game. Numbers from the same sequence would bring the food of an earlier game again.
+        self.play = Some(Play::new(self.choices, Random::new(self.random.bits().into())));
         self.held.clear();
         self.screen = Screen::Play;
     }
@@ -958,6 +958,36 @@ mod tests {
         }
         for sentence in sentences {
             assert!(text_width(sentence) <= WIDTH - 2 * SENTENCE_LEFT, "{sentence}");
+        }
+    }
+
+    #[test]
+    fn no_game_repeats_the_food_of_an_earlier_one() {
+        let mut app = app();
+        let meals: Vec<Vec<_>> = (0..8)
+            .map(|_| {
+                app.start();
+                let game = &mut app.play.as_mut().unwrap().game;
+                let mut seen = vec![game.food().unwrap()];
+                while seen.len() < 8 {
+                    let eaten = game.eaten();
+                    game.turn(round_trip(game.head()));
+                    game.step();
+                    if game.eaten() > eaten {
+                        seen.push(game.food().unwrap());
+                    }
+                }
+                seen
+            })
+            .collect();
+        for (game, later) in (0..8).flat_map(|game| (game + 1..8).map(move |later| (game, later))) {
+            for from in 0..6 {
+                let start = &meals[later][..3];
+                assert!(
+                    meals[game].get(from..from + 3) != Some(start),
+                    "game {game} from meal {from}, and game {later}"
+                );
+            }
         }
     }
 
