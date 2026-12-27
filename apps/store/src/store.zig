@@ -91,6 +91,8 @@ const Details = struct {
     from: Screen = .list,
     scroll: pages.Scroll = .{},
     confirming: bool = false,
+    /// The app that the question is about. Nothing else with its name is removed.
+    seen: ?installed_apps.Seen = null,
     /// The question before removing, while confirming. Remove starts selected.
     question: kit.Confirmation = undefined,
     /// The question's text, with the app's title: the question shows it from here.
@@ -381,7 +383,10 @@ pub const Store = struct {
 
     fn remove(self: *Store) void {
         const folders = self.folders orelse return self.report(error.NoAppsFolder);
-        folders.remove(self.details.name.get()) catch |err| return self.report(err);
+        folders.remove(self.details.name.get(), self.details.seen) catch |err| {
+            self.report(err);
+            return self.refresh();
+        };
         self.details.message.set("Removed.");
         self.details.note = .{};
         self.details.is_problem = false;
@@ -469,8 +474,11 @@ pub const Store = struct {
         } else if (event.is(.enter)) {
             self.act();
         } else if (official_screen.isRemoveKey(event)) {
-            const item = self.detailsItem() orelse return;
-            if (item.app == null) return;
+            if ((self.detailsItem() orelse return).app == null) return;
+            // The question is about what is there now.
+            self.refresh();
+            const item = self.detailsItem() orelse return self.report(error.NotInstalled);
+            self.details.seen = self.installed.apps[item.app orelse return self.report(error.NotInstalled)].seen;
             // The text has room for the longest title.
             const question = std.fmt.bufPrint(&self.details.question_text, "Remove {s}? Its folder and files go too.", .{self.apps().title(item)}) catch unreachable;
             self.details.question = .init(.{ .message = question, .confirm_label = "Remove", .cancel_label = "Keep", .default_choice = .confirm });
@@ -969,6 +977,41 @@ test "install from Browse, then remove from Installed" {
     try std.testing.expectEqual(3, onDisk(store).count);
     try std.testing.expectEqual(3, store.lists.of(.installed).len);
     try std.testing.expect(try workIsEmpty(&directory));
+}
+
+test "removing takes only the app that the question was about" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .named = .enter });
+    finishJob(store);
+    var buffer: [512]u8 = undefined;
+    const conf = try directory.dir.readFile(io, "apps/field-notes/app.conf", &buffer);
+    // Another program installs the app anew while the question shows.
+    _ = press(store, .{ .character = 'd' });
+    try directory.dir.rename("apps/field-notes", directory.dir, "first", io);
+    try directory.dir.createDirPath(io, "apps/field-notes");
+    try directory.dir.writeFile(io, .{ .sub_path = "apps/field-notes/app.conf", .data = conf });
+    try directory.dir.writeFile(io, .{ .sub_path = "apps/field-notes/personal.md", .data = "mine" });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("It has changed, so it stays.", store.details.message.get());
+    renderBoth(store);
+    _ = try directory.dir.statFile(io, "apps/field-notes/personal.md", .{});
+    // Asked again, the question is about what is there now.
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Removed.", store.details.message.get());
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/field-notes", .{}));
+    // It went away before the key.
+    try directory.dir.rename("first", directory.dir, "apps/field-notes", io);
+    store.refresh();
+    try directory.dir.deleteTree(io, "apps/field-notes");
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(!store.details.confirming);
+    try std.testing.expectEqualStrings("It isn't installed.", store.details.message.get());
 }
 
 test "an app doesn't take the place of a folder that isn't it" {

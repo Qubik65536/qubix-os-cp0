@@ -41,6 +41,8 @@ pub const Job = struct {
     hasher: package.Sha256 = .init(.{}),
     folders: ?Folders = null,
     parent: ?std.Io.Dir = null,
+    /// The work folder is this job's from the download until the app has moved in.
+    work: ?installed_apps.Work = null,
     /// The package in a store folder.
     from: ?std.Io.File = null,
     /// The download in the work folder.
@@ -69,6 +71,11 @@ pub const Job = struct {
         if (self.to) |file| file.close(self.io);
         self.from = null;
         self.to = null;
+        // Last, as the next Store may start then.
+        defer if (self.work) |work| {
+            work.close();
+            self.work = null;
+        };
         const parent = self.parent orelse return;
         var buffer: [160]u8 = undefined;
         parent.deleteFile(self.io, installed_apps.downloadPath(self.name.get(), &buffer)) catch {};
@@ -87,7 +94,7 @@ pub const Job = struct {
 
     fn open(self: *Job, source: sources.Source, entry: *const catalogues.Entry) !void {
         const folders = self.folders orelse return error.NoAppsFolder;
-        try folders.prepare();
+        self.work = try folders.prepare();
         try folders.checkFree(self.name.get());
         self.parent = try folders.openParent();
         var path_buffer: [160]u8 = undefined;
@@ -155,7 +162,7 @@ pub const Job = struct {
         var buffer: [4096]u8 = undefined;
         var reader = self.to.?.reader(self.io, &buffer);
         try package.unpack(self.io, &reader.interface, folder, .{ .name = self.name.get(), .version = self.version.get() });
-        try self.folders.?.commit(self.name.get());
+        try self.folders.?.commit(self.work.?, self.name.get());
     }
 
     /// One step. The app calls it on each tick while the job is busy.

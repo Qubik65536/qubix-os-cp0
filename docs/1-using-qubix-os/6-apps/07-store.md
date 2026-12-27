@@ -61,6 +61,9 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 | `The address must start with https.` | The catalogue or the package has an address that anyone on the way could change. Nothing was installed. Ask the people behind the catalogue. |
 | `That folder isn't this app. Rename it.` | A folder with the name of the app is in `~/.local/share/qubix/apps`, but it holds something else. Store leaves it alone. Rename the folder in [Files](01-files.md), then try again. |
 | `Its app.conf is over 2,048 bytes.` | The package has a mistake. Nothing was installed. Tell the maker of the app. |
+| `It has changed, so it stays.` | The app was installed anew while the question showed. Nothing was removed. Press **D** again if you still want to remove it. |
+| `Another Store is changing apps.` | Wait until the other Store has ended, then try again. |
+| `Too many old copies of it wait.` | Old copies of the app are in `~/.local/share/qubix/.qubix-store`, and Store doesn't know where they belong. Look at them, delete those you don't need, then try again. |
 | `The disk is full.` | Delete files you don't need. |
 | `It can't stop now.` | Wait until it has ended. |
 

@@ -42,6 +42,9 @@ The apps in these pictures are invented.
 | The Store shows the address of any catalogue that was named by a setting. | A setting can come from anywhere, and the word official is a promise. |
 | The guide says that the checksum only shows a damaged file. | Nobody signs the apps, and the user should know whom they trust. |
 | A folder that isn't the app of its name is never moved or deleted. The Store says so before the download. Deleting follows no links. | It is somebody's own work, and there is no way back. |
+| Removing takes only the app that was there when the question opened. If it was installed anew, it stays. | You agreed to remove what you saw. |
+| After an interruption, an old version goes back only to the apps folder that it came from. One of unknown origin stays. | A copy too many does no harm, but a wrong or lost app does. |
+| Only one Store at a time changes the apps folder. | Otherwise one would clear away the download of the other. |
 | **Remove** is selected in the question before an app is removed. | Esc keeps the app. |
 
 **What goes into Qubix's own catalogue** (Dec 22, 2026) is only an app that passes [`./qubix check`](../../2-making-apps/05-share-an-app.md).
