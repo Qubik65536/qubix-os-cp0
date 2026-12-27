@@ -95,6 +95,8 @@ pub const Radar = struct {
     traffic: traffic.Traffic = .{},
     places: kit.place.Places = .{},
     lines: LineReader = .{},
+    /// The start of the receiver's program that the line in pieces is from.
+    session: u32 = 0,
     now_ms: i64 = 0,
     /// Seconds since 1970, for the age of the fix.
     now_s: i64 = 0,
@@ -172,7 +174,11 @@ pub const Radar = struct {
             .none => {},
             .receiver => |receiver| {
                 receiver.tick(elapsed_ms);
-                self.notice_left_ms -|= elapsed_ms;
+                // The rest of a line that the last one didn't finish never comes.
+                if (receiver.starts != self.session) {
+                    self.session = receiver.starts;
+                    self.lines.length = 0;
+                }
                 if (!self.is_told and receiver.other() != null) {
                     self.is_told = true;
                     self.notice_left_ms = notice_ms;
@@ -576,6 +582,36 @@ test "lines come in pieces, and one that is too long is left out" {
     app.take("C371C32CE0576098;\r\n" ++ "*8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D8D;\n*8D40621D58C382D690C8AC2863A7;\n");
     try std.testing.expectEqual(2, app.traffic.count);
     try std.testing.expectEqual(2, app.traffic.messages);
+}
+
+test "a line that the receiver didn't finish isn't joined with one of its next start" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/again", .{directory.sub_path});
+    // A piece of a line at its first start, and at the second one a line in two pieces.
+    const script = "if [ -e \"$1\" ]; then printf '*8D4840D6202C'; sleep 0.2; echo 'C371C32CE0576098;'; else : > \"$1\"; printf '*8D4840D6202'; fi; exec sleep 9";
+    var receiver: kit.rtl_sdr.Receiver = .init(io, &.{ "sh", "-c", script, "sh", path });
+    defer receiver.stop();
+    const app = &test_app;
+    app.* = .{ .source = .{ .receiver = &receiver } };
+    app.focused(true);
+    for (0..1000) |_| {
+        app.tick(1);
+        if (app.lines.length > 0) break;
+        try io.sleep(.fromMilliseconds(5), .awake);
+    }
+    try std.testing.expect(app.lines.length > 0);
+    app.focused(false);
+    app.focused(true);
+    for (0..1000) |_| {
+        app.tick(1);
+        if (app.traffic.messages > 0) break;
+        try io.sleep(.fromMilliseconds(5), .awake);
+    }
+    try std.testing.expectEqual(1, app.traffic.messages);
 }
 
 test "the nearest comes first, and the selected one stays selected while they move" {

@@ -28,7 +28,7 @@ rtl_adsb -> lines of text -> mode_s.zig -> cpr.zig -> traffic.zig -> screen.zig
 
 1. The app starts `rtl_adsb`, from the Debian package `rtl-sdr`, without arguments. It runs the USB receiver and finds the messages in the signal.
 2. `rtl_adsb` writes a line for each message, such as `*8D4840D6202CC371C32CE0576098;`. The digits are the 14 bytes of the message in hexadecimal.
-3. Every 100 ms the app reads what waits in the pipe, without blocking. It has one thread.
+3. Every 100 ms the app reads what waits in the pipe, without blocking. It has one thread. A line may come in pieces, but only from one start of `rtl_adsb`: what the last one left unfinished is dropped.
 4. Each line changes one aircraft of the table, which is sorted by distance once a second. The screen is drawn twice a second.
 
 ### Messages

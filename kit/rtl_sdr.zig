@@ -104,6 +104,8 @@ pub const Receiver = struct {
     /// The program and its arguments, which must outlive this.
     argv: []const []const u8,
     command: ?Command = null,
+    /// Counts the starts of the program. What two of them wrote never belongs together.
+    starts: u32 = 0,
     problem: ?Problem = null,
     is_wanted: bool = false,
     has_data: bool = false,
@@ -212,6 +214,7 @@ pub const Receiver = struct {
         self.running_ms = 0;
         self.closed_ms = null;
         self.has_data = false;
+        self.starts +%= 1;
         if (builtin.os.tag == .freestanding) return;
         self.command = Command.start(self.io, self.argv, .{ .errors = true }) catch |err| {
             self.problem = if (err == error.FileNotFound) .missing else .failed;
