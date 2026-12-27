@@ -555,10 +555,11 @@ pub const Grid = struct {
         self.saved = self.cursor;
     }
 
-    fn restoreCursor(self: *Grid) void {
-        self.cursor = self.saved;
+    /// Puts a saved cursor back. In origin mode it stays inside the scroll region, which may be another one by now.
+    fn restoreCursor(self: *Grid, saved: Cursor) void {
+        self.cursor = saved;
         self.cursor.x = @min(self.cursor.x, self.columns - 1);
-        self.cursor.y = @min(self.cursor.y, self.rows - 1);
+        self.cursor.y = if (saved.origin) std.math.clamp(self.cursor.y, self.scroll_top, self.scroll_bottom) else @min(self.cursor.y, self.rows - 1);
     }
 
     fn useAlternate(self: *Grid, on: bool, clear: bool) void {
@@ -742,13 +743,13 @@ pub const Grid = struct {
             2004 => self.bracketed_paste = on,
             47 => self.useAlternate(on, false),
             1047 => self.useAlternate(on, true),
-            1048 => if (on) self.saveCursor() else self.restoreCursor(),
+            1048 => if (on) self.saveCursor() else self.restoreCursor(self.saved),
             1049 => if (on) {
                 if (!self.using_alternate) self.saved_for_alternate = self.cursor;
                 self.useAlternate(true, true);
             } else if (self.using_alternate) {
                 self.useAlternate(false, false);
-                self.cursor = self.saved_for_alternate;
+                self.restoreCursor(self.saved_for_alternate);
             },
             else => {},
         };
@@ -760,7 +761,7 @@ pub const Grid = struct {
             6 => {
                 const top = if (self.cursor.origin) self.scroll_top else 0;
                 var buffer: [32]u8 = undefined;
-                self.respond(std.fmt.bufPrint(&buffer, "\x1b[{d};{d}R", .{ self.cursor.y - top + 1, self.cursor.x + 1 }) catch unreachable);
+                self.respond(std.fmt.bufPrint(&buffer, "\x1b[{d};{d}R", .{ self.cursor.y -| top + 1, self.cursor.x + 1 }) catch unreachable);
             },
             else => {},
         }
@@ -831,7 +832,7 @@ pub const Grid = struct {
                 else => {},
             },
             's' => self.saveCursor(),
-            'u' => self.restoreCursor(),
+            'u' => self.restoreCursor(self.saved),
             else => {},
         }
     }
@@ -947,7 +948,7 @@ pub const Grid = struct {
                 self.intermediate = byte;
             },
             '7' => self.saveCursor(),
-            '8' => self.restoreCursor(),
+            '8' => self.restoreCursor(self.saved),
             'D' => self.index(),
             'E' => {
                 self.cursor.x = 0;
@@ -1291,6 +1292,18 @@ test "save and restore the cursor" {
     try expectRows(grid, &.{ "A", "  B", "C" });
 }
 
+test "a cursor put back in origin mode stays inside the scroll region of now" {
+    // Saved in the first row with the whole screen as the region, or in the last one. The region is rows 3 to 7 when it comes back.
+    for ([_][2][]const u8{ .{ "\x1b7", "\x1b8" }, .{ "\x1b[?1048h", "\x1b[?1048l" }, .{ "\x1b[?1049h", "\x1b[?1049l" } }) |way| {
+        for ([_][2][]const u8{ .{ "\x1b[1;5H", "\x1b[1;5R" }, .{ "\x1b[8;5H", "\x1b[5;5R" } }) |place| {
+            errdefer std.debug.print("{s}, {s}\n", .{ way[0][1..], place[0][1..] });
+            const grid = fresh(40, 8);
+            for ([_][]const u8{ "\x1b[?6h", place[0], way[0], "\x1b[3;7r", way[1], "\x1b[6n" }) |piece| grid.feed(piece);
+            try std.testing.expectEqualStrings(place[1], grid.takeResponse());
+        }
+    }
+}
+
 test "the cursor position and the device are reported" {
     const grid = fresh(40, 8);
     grid.feed("\x1b[4;7H\x1b[6n\x1b[5n\x1b[c\x1b[>c");
@@ -1506,6 +1519,7 @@ test "random bytes and sequences keep the cursor on the grid" {
         if (step % 5000 == 4999) grid.resize(random.intRangeAtMost(usize, 2, max_columns), random.intRangeAtMost(usize, 2, max_rows));
         try std.testing.expect(grid.cursor.x < grid.columns);
         try std.testing.expect(grid.cursor.y < grid.rows);
+        try std.testing.expect(!grid.cursor.origin or (grid.cursor.y >= grid.scroll_top and grid.cursor.y <= grid.scroll_bottom));
         try std.testing.expect(grid.scroll_top < grid.scroll_bottom and grid.scroll_bottom < grid.rows);
         try std.testing.expect(grid.history_count <= scrollback_lines);
         _ = grid.takeResponse();
