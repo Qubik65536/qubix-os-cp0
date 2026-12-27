@@ -3,6 +3,10 @@
 # and the stock launcher starts if nothing has the screen.
 set -e
 root=${DPKG_ROOT:-}
+# The command qubix and prerm have this function too. A test compares them.
+test_copy_runs() {
+  pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
+}
 if [ "$1" = remove ]; then
   ours="$root/usr/lib/firmware/updates/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt"
   if grep -qs '^# By qubix-os' "$ours"; then
@@ -22,7 +26,7 @@ if [ "$1" = remove ]; then
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
     session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }
     session daemon-reload || true
-    if session is-active --quiet qubix.service; then continue; fi
+    if session is-active --quiet qubix.service || test_copy_runs; then continue; fi
     if session is-enabled --quiet APPLaunch.service 2>/dev/null; then session start APPLaunch.service || true; fi
   done
 fi

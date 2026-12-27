@@ -2,6 +2,8 @@
 # After installing: running sessions learn of the new services, and Wi-Fi leaves Bluetooth its time.
 # Neither launcher is started or stopped. After an update of the firmware dpkg runs this again, see triggers.
 set -e
+# A removal that was refused or stopped has left everything here as it was.
+case "$1" in abort-remove | abort-deconfigure) exit 0 ;; esac
 root=${DPKG_ROOT:-}
 
 # The sessions here aren't those of a system in another folder.

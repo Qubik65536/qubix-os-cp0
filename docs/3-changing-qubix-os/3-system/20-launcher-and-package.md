@@ -24,7 +24,7 @@ It applies on the next boot.
 
 | Command on the Device | What It Does |
 | --- | --- |
-| `qubix launcher status` | It says which launcher runs and which one starts next. After many crashes it also tells the reason. |
+| `qubix launcher status` | It says which launcher runs and which one starts next. `Running    Test Copy` stands for a [test copy](#the-test-copy). After many crashes it also tells the reason. |
 | `qubix launcher set qubix` or `set stock` | It chooses the one that starts with the device. With `--now` it also opens it. |
 | `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. While a [test copy](#the-test-copy) has the screen, it refuses. |
 
@@ -42,6 +42,7 @@ It applies on the next boot.
 | After four ends within a minute the stock launcher is back, and is the default again. | A Qubix OS that can't start would leave the device without a screen at every boot. |
 | Giving the screen back comes before saving the default and the reason. | A full or damaged card must not leave the screen empty. |
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
+| While a [test copy](#the-test-copy) runs, the package can't be removed, and nothing changes. It can be updated. | The stock launcher would draw over the test copy, and the launcher from before would be gone when the test copy ends. |
 | An update of either launcher leaves the running one alone. | Neither may close apps with unsaved work. |
 | Home and All Apps don't show Qubix's own tile. | It would open what is open already. |
 | The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. [What the rule allows](#what-the-rule-allows) says what this costs. |
@@ -84,9 +85,9 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | [`qubix-leaving@.service`](../../../packaging/qubix-leaving@.service) | It counts down the seconds while the device [turns off or restarts](07-screen-lock-and-battery.md#from-turn-off-to-no-power), as `qubix-system --leaving`. It is a service of the system, as those of the user end first. |
 | [`dark-when-off`](../../../packaging/dark-when-off) | As `/usr/lib/systemd/system-shutdown/qubix-dark` it makes the display black and turns its light off once the card is closed. For a restart it keeps the light on. It is the last step before the device is off. |
 | `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` do [a few things without a password](#what-the-rule-allows). |
-| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest, which tells whether someone changed it. |
+| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`, and the second has a checksum of the rest, which tells whether someone changed it. After a removal that was refused, `postinst` does nothing. |
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
-| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. |
+| `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. While a test copy of any user runs, or its script, it refuses before it changes anything, and dpkg keeps the package. It looks for the processes, not for a file, so nothing that a crash left can block a removal. Before an update it does nothing. |
 
 When a start of Qubix OS is refused, `qubix launcher open qubix` deletes the second file again if it has made it. `prerm`, `postinst` and `postrm` leave all
 sessions alone when dpkg works on a system in another folder (`DPKG_ROOT`), as for an image.
@@ -206,12 +207,13 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
-  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
+  system. It covers whose session is meant, the start and end of a test copy with launchers and programs that don't end or don't start, a push whose transfer breaks, removing and updating the package beside a test copy, another device that comes during a build, who gets the screen when something can't be saved, stopped or started, updates of the firmware with changed and unchanged copies, and apps whose installation fails or stops at
   each step.
 - **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.
 - **In a Container:** 38 checks ran with Debian 13 and systemd, with [stand-ins](../../glossary.md) for the stock launcher, `fb_load` and the Wi-Fi settings.
   They cover things such as switching both ways, a restart, updates of both packages, one crash, many crashes, and removing it from
-  outside and from inside.
+  outside and from inside. The scripts of the package also ran there with dpkg, without systemd: removing, updating and deconfiguring it beside a program with the path
+  of a test copy.
 
 **Next:** [The Design of the Apps](../4-apps/README.md) · **Back:** [Changing Qubix OS](../README.md)

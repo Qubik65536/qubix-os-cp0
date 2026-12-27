@@ -1569,6 +1569,29 @@ let light_pin () =
       List.iter (fun (name, value) -> Unix.putenv name value) moved;
       Unix.putenv "HOME" home)
 
+(* A stand-in that looks for the pattern in the command lines of the file "processes". *)
+let pgrep = {|[ "$1" = -f ] && grep -Eq "$2" "$FAKE/processes" 2>/dev/null|}
+
+(* Command lines that are a test copy or its script, and some that aren't. *)
+let test_copies = [ "/home/ada/qubix-dev/bin/qubix-system"; "/home/eve/qubix-dev/bin/qubix-system"; "sh /home/ada/qubix-dev/device.sh run "; "/usr/bin/sh /home/ada/qubix-dev/device.sh run pet" ]
+
+let no_test_copies =
+  [ "/usr/lib/qubix/qubix-system"; "vim /home/ada/qubix-dev/bin/qubix-system"; "/home/ada/qubix-dev/bin/qubix-calculator"; "sh /home/ada/qubix-dev/device.sh start"; "sh -s -- stop"; "tail -f /home/ada/qubix-dev/qubix.log" ]
+
+(* The scripts of the package can't share a file, as dpkg runs postrm when the others are gone. *)
+let shared_functions () =
+  let functions name files =
+    List.map
+      (fun file ->
+        let text = Files.read (Filename.concat (repository ()) ("packaging/" ^ file)) in
+        match Str_find.index_from text 0 ("\n" ^ name ^ "() {\n") with
+        | Some start -> String.sub text start (Option.get (Str_find.index_from text start "\n}\n") - start)
+        | None -> failwith (file ^ " has no " ^ name))
+      files
+  in
+  let same name files = check ("one rule: " ^ name) (List.length (List.sort_uniq compare (functions name files)) = 1) in
+  same "test_copy_runs" [ "qubix"; "prerm"; "postrm" ]
+
 (* Who gets the screen when something fails: the launcher comes first, then what is saved about it. *)
 let launchers () =
   let programs =
@@ -1584,7 +1607,7 @@ is-failed) [ "$(cat "$FAKE/state")" = failed ] ;;
 is-active) [ "$(cat "$FAKE/state")" = active ] ;;
 *) echo "$*" >>"$FAKE/asked" ;;
 esac|} );
-      ("pgrep", {|[ -e "$FAKE/copy" ] && [ "$2" = "^$HOME/qubix-dev/bin/qubix-system" ]|});
+      ("pgrep", pgrep);
     ]
   in
   with_stand_ins "launcher" programs (fun ~at ~put ~run ->
@@ -1642,14 +1665,22 @@ esac|} );
       check "it says so, and nothing else" (Str_find.contains said "The default couldn't be saved" && not (Str_find.contains said "The default is"));
       ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
 
-      put [ "copy" ] "";
+      let status state = is "status" [ "" ] 0 (asked ~state [ "status" ]) in
+      check "status" (status "active" = "Running    Qubix\nNext Boot  Qubix\n" && status "ended" = "Running    None\nNext Boot  Qubix\n");
       List.iter
-        (fun arguments ->
-          let said = is "a test copy keeps the screen" [ session ] 1 (asked arguments) in
-          check "it says how to end it" (Str_find.contains said "End it first, with ./qubix stop"))
-        [ [ "open"; "stock" ]; [ "open"; "qubix" ]; [ "set"; "stock"; "--now" ] ];
-      check "the choice alone still works" (is "a choice beside a test copy" [ session ] 0 (asked [ "set"; "stock" ]) <> "");
-      Files.remove (at [ "copy" ]);
+        (fun line ->
+          put [ "processes" ] (line ^ "\n");
+          check ("status with " ^ line) (status "ended" = "Running    Test Copy\nNext Boot  Qubix\n");
+          List.iter
+            (fun arguments ->
+              let said = is "a test copy keeps the screen" [ session ] 1 (asked arguments) in
+              check "it says how to end it" (Str_find.contains said "End it first, with ./qubix stop"))
+            [ [ "open"; "stock" ]; [ "open"; "qubix" ]; [ "set"; "stock"; "--now" ] ];
+          check "the choice alone still works" (is "a choice beside a test copy" [ session ] 0 (asked [ "set"; "stock" ]) <> ""))
+        test_copies;
+      put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n");
+      check "other programs are none" (status "ended" = "Running    None\nNext Boot  Qubix\n");
+      Files.remove (at [ "processes" ]);
       Unix.putenv "HOME" home)
 
 (* Who has the screen while a test copy starts and ends. The programs are stand-ins, and files say what runs: "copy" is the test
@@ -1854,7 +1885,7 @@ let service () =
 (* The scripts of the package ask the sessions of this system only when it is this system that changes. *)
 let maintainers () =
   if not Sys.win32 then
-    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh") ] (fun ~at ~put ~run ->
+    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"; case "$*" in *" is-active "*) exit 1 ;; esac|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh"); ("pgrep", pgrep) ] (fun ~at ~put ~run ->
         let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
         Files.make_folder (at [ "run"; "1000" ]);
         (* The whole path may be too long for a socket. *)
@@ -1862,23 +1893,56 @@ let maintainers () =
         Sys.chdir (at [ "run"; "1000" ]);
         Unix.bind socket (Unix.ADDR_UNIX "bus");
         Sys.chdir here;
-        let asked root (name, argument) =
+        put [ "cgroup" ] "0::/user.slice\n";
+        let runs root (name, argument) =
           put [ "asked" ] "";
           put [ "run"; "1000"; "qubix-launcher" ] "";
           (* No system may be touched, neither its sessions nor its firmware. *)
-          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
+          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]); ("/proc/self/cgroup", at [ "cgroup" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
           Unix.putenv "DPKG_ROOT" root;
-          let _, status = run (at [ name ]) [ argument ] in
+          let said, status = run (at [ name ]) [ argument ] in
           Unix.putenv "DPKG_ROOT" "";
+          (said, status, Files.read (at [ "asked" ]), Sys.file_exists (at [ "run"; "1000"; "qubix-launcher" ]))
+        in
+        let asked root ((name, _) as script) =
+          let _, status, asked, marked = runs root script in
           check (name ^ " ends well") (status = 0);
-          (Files.read (at [ "asked" ]) <> "", Sys.file_exists (at [ "run"; "1000"; "qubix-launcher" ]))
+          (asked <> "", marked)
         in
         Files.make_folder (at [ "root" ]);
         List.iter
           (fun ((name, _) as script) ->
             check (name ^ " on the device") (asked "" script = (true, name <> "prerm"));
             check (name ^ " for another system") (asked (at [ "root" ]) script = (false, true)))
-          [ ("prerm", "remove"); ("postrm", "remove"); ("postinst", "configure") ];
+          [ ("prerm", "remove"); ("prerm", "deconfigure"); ("postrm", "remove"); ("postinst", "configure") ];
+        check "an update stops nothing" (asked "" ("prerm", "upgrade") = (false, true));
+        (* Typed in the Terminal of the installed Qubix OS. *)
+        put [ "cgroup" ] "0::/user.slice/user-1000.slice/user@1000.service/app.slice/qubix.service\n";
+        let said, status, requests, marked = runs "" ("prerm", "remove") in
+        check "Qubix OS stays until the restart" (status = 0 && marked && Str_find.contains said "until you restart" && Str_find.contains requests "launcher set stock" && not (Str_find.contains requests "stop"));
+
+        (* In the Terminal of a test copy, and in a shell beside it. It would come back to a launcher that is gone. *)
+        List.iter
+          (fun (line, group) ->
+            put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n" ^ line ^ "\n");
+            put [ "cgroup" ] group;
+            List.iter
+              (fun argument ->
+                let said, status, requests, marked = runs "" ("prerm", argument) in
+                check (Printf.sprintf "%s beside %s: %S" argument line said) (status = 1 && requests = "" && marked && Str_find.contains said "End the test copy with ./qubix stop"))
+              [ "remove"; "deconfigure" ];
+            (* dpkg says so to postinst then. *)
+            List.iter (fun argument -> check ("postinst " ^ argument) (runs "" ("postinst", argument) = ("", 0, "", true))) [ "abort-remove"; "abort-deconfigure" ];
+            check "an update goes on" (asked "" ("prerm", "upgrade") = (false, true) && asked "" ("postinst", "configure") = (true, true));
+            check "another system changes" (asked (at [ "root" ]) ("prerm", "remove") = (false, true));
+            let _, status, requests, _ = runs "" ("postrm", "remove") in
+            check "no launcher starts beside it" (status = 0 && Str_find.contains requests "daemon-reload" && not (Str_find.contains requests " start ")))
+          (List.concat_map (fun line -> [ (line, "0::/system.slice/run-r1.service\n"); (line, "0::/user.slice\n") ]) test_copies);
+        put [ "processes" ] (String.concat "\n" no_test_copies ^ "\n");
+        let _, status, requests, marked = runs "" ("prerm", "remove") in
+        check "other programs don't count" (status = 0 && (not marked) && Str_find.contains requests "stop qubix.service");
+        let _, _, requests, _ = runs "" ("postrm", "remove") in
+        check "the stock launcher starts" (Str_find.contains requests " start APPLaunch.service");
         Unix.close socket)
 
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
@@ -2510,6 +2574,7 @@ let () =
   passwordless ();
   if not Sys.win32 then light_pin ();
   if not Sys.win32 then dark_when_off ();
+  shared_functions ();
   if not Sys.win32 then launchers ();
   if not Sys.win32 then service ();
   if not Sys.win32 then maintainers ();

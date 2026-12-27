@@ -278,6 +278,9 @@ then.
 **The launcher from before** is the stock one, or your installed Qubix OS. It also comes back when
 the test copy crashes, and after a restart of the device.
 
+**The installed Qubix OS** can be updated while a test copy runs, but not [removed](../1-using-qubix-os/1-install.md#remove). Run `./qubix stop` first.
+`qubix launcher status` on the device says `Test Copy` meanwhile.
+
 **What `push` changes on the device:**
 
 - It writes only into the folder `qubix-dev` in the user's home folder.

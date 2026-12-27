@@ -66,11 +66,19 @@ manager() { systemctl --user "$@"; }
 has_stock() { manager cat "$stock" >/dev/null 2>&1; }
 name_of() { if [ "$1" = qubix ]; then echo Qubix; else echo Stock; fi; }
 
+# prerm and postrm have this function too. A test compares them.
+# ./qubix push puts a test copy of Qubix OS on the screen without a service of the package. Its script stops the launcher before, and
+# brings it back after. Only processes count, of any user: a file could stay after a crash.
+test_copy_runs() {
+  pgrep -f '^(/[^ ]*/qubix-dev/bin/qubix-system|[^ ]*sh /[^ ]*/qubix-dev/device\.sh run)( |$)' >/dev/null 2>&1
+}
+
 starts_with() { if [ "$(cat "$default" 2>/dev/null)" = qubix ]; then echo qubix; else echo stock; fi; }
 
 running() {
   if manager is-active --quiet qubix.service; then echo Qubix
   elif manager is-active --quiet "$stock"; then echo Stock
+  elif test_copy_runs; then echo "Test Copy"
   else echo None; fi
 }
 
@@ -99,9 +107,9 @@ no_session() {
   if [ "$1" = qubix ]; then exit 1; fi
 }
 
-# ./qubix push puts a test copy of Qubix OS on the screen without its service, so a launcher that is opened now would draw over it.
+# A launcher that is opened beside the test copy would draw over it.
 no_test_copy() {
-  if pgrep -f "^$HOME/qubix-dev/bin/qubix-system" >/dev/null; then
+  if test_copy_runs; then
     say "A test copy of Qubix OS has the screen. End it first, with ./qubix stop on your computer."
     exit 1
   fi
