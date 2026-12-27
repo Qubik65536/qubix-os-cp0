@@ -47,6 +47,14 @@ pub const Reading = struct {
         return self.has_fix and self.rmc_at != null and self.rmc_at == self.gga_at;
     }
 
+    /// Clears what only GGA says.
+    pub fn loseGga(self: *Reading) void {
+        self.altitude = null;
+        self.hdop = null;
+        self.used = null;
+        self.gga_at = null;
+    }
+
     /// Clears the live values, as when the fix is lost.
     fn loseFix(self: *Reading) void {
         self.has_fix = false;
@@ -84,19 +92,19 @@ fn number(text: []const u8) ?f64 {
     return if (@abs(value) < 1_000_000) value else null;
 }
 
+const Axis = enum { latitude, longitude };
+
 /// "4807.038" with "N" is 48 degrees and 7.038 minutes north.
-pub fn parseCoordinate(value: []const u8, hemisphere: []const u8) ?f64 {
+fn parseCoordinate(axis: Axis, value: []const u8, hemisphere: []const u8) ?f64 {
     const dot = std.mem.indexOfScalar(u8, value, '.') orelse value.len;
     if (dot < 3 or hemisphere.len != 1) return null;
     const degrees = number(value[0 .. dot - 2]) orelse return null;
     const minutes = number(value[dot - 2 ..]) orelse return null;
-    const sign: f64, const most: f64 = switch (hemisphere[0]) {
-        'N' => .{ 1, 90 },
-        'S' => .{ -1, 90 },
-        'E' => .{ 1, 180 },
-        'W' => .{ -1, 180 },
-        else => return null,
+    const most: f64, const positive: u8, const negative: u8 = switch (axis) {
+        .latitude => .{ 90, 'N', 'S' },
+        .longitude => .{ 180, 'E', 'W' },
     };
+    const sign: f64 = if (hemisphere[0] == positive) 1 else if (hemisphere[0] == negative) -1 else return null;
     const result = degrees + minutes / 60;
     if (degrees < 0 or minutes < 0 or minutes >= 60 or result > most) return null;
     return sign * result;
@@ -117,8 +125,15 @@ fn parseDate(text: []const u8) ?[3]u16 {
     const day = std.fmt.parseInt(u16, text[0..2], 10) catch return null;
     const month = std.fmt.parseInt(u16, text[2..4], 10) catch return null;
     const year = std.fmt.parseInt(u16, text[4..6], 10) catch return null;
-    if (day < 1 or day > 31 or month < 1 or month > 12) return null;
+    if (month < 1 or month > 12) return null;
+    // A day that the month doesn't have would date a point of the track on another day.
+    if (day < 1 or day > std.time.epoch.getDaysInMonth(2000 + year, @fromBackingInt(@intCast(month)))) return null;
     return .{ 2000 + year, month, day };
+}
+
+/// The moment of a sentence as it writes it, with its fractions, or null for a time that no clock has.
+fn moment(text: []const u8) ?f64 {
+    return if (parseTime(text) != null) number(text) else null;
 }
 
 /// Applies one sentence to the reading and says which it was.
@@ -146,9 +161,9 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
     if (std.mem.eql(u8, name, "RMC")) {
         reading.time = parseTime(field(all, 1)) orelse reading.time;
         reading.date = parseDate(field(all, 9)) orelse reading.date;
-        reading.rmc_at = number(field(all, 1));
-        const latitude = parseCoordinate(field(all, 3), field(all, 4));
-        const longitude = parseCoordinate(field(all, 5), field(all, 6));
+        reading.rmc_at = moment(field(all, 1));
+        const latitude = parseCoordinate(.latitude, field(all, 3), field(all, 4));
+        const longitude = parseCoordinate(.longitude, field(all, 5), field(all, 6));
         // A fix without a position is none, whatever the sentence says.
         if (!std.mem.eql(u8, field(all, 2), "A") or latitude == null or longitude == null) {
             reading.loseFix();
@@ -163,11 +178,12 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
     }
     if (std.mem.eql(u8, name, "GGA")) {
         reading.used = std.fmt.parseInt(u8, field(all, 7), 10) catch null;
-        if (std.mem.eql(u8, field(all, 6), "0") or field(all, 6).len == 0) {
+        const quality = std.fmt.parseInt(u8, field(all, 6), 10) catch 0;
+        if (quality == 0) {
             reading.loseFix();
             return .gga;
         }
-        reading.gga_at = number(field(all, 1));
+        reading.gga_at = moment(field(all, 1));
         reading.hdop = number(field(all, 8));
         reading.altitude = number(field(all, 9));
         return .gga;
@@ -217,9 +233,12 @@ test "a lost fix clears the live values" {
 }
 
 test "coordinates and checksums" {
-    try std.testing.expectApproxEqAbs(48.1173, parseCoordinate("4807.038", "N").?, 1e-4);
-    try std.testing.expectApproxEqAbs(-11.5167, parseCoordinate("01131.000", "W").?, 1e-4);
-    try std.testing.expectEqual(null, parseCoordinate("12", "N"));
+    try std.testing.expectApproxEqAbs(48.1173, parseCoordinate(.latitude, "4807.038", "N").?, 1e-4);
+    try std.testing.expectApproxEqAbs(-11.5167, parseCoordinate(.longitude, "01131.000", "W").?, 1e-4);
+    try std.testing.expectEqual(null, parseCoordinate(.latitude, "12", "N"));
+    // North of the equator is no place on the longitude.
+    try std.testing.expectEqual(null, parseCoordinate(.latitude, "0100.0", "E"));
+    try std.testing.expectEqual(null, parseCoordinate(.longitude, "00100.0", "N"));
     var reading: Reading = .{};
     try std.testing.expectEqual(Kind.invalid, apply("$GPGSV,1,1,12*7B", &reading)); // wrong checksum
     try std.testing.expectEqual(Kind.invalid, apply("garbage", &reading));
@@ -242,9 +261,10 @@ test "a sentence that was cut short changes nothing" {
 }
 
 test "numbers that no reading has are left out" {
-    for ([_][2][]const u8{ .{ "9100.000", "N" }, .{ "18100.000", "E" }, .{ "0060.000", "N" }, .{ "nan", "N" }, .{ "00inf", "N" }, .{ "001e3", "N" }, .{ "-100.0", "N" }, .{ "0100.0", "" }, .{ "0100.0", "NE" } }) |case| {
-        try std.testing.expectEqual(null, parseCoordinate(case[0], case[1]));
+    for ([_][2][]const u8{ .{ "9100.000", "N" }, .{ "0060.000", "N" }, .{ "nan", "N" }, .{ "00inf", "N" }, .{ "001e3", "N" }, .{ "-100.0", "N" }, .{ "0100.0", "" }, .{ "0100.0", "NE" } }) |case| {
+        try std.testing.expectEqual(null, parseCoordinate(.latitude, case[0], case[1]));
     }
+    try std.testing.expectEqual(null, parseCoordinate(.longitude, "18100.000", "E"));
     var buffer: [128]u8 = undefined;
     var reading: Reading = .{};
     _ = apply(sentence("GPRMC,120000.00,A,0000.0060,N,00000.0060,E,1e300,inf,191226,,,A", &buffer), &reading);
@@ -324,6 +344,29 @@ test "satellites in view are the sum of every system" {
     // A count that can't be read keeps the last one.
     _ = apply(sentence("GPGSV,3,1,", &buffer), &reading);
     try std.testing.expectEqual(17, reading.inView().?);
+}
+
+test "a point needs an axis, a quality and a time that can be read" {
+    var buffer: [128]u8 = undefined;
+    const rmc = "GNRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A";
+    const gga = "GNGGA,120000.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,";
+    for ([_][2][]const u8{
+        .{ "GNRMC,120000.00,A,0000.0060,E,00000.0060,N,2.62,60.0,191226,,,A", gga },
+        .{ rmc, "GNGGA,120000.00,0000.0060,N,00000.0060,E,x,08,0.9,120.0,M,0.0,M,," },
+        .{ "GNRMC,996199.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A", "GNGGA,996199.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,," },
+    }) |pair| {
+        var reading: Reading = .{};
+        for (pair) |body| _ = apply(sentence(body, &buffer), &reading);
+        try std.testing.expect(!reading.isWhole());
+    }
+    var reading: Reading = .{};
+    for ([_][]const u8{ rmc, gga }) |body| _ = apply(sentence(body, &buffer), &reading);
+    try std.testing.expect(reading.isWhole());
+}
+
+test "a day that the month doesn't have is no date" {
+    try std.testing.expectEqual([3]u16{ 2028, 2, 29 }, parseDate("290228").?);
+    for ([_][]const u8{ "300226", "290226", "310426", "000126", "320126", "011326" }) |text| try std.testing.expectEqual(null, parseDate(text));
 }
 
 test "random lines never crash" {

@@ -42,6 +42,10 @@ pub const Source = union(enum) {
 const silent_after_ms = 5000;
 const silent_text = "No data. Is it on?";
 
+/// The oldest that a position may be. A receiver gives one every second, and a loose cable costs
+/// one or two of them, but after five the device can be somewhere else.
+const old_after_ms = 5000;
+
 /// A port without a receiver may give a few stray bytes. A receiver sends hundreds each second,
 /// so more than this without a sentence is something that can't be read.
 const stray_bytes = 64;
@@ -144,6 +148,11 @@ pub const Gps = struct {
     pending_len: usize = 0,
     /// Time since the device last sent a whole sentence.
     silent_ms: u32 = 0,
+    /// Time since the last RMC, the last GGA, and the last position that had both. Other sentences
+    /// go on when these stay away, so silence doesn't tell how old a position is.
+    rmc_ms: u32 = 0,
+    gga_ms: u32 = 0,
+    position_ms: u32 = 0,
     /// The home folder, where tracks are saved.
     home: []const u8 = "",
     /// Where drafts are kept, or "" to keep none.
@@ -195,10 +204,17 @@ pub const Gps = struct {
         self.silent_ms = 0;
         self.was_heard = true;
         self.sentences +|= 1;
-        if (kind != .rmc and kind != .gga) return;
+        switch (kind) {
+            .rmc => self.rmc_ms = 0,
+            .gga => self.gga_ms = 0,
+            else => return,
+        }
         const reading = self.reading;
         if (!reading.has_fix and self.recording) self.track.lose();
         if (!reading.isWhole()) return;
+        // After a pause of the app itself, nothing has noticed yet that the last position is old.
+        if (self.position_ms >= old_after_ms) self.track.lose();
+        self.position_ms = 0;
         self.keepFix();
         if (!self.recording) return;
         const time = reading.time orelse .{ 0, 0, 0 };
@@ -248,6 +264,14 @@ pub const Gps = struct {
         }
     }
 
+    /// Lets go of what the receiver hasn't renewed: the values on the screen, and the way there.
+    fn dropOld(self: *Gps) void {
+        if (self.rmc_ms >= old_after_ms) {
+            self.reading = .{ .views = self.reading.views };
+        } else if (self.gga_ms >= old_after_ms) self.reading.loseGga();
+        if (self.recording and self.position_ms >= old_after_ms) self.track.lose();
+    }
+
     fn isSilent(self: *const Gps) bool {
         return self.source == .device and self.silent_ms >= silent_after_ms;
     }
@@ -281,7 +305,6 @@ pub const Gps = struct {
         self.readDevice(file);
         if (!self.isSilent()) return;
         self.reading = .{};
-        if (self.recording) self.track.lose();
     }
 
     fn now(self: *const Gps) i64 {
@@ -429,11 +452,15 @@ pub const Gps = struct {
             if (self.since_draft_ms >= draft_every_ms) self.keepDraft();
         }
         self.notice_left_ms -|= elapsed_ms;
+        self.rmc_ms +|= elapsed_ms;
+        self.gga_ms +|= elapsed_ms;
+        self.position_ms +|= elapsed_ms;
         switch (self.source) {
             .none => {},
             .replay => self.replaySecond(),
             .device => |file| self.listen(file, elapsed_ms),
         }
+        self.dropOld();
     }
 
     fn elapsedText(self: *const Gps, ui: *kit.Ui) []const u8 {
@@ -795,6 +822,72 @@ test "a receiver that sends GGA before RMC gives points of one moment" {
     gps.tick(250);
     try std.testing.expectEqual(2, gps.track.count);
     try std.testing.expectEqual(1, gps.track.gaps);
+}
+
+test "a position that isn't renewed goes, whatever else the receiver sends" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    const rmc = "$GPRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A*52\r\n";
+    const gga = "$GPGGA,120000.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,*5D\r\n";
+    const satellites = "$GPGSV,1,1,12*7A\r\n";
+    var port: Port = undefined;
+    try port.start(gps, rmc ++ gga);
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.recording = true;
+    gps.tick(1000);
+    try std.testing.expectEqual(1, gps.track.count);
+    for (1..old_after_ms / 1000) |_| {
+        try port.send(gps, satellites);
+        gps.tick(1000);
+        try std.testing.expect(gps.reading.has_fix and gps.track.gaps == 0);
+    }
+    for (0..3) |_| {
+        try port.send(gps, satellites);
+        gps.tick(1000);
+        try std.testing.expect(!gps.isSilent() and !gps.reading.has_fix);
+        try std.testing.expectEqual(null, gps.reading.speed_kmh);
+        try std.testing.expectEqual(null, gps.reading.time);
+        try std.testing.expectEqual(12, gps.reading.inView().?);
+        try std.testing.expectEqual(1, gps.track.gaps);
+    }
+    renderBoth(gps);
+    // The next position is another stretch, 111 m away.
+    try port.send(gps, "$GPRMC,120012.00,A,0000.0660,N,00000.0060,E,2.62,60.0,191226,,,A*57\r\n$GPGGA,120012.00,0000.0660,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,*58\r\n");
+    gps.tick(1000);
+    try std.testing.expectEqual(2, gps.track.count);
+    try std.testing.expectEqual(0, gps.track.distance);
+    try std.testing.expect(gps.track.points[1].starts_segment);
+    // Without GGA there is still a position, but no altitude and no point of the track.
+    for (0..old_after_ms / 1000) |_| {
+        try port.send(gps, rmc);
+        gps.tick(1000);
+    }
+    try std.testing.expect(gps.reading.has_fix and gps.reading.altitude == null);
+    try std.testing.expectEqual(2, gps.track.count);
+    try std.testing.expectEqual(2, gps.track.gaps);
+    // After a pause of the app the way isn't joined either, though both came at once.
+    try port.send(gps, gga);
+    gps.tick(1000);
+    try port.send(gps, rmc ++ gga);
+    gps.tick(60_000);
+    try std.testing.expect(gps.reading.has_fix);
+    try std.testing.expectEqual(3, gps.track.gaps);
+}
+
+test "one satellite system without a fix doesn't end the fix of the others" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    var port: Port = undefined;
+    try port.start(gps, "$GPRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A*52\r\n" ++
+        "$GPGGA,120000.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,*5D\r\n$GLGSA,A,1*2E\r\n");
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.recording = true;
+    gps.tick(1000);
+    try std.testing.expectEqual(3, gps.sentences);
+    try std.testing.expect(gps.reading.has_fix);
+    try std.testing.expectEqual(0, gps.track.gaps);
 }
 
 test "lines that can't be read are counted after the first good one" {
