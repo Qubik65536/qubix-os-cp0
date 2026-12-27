@@ -93,6 +93,10 @@ The menu has **Add to Home** or **Hide from Home**, **Favourite Key**, and **Rem
 
 Esc stops the work until the app is being uninstalled. After that it can't stop.
 
+**`The folder of the app was changed.`** Something else took the place of the app after you chose Remove, such as a new version of it. Nothing was removed. If you still want to, choose Remove again.
+
+**`Store is working on an app.`** Wait until Store has finished, and choose Remove again.
+
 **No Remove in the menu?** Then the app can't be removed on its own: it is part of Qubix OS, of the stock launcher, or
 of the system. Hide it instead.
 

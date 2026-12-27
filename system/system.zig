@@ -842,6 +842,7 @@ pub const System = struct {
                 self.saveOrder();
             },
             .deleted => |name| self.message = .say(name, "'s copy is deleted."),
+            .outdated => |key| self.reloadApps(key),
         }
         return .none;
     }
@@ -854,8 +855,8 @@ pub const System = struct {
             .ordered => self.saveOrder(),
             .hidden => {
                 self.message = .say("It is hidden.", " Press A for All Apps.");
-            },
                 self.saveOrder();
+            },
             .remove => {
                 if (self.removing) |removing| removing.ask(self.home.app(), self.home.wasBefore());
                 self.home.cancel();
@@ -2169,7 +2170,6 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
     try std.testing.expectEqualStrings("alpha", again.home.layout.at(.{ .page = 6, .slot = 1 }).name);
 }
 
-test "Quick Controls and the orange keys act on the device, whose own levels show" {
 test "an order that can't be read stays in its file, and Home says that it saves none" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -2248,6 +2248,7 @@ test "an order that couldn't be saved is saved with the next change" {
     for ([_][]const u8{ "gps", "nfc", "music" }) |key| try std.testing.expect(!again.home.select(key));
 }
 
+test "Quick Controls and the orange keys act on the device, whose own levels show" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -2378,7 +2379,6 @@ test "a theme changed in Settings applies when the app quits" {
     try std.testing.expectEqual(kit.BuiltInTheme.default, environment.theme_name);
 }
 
-/// A tap of Esc or Tab, short enough not to count as held.
 test "settings that can't be read stay as they are on the screen, and in their file" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -2411,6 +2411,7 @@ test "settings that can't be read stay as they are on the screen, and in their f
     try std.testing.expect(kit.settings.load(io, path).brightness == 50 and kit.settings.load(io, path).theme == .orange);
 }
 
+/// A tap of Esc or Tab, short enough not to count as held.
 fn tapShort(system: *System, named: kit.NamedKey) void {
     send(system, named, true);
     system.tick(tap_ms / 2);

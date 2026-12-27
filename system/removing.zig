@@ -64,6 +64,8 @@ pub const Removing = struct {
     key: Text(apps.max_id) = .{},
     /// An app that Qubix installed: the path of its program. Empty for an official one.
     program: Text(max_path) = .{},
+    /// Its folder when the question came.
+    program_folder: ?std.Io.File.INode = null,
     keeps_copy: bool = false,
     /// The copy that the menu is open for.
     copy: usize = 0,
@@ -98,6 +100,8 @@ pub const Removing = struct {
         returned: []const u8,
         /// A copy went, and nothing else changed.
         deleted: []const u8,
+        /// An app that Qubix installed stayed, as its folder isn't what Home showed. The key is the one that it had.
+        outdated: []const u8,
     };
 
     /// Finds the copies. Call it once, where it stays.
@@ -188,6 +192,7 @@ pub const Removing = struct {
         if (!self.canRemove()) return;
         var buffer: [apps.max_name]u8 = undefined;
         self.name.set(app.title(&buffer));
+        self.program_folder = if (self.program.length > 0) removal.folderOf(self.place.io, self.program.get()) else null;
         self.keeps_copy = app.isOfficial() and (was_before or !self.look.is_offered);
         const others = if (self.look.answer()) |facts| facts.other_apps else 0;
         var also: [48]u8 = undefined;
@@ -230,7 +235,12 @@ pub const Removing = struct {
     pub fn go(self: *Removing) void {
         const io = self.place.io;
         self.stage = .working;
-        if (self.program.length > 0) return self.job.beginOwn(io, self.place.apps_folder.?, self.program.get(), self.name.get());
+        if (self.program.length > 0) return self.job.beginOwn(io, self.place.apps_folder.?, .{
+            .program = self.program.get(),
+            .name = self.key.get(),
+            .title = self.name.get(),
+            .folder = self.program_folder,
+        });
         var buffer: [max_path]u8 = undefined;
         self.job.begin(io, self.place.tools, self.folder(), .{
             .entry = removal.entryPath(self.place.environment, self.key.get(), &buffer) orelse "",
@@ -268,6 +278,7 @@ pub const Removing = struct {
             .failed => {
                 self.stage = .failed;
                 self.readCopies();
+                if (self.job.kind == .remove_own) return .{ .outdated = self.key.get() };
             },
             .cancelled => self.close(),
             else => {},
@@ -577,6 +588,68 @@ test "an official app goes after the question and the password, and its copy bri
     try testing.expectEqual(0, system.all.removed.len);
     const index = system.home.layout.find(tide.id).?;
     try testing.expect(system.home.layout.before.isSet(index) and system.home.layout.placeOf(index) == null);
+}
+
+/// The apps folder of a test, and the apps that Home finds in it.
+const Own = struct {
+    var found: @import("installed.zig").Installed = .{};
+    var arena: std.heap.ArenaAllocator = undefined;
+
+    fn list() []const App {
+        found.load(arena.allocator(), testing.io, &test_environment);
+        return found.all();
+    }
+
+    fn install(directory: std.Io.Dir, name: []const u8) !void {
+        try directory.createDirPath(testing.io, "apps/wave-log");
+        var buffer: [80]u8 = undefined;
+        try directory.writeFile(testing.io, .{ .sub_path = "apps/wave-log/app.conf", .data = try std.fmt.bufPrint(&buffer, "name = {s}\n", .{name}) });
+        try directory.writeFile(testing.io, .{ .sub_path = "apps/wave-log/" ++ @import("installed.zig").program_name, .data = "" });
+    }
+
+    fn remove(system: *System, key: []const u8) !void {
+        system.screen = .all;
+        system.all.select(&system.home.layout, key);
+        tap(system, .tab);
+        tap(system, .up);
+        tap(system, .enter);
+        try testing.expect(system.removing.?.stage == .asking);
+        tap(system, .right);
+    }
+};
+
+test "an app that another one replaced during the question stays, and Home shows what is there now" {
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    Own.arena = .init(testing.allocator);
+    defer Own.arena.deinit();
+    const apps_folder = try std.fs.path.join(Own.arena.allocator(), &.{ try directory.dir.realPathFileAlloc(testing.io, ".", Own.arena.allocator()), "apps" });
+    test_environment = .init(testing.allocator);
+    defer test_environment.deinit();
+    try test_environment.put("QUBIX_APPS", apps_folder);
+    Own.found = .{};
+    Own.found.findBundled(Own.arena.allocator(), testing.io, null);
+    test_removing = .{ .place = .{ .io = testing.io, .environment = &test_environment, .apps_folder = apps_folder } };
+    defer test_removing.stop();
+    try Own.install(directory.dir, "wave-log");
+    var system: System = .{ .home = .init(Own.list()), .removing = &test_removing, .reload_apps = Own.list };
+
+    try Own.remove(&system, "wave-log");
+    try directory.dir.rename("apps/wave-log", directory.dir, "old", testing.io);
+    try Own.install(directory.dir, "tide-log");
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(test_removing.stage == .failed);
+    try testing.expectEqualStrings("The folder of the app was changed.", test_removing.job.message.get());
+    tap(&system, .esc);
+    try testing.expect(system.home.find("wave-log") == null and system.home.find("tide-log") != null);
+
+    // Asked about the new one, it goes.
+    try Own.remove(&system, "tide-log");
+    tap(&system, .enter);
+    try wait(&system);
+    try testing.expect(!test_removing.isOpen() and system.home.find("tide-log") == null);
+    try testing.expectError(error.FileNotFound, directory.dir.statFile(testing.io, "apps/wave-log", .{}));
 }
 
 /// What the system shows, or Power alone.

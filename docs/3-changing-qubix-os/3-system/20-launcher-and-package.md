@@ -51,6 +51,8 @@ It applies on the next boot.
 | Our copy of Wi-Fi's settings follows the maker's. | Linux reads the copy instead of the maker's file. Without this, an update of the firmware would never reach Wi-Fi. |
 | A new version of an app is made complete beside the apps, and then takes the place of the old one. | A full disk or a pulled cable must not cost the version that works. |
 | Installing and removing an app touches only a folder whose `app.conf` has its name, and follows no link. | Whatever else is there belongs to the user. |
+| Remove on Home deletes only the folder that was there when it asked, with the same name in `app.conf` and with its program. It looks before it moves the folder aside and again before it deletes it. | While the question is open, another folder can take that place. One that did goes back, and Home says `The folder of the app was changed.` |
+| Store and Remove on Home take turns, with a lock on `.qubix-store`, the folder for unfinished work. Home waits a second, and then says `Store is working on an app.` | Both move apps aside there and delete what is left over. |
 | A name of a built-in app is refused when an app is made, checked and installed. | Home would open the built-in one, and nobody would see why. |
 | Settings shows `One Moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
 | The tile's picture is the cube of the Lock Screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |

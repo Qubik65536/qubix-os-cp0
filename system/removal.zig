@@ -24,7 +24,8 @@ const kit = @import("kit");
 const apps = @import("apps.zig");
 const desktop = @import("desktop.zig");
 const repack = @import("repack.zig");
-const valueIn = @import("installed.zig").valueIn;
+const installed = @import("installed.zig");
+const valueIn = installed.valueIn;
 
 const debian = kit.debian;
 const Repack = repack.Repack;
@@ -54,6 +55,9 @@ const entry_name = "app.desktop";
 const picture_name = "picture";
 /// Where the Store keeps its unfinished work, beside the apps folder. It clears names it doesn't know.
 const store_work_name = ".qubix-store";
+/// How often and how far apart to ask for that folder while Store works there.
+const store_tries = 10;
+const store_wait_ms = 100;
 const no_copy = "Nothing was removed.";
 
 /// The desktop entry of an official app, from its id "official:tide-table". Null for another app.
@@ -94,6 +98,9 @@ pub fn describe(problem: anyerror) kit.apt.Reason {
         error.NotInstalled => .{ .message = "It isn't installed any more." },
         error.AlreadyInstalled => .{ .message = "It is installed already." },
         error.NotAnApp => .{ .message = "That isn't an installed app." },
+        error.ChangedApp => .{ .message = "The folder of the app was changed.", .note = no_copy },
+        error.LinkedWork => .{ .message = "The work folder is a link.", .note = no_copy },
+        error.StoreBusy => .{ .message = "Store is working on an app.", .note = "Try again when it has finished." },
         else => kit.apt.describe(problem) orelse .{ .message = "It failed." },
     };
 }
@@ -400,6 +407,53 @@ fn isOffered(io: std.Io, list: []const u8, package: []const u8) bool {
     return false;
 }
 
+/// An app that Qubix installed, as Home showed it. By the time it goes, something else can have its place.
+pub const OwnApp = struct {
+    /// The path of its program, in its folder.
+    program: []const u8,
+    /// Its name in app.conf, and the one to show.
+    name: []const u8,
+    title: []const u8,
+    /// What folderOf said when the user was asked.
+    folder: ?std.Io.File.INode,
+};
+
+/// Which folder an app has, from the path of its program. Another folder in the same place has another number. Null when it has none.
+pub fn folderOf(io: std.Io, program: []const u8) ?std.Io.File.INode {
+    const stat = std.Io.Dir.cwd().statFile(io, std.fs.path.dirname(program) orelse return null, .{ .follow_symlinks = false }) catch return null;
+    return stat.inode;
+}
+
+/// Holds the folder for unfinished work, as Store does while it installs, removes or clears there. The lock ends when the folder is
+/// closed, or with the program.
+fn holdWork(io: std.Io, folder: std.Io.Dir) !std.Io.Dir {
+    if (!exists(io, folder, store_work_name)) try folder.createDirPath(io, store_work_name);
+    // What is in it gets deleted, so it must not lead to a folder of the user.
+    if ((try folder.statFile(io, store_work_name, .{ .follow_symlinks = false })).kind != .directory) return error.LinkedWork;
+    const held = try folder.openDir(io, store_work_name, .{ .iterate = true, .follow_symlinks = false });
+    errdefer held.close(io);
+    // Windows has no lock for a folder, and there Qubix is only tried out.
+    if (builtin.os.tag == .windows) return held;
+    const itself: std.Io.File = .{ .handle = held.handle, .flags = .{ .nonblocking = false } };
+    for (0..store_tries) |attempt| {
+        if (attempt > 0) try io.sleep(.fromMilliseconds(store_wait_ms), .awake);
+        if (itself.tryLock(io, .exclusive) catch |err| if (err == error.FileLocksUnsupported) true else return err) return held;
+    }
+    return error.StoreBusy;
+}
+
+/// Puts a folder back that was moved aside, and never over something. When its place is taken, it gets a number.
+fn putBack(io: std.Io, work_folder: std.Io.Dir, aside: []const u8, folder: std.Io.Dir, place: []const u8) !void {
+    var buffer: [max_path + 4]u8 = undefined;
+    for (1..10) |number| {
+        const wanted = if (number == 1) place else try std.fmt.bufPrint(&buffer, "{s}-{d}", .{ place, number });
+        if (folder.statFile(io, wanted, .{ .follow_symlinks = false })) |_| continue else |_| {}
+        // A folder that came just now stays: only an empty one can be replaced.
+        return work_folder.rename(aside, folder, wanted, io) catch continue;
+    }
+    return error.PathAlreadyExists;
+}
+
 /// Finds out whether an official app can be removed, while its menu is open. It runs dpkg-query three
 /// times and changes nothing.
 pub const Look = struct {
@@ -487,6 +541,9 @@ pub const Job = struct {
     id: Text(apps.max_id) = .{},
     package: Text(debian.max_name) = .{},
     entry: Text(max_path) = .{},
+    /// For an app of Qubix: its name in app.conf, and its folder (see folderOf).
+    own_name: Text(apps.max_name) = .{},
+    own_folder: ?std.Io.File.INode = null,
     keeps_copy: bool = false,
     /// What happens once the task beside the screen is done, or after the password.
     next: enum { look, secrets, build, apt, settle } = .look,
@@ -645,14 +702,14 @@ pub const Job = struct {
         self.startTask();
     }
 
-    /// Starts to remove an app that Qubix installed: its folder in the apps folder, from the path of
-    /// its program. It needs no root.
-    pub fn beginOwn(self: *Job, io: std.Io, apps_folder: []const u8, program: []const u8, name: []const u8) void {
+    /// Starts to remove an app that Qubix installed: its folder in the apps folder, as long as it is the one that Home showed. It
+    /// needs no root.
+    pub fn beginOwn(self: *Job, io: std.Io, apps_folder: []const u8, app: OwnApp) void {
         if (self.isBusy()) return;
-        self.* = .{ .io = io, .kind = .remove_own, .name = lineOf(apps.max_name, name) };
+        self.* = .{ .io = io, .kind = .remove_own, .name = lineOf(apps.max_name, app.title), .own_name = .init(app.name), .own_folder = app.folder };
         self.arena = .init(std.heap.page_allocator);
         self.repacked = .{ .io = io, .arena = undefined, .tools = &self.tools, .percent = &self.copied };
-        const own = std.fs.path.dirname(program) orelse "";
+        const own = std.fs.path.dirname(app.program) orelse "";
         const file = std.fs.path.basename(own);
         const parent = std.mem.trimEnd(u8, apps_folder, "/\\");
         if (!std.mem.eql(u8, std.fs.path.dirname(own) orelse "", parent) or file.len == 0 or file[0] == '.') return self.fail(error.NotAnApp);
@@ -662,6 +719,26 @@ pub const Job = struct {
         self.phase = .running;
     }
 
+    /// Fails unless the folder at this path is the app that Home showed.
+    fn checkOwn(self: *const Job, parent: std.Io.Dir, path: []const u8) !void {
+        const io = self.io;
+        const stat = parent.statFile(io, path, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) error.NotInstalled else err;
+        // A link leads to a folder that isn't Qubix's to delete.
+        if (stat.kind != .directory) return error.NotAnApp;
+        if (stat.inode != self.own_folder) return error.ChangedApp;
+        var folder = parent.openDir(io, path, .{ .follow_symlinks = false }) catch return error.ChangedApp;
+        defer folder.close(io);
+        _ = folder.statFile(io, installed.program_name, .{ .follow_symlinks = false }) catch return error.ChangedApp;
+        // A linked one would tell the name of another app.
+        const file = folder.statFile(io, "app.conf", .{ .follow_symlinks = false }) catch return error.ChangedApp;
+        if (file.kind != .file) return error.ChangedApp;
+        var buffer: [installed.max_conf + 1]u8 = undefined;
+        const conf = installed.readConf(io, folder, &buffer) catch return error.ChangedApp;
+        // Home cuts a long name in the same way.
+        const name = kit.utf8.cut(installed.nameIn(conf) orelse return error.ChangedApp, apps.max_name);
+        if (!std.mem.eql(u8, name, self.own_name.get())) return error.ChangedApp;
+    }
+
     /// Moves the app out of the apps folder, so that Home never finds half of it, and then deletes it.
     fn removeOwn(self: *Job) !void {
         const own = self.entry.get();
@@ -669,16 +746,22 @@ pub const Job = struct {
         const io = self.io;
         self.folder = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(apps_folder) orelse ".", .{});
         const folder = self.folder.?;
-        const stat = std.Io.Dir.cwd().statFile(io, own, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) error.NotInstalled else err;
-        // A link leads to a folder that isn't Qubix's to delete.
-        if (stat.kind != .directory) return error.NotAnApp;
         const arena = self.arena.?.allocator();
-        const old = try std.fmt.allocPrint(arena, store_work_name ++ "/removed-{s}", .{std.fs.path.basename(own)});
+        // Store knows this name, and deletes such a leftover after ten minutes.
+        const old = try std.fmt.allocPrint(arena, "removed-{s}", .{std.fs.path.basename(own)});
         const place = try std.fs.path.join(arena, &.{ std.fs.path.basename(apps_folder), std.fs.path.basename(own) });
-        try folder.createDirPath(io, store_work_name);
-        folder.deleteTree(io, old) catch {};
-        try folder.rename(place, folder, old, io);
-        folder.deleteTree(io, old) catch |err| std.log.info("can't delete all of {s}: {t}", .{ old, err });
+        try self.checkOwn(folder, place);
+        const work_folder = try holdWork(io, folder);
+        defer work_folder.close(io);
+        // What an interrupted removal left.
+        work_folder.deleteTree(io, old) catch {};
+        try folder.rename(place, work_folder, old, io);
+        // Another folder may have come between the look and the move. Nothing can take its place here.
+        self.checkOwn(work_folder, old) catch |err| {
+            try putBack(io, work_folder, old, folder, place);
+            return err;
+        };
+        work_folder.deleteTree(io, old) catch |err| std.log.info("can't delete all of {s}: {t}", .{ old, err });
     }
 
     /// Keeps what the tile of the copy needs: the desktop entry and the picture it names.
@@ -1571,6 +1654,18 @@ test "the menu learns of the package, and hostile paths never reach dpkg" {
     try testing.expectEqual(null, look.answer());
 }
 
+/// Installs an app of Qubix in this folder, with a file of its own.
+fn installWaveLog(directory: std.Io.Dir, comptime folder: []const u8) !void {
+    try directory.createDirPath(testing.io, folder ++ "/data");
+    try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/app.conf", .data = "name = wave-log\nlanguage = zig\n" });
+    try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/" ++ installed.program_name, .data = "" });
+    try directory.writeFile(testing.io, .{ .sub_path = folder ++ "/data/log", .data = "x" });
+}
+
+fn beginWaveLog(apps_folder: []const u8, program: []const u8, folder: ?std.Io.File.INode) void {
+    test_job.beginOwn(testing.io, apps_folder, .{ .program = program, .name = "wave-log", .title = "Wave Log", .folder = folder });
+}
+
 test "an app of Qubix goes with its folder, and nothing outside the apps folder does" {
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -1579,30 +1674,119 @@ test "an app of Qubix goes with its folder, and nothing outside the apps folder 
     defer arena.deinit();
     const root = try directory.dir.realPathFileAlloc(io, ".", arena.allocator());
     const folder = try std.fs.path.join(arena.allocator(), &.{ root, "apps" });
-    try directory.dir.createDirPath(io, "apps/wave-log/data");
+    try installWaveLog(directory.dir, "apps/wave-log");
     try directory.dir.createDirPath(io, "other/app");
-    try directory.dir.writeFile(io, .{ .sub_path = "apps/wave-log/data/log", .data = "x" });
     for ([_][]const []const u8{ &.{"app"}, &.{ "apps", "app" }, &.{ "other", "app", "app" }, &.{ "apps", "..", "app" }, &.{ "apps", ".hidden", "app" }, &.{ "apps", "wave-log", "data", "log" } }) |parts| {
         const program = try std.fs.path.join(arena.allocator(), &.{ root, try std.mem.join(arena.allocator(), std.fs.path.sep_str, parts) });
-        test_job.beginOwn(io, folder, program, "Wave Log");
+        beginWaveLog(folder, program, folderOf(io, program));
         try testing.expectEqualStrings("That isn't an installed app.", test_job.message.get());
     }
-    const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", "app" });
-    test_job.beginOwn(io, folder, program, "Wave Log");
+    const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", installed.program_name });
+    // An interrupted removal left a part of an older one.
+    try directory.dir.createDirPath(io, store_work_name ++ "/removed-wave-log/data");
+    beginWaveLog(folder, program, folderOf(io, program));
     try runUntilWaiting();
     try testing.expectEqual(Phase.done, test_job.phase);
     try testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/wave-log", .{}));
     try testing.expectError(error.FileNotFound, directory.dir.statFile(io, store_work_name ++ "/removed-wave-log", .{}));
     _ = try directory.dir.statFile(io, "other/app", .{});
-    test_job.beginOwn(io, folder, program, "Wave Log");
+    beginWaveLog(folder, program, folderOf(io, program));
     try runUntilWaiting();
     try expectFailed("It isn't installed any more.", "Nothing changed.");
     if (!can_run) return;
     try directory.dir.symLink(io, "../other/app", "apps/wave-log", .{});
-    test_job.beginOwn(io, folder, program, "Wave Log");
+    beginWaveLog(folder, program, folderOf(io, program));
     try runUntilWaiting();
     try expectFailed("That isn't an installed app.", "Nothing changed.");
     _ = try directory.dir.statFile(io, "other/app", .{});
+}
+
+test "what took the place of an app stays, and so does an app behind a linked work folder" {
+    if (!can_run) return error.SkipZigTest;
+    const io = testing.io;
+    const changed = "The folder of the app was changed.";
+    // What happens to the folder after the question.
+    const Case = enum { other_folder, only_notes, other_name, linked_conf, no_program, long_conf, linked_work };
+    for (std.enums.values(Case)) |case| {
+        errdefer std.debug.print("after: {t}\n", .{case});
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena.deinit();
+        const root = try directory.dir.realPathFileAlloc(io, ".", arena.allocator());
+        const folder = try std.fs.path.join(arena.allocator(), &.{ root, "apps" });
+        const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", installed.program_name });
+        try installWaveLog(directory.dir, "apps/wave-log");
+        const app = try directory.dir.openDir(io, "apps/wave-log", .{});
+        defer app.close(io);
+        const asked = folderOf(io, program);
+        switch (case) {
+            .other_folder, .only_notes => {
+                // The old one stays somewhere, so that the new one can't get its number.
+                try directory.dir.rename("apps/wave-log", directory.dir, "old", io);
+                if (case == .other_folder) try installWaveLog(directory.dir, "apps/wave-log") else try directory.dir.createDirPath(io, "apps/wave-log");
+            },
+            .other_name => try app.writeFile(io, .{ .sub_path = "app.conf", .data = "name = tide-log\n" }),
+            .linked_conf => {
+                try app.rename("app.conf", directory.dir, "app.conf", io);
+                try app.symLink(io, "../../app.conf", "app.conf", .{});
+            },
+            .no_program => try app.deleteFile(io, installed.program_name),
+            .long_conf => try app.writeFile(io, .{ .sub_path = "app.conf", .data = "name = wave-log\n#" ++ @as([installed.max_conf]u8, @splat('x')) }),
+            .linked_work => {
+                try directory.dir.createDirPath(io, "elsewhere/removed-wave-log");
+                try directory.dir.symLink(io, "elsewhere", store_work_name, .{});
+            },
+        }
+        try directory.dir.writeFile(io, .{ .sub_path = "apps/wave-log/personal.md", .data = "mine" });
+        beginWaveLog(folder, program, asked);
+        try runUntilWaiting();
+        try expectFailed(if (case == .linked_work) "The work folder is a link." else changed, "Nothing was removed.");
+        _ = try directory.dir.statFile(io, "apps/wave-log/personal.md", .{});
+        if (case == .linked_work) _ = try directory.dir.statFile(io, "elsewhere/removed-wave-log", .{});
+    }
+}
+
+test "an app stays while Store works, and goes once it has finished" {
+    if (!can_run) return error.SkipZigTest;
+    const io = testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const folder = try std.fs.path.join(arena.allocator(), &.{ try directory.dir.realPathFileAlloc(io, ".", arena.allocator()), "apps" });
+    const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", installed.program_name });
+    try installWaveLog(directory.dir, "apps/wave-log");
+    try directory.dir.createDirPath(io, store_work_name ++ "/unpack-tide-log");
+    {
+        // The lock belongs to this opening of the folder, so it holds within one program too.
+        const store = try holdWork(io, directory.dir);
+        defer store.close(io);
+        beginWaveLog(folder, program, folderOf(io, program));
+        try runUntilWaiting();
+        try expectFailed("Store is working on an app.", "Try again when it has finished.");
+        _ = try directory.dir.statFile(io, "apps/wave-log/data/log", .{});
+    }
+    beginWaveLog(folder, program, folderOf(io, program));
+    try runUntilWaiting();
+    try testing.expectEqual(Phase.done, test_job.phase);
+    try testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/wave-log", .{}));
+    // What Store has there is Store's.
+    _ = try directory.dir.statFile(io, store_work_name ++ "/unpack-tide-log", .{});
+}
+
+test "a folder that was moved aside by mistake goes back, and never over another one" {
+    const io = testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_][]const u8{ "apps/notes/personal.md", "apps/notes-2/personal.md" }) |expected| {
+        try directory.dir.createDirPath(io, "apps");
+        try directory.dir.createDirPath(io, "aside");
+        try directory.dir.writeFile(io, .{ .sub_path = "aside/personal.md", .data = "mine" });
+        try putBack(io, directory.dir, "aside", directory.dir, "apps/notes");
+        _ = try directory.dir.statFile(io, expected, .{});
+        try testing.expectError(error.FileNotFound, directory.dir.statFile(io, "aside", .{}));
+    }
 }
 
 test "a disk without room for the copy says how much it needs" {
@@ -1616,10 +1800,10 @@ test "a disk without room for the copy says how much it needs" {
 
 test "every message fits a line of the screen" {
     for ([_]anyerror{
-        error.NotTheDevice, error.NoFolder,    error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
-        error.NotRemovable, error.OthersGo,    error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
-        error.BadCopy,      error.NoCopy,      error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
-        error.NotAnApp,     error.NoSpaceLeft, error.AptFailed,   error.Unexpected,
+        error.NotTheDevice, error.NoFolder,   error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
+        error.NotRemovable, error.OthersGo,   error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
+        error.BadCopy,      error.NoCopy,     error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
+        error.NotAnApp,     error.ChangedApp, error.LinkedWork,  error.StoreBusy,    error.NoSpaceLeft, error.AptFailed,    error.Unexpected,
     }) |problem| {
         const reason = describe(problem);
         try testing.expect(reason.message.len > 0 and reason.message.len <= 38 and reason.note.len <= 38);
