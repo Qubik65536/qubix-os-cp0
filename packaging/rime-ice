@@ -38,32 +38,65 @@ is_there() { [ -e "$folder/build/rime_ice.schema.yaml" ]; }
 # The program that has the old dictionary open ends. The next Chinese word starts it again.
 start_again() { pkill -u "$(id -u)" -x qubix-pinyin || true; }
 
-# The files in the managed places of a folder, by their paths in it.
+# The files in the managed places of a folder, by their paths in it. It fails when a folder there can't be read.
 files_in() {
-  (cd "$1" && for part in $managed; do if [ -e "$part" ] || [ -L "$part" ]; then find "$part" ! -type d; fi; done)
+  (cd "$1" && for part in $managed; do if [ -e "$part" ] || [ -L "$part" ]; then find "$part" ! -type d || exit 1; fi; done)
 }
+
+# The lines of the file $2 that aren't in the file $1. grep answers 1 when there is none, and more when it couldn't read or write.
+lines_beside() { grep -vxF -f "$1" "$2" || [ $? = 1 ]; }
 
 # The files there that the user added. A Rime-ice without a list is from an older version of this script, which can't tell.
 added() {
-  if [ -e "$list" ]; then files_in "$folder" | grep -vxF -f "$list" || true
+  if [ -e "$list" ]; then files_in "$folder" >"$work/there" && lines_beside "$list" "$work/there"
   elif ! is_there; then files_in "$folder"; fi
+}
+
+# Whoever doesn't know which files are the user's must not move any.
+find_added() {
+  added >"$work/added" || fail "The files in $folder, or the list rime-ice.files there, can't be read, so it isn't clear which of them you added. Nothing has changed."
 }
 
 # Copies the files of the user from the managed places into the same places of another folder.
 take_along() {
-  added >"$work/added"
-  while read -r path; do
+  while IFS= read -r path; do
     { mkdir -p "$1/$(dirname "$path")" && cp -pP "$folder/$path" "$1/$path"; } || return 1
   done <"$work/added"
 }
 
+# An older version of this script left the mark empty, and may have been interrupted while it went back. A list that still
+# waits, or that is in its place when nothing waits, says that it was a whole Rime-ice, whose other parts are back already.
+fill_mark() {
+  if [ ! -e "$old/moved-out" ] || [ -s "$old/moved-out" ]; then return 0; fi
+  parts=' '
+  for part in $managed rime-ice.files; do
+    if [ -e "$old/$part" ] || [ -L "$old/$part" ]; then parts="$parts$part "; fi
+  done
+  if [ -e "$old/rime-ice.files" ] || { [ "$parts" = ' ' ] && [ -e "$list" ]; }; then parts=" $managed rime-ice.files "; fi
+  echo "Moved out:$parts" >"$old/moved-out"
+}
+
 # Goes back to the old dictionary, after a failure or an interruption. The mark says that all of the old one had moved out,
-# so what is in its places now is new.
+# and which parts it had. What is in its places now is new, but for a part of the old one that no longer waits: that one is
+# back already. So this too may be interrupted and done again.
 go_back() {
   [ -d "$old" ] || return 0
+  fill_mark || return 1
+  # Without a mark not all of it had moved out, and nothing new had come.
+  mark=
+  if [ -e "$old/moved-out" ]; then mark=$(cat "$old/moved-out") || return 1; fi
   for part in $managed rime-ice.files; do
-    if [ -e "$old/moved-out" ]; then rm -rf "${folder:?}/$part"; fi
-    if [ -e "$old/$part" ] || [ -L "$old/$part" ]; then mv "$old/$part" "$folder/$part"; fi
+    if [ -e "$old/$part" ] || [ -L "$old/$part" ]; then
+      if [ -n "$mark" ]; then rm -rf "${folder:?}/$part" || return 1; fi
+      # A folder that is there would take the old one into itself.
+      if [ -e "$folder/$part" ] || [ -L "$folder/$part" ]; then return 1; fi
+      mv "$old/$part" "$folder/$part" || return 1
+    else
+      case "$mark" in
+      "" | *" $part "*) ;;
+      *) rm -rf "${folder:?}/$part" || return 1 ;;
+      esac
+    fi
   done
   rm -rf "$old"
 }
@@ -71,10 +104,15 @@ go_back() {
 # Puts the managed places of the folder $1 in place of the ones in use. They are on the same disk, so each move is one step.
 swap() {
   mkdir "$old" || return 1
+  parts=' '
   for part in $managed rime-ice.files; do
-    if [ -e "$folder/$part" ] || [ -L "$folder/$part" ]; then mv "$folder/$part" "$old/$part" || return 1; fi
+    if [ -e "$folder/$part" ] || [ -L "$folder/$part" ]; then
+      mv "$folder/$part" "$old/$part" || return 1
+      parts="$parts$part "
+    fi
   done
-  : >"$old/moved-out" || return 1
+  # An empty mark, as on a full disk, would say something else than none.
+  echo "Moved out:$parts" >"$old/moved-out" || { rm -f "$old/moved-out"; return 1; }
   for part in $managed rime-ice.files; do
     if [ -e "$1/$part" ] || [ -L "$1/$part" ]; then mv "$1/$part" "$folder/$part" || return 1; fi
   done
@@ -110,16 +148,24 @@ install_from() {
   if [ "${right:-0}" -lt 20 ]; then
     fail "Rime can't read this dictionary. Nothing has changed."
   fi
-  files_in "$new" >"$work/files"
+  files_in "$new" >"$work/files" || fail "The new dictionary can't be read. Nothing has changed."
+  find_added
   take_along "$new" || fail "The files that you added couldn't be copied. The disk may be full. Nothing has changed."
   # A file of the user with the name of one of the dictionary stays the user's.
-  grep -vxF -f "$work/added" "$work/files" >"$new/rime-ice.files" || true
+  lines_beside "$work/added" "$work/files" >"$new/rime-ice.files" || fail "The list of the new files couldn't be written. The disk may be full. Nothing has changed."
   swap "$new" || fail "The new dictionary couldn't be put in place, so the one from before is back."
   if ! [ -e "$folder/custom_phrase.txt" ] && [ -e "$new/custom_phrase.txt" ]; then
     mv "$new/custom_phrase.txt" "$folder/"
   fi
   start_again
   echo 'Rime-ice is in use now.'
+}
+
+cant_go_back="the one from before can't move back. Its files wait in $old. Move away what is in their places in $folder, and try again."
+
+leave() {
+  go_back || echo "qubix: The change failed, and $cant_go_back" >&2
+  rm -rf "$work"
 }
 
 # A folder for the work, on the same disk. However the script ends, the old dictionary comes back if the new one isn't
@@ -130,12 +176,12 @@ prepare() {
   flock -n 9 || fail 'Another qubix rime-ice is at work. Wait until it ends.'
   # What an interrupted one left.
   if [ -d "$old" ]; then
-    go_back
+    go_back || fail "The last change of the dictionary was interrupted, and $cant_go_back"
     echo 'The last change of the dictionary was interrupted. The one from before is back.' >&2
   fi
   rm -rf "${folder%/rime}"/rime-ice.work.*
   work=$(mktemp -d "${folder%/rime}/rime-ice.work.XXXXXX")
-  trap 'go_back; rm -rf "$work"' EXIT
+  trap leave EXIT
   trap 'exit 1' HUP INT TERM
 }
 
@@ -164,6 +210,7 @@ case "${1:-} $#" in
   is_there || [ -d "$old" ] || fail "Rime-ice isn't installed."
   prepare
   mkdir "$work/kept"
+  find_added
   take_along "$work/kept" || fail "The files that you added couldn't be copied. The disk may be full. Nothing has changed."
   swap "$work/kept" || fail "The dictionary couldn't be removed. Nothing has changed."
   start_again

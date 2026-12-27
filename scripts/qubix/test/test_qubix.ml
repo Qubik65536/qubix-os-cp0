@@ -1625,6 +1625,9 @@ done
 cp -R "$FAKE/out/." "$2"; rm -rf "$FAKE/out"; exit $status|} );
       ("flock", {|[ ! -e "$FAKE/busy" ]|});
       ("pkill", "exit 0");
+      (* As when a file or a folder can't be read, which root can always do. *)
+      ("grep", {|case "$*" in *rime-ice.files*) [ ! -e "$FAKE/no-list" ] || exit 2 ;; esac; for grep in /usr/bin/grep /bin/grep; do [ ! -x $grep ] || exec $grep "$@"; done|});
+      ("find", {|/usr/bin/find "$@"; case "$(pwd)" in *rime-ice.work*) ;; *) [ ! -e "$FAKE/no-folder" ] ;; esac|});
       ("qubix-pinyin", {|cat "$XDG_DATA_HOME/qubix/rime/build/rime_ice.table.bin" | grep -q works && echo "26 of 30 are right."|});
       ( "mv",
         {|if [ -e "$FAKE/moves" ]; then
@@ -1666,11 +1669,12 @@ exec /bin/mv "$@"|} );
       version "the first" "1";
       check "its phrases" (read [ "custom_phrase.txt" ] = "phrases of 1");
       put (folder @ [ "lua"; "mine.lua" ]) "mine";
+      put (folder @ [ "lua"; " with spaces " ]) "mine";
       put (folder @ [ "custom_phrase.txt" ]) "my phrases";
       is "an update" "Rime-ice is in use now." (install "two");
       version "the second" "2";
       check "a file that only the first had" (read [ "lua"; "1.lua" ] = "nothing" && read [ "lua"; "2.lua" ] = "2");
-      let stays label = check label (read [ "lua"; "mine.lua" ] = "mine" && read [ "opencc"; "mine.json" ] = "mine" && read [ "custom_phrase.txt" ] = "my phrases" && read [ "rime_ice.userdb"; "learned" ] = "words") in
+      let stays label = check label (read [ "lua"; "mine.lua" ] = "mine" && read [ "lua"; " with spaces " ] = "mine" && read [ "opencc"; "mine.json" ] = "mine" && read [ "custom_phrase.txt" ] = "my phrases" && read [ "rime_ice.userdb"; "learned" ] = "words") in
       stays "what the user added stays";
 
       (* Whatever goes wrong, the second one stays. *)
@@ -1688,6 +1692,16 @@ exec /bin/mv "$@"|} );
       put [ "busy" ] "";
       fails "two at once" "Another qubix rime-ice is at work.";
       Sys.remove (at [ "busy" ]);
+      List.iter
+        (fun what ->
+          put [ what ] "";
+          fails what "it isn't clear which of them you added. Nothing has changed.";
+          let said, status = ice [ "remove" ] in
+          check (what ^ " when removing") (status = 1 && Str_find.contains said "it isn't clear which of them you added");
+          version (what ^ " after removing") "2";
+          stays (what ^ ": what the user added");
+          Sys.remove (at [ what ]))
+        [ "no-list"; "no-folder" ];
       put [ "one"; "build"; "rime_ice.table.bin" ] "broken";
       fails "a dictionary that Rime can't read" "Rime can't read this dictionary.";
       Files.remove (at [ "one"; "lua" ]);
@@ -1708,6 +1722,32 @@ exec /bin/mv "$@"|} );
         version (Printf.sprintf "the power goes at move %d" move) "2";
         stays "and what the user added"
       done;
+      (* It goes again while the old one moves back. The second time also with the empty mark of an older version. *)
+      List.iter
+        (fun (move, empty) ->
+          List.iter (fun back ->
+            put [ "moves" ] (string_of_int move);
+            ignore (install "one");
+            put [ "moves" ] (string_of_int back);
+            ignore (ice [ "remove" ]);
+            check "it is interrupted" (Sys.file_exists (at [ "data"; "qubix"; "rime-ice.old" ]) && not (Sys.file_exists (at [ "moves" ])));
+            let mark = [ "data"; "qubix"; "rime-ice.old"; "moved-out" ] in
+            if empty && Sys.file_exists (at mark) then put mark "";
+            ignore (ice [ "install"; at [ "nothing" ] ]);
+            let label = Printf.sprintf "the power goes at move %d, and at move %d back" move back in
+            version label "2";
+            stays (label ^ ": what the user added"))
+            [ 0; 1; 5 ])
+        [ (9, false); (12, false); (9, true) ];
+      (* Something new at the place of a part that waits: neither goes. *)
+      put [ "moves" ] "1";
+      ignore (install "one");
+      put (folder @ [ "build"; "mine" ]) "mine";
+      is "a folder in the way" "Its files wait in " (ice [ "remove" ]);
+      check "both are there" (read [ "build"; "mine" ] = "mine" && Sys.file_exists (at [ "data"; "qubix"; "rime-ice.old"; "build"; "default.yaml" ]));
+      Files.remove (at (folder @ [ "build" ]));
+      ignore (ice [ "install"; at [ "nothing" ] ]);
+      version "it is moved away" "2";
       is "remove" "Rime-ice is gone." (ice [ "remove" ]);
       check "it is gone" (read [ "build"; "default.yaml" ] = "nothing" && read [ "LICENSE" ] = "nothing" && read [ "lua"; "2.lua" ] = "nothing");
       stays "what the user added is still there";

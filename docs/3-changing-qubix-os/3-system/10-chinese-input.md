@@ -112,7 +112,8 @@ Rime-ice is in `~/.local/share/qubix/rime`. `qubix rime-ice` manages these place
 | `*.userdb`, with the Learned Words, and Everything Else | It isn't touched. |
 
 An installation prepares the new dictionary in a folder beside this one. Then the old parts move to `rime-ice.old` there, and the new ones to their places. The
-file `moved-out` marks the moment in between, so the script knows after an interruption which of them to put back. A change that the user made *in* a file of the dictionary is lost with an update.
+file `moved-out` marks the moment in between and names the old parts, so the script knows after an interruption which of them to put back, also when
+putting them back was interrupted. If the list or a folder can't be read, it isn't clear which files are the user's, and the script stops before anything moves. A change that the user made *in* a file of the dictionary is lost with an update.
 
 On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
 and the Chinese font are listed in the [README](../../../README.md#licence).
