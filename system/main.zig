@@ -74,6 +74,10 @@ fn capSeen() ?kit.cap_record.Seen {
     return kit.cap_record.read(started.io, started.environ_map);
 }
 
+fn beginKeyboards() bool {
+    return external_keyboards.begin();
+}
+
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     // Only Linux ends the device around this program, and Windows can't wait for its signal.
@@ -144,7 +148,9 @@ pub fn main(init: std.process.Init) !void {
         system.practice = &practice;
     }
     // An emulator has the keyboard of its computer.
-    if (settings) |path| if (!kit.hardware.isEmulated(init.environ_map)) external_keyboards.start(init.io, kit.keyboard.devicePath(init.environ_map), path);
+    if (settings) |path| if (!kit.hardware.isEmulated(init.environ_map)) {
+        if (!external_keyboards.start(init.io, kit.keyboard.devicePath(init.environ_map), path)) system.start_later = beginKeyboards;
+    };
     defer external_keyboards.stop();
     try kit.run(init, &system);
     // A change made just before the end still reaches the device.

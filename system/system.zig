@@ -43,6 +43,8 @@ const tap_ms = kit.tap_ms;
 const notice_ms = 50;
 /// How long the message about an app that failed stays, unless a key comes first.
 const message_ms = 6000;
+/// How often to try again what had no room at the start of the system.
+const start_later_ms = 5000;
 
 /// The browser catalogue has no packages, and what removes them doesn't build there. Its field is always
 /// null.
@@ -209,6 +211,9 @@ pub const System = struct {
     network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
     /// Reads which cap an app has found last, for the lock screen. Null where nobody looks, as in the emulator.
     cap_seen: ?*const fn () ?kit.cap_record.Seen = null,
+    /// Starts work beside the system that had no room at its start, and returns whether that has worked. Null when nothing waits.
+    start_later: ?*const fn () bool = null,
+    start_later_left_ms: u32 = start_later_ms,
     /// The app in front of the system, by its key (see apps.zig), while it runs.
     front: ?[]const u8 = null,
     /// Why an app failed, or a change in Quick Controls, shown over the screen.
@@ -565,7 +570,7 @@ pub const System = struct {
         } else shown.update(self.open[0..self.open_count]);
     }
 
-    /// A program ended by itself out of the front, or one that couldn't start took the place of another.
+    /// A program ended by itself out of the front.
     pub fn openChanged(self: *System, programs: []const kit.OpenProgram) void {
         self.takeOpen(programs);
     }
@@ -1043,10 +1048,18 @@ pub const System = struct {
         if (self.power) |power| if (power.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
+        if (self.start_later != null) interval = @min(interval orelse start_later_ms, self.start_later_left_ms);
         return interval;
     }
 
     pub fn tick(self: *System, elapsed_ms: u32) void {
+        if (self.start_later) |begin| {
+            self.start_later_left_ms -|= elapsed_ms;
+            if (self.start_later_left_ms == 0) {
+                self.start_later_left_ms = start_later_ms;
+                if (begin()) self.start_later = null;
+            }
+        }
         if (builtin.os.tag != .freestanding) if (self.controls) |controls| if (controls.pollInterval() != null) {
             controls.poll();
             self.followChange(controls);
@@ -1207,6 +1220,28 @@ test "a tap on tab opens the menu of the tile, holding it locks" {
     sendRepeat(&system, .tab); // the repeats of a held key don't start over
     system.tick(hold_ms);
     try std.testing.expect(system.lock != null);
+}
+
+test "what had no room at the start is tried again until it runs, and then nothing waits" {
+    const Tries = struct {
+        var count: usize = 0;
+
+        fn begin() bool {
+            count += 1;
+            return count == 2;
+        }
+    };
+    Tries.count = 0;
+    var system: System = .{ .start_later = Tries.begin };
+    for (0..2) |tries| {
+        try std.testing.expectEqual(start_later_ms, system.tickInterval().?);
+        system.tick(start_later_ms - 1);
+        try std.testing.expectEqual(tries, Tries.count);
+        try std.testing.expectEqual(1, system.tickInterval().?);
+        system.tick(1);
+    }
+    try std.testing.expectEqual(2, Tries.count);
+    try std.testing.expectEqual(null, system.tickInterval());
 }
 
 /// Whether the hold notice is on the screen: its border is in the theme's main colour.

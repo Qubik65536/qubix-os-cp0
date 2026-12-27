@@ -446,7 +446,7 @@ pub const Removing = struct {
     }
 
     pub fn tickInterval(self: *const Removing) ?u32 {
-        if (self.look.task.future != null) return step_ms;
+        if (self.look.isRunning()) return step_ms;
         if (self.stage != .working) return null;
         return if (self.password.isOpen()) self.password.tickInterval() else step_ms;
     }

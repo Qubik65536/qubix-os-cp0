@@ -102,6 +102,7 @@ pub fn describe(problem: anyerror) kit.apt.Reason {
         error.ChangedPackage => .{ .message = "The package of the app was changed.", .note = no_copy },
         error.LinkedWork => .{ .message = "The work folder is a link.", .note = no_copy },
         error.StoreBusy => .{ .message = "Store is working on an app.", .note = "Try again when it has finished." },
+        error.ConcurrencyUnavailable => .{ .message = "The system is busy. Close some apps." },
         else => kit.apt.describe(problem) orelse .{ .message = "It failed." },
     };
 }
@@ -354,7 +355,7 @@ pub const Copies = struct {
     }
 };
 
-/// Work beside the screen. A system without tasks does it here and now.
+/// Work beside the screen.
 fn Task(comptime Owner: type, comptime work: fn (*Owner) void) type {
     return struct {
         future: ?std.Io.Future(void) = null,
@@ -367,12 +368,16 @@ fn Task(comptime Owner: type, comptime work: fn (*Owner) void) type {
             work(owner);
         }
 
-        fn start(self: *Self, io: std.Io, owner: *Owner) void {
+        /// The work can take a minute, so without room for a task it doesn't begin.
+        fn start(self: *Self, io: std.Io, owner: *Owner) std.Io.ConcurrentError!void {
             self.done.store(false, .release);
-            self.future = io.concurrent(run, .{ self, owner }) catch blk: {
-                self.run(owner);
-                break :blk .{ .any_future = null, .result = {} };
-            };
+            self.future = try io.concurrent(run, .{ self, owner });
+        }
+
+        /// Does the work here and now, for work that is short. It has ended for the next `finished`.
+        fn runHere(self: *Self, owner: *Owner) void {
+            self.run(owner);
+            self.future = .{ .any_future = null, .result = {} };
         }
 
         /// True once, when the work has ended.
@@ -483,6 +488,8 @@ pub const Look = struct {
     store_list: Text(max_path) = .{},
     is_offered: bool = false,
     task: Task(Look, work) = .{},
+    /// There was no room for the task, so the next step starts it.
+    waits_for_room: bool = false,
     facts: Facts = .{},
     result: anyerror!void = error.NoPackage,
 
@@ -501,6 +508,10 @@ pub const Look = struct {
         self.result = self.find();
     }
 
+    fn begin(self: *Look) void {
+        self.waits_for_room = if (self.task.start(self.io, self)) false else |_| true;
+    }
+
     /// Starts to look, for the desktop entry of an app (see entryPath) and in the Store's list. The names in
     /// tools must last.
     pub fn start(self: *Look, io: std.Io, tools: Tools, entry: []const u8, store_list: []const u8) void {
@@ -508,23 +519,29 @@ pub const Look = struct {
         self.* = .{ .io = io, .tools = tools };
         self.entry = pathOf(entry);
         self.store_list = pathOf(store_list);
-        self.task.start(io, self);
+        self.begin();
+    }
+
+    pub fn isRunning(self: *const Look) bool {
+        return self.waits_for_room or self.task.future != null;
     }
 
     /// True once, when the answer is there.
     pub fn step(self: *Look) bool {
+        if (self.waits_for_room) self.begin();
         return self.task.finished(self.io);
     }
 
     /// The package of the app, or null while nobody knows and when the app can't be removed.
     pub fn answer(self: *const Look) ?*const Facts {
-        if (self.task.future != null) return null;
+        if (self.isRunning()) return null;
         self.result catch return null;
         return &self.facts;
     }
 
     /// The menu has closed.
     pub fn stop(self: *Look) void {
+        self.waits_for_room = false;
         self.task.stop(self.io);
         self.result = error.NoPackage;
     }
@@ -697,7 +714,7 @@ pub const Job = struct {
         self.phase = if (self.is_copying.load(.acquire)) .copying else .checking;
         // Here and not in open, since the arena must not move once it is in use.
         self.repacked.arena = self.arena.?.allocator();
-        self.task.start(self.io, self);
+        self.task.start(self.io, self) catch |err| self.fail(err);
     }
 
     pub const Request = struct {
@@ -742,7 +759,7 @@ pub const Job = struct {
         self.entry = pathOf(own);
         if (self.entry.length == 0) return self.fail(error.NotAnApp);
         self.startTask();
-        self.phase = .running;
+        if (self.phase == .checking) self.phase = .running;
     }
 
     /// Fails unless the folder at this path is the version of the app that the question was about.
@@ -995,7 +1012,8 @@ pub const Job = struct {
         }
         self.apt.progress.percent = 100;
         self.next = .settle;
-        self.task.start(self.io, self);
+        // apt has done its work, so this can't be refused any more. It only reads dpkg's list and deletes the few files of the copy.
+        self.task.start(self.io, self) catch self.task.runHere(self);
     }
 
     /// One step. The owner calls it on each tick while the job is busy.
@@ -1719,6 +1737,50 @@ test "the menu learns of the package, and hostile paths never reach dpkg" {
     try testing.expectEqual(null, look.answer());
 }
 
+test "without room for a task nothing is removed, the menu looks again, and the copy is still put right after apt" {
+    if (!can_run) return error.SkipZigTest;
+    try fake.init();
+    defer fake.deinit();
+    try fake.shell("touch allowed");
+    var threaded: std.Io.Threaded = .init(testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    var look: Look = .{};
+    look.start(threaded.io(), fake.tools, Fake.entry, "");
+    for (0..3) |_| try testing.expect(!look.step() and look.isRunning());
+    try testing.expectEqual(null, look.answer());
+    look.io = testing.io;
+    while (!look.step()) try testing.io.sleep(.fromMilliseconds(2), .awake);
+    const facts = look.answer().?.*;
+
+    test_job.begin(threaded.io(), fake.tools, fake.copiesPath(), .{ .entry = Fake.entry, .name = "Tide Table", .id = "official:tide-table", .keeps_copy = true, .shown = facts });
+    try expectFailed("The system is busy. Close some apps.", "Nothing changed.");
+    try fake.expectNoWork();
+    try testing.expect(!fake.has("apt-commands"));
+
+    // The next try goes on, and the room is gone again when apt has ended.
+    fake.begin(true);
+    for (0..6000) |_| {
+        test_job.step();
+        if (test_job.phase == .running) break;
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    test_job.io = threaded.io();
+    try runUntilWaiting();
+    try testing.expectEqual(Phase.done, test_job.phase);
+    try testing.expect(fake.has("removed/tide-table/copy.deb") and !fake.has("removed/tide-table/busy"));
+
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try installWaveLog(directory.dir, "apps/wave-log");
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const folder = try directory.dir.realPathFileAlloc(testing.io, "apps", arena.allocator());
+    const program = try std.fs.path.join(arena.allocator(), &.{ folder, "wave-log", installed.program_name });
+    test_job.beginOwn(threaded.io(), folder, .{ .program = program, .name = "wave-log", .title = "Wave Log", .version = versionOf(program) });
+    try expectFailed("The system is busy. Close some apps.", "Nothing changed.");
+    _ = try directory.dir.statFile(testing.io, "apps/wave-log", .{});
+}
+
 /// Installs an app of Qubix in this folder, with a file of its own.
 fn installWaveLog(directory: std.Io.Dir, comptime folder: []const u8) !void {
     try directory.createDirPath(testing.io, folder ++ "/data");
@@ -1881,11 +1943,11 @@ test "a disk without room for the copy says how much it needs" {
 
 test "every message fits a line of the screen" {
     for ([_]anyerror{
-        error.NotTheDevice,   error.NoFolder,   error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
-        error.NotRemovable,   error.OthersGo,   error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
-        error.BadCopy,        error.NoCopy,     error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
-        error.NotAnApp,       error.ChangedApp, error.LinkedWork,  error.StoreBusy,    error.NoSpaceLeft, error.AptFailed,    error.Unexpected,
-        error.ChangedPackage,
+        error.NotTheDevice,   error.NoFolder,               error.NoDpkg,      error.DpkgFailed,   error.NoPackage,   error.Essential,    error.Launcher,
+        error.NotRemovable,   error.OthersGo,               error.NoRoot,      error.MissingFile,  error.ChangedFile, error.UnusualFile,  error.UnsafeFolder,
+        error.BadCopy,        error.NoCopy,                 error.DamagedCopy, error.WrongPackage, error.Busy,        error.NotInstalled, error.AlreadyInstalled,
+        error.NotAnApp,       error.ChangedApp,             error.LinkedWork,  error.StoreBusy,    error.NoSpaceLeft, error.AptFailed,    error.Unexpected,
+        error.ChangedPackage, error.ConcurrencyUnavailable,
     }) |problem| {
         const reason = describe(problem);
         try testing.expect(reason.message.len > 0 and reason.message.len <= 38 and reason.note.len <= 38);

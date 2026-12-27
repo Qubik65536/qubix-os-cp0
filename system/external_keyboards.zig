@@ -430,27 +430,48 @@ pub const ExternalKeyboards = struct {
         self.work(changes);
     }
 
-    /// Starts the task. The paths must last. Call it once, where it stays.
-    pub fn start(self: *Self, io: std.Io, built_in_path: []const u8, settings_path: []const u8) void {
-        if (!supported) return;
+    /// Starts the task, unless it has started. Returns false when there is no room for one now. Then call it again later.
+    pub fn begin(self: *Self) bool {
+        if (self.future != null) return true;
+        if (supported and self.end < 0) {
+            const made = linux.eventfd(0, linux.EFD.CLOEXEC);
+            if (!devices.isFine(made)) return false;
+            self.end = @intCast(made);
+        }
+        self.future = self.io.concurrent(run, .{self}) catch return false;
+        return true;
+    }
+
+    /// Starts the task, as `begin` does. The paths must last. Call it once, where it stays.
+    pub fn start(self: *Self, io: std.Io, built_in_path: []const u8, settings_path: []const u8) bool {
+        if (!supported) return true;
         self.* = .{ .io = io, .built_in_path = built_in_path, .settings_path = settings_path };
-        const made = linux.eventfd(0, linux.EFD.CLOEXEC);
-        if (!devices.isFine(made)) return;
-        self.end = @intCast(made);
-        self.future = io.concurrent(run, .{self}) catch null;
+        if (self.begin()) return true;
+        std.log.warn("external keyboards: there is no room for their task, so it starts later", .{});
+        return false;
     }
 
     /// Lets go of every key and keyboard.
     pub fn stop(self: *Self) void {
-        if (!supported or self.end < 0) return;
         const one: u64 = 1;
-        _ = linux.write(self.end, @ptrCast(&one), @sizeOf(u64));
+        if (supported and self.end >= 0) _ = linux.write(self.end, @ptrCast(&one), @sizeOf(u64));
         if (self.future) |*future| future.await(self.io);
         self.future = null;
-        _ = linux.close(self.end);
+        if (supported and self.end >= 0) _ = linux.close(self.end);
         self.end = -1;
     }
 };
+
+test "without room for its task it starts later" {
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{ .concurrent_limit = .limited(0) });
+    defer threaded.deinit();
+    var external: ExternalKeyboards = .{ .io = threaded.io(), .built_in_path = "/no/such/keyboard" };
+    for (0..2) |_| try std.testing.expect(!external.begin());
+    external.io = std.testing.io;
+    for (0..2) |_| try std.testing.expect(external.begin());
+    external.stop();
+    try std.testing.expect(external.future == null and external.end < 0);
+}
 
 /// Presses and releases of a test, as code and value.
 const Step = struct { u16, i32 };

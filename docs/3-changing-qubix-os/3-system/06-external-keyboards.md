@@ -35,6 +35,7 @@ translates:
 - A device counts as a keyboard when it is on the USB or Bluetooth bus and has every letter, Enter and Space. Media keys that are a
   device of their own belong to the keyboard of the same maker and product.
 - When a keyboard goes away, its keys that are down are let go.
+- If the system has no thread free for the task at its start, it tries again every 5 seconds while no app is in front.
 - In the emulator the task doesn't run.
 
 ## Tested
