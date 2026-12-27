@@ -21,7 +21,7 @@ pub const max_conf = 2048;
 
 /// Reads the app.conf in an app's folder. The start of a longer one could miss a line, and nobody would see why.
 pub fn readConf(io: std.Io, folder: std.Io.Dir, buffer: *[max_conf + 1]u8) ![]const u8 {
-    const conf = try folder.readFile(io, "app.conf", buffer);
+    const conf = try kit.paths.readFile(io, folder, "app.conf", buffer);
     return if (conf.len > max_conf) error.ConfTooLong else conf;
 }
 
@@ -101,10 +101,7 @@ fn byName(_: void, a: App, b: App) bool {
 
 /// The icon of the app in a folder, or null without a readable one.
 fn readIcon(io: std.Io, folder: std.Io.Dir, buffer: []u8) ?kit.IconBitmap {
-    // Reading a pipe would wait for ever.
-    const stat = folder.statFile(io, "icon.txt", .{}) catch return null;
-    if (stat.kind != .file) return null;
-    return kit.IconBitmap.parse(folder.readFile(io, "icon.txt", buffer) catch return null) catch null;
+    return kit.IconBitmap.parse(kit.paths.readFile(io, folder, "icon.txt", buffer) catch return null) catch null;
 }
 
 fn indexOf(list: []const App, name: []const u8) ?usize {
