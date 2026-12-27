@@ -192,6 +192,8 @@ that it doesn't know, takes the padding off the rows and gives the pictures to `
   a frame can't go out for 5 seconds, because ADB may not notice a pulled cable by itself.
 - `ffplay` is told of four times as many pictures a second as there are, so it shows each at once, and nothing piles up while its window opens.
 - `ffmpeg` notes when each picture comes, so a still screen lasts as long in the video as it did.
+- `ffmpeg` writes into a new file beside the one that was asked for, and reports how many pictures are in the video. A file without one is deleted. Otherwise it
+  gets its name with a hard link, which never replaces a file. Where the file system has none, an empty file that must be new takes the name first.
 
 ## Tested
 

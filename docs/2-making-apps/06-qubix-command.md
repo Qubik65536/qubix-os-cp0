@@ -337,7 +337,7 @@ The mirror has ended. Saved /home/ada/qubix-os/home.mp4.
 
 | Option | What It Does |
 | --- | --- |
-| `--record home.mp4` | It also records a video, without sound. The name ends in `.mp4`. A file that is there already is never replaced. |
+| `--record home.mp4` | It also records a video, without sound. The name ends in `.mp4`. A file that is there already is never replaced or deleted. |
 | `--scale 4` | It sets the size of the window and of the video: each pixel of the device becomes a sharp square of this many pixels, from 1 to 8. Without it you get 3, which is 960 x 510. |
 | `--fps 15` | It sets how often the device looks for a new picture, from 1 to 60 times a second. Without it you get 30. |
 
@@ -354,6 +354,9 @@ sudo apt install ffmpeg    # Debian and Ubuntu
 
 A recording works without `ffplay` too, and there is no window then. End it with Ctrl+C.
 
+While it records, the video is in a file such as `recording-3f2a1b.mp4` in the same folder. At the end it gets the name that you chose, and the
+command says `Saved` if there is a picture in it. If something else took that name meanwhile, or `ffmpeg` failed, the command says so and names the file, which stays as it is.
+
 **To end it,** close the window, press Q in it, or press Ctrl+C in the terminal. A window that you pause with P ends after a few seconds too. When you pull the cable, it ends too, and what was recorded until then
 is saved. It changes nothing on the device: a small program there only reads the screen, is never stored as a file, and ends within a few seconds.
 
@@ -369,7 +372,7 @@ is saved. It changes nothing on the device: a small program there only reads the
 | `~/.local/share/qubix/apps/<name>` | It has an app installed for the emulator: `app`, `app.conf` and `icon.txt`. |
 | `~/.local/share/qubix/.qubix-install` | It has an app while `install` puts it in place, and the version from before, with the name of its apps folder. |
 | The Temporary Folder | It has screenshots without a name, and the pictures of a failed `compare`. |
-| The Folder Where You Type `./qubix mirror` | It has the video of `--record`, unless its name has another folder. |
+| The Folder Where You Type `./qubix mirror` | It has the video of `--record`, unless its name has another folder. Until the end it is called `recording-….mp4`. |
 
 **On the device,** an installed app is in `~/.local/share/qubix/apps/<name>`, as on your computer.
 
@@ -451,6 +454,8 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `The screen of the device has a layout that ./qubix mirror doesn't know: …` | The driver of the display gives its pixels in another way than that of the CardputerZero. Check that `ANDROID_SERIAL` names the right device. |
 | `The device can't send its screen: …` | Read what comes after it. The device needs `python3`, which its system has, and ADB a user who may read `/dev/fb0`. |
 | `The device sends nothing any more.` | The cable was pulled, or the device is off or restarts. Check `adb devices`, and run the command again. |
+| `Nothing was recorded: …` | The mirror ended before a picture was in the video. Let it run a little longer. |
+| `The recording isn't in …, as …` | The message names the file with the video, and says why it isn't at its place. Rename it yourself. If `ffmpeg` didn't finish it, it may not play. |
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
 | `Qubix isn't on the device yet.` | [Install Qubix OS](#put-qubix-os-on-the-device), or send a test copy with `./qubix push`. |
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |

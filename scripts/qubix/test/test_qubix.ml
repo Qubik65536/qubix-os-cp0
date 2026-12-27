@@ -1788,6 +1788,7 @@ let mirroring () =
   (* The message of adb that opens a program has 4096 bytes on an older device. *)
   check "the program is short" (String.length (Filename.quote Mirror.program) < 3900);
 
+  let own_path = Sys.getenv "PATH" in
   with_stand_ins "mirror" mirror_programs (fun ~at ~put ~run:_ ->
       let path = Sys.getenv "PATH" in
       Unix.putenv "PATH" (at [ "path" ]);
@@ -1807,13 +1808,15 @@ let mirroring () =
         while there () <> [] && Unix.gettimeofday () < deadline do Unix.sleepf 0.02 done;
         check (Printf.sprintf "%s: %s still runs" label (String.concat ", " (there ()))) (there () = [])
       in
-      let begin_anew ?(sends = "") ?(plays = "exec cat >/dev/null") ?(records = "for file; do :; done; exec cat >\"${file#file:}\"") () =
-        List.iter (fun name -> Files.remove (at [ name ])) (started @ [ "window"; "recorder"; "shown"; "home.mp4" ]);
+      (* What ffmpeg writes, before it gets its name. *)
+      let unfinished () = List.filter (String.starts_with ~prefix:"recording-") (Array.to_list (Sys.readdir (at []))) in
+      let begin_anew ?(sends = "") ?(plays = "exec cat >/dev/null") ?(records = "for file; do :; done; cat >\"${file#file:}\"; echo frame=0; echo frame=3; echo progress=end") () =
+        List.iter (fun name -> Files.remove (at [ name ])) (started @ unfinished () @ [ "window"; "recorder"; "shown"; "serial"; "home.mp4" ]);
         put [ "sends" ] sends;
         put [ "plays" ] plays;
         put [ "records" ] records
       in
-      let mirror ?program ?record () = Mirror.run ?program ~cwd:(at []) ~record ~scale:3 ~fps:30 () in
+      let mirror ?program ?record ?(scale = 3) ?(fps = 30) () = Mirror.run ?program ~cwd:(at []) ~record ~scale ~fps () in
       let is label expected result =
         let text = match result with Ok text -> "ok: " ^ text | Error text -> "error: " ^ text in
         check (Printf.sprintf "%s: %S" label text) (List.for_all (Str_find.contains text) expected);
@@ -1827,15 +1830,30 @@ let mirroring () =
       begin_anew ~sends:forever ~plays:"head -c 16 >\"$FAKE/shown\"" ();
       is "the window closes" [ "ok: The mirror has ended." ] (mirror ());
       check "the picture without padding" (read "shown" = "abcdefghabcdefgh");
+      check "the device is named" (read "serial" = "one\n");
       List.iter (fun part -> check ("ffplay gets " ^ part) (Str_find.contains (read "window") part))
         [ "-pixel_format rgb565le"; "-video_size 2x2"; "scale=iw*3:ih*3:flags=neighbor"; "-autoexit" ];
       check "nothing is recorded" (not (Sys.file_exists (at [ "ffmpeg" ])));
-      check "the device is named" (read "serial" = "one\n");
 
       begin_anew ~sends:(heading ^ frame ^ frame ^ frame) ();
       is "the device goes" [ "error: The device sends nothing any more."; "Saved " ^ at [ "home.mp4" ] ] (mirror ~record:"home.mp4" ());
       check "the recording has all of it" (read "home.mp4" = "abcdefghabcdefghabcdefgh");
-      check "ffmpeg replaces no file" (Str_find.contains (read "recorder") " -n ");
+      check "nothing is left beside it" (unfinished () = []);
+      check "ffmpeg writes to a file of its own" (Str_find.contains (read "recorder") ("file:" ^ at [ "recording-" ]));
+
+      (* The video has a beginning and an end, and no picture. *)
+      let empty_video = "for file; do :; done; cat >/dev/null; echo header >\"${file#file:}\"; echo frame=0; echo progress=end" in
+      begin_anew ~sends:(heading ^ frame) ~records:empty_video ();
+      is "a video without a picture" [ "error: "; "Nothing was recorded" ] (mirror ~record:"home.mp4" ());
+      check "it leaves no file" (unfinished () = [] && not (Sys.file_exists (at [ "home.mp4" ])));
+      (* Somebody else makes the file while the mirror starts. *)
+      let late = ": >\"$FAKE/home.mp4\"\n" ^ heading ^ frame ^ frame in
+      begin_anew ~sends:late ~records:empty_video ();
+      is "a file that comes late, and no picture" [ "error: "; "Nothing was recorded" ] (mirror ~record:"home.mp4" ());
+      check "the file of somebody else stays" (read "home.mp4" = "" && unfinished () = []);
+      begin_anew ~sends:late ();
+      is "a file that comes late" [ "error: "; "something else has this name by now. What was recorded is in " ^ at [ "recording-" ] ] (mirror ~record:"home.mp4" ());
+      check "both stay" (read "home.mp4" = "" && List.map read (unfinished ()) = [ "abcdefghabcdefgh" ]);
 
       begin_anew ~sends:(heading ^ frame) ();
       put [ "home.mp4" ] "older";
@@ -1853,7 +1871,11 @@ let mirroring () =
       is "no answer" [ "error: The device didn't send its screen." ] (mirror ());
 
       begin_anew ~sends:forever ~records:"exit 1" ();
-      is "ffmpeg fails" [ "error: ffmpeg ended with an error."; "There is no whole recording" ] (mirror ~record:"home.mp4" ());
+      is "ffmpeg fails" [ "error: ffmpeg ended with an error."; "Nothing was recorded" ] (mirror ~record:"home.mp4" ());
+      check "and leaves no file" (unfinished () = []);
+      begin_anew ~sends:forever ~records:"for file; do :; done; head -c 24 >\"${file#file:}\"; echo frame=3; exit 1" ();
+      is "ffmpeg fails later" [ "error: ffmpeg ended with an error."; "ffmpeg didn't finish it. What was recorded is in " ] (mirror ~record:"home.mp4" ());
+      check "what it wrote stays" (List.map read (unfinished ()) = [ "abcdefghabcdefghabcdefgh" ] && not (Sys.file_exists (at [ "home.mp4" ])));
       begin_anew ~sends:forever ~plays:"exit 1" ();
       is "ffplay fails" [ "error: ffplay ended with an error." ] (mirror ());
       let slowly = heading ^ "for _ in 1 2 3 4 5 6 7 8; do " ^ frame ^ "sleep 0.05; done" in
@@ -1873,7 +1895,7 @@ let mirroring () =
         let pid = Unix.create_process_env main [| main; "mirror"; "--record"; "home.mp4" |] environment Unix.stdin said said in
         Unix.close said;
         let deadline = Unix.gettimeofday () +. 10. in
-        let size () = match Unix.stat (at [ "home.mp4" ]) with { st_size; _ } -> st_size | exception Unix.Unix_error _ -> 0 in
+        let size () = List.fold_left (fun sum name -> sum + (Unix.stat (at [ name ])).st_size) 0 (unfinished ()) in
         while size () < 24 && Unix.gettimeofday () < deadline do Unix.sleepf 0.02 done;
         if reaches_ffmpeg then Unix.kill (int_of_string (String.trim (read "ffmpeg"))) signal;
         Unix.kill pid signal;
@@ -1883,6 +1905,36 @@ let mirroring () =
       in
       ends_by "Ctrl+C" Sys.sigint ~reaches_ffmpeg:false;
       ends_by "a closed terminal" Sys.sighup ~reaches_ffmpeg:true;
+
+      (* The real ffmpeg, where it is there: a recording that ends right after its first picture has that one. *)
+      let real name = Printf.sprintf "#!/bin/sh\nPATH=%s; echo $$ >\"$FAKE/%s\"; exec %s \"$@\"\n" (Filename.quote own_path) name name in
+      let fakes = Sys.getenv "PATH" in
+      Unix.putenv "PATH" own_path;
+      let has_ffmpeg = Mirror.is_on_path "ffmpeg" && Mirror.is_on_path "ffprobe" in
+      Unix.putenv "PATH" fakes;
+      if has_ffmpeg then begin
+        let stands_in = Files.read (at [ "path"; "ffmpeg" ]) in
+        put ~mode:0o755 [ "path"; "ffmpeg" ] (real "ffmpeg");
+        put ~mode:0o755 [ "path"; "ffprobe" ] (real "ffprobe");
+        let pictures () =
+          let counted = at [ "counted" ] in
+          let status = Sys.command (Filename.quote_command "ffprobe" ~stdout:counted [ "-v"; "error"; "-count_frames"; "-show_entries"; "stream=nb_read_frames"; "-of"; "csv=p=0"; at [ "home.mp4" ] ]) in
+          if status = 0 then int_of_string_opt (String.trim (Files.read counted)) else None
+        in
+        (* 16 x 16 pixels, as the encoder needs more than two. *)
+        let one = "printf 'qubix-mirror 16 16 0 32 16 0 0 11 5 0 5 6 0 0 5 0\\n'; head -c 512 /dev/zero\n" in
+        List.iter
+          (fun (label, sends) ->
+            begin_anew ~sends ();
+            is label [ "Saved " ] (mirror ~record:"home.mp4" ~scale:1 ~fps:1 ());
+            check (label ^ ": it has a picture") (match pictures () with Some count -> count >= 1 | None -> false);
+            check (label ^ ": and nothing is beside it") (unfinished () = []))
+          [ ("one picture", one ^ "sleep 0.4"); ("one picture and nearly a second", one ^ "sleep 0.84") ];
+        begin_anew ~sends:"printf 'qubix-mirror 16 16 0 32 16 0 0 11 5 0 5 6 0 0 5 0\\n'; sleep 0.4" ();
+        is "no picture" [ "Nothing was recorded" ] (mirror ~record:"home.mp4" ~scale:1 ~fps:1 ());
+        check "and no file" (unfinished () = [] && not (Sys.file_exists (at [ "home.mp4" ])));
+        put ~mode:0o755 [ "path"; "ffmpeg" ] stands_in
+      end;
 
       (* The real program, with a file for the screen and a stand-in for what Linux says about it. *)
       Files.remove (at [ "path"; "python3" ]);

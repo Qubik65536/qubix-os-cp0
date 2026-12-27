@@ -94,11 +94,13 @@ let window format ~scale ~fps =
   @ input format
   @ [ "-framerate"; string_of_int (4 * fps); "-vf"; enlarge scale; "-i"; "pipe:0" ]
 
-(* Each picture has the time at which it comes, as none comes while the screen stands still. -n replaces no file. *)
+(* Each picture has the time at which it comes, as none comes while the screen stands still. Without eof_action a recording that ends
+   before its second picture has none at all. ffmpeg says on its standard output how many pictures are in the video. -y, as this
+   command has made the file. *)
 let recorder format ~scale ~fps path =
-  [ "ffmpeg"; "-hide_banner"; "-loglevel"; "error"; "-nostdin"; "-n"; "-use_wallclock_as_timestamps"; "1" ]
+  [ "ffmpeg"; "-hide_banner"; "-loglevel"; "error"; "-nostdin"; "-y"; "-progress"; "pipe:1"; "-use_wallclock_as_timestamps"; "1" ]
   @ input format
-  @ [ "-i"; "pipe:0"; "-vf"; Printf.sprintf "fps=%d,%s" fps (enlarge scale); "-pix_fmt"; "yuv420p"; "file:" ^ path ]
+  @ [ "-i"; "pipe:0"; "-vf"; Printf.sprintf "fps=%d:eof_action=pass,%s" fps (enlarge scale); "-pix_fmt"; "yuv420p"; "file:" ^ path ]
 
 let is_on_path name =
   let is_program path = match Unix.access path [ Unix.X_OK ] with () -> not (Sys.is_directory path) | exception Unix.Unix_error _ -> false in
@@ -119,6 +121,38 @@ let recording ~cwd name =
   else if Files.kind path <> Files.Nothing then Error (path ^ " is there already, and ./qubix mirror replaces no file. Choose another name, or delete it first.")
   else if Files.kind (Filename.dirname path) = Files.Nothing then Error (Printf.sprintf "There is no folder %s for the recording." (Filename.dirname path))
   else Ok path
+
+(* A new file beside the recording. ffmpeg writes this one, so that a file that somebody else puts at the place of the recording is
+   never written to or deleted. *)
+let new_beside path =
+  let folder = Filename.dirname path in
+  match Filename.open_temp_file ~temp_dir:folder ~perms:0o666 "recording-" ".mp4" with
+  | made, channel ->
+      close_out channel;
+      Ok made
+  | exception Sys_error message -> Error (Printf.sprintf "No file can be made in %s for the recording: %s." folder message)
+
+(* Gives the finished recording its name, unless something has that name by now. *)
+let publish made path =
+  match Unix.link made path with
+  | () -> Files.remove made; Ok ()
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> Error "something else has this name by now"
+  | exception Unix.Unix_error _ -> (
+      (* Some memory cards and network folders have no links. There an empty file of our own takes the name first. *)
+      match Unix.close (Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o666) with
+      | exception Unix.Unix_error (Unix.EEXIST, _, _) -> Error "something else has this name by now"
+      | exception Unix.Unix_error (code, _, _) -> Error (Unix.error_message code)
+      | () -> (
+          match Unix.rename made path with
+          | () -> Ok ()
+          | exception Unix.Unix_error (code, _, _) ->
+              Files.remove path;
+              Error (Unix.error_message code)))
+
+(* How many pictures ffmpeg has written, from the last report of -progress. *)
+let pictures_in progress =
+  let count line = if String.starts_with ~prefix:"frame=" line then int_of_string_opt (String.trim (String.sub line 6 (String.length line - 6))) else None in
+  List.fold_left (fun last line -> Option.value (count line) ~default:last) 0 (String.split_on_char '\n' progress)
 
 (* A program that was started, until it is known to have ended. *)
 type child = { name : string; pid : int; mutable status : Unix.process_status option }
@@ -251,7 +285,13 @@ let clean_up ~adb ~source ~sinks ~stopped =
       finish child ~patience:(if child.name = "ffmpeg" then 20. else 3.))
     sinks
 
-(* Shows and records until something ends it. Returns why, and whether there is a recording. *)
+(* What became of the recording. *)
+type recorded =
+  | Saved
+  | Nothing  (** No picture was written, and no file is left. *)
+  | Left of string * string  (** Where what was written stays, and why it isn't at its place. *)
+
+(* Shows and records until something ends it. Returns why, and what became of the recording. *)
 let stream ~serial ~program ~path ~shows ~scale ~fps ~stopped =
   let from_adb, adb_out = Unix.pipe ~cloexec:true () in
   let command = Printf.sprintf "exec python3 -c %s %d" (Filename.quote program) fps in
@@ -262,20 +302,28 @@ let stream ~serial ~program ~path ~shows ~scale ~fps ~stopped =
         let nothing = Unix.openfile Filename.null [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
         Fun.protect ~finally:(fun () -> Unix.close nothing) (fun () -> start [ "adb"; "-s"; serial; "exec-out"; command ] ~input:nothing ~output:adb_out))
   in
-  let sinks = ref [] and count = ref 0 in
+  let sinks = ref [] and made = ref None in
+  let progress = Filename.temp_file "qubix-mirror-" ".txt" in
+  Fun.protect ~finally:(fun () -> Files.remove progress) @@ fun () ->
   let ending =
     Fun.protect
       ~finally:(fun () -> clean_up ~adb ~source:from_adb ~sinks:!sinks ~stopped)
       (fun () ->
         try
           let format = match read_heading ~stopped from_adb with Ok format -> format | Error message -> raise (End (Failed message)) in
-          let open_sink arguments =
+          let open_sink arguments ~output =
             let read, into = Unix.pipe ~cloexec:true () in
-            let child = Fun.protect ~finally:(fun () -> Unix.close read) (fun () -> start arguments ~input:read ~output:Unix.stderr) in
+            let child = Fun.protect ~finally:(fun () -> Unix.close read) (fun () -> start arguments ~input:read ~output) in
             sinks := (child, into) :: !sinks
           in
-          if shows then open_sink (window format ~scale ~fps);
-          Option.iter (fun path -> open_sink (recorder format ~scale ~fps path)) path;
+          let record path =
+            let file = match new_beside path with Ok file -> file | Error message -> raise (End (Failed message)) in
+            made := Some file;
+            let output = Unix.openfile progress [ Unix.O_WRONLY; Unix.O_CLOEXEC ] 0 in
+            Fun.protect ~finally:(fun () -> Unix.close output) (fun () -> open_sink (recorder format ~scale ~fps file) ~output)
+          in
+          if shows then open_sink (window format ~scale ~fps) ~output:Unix.stderr;
+          Option.iter record path;
           let recorded = match path with Some path -> Printf.sprintf " It is recorded to %s." path | None -> "" in
           if shows then Printf.printf "The screen of the device opens in a window.%s Close it or press Ctrl+C to end.\n%!" recorded
           else Printf.printf "Without ffplay there is no window.%s Press Ctrl+C to end.\n%!" recorded;
@@ -283,24 +331,26 @@ let stream ~serial ~program ~path ~shows ~scale ~fps ~stopped =
           while true do
             read_whole ~stopped ~check:(check sinks) from_adb frame;
             let picture = picture format frame in
-            List.iter (fun (_, into) -> write_whole ~stopped into picture) !sinks;
-            incr count
+            List.iter (fun (_, into) -> write_whole ~stopped into picture) !sinks
           done;
           Asked
         with End ending -> ending)
   in
-  (* Of a recording without a picture ffmpeg may leave an empty file. *)
-  let saved =
-    Option.bind path (fun path ->
-        let size = match Unix.stat path with { st_size; _ } -> st_size | exception Unix.Unix_error _ -> 0 in
-        let ended = List.find_map (fun (child, _) -> if child.name = "ffmpeg" then child.status else None) !sinks in
-        match ended with
-        | Some (Unix.WEXITED (0 | 255)) when size > 0 && !count > 0 -> Some path
-        | _ ->
-            if size = 0 && ended <> None then Files.remove path;
-            None)
+  let recorded =
+    match (path, !made) with
+    | Some path, Some file -> (
+        (* A file without a picture has a beginning and an end all the same, so its size says nothing. *)
+        if pictures_in (Files.read progress) = 0 then begin
+          Files.remove file;
+          Nothing
+        end
+        else
+          match List.find_map (fun (child, _) -> if child.name = "ffmpeg" then child.status else None) !sinks with
+          | Some (Unix.WEXITED (0 | 255)) -> ( match publish file path with Ok () -> Saved | Error why -> Left (file, why))
+          | _ -> Left (file, "ffmpeg didn't finish it"))
+    | _ -> Nothing
   in
-  (ending, saved)
+  (ending, recorded)
 
 (* The signals that end the command. They only leave a note, so that the recording gets its end and no program stays. *)
 let until_stopped act =
@@ -314,16 +364,17 @@ let run ?(program = program) ~cwd ~record ~scale ~fps () =
   let* () = match missing ~records:(path <> None) ~has:is_on_path with Some message -> Error message | None -> Ok () in
   let* serial = Device.connected () in
   let shows = is_on_path "ffplay" in
-  let ending, saved = until_stopped (fun stopped -> stream ~serial ~program ~path ~shows ~scale ~fps ~stopped) in
+  let ending, recorded = until_stopped (fun stopped -> stream ~serial ~program ~path ~shows ~scale ~fps ~stopped) in
   let about_file =
-    match (path, saved) with
-    | _, Some path -> Some (Printf.sprintf "Saved %s." path)
-    | Some path, None -> Some (Printf.sprintf "There is no whole recording in %s." path)
-    | None, None -> None
+    match (path, recorded) with
+    | Some path, Saved -> Some (Printf.sprintf "Saved %s." path)
+    | Some path, Left (file, why) -> Some (Printf.sprintf "The recording isn't in %s, as %s. What was recorded is in %s." path why file)
+    | Some _, Nothing -> Some "Nothing was recorded: it ended before the first picture was in the video."
+    | None, _ -> None
   in
   let said sentences = String.concat " " (List.filter_map Fun.id sentences) in
   match ending with
-  | Asked when saved = None && path <> None -> Error (said [ about_file ])
+  | Asked when recorded <> Saved && path <> None -> Error (said [ about_file ])
   | Asked -> Ok (said [ Some "The mirror has ended."; about_file ])
   | Gone -> Error (said [ Some "The device sends nothing any more. Check the cable and adb devices."; about_file ])
   | Failed message -> Error (said [ Some message; about_file ])
