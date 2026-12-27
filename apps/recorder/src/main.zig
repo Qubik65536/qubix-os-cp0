@@ -2,8 +2,8 @@
 //!
 //! Recordings go to ~/recordings: QUBIX_HOME, else HOME. QUBIX_AUDIO_IN records a WAV file or a
 //! tone instead of the microphone, QUBIX_AUDIO_OUT names the player, and QUBIX_WHISPER and
-//! QUBIX_WHISPER_MODEL the speech-to-text program and its model. See kit/audio.zig, player.zig
-//! and speech.zig. Takes are named by the local time: TZ, else /etc/localtime.
+//! QUBIX_WHISPER_MODEL the speech-to-text program and its model. See kit/audio.zig, player.zig,
+//! speech.zig and transcriber.zig. Takes are named by the local time: TZ, else /etc/localtime.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -33,7 +33,8 @@ pub fn main(init: std.process.Init) !void {
         std.Io.Dir.cwd().readFile(io, path, &settings_text) catch null
     else
         null;
-    recorder.speech.configure(.{
+    recorder.environment = environment;
+    recorder.transcriber.speech.configure(.{
         .program = environment.get("QUBIX_WHISPER") orelse "whisper-cli",
         .model = environment.get("QUBIX_WHISPER_MODEL"),
         .settings = settings,
@@ -50,5 +51,7 @@ test {
     _ = @import("recorder.zig");
     _ = @import("recordings.zig");
     _ = @import("speech.zig");
+    _ = @import("stretch.zig");
+    _ = @import("transcriber.zig");
     _ = @import("transcript.zig");
 }

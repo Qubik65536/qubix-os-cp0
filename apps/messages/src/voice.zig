@@ -33,6 +33,7 @@ const catch_up_ms = 2000;
 
 /// How loud a turn is over time, for the bars of the screen.
 pub const Loudness = struct {
+    /// Six seconds. Of a longer turn only the last ones stay.
     pub const bar_count = 30;
     const bar_samples = codec.rate / 5;
     /// What fills no more than the lowest bar, in dB under the loudest sample there is.
@@ -43,8 +44,12 @@ pub const Loudness = struct {
 
     fn add(self: *Loudness, samples: []const i16) void {
         for (samples) |sample| {
+            if (self.samples == bar_count * bar_samples) {
+                std.mem.copyForwards(u16, self.peaks[0 .. bar_count - 1], self.peaks[1..]);
+                self.peaks[bar_count - 1] = 0;
+                self.samples -= bar_samples;
+            }
             const bar = self.samples / bar_samples;
-            if (bar == bar_count) return;
             self.peaks[bar] = @max(self.peaks[bar], @abs(sample));
             self.samples += 1;
         }

@@ -1,6 +1,7 @@
 //! The voice recorder's screens: Timed Notes for the open recording, the recording screen, and
 //! the list of recordings. R or Space starts a take and saves it; the transcript then lets you
-//! play the recording from any sentence.
+//! play the recording from any sentence. Enter pauses a take, N renames a recording, D deletes
+//! one, S plays faster and Ctrl+C copies the text.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -9,13 +10,50 @@ const transcripts = @import("transcript.zig");
 const wav = kit.wav;
 const Player = @import("player.zig").Player;
 const speeches = @import("speech.zig");
+const Transcriber = @import("transcriber.zig").Transcriber;
 
 const Dir = std.Io.Dir;
 
-const Screen = enum { notes, recording, list };
+const Screen = enum { notes, recording, list, rename };
 
 /// What the open recording's transcript is doing.
-const Transcription = enum { none, running, done, empty, missing_program, missing_model, failed, cancelled };
+const Transcription = enum {
+    none,
+    running,
+    done,
+    /// It was stopped, and T goes on from there.
+    unfinished,
+    /// It is whole, and nobody speaks.
+    empty,
+    /// The .txt file of this name is a text of the user.
+    other_text,
+    cancelled,
+    // Why it didn't start or didn't end, as speech.zig says.
+    missing_program,
+    missing_model,
+    low_memory,
+    bad_model,
+    stopped,
+    failed,
+
+    fn of(outcome: speeches.Outcome) Transcription {
+        return switch (outcome) {
+            .done => .done,
+            .missing_program => .missing_program,
+            .missing_model => .missing_model,
+            .low_memory => .low_memory,
+            .bad_model => .bad_model,
+            .stopped => .stopped,
+            .failed => .failed,
+        };
+    }
+};
+
+/// The question that is open. Its first answer changes nothing.
+const Asked = enum { discard, delete, transcribe_again };
+
+/// How fast a recording is played, in percent.
+const speeds = [_]u32{ 100, 150, 200 };
 
 /// The longest take. It is saved when it gets there: 30 minutes are 58 MB.
 const max_take_ms = 30 * 60 * 1000;
@@ -26,14 +64,21 @@ const live_bars = recordings.outline_bars;
 const click_samples = recordings.rate / 10;
 const seek_ms = 5000;
 const message_ms = 3000;
-const visible_lines = 3;
 const visible_entries = 5;
 /// Bars below this level are drawn as a dashed line: silence.
 const quiet_level = 40;
 /// The heights of the recording's outline and of the take's bars: what is left beside the
 /// transcript, and the most that leaves room for two lines under the take.
+const ui_width = kit.width - 2 * 4;
 const outline_height = 21;
 const live_height = 64;
+/// What the transcript has below them, and the rows of it.
+const lines_height = 91;
+const line_height = 13;
+/// The most lines of a sentence that fit.
+const max_wrapped = 6;
+/// Characters of a recording's name in a question.
+const question_name_room = 24;
 /// The question before a take is discarded. Keep starts selected, so a stray Enter never loses
 /// a take. Esc again discards, as the first Esc asked.
 const discard_question: kit.Confirmation = .init(.{
@@ -80,10 +125,45 @@ fn titleText(ui: *kit.Ui, recording: []const u8) []const u8 {
     return ui.keepBytes(recordings.title(recording, &buffer));
 }
 
-/// A name on the left and a time on the right, above a recording's bars. Its text lines up
-/// with that of the rows below.
-fn heading(ui: *kit.Ui, label: []const u8, time: []const u8, time_role: kit.Role) *kit.ui.Element {
-    return ui.row().paddingX(.medium).children(.{ ui.text(label).color(.name).ellipsis().grow(), ui.text(time).color(time_role) });
+/// A name on the left and a time on the right, above a recording's bars, and between them what
+/// happens to its text. The name lines up with the rows below.
+fn heading(ui: *kit.Ui, label: []const u8, status: ?[]const u8, time: []const u8, time_role: kit.Role) *kit.ui.Element {
+    return ui.row().paddingX(.medium).gap(.medium).children(.{
+        ui.text(label).color(.name).ellipsis().grow(),
+        if (status) |text| ui.text(text).color(.highlight) else null,
+        ui.text(time).color(time_role),
+    });
+}
+
+/// Breaks a sentence into lines of this many cells, at spaces where there are some.
+fn wrapText(text: []const u8, columns: usize, lines: *[max_wrapped][]const u8) [][]const u8 {
+    var count: usize = 0;
+    var rest = text;
+    while (rest.len > 0 and count < lines.len) : (count += 1) {
+        var end: usize = 0;
+        var used: usize = 0;
+        var space: usize = 0;
+        while (end < rest.len) {
+            const next = kit.utf8.next(rest, end);
+            used += kit.cells(rest[end..next]);
+            if (rest[end] == ' ') space = end;
+            if (used > columns) break;
+            end = next;
+        } else space = 0;
+        // At least one character, so that a narrow row can't stop the text.
+        const cut = if (space > 0) space else @max(end, kit.utf8.next(rest, 0));
+        lines[count] = rest[0..cut];
+        rest = std.mem.trimStart(u8, rest[cut..], " ");
+    }
+    return lines[0..count];
+}
+
+/// Which sentences show around the selected one: it is in the middle where there is room for a row
+/// on each side.
+fn linesInView(selected: usize, count: usize, others: usize) [2]usize {
+    const before = if (others < 2) @intFromBool(selected + 1 == count and selected > 0 and others > 0) else @min(selected, @max(1, others -| (count - 1 - selected)));
+    const first = selected - @min(before, selected);
+    return .{ first, @min(count, first + others + 1) };
 }
 
 fn isKey(event: kit.KeyEvent, character: u8, named: ?kit.NamedKey) bool {
@@ -110,7 +190,10 @@ pub const Recorder = struct {
     /// The time zone that names the takes.
     zone: kit.time.Zone = .utc,
     player: Player,
-    speech: speeches.Speech,
+    /// Writes down one recording at a time, which may not be the open one.
+    transcriber: Transcriber,
+    /// Where the clipboard is. Without it nothing is copied.
+    environment: ?*const std.process.Environ.Map = null,
     list: recordings.List = .{},
     screen: Screen = .notes,
 
@@ -124,10 +207,10 @@ pub const Recorder = struct {
     selected: usize = 0,
     position_ms: u64 = 0,
     playing: bool = false,
-
-    // The recording being transcribed, which may not be the open one.
-    speech_name: [recordings.max_name]u8 = undefined,
-    speech_name_len: usize = 0,
+    /// The last try said that the memory is short.
+    may_insist: bool = false,
+    /// Which of the speeds. It stays for the next recording.
+    speed: usize = 0,
 
     // The take.
     take: ?recordings.Take = null,
@@ -137,23 +220,33 @@ pub const Recorder = struct {
     live_count: usize = 0,
     bar_peak: u16 = 0,
     bar_samples: usize = 0,
-    asking: bool = false,
+    /// The take waits, and the microphone is off.
+    paused: bool = false,
     /// Samples of the microphone's click that are still to be dropped.
     click_left: usize = 0,
 
     /// The selection of the list of recordings, which stays in view as it moves.
     browse: kit.ListState = .{ .rows = visible_entries, .scroll = .as_needed },
-    /// The question while a discard is asked.
+    asked: ?Asked = null,
     question: kit.Confirmation = discard_question,
+    question_text: [160]u8 = undefined,
+    /// The recording that is renamed or may be deleted, and where that began.
+    target: [recordings.max_name]u8 = undefined,
+    target_len: usize = 0,
+    came_from: Screen = .notes,
+    name_field: kit.TextField = .init(recordings.max_new_name),
+    /// Why the typed name can't be used.
+    name_problem: ?[]const u8 = null,
     message: ?[]const u8 = null,
     message_left_ms: u32 = 0,
 
     /// Counted for the tests: every take ends saved or discarded.
     saved: usize = 0,
     discarded: usize = 0,
+    deleted: usize = 0,
 
     samples: [16000]i16 = undefined,
-    text_buffer: [transcripts.max_text * 2]u8 = undefined,
+    text_buffer: [transcripts.max_file]u8 = undefined,
 
     pub fn folder(self: *const Recorder) []const u8 {
         return self.folder_buffer[0..self.folder_len];
@@ -163,8 +256,18 @@ pub const Recorder = struct {
         return if (self.name_len == 0) null else self.name_buffer[0..self.name_len];
     }
 
-    fn speechName(self: *const Recorder) ?[]const u8 {
-        return if (self.speech.isRunning()) self.speech_name[0..self.speech_name_len] else null;
+    fn targetName(self: *const Recorder) []const u8 {
+        return self.target[0..self.target_len];
+    }
+
+    fn setTarget(self: *Recorder, wanted: []const u8) void {
+        @memcpy(self.target[0..wanted.len], wanted);
+        self.target_len = wanted.len;
+    }
+
+    /// The text to show: what has come so far while the open recording is written down.
+    fn shownText(self: *const Recorder) *const transcripts.Transcript {
+        return if (self.transcription == .running) &self.transcriber.transcript else &self.transcript;
     }
 
     fn say(self: *Recorder, text: []const u8) void {
@@ -177,27 +280,40 @@ pub const Recorder = struct {
         self.playing = false;
     }
 
+    /// Reads the text of the open recording, and says what it is.
+    fn loadText(self: *Recorder) void {
+        const current = self.name() orelse return;
+        self.transcript = .{};
+        self.transcription = switch (recordings.textFileIn(self.io, self.folder(), current)) {
+            .none => .none,
+            .other => .other_text,
+            .transcript => if (!recordings.loadTranscript(self.io, self.folder(), current, &self.transcript, &self.text_buffer))
+                .other_text
+            else if (self.transcript.unfinished_ms != null)
+                .unfinished
+            else if (self.transcript.count > 0) .done else .empty,
+        };
+        self.selected = @min(self.selected, self.transcript.count -| 1);
+    }
+
     /// Opens a recording in Timed Notes.
     fn open(self: *Recorder, wanted: []const u8) void {
         self.stopPlaying();
-        @memcpy(self.name_buffer[0..wanted.len], wanted);
+        std.mem.copyForwards(u8, self.name_buffer[0..wanted.len], wanted);
         self.name_len = wanted.len;
         const info = recordings.readOutline(self.io, self.folder(), wanted, &self.outline);
         self.duration_ms = if (info) |found| found.durationMs() else 0;
+        self.may_insist = false;
         self.position_ms = 0;
         self.selected = 0;
-        self.transcript = .{};
-        if (recordings.loadTranscript(self.io, self.folder(), wanted, &self.transcript, &self.text_buffer)) {
-            self.transcription = if (self.transcript.count > 0) .done else .empty;
-        } else if (self.speechName()) |busy| {
-            self.transcription = if (std.mem.eql(u8, busy, wanted)) .running else .none;
-        } else self.transcription = .none;
+        self.loadText();
+        if (self.transcriber.isBusyWith(wanted)) self.transcription = .running;
         self.screen = .notes;
     }
 
     /// Sets up the app on a folder of recordings, and opens the newest.
     pub fn init(self: *Recorder, io: std.Io, folder_path: []const u8, player: Player) void {
-        self.* = .{ .io = io, .player = player, .speech = .{ .io = io } };
+        self.* = .{ .io = io, .player = player, .transcriber = .init(io) };
         @memcpy(self.folder_buffer[0..folder_path.len], folder_path);
         self.folder_len = folder_path.len;
         if (recordings.recover(io, folder_path) > 0) self.say("A take cut short was saved.");
@@ -210,77 +326,108 @@ pub const Recorder = struct {
         var folder_copy: [Dir.max_path_bytes]u8 = undefined;
         const folder_path = folder_copy[0..self.folder_len];
         @memcpy(folder_path, self.folder());
-        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.places };
+        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, self.transcriber.speech.places };
         const output = self.player.output;
         self.init(self.io, folder_path, .init(.{ .io = self.io, .rate = output.rate, .choice = output.choice }));
-        self.input_spec, self.device_name, self.file_buffer, self.zone, const places = kept;
-        self.speech.configure(places);
+        self.input_spec, self.device_name, self.file_buffer, self.zone, self.environment, const places = kept;
+        self.transcriber.speech.configure(places);
     }
 
+    /// Writes down the open recording. One at a time: it takes over from one still being written
+    /// down, whose text so far is kept.
     fn startTranscription(self: *Recorder) void {
         const current = self.name() orelse return;
-        // One at a time: a new one takes over from one still running.
-        self.speech.cancel();
-        var path: [Dir.max_path_bytes]u8 = undefined;
-        const wav_path = recordings.pathOf(self.folder(), current, ".wav", &path) catch return;
-        @memcpy(self.speech_name[0..current.len], current);
-        self.speech_name_len = current.len;
-        self.transcription = if (self.speech.start(wav_path)) |outcome| switch (outcome) {
-            .missing_program => .missing_program,
-            .missing_model => .missing_model,
-            else => .failed,
-        } else .running;
+        if (self.transcription == .other_text) return;
+        // The memory is an estimate, so a second T tries anyway.
+        const insist = self.may_insist;
+        self.may_insist = false;
+        const outcome = self.transcriber.start(self.folder(), current, .{
+            .insist = insist,
+            .unfinished = if (self.transcription == .unfinished) &self.transcript else null,
+            .keeps_old = self.transcription == .done or self.transcription == .empty,
+        }) orelse {
+            self.transcription = .running;
+            self.selected = @min(self.selected, self.transcriber.transcript.count -| 1);
+            return;
+        };
+        self.may_insist = outcome == .low_memory;
+        self.failTranscription(outcome);
     }
 
-    /// Takes the program's result, saves it, and shows it if its recording is open.
-    fn finishTranscription(self: *Recorder, outcome: speeches.Outcome) void {
-        const done_name = self.speech_name[0..self.speech_name_len];
-        const is_open = if (self.name()) |current| std.mem.eql(u8, current, done_name) else false;
-        if (outcome != .done) {
-            if (is_open) self.transcription = .failed;
+    /// Shows the text that there is and why there isn't more, or only why there is none.
+    fn failTranscription(self: *Recorder, outcome: speeches.Outcome) void {
+        self.loadText();
+        if (self.transcription == .none) {
+            self.transcription = .of(outcome);
             return;
         }
-        // Parsed into the open transcript only when it is the same recording.
-        const Static = struct {
-            var other: transcripts.Transcript = .{};
-        };
-        const target = if (is_open) &self.transcript else &Static.other;
-        target.parse(self.speech.text());
-        recordings.saveTranscript(self.io, self.folder(), done_name, target, &self.text_buffer) catch self.say("The transcript can't be saved.");
+        self.say(switch (outcome) {
+            .done => unreachable,
+            .missing_program => "There is no speech-to-text program.",
+            .missing_model => "There is no speech model.",
+            .low_memory => "Memory is short. T tries anyway.",
+            .bad_model => "The speech model can't be read.",
+            .stopped => "The speech program was stopped.",
+            .failed => "The transcription failed.",
+        });
+    }
+
+    fn cancelTranscription(self: *Recorder) void {
+        self.transcriber.stop();
+        self.loadText();
+        if (self.transcription == .none) self.transcription = .cancelled;
+    }
+
+    /// The work has ended, and its text is saved. Shows it if its recording is open.
+    fn finishTranscription(self: *Recorder, outcome: speeches.Outcome) void {
         self.list.read(self.io, self.folder());
-        if (is_open) {
-            self.transcription = if (target.count > 0) .done else .empty;
-            self.selected = 0;
+        self.browse.selected = @min(self.browse.selected, self.list.count -| 1);
+        // Only the open recording runs on the screen, and it is the one that has ended.
+        if (self.transcription == .running) {
+            if (outcome == .done) {
+                self.transcript = self.transcriber.transcript;
+                self.transcription = if (self.transcript.count > 0) .done else .empty;
+            } else self.failTranscription(outcome);
         }
+        if (self.transcriber.save_failed) return self.say("The transcript can't be saved.");
+        if (outcome == .done and self.transcriber.transcript.is_full) self.say("The end is left out: it is too long.");
+    }
+
+    /// Turns the microphone on. False, with a message, when it can't.
+    fn openInput(self: *Recorder) bool {
+        var input = kit.audio.openSpec(self.io, self.input_spec, self.device_name, recordings.rate, self.file_buffer);
+        if (input.problem) |problem| {
+            input.close();
+            self.say(problem);
+            return false;
+        }
+        self.input = input;
+        self.click_left = if (input.source == .device) click_samples else 0;
+        return true;
+    }
+
+    fn endInput(self: *Recorder) void {
+        if (self.input) |*input| input.close();
+        self.input = null;
     }
 
     fn startRecording(self: *Recorder) void {
         self.stopPlaying();
-        var input = kit.audio.openSpec(self.io, self.input_spec, self.device_name, recordings.rate, self.file_buffer);
-        if (input.problem) |problem| {
-            input.close();
-            return self.say(problem);
-        }
+        if (!self.openInput()) return;
         var wanted: [recordings.max_name]u8 = undefined;
         const now = @divTrunc(std.Io.Clock.real.now(self.io).toMilliseconds(), 1000);
         self.take = recordings.Take.begin(self.io, self.folder(), recordings.nameAt(self.zone.local(now), &wanted)) catch {
-            input.close();
+            self.endInput();
             return self.say("Recorder can't write to ~/recordings.");
         };
-        self.input = input;
-        self.click_left = if (input.source == .device) click_samples else 0;
         self.screen = .recording;
         self.recorded_ms = 0;
         self.live = @splat(0);
         self.live_count = 0;
         self.bar_peak = 0;
         self.bar_samples = 0;
-        self.asking = false;
-    }
-
-    fn endInput(self: *Recorder) void {
-        if (self.input) |*input| input.close();
-        self.input = null;
+        self.paused = false;
+        self.asked = null;
     }
 
     /// What the microphone has sent, without the click it starts with.
@@ -290,6 +437,21 @@ pub const Recorder = struct {
         const dropped = @min(self.click_left, heard.len);
         self.click_left -= dropped;
         return heard[dropped..];
+    }
+
+    /// Pauses the take, or goes on with it. A paused one leaves the microphone off, which saves the
+    /// battery and shows that nobody listens.
+    fn togglePause(self: *Recorder) void {
+        const take = if (self.take) |*running| running else return;
+        if (self.paused) {
+            // A microphone that is gone leaves the take paused, and R still saves it.
+            self.paused = !self.openInput();
+            return;
+        }
+        take.append(self.hear(0)) catch return self.endTake("The card is full: the take was saved.");
+        self.recorded_ms = take.durationMs();
+        self.endInput();
+        self.paused = true;
     }
 
     /// Saves the take, opens it in Timed Notes and starts its transcript.
@@ -303,7 +465,7 @@ pub const Recorder = struct {
         }
         var take = running.*;
         self.take = null;
-        self.asking = false;
+        self.asked = null;
         self.endInput();
         var saved_name: [recordings.max_name]u8 = undefined;
         const saved = take.save(&saved_name) catch {
@@ -320,7 +482,7 @@ pub const Recorder = struct {
     fn discardTake(self: *Recorder) void {
         var take = self.take orelse return;
         self.take = null;
-        self.asking = false;
+        self.asked = null;
         self.endInput();
         take.discard();
         self.discarded += 1;
@@ -353,66 +515,179 @@ pub const Recorder = struct {
     fn playFrom(self: *Recorder, ms: u64) void {
         const current = self.name() orelse return;
         self.position_ms = if (ms >= self.duration_ms) 0 else ms;
+        self.player.manner = .{ .percent = speeds[self.speed], .gain = recordings.gainOf(&self.outline) };
         self.player.play(self.folder(), current, self.position_ms);
         if (self.player.problem) |problem| self.say(problem);
         self.playing = true;
     }
 
     fn hasLines(self: *const Recorder) bool {
-        return self.transcription == .done and self.transcript.count > 0;
+        const has_text = switch (self.transcription) {
+            .running, .done, .unfinished => true,
+            else => false,
+        };
+        return has_text and self.shownText().count > 0;
     }
 
     /// Where Enter plays from: the selected sentence, or the paused position inside it.
     fn playStart(self: *const Recorder) u64 {
         if (!self.hasLines()) return self.position_ms;
-        const sentence = self.transcript.sentences[self.selected];
-        const next_start = if (self.selected + 1 < self.transcript.count) self.transcript.sentences[self.selected + 1].start_ms else self.duration_ms;
+        const text = self.shownText();
+        const sentence = text.sentences[self.selected];
+        const next_start = if (self.selected + 1 < text.count) text.sentences[self.selected + 1].start_ms else self.duration_ms;
         if (self.position_ms > sentence.start_ms and self.position_ms < next_start) return self.position_ms;
         return sentence.start_ms;
     }
 
     fn selectLine(self: *Recorder, down: bool) void {
         if (!self.hasLines()) return;
-        const last = self.transcript.count - 1;
+        const last = self.shownText().count - 1;
         self.selected = if (down) @min(self.selected + 1, last) else self.selected -| 1;
-        if (self.playing) self.playFrom(self.transcript.sentences[self.selected].start_ms);
+        if (self.playing) self.playFrom(self.shownText().sentences[self.selected].start_ms);
+    }
+
+    fn nextSpeed(self: *Recorder) void {
+        self.speed = (self.speed + 1) % speeds.len;
+        if (self.playing) self.playFrom(self.position_ms);
     }
 
     fn seek(self: *Recorder, forward: bool) void {
         if (self.name() == null) return;
         const target = if (forward) @min(self.position_ms + seek_ms, self.duration_ms) else self.position_ms -| seek_ms;
         self.position_ms = target;
-        if (self.hasLines()) self.selected = self.transcript.sentenceAt(target) orelse 0;
+        if (self.hasLines()) self.selected = self.shownText().sentenceAt(target) orelse 0;
         if (self.playing) self.playFrom(target);
+    }
+
+    /// Shows the list with this entry selected, or the nearest.
+    fn showList(self: *Recorder, wanted: usize) void {
+        const selected = @min(wanted, self.list.count -| 1);
+        self.browse = .{ .rows = visible_entries, .scroll = .as_needed, .selected = selected, .top = selected -| (visible_entries - 1) };
+        self.screen = .list;
     }
 
     fn openList(self: *Recorder) void {
         self.stopPlaying();
         self.list.read(self.io, self.folder());
-        const selected = if (self.name()) |current| self.list.find(current) orelse 0 else 0;
-        self.browse = .{ .rows = visible_entries, .scroll = .as_needed, .selected = selected, .top = selected -| (visible_entries - 1) };
-        self.screen = .list;
+        self.showList(if (self.name()) |current| self.list.find(current) orelse 0 else 0);
+    }
+
+    /// Puts the text on the clipboard that all apps share, without the times.
+    fn copyText(self: *Recorder) void {
+        if (!self.hasLines()) return self.say("There is no text to copy.");
+        const environment = self.environment orelse return;
+        var writer: std.Io.Writer = .fixed(&self.text_buffer);
+        self.shownText().formatPlain(&writer) catch return self.say("The text can't be copied.");
+        kit.clipboard.write(self.io, environment, writer.buffered()) catch return self.say("The text can't be copied.");
+        self.say("The text is copied.");
+    }
+
+    fn ask(self: *Recorder, asked: Asked, message: []const u8, confirm: []const u8) void {
+        self.asked = asked;
+        self.question = .init(.{ .message = message, .confirm_label = confirm, .cancel_label = "Keep", .default_choice = .cancel });
+    }
+
+    fn askDelete(self: *Recorder, wanted: []const u8) void {
+        self.setTarget(wanted);
+        self.came_from = self.screen;
+        var title_buffer: [recordings.max_name]u8 = undefined;
+        var fitted: [4 * question_name_room]u8 = undefined;
+        const label = kit.fit(recordings.title(wanted, &title_buffer), question_name_room, .{}, &fitted);
+        // The text has room for the longest name that the question shows.
+        self.ask(.delete, std.fmt.bufPrint(&self.question_text, "Delete {s} and its text? It can't be undone.", .{label}) catch unreachable, "Delete");
+    }
+
+    /// Deletes the recording that was asked about, and opens the one after it in the list.
+    fn deleteTarget(self: *Recorder) void {
+        const wanted = self.targetName();
+        const is_open = if (self.name()) |current| std.mem.eql(u8, current, wanted) else false;
+        if (is_open) self.stopPlaying();
+        if (self.transcriber.isBusyWith(wanted)) self.transcriber.abandon();
+        recordings.delete(self.io, self.folder(), wanted) catch {
+            if (is_open) self.loadText();
+            return self.say("The recording can't be deleted.");
+        };
+        self.deleted += 1;
+        const place = self.list.find(wanted) orelse 0;
+        self.list.read(self.io, self.folder());
+        if (is_open) {
+            self.name_len = 0;
+            if (self.list.count > 0) self.open(self.list.entries[@min(place, self.list.count - 1)].name());
+        }
+        if (self.came_from == .list or self.name() == null) self.showList(place);
+        self.say("The recording is deleted.");
+    }
+
+    fn openRename(self: *Recorder, wanted: []const u8) void {
+        self.setTarget(wanted);
+        self.came_from = self.screen;
+        self.name_problem = null;
+        // A name from the time says nothing that one would keep.
+        self.name_field.setText(if (recordings.isTimeName(wanted)) "" else wanted);
+        self.screen = .rename;
+    }
+
+    fn closeRename(self: *Recorder) void {
+        self.name_field.leave();
+        self.screen = self.came_from;
+    }
+
+    fn submitName(self: *Recorder) void {
+        const wanted = recordings.cleanName(self.name_field.text());
+        self.name_problem = recordings.nameProblem(wanted);
+        if (self.name_problem != null) return;
+        const old = self.targetName();
+        if (std.mem.eql(u8, wanted, old)) return self.closeRename();
+        recordings.rename(self.io, self.folder(), old, wanted) catch |err| {
+            self.name_problem = if (err == error.PathAlreadyExists) "That name is taken." else "The recording can't be renamed.";
+            return;
+        };
+        if (self.transcriber.isBusyWith(old)) self.transcriber.rename(wanted);
+        if (self.name()) |current| if (std.mem.eql(u8, current, old)) {
+            @memcpy(self.name_buffer[0..wanted.len], wanted);
+            self.name_len = wanted.len;
+            // A text of the user may have had the old name.
+            if (self.transcription == .other_text) self.loadText();
+        };
+        self.list.read(self.io, self.folder());
+        const place = self.list.find(wanted) orelse 0;
+        self.closeRename();
+        if (self.screen == .list) self.showList(place);
+    }
+
+    /// The form has every key, its releases too, as the field's input method follows held keys.
+    fn handleRenameKey(self: *Recorder, event: kit.KeyEvent) void {
+        const outcome = self.name_field.handleKey(event);
+        if (outcome == .changed) self.name_problem = null;
+        if (outcome != .ignored or event.phase() != .press) return;
+        if (event.is(.esc)) self.closeRename();
+        if (event.is(.enter)) self.submitName();
     }
 
     fn handleNotesKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
         if (event.is(.esc)) {
-            if (self.speechName() != null and self.transcription == .running) {
-                self.speech.cancel();
-                self.transcription = .cancelled;
-                return .none;
-            }
-            return .quit;
+            if (self.transcription != .running) return .quit;
+            self.cancelTranscription();
+            return .none;
         }
         if (isKey(event, 'b', null)) {
             self.openList();
             return .none;
         }
-        if (self.name() == null) return .none;
+        const current = self.name() orelse return .none;
         if (isKey(event, 'f', .up)) self.selectLine(false);
         if (isKey(event, 'x', .down)) self.selectLine(true);
         if (isKey(event, 'z', .left)) self.seek(false);
         if (isKey(event, 'c', .right)) self.seek(true);
-        if (isKey(event, 't', null) and self.transcription != .running) self.startTranscription();
+        if (isKey(event, 's', null)) self.nextSpeed();
+        if (isKey(event, 'n', null)) self.openRename(current);
+        if (isKey(event, 'd', null)) self.askDelete(current);
+        if (isKey(event, 't', null)) switch (self.transcription) {
+            .running => {},
+            // It takes long, and the user may have corrected the text.
+            .done => if (self.may_insist) self.startTranscription() else self.ask(.transcribe_again, "Write the text again? The new one replaces it.", "Again"),
+            else => self.startTranscription(),
+        };
         if (event.is(.enter)) {
             if (self.playing) {
                 self.stopPlaying();
@@ -425,6 +700,11 @@ pub const Recorder = struct {
         // Shift doesn't change what a letter does.
         var plain = event;
         if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+        if (self.list.count > 0) {
+            const selected = self.list.entries[self.browse.selected].name();
+            if (isKey(event, 'n', null)) self.openRename(selected);
+            if (isKey(event, 'd', null)) self.askDelete(selected);
+        }
         switch (self.browse.handleKey(plain, self.list.count) orelse return .none) {
             .select => {},
             .confirm => |index| self.open(self.list.entries[index].name()),
@@ -436,21 +716,28 @@ pub const Recorder = struct {
         return .none;
     }
 
-    /// While the question shows, the take goes on: Enter gives the selected answer, and Z/C
-    /// move between them. A fresh Esc discards, as the first one asked; the Esc held from
+    /// While a question shows, a take goes on: Enter gives the selected answer, and Z/C move
+    /// between them. For a take a fresh Esc discards, as the first one asked; the Esc held from
     /// before repeats into the question, which drops it.
-    fn handleAskingKey(self: *Recorder, event: kit.KeyEvent) void {
-        switch (self.question.handleKey(event)) {
-            .pending => {},
-            .cancelled => self.asking = false,
-            .confirmed => self.discardTake(),
-        }
+    fn handleAskedKey(self: *Recorder, asked: Asked, event: kit.KeyEvent) void {
+        const outcome = self.question.handleKey(event);
+        if (outcome == .pending) return;
+        self.asked = null;
+        if (outcome == .confirmed) switch (asked) {
+            .discard => self.discardTake(),
+            .delete => self.deleteTarget(),
+            .transcribe_again => self.startTranscription(),
+        };
     }
 
     pub fn handleKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
         // The question has every key, its repeats and releases too.
-        if (self.screen == .recording and self.asking) {
-            self.handleAskingKey(event);
+        if (self.asked) |asked| {
+            self.handleAskedKey(asked, event);
+            return .none;
+        }
+        if (self.screen == .rename) {
+            self.handleRenameKey(event);
             return .none;
         }
         // A held key moves, but starts, saves, plays, answers and leaves only once. A press
@@ -460,26 +747,35 @@ pub const Recorder = struct {
             .repeat => if (!moves(event)) return .none,
             .press => {},
         }
+        // Ctrl+C copies, and C alone goes forward.
+        if (event.ctrl or event.alt) {
+            if (event.ctrl and !event.alt and isKey(event, 'c', null) and self.screen == .notes) self.copyText();
+            return .none;
+        }
         if (isKey(event, ' ', .space) or isKey(event, 'r', null)) {
             if (self.screen == .recording) self.saveTake() else self.startRecording();
             return .none;
         }
         switch (self.screen) {
             .recording => {
+                if (event.is(.enter)) self.togglePause();
                 if (event.is(.esc)) {
-                    self.asking = true;
+                    self.asked = .discard;
                     self.question = discard_question;
                 }
                 return .none;
             },
+            .rename => unreachable,
             .notes => return self.handleNotesKey(event),
             .list => return self.handleListKey(event),
         }
     }
 
     pub fn tickInterval(self: *const Recorder) ?u32 {
-        if (self.take != null or self.playing) return live_bar_ms;
-        if (self.speech.isRunning() or self.message != null) return 250;
+        // Five minutes of sound go through a pipe that holds two seconds.
+        if (self.transcriber.speech.isFeeding()) return 50;
+        if ((self.take != null and !self.paused) or self.playing) return live_bar_ms;
+        if (self.transcriber.speech.isRunning() or self.message != null) return 250;
         return null;
     }
 
@@ -488,14 +784,15 @@ pub const Recorder = struct {
             self.message_left_ms -|= elapsed_ms;
             if (self.message_left_ms == 0) self.message = null;
         }
-        if (self.take) |*take| {
+        if (self.input) |*input| {
+            const take = &self.take.?;
             const heard = self.hear(elapsed_ms);
             take.append(heard) catch {
                 return self.endTake("The card is full: the take was saved.");
             };
             self.addToBars(heard);
             self.recorded_ms = take.durationMs();
-            if (self.input.?.problem) |problem| {
+            if (input.problem) |problem| {
                 // A microphone that failed at once leaves nothing worth keeping.
                 if (take.samples > 0) return self.endTake(problem);
                 self.discardTake();
@@ -507,27 +804,27 @@ pub const Recorder = struct {
             const had_sound = self.player.problem == null;
             self.player.feed();
             if (self.player.problem) |problem| if (had_sound) self.say(problem);
-            self.position_ms = @min(self.position_ms + elapsed_ms, self.duration_ms);
-            if (self.hasLines()) self.selected = self.transcript.sentenceAt(self.position_ms) orelse 0;
+            self.position_ms = @min(self.position_ms + elapsed_ms * speeds[self.speed] / 100, self.duration_ms);
+            if (self.hasLines()) self.selected = self.shownText().sentenceAt(self.position_ms) orelse 0;
             if (self.position_ms >= self.duration_ms) {
                 self.playing = false;
                 self.player.finish();
             }
         }
-        if (self.speech.poll(elapsed_ms)) |outcome| self.finishTranscription(outcome);
+        if (self.transcriber.poll(elapsed_ms)) |outcome| self.finishTranscription(outcome);
     }
 
     /// Saves a take that is running and stops the programs, when the app ends.
     pub fn close(self: *Recorder) void {
         self.saveTake();
         self.stopPlaying();
-        self.speech.cancel();
+        self.transcriber.stop();
     }
 
     /// Puts the app in the state of a sketch of the design, without files: the packing list
     /// with its second sentence selected at 0:03, or seven seconds into a new recording.
     pub fn showSample(self: *Recorder, io: std.Io, sample: SampleView) void {
-        self.* = .{ .io = io, .player = .silent(io), .speech = .{ .io = io } };
+        self.* = .{ .io = io, .player = .silent(io), .transcriber = .init(io) };
         const sample_name = "packing-list";
         @memcpy(self.name_buffer[0..sample_name.len], sample_name);
         self.name_len = sample_name.len;
@@ -545,8 +842,8 @@ pub const Recorder = struct {
         self.position_ms = 3000;
         // As if a speech model were installed, so that the take will be transcribed.
         const sample_model = "ggml-base.en.bin";
-        @memcpy(self.speech.model_buffer[0..sample_model.len], sample_model);
-        self.speech.model_len = sample_model.len;
+        @memcpy(self.transcriber.speech.model_buffer[0..sample_model.len], sample_model);
+        self.transcriber.speech.model_len = sample_model.len;
         if (sample == .notes) return;
         self.screen = .recording;
         self.recorded_ms = 7000;
@@ -572,52 +869,84 @@ pub const Recorder = struct {
         canvas.fill(.{ .x = @min(cursor, box.x + box.w - 1), .y = box.y, .w = 1, .h = box.h }, theme.name);
     }
 
-    /// The sentences, each with the time it starts. The selected one follows playback.
+    /// The sentences, each with the time it starts. The selected one follows playback, and shows all
+    /// of its text over several lines, with fewer others beside it.
     fn lines(self: *const Recorder, ui: *kit.Ui) *kit.ui.Element {
-        const state: kit.ListState = .{ .selected = self.selected, .rows = visible_lines };
-        const count = self.transcript.count;
-        const first = state.first(count);
+        const text = self.shownText();
+        const selected = @min(self.selected, text.count - 1);
+        const time = clockText(ui, text.sentences[selected].start_ms);
+        // What the row leaves beside its time.
+        const probe = ui.listRow(.{ .label = "" }, false).style;
+        const room = ui_width - probe.padding.left - probe.padding.right - probe.gap - kit.mono.measure(time);
+        var wrapped: [max_wrapped][]const u8 = undefined;
+        const parts = wrapText(ui.keepBytes(text.sentenceText(selected)), @intCast(@divTrunc(room, kit.mono.advance)), &wrapped);
+        const own_height = @max(kit.ui.row_height, @as(i32, @intCast(parts.len)) * line_height + 6);
+        const others: usize = @intCast(@divTrunc(lines_height - own_height, kit.ui.row_height));
+        const first, const end = linesInView(selected, text.count, others);
         const column = ui.column();
-        for (first..@min(first + visible_lines, count)) |index| {
-            const selected = index == self.selected;
-            const row = ui.listRow(.{ .label = clockText(ui, self.transcript.sentences[index].start_ms) }, selected);
+        for (first..end) |index| {
+            const is_selected = index == selected;
+            const row = ui.listRow(.{ .label = clockText(ui, text.sentences[index].start_ms) }, is_selected);
             // The time is quieter than the sentence, except on a filled row, which has its own colour.
-            var parts = row.iterator();
-            _ = parts.next().?.color(ui.selectedRole(selected, .text));
-            _ = column.child(row.child(ui.text(ui.keepBytes(self.transcript.sentenceText(index))).ellipsis().grow()));
+            var children = row.iterator();
+            _ = children.next().?.color(ui.selectedRole(is_selected, .text));
+            if (is_selected and parts.len > 1) {
+                const own = ui.column().grow();
+                for (parts) |part| _ = own.child(ui.text(part));
+                _ = row.height(own_height).child(own);
+            } else _ = row.child(ui.text(ui.keepBytes(text.sentenceText(index))).ellipsis().grow());
+            _ = column.child(row);
         }
         return column;
     }
 
     /// Why there are no sentences, and what to do about it. Work in progress shows a spinner.
     fn transcriptState(self: *const Recorder, ui: *kit.Ui) *kit.ui.Element {
+        const speech = &self.transcriber.speech;
         // Before the first try too, it says what is missing rather than to try.
-        const missing: ?Transcription = if (self.speech.missing()) |outcome| switch (outcome) {
-            .missing_program => .missing_program,
-            .missing_model => .missing_model,
-            else => null,
-        } else null;
+        const missing: ?Transcription = if (speech.missing()) |outcome| .of(outcome) else null;
         const now = if (self.transcription == .none) missing orelse .none else self.transcription;
+        const mb = 1000 * 1000;
         const message: [2][]const u8 = switch (now) {
             .none => .{ "There is no transcript yet.", "Press T to transcribe." },
-            .running => .{ ui.print("Transcribing {s}", .{clockText(ui, self.speech.elapsed_ms)}), "Esc cancels it. The audio plays meanwhile." },
+            .running => .{ ui.print("Transcribing {s}", .{clockText(ui, speech.elapsed_ms)}), "Esc stops it. The audio plays meanwhile." },
+            .unfinished => .{ "The transcript isn't finished.", ui.print("Nobody speaks up to {s}. Press T to go on.", .{clockText(ui, self.transcript.unfinished_ms orelse 0)}) },
             .done, .empty => .{ "There is no speech in this recording.", "" },
+            .other_text => .{ "Another text has this name.", "It stays as it is. Press N to rename the recording, then T." },
             .missing_program => .{ "There is no speech-to-text program.", "Install whisper-cli from whisper.cpp, then press T to transcribe." },
-            .missing_model => .{ "There is no speech model.", "Put ggml-base.en.bin in ~/.local/share/whisper, then press T." },
+            .missing_model => if (speech.needsManyLanguages())
+                .{ "There is no speech model.", "Your language needs one without .en, such as ggml-tiny.bin." }
+            else
+                .{ "There is no speech model.", "Put ggml-tiny.en.bin in ~/.local/share/whisper, then press T." },
+            .low_memory => .{ "Memory is short for this model.", ui.print("It needs about {d} MB, and {d} MB are free. Close other apps. T tries anyway.", .{ speech.neededMemory() / mb, (speech.free_memory orelse 0) / mb }) },
+            .bad_model => .{ "The speech model can't be read.", "Its download may be cut short. Copy it again, then press T." },
+            .stopped => .{ "The speech program was stopped.", "Maybe the memory was full. Take a smaller model, or press T." },
             .failed => .{ "The transcription failed.", "Press T to try again." },
             .cancelled => .{ "The transcription is cancelled.", "Press T to start it again." },
         };
         const state = ui.emptyState(message[0], .{ .detail = message[1] }).grow();
         if (self.transcription != .running) return state;
-        const turn = @as(f32, @floatFromInt(self.speech.elapsed_ms / 250 % 8)) * std.math.tau / 8;
+        const turn = @as(f32, @floatFromInt(speech.elapsed_ms / 250 % 8)) * std.math.tau / 8;
         return ui.row().alignment(.center).children(.{ ui.spinner(turn, true), state });
     }
 
     fn notesScreen(self: *const Recorder, ui: *kit.Ui) void {
         const current = self.name() orelse return ui.add(ui.emptyState("There are no recordings yet.", .{ .detail = "Press R or Space to record." }));
-        const times = ui.print("{s} / {s}", .{ clockText(ui, self.position_ms), clockText(ui, self.duration_ms) });
+        const speed = switch (speeds[self.speed]) {
+            100 => "",
+            150 => "1.5x ",
+            else => "2x ",
+        };
+        const times = ui.print("{s}{s} / {s}", .{ speed, clockText(ui, self.position_ms), clockText(ui, self.duration_ms) });
+        // How much of the recording has its text.
+        const part: ?u64 = switch (self.transcription) {
+            .running => self.transcriber.percent(),
+            .unfinished => @min(99, @as(u64, self.transcript.unfinished_ms orelse 0) * 100 / @max(1, self.duration_ms)),
+            else => null,
+        };
+        const status: ?[]const u8 = if (part) |percent| ui.print("Text {d}%", .{percent}) else null;
         ui.add(.{
-            heading(ui, titleText(ui, current), times, .text),
+            heading(ui, titleText(ui, current), status, times, .text),
             ui.paint(self, drawOutline).height(outline_height).fillWidth().background(.tile),
             if (self.hasLines()) self.lines(ui) else self.transcriptState(ui),
         });
@@ -625,17 +954,28 @@ pub const Recorder = struct {
 
     fn recordingScreen(self: *const Recorder, ui: *kit.Ui) void {
         ui.add(.{
-            heading(ui, "New Recording", clockText(ui, self.recorded_ms), .highlight),
+            heading(ui, "New Recording", null, clockText(ui, self.recorded_ms), .highlight),
             ui.paint(self, drawTake).height(live_height).fillWidth().background(.tile),
             ui.column().paddingX(.medium).gap(.small).children(.{
-                ui.text("Recording Audio").color(.highlight),
-                ui.text(if (self.speech.missing()) |outcome| switch (outcome) {
+                ui.text(if (self.paused) "Paused" else "Recording Audio").color(.highlight),
+                ui.text(if (self.paused) "The microphone is off." else if (self.transcriber.speech.missing()) |outcome| switch (outcome) {
                     .missing_program => "Audio Only: No Speech-to-Text Program",
                     else => "Audio Only: No Speech Model",
                 } else "Transcribe After Saving"),
             }),
         });
-        if (self.asking) ui.confirmation(&self.question);
+    }
+
+    /// The form for a new name, with why it can't be used below it.
+    fn renameScreen(self: *const Recorder, ui: *kit.Ui) void {
+        ui.add(.{
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.text("Rename Recording").color(.name),
+                ui.pair("Now", titleText(ui, self.targetName()), .{}),
+            }),
+            ui.input(&self.name_field, "Name"),
+            if (self.name_problem) |problem| ui.text(problem).color(.highlight).paddingX(.small).paddingY(.small) else null,
+        });
     }
 
     fn listScreen(self: *const Recorder, ui: *kit.Ui) void {
@@ -652,13 +992,12 @@ pub const Recorder = struct {
 
     /// The hints go to the Ui here: some name what Enter does now, so they can't be constant.
     fn hints(self: *const Recorder, ui: *kit.Ui) void {
+        // A question gives its own.
+        if (self.asked != null) return;
         const play = if (self.playing) "Pause" else "Play";
         ui.hints(switch (self.screen) {
-            // The question gives its own.
-            .recording => if (self.asking)
-                &.{}
-            else
-                &.{ .{ .key = "R/Spc", .action = "Save" }, .{ .key = "Esc", .action = "Cancel" } },
+            .recording => &.{ .{ .key = "R/Spc", .action = "Save" }, .{ .key = "Ent", .action = if (self.paused) "Go On" else "Pause" }, .{ .key = "Esc", .action = "Cancel" } },
+            .rename => &.{ .{ .key = "Ent", .action = "Rename" }, .{ .key = "Esc", .action = "Back" } },
             .list => &.{ .{ .key = "F/X", .action = "Select" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "R/Spc", .action = "Rec" } },
             .notes => if (self.name() == null)
                 &.{ .{ .key = "R/Spc", .action = "Rec" }, .{ .key = "B", .action = "List" }, .{ .key = "Esc", .action = "Back" } }
@@ -672,24 +1011,40 @@ pub const Recorder = struct {
 
     /// The keys that the hint bar doesn't show, for the help.
     fn help(self: *const Recorder, ui: *kit.Ui) void {
+        if (self.screen == .rename) return ui.help(&.{.{ .key = "Ctrl+Spc", .action = "Input Language" }});
+        const change: []const kit.widgets.Hint = &.{ .{ .key = "N", .action = "Rename" }, .{ .key = "D", .action = "Delete" } };
+        if (self.screen == .list and self.list.count > 0) ui.help(change);
         if (self.screen != .notes or self.name() == null) return;
-        if (self.transcription != .running) ui.help(&.{.{ .key = "T", .action = "Transcribe" }});
-        ui.help(if (self.hasLines()) &.{.{ .key = "Z/C", .action = "Seek" }} else &.{.{ .key = "Spc", .action = "Record" }});
+        if (self.transcription != .running and self.transcription != .other_text) ui.help(&.{.{ .key = "T", .action = switch (self.transcription) {
+            .unfinished => "Go On Transcribing",
+            .done => "Transcribe Again",
+            else => "Transcribe",
+        } }});
+        ui.help(if (self.hasLines())
+            &.{ .{ .key = "Z/C", .action = "Seek" }, .{ .key = "Ctrl+C", .action = "Copy the Text" } }
+        else
+            &.{.{ .key = "Spc", .action = "Record" }});
+        ui.help(&.{.{ .key = "S", .action = "Speed" }});
+        ui.help(change);
     }
 
     pub fn view(self: *const Recorder, ui: *kit.Ui) void {
+        var title_buffer: [32]u8 = undefined;
         ui.title(switch (self.screen) {
             .notes => "Recorder",
             .recording => "Recorder / Rec",
             .list => "Recorder / List",
+            .rename => ui.keepBytes(self.name_field.title("Recorder / Name", &title_buffer)),
         });
         self.hints(ui);
         switch (self.screen) {
             .notes => self.notesScreen(ui),
             .recording => self.recordingScreen(ui),
             .list => self.listScreen(ui),
+            .rename => self.renameScreen(ui),
         }
         self.help(ui);
+        if (self.asked != null) ui.confirmation(&self.question);
         // A short message, such as "The take is saved.", shows over the top for a few seconds.
         if (self.message) |message| ui.notification(message);
     }
@@ -745,7 +1100,7 @@ fn startEmpty(directory: *const std.testing.TmpDir, buffer: []u8) !*Recorder {
     const folder = try std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/recordings", .{directory.sub_path});
     test_recorder.init(std.testing.io, folder, .silent(std.testing.io));
     test_recorder.input_spec = "tone:220:bursts";
-    test_recorder.speech.configure(.{ .program = "qubix-no-whisper", .model = "/no/such/model.bin" });
+    test_recorder.transcriber.speech.configure(.{ .program = "qubix-no-whisper", .model = "/no/such/model.bin" });
     return &test_recorder;
 }
 
@@ -846,12 +1201,12 @@ test "a held key counts once, and Esc asks before discarding" {
     release(recorder, .{ .character = 'r' });
     try std.testing.expectEqual(Screen.recording, recorder.screen);
     _ = press(recorder, .{ .named = .esc });
-    try std.testing.expect(recorder.asking);
+    try std.testing.expectEqual(.discard, recorder.asked.?);
     ticks(recorder, 10, 100);
     try std.testing.expectEqual(2000, recorder.recorded_ms);
     // Keep has the focus first: Enter goes on recording.
     _ = press(recorder, .{ .named = .enter });
-    try std.testing.expect(!recorder.asking);
+    try std.testing.expectEqual(null, recorder.asked);
     try std.testing.expect(recorder.take != null);
     // C moves the focus to Discard, and Enter discards.
     _ = press(recorder, .{ .named = .esc });
@@ -882,7 +1237,7 @@ test "the Esc that asks discards nothing while held, and the question keeps ever
     tap(recorder, 'r');
     ticks(recorder, 5, 100);
     _ = press(recorder, .{ .named = .esc });
-    try std.testing.expect(recorder.asking);
+    try std.testing.expectEqual(.discard, recorder.asked.?);
     try std.testing.expectEqual(.cancel, recorder.question.selected);
     for (0..3) |_| _ = recorder.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
     release(recorder, .{ .named = .esc });
@@ -890,13 +1245,13 @@ test "the Esc that asks discards nothing while held, and the question keeps ever
     tap(recorder, 'r');
     tap(recorder, 'b');
     _ = press(recorder, .{ .named = .space });
-    try std.testing.expect(recorder.asking);
+    try std.testing.expectEqual(.discard, recorder.asked.?);
     try std.testing.expect(recorder.take != null);
     try std.testing.expectEqual(0, recorder.saved);
     try std.testing.expectEqual(0, recorder.discarded);
     // Keep goes on recording, and R then saves.
     _ = press(recorder, .{ .named = .enter });
-    try std.testing.expect(!recorder.asking);
+    try std.testing.expectEqual(null, recorder.asked);
     release(recorder, .{ .named = .space });
     tap(recorder, 'r');
     try std.testing.expectEqual(1, recorder.saved);
@@ -1041,7 +1396,7 @@ test "transcription runs the program, and its sentences appear" {
         .flags = .{ .permissions = .executable_file },
     });
     var program: [256]u8 = undefined;
-    recorder.speech.configure(.{ .program = try std.fmt.bufPrint(&program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), .model = "build.zig" });
+    recorder.transcriber.speech.configure(.{ .program = try std.fmt.bufPrint(&program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), .model = "build.zig", .memory = "/no/such/file" });
     tap(recorder, 'r');
     ticks(recorder, 60, 100);
     tap(recorder, 'r');
@@ -1061,6 +1416,288 @@ test "transcription runs the program, and its sentences appear" {
     recorder.reopen();
     try std.testing.expectEqualStrings(copy[0..saved_name.len], test_recorder.name().?);
     try std.testing.expectEqual(Transcription.done, test_recorder.transcription);
+}
+
+/// Puts recordings with a transcript into the folder, and opens it again.
+fn addRecordings(recorder: *Recorder, names: []const []const u8) !void {
+    for (names) |each| {
+        var take = try recordings.Take.begin(std.testing.io, recorder.folder(), each);
+        const second: [recordings.rate]i16 = @splat(500);
+        for (0..9) |_| try take.append(&second);
+        var saved: [recordings.max_name]u8 = undefined;
+        _ = try take.save(&saved);
+        test_transcript.parse(transcripts.sample);
+        try recordings.saveTranscript(std.testing.io, recorder.folder(), each, &test_transcript, &recorder.text_buffer);
+    }
+    recorder.reopen();
+}
+
+var test_transcript: transcripts.Transcript = .{};
+
+fn typeText(recorder: *Recorder, text: []const u8) void {
+    for (text) |character| tap(recorder, character);
+}
+
+test "a paused take has the microphone off, and goes on in the same recording" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    tap(recorder, 'r');
+    ticks(recorder, 10, 100);
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expect(recorder.paused and recorder.input == null);
+    // Nothing needs the processor meanwhile.
+    recorder.message = null;
+    try std.testing.expectEqual(null, recorder.tickInterval());
+    ticks(recorder, 50, 100);
+    try std.testing.expectEqual(1000, recorder.recorded_ms);
+    // A microphone that is gone leaves it paused.
+    recorder.input_spec = "/no/such/sound.wav";
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expect(recorder.paused and recorder.message != null and recorder.take != null);
+    recorder.input_spec = "tone:220:bursts";
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expect(!recorder.paused);
+    ticks(recorder, 5, 100);
+    // Saved from a pause too, and the next take isn't paused.
+    _ = press(recorder, .{ .named = .enter });
+    tap(recorder, 'r');
+    try std.testing.expectEqual(1500, recorder.duration_ms);
+    tap(recorder, 'r');
+    try std.testing.expect(!recorder.paused and recorder.input != null);
+    // The question comes over a pause as well.
+    _ = press(recorder, .{ .named = .enter });
+    _ = press(recorder, .{ .named = .esc });
+    ticks(recorder, 3, 100);
+    _ = press(recorder, .{ .named = .esc });
+    try std.testing.expectEqual(null, recorder.take);
+    try std.testing.expectEqual(1, try expectWholeRecordings(recorder));
+}
+
+test "N renames a recording with its transcript, from the notes and from the list" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{ "2026-12-20-140700", "b" });
+    recorder.open("2026-12-20-140700");
+    tap(recorder, 'n');
+    try std.testing.expectEqual(Screen.rename, recorder.screen);
+    // Nobody keeps a name made of the time, so the field starts empty.
+    try std.testing.expectEqualStrings("", recorder.name_field.text());
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Type a name.", recorder.name_problem.?);
+    typeText(recorder, "b");
+    try std.testing.expectEqual(null, recorder.name_problem);
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqualStrings("That name is taken.", recorder.name_problem.?);
+    // R and Space are letters here, not a new take.
+    typeText(recorder, "ird r");
+    try std.testing.expectEqual(null, recorder.take);
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(Screen.notes, recorder.screen);
+    try std.testing.expectEqualStrings("bird r", recorder.name().?);
+    try std.testing.expect(recorder.hasLines());
+    // Esc changes nothing, and the list keeps its place.
+    tap(recorder, 'b');
+    const place = recorder.list.find("b").?;
+    recorder.showList(place);
+    tap(recorder, 'n');
+    try std.testing.expectEqualStrings("b", recorder.name_field.text());
+    _ = press(recorder, .{ .named = .esc });
+    try std.testing.expectEqual(Screen.list, recorder.screen);
+    tap(recorder, 'n');
+    typeText(recorder, "2");
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(Screen.list, recorder.screen);
+    try std.testing.expectEqualStrings("b2", recorder.list.entries[recorder.browse.selected].name());
+    try std.testing.expect(recorder.list.entries[recorder.browse.selected].has_transcript);
+    try std.testing.expectEqualStrings("bird r", recorder.name().?);
+    try std.testing.expectEqual(2, try expectWholeRecordings(recorder));
+}
+
+test "D asks before it deletes, and opens the next recording" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{ "a", "b", "c" });
+    recorder.open("b");
+    const next = if (recorder.list.find("b").? == 2) recorder.list.entries[1].name() else recorder.list.entries[recorder.list.find("b").? + 1].name();
+    var copy: [1]u8 = next[0..1].*;
+    tap(recorder, 'd');
+    // Keep has the focus.
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(3, try expectWholeRecordings(recorder));
+    tap(recorder, 'd');
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(2, try expectWholeRecordings(recorder));
+    try std.testing.expectEqualStrings(&copy, recorder.name().?);
+    try std.testing.expectEqual(.none, recordings.textFileIn(std.testing.io, recorder.folder(), "b"));
+    // From the list, down to none.
+    tap(recorder, 'b');
+    for (0..2) |_| {
+        try std.testing.expectEqual(Screen.list, recorder.screen);
+        tap(recorder, 'd');
+        _ = press(recorder, .{ .character = 'c' });
+        _ = press(recorder, .{ .named = .enter });
+    }
+    try std.testing.expectEqual(0, try expectWholeRecordings(recorder));
+    try std.testing.expectEqual(null, recorder.name());
+    try std.testing.expectEqual(Screen.list, recorder.screen);
+    // Nothing is left to delete or to rename.
+    tap(recorder, 'd');
+    tap(recorder, 'n');
+    try std.testing.expect(recorder.asked == null and recorder.screen == .list);
+}
+
+test "S plays faster, and Ctrl+C copies the text without its times" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{"a"});
+    _ = press(recorder, .{ .named = .enter });
+    ticks(recorder, 10, 100);
+    try std.testing.expectEqual(1000, recorder.position_ms);
+    tap(recorder, 's');
+    try std.testing.expect(recorder.playing);
+    try std.testing.expectEqual(150, recorder.player.manner.percent);
+    // A quiet recording is louder, and the file isn't changed.
+    try std.testing.expect(recorder.player.manner.gain > 7);
+    ticks(recorder, 10, 100);
+    try std.testing.expectEqual(2500, recorder.position_ms);
+    tap(recorder, 's');
+    ticks(recorder, 10, 100);
+    try std.testing.expectEqual(4500, recorder.position_ms);
+    tap(recorder, 's');
+    try std.testing.expectEqual(100, recorder.player.manner.percent);
+    // C alone goes forward, and Ctrl+C only copies.
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var home: [128]u8 = undefined;
+    try environment.put("QUBIX_HOME", try std.fmt.bufPrint(&home, ".zig-cache/tmp/{s}", .{directory.sub_path}));
+    recorder.environment = &environment;
+    const before = recorder.position_ms;
+    _ = recorder.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(before, recorder.position_ms);
+    try std.testing.expectEqualStrings("The text is copied.", recorder.message.?);
+    var copied: [512]u8 = undefined;
+    const text = try kit.clipboard.read(io, &environment, &copied);
+    try std.testing.expect(std.mem.indexOf(u8, text, "[") == null);
+    try std.testing.expectEqual(2, std.mem.count(u8, std.mem.trimEnd(u8, text, "\n"), "\n"));
+    // Another key with Ctrl does nothing.
+    _ = recorder.handleKey(.{ .key = .{ .character = 'd' }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(null, recorder.asked);
+}
+
+test "a stopped transcription keeps its text, and T goes on or asks" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try directory.dir.writeFile(io, .{
+        .sub_path = "whisper",
+        .data = "#!/bin/sh\ncat > /dev/null\necho '[00:00:00.000 --> 00:00:02.000]  First words.'\n[ -e \"$0.go\" ] || exec sleep 20\n",
+        .flags = .{ .permissions = .executable_file },
+    });
+    var program: [256]u8 = undefined;
+    recorder.transcriber.speech.configure(.{ .program = try std.fmt.bufPrint(&program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), .model = "build.zig", .memory = "/no/such/file" });
+    tap(recorder, 'r');
+    ticks(recorder, 60, 100);
+    tap(recorder, 'r');
+    // The first sentence can be read while the program still works.
+    for (0..1000) |_| {
+        recorder.tick(10);
+        if (recorder.hasLines()) break;
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    try std.testing.expect(recorder.transcription == .running and recorder.hasLines());
+    try std.testing.expectEqualStrings("First words.", recorder.shownText().sentenceText(0));
+    try std.testing.expectEqual(33, recorder.transcriber.percent());
+    // T does nothing while it runs, and Esc stops it but doesn't leave.
+    tap(recorder, 't');
+    try std.testing.expectEqual(kit.Action.none, press(recorder, .{ .named = .esc }));
+    try std.testing.expectEqual(Transcription.unfinished, recorder.transcription);
+    try std.testing.expectEqual(2000, recorder.transcript.unfinished_ms.?);
+    try expectHelp(recorder, "T");
+    // It goes on from two seconds.
+    try directory.dir.writeFile(io, .{ .sub_path = "whisper.go", .data = "" });
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    for (0..1000) |_| {
+        recorder.tick(10);
+        if (recorder.transcription != .running) break;
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    try std.testing.expectEqual(Transcription.done, recorder.transcription);
+    try std.testing.expectEqual(2, recorder.transcript.count);
+    try std.testing.expectEqual(2000, recorder.transcript.sentences[1].start_ms);
+    // A whole text is only replaced after a question.
+    tap(recorder, 't');
+    try std.testing.expectEqual(.transcribe_again, recorder.asked.?);
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(Transcription.done, recorder.transcription);
+    // A recording deleted while it is written down leaves nothing behind.
+    tap(recorder, 't');
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    tap(recorder, 'd');
+    _ = press(recorder, .{ .character = 'c' });
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expect(!recorder.transcriber.speech.isRunning());
+    try std.testing.expectEqual(0, try expectWholeRecordings(recorder));
+}
+
+test "short memory is told, a second T tries anyway, and a text of the user stays" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    try addRecordings(recorder, &.{"a"});
+    var paths: [2][128]u8 = undefined;
+    const folder = recorder.folder();
+    const text_path = try std.fmt.bufPrint(&paths[0], "{s}/a.txt", .{folder});
+    try Dir.cwd().deleteFile(io, text_path);
+    try directory.dir.writeFile(io, .{ .sub_path = "meminfo", .data = "MemAvailable:   100000 kB\n" });
+    recorder.reopen();
+    recorder.transcriber.speech.configure(.{ .program = "sh", .model = "build.zig", .memory = try std.fmt.bufPrint(&paths[1], ".zig-cache/tmp/{s}/meminfo", .{directory.sub_path}) });
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.low_memory, recorder.transcription);
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.running, recorder.transcription);
+    _ = press(recorder, .{ .named = .esc });
+    try std.testing.expectEqual(Transcription.cancelled, recorder.transcription);
+    // The user's own notes with the same name.
+    try Dir.cwd().writeFile(io, .{ .sub_path = text_path, .data = "Milk, bread.\n" });
+    recorder.open("a");
+    try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
+    tap(recorder, 't');
+    try std.testing.expectEqual(Transcription.other_text, recorder.transcription);
+    var read: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("Milk, bread.\n", try Dir.cwd().readFile(io, text_path, &read));
+}
+
+test "all of a long sentence shows, and its neighbours where there is room" {
+    var parts: [max_wrapped][]const u8 = undefined;
+    const wrapped = wrapText("Bring the spare battery and theverylongwordthatfitsnowhere now", 16, &parts);
+    for ([_][]const u8{ "Bring the spare", "battery and", "theverylongwordt", "hatfitsnowhere", "now" }, wrapped) |wanted, part| try std.testing.expectEqualStrings(wanted, part);
+    try std.testing.expectEqualStrings("你好", wrapText("你好世界", 5, &parts)[0]);
+    try std.testing.expectEqual([2]usize{ 0, 3 }, linesInView(0, 9, 2));
+    try std.testing.expectEqual([2]usize{ 3, 6 }, linesInView(4, 9, 2));
+    try std.testing.expectEqual([2]usize{ 6, 9 }, linesInView(8, 9, 2));
+    try std.testing.expectEqual([2]usize{ 4, 6 }, linesInView(4, 9, 1));
+    try std.testing.expectEqual([2]usize{ 7, 9 }, linesInView(8, 9, 1));
+    try std.testing.expectEqual([2]usize{ 4, 5 }, linesInView(4, 9, 0));
+    try std.testing.expectEqual([2]usize{ 0, 1 }, linesInView(0, 1, 2));
 }
 
 test "every screen renders in both themes" {
@@ -1085,6 +1722,17 @@ test "every screen renders in both themes" {
             tap(recorder, 'r');
             recorder.transcription = state;
             recorder.render(&test_canvas, context);
+            tap(recorder, 'n');
+            recorder.render(&test_canvas, context);
+            _ = press(recorder, .{ .named = .esc });
+            tap(recorder, 'd');
+            recorder.render(&test_canvas, context);
+            _ = press(recorder, .{ .named = .enter });
+            tap(recorder, 'r');
+            _ = press(recorder, .{ .named = .enter });
+            recorder.render(&test_canvas, context);
+            _ = press(recorder, .{ .named = .esc });
+            _ = press(recorder, .{ .named = .esc });
             _ = press(recorder, .{ .character = 'b' });
             recorder.render(&test_canvas, context);
             _ = press(recorder, .{ .named = .esc });
@@ -1110,13 +1758,15 @@ test "thousands of random keys while audio flows keep every recording whole" {
         .{ .character = 'f' }, .{ .character = 'x' }, .{ .character = 'z' }, .{ .character = 'c' },
         .{ .character = 'b' }, .{ .character = 't' }, .{ .named = .up },     .{ .named = .down },
         .{ .character = 'q' }, .{ .named = .tab },    .{ .named = .left },   .{ .named = .right },
+        .{ .character = 's' }, .{ .character = 'n' }, .{ .character = 'd' },
     };
     var prng: std.Random.DefaultPrng = .init(0x7ec0);
     const random = prng.random();
     var quits: usize = 0;
     var files: usize = 0;
-    // Takes saved and discarded before the app was opened again.
+    // Takes saved and discarded, and recordings deleted, before the app was opened again.
     var saved_before: usize = 0;
+    var deleted_before: usize = 0;
     var discarded_before: usize = 0;
     for (0..4000) |step| {
         const key = keys[random.uintLessThan(usize, keys.len)];
@@ -1126,14 +1776,14 @@ test "thousands of random keys while audio flows keep every recording whole" {
             recorder.close();
             saved_before += recorder.saved;
             discarded_before += recorder.discarded;
+            deleted_before += recorder.deleted;
             recorder.reopen();
         }
         if (random.boolean()) recorder.tick(random.uintLessThan(u32, 400));
-        // A recording is never lost: their number only grows, by the takes saved.
-        const now = try expectWholeRecordings(recorder);
-        try std.testing.expect(now >= files);
-        files = now;
-        try std.testing.expectEqual(saved_before + recorder.saved, files);
+        // A recording is never lost: only a take saved and a delete that was confirmed change their
+        // number.
+        files = try expectWholeRecordings(recorder);
+        try std.testing.expectEqual(saved_before + recorder.saved - deleted_before - recorder.deleted, files);
         try std.testing.expect(recorder.selected <= recorder.transcript.count);
         try std.testing.expect(recorder.position_ms <= @max(recorder.duration_ms, 0));
         if (recorder.list.count > 0) try std.testing.expect(recorder.browse.selected < recorder.list.count);
@@ -1144,8 +1794,9 @@ test "thousands of random keys while audio flows keep every recording whole" {
             recorder.close();
             saved_before += recorder.saved;
             discarded_before += recorder.discarded;
+            deleted_before += recorder.deleted;
             recorder.reopen();
         }
     }
-    try std.testing.expect(quits > 0 and files > 3 and discarded_before + recorder.discarded > 0);
+    try std.testing.expect(quits > 0 and discarded_before + recorder.discarded > 0 and saved_before > 10 and deleted_before > 0);
 }

@@ -18,12 +18,24 @@ const margin_db = 3.0;
 fn antennaDbi(kind: airtime.Kind) f64 {
     return if (kind == .lora) 3.54 else 3.0;
 }
-/// The strongest that the SX1262 can send.
+/// The strongest that each chip can send. That of the CC1101 is what TI measured at 915 MHz (design note DN013, table 4).
 const lora_max_dbm = 22;
-/// How much less than the power that is set the strongest 3 kHz of a LoRa signal 500 kHz wide have. The cap's laboratory report
-/// for the USA (2504A01367E-RF-00A, pages 7 and 40 to 43) set 9 dBm and found up to 2.40 dBm there. It doesn't say with which
-/// spreading factor, and it measured nothing stronger. So this is an estimate until someone measures our own signal.
-const peak_below_db = 9.0 - 2.40;
+const sub_ghz_max_dbm = 9.4;
+/// The power that the cap's laboratory report for the USA (2504A01367E-RF-00A) set for a LoRa signal 500 kHz wide. It doesn't say
+/// with which spreading factor, and it measured nothing stronger. So what is concluded from it is an estimate until someone
+/// measures our own signal.
+const reported_dbm = 9.0;
+/// The strongest 3 kHz of that signal, before the antenna (pages 40 to 43).
+///
+/// The report took the peak. 47 CFR 15.247 (b)(3) and (e) also allow the average over the symbols, which is 22 dB below the power
+/// for a signal as wide and even as this, so by the density alone 22 dBm would be allowed. What the cap sends far outside of its
+/// band forbids them: see `harmonic_dbuv`. So the peak, which leads to about the same power, stays the measure here.
+const reported_peak_dbm = 2.40;
+/// The strongest that the report found in a band which has to stay quiet (47 CFR 15.205): the eighth harmonic of 914.9 MHz, at
+/// 7,315.75 MHz, on average and 3 m away (page 32). Its antenna is in that number.
+const harmonic_dbuv = 50.29;
+/// What is allowed there: 500 microvolts per metre (47 CFR 15.209).
+const harmonic_limit_dbuv = 53.98;
 /// A power against a dipole (ERP) is this much less than the same one against an antenna that sends in all directions alike (EIRP).
 const dipole_db = 2.15;
 
@@ -39,6 +51,8 @@ const Rule = struct {
     /// How much may be in any 3 kHz, before the antenna or after it.
     conducted_in_3khz: ?f64 = null,
     eirp_in_3khz: ?f64 = null,
+    /// The harmonics have to stay below `harmonic_limit_dbuv`.
+    has_quiet_bands: bool = false,
     /// A narrower signal needs another rule.
     least_width_hz: f64 = 0,
     percent: u32 = 100,
@@ -55,8 +69,18 @@ fn ofField(millivolts: f64, metres: f64) f64 {
 }
 
 fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
+    const is_fast = use == .talk or (kind == .lora and use == .private);
+    // An amateur keeps to the rule for everyone except in Public over LoRa.
+    if (region == .north_america_amateur and !(kind == .lora and use == .public)) return ruleOf(.north_america, kind, use);
     return switch (region) {
-        .north_america => if (kind == .lora and use == .private) .{
+        .north_america_amateur => .{
+            // 10 W is the limit for a spread signal, which is the lowest that LoRa could come under.
+            .source = "47 CFR 97.303, 97.305 (c) and 97.313 (j), and RBR-4 Issue 3, schedule 1",
+            .low_hz = 902e6,
+            .high_hz = 928e6,
+            .conducted = dbm(10_000),
+        },
+        .north_america => if (is_fast) .{
             .source = "47 CFR 15.247 (a)(2), (b)(3), (b)(4), (e), and RSS-247 Issue 4, 6.3",
             .low_hz = 902e6,
             .high_hz = 928e6,
@@ -65,6 +89,7 @@ fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
             .eirp = dbm(4000),
             .conducted_in_3khz = 8,
             .least_width_hz = 500e3,
+            .has_quiet_bands = true,
         } else .{
             .source = "47 CFR 15.249 (a), and RSS-210 Issue 11, B.10",
             .low_hz = 902e6,
@@ -89,17 +114,26 @@ fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
             .low_hz = 433.05e6,
             .high_hz = 434.79e6,
             .eirp = dbm(25),
-        } else if (use == .private) .{
+        } else .{
+            // For any digital modulation, however narrow. Clause 43 limits the peak in 3 kHz.
             .source = "LIPD Class Licence 2025, schedule 1, item 6 of part 8, and clause 43",
             .low_hz = 915e6,
             .high_hz = 928e6,
             .eirp = dbm(1000),
             .eirp_in_3khz = dbm(25),
+        },
+        // The notice in the Gazette couldn't be opened. These are the numbers of its licence in the regulator's public register.
+        .new_zealand => if (kind == .sub_ghz) .{
+            .source = "General User Radio Licence for Short Range Devices, licence 296531, 433.05 to 434.79 MHz: -16 dBW",
+            .low_hz = 433.05e6,
+            .high_hz = 434.79e6,
+            .eirp = dbm(25),
         } else .{
-            .source = "LIPD Class Licence 2025, schedule 1, item 20 of any transmitter",
+            // Special condition 23 also limits what falls below 915 MHz, to -49 dBm in 100 kHz. Public is 4 MHz away from that.
+            .source = "General User Radio Licence for Short Range Devices, licence 296531, 915 to 928 MHz: 0 dBW",
             .low_hz = 915e6,
             .high_hz = 928e6,
-            .eirp = dbm(3),
+            .eirp = dbm(1000),
         },
     };
 }
@@ -110,9 +144,33 @@ fn widthOf(plan: airtime.Plan) struct { signal: f64, drift: f64 } {
     return switch (plan.modem) {
         // The datasheet of the SX1262 expects 30 ppm from a whole device.
         .lora => |settings| .{ .signal = @floatFromInt(settings.bandwidth_hz), .drift = hz * 30e-6 },
-        // 25.4 kHz to each side and half the rate more, and the 40 ppm of the CC1101's datasheet.
-        .sub_ghz => |fsk| .{ .signal = 2 * (25.4e3 + @as(f64, @floatFromInt(fsk.bits_per_s)) / 2), .drift = hz * 40e-6 },
+        .sub_ghz => |fsk| .{
+            .signal = switch (fsk.speed) {
+                // TI measured where it is 6 dB down (design note DN006, table 2). Half the rate more than the deviation is less.
+                .wide_speech => 577e3,
+                else => 2 * (@as(f64, @floatFromInt(fsk.speed.deviationHz())) + @as(f64, @floatFromInt(fsk.speed.bitsPerS())) / 2),
+            },
+            // By the datasheet of the CC1101.
+            .drift = hz * 40e-6,
+        },
     };
+}
+
+/// How much less than the power of the chip the strongest 3 kHz of its signal have.
+fn peakBelowDb(plan: airtime.Plan) f64 {
+    return switch (plan.modem) {
+        // A narrow signal moves so slowly that nearly all of it is in 3 kHz for a moment.
+        .lora => |settings| if (settings.bandwidth_hz == 500_000) reported_dbm - reported_peak_dbm else 0,
+        // TI sent 11.4 dBm and found 6.68 dBm there, as the average of five boards (DN006, table 2).
+        .sub_ghz => |fsk| if (fsk.speed == .wide_speech) 11.4 - 6.68 else 0,
+    };
+}
+
+/// Whether the harmonics stay below their limit. They are taken to grow as much as the signal. The report measured them with the
+/// cap and its antenna, so no margin is added. For the CC1101 they are those of TI's own board (design note DN013, table 4), whose
+/// strongest one in a quiet band has -55.8 dBm at the highest power, far below the -41.2 dBm that the limit comes to.
+fn isQuietEnough(plan: airtime.Plan, power_dbm: f64) bool {
+    return plan.modem == .sub_ghz or harmonic_dbuv + power_dbm - reported_dbm <= harmonic_limit_dbuv;
 }
 
 /// What the chip gives to the antenna, in dBm.
@@ -126,10 +184,9 @@ fn isWeakEnough(plan: airtime.Plan, rule: Rule, power_dbm: f64) bool {
     const eirp = conducted + antennaDbi(plan.modem);
     if (rule.conducted) |limit| if (conducted > limit) return false;
     if (rule.eirp) |limit| if (eirp > limit) return false;
-    // Only the wide signal has such a limit, and only that one was measured.
-    if (rule.conducted_in_3khz) |limit| if (conducted - peak_below_db > limit) return false;
-    if (rule.eirp_in_3khz) |limit| if (eirp - peak_below_db > limit) return false;
-    return true;
+    if (rule.conducted_in_3khz) |limit| if (conducted - peakBelowDb(plan) > limit) return false;
+    if (rule.eirp_in_3khz) |limit| if (eirp - peakBelowDb(plan) > limit) return false;
+    return !rule.has_quiet_bands or isQuietEnough(plan, power_dbm);
 }
 
 fn isInside(plan: airtime.Plan, rule: Rule) bool {
@@ -152,8 +209,6 @@ test "every plan keeps to the frequencies, the power, the density and the time o
         try std.testing.expect(isInside(plan, rule));
         try std.testing.expect(width >= rule.least_width_hz);
         try std.testing.expect(region.dutyPercent() <= rule.percent);
-        // The peak was measured at that width.
-        if (rule.conducted_in_3khz != null or rule.eirp_in_3khz != null) try std.testing.expectEqual(500e3, width);
         try std.testing.expect(isWeakEnough(plan, rule, powerOf(plan)));
     };
 }
@@ -164,11 +219,12 @@ test "no plan is weaker than it has to be" {
         errdefer std.debug.print("{s}, {s}, {t}\n", .{ region.label(), kind.label(), use });
         // The next step of the SX1262 is 1 dB more. Those of the CC1101 are in DN013, at 915 and 434 MHz.
         const next: f64 = if (kind == .lora) powerOf(plan) + 1 else switch (region) {
-            .north_america => -7.2,
+            .north_america, .north_america_amateur => if (use == .talk) sub_ghz_max_dbm + 1 else -7.2,
             .europe => 6.3,
-            .australia => 8.1,
+            .australia, .new_zealand => 8.1,
         };
-        try std.testing.expect(next > lora_max_dbm or !isWeakEnough(plan, ruleOf(region, kind, use), next));
+        const highest: f64 = if (kind == .lora) lora_max_dbm else sub_ghz_max_dbm;
+        try std.testing.expect(next > highest or !isWeakEnough(plan, ruleOf(region, kind, use), next));
     };
 }
 
@@ -186,6 +242,25 @@ test "the official apps are advised to write where their power fits, and with th
         const index = std.mem.indexOfScalar(f64, &powers, power).?;
         try std.testing.expect(!isWeakEnough(plan, rule, powers[index + 1]));
     };
+}
+
+test "in North America 22 dBm stay out of private channels because of the eighth harmonic, whatever the density allows" {
+    const plan = airtime.Region.north_america.plan(.lora, .private);
+    try std.testing.expect(isQuietEnough(plan, powerOf(plan)));
+    // Without any margin 12 dBm would still pass, and 13 dBm wouldn't.
+    try std.testing.expect(isQuietEnough(plan, 12) and !isQuietEnough(plan, 13) and !isQuietEnough(plan, 22));
+    // The average over the symbols, as if the power were spread evenly, with 3 dB for two lines of the signal in the same 3 kHz.
+    const average_below_db = 10 * std.math.log10(500.0 / 3.0) - 3;
+    try std.testing.expect(22 + margin_db - average_below_db < 8);
+}
+
+test "in New Zealand Public stays below the limit for what falls outside of the band" {
+    // The noise of the SX1262 4 MHz beside its frequency, in 1 Hz and against the signal, between the -120 dB at 1 MHz and the
+    // -135 dB at 10 MHz of its datasheet (table 3-7).
+    const noise_db = -120 - 15 * std.math.log10(4.0);
+    const plan = airtime.Region.new_zealand.plan(.lora, .public);
+    try std.testing.expectEqual(919_000_000, plan.frequency_hz);
+    try std.testing.expect(powerOf(plan) + margin_db + antennaDbi(.lora) + noise_db + 10 * std.math.log10(100e3) < -49);
 }
 
 test "868.0 MHz, the only frequency of the first official apps, lies in no single band in Europe" {

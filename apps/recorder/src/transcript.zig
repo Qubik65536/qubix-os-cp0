@@ -5,12 +5,26 @@
 //!
 //!     [00:00:03.000 --> 00:00:06.000]  Bring the spare battery.
 //!
-//! Lines in another form are skipped, so the program's other output does no harm.
+//! Lines in another form are skipped, so the program's other output does no harm. A transcript
+//! that was stopped ends with a line that says how far it goes, and is continued from there:
+//!
+//!     [Unfinished] The text goes up to 00:05:00.000.
 
 const std = @import("std");
+const kit = @import("kit");
+const utf8 = kit.utf8;
 
-pub const max_sentences = 256;
-pub const max_text = 16 * 1024;
+/// 30 minutes of fast speech: 200 words a minute are about 36 KB.
+pub const max_sentences = 1024;
+pub const max_text = 48 * 1024;
+/// The longest file: each sentence has its times beside its text, and the last line may say how
+/// far the text goes.
+pub const max_file = max_text + max_sentences * 40 + 128;
+/// Speech without a full stop ends its sentence at the next space from here on, and in any case
+/// where it has the longest length, so that the screen can show all of a sentence.
+const long_sentence = 120;
+const longest_sentence = 160;
+const unfinished_mark = "[Unfinished]";
 
 pub const Sentence = struct {
     start_ms: u32,
@@ -47,10 +61,60 @@ pub fn parseSegment(line: []const u8) ?Segment {
     return .{ .start_ms = start, .end_ms = @max(start, end), .text = std.mem.trim(u8, trimmed[31..], " \t") };
 }
 
-fn isSentenceEnd(text: []const u8, at: usize) bool {
-    const character = text[at];
-    if (character != '.' and character != '?' and character != '!') return false;
-    return at + 1 == text.len or text[at + 1] == ' ';
+/// How far an unfinished transcript goes, from its last line. Null for any other line.
+fn parseUnfinished(line: []const u8) ?u32 {
+    const trimmed = std.mem.trim(u8, line, " \t\r.");
+    if (!std.mem.startsWith(u8, trimmed, unfinished_mark) or trimmed.len < unfinished_mark.len + 12) return null;
+    return parseTime(trimmed[trimmed.len - 12 ..]);
+}
+
+/// Whether a file's text is a transcript: one of its lines has times. An empty one is that of a
+/// recording without speech. Anything else is a text of the user, which must not be replaced.
+pub fn isTranscript(text: []const u8) bool {
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    var is_empty = true;
+    while (lines.next()) |line| {
+        if (parseSegment(line) != null or parseUnfinished(line) != null) return true;
+        is_empty = false;
+    }
+    return is_empty;
+}
+
+/// Whether a segment only says that nobody speaks, as whisper.cpp writes it.
+fn saysNothing(text: []const u8) bool {
+    if (text.len == 0) return true;
+    if (text[0] != '[' and text[0] != '(') return false;
+    const inner = std.mem.trim(u8, text, "[]() ");
+    for ([_][]const u8{ "BLANK_AUDIO", "BLANK AUDIO", "SILENCE" }) |name| if (std.ascii.eqlIgnoreCase(inner, name)) return true;
+    return false;
+}
+
+/// Characters of Chinese and Japanese, which have no spaces between words.
+fn isWide(code: u21) bool {
+    return code >= 0x2E80 and code != utf8.replacement;
+}
+
+/// The full stops of Chinese and Japanese end a sentence without a space.
+fn isWideStop(code: u21) bool {
+    return code == '。' or code == '？' or code == '！';
+}
+
+/// Where the sentence that goes on at `from` ends, or null when it goes on past the segment. It
+/// has `before` bytes from the segments before.
+fn sentenceStop(text: []const u8, from: usize, before: usize) ?usize {
+    var at = from;
+    while (at < text.len) {
+        const character = utf8.decode(text, at);
+        at += character.length;
+        if (isWideStop(character.code)) return at;
+        const at_gap = at == text.len or text[at] == ' ';
+        if (at_gap and (character.code == '.' or character.code == '?' or character.code == '!')) return at;
+        if (before + at - from < long_sentence) continue;
+        if (at_gap or before + at - from >= longest_sentence) return at;
+        // A full stop right after it still belongs to it.
+        if (isWide(character.code) and !isWideStop(utf8.decode(text, at).code)) return at;
+    }
+    return null;
 }
 
 /// Formats milliseconds as "hh:mm:ss.mmm".
@@ -67,6 +131,10 @@ pub const Transcript = struct {
     /// A sentence still open at the end of the last segment, and where it started.
     open_from: ?usize = null,
     open_start_ms: u32 = 0,
+    /// The text goes only up to here, as it was stopped. Null when it is whole.
+    unfinished_ms: ?u32 = null,
+    /// There was more text than fits.
+    is_full: bool = false,
 
     pub fn sentenceText(self: *const Transcript, index: usize) []const u8 {
         const sentence = self.sentences[index];
@@ -77,10 +145,20 @@ pub const Transcript = struct {
         const from = self.open_from orelse return;
         self.open_from = null;
         const text = std.mem.trim(u8, self.text[from..self.text_len], " ");
-        if (text.len == 0 or self.count == max_sentences) return;
+        if (text.len == 0) return;
+        if (self.count == max_sentences) {
+            self.is_full = true;
+            return;
+        }
         const offset = from + (std.mem.indexOf(u8, self.text[from..self.text_len], text) orelse 0);
         self.sentences[self.count] = .{ .start_ms = self.open_start_ms, .end_ms = @max(end_ms, self.open_start_ms), .offset = @intCast(offset), .len = @intCast(text.len) };
         self.count += 1;
+    }
+
+    /// Whether the text so far ends with a character that takes no space after it.
+    fn endsWide(self: *const Transcript) bool {
+        const text = self.text[0..self.text_len];
+        return isWide(utf8.decode(text, utf8.previous(text, text.len)).code);
     }
 
     /// Adds a segment. A sentence ends at ".", "?" or "!" before a space or the end. One that
@@ -88,7 +166,7 @@ pub const Transcript = struct {
     /// the program gives times only for whole segments.
     pub fn addSegment(self: *Transcript, segment: Segment) void {
         const text = segment.text;
-        if (text.len == 0) return;
+        if (saysNothing(text)) return;
         const span: u64 = segment.end_ms - segment.start_ms;
         var at: usize = 0;
         while (at < text.len) {
@@ -97,22 +175,20 @@ pub const Transcript = struct {
                 if (at == text.len) break;
                 self.open_from = self.text_len;
                 self.open_start_ms = segment.start_ms + @as(u32, @intCast(span * at / text.len));
-            } else if (self.text_len > 0 and self.text_len < max_text and at == 0) {
+            } else if (self.text_len > 0 and self.text_len < max_text and at == 0 and !self.endsWide()) {
                 // Text that goes on from the segment before.
                 self.text[self.text_len] = ' ';
                 self.text_len += 1;
             }
-            var end = at;
-            while (end < text.len and !isSentenceEnd(text, end)) end += 1;
-            const stop = @min(end + 1, text.len);
-            const room = max_text - self.text_len;
-            const piece = text[at..stop][0..@min(stop - at, room)];
+            const stop = sentenceStop(text, at, self.text_len - self.open_from.?);
+            const end = stop orelse text.len;
+            const piece = utf8.cut(text[at..end], max_text - self.text_len);
+            if (piece.len < end - at) self.is_full = true;
             @memcpy(self.text[self.text_len..][0..piece.len], piece);
             self.text_len += piece.len;
-            if (end < text.len) self.closeSentence(segment.start_ms + @as(u32, @intCast(span * stop / text.len)));
-            at = stop;
+            if (stop) |place| self.closeSentence(segment.start_ms + @as(u32, @intCast(span * place / text.len)));
+            at = end;
         }
-        if (self.open_from != null and isSentenceEnd(text, text.len - 1)) self.closeSentence(segment.end_ms);
     }
 
     /// Ends a sentence that the last segment left open.
@@ -126,7 +202,10 @@ pub const Transcript = struct {
         var last_end: u32 = 0;
         var lines = std.mem.splitScalar(u8, text, '\n');
         while (lines.next()) |line| {
-            const segment = parseSegment(line) orelse continue;
+            const segment = parseSegment(line) orelse {
+                if (parseUnfinished(line)) |ms| self.unfinished_ms = ms;
+                continue;
+            };
             self.addSegment(segment);
             last_end = segment.end_ms;
         }
@@ -142,7 +221,7 @@ pub const Transcript = struct {
         return found;
     }
 
-    /// Writes the file, one line for each sentence.
+    /// Writes the file, one line for each sentence, and how far an unfinished one goes.
     pub fn format(self: *const Transcript, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         for (0..self.count) |index| {
             const sentence = self.sentences[index];
@@ -150,6 +229,13 @@ pub const Transcript = struct {
             var end: [12]u8 = undefined;
             try writer.print("[{s} --> {s}]  {s}\n", .{ writeTime(sentence.start_ms, &start), writeTime(sentence.end_ms, &end), self.sentenceText(index) });
         }
+        var goes_to: [12]u8 = undefined;
+        if (self.unfinished_ms) |ms| try writer.print(unfinished_mark ++ " The text goes up to {s}.\n", .{writeTime(ms, &goes_to)});
+    }
+
+    /// Writes only the text, one sentence on each line, as for the clipboard.
+    pub fn formatPlain(self: *const Transcript, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (0..self.count) |index| try writer.print("{s}\n", .{self.sentenceText(index)});
     }
 };
 
@@ -225,9 +311,83 @@ test "no speech gives no sentences, and too much text is cut, not overrun" {
     try std.testing.expectEqual(0, transcript.count);
     try std.testing.expectEqual(null, transcript.sentenceAt(0));
     transcript.* = .{};
+    try std.testing.expect(!transcript.is_full);
     const long: [1000]u8 = @splat('a');
-    for (0..40) |index| transcript.addSegment(.{ .start_ms = @intCast(index * 1000), .end_ms = @intCast(index * 1000 + 1000), .text = &long });
-    transcript.finish(40_000);
+    for (0..60) |index| transcript.addSegment(.{ .start_ms = @intCast(index * 1000), .end_ms = @intCast(index * 1000 + 1000), .text = &long });
+    transcript.finish(60_000);
     try std.testing.expect(transcript.text_len <= max_text);
+    try std.testing.expect(transcript.is_full);
+    // The most sentences.
+    transcript.* = .{};
+    for (0..max_sentences + 1) |_| transcript.addSegment(.{ .start_ms = 0, .end_ms = 1, .text = "Yes." });
+    try std.testing.expectEqual(max_sentences, transcript.count);
+    try std.testing.expect(transcript.is_full);
+}
+
+test "what whisper.cpp writes about silence is no text" {
+    const transcript = &test_transcript;
+    transcript.parse(
+        \\[00:00:00.000 --> 00:00:10.000]   [BLANK_AUDIO]
+        \\[00:00:10.000 --> 00:00:12.000]  (silence)
+        \\[00:00:12.000 --> 00:00:14.000]  [ Silence ]
+        \\[00:00:14.000 --> 00:00:16.000]  [Music]
+        \\[00:00:16.000 --> 00:00:18.000]  Silence.
+    );
     try std.testing.expectEqual(1, transcript.count);
+    try std.testing.expectEqualStrings("[Music] Silence.", transcript.sentenceText(0));
+}
+
+test "Chinese sentences end at their own full stops, and segments join without a space" {
+    const transcript = &test_transcript;
+    transcript.parse(
+        \\[00:00:00.000 --> 00:00:04.000]  带上相机。带上备用
+        \\[00:00:04.000 --> 00:00:06.000]  电池！好
+    );
+    try std.testing.expectEqual(3, transcript.count);
+    try std.testing.expectEqualStrings("带上相机。", transcript.sentenceText(0));
+    try std.testing.expectEqualStrings("带上备用电池！", transcript.sentenceText(1));
+    try std.testing.expectEqualStrings("好", transcript.sentenceText(2));
+}
+
+test "speech without a full stop is split where it gets long, the same each time it is read" {
+    const transcript = &test_transcript;
+    transcript.* = .{};
+    for (0..20) |index| transcript.addSegment(.{ .start_ms = @intCast(index * 2000), .end_ms = @intCast(index * 2000 + 2000), .text = "and then we went on along the river" });
+    for (0..10) |index| transcript.addSegment(.{ .start_ms = @intCast(40_000 + index * 2000), .end_ms = @intCast(42_000 + index * 2000), .text = "然后我们沿着河继续走然后我们沿着河继续走" });
+    transcript.finish(60_000);
+    try std.testing.expect(transcript.count >= 6);
+    for (0..transcript.count) |index| {
+        const text = transcript.sentenceText(index);
+        try std.testing.expect(text.len <= longest_sentence + 3);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(text));
+        if (index > 0) try std.testing.expect(transcript.sentences[index].start_ms >= transcript.sentences[index - 1].start_ms);
+    }
+    var buffer: [4096]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try transcript.format(&writer);
+    test_copy.parse(writer.buffered());
+    try std.testing.expectEqual(transcript.count, test_copy.count);
+    for (0..transcript.count) |index| try std.testing.expectEqualStrings(transcript.sentenceText(index), test_copy.sentenceText(index));
+}
+
+test "an unfinished transcript says how far it goes, and a text of the user is told apart" {
+    const transcript = &test_transcript;
+    transcript.parse(sample);
+    try std.testing.expectEqual(null, transcript.unfinished_ms);
+    transcript.unfinished_ms = 300_000;
+    var buffer: [1024]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try transcript.format(&writer);
+    try std.testing.expect(std.mem.endsWith(u8, writer.buffered(), "\n[Unfinished] The text goes up to 00:05:00.000.\n"));
+    test_copy.parse(writer.buffered());
+    try std.testing.expectEqual(3, test_copy.count);
+    try std.testing.expectEqual(300_000, test_copy.unfinished_ms.?);
+    try std.testing.expect(isTranscript(writer.buffered()));
+    try std.testing.expect(isTranscript("") and isTranscript("\n"));
+    try std.testing.expect(isTranscript("[Unfinished] The text goes up to 00:05:00.000.\n"));
+    try std.testing.expect(isTranscript("A title of the user\n[00:00:00.000 --> 00:00:01.000]  Hello."));
+    try std.testing.expect(!isTranscript("Notes of the meeting\nThey start at 00:00:01.000.\n"));
+    writer = .fixed(&buffer);
+    try transcript.formatPlain(&writer);
+    try std.testing.expectEqualStrings("Pack the camera.\nBring the spare battery.\nCheck the memory card.\n", writer.buffered());
 }

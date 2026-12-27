@@ -57,6 +57,8 @@ pub const Image = struct {
 
 pub const Change = st25r3916.Change;
 pub const CardEvent = st25r3916.CardEvent;
+pub const Tag = st25r3916.Tag;
+pub const Kind = st25r3916.Kind;
 
 /// How long the name of a tag image may be.
 const max_name = 64;
@@ -242,8 +244,8 @@ pub const Reader = union(enum) {
     simulated: *Simulator,
     device: *st25r3916.Device,
 
-    /// A tag that arrived or left since the last call.
-    pub fn update(self: Reader, io: std.Io) ?Change {
+    /// A tag that arrived or left since the last call. After an error the reader is off, until turnOn.
+    pub fn update(self: Reader, io: std.Io) !?Change {
         switch (self) {
             .none => return null,
             .device => |device| return device.update(),
@@ -262,6 +264,22 @@ pub const Reader = union(enum) {
             .simulated => |simulator| simulator.present != null,
             .device => |device| device.tag != null,
             .none => false,
+        };
+    }
+
+    /// The ID and the kind of the tag, also of one that can't be read. A tag image has only its memory.
+    pub fn tag(self: Reader) ?Tag {
+        return switch (self) {
+            .device => |device| device.tag,
+            .simulated, .none => null,
+        };
+    }
+
+    /// Several tags are here at once, so none can be read.
+    pub fn hasSeveral(self: Reader) bool {
+        return switch (self) {
+            .device => |device| device.hasSeveral(),
+            .simulated, .none => false,
         };
     }
 
@@ -427,10 +445,10 @@ test "a folder without a tag to tap says what to change" {
     test_folder = .{};
     test_folder.load(io, try std.fmt.bufPrint(&path_buffer, "{s}/empty", .{home}));
     const reader: Reader = .{ .simulated = &test_folder };
-    try std.testing.expect(reader.update(io) == null);
+    try std.testing.expect(try reader.update(io) == null);
     try directory.dir.writeFile(io, .{ .sub_path = "empty/new.tag", .data = image });
     try directory.dir.writeFile(io, .{ .sub_path = "empty/field", .data = "new.tag" });
-    try std.testing.expectEqual(Change.arrived, reader.update(io).?);
+    try std.testing.expectEqual(Change.arrived, (try reader.update(io)).?);
     try std.testing.expect(test_folder.problem() == null);
 }
 
@@ -440,20 +458,20 @@ test "taps and removals are reported once each" {
     _ = simulator.add("a.tag", type2.blank(.ntag213, .{ 4, 0, 0, 0, 0, 0, 1 }, &memory));
     _ = simulator.add("b.tag", "");
     const reader: Reader = .{ .simulated = &simulator };
-    try std.testing.expectEqual(null, reader.update(std.testing.io));
+    try std.testing.expectEqual(null, try reader.update(std.testing.io));
     simulator.tapNext();
-    try std.testing.expectEqual(Change.arrived, reader.update(std.testing.io).?);
-    try std.testing.expectEqual(null, reader.update(std.testing.io));
+    try std.testing.expectEqual(Change.arrived, (try reader.update(std.testing.io)).?);
+    try std.testing.expectEqual(null, try reader.update(std.testing.io));
     var out: [type2.max_bytes]u8 = undefined;
     try std.testing.expectEqual(180, (try reader.read(&out)).len);
     try reader.writePage(4, .{ 1, 2, 3, 4 });
     try std.testing.expectEqual(1, simulator.images[0].memory[16]);
     try std.testing.expectError(error.OutOfRange, reader.writePage(45, .{ 1, 2, 3, 4 }));
     simulator.tapNext();
-    try std.testing.expectEqual(Change.arrived, reader.update(std.testing.io).?);
+    try std.testing.expectEqual(Change.arrived, (try reader.update(std.testing.io)).?);
     try std.testing.expectError(error.Unreadable, reader.read(&out));
     simulator.tapNext();
-    try std.testing.expectEqual(Change.left, reader.update(std.testing.io).?);
+    try std.testing.expectEqual(Change.left, (try reader.update(std.testing.io)).?);
     try std.testing.expectError(error.TagLost, reader.read(&out));
     try std.testing.expectError(error.TagLost, reader.writePage(4, .{ 1, 2, 3, 4 }));
 }

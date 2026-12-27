@@ -45,6 +45,8 @@ const max_summary = 48;
 const open_timeout_ms = 10_000;
 /// How long a line about an opened link shows.
 const notice_ms = 3000;
+/// Why a tag may not be readable when nothing more is known of it.
+const no_content = "It may not hold NDEF, or it moved away too soon.";
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "nfc-share";
@@ -153,8 +155,24 @@ fn problemText(problem: anyerror) []const u8 {
     };
 }
 
-fn writeUid(uid: [7]u8, buffer: *[24]u8) []const u8 {
-    return std.fmt.bufPrint(buffer, "{X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2}", .{ uid[0], uid[1], uid[2], uid[3], uid[4], uid[5], uid[6] }) catch unreachable;
+/// An ID has 10 bytes at most, and each takes up to three characters.
+fn writeUid(uid: []const u8, buffer: *[30]u8) []const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    for (uid, 0..) |byte, index| writer.print("{s}{X:0>2}", .{ if (index == 0) "" else " ", byte }) catch unreachable;
+    return writer.buffered();
+}
+
+/// What a tag is that can't be read. Only one of type 2 may work at the next try.
+fn aboutUnread(kind: readers.Kind) []const u8 {
+    return switch (kind) {
+        .type2 => no_content,
+        .classic_mini => "It is a MIFARE Classic Mini card, which NFC can't read.",
+        .classic_1k => "It is a MIFARE Classic 1K card, which NFC can't read.",
+        .classic_4k => "It is a MIFARE Classic 4K card, which NFC can't read.",
+        .iso14443_4 => "It is a smart card, such as a bank card, or a phone.",
+        .felica => "It is a FeliCa card, such as a travel card, or a phone.",
+        .other => "It is an NFC-A card of another kind.",
+    };
 }
 
 fn writeLength(seconds: i64, lines: *Lines) []const u8 {
@@ -337,6 +355,8 @@ pub const Nfc = struct {
     /// Where Share and the tag information return to.
     back_to: View = .read,
     found: Found = .nothing,
+    /// The tag that was tried last, when it has an ID beside its memory.
+    unread: ?readers.Tag = null,
     memory: [type2.max_bytes]u8 = undefined,
     memory_len: usize = 0,
     /// The message of that tag, in one piece.
@@ -489,6 +509,7 @@ pub const Nfc = struct {
     }
 
     fn readTag(self: *Nfc) void {
+        self.unread = self.reader.tag();
         self.forgetEdits();
         self.scroll = 0;
         self.asking_open = false;
@@ -685,19 +706,22 @@ pub const Nfc = struct {
         }
     }
 
+    fn reportField(self: *Nfc, err: anyerror) void {
+        std.log.info("the NFC field stays off: {t}", .{err});
+        self.field_problem = if (err == error.OtherField) "Another reader's field is here." else "The NFC chip doesn't answer.";
+    }
+
     fn turnFieldOn(self: *Nfc) void {
         self.field_problem = null;
-        self.reader.turnOn() catch |err| {
-            std.log.info("the NFC field stays off: {t}", .{err});
-            self.field_problem = if (err == error.OtherField) "Another reader's field is here." else "The NFC chip doesn't answer.";
-        };
+        self.reader.turnOn() catch |err| self.reportField(err);
     }
 
     fn poll(self: *Nfc) void {
         if (self.is_away) return;
         if (self.field_problem != null) self.turnFieldOn();
         if (self.field_problem != null) return;
-        if (self.reader.update(self.io)) |change| self.handleChange(change);
+        const change = self.reader.update(self.io) catch |err| return self.reportField(err);
+        if (change) |news| self.handleChange(news);
     }
 
     /// Reads the tag back and compares it with what was written.
@@ -1332,6 +1356,8 @@ pub const Nfc = struct {
     /// says how far the fields are scrolled.
     fn actions(self: *const Nfc, ui: *kit.Ui, position: []const u8) *kit.ui.Element {
         if (self.field_problem) |problem| return footer(ui, problem, .highlight);
+        // Without a tag to show, the content says it already.
+        if (self.found != .nothing and self.reader.hasSeveral()) return footer(ui, "Hold only one tag near the cap.", .highlight);
         const row = ui.row().gap(.large).paddingX(.small).alignment(.center);
         if (self.recordCount() > 0) {
             _ = row.children(.{ action(ui, "N", "New"), action(ui, "E", "Edit"), action(ui, "S", "Write or Share") });
@@ -1356,6 +1382,10 @@ pub const Nfc = struct {
         }
         if (self.is_opening) return ui.add(ui.emptyState("The cap is being set up.", .{}));
         if (self.field_problem) |problem| return ui.add(ui.emptyState("The reader is off.", .{ .detail = problem }));
+        if (self.reader.hasSeveral()) return ui.add(.{
+            ui.emptyState("There is more than one tag.", .{ .detail = "Hold only one near the cap. A wallet can hold several." }),
+            self.actions(ui, ""),
+        });
         switch (self.reader) {
             .none => ui.add(.{
                 ui.emptyState("There is no NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." }),
@@ -1398,10 +1428,15 @@ pub const Nfc = struct {
     fn read(self: *const Nfc, ui: *kit.Ui) void {
         switch (self.found) {
             .nothing => return self.waiting(ui),
-            .unreadable => return ui.add(.{
-                ui.emptyState("This tag can't be read.", .{ .detail = "It may not hold NDEF, or it moved away too soon." }),
-                self.actions(ui, ""),
-            }),
+            .unreadable => {
+                var id: [30]u8 = undefined;
+                const detail = if (self.unread) |tag| aboutUnread(tag.kind()) else no_content;
+                return ui.add(.{
+                    ui.emptyState("This tag can't be read.", .{ .detail = detail }),
+                    if (self.unread) |tag| field(ui, "Tag ID", writeUid(tag.uid.slice(), &id), .name) else null,
+                    self.actions(ui, ""),
+                });
+            },
             .tag => {},
         }
         const read_layout = self.layout().?;
@@ -1419,13 +1454,13 @@ pub const Nfc = struct {
         const position = if (lines.count > visible) ui.print("{d}/{d}", .{ end, lines.count }) else "";
         if (shown != null and shown.? == .text) {
             // Text as the read sketch shows it: the tag above, the note below.
-            var uid: [24]u8 = undefined;
+            var uid: [30]u8 = undefined;
             const note = ui.column().gap(.small).child(if (records > 1) field(ui, place, "NDEF Text", .text) else line(ui, "NDEF Text", .text));
             for (lines.items[first..end]) |each| _ = note.child(line(ui, each.value, .name));
             return ui.add(.{
                 divided(ui, ui.column().gap(.medium).children(.{
                     self.textState(ui),
-                    field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
+                    field(ui, "Tag ID", writeUid(&read_layout.uid, &uid), .name),
                 })),
                 note,
                 self.actions(ui, position),
@@ -1448,11 +1483,11 @@ pub const Nfc = struct {
 
     fn info(self: *const Nfc, ui: *kit.Ui) void {
         const read_layout = self.layout() orelse return;
-        var uid: [24]u8 = undefined;
+        var uid: [30]u8 = undefined;
         ui.add(.{
             ui.column().gap(.medium).children(.{
                 field(ui, "Tag Type", "NFC-A", .name),
-                field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
+                field(ui, "Tag ID", writeUid(&read_layout.uid, &uid), .name),
                 field(ui, "Chip", read_layout.chip.name(), .name),
                 field(ui, "Message", ui.print("{d} of {d} bytes", .{ self.tagMessage().len, read_layout.data_size }), .name),
                 field(ui, "Access", accessOf(read_layout), .name),
@@ -1588,7 +1623,7 @@ pub const Nfc = struct {
         const chip = if (target_layout) |found| found.chip.name() else "tag";
         const room = if (target_layout) |found| type2.room(found) else 0;
         const texts: [3][]const u8 = switch (self.step) {
-            .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else if (self.sampleProblem()) |problem| .{ "There are no sample tags.", problem, "Esc goes back. Share by Tap works." } else .{ "Hold a tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
+            .waiting => if (self.field_problem) |problem| .{ "The reader is off.", problem, "Not Ready" } else if (self.sampleProblem()) |problem| .{ "There are no sample tags.", problem, "Esc goes back. Share by Tap works." } else if (self.reader.hasSeveral()) .{ "There is more than one tag.", "Hold only one near the cap.", "Waiting for One Tag" } else .{ "Hold a tag near the cap.", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a Tag" },
             .same => .{ "This tag already holds this message.", "Hold another one to write it there.", "Nothing to Write" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not Written" },
             .reserved => .{ "NFC can't write to this tag safely.", "Some of its memory may be reserved.", "Not Written" },
@@ -3528,8 +3563,8 @@ fn expectNoTagIds(bytes: []const u8) !void {
         if (image.len < 8) continue;
         const uid = [7]u8{ image.memory[0], image.memory[1], image.memory[2], image.memory[4], image.memory[5], image.memory[6], image.memory[7] };
         try std.testing.expect(std.mem.indexOf(u8, bytes, &uid) == null);
-        var text: [24]u8 = undefined;
-        try std.testing.expect(std.mem.indexOf(u8, bytes, writeUid(uid, &text)) == null);
+        var text: [30]u8 = undefined;
+        try std.testing.expect(std.mem.indexOf(u8, bytes, writeUid(&uid, &text)) == null);
     }
 }
 
@@ -3670,6 +3705,110 @@ test "the field goes off when NFC leaves the front, and comes back with it" {
     screen.tick(250);
     try std.testing.expect(chip.hasField());
     try std.testing.expectEqual(null, screen.field_problem);
+}
+
+test "a card that NFC can't read is named with its ID, which is never written or shared" {
+    const chips = @import("st25r3916.zig");
+    var buffer: [type2.max_bytes]u8 = undefined;
+    const card = [16]u8{ 0x01, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0, 0, 0, 0, 0, 0, 0, 0 };
+    for ([_]struct { chips.FakeChip, []const u8, []const u8 }{
+        .{ .{ .sak = 0x08 }, "MIFARE Classic 1K", "04 01 02 03 04 05 06" },
+        .{ .{ .sak = 0x09 }, "MIFARE Classic Mini", "04 01 02 03 04 05 06" },
+        .{ .{ .sak = 0x20 }, "such as a bank card", "04 01 02 03 04 05 06" },
+        .{ .{ .felica = card }, "a FeliCa card", "01 10 20 30 40 50 60 70" },
+        // The right kind, but not set up for messages.
+        .{ .{}, no_content, "04 01 02 03 04 05 06" },
+    }) |case| {
+        var chip, const kind, const id = case;
+        var device = try chips.startFake(&chip);
+        if (chip.felica == null) {
+            chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+            chip.memory.?[12] = 0;
+        }
+        test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+        const screen = &test_screen;
+        for (0..2) |_| screen.tick(250);
+        try std.testing.expectEqual(Found.unreadable, screen.found);
+        try std.testing.expect(shows(screen, kind) and shows(screen, id));
+        try expectWhole(screen);
+        renderBoth(screen);
+        // Nothing of it is there to share, and as a target it stays as it is.
+        _ = pressCharacter(screen, 's');
+        try std.testing.expectEqual(View.kinds, screen.view_kind);
+        _ = pressNamed(screen, .enter);
+        screen.typeText("Hi");
+        _ = pressNamed(screen, .enter);
+        _ = pressNamed(screen, .enter);
+        try std.testing.expectEqual(Step.unreadable, screen.step);
+        _ = pressNamed(screen, .enter);
+        screen.tick(40);
+        try std.testing.expectEqual(Step.unreadable, screen.step);
+        try std.testing.expectEqual(0, chip.writes);
+    }
+    // The longest text there can be, with an ID of ten bytes.
+    test_screen = .{ .io = std.testing.io, .reader = .none, .found = .unreadable, .unread = .{ .sak = 0x20 } };
+    test_screen.unread.?.uid = .{ .bytes = @splat(0xDD), .len = 10 };
+    try expectWhole(&test_screen);
+    renderBoth(&test_screen);
+}
+
+test "several tags at once are said in Read and in Write, and one alone is taken" {
+    const chips = @import("st25r3916.zig");
+    var chip: chips.FakeChip = .{ .has_second_tag = true };
+    var device = try chips.startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+    test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+    const screen = &test_screen;
+    for (0..2) |_| screen.tick(250);
+    try std.testing.expect(shows(screen, "There is more than one tag."));
+    try expectWhole(screen);
+    renderBoth(screen);
+    shareNote(screen, "Hi");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.waiting, screen.step);
+    screen.tick(250);
+    try std.testing.expect(shows(screen, "Hold only one near the cap."));
+    try expectWhole(screen);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(0, chip.writes);
+    chip.has_second_tag = false;
+    screen.tick(250);
+    try std.testing.expectEqual(Step.confirm, screen.step);
+    // Beside a tag that still shows, the bottom line says it.
+    _ = pressNamed(screen, .esc);
+    _ = pressNamed(screen, .esc);
+    _ = pressNamed(screen, .esc);
+    screen.view_kind = .read;
+    screen.readTag();
+    try std.testing.expectEqual(Found.tag, screen.found);
+    chip.has_second_tag = true;
+    chip.state = .idle;
+    for (0..6) |_| screen.tick(250);
+    try std.testing.expect(shows(screen, "Hold only one tag near the cap."));
+    try expectWhole(screen);
+}
+
+test "a chip that stops working is said, and works again without a restart of NFC" {
+    const chips = @import("st25r3916.zig");
+    var chip: chips.FakeChip = .{};
+    var device = try chips.startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    test_screen = .{ .io = std.testing.io, .reader = .{ .device = &device } };
+    const screen = &test_screen;
+    screen.tick(250);
+    try std.testing.expect(shows(screen, "Hold a tag near the cap."));
+    chip.is_unplugged = true;
+    for (0..2) |_| {
+        screen.tick(250);
+        try std.testing.expect(shows(screen, "The NFC chip doesn't answer."));
+    }
+    chip.is_unplugged = false;
+    chip.registers = @splat(0);
+    chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+    screen.tick(250);
+    try std.testing.expectEqual(null, screen.field_problem);
+    try std.testing.expectEqual(Found.tag, screen.found);
 }
 
 test "a temporary card ends when NFC leaves the front" {

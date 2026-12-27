@@ -36,12 +36,19 @@ tag -> ST25R3916 -> SPI -> pages of memory -> NDEF message -> content -> screen
 3. It talks to the chip over **SPI**, the bus between the processor and the chip, in mode 1 at 1 MHz, and checks its identity.
 4. It turns on the field that powers a tag, but only if no other reader's field is there.
 
-The chip makes the radio signal and the checksums of **NFC-A** at 106 kbit/s. The driver writes a frame into the chip's memory, and reads its interrupt registers every
+The chip makes the radio signal and the checksums of **NFC-A** at 106 kbit/s, and of **NFC-F**, the technology of FeliCa cards, at 212 kbit/s. The driver writes a frame into the chip's memory, and reads its interrupt registers every
 250 µs until the answer is there. It does not use the interrupt pin.
+
+The chip forgets its settings when its power fails for a moment. So after each look that finds no tag, `keepReader` checks that the field and the mode are still set. If they aren't, it starts the chip again.
 
 ### Reading a Tag
 
-The app looks for a tag every 250 ms: it wakes all tags, finds the ID of one, and checks that the tag is of **type 2**, such as NTAG213, 215 and 216. The memory of such a tag
+The app looks for a tag every 250 ms: it wakes all tags, finds the ID of one, and checks that the tag is of **type 2**, such as NTAG213, 215 and 216. When none answers, every second look also asks for a FeliCa card. The field stays on
+for that, and only the mode, the bit rate and the receiver change. Of a card that isn't of type 2 the app shows only the kind and the ID.
+
+When two tags answer at once, their bits collide. The app doesn't pick one of them. After two such looks it asks for a single tag. A second tag that comes to one that was found already doesn't disturb it.
+
+The memory of a tag of type 2
 has pages of 4 bytes. Pages 0 to 2 have the ID and the locks, page 3 says how large the tag is, and the content starts at page 4. The app reads only the pages in use, four at a time. A
 tag is gone after three looks without an answer.
 
@@ -125,7 +132,9 @@ The app writes one file: `~/.local/state/qubix/cap` has the cap that was found l
 ## When Something Fails
 
 - Without the chip the screen says what is missing, for example that the chip gives the wrong identity, or that the overlay needs a password.
-- A tag that is not of type 2, or is damaged, gives `This tag can't be read.`
+- A tag that is not of type 2, or is damaged, gives `This tag can't be read.` with its kind and its ID.
+- Several tags at once give `There is more than one tag.`
+- If the chip loses its settings, the app starts it again. If it doesn't answer any more, the app says so and tries again at every look for a tag.
 - If another reader is near, the app says so and leaves its own field off.
 - A tag with reserved memory in its data area is read, but never written. Info says `Not Writable`.
 - If a write is cut off, the screen says whether nothing was changed, the message is empty, or it isn't known.
@@ -142,4 +151,4 @@ qubix-nfc --check      # On the device: the power, the overlay and the chip. The
 QUBIX_NFC_SIM= qubix-nfc --check    # The same when the variable names sample tags in your terminal.
 ```
 
-In the tests a stand-in for the chip has its registers, a tag and a simulated phone, so the real driver runs against it. With the cap only reading was tried. Writing a real tag and Share by Tap with a real phone are still to try.
+In the tests a stand-in for the chip has its registers, a tag, a FeliCa card and a simulated phone, so the real driver runs against it. With the cap only reading a tag was tried. FeliCa cards, writing a real tag and Share by Tap with a real phone are still to try.

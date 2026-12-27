@@ -37,6 +37,8 @@ In a form, **Fn+F** and **Fn+X** or **Tab** go to another field, **Z** and **C**
 3. For a link, press **Enter**. A question shows the whole address. **Cancel** is selected: open it only if you know the
    address.
 
+NFC can't read what is on a bank card, a travel card, a MIFARE Classic card or a phone. It then says which kind it is, and shows its ID.
+
 ### Make a Message
 
 | What You Can Make | A Form |
@@ -118,13 +120,14 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 | `No browser could open it.` or `No browser is found without xdg-open.` | The device has no web browser. Type the address into another device. |
 | `Another app uses the cap.` | The cap serves one app at a time. Quit the other one, such as Listener or Messages, in the App Switcher. Then open NFC again. |
 | `Another reader's field is here.` | Take phones and other NFC readers away. |
-| `The NFC chip doesn't answer.` | Quit NFC and open it again. If it stays, turn the device off and push the cap on firmly. |
+| `The NFC chip doesn't answer.` | NFC tries again by itself. If the line stays, turn the device off and push the cap on firmly. |
 | `This tag already holds this message.` | There is nothing to do. Hold another tag there to write it too. |
 | `It will be replaced and can't be brought back.` | The tag isn't blank. Choose `Cancel`, unless you know that nobody needs what is on it. |
 | `It is 300 bytes, NTAG213 holds 142.` | Take a larger tag, or press Enter to share by tap. |
 | `This tag is read-only.` | Nobody can write to it. Take another tag. |
 | `NFC can't write to this tag safely.` | Some of its memory is reserved, and NFC could damage it. You can still read it. Take another tag, such as an NTAG215. |
-| `This tag can't be read.` | Hold it still. It may also be of a kind that NFC can't read. |
+| `This tag can't be read.` | The line below says which kind of card it is. If it says that the tag may have moved, hold it still and try again. |
+| `There is more than one tag.` or `Hold only one tag near the cap.` | Hold one tag alone against the cap. Take a card out of the wallet, away from the others. |
 | `The result is unknown.` | The tag moved away at the very end. Hold the same tag again: NFC reads it and says whether the message is there. |
 | `Writing stopped before it began.` | The tag moved away in time, and nothing on it has changed. Hold it there again. |
 | `Writing stopped at the first page.` | The tag moved away at the very start, and its message may be empty now. Hold it there again: NFC looks at it and asks if something is still on it. |
@@ -153,7 +156,7 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 
 ## Not Yet
 
-- Reading a tag was tried with the cap. Making, editing and writing were tested with simulated tags only.
+- Reading a tag was tried with the cap. Making, editing and writing were tested with simulated tags only, and so were FeliCa cards, such as some travel cards.
 - Share by Tap was tested with a simulated phone. It is still to try with a real one.
 - NFC can't start the album of a tag. It only shows it. Play it in [Music](04-music.md).
 

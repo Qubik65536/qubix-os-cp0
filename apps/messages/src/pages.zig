@@ -39,12 +39,15 @@ pub const Outcome = union(enum) {
 
 pub const Page = enum { list, form, name, region };
 
+/// Regions in view at once, so that what is said about the selected one fits below.
+const region_rows = 4;
+
 pub const Pages = struct {
     page: Page = .list,
     /// Region was asked for by a text or a turn that needs it, and goes back there.
     is_asked: bool = false,
     rows: kit.ListState = .{},
-    regions: kit.ListState = .{},
+    regions: kit.ListState = .{ .rows = region_rows },
     /// What the region is now. Without one the list starts with a row that says so, and Enter there chooses nothing.
     region: ?airtime.Region = null,
     /// It is that of last time, and the device was off since.
@@ -272,14 +275,18 @@ pub const Pages = struct {
             .value = if (region.hasLimit()) b.format("App Limit: {d} s/h", .{airtime.hour_ms / 1000 * region.dutyPercent() / 100}) else "No App Limit",
         };
         const items = buffer[@intFromBool(self.region != null)..];
+        const first = self.regions.first(items.len);
+        const chosen = self.selectedRegion();
         return b.column(.{
-            b.listWindow(&self.regions, items, items.len, .{ .density = .compact }),
-            b.text(if (self.selectedRegion()) |region| switch (region) {
+            b.listWindow(&self.regions, items[first..][0..@min(region_rows, items.len - first)], items.len, .{ .density = .compact, .scroll_bar = true }),
+            b.text(if (chosen) |region| switch (region) {
                 .north_america => "It is made for the USA and Canada.",
+                .north_america_amateur => "Only with an amateur radio licence.",
                 .europe => "It is made for the EU countries.",
                 .australia => "It is made for Australia only.",
+                .new_zealand => "It is made for New Zealand only.",
             } else "Choose where you are now.").color(.name).paddingX(.small),
-            b.text(if (self.is_unconfirmed) "Are you there now? Then press Enter." else "Members need the same region.").paddingX(.small),
+            b.text(if (self.is_unconfirmed) "Are you there now? Then press Enter." else if (chosen == .north_america_amateur) "Your name starts with your call sign." else "Members need the same region.").paddingX(.small),
             // Also for those who only want to read: a text that comes in gets its answer without a key.
             b.text("Enter lets it send and answer texts.").paddingX(.small),
         }).gap(.small);

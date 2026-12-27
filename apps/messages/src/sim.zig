@@ -220,6 +220,11 @@ pub const Sim = struct {
         try self.tune(plan);
     }
 
+    /// Always the same: it stands for a radio some houses away.
+    pub fn lastSignal(_: *const Sim) ?i16 {
+        return -87;
+    }
+
     pub fn wasSent(self: *const Sim) bool {
         return !self.broken.end;
     }

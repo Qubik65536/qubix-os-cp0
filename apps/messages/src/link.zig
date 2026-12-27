@@ -8,6 +8,11 @@
 //! Over LoRa the public channel and the private ones have different settings, and a radio hears only one of them at
 //! a time: that of the channel in use. It changes for a text of the other kind, and stays until that is done.
 //!
+//! The public channel is far too slow for speech, and so is Sub-GHz as the official app sets it. So while Talk is open the
+//! radio has settings that are fast enough: over LoRa those of the private channels, and over Sub-GHz some of their own.
+//! The other side has to have Talk open too, except in a private channel over LoRa, which is always fast enough. The
+//! official apps have no speech.
+//!
 //! A text goes out when the channel is clear. The receiver acknowledges every copy it hears,
 //! and keeps only the first. Without an acknowledgement the sender tries again, up to four
 //! times in all, after a random pause so that two senders don't keep colliding.
@@ -69,6 +74,8 @@ pub const Received = struct {
     sender: u16,
     sequence: u16,
     name: kit.Text(public.max_name) = .{},
+    /// How strong it came in, in dBm.
+    signal_dbm: ?i16 = null,
     bytes: [public.max_text]u8,
     len: usize,
 
@@ -77,7 +84,7 @@ pub const Received = struct {
     }
 };
 
-pub const Voice = struct { channel: channels.Id, is_old: bool, heard: frame.Voice };
+pub const Voice = struct { channel: channels.Id, is_old: bool, signal_dbm: ?i16 = null, heard: frame.Voice };
 
 pub const Event = union(enum) {
     received: Received,
@@ -95,7 +102,7 @@ pub const Event = union(enum) {
     voice: Voice,
 };
 
-pub const SendError = error{ NoChannel, Empty, TooLong, NotUtf8, Full, AirtimeSpent, NoRegion, RadioFailed };
+pub const SendError = error{ NoChannel, Empty, TooLong, NotUtf8, Full, AirtimeSpent, NoRegion, NoCallSign, RadioFailed };
 pub const VoiceError = error{ NoChannel, NoVoice, Busy, AirtimeSpent, NoRegion, RadioFailed, NoRecord };
 
 const Outgoing = struct {
@@ -150,6 +157,8 @@ pub const Link = struct {
     name: kit.Text(public.max_name) = .{},
     /// The channel in use, which decides what the radio hears.
     current: channels.Id = channels.open_id,
+    /// The app shows Talk, so the radio has to be fast enough for speech.
+    talk_is_open: bool = false,
     /// What the radio is set to. Null before the first look, and when the region has changed.
     tuned: ?airtime.Use = null,
     /// The radio has failed, and has to be set up again.
@@ -233,7 +242,7 @@ pub const Link = struct {
         return self.region orelse self.listens_in;
     }
 
-    /// Which settings of the radio a channel needs. Over Sub-GHz there is only one.
+    /// Which settings of the radio the texts of a channel need. Over Sub-GHz there is only one.
     fn useOf(self: *const Link, id: channels.Id) airtime.Use {
         return if (id == channels.open_id or self.regionInUse().sharesPlan(self.kind)) .public else .private;
     }
@@ -241,6 +250,26 @@ pub const Link = struct {
     /// Whether the radio can hear both the public channel and the private ones.
     pub fn hearsAll(self: *const Link) bool {
         return self.useOf(channels.open_id) == self.useOf(channels.open_id + 1);
+    }
+
+    /// Which settings speech needs. Over LoRa they are those of the private channels, so that their texts go on.
+    fn speechUse(self: *const Link) airtime.Use {
+        return if (self.kind == .lora) .private else .talk;
+    }
+
+    /// Which settings the radio should have now, but for texts that still have to go out.
+    fn wantedUse(self: *const Link) airtime.Use {
+        return if (self.talk_is_open) self.speechUse() else self.useOf(self.current);
+    }
+
+    /// Whether the radio has the settings for speech.
+    pub fn hearsSpeech(self: *const Link) bool {
+        return self.tuned == self.speechUse();
+    }
+
+    /// Whether others hear speech in the channel only while they have Talk open too.
+    pub fn bothOpenTalk(self: *const Link, id: channels.Id) bool {
+        return self.useOf(id) != self.speechUse();
     }
 
     fn planOf(self: *const Link, use: airtime.Use) airtime.Plan {
@@ -265,30 +294,31 @@ pub const Link = struct {
         return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.textSize(self.kind, name, length) else frame.textSize(name, length) + channels.overhead);
     }
 
-    pub fn voiceAirtimeUs(self: *const Link, id: channels.Id) u64 {
-        return self.modemOf(id).timeOnAirUs(frame.voice_size + channels.overhead);
+    /// It is the same in every channel.
+    pub fn voiceAirtimeUs(self: *const Link) u64 {
+        return self.planOf(self.speechUse()).modem.timeOnAirUs(frame.voice_size + channels.overhead);
     }
 
-    /// Whether live speech can go through the channel: a packet of it has to take less time than what it carries.
-    /// The settings of the public channel are far too slow, and so is Sub-GHz.
-    pub fn hasVoice(self: *const Link, id: channels.Id) bool {
-        if (id == channels.open_id or self.kind == .sub_ghz) return false;
-        return self.voiceAirtimeUs(id) < codec.packet_ms * 1000;
+    /// Whether live speech can go through: a packet of it has to take less time than what it carries. Only settings that are
+    /// tried in the simulation can be too slow.
+    pub fn hasVoice(self: *const Link) bool {
+        return self.voiceAirtimeUs() < codec.packet_ms * 1000;
     }
 
-    fn ackAirtimeUs(self: *const Link, id: channels.Id) u64 {
+    pub fn ackAirtimeUs(self: *const Link, id: channels.Id) u64 {
         return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.answer_size else frame.ack_size + channels.overhead);
     }
 
-    /// Whether a text has to go out before the radio can change to the channel in use.
+    /// Whether a text has to go out before the radio can change to the channel in use, or to speech.
     pub fn finishesFirst(self: *const Link) bool {
         const tuned = self.tuned orelse return false;
-        return tuned != self.useOf(self.current) and self.pending() > 0;
+        return tuned != self.wantedUse() and self.pending() > 0;
     }
 
-    /// The packet of a frame, locked with the key of its channel. Null when the user has left it.
+    /// The packet of a frame, locked with the key of its channel. Null when the user has left it. In the public channel only
+    /// speech is locked, with a key that everyone has.
     fn packetOf(self: *Link, id: channels.Id, content: frame.Frame, buffer: *[frame.max_packet]u8) ?[]const u8 {
-        const key = self.keyOf(id) orelse return null;
+        const key = if (id == channels.open_id) &channels.open_voice_key else self.keyOf(id) orelse return null;
         var plain: [frame.max_locked]u8 = undefined;
         return channels.lock(key, self.place.next(), frame.encodeLocked(content, self.clock_s, &plain), buffer);
     }
@@ -323,7 +353,7 @@ pub const Link = struct {
 
     /// Sets a stopped radio up from its reset. False when it still doesn't answer.
     pub fn restart(self: *Link) bool {
-        const use = self.useOf(self.current);
+        const use = self.wantedUse();
         self.radio.restart(self.planOf(use)) catch {
             self.stop();
             return false;
@@ -335,7 +365,7 @@ pub const Link = struct {
 
     /// Sets the radio to the region that the link has now.
     fn follow(self: *Link) error{RadioFailed}!void {
-        const use = self.useOf(self.current);
+        const use = self.wantedUse();
         // A radio that has failed needs the whole setup.
         (if (self.is_stopped) self.radio.restart(self.planOf(use)) else self.radio.tune(self.planOf(use))) catch return error.RadioFailed;
         self.is_stopped = false;
@@ -399,6 +429,7 @@ pub const Link = struct {
         if (!std.unicode.utf8ValidateSlice(text)) return error.NotUtf8;
         if (id != channels.open_id and self.keyOf(id) == null) return error.NoChannel;
         const region = self.region orelse return error.NoRegion;
+        if (id == channels.open_id and region.needsCallSign(self.kind) and !airtime.hasCallSign(self.name.get())) return error.NoCallSign;
         if (self.is_stopped) return error.RadioFailed;
         const cost = self.textAirtimeUs(id, text.len);
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
@@ -427,12 +458,12 @@ pub const Link = struct {
 
     /// Sends a packet of speech now, or says why not.
     pub fn sendVoice(self: *Link, id: channels.Id, packet: *const frame.VoicePacket, now_ms: u64) VoiceError!void {
-        if (!self.hasVoice(id)) return error.NoVoice;
-        const cost = self.voiceAirtimeUs(id);
+        if (!self.hasVoice()) return error.NoVoice;
+        const cost = self.voiceAirtimeUs();
         if (self.region == null) return error.NoRegion;
         if (self.is_stopped) return error.RadioFailed;
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
-        if (self.tuned != self.useOf(id)) return error.Busy;
+        if (!self.hearsSpeech()) return error.Busy;
         if (self.radio.transmitting(now_ms) or try self.isBusy(now_ms)) return error.Busy;
         var buffer: [frame.max_packet]u8 = undefined;
         const bytes = self.packetOf(id, .{ .voice = .{ .sender = self.id, .packet = packet.* } }, &buffer) orelse return error.NoChannel;
@@ -473,18 +504,26 @@ pub const Link = struct {
     fn handle(self: *Link, bytes: []const u8, now_ms: u64) void {
         if (!channels.isLocked(bytes)) return self.handlePublic(public.decode(self.kind, bytes) orelse return, now_ms);
         // Nothing outside the lock says which channel it is, so every key is tried.
+        for (self.joined[0..self.joined_count]) |*joined| if (self.unlock(joined.id(), &joined.key, bytes, now_ms)) return;
+        _ = self.unlock(channels.open_id, &channels.open_voice_key, bytes, now_ms);
+    }
+
+    /// Takes a packet of one channel. False when it belongs to another one.
+    fn unlock(self: *Link, id: channels.Id, key: *const channels.Key, bytes: []const u8, now_ms: u64) bool {
         var buffer: [frame.max_packet]u8 = undefined;
-        for (self.joined[0..self.joined_count]) |*joined| {
-            const opened = channels.open(&joined.key, bytes, &buffer) orelse continue;
-            if (!self.guard.admit(opened.place)) return;
-            const unlocked = frame.decodeLocked(opened.plain) catch return;
-            return self.handleFrame(joined.id(), unlocked.frame, self.isOld(unlocked.time), now_ms);
-        }
+        const opened = channels.open(key, bytes, &buffer) orelse return false;
+        if (!self.guard.admit(opened.place)) return true;
+        const unlocked = frame.decodeLocked(opened.plain) catch return true;
+        // Texts of the public channel have the format of the official apps, and nothing else comes in under its name.
+        if (id == channels.open_id and unlocked.frame != .voice) return true;
+        self.handleFrame(id, unlocked.frame, self.isOld(unlocked.time), now_ms);
+        return true;
     }
 
     fn deliver(self: *Link, received: Received, name: []const u8, text: []const u8) void {
         var full = received;
         full.name.setForeign(name);
+        full.signal_dbm = self.radio.lastSignal();
         @memcpy(full.bytes[0..text.len], text);
         // A line break of another device would break the line on the screen.
         for (full.bytes[0..text.len]) |*byte| if (std.ascii.isControl(byte.*)) {
@@ -537,7 +576,7 @@ pub const Link = struct {
             .voice => |voice| {
                 if (voice.sender == self.id) return;
                 self.noteVoice(&voice.packet, now_ms);
-                self.push(.{ .voice = .{ .channel = id, .is_old = is_old, .heard = voice } });
+                self.push(.{ .voice = .{ .channel = id, .is_old = is_old, .signal_dbm = self.radio.lastSignal(), .heard = voice } });
             },
         }
     }
@@ -634,9 +673,9 @@ pub const Link = struct {
         };
     }
 
-    /// Sets the radio for the channel in use, or for a text that still has to go out or to be acknowledged.
+    /// Sets the radio for the channel in use or for speech, or for a text that still has to go out or to be acknowledged.
     fn retune(self: *Link) void {
-        var wanted = self.useOf(self.current);
+        var wanted = self.wantedUse();
         for (self.outgoing) |slot| if (slot) |outgoing| {
             wanted = self.useOf(outgoing.channel);
             if (wanted == self.tuned) break;
@@ -937,7 +976,9 @@ test "the airtime of a private channel counts its lock" {
     try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(ack.len), link.ackAirtimeUs(friends.id()));
     const voice = link.packetOf(friends.id(), .{ .voice = .{ .sender = 1, .packet = test_packet } }, &buffer).?;
     try std.testing.expectEqual(67, voice.len);
-    try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(voice.len), link.voiceAirtimeUs(friends.id()));
+    try std.testing.expectEqual(link.modemOf(home).timeOnAirUs(voice.len), link.voiceAirtimeUs());
+    const everyone = link.packetOf(open, .{ .voice = .{ .sender = 1, .packet = test_packet } }, &buffer).?;
+    try std.testing.expectEqual(voice.len, everyone.len);
 }
 
 test "a public text over LoRa goes out once, with the name, and nobody acknowledges it" {
@@ -957,7 +998,7 @@ test "a public text over LoRa goes out once, with the name, and nobody acknowled
     try expectEvents(&test_pair.links[0], &.{.{ .sent = sequence }});
     try std.testing.expectEqual(0, test_pair.links[0].pending());
     try std.testing.expectEqual(0, test_pair.links[1].budget.used(test_pair.now));
-    try std.testing.expectError(error.NoVoice, test_pair.links[0].sendVoice(open, &test_packet, test_pair.now));
+    try std.testing.expectError(error.Busy, test_pair.links[0].sendVoice(open, &test_packet, test_pair.now));
     // The official app takes no more than this from a person with a name.
     const long: [frame.max_text]u8 = @splat('x');
     try std.testing.expectError(error.TooLong, test_pair.links[0].sendText(open, &long, test_pair.now));
@@ -1001,7 +1042,96 @@ test "over Sub-GHz all channels are heard at once, and public texts are acknowle
     }
     try std.testing.expectEqual(3, TestPair.count(link, .delivered));
     try std.testing.expectEqual(3, TestPair.count(&test_pair.links[1], .received));
-    try std.testing.expectError(error.NoVoice, link.sendVoice(home, &test_packet, test_pair.now));
+    // With the settings for texts there is no speech.
+    try std.testing.expectError(error.Busy, link.sendVoice(home, &test_packet, test_pair.now));
+}
+
+test "with Talk open on both sides everyone hears speech in Public, over both radios and in every region" {
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| {
+        errdefer std.debug.print("{s}, {s}\n", .{ region.label(), kind.label() });
+        test_pair = .{};
+        test_pair.setUpWith(kind, .{}, 30);
+        try test_pair.setRegion(region);
+        // The other one is in no private channel.
+        test_pair.links[1].join(&.{});
+        test_pair.use(open);
+        const talker = &test_pair.links[0];
+        const listener = &test_pair.links[1];
+        try std.testing.expect(talker.hasVoice() and talker.bothOpenTalk(open) and !talker.hearsSpeech());
+        try std.testing.expectError(error.Busy, talker.sendVoice(open, &test_packet, test_pair.now));
+        for (&test_pair.links) |*link| link.talk_is_open = true;
+        test_pair.run(20);
+        try std.testing.expect(talker.hearsSpeech());
+        try talker.sendVoice(open, &test_packet, test_pair.now);
+        test_pair.run(500);
+        const voice = listener.nextEvent().?.voice;
+        try std.testing.expectEqual(open, voice.channel);
+        try std.testing.expectEqual(test_packet, voice.heard.packet);
+        // What is said in a private channel stays there.
+        try talker.sendVoice(home, &test_packet, test_pair.now);
+        test_pair.run(1000);
+        try std.testing.expectEqual(null, listener.nextEvent());
+        // Without Talk on the other side it hears nothing, and texts are back.
+        listener.talk_is_open = false;
+        test_pair.run(20);
+        try talker.sendVoice(open, &test_packet, test_pair.now);
+        test_pair.run(1000);
+        try std.testing.expectEqual(null, listener.nextEvent());
+        try std.testing.expectEqual(airtime.Use.public, listener.tuned.?);
+    };
+}
+
+test "in a private channel over LoRa speech is heard without Talk, and texts go on while it is open" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 31);
+    try std.testing.expect(!test_pair.links[0].bothOpenTalk(home));
+    test_pair.links[0].talk_is_open = true;
+    test_pair.run(20);
+    try test_pair.links[0].sendVoice(home, &test_packet, test_pair.now);
+    test_pair.run(1000);
+    try std.testing.expectEqual(test_packet, test_pair.links[1].nextEvent().?.voice.heard.packet);
+    _ = try test_pair.links[1].sendText(home, "I hear you.", test_pair.now);
+    test_pair.run(2000);
+    try std.testing.expectEqualStrings("I hear you.", test_pair.links[0].nextEvent().?.received.text());
+    try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .delivered));
+}
+
+test "a text goes out before the radio changes to speech, and is answered" {
+    test_pair = .{};
+    test_pair.setUpWith(.sub_ghz, .{}, 32);
+    const link = &test_pair.links[0];
+    _ = try link.sendText(home, "Open Talk, please.", test_pair.now);
+    link.talk_is_open = true;
+    try std.testing.expect(link.finishesFirst());
+    test_pair.run(10_000);
+    try std.testing.expectEqual(1, TestPair.count(link, .delivered));
+    try std.testing.expect(link.hearsSpeech() and !link.finishesFirst());
+}
+
+test "only speech is taken with the key that everyone has" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 33);
+    var buffer: [frame.max_packet]u8 = undefined;
+    const link = &test_pair.links[0];
+    const other = &test_pair.links[1];
+    for ([_]frame.Frame{ .{ .text = .{ .sender = 1, .sequence = 1, .text = "Hello" } }, .{ .ack = .{ .sender = 1, .sequence = 1, .to = other.id } } }) |content| {
+        other.handle(link.packetOf(open, content, &buffer).?, test_pair.now);
+        try std.testing.expectEqual(null, other.nextEvent());
+        for (other.acks) |ack| try std.testing.expectEqual(null, ack);
+    }
+}
+
+test "in the amateur region a text in Public needs a call sign, and one in a private channel doesn't" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 34);
+    try test_pair.setRegion(.north_america_amateur);
+    const link = &test_pair.links[0];
+    try std.testing.expectError(error.NoCallSign, link.sendText(open, "Hello", test_pair.now));
+    link.name.set("Ada");
+    try std.testing.expectError(error.NoCallSign, link.sendText(open, "Hello", test_pair.now));
+    _ = try link.sendText(home, "Hello", test_pair.now);
+    link.name.set("W1ABC Ada");
+    _ = try link.sendText(open, "Hello", test_pair.now);
 }
 
 test "the official Sub-GHz chat can answer in its own time, and send the same text again" {
@@ -1083,7 +1213,10 @@ test "a link that only listens drops what waits, and sends and answers nothing u
         test_pair = .{};
         test_pair.setUpWith(kind, .{}, 23);
         const link = &test_pair.links[1];
-        for (&test_pair.links) |*each| try each.setRegion(region);
+        for (&test_pair.links) |*each| {
+            try each.setRegion(region);
+            each.name.set("W1ABC");
+        }
         test_pair.use(id);
         const waiting = try link.sendText(id, "Late", test_pair.now);
         try link.listenIn(region);

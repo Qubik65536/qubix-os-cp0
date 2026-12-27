@@ -1,8 +1,9 @@
 //! How a radio sends in each region, how long a packet takes on the air, and how much of an hour a region allows.
 //!
-//! There are two kinds of radio, LoRa and Sub-GHz, and two uses of each. The public channel has the settings of
-//! the official chat app of the cap, so that both hear each other. Private channels have settings of their own
-//! over LoRa, which are fast enough for speech. Over Sub-GHz they share those of the public channel.
+//! There are two kinds of radio, LoRa and Sub-GHz. The public channel has the settings of the official chat app of the
+//! cap, so that both hear each other. Private channels have settings of their own over LoRa, which are fast enough for
+//! speech. Over Sub-GHz their texts share the settings of the public channel. Those are too slow for speech, so Talk
+//! has its own there.
 //!
 //! limits.zig has what the rules allow, with their sources, and checks every plan against it.
 //!
@@ -35,8 +36,8 @@ pub fn titleOf(kind: ?Kind) []const u8 {
     return if (kind) |known| known.label() else "Messages";
 }
 
-/// Which settings a channel needs.
-pub const Use = enum { public, private };
+/// What the radio is set up for: texts in the public channel, texts in private ones, or speech.
+pub const Use = enum { public, private, talk };
 
 /// The LoRa modem settings that decide how long a packet takes.
 pub const Settings = struct {
@@ -97,14 +98,48 @@ pub const Settings = struct {
     }
 };
 
-/// The Sub-GHz modem as the official app sets it: 2-FSK, which switches between two frequencies.
+/// The Sub-GHz modem: FSK, which switches between two frequencies.
 pub const Fsk = struct {
-    /// What it is called. The chip can't divide its clock to exactly that: see `bit_ns`.
-    bits_per_s: u32 = 2400,
+    speed: Speed = .texts,
 
-    /// How long a bit takes at most, in nanoseconds. By the datasheet a second has (256 + 131) * 2^6 * 26 MHz / 2^28 bits with
-    /// the registers of cc1101.zig, which is 2,398.97. The crystal may be 40 ppm slow, and 100 ppm are taken.
-    const bit_ns = std.math.divCeil(comptime_int, (1 << 28) * 1_000_000_000 * 10_001, (256 + 131) * (1 << 6) * 26_000_000 * 10_000) catch unreachable;
+    pub const Speed = enum {
+        /// As the official app has it.
+        texts,
+        /// For speech, where the rules limit the power alone.
+        speech,
+        /// For speech in North America, where only a signal at least 500 kHz wide may be strong.
+        wide_speech,
+
+        /// What the rate is called. The chip can't divide its clock to exactly that: see `bitNs`.
+        pub fn bitsPerS(self: Speed) u32 {
+            return switch (self) {
+                .texts => 2400,
+                .speech => 38_400,
+                .wide_speech => 100_000,
+            };
+        }
+
+        /// How far the signal goes to each side, by the registers of cc1101.zig.
+        pub fn deviationHz(self: Speed) u32 {
+            return switch (self) {
+                .texts => 25_391,
+                .speech => 20_630,
+                .wide_speech => 177_734,
+            };
+        }
+
+        /// How long a bit takes at most, in nanoseconds. By the datasheet a second has (256 + mantissa) * 2^exponent * 26 MHz /
+        /// 2^28 bits, with the numbers that cc1101.zig writes. The crystal may be 40 ppm slow, and 100 ppm are taken.
+        fn bitNs(self: Speed) u64 {
+            const mantissa: u128, const exponent: u7 = switch (self) {
+                .texts => .{ 131, 6 },
+                .speech => .{ 131, 10 },
+                .wide_speech => .{ 248, 11 },
+            };
+            const numerator: u128 = (1 << 28) * 1_000_000_000 * 10_001;
+            return @intCast(std.math.divCeil(u128, numerator, ((256 + mantissa) << exponent) * 26_000_000 * 10_000) catch unreachable);
+        }
+    };
 
     /// The longest packet that the official app takes. A longer one is sent in parts: see parts.zig.
     pub const max_packet = 61;
@@ -114,10 +149,10 @@ pub const Fsk = struct {
     const around = 13;
 
     /// Every packet counts as one in parts, so a short one counts for a little more than it takes.
-    pub fn timeOnAirUs(_: Fsk, payload: usize) u64 {
+    pub fn timeOnAirUs(self: Fsk, payload: usize) u64 {
         const count = std.math.divCeil(usize, @max(payload, 1), max_packet - part_header) catch unreachable;
         const bits = @as(u64, payload + count * (part_header + around)) * 8;
-        return std.math.divCeil(u64, bits * bit_ns, 1000) catch unreachable;
+        return std.math.divCeil(u64, bits * self.speed.bitNs(), 1000) catch unreachable;
     }
 };
 
@@ -135,7 +170,7 @@ pub const Modem = union(Kind) {
     pub fn describe(self: Modem, buffer: []u8) []const u8 {
         return switch (self) {
             .lora => |settings| settings.describe(buffer),
-            .sub_ghz => |fsk| std.fmt.bufPrint(buffer, "{d} bit/s", .{fsk.bits_per_s}) catch "",
+            .sub_ghz => |fsk| std.fmt.bufPrint(buffer, "{d} bit/s", .{fsk.speed.bitsPerS()}) catch "",
         };
     }
 };
@@ -157,8 +192,8 @@ pub const Plan = struct {
 };
 
 /// Where the device is, which decides the frequency, how the radio sends, and how long. The rules
-/// were read in the official texts on Dec 23, 2026. limits.zig names the paragraphs.
-/// A country whose text couldn't be read isn't here.
+/// were read in the official texts in December 2026. limits.zig names the paragraphs.
+/// A country whose text couldn't be read isn't here: Japan's limits are in a notice that its ministry's site didn't give out.
 pub const Region = enum {
     /// USA and Canada, 902 to 928 MHz, without a limit on time. A signal at least 500 kHz wide may be strong, and a
     /// narrower one only very weak.
@@ -168,6 +203,12 @@ pub const Region = enum {
     /// 915 to 928 MHz, where only a digital modulation such as that of the private LoRa channels may be strong, and
     /// 433.05 to 434.79 MHz. There is no limit on time.
     australia,
+    /// The frequencies of Australia. Its rule limits the whole power and not that of a narrow part, so LoRa may be
+    /// strong in Public too.
+    new_zealand,
+    /// North America for people with an amateur radio licence. Public over LoRa then has the power of the official app, and
+    /// every text says who sends it. The rest stays as without a licence, since amateurs may not hide what they say.
+    north_america_amateur,
 
     /// What the radio listens with until the user has chosen a region. Nothing is ever sent with it before that.
     pub const default: Region = .north_america;
@@ -176,7 +217,7 @@ pub const Region = enum {
     pub fn dutyPercent(self: Region) u32 {
         return switch (self) {
             .europe => 10,
-            .north_america, .australia => 100,
+            .north_america, .north_america_amateur, .australia, .new_zealand => 100,
         };
     }
 
@@ -188,24 +229,25 @@ pub const Region = enum {
     fn lora(self: Region, use: Use) Plan {
         if (use == .public) return .{
             .frequency_hz = switch (self) {
-                .north_america => 912_500_000,
+                .north_america, .north_america_amateur => 912_500_000,
                 .europe => 869_525_000,
-                .australia => 919_000_000,
+                .australia, .new_zealand => 919_000_000,
             },
             .modem = .{ .lora = .{ .spreading_factor = 12, .bandwidth_hz = 125_000, .preamble = 20, .sync_word = 0x34 } },
-            // Its signal is narrow, so only Europe allows it to be strong. SF12 is heard far away all the same.
-            // Each is the most that keeps to limits.zig.
+            // Its signal is narrow, and not every region allows such a one to be strong. SF12 is heard far away all the
+            // same. Each is the most that keeps to limits.zig.
             .power_dbm = switch (self) {
                 .north_america => -8,
-                .europe => 22,
-                .australia => -2,
+                .north_america_amateur, .europe, .new_zealand => 22,
+                .australia => 7,
             },
         };
         // All of them leave room for live speech. In North America and Australia the limit is the peak in a narrow part of
         // the signal. How high ours is was estimated from a measurement of the cap: limits.zig has the sum.
         return switch (self) {
-            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } }, .power_dbm = 11 },
+            .north_america, .north_america_amateur => .{ .frequency_hz = 915_000_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } }, .power_dbm = 11 },
             .australia => .{ .frequency_hz = 921_500_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } }, .power_dbm = 14 },
+            .new_zealand => .{ .frequency_hz = 921_500_000, .modem = .{ .lora = .{ .spreading_factor = 8, .bandwidth_hz = 500_000 } } },
             // A quarter of a megahertz has to hold all of the signal, so 250 kHz would be too
             // much. The maker of the radio advises a longer preamble below SF7.
             .europe => .{ .frequency_hz = 869_525_000, .modem = .{ .lora = .{ .spreading_factor = 6, .bandwidth_hz = 125_000, .preamble = 12 } } },
@@ -213,60 +255,74 @@ pub const Region = enum {
     }
 
     /// The official app offers four frequencies, and this is one of them. Private channels share it, so the radio hears
-    /// everything at once, and one antenna is enough.
-    fn subGhz(self: Region) Plan {
+    /// all texts at once. Speech stays on the frequency, so that one antenna is enough.
+    fn subGhz(self: Region, use: Use) Plan {
+        const is_wide = self == .north_america or self == .north_america_amateur;
+        const speed: Fsk.Speed = if (use != .talk) .texts else if (is_wide) .wide_speech else .speech;
         return switch (self) {
-            .north_america => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = -8 },
+            // The wide signal may be fifty times as strong as the narrow one.
+            .north_america, .north_america_amateur => .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{ .speed = speed } }, .power_dbm = if (use == .talk) 9 else -8 },
             // 868.000 MHz is where two bands meet, and a signal has to lie in one of them.
-            .europe => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 6 },
+            .europe => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{ .speed = speed } }, .power_dbm = 6 },
             // 915 MHz is the edge of the band there, and half of the signal would be outside.
-            .australia => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{} }, .power_dbm = 8 },
+            .australia, .new_zealand => .{ .frequency_hz = 433_920_000, .modem = .{ .sub_ghz = .{ .speed = speed } }, .power_dbm = 8 },
         };
     }
 
     pub fn plan(self: Region, kind: Kind, use: Use) Plan {
-        return if (kind == .lora) self.lora(use) else self.subGhz();
+        return if (kind == .lora) self.lora(use) else self.subGhz(use);
+    }
+
+    /// Whether a text with these settings has to say who sends it: in Public over LoRa, where the licence allows the power.
+    pub fn needsCallSign(self: Region, kind: Kind) bool {
+        return self == .north_america_amateur and kind == .lora;
     }
 
     /// What someone chooses in the official app, so that it and the public channel hear each other.
     pub fn officialSetting(self: Region, kind: Kind) []const u8 {
         return switch (kind) {
             .lora => switch (self) {
-                .north_america => "US",
+                .north_america, .north_america_amateur => "US",
                 .europe => "EU_868",
-                .australia => "ANZ",
+                .australia, .new_zealand => "ANZ",
             },
             .sub_ghz => switch (self) {
-                .north_america => "915.000 MHz and -10 dBm",
+                .north_america, .north_america_amateur => "915.000 MHz and -10 dBm",
                 .europe => "433.920 MHz and 5 dBm",
-                .australia => "433.920 MHz and 7 dBm",
+                .australia, .new_zealand => "433.920 MHz and 7 dBm",
             },
         };
     }
 
-    /// The power of the official app with that setting. LoRa has one for all three regions, and SubG Chat has a list. limits.zig
+    /// The power of the official app with that setting. LoRa has one for all of these regions, and SubG Chat has a list. limits.zig
     /// compares it with the rules.
     pub fn officialPower(self: Region, kind: Kind) i8 {
         return switch (kind) {
             .lora => 22,
             .sub_ghz => switch (self) {
-                .north_america => -10,
+                .north_america, .north_america_amateur => -10,
                 .europe => 5,
-                .australia => 7,
+                .australia, .new_zealand => 7,
             },
         };
     }
 
-    /// Whether we advise to write with the official app, and not only to read. Its signal over LoRa is narrow, and 22 dBm are
-    /// more than we calculate for that in two regions. Nobody has measured it. The radios hear each other all the same.
+    /// Whether we advise to write with the official app, and not only to read. It always sends with 22 dBm over LoRa, and its
+    /// signal is narrow. By our calculation that is more than North America allows without an amateur radio licence, and more
+    /// than Australia allows. The radios hear each other all the same.
     pub fn mayOfficialWrite(self: Region, kind: Kind) bool {
-        return kind == .sub_ghz or self == .europe;
+        return kind == .sub_ghz or (self != .north_america and self != .australia);
     }
 
     /// What the other person has to know before they use the official app here. The guide of Messages has the steps.
     pub fn officialAdvice(self: Region, kind: Kind) []const u8 {
         if (kind == .sub_ghz) return "It answers by itself, so set it before the cap is on: see the guide.";
-        return if (self.mayOfficialWrite(kind)) "Both of you can write." else "They should only read: by our estimate its 22 dBm are too strong here.";
+        return switch (self) {
+            .north_america => "With it, only read: its 22 dBm need an amateur radio licence here.",
+            .north_america_amateur => "Both of you can write, each with a licence and a call sign as the name.",
+            .europe, .new_zealand => "Both of you can write.",
+            .australia => "With it, only read: by our estimate its 22 dBm are too strong here.",
+        };
     }
 
     /// Whether the public channel and the private ones have the same settings, so that a radio hears both at once.
@@ -277,8 +333,10 @@ pub const Region = enum {
     pub fn label(self: Region) []const u8 {
         return switch (self) {
             .north_america => "North America",
+            .north_america_amateur => "N. America, Amateur",
             .europe => "Europe",
             .australia => "Australia",
+            .new_zealand => "New Zealand",
         };
     }
 
@@ -291,11 +349,23 @@ pub const Region = enum {
     pub fn key(self: Region) []const u8 {
         return switch (self) {
             .north_america => "north-america",
+            .north_america_amateur => "north-america-amateur",
             .europe => "europe",
             .australia => "australia",
+            .new_zealand => "new-zealand",
         };
     }
 };
+
+/// Whether a name starts with something that looks like a call sign of the USA or Canada, such as W1AW or VE3ABC/P: one or two
+/// letters, a digit, and one to three letters. Whether it is the user's own, only they know.
+pub fn hasCallSign(name: []const u8) bool {
+    const word = name[0 .. std.mem.indexOfAny(u8, name, " /-") orelse name.len];
+    const digit = std.mem.indexOfAny(u8, word, "0123456789") orelse return false;
+    if (digit < 1 or digit > 2 or word.len < digit + 2 or word.len > digit + 4) return false;
+    for (word, 0..) |byte, index| if (index != digit and !std.ascii.isAlphabetic(byte)) return false;
+    return std.mem.indexOfScalar(u8, "AKNWCVX", std.ascii.toUpper(word[0])) != null;
+}
 
 /// The official chat app of a cap, made by M5Stack.
 pub const Official = struct {
@@ -501,10 +571,12 @@ test "the budget never goes below zero, and without a limit nothing waits" {
     try std.testing.expectEqual(0, budget.waitMs(0, 40_000_000));
 }
 
-test "every region has its key, and private channels have room for speech over LoRa" {
+test "every region has its key, and room for speech over both radios" {
     for (std.enums.values(Region)) |region| {
-        // 67 bytes carry 160 ms of speech in a private channel.
-        try std.testing.expect(region.plan(.lora, .private).modem.timeOnAirUs(67) < 80_000);
+        // 67 bytes carry 160 ms of speech.
+        for (std.enums.values(Kind)) |kind| try std.testing.expect(region.plan(kind, .talk).modem.timeOnAirUs(67) < 80_000);
+        try std.testing.expectEqual(region.plan(.lora, .private), region.plan(.lora, .talk));
+        try std.testing.expect(region.plan(.sub_ghz, .private).tag() != region.plan(.sub_ghz, .talk).tag());
         try std.testing.expectEqual(region, Region.parse(region.key()));
         try std.testing.expect(region.plan(.lora, .public).tag() != region.plan(.lora, .private).tag());
         try std.testing.expect(!region.sharesPlan(.lora));
@@ -521,6 +593,28 @@ test "a packet over Sub-GHz takes its bits, in as many parts as it needs" {
         const counted: f64 = @floatFromInt(fsk.timeOnAirUs(case[0]));
         try std.testing.expect(counted > exact * 1.00004 and counted < exact * 1.0002);
     }
+    // A packet of speech is 67 bytes, in two parts.
+    for ([_]Fsk.Speed{ .speech, .wide_speech }, [_]f64{ 38_383.48, 99_975.59 }) |speed, rate| {
+        const exact = 107.0 * 8 / rate * 1e6;
+        const counted: f64 = @floatFromInt((Fsk{ .speed = speed }).timeOnAirUs(67));
+        try std.testing.expect(counted > exact * 1.00004 and counted < exact * 1.0003);
+    }
+}
+
+test "a call sign of the USA or Canada is known at the start of a name" {
+    for ([_][]const u8{ "W1AW", "k2abc", "KD2XYZ", "VE3ABC/P", "VA7XX Ada", "N0A-Ada" }) |name| try std.testing.expect(hasCallSign(name));
+    for ([_][]const u8{ "", "Ada", "Ada W1AW", "W1", "1AW", "W12AW", "WAB1C", "W1ABCD", "G4ABC", "K9", "W1A!", "A1" }) |name| try std.testing.expect(!hasCallSign(name));
+}
+
+test "only the amateur region asks for a call sign, and only in Public over LoRa does it differ" {
+    for (std.enums.values(Region)) |region| for (std.enums.values(Kind)) |kind| {
+        try std.testing.expectEqual(region == .north_america_amateur and kind == .lora, region.needsCallSign(kind));
+    };
+    var strong = Region.north_america.plan(.lora, .public);
+    strong.power_dbm = 22;
+    try std.testing.expectEqual(strong, Region.north_america_amateur.plan(.lora, .public));
+    for ([_]Use{ .private, .talk }) |use| try std.testing.expectEqual(Region.north_america.plan(.lora, use), Region.north_america_amateur.plan(.lora, use));
+    for (std.enums.values(Use)) |use| try std.testing.expectEqual(Region.north_america.plan(.sub_ghz, use), Region.north_america_amateur.plan(.sub_ghz, use));
 }
 
 test "what the CC1101 sends in Europe stays below 360 s an hour at the speed that it really has" {

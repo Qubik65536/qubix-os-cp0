@@ -29,6 +29,13 @@ pub const Radio = union(enum) {
         };
     }
 
+    /// How strong the packet of the last `receive` came in, in dBm, if the radio said so.
+    pub fn lastSignal(self: Radio) ?i16 {
+        return switch (self) {
+            inline else => |radio| radio.lastSignal(),
+        };
+    }
+
     /// Whether someone else is on the channel. A radio that doesn't say so may not send.
     pub fn channelBusy(self: Radio, now_ms: u64) error{RadioFailed}!bool {
         return switch (self) {
@@ -70,8 +77,8 @@ pub const Radio = union(enum) {
             .simulated => 50,
             // After a packet the chip listens again only when the app looks.
             .lora => |radio| if (radio.transmitting(now_ms)) 5 else 50,
-            // Its memory holds one packet, which has to be read before the next one comes.
-            .sub_ghz => |radio| if (radio.transmitting(now_ms)) 5 else if (radio.isHearing()) 20 else 50,
+            // Its memory holds one packet, which has to be read before the next one comes. A part of speech is over in 20 ms.
+            .sub_ghz => |radio| if (radio.transmitting(now_ms)) 5 else if (radio.isHearing() or radio.traffic.plan.modem.sub_ghz.speed != .texts) 20 else 50,
         };
     }
 };

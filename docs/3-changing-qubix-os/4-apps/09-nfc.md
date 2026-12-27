@@ -14,7 +14,7 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
 
 - **Read** shows the content of a tag: plain text, a web link, a contact ([vCard](https://www.rfc-editor.org/rfc/rfc6350)), a place
   ([geo URI](https://www.rfc-editor.org/rfc/rfc5870)) or a calendar event ([iCalendar](https://www.rfc-editor.org/rfc/rfc5545)). Tab shows the
-  type, the ID and the size of the tag. Reading changes nothing. A tag with several **records** says which one shows, and Z and C go through them. The last line offers New, Edit, and Write or Share.
+  type, the ID and the size of the tag. Reading changes nothing. Of a card that it can't read, NFC shows the kind and the ID. A tag with several **records** says which one shows, and Z and C go through them. The last line offers New, Edit, and Write or Share.
 - **New** makes a Text, a Web Link, a Contact, a Place, an Event or a Custom Record of any type and bytes. It needs no tag and no cap.
 - **Edit** opens the record that shows in the same form. The other records stay, and so do the parts of the record that the form doesn't show.
 - **Share** passes on the record that shows, the whole tag with all its records, or what was typed. **Write a Tag** writes it and reads it back. What is on a tag is replaced only after a question.
@@ -41,6 +41,10 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
 | What an unfinished write of NFC left on a tag is covered without that question, but only if every byte is as that write can have left it. | It is a part of the same message, and Enter tries again. Any other byte could be from somebody else. |
 | When a write is cut off, NFC says whether nothing has changed, the message is empty, or it isn't known. | The first page empties the message. If its answer is lost, neither of the first two would be sure. |
 | After a write and after Esc, NFC reads the tag and compares every byte before it says `verified` or `unchanged`. | A tag can confirm a page and still keep something else. |
+| A card that can't be read shows its kind and its ID. This also holds for FeliCa cards, which use another radio technology. | `This tag can't be read.` alone didn't tell a wrong card from one that was held badly, and a FeliCa card showed nothing at all. |
+| A tag of NFC-A comes before a FeliCa card, which gets every second look. | Only the first kind can have a message that NFC reads. A phone may answer as both. |
+| When several tags answer at once, NFC reads none, and asks for a single one. | It could pick one, but nobody would know which one it reads or writes. |
+| A chip that lost its settings is started again without a question. | The power of a cap can fail for a moment. NFC then waited for a tag that it could never find. |
 | A tag with lock bytes or reserved bytes inside its data area is read, but not written. The same goes for a control block that makes no sense. | A wrong byte there can lock a tag for good. The common NTAG tags have these bytes behind the data area. |
 | After a write to the tag that shows, Read shows what is on it now. A write to another tag, or one that failed, changes nothing in Read. | Read is about the tag that you read last. After a failed write NFC doesn't know the new content for certain. |
 | A message has up to 868 bytes. | That is the room of an NTAG216, the largest tag that NFC writes. The form counts the bytes of the whole message. |
@@ -101,8 +105,8 @@ Only `http://` and `https://` open. Others, such as `tel:` and `file:`, only sho
 - **With the cap:** Only reading a tag was tried.
 - **With simulated tags:** Each kind was made, written, read back and edited, also one record among three. Tags with a message and with other data were overwritten. In the tests a tag was swapped or changed after the question, a key was held, and a
   write was cut off at the first page, in the middle, at the end and while Esc put the pages back. A made-up tag had reserved bytes among its data.
-- **With a stand-in for the chip and a simulated phone:** The phone read messages of up to 868 bytes, also when blocks were lost or repeated, when it left too soon or right after the end, and when the chip failed.
-- **Not tried yet:** writing a real tag, Share by Tap with a real phone, and a browser on the device. The [Hardware Tests](../6-hardware-tests.md#4-nfc) have the steps.
+- **With a stand-in for the chip and a simulated phone:** Cards of other kinds, a FeliCa card and two tags at once were held to it, the chip lost its settings, and the cap came off and back. The phone read messages of up to 868 bytes, also when blocks were lost or repeated, when it left too soon or right after the end, and when the chip failed.
+- **Not tried yet:** writing a real tag, Share by Tap with a real phone, and a browser on the device. The [Hardware Tests](../6-hardware-tests.md#4-nfc) have the steps. A real FeliCa card and two real tags at once weren't tried either.
 
 ## Ideas
 

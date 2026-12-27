@@ -41,6 +41,10 @@ const cost: argon2.Params = .{ .t = 3, .m = 64 * 1024, .p = 4 };
 pub const Id = u32;
 pub const open_id: Id = 0;
 
+/// Locks speech in the public channel. Every copy of Messages has it, so it hides nothing: it only gives open speech the same
+/// packets as speech in a private channel.
+pub const open_voice_key: Key = "Qubix Messages: open to everyone".*;
+
 pub const Channel = struct {
     name: kit.Text(max_name),
     key: Key,

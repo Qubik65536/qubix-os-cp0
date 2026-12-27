@@ -22,26 +22,29 @@ receiver -> /dev/serial0 -> lines -> live values -> screen
                                          |-> last fix, for other apps
 ```
 
-1. The app turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap): `ext_5v_out` on, and where they exist `grove_5v_out` on
+1. The app opens `/dev/serial0` and locks it with `flock`, so that no other app takes some of the bytes. It sets **115,200 baud**, 8 data bits, no parity, 1 stop bit,
+   without flow control. It turns off the port's echo, which would send each line back, and never writes to the receiver.
+2. It turns on the [power of the cap](../../docs/3-changing-qubix-os/3-system/09-sound-light-and-radios.md#the-power-of-a-cap): `ext_5v_out` on, and where they exist `grove_5v_out` on
    and `grove_fun` off.
-2. It opens `/dev/serial0` at **115,200 baud**, 8 data bits, no parity, 1 stop bit, without flow control. It turns off the port's echo, which would send
-   each line back, and never writes to the receiver.
 3. Every 250 ms it reads what has come, puts it together into lines, and gives each line to `nmea.zig`.
-4. A GGA sentence ends the second: the app then keeps the fix, and adds a point while it records.
+4. Once RMC and GGA have the same time, the app keeps the fix, and adds a point while it records. Receivers send the two in either order.
 
 ### NMEA Sentences
 
 **NMEA 0183** is the text format of GPS receivers. A sentence is a line such as `$GNRMC,…*5A`. The two digits at the end are the **checksum**, the XOR of all
-characters between `$` and `*`. A line without a right checksum changes nothing.
+characters between `$` and `*`. A line without a right checksum changes nothing. When the end of a line is lost, the sentence after it on the same line still counts.
 
 | Sentence | What the App Takes from It |
 | --- | --- |
 | RMC | Time, Date, Position, Speed and Course |
 | GGA | Altitude, Satellites in Use, and HDOP |
+| GSA | A Fix with or without Height, PDOP and VDOP |
 | GSV | Satellites in View, Counted for Each System and Added Up |
 
-HDOP says how well the satellites are spread, and lower is better. The two letters before the name are the system, such as `GP` for GPS or `GB` for BeiDou.
-When RMC is not valid or GGA has the quality 0, there is no **fix**, which is a known position, and the live values go away.
+Receivers may also send GLL, VTG and ZDA. They repeat what RMC has, so the app doesn't use them.
+
+The two letters before the name are the system, such as `GP` for GPS or `GB` for BeiDou.
+When RMC is not valid or has no position, or GGA has the quality 0, there is no **fix**, which is a known position, and the live values go away.
 
 ### Tracks
 
@@ -78,14 +81,16 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 | What | Limit | Why |
 | --- | --- | --- |
 | Points of a Track | 4,096 | They have a fixed place in memory. |
-| One Sentence | 20 Fields | A longer one is damaged. |
+| One Sentence | 20 Fields | The app needs none after these. |
 | A File in `QUBIX_GPS` | 1 MiB | It is read as a whole. |
 | Width of the Trail | 40 m or More | Otherwise the noise of a receiver at rest would look like a walk. |
 
 ## When Something Fails
 
-- After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If nothing ever came, it says `The GPS says nothing.`
-- When the port cannot be opened, it says `There is no GPS.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`.
+- After 5 s without a sentence the screen says `No Data`, and the track gets a gap. If no sentence ever came, it says `The GPS says nothing.`, or `The GPS can't be read.` after
+  more than 64 bytes. With `console=` for this port in `/proc/cmdline` it says `The port isn't free.`
+- When the port cannot be opened, it says `There is no GPS.` and why, for example that `enable_uart=1` is missing in `/boot/firmware/config.txt`, or that another app has the lock.
+- In these cases Enter turns the power off, if no other app needs it, and starts again at step 1.
 - A track that cannot be saved gives a notification with the reason, such as `Not saved. ~/tracks is read-only.` A file that fails part way is removed. The track stays, and Enter tries again.
 - When there is no room for a draft either, Esc asks before it leaves, as the track would be lost.
 - In the emulator without `QUBIX_GPS`, it says that real hardware is off.
@@ -95,7 +100,7 @@ in a file for the others, as [The User's Place](../../docs/3-changing-qubix-os/4
 ```sh
 ./qubix test gps       # The tests, and a run without a screen that plays walk.nmea.
 QUBIX_GPS=../apps/gps/src/walk.nmea ./qubix run gps    # The emulator. The path counts from emulator/.
-qubix-gps --check      # On the device: the port, the power and the first sentences.
+qubix-gps --check      # On the device: the port, the power and each kind of sentence. Quit GPS first.
 ```
 
 The tests use the sample walk, which has five seconds without a fix, a pipe in place of the port, folders that cannot be written, and lines of random

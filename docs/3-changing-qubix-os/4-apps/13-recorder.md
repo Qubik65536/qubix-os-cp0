@@ -12,10 +12,14 @@ Recorder records notes from the microphone, and plays them back sentence by sent
   Enter again pauses.
 - A recording that ends by itself is saved and says why: the card is full, the microphone stopped, or 30 minutes are over.
 - Without the speech program or its model the recording still plays, and the screen says which one is missing. T looks for both again.
-- Speech becomes text on the device, and nothing is ever downloaded.
+- Speech becomes text on the device, and the app never downloads anything. The sentences appear while the rest is written, and a
+  long recording works in pieces, so its text can be stopped and continued.
+- Enter pauses a recording, and the microphone is off meanwhile.
+- N renames and D deletes a recording together with its transcript. Ctrl+C copies the text without its times.
+- S plays 1.5 times or twice as fast at the same pitch, and a quiet recording is played louder.
 - Holding R or Space counts as one press.
 - It goes on recording behind other apps.
-- A transcript that fails or is cancelled leaves the recording as it is.
+- A transcript that fails or is stopped leaves the recording as it is, and keeps the text so far.
 
 ## Decisions
 
@@ -24,7 +28,19 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | The sound is saved first, and only then turned into text. | A failed transcript must not cost the recording. |
 | Esc during a recording asks, and goes on recording meanwhile. **Keep** is selected, so Enter keeps recording. Esc again discards, and the hint says `Esc Discard`. | A stray Enter loses nothing. The first Esc already asked. |
 | A held Esc only asks. It takes a new press to discard. | Holding Esc also goes Home, and that must not cost a take. |
-| The first 100 ms are left out. | The microphone starts with a loud click. |
+| A pause turns the microphone off. | It saves the battery, and nobody has to wonder whether it still listens. |
+| The first 100 ms are left out, also after a pause. | The microphone starts with a loud click. |
+| Names come from the time, and N changes them later. No question for a name follows a recording. | The next thing to record may not wait. |
+| No tone marks the start or the end. | The microphone would record it. |
+| Playing faster keeps the pitch, and stops at twice as fast. | Leaving samples out makes voices high, and beyond that speech is hard to follow. |
+| Playing louder happens only while it plays, by up to 18 dB. | The file stays what the microphone heard, and a silent room doesn't roar. |
+| The transcript is whisper.cpp's work, and the user installs it. | It is free, works offline, and is one program and one file. It is too large to come with the system. |
+| The app takes the best model that fits in the free memory, and says so when none does. A second T tries anyway. | Linux would otherwise end a program in the middle of the work. The numbers are estimates, so the user decides. |
+| The speech program has the lowest priority, and is the first to be ended when the memory is full. | The screen, the sound and other apps matter more than a text that can be written again. |
+| The text is saved after every piece of up to 5 minutes. | A flat battery costs minutes, not the work of an hour. |
+| A finished text is replaced only after a question, and only by a whole one. | The user may have corrected it. |
+| A `.txt` file that isn't a transcript is never written, renamed or deleted. | It belongs to the user. |
+| The selected sentence shows all its words. Speech without a full stop is split after about 120 letters. | Text that can't be read is of no use, and the screen has 7 lines. |
 | A recording gets its name only when it is whole. One that a crash cut short is recovered at the next start. | You never see half a file. |
 | Only a file with the name and the header of a take is recovered. | Someone may keep unfinished files of other programs in this folder. |
 
@@ -34,8 +50,11 @@ The [README of Recorder](../../../apps/recorder/README.md) explains the code: th
 
 ## Tested
 
-- It was tested **headless**, without a screen, with tones and a stand-in for the speech program.
-- Turning real speech into text **hasn't been tried**. How long it takes on the device and how much memory it needs is
-  [to check](../5-hardware.md), so no model and no language is chosen yet.
+- It was tested **headless**, without a screen, with tones and a stand-in for the speech program, on macOS and in a Debian 13 container for
+  arm64. There the stand-in did have the lowest priority.
+- **With the real `whisper-cli`** of the user guide, Recorder wrote down 13 seconds and 7 minutes of a computer's voice in that container, with the memory of the device. Each word was right. It was stopped after the first piece and
+  went on from there. The program took 270 MB at most. With a model that is missing or broken it ends with code 3.
+- **On the device** the program alone took 65 seconds for one minute, with 150 MB. Recorder itself hasn't written down anything there, and speech from the microphone hasn't been tried.
+- The pause, faster playing and louder playing haven't been tried with the real microphone and speaker.
 
 **Next:** [Scope](14-scope.md) · **Back:** [The Design of the Apps](README.md)

@@ -8,10 +8,14 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 
 - The trail and the distance stay on the left. **Z C** change only the six readings on the right.
 - **Motion** has speed, altitude, course, average and peak speed, and elevation gain. **Position** has latitude,
-  longitude, altitude, course, HDOP and the time in UTC. HDOP says how well the satellites are spread, and lower is better.
-  **Trip** has the averages of the track, its points and its gaps.
+  longitude, altitude, course, HDOP and the time in UTC. **Trip** has the averages of the track, its points and its gaps.
+  **Receiver** has PDOP, HDOP and VDOP, the date in UTC, and how many sentences came and how many lines were damaged.
+- PDOP, HDOP and VDOP say how well the satellites are spread, for the whole position, for the place on the map and for the altitude. Lower is better.
+- The status line says `2D Fix` or `3D Fix`, or only `Fix` when the receiver doesn't say which.
 - Satellites in view are the sum of all systems, such as GPS and BeiDou.
 - After 5 seconds without a sentence from the receiver, the screen says `No Data`.
+- When no sentence ever came, the screen says why: nothing arrives, what arrives can't be read, or the system uses the port as its console.
+  There, and when the receiver can't be opened, **Enter** tries again.
 - A track is named by the local time at which it started, such as `track-20261219-120000.gpx`. If it can't be saved, a notification
   says why, such as `Not saved. ~/tracks is read-only.`. A recording without a point isn't saved.
 - After a failed save `Unsaved` stands at the top. **Enter** tries again, **D** asks and discards, and **Esc** leaves. The next start tries
@@ -32,6 +36,11 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 | In the emulator GPS doesn't touch the hardware by itself. | The computer may have a serial port with something else on it. |
 | GPS only listens. It turns the echo of the port off and writes nothing to the receiver. | An echo would send every sentence back to it. |
 | Only a sentence with a right checksum counts. | One that was cut short changes nothing. |
+| A point needs the RMC and the GGA of the same moment, in either order. | Receivers differ in which of them comes first. With only one order, each point of the others would have the altitude of the next second. |
+| Only RMC and GGA say whether there is a fix. GSA adds whether it has a height. | Each satellite system sends its own GSA, and one of them may have no satellite in use. |
+| GPS locks the port. | Two programs on one port each get only some of the bytes. That would spoil a recording without a word. The official app locks it too. |
+| A console on the port is named only when no sentence comes. | GPS may work beside it, so it isn't refused. |
+| Enter tries again when there is no receiver. | GPS stays open in the background, so you can turn on the power in Settings and come back. |
 | It keeps its last fix in a file for other apps. | Only one program can read the port. See [the user's place](18-satellites.md#the-users-place). |
 | It goes on in the background. | You can use another app during a walk. |
 
@@ -43,6 +52,8 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 
 - It was tested **headless**, without a screen, with the recorded walk. This covers the pages, the gaps, saving, a folder that
   can't be written, drafts, and recording behind Editor.
+- It ran in a Linux container with a simulated serial port that sent GGA first. This covered `--check`, the lock, data that can't be read, Enter after the
+  power was missing, and a saved track.
 - A real receiver **hasn't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 **Next:** [Messages](07-messages.md) · **Back:** [The Design of the Apps](README.md)

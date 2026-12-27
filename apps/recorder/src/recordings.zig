@@ -39,12 +39,17 @@ pub fn nameAt(time: kit.time.DateTime, buffer: *[max_name]u8) []const u8 {
     }) catch unreachable;
 }
 
+/// Whether a take got this name by itself, from its time, and maybe a number after it.
+pub fn isTimeName(name: []const u8) bool {
+    // Six digits for the time, so that 2026-12-20-meeting is no time name.
+    const has_time = name.len >= 17 and std.mem.indexOfNone(u8, name[11..17], "0123456789") == null;
+    return has_time and name[4] == '-' and name[10] == '-' and (name.len == 17 or name[17] == '-');
+}
+
 /// A name to show. A time name reads "Dec 20, 14:07"; another, such as packing-list, reads
 /// "Packing list".
 pub fn title(name: []const u8, buffer: *[max_name]u8) []const u8 {
-    // Six digits for the time, so that 2026-12-20-meeting is no time name.
-    const has_time = name.len >= 17 and std.mem.indexOfNone(u8, name[11..17], "0123456789") == null;
-    if (has_time and name[4] == '-' and name[10] == '-' and (name.len == 17 or name[17] == '-')) {
+    if (isTimeName(name)) {
         if (kit.Date.parse(name[0..10])) |date| {
             var date_text: [12]u8 = undefined;
             const shown = date.print(&date_text);
@@ -341,6 +346,96 @@ pub fn readOutline(io: std.Io, folder_path: []const u8, name: []const u8, bars: 
     return info;
 }
 
+/// The most that a quiet recording is made louder: 18 dB, so that a silent room doesn't roar.
+const max_gain_db = 18.0;
+/// A little below full scale, as the outline of a long recording may miss its loudest sample.
+const target_db = -1.0;
+
+/// What to multiply the samples of a recording by, so that its loudest part nearly has full scale.
+/// The microphone records speech quietly, for a small speaker.
+pub fn gainOf(bars: *const [outline_bars]u8) f32 {
+    const loudest: f32 = @floatFromInt(std.mem.max(u8, bars));
+    const peak_db = loudest / 255 * floor_db - floor_db;
+    return std.math.pow(f32, 10, std.math.clamp(target_db - peak_db, 0, max_gain_db) / 20);
+}
+
+/// What the .txt file with the name of a recording is.
+pub const TextFile = enum { none, transcript, other };
+
+/// Looks whether a recording has a transcript. A text of the user can have the same name.
+pub fn textFileOf(io: std.Io, folder: Dir, name: []const u8) TextFile {
+    var file_name: [max_name + 8]u8 = undefined;
+    const file = folder.openFile(io, std.fmt.bufPrint(&file_name, "{s}.txt", .{name}) catch return .none, .{}) catch |err|
+        return if (err == error.FileNotFound) .none else .other;
+    defer file.close(io);
+    // The first lines are enough to tell.
+    var start: [4096]u8 = undefined;
+    const got = file.readPositionalAll(io, &start, 0) catch return .other;
+    return if (transcripts.isTranscript(start[0..got])) .transcript else .other;
+}
+
+/// The same by the path of the folder.
+pub fn textFileIn(io: std.Io, folder_path: []const u8, name: []const u8) TextFile {
+    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return .none;
+    defer folder.close(io);
+    return textFileOf(io, folder, name);
+}
+
+/// The longest name that a user can give: room for the ending and for a number.
+pub const max_new_name = 200;
+
+/// A name as it was typed, without spaces around it or an ending.
+pub fn cleanName(typed: []const u8) []const u8 {
+    const name = std.mem.trim(u8, typed, " ");
+    return std.mem.trimEnd(u8, if (std.ascii.endsWithIgnoreCase(name, ".wav")) name[0 .. name.len - 4] else name, " ");
+}
+
+/// Why a recording can't have this name, or null when it can.
+pub fn nameProblem(name: []const u8) ?[]const u8 {
+    if (name.len == 0) return "Type a name.";
+    if (name.len > max_new_name) return "The name is too long.";
+    if (name[0] == '.') return "A name can't start with a full stop.";
+    if (std.mem.indexOfAny(u8, name, "/\x00") != null) return "A name can't have /.";
+    return null;
+}
+
+/// Gives a file another name, and never replaces one that is there.
+fn renameFile(io: std.Io, folder: Dir, old: []const u8, new: []const u8, ending: []const u8) !void {
+    var buffers: [2][max_name + 8]u8 = undefined;
+    const from = try std.fmt.bufPrint(&buffers[0], "{s}{s}", .{ old, ending });
+    const to = try std.fmt.bufPrint(&buffers[1], "{s}{s}", .{ new, ending });
+    folder.renamePreserve(from, folder, to, io) catch |err| {
+        if (err != error.OperationUnsupported) return err;
+        // The file system can't do both in one step.
+        if (folder.access(io, to, .{})) |_| return error.PathAlreadyExists else |_| {}
+        try folder.rename(from, folder, to, io);
+    };
+}
+
+/// Gives a recording and its transcript another name, both or neither.
+pub fn rename(io: std.Io, folder_path: []const u8, old: []const u8, new: []const u8) !void {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    // Any text with the new name would then look like the transcript.
+    if (textFileOf(io, folder, new) != .none) return error.PathAlreadyExists;
+    try renameFile(io, folder, old, new, ".wav");
+    if (textFileOf(io, folder, old) != .transcript) return;
+    renameFile(io, folder, old, new, ".txt") catch |err| {
+        renameFile(io, folder, new, old, ".wav") catch {};
+        return err;
+    };
+}
+
+/// Deletes a recording and its transcript. A text of the user with the same name stays.
+pub fn delete(io: std.Io, folder_path: []const u8, name: []const u8) !void {
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    var file_name: [max_name + 8]u8 = undefined;
+    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}));
+    if (textFileOf(io, folder, name) != .transcript) return;
+    try folder.deleteFile(io, try std.fmt.bufPrint(&file_name, "{s}.txt", .{name}));
+}
+
 /// Reads a recording's transcript. False when it has none.
 pub fn loadTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, buffer: []u8) bool {
     var path: [Dir.max_path_bytes]u8 = undefined;
@@ -559,4 +654,59 @@ test "a transcript is saved beside its recording and read back" {
     try std.testing.expect(loadTranscript(io, folder, "packing-list", &Static.copy, &Static.text));
     try std.testing.expectEqual(3, Static.copy.count);
     try std.testing.expect(!loadTranscript(io, folder, "other", &Static.copy, &Static.text));
+}
+
+test "a recording and its transcript get a new name together, and nothing is replaced" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const sound = wav.header(rate, 2) ++ [2]u8{ 1, 0 };
+    try directory.dir.writeFile(io, .{ .sub_path = "a.wav", .data = &sound });
+    try directory.dir.writeFile(io, .{ .sub_path = "a.txt", .data = transcripts.sample });
+    try directory.dir.writeFile(io, .{ .sub_path = "taken.wav", .data = "kept" });
+    try directory.dir.writeFile(io, .{ .sub_path = "notes.txt", .data = "mine" });
+    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "taken"));
+    try std.testing.expectError(error.PathAlreadyExists, rename(io, folder, "a", "notes"));
+    try std.testing.expectEqual(.transcript, textFileIn(io, folder, "a"));
+    try rename(io, folder, "a", "talk 1");
+    try std.testing.expect(readInfo(io, directory.dir, "talk 1.wav") != null);
+    try std.testing.expectEqual(.transcript, textFileIn(io, folder, "talk 1"));
+    try std.testing.expectEqual(.none, textFileIn(io, folder, "a"));
+    var read: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("kept", try directory.dir.readFile(io, "taken.wav", &read));
+    // A text of the user stays with its own name, also when the recording goes.
+    try rename(io, folder, "talk 1", "b");
+    try directory.dir.writeFile(io, .{ .sub_path = "b.txt", .data = "mine" });
+    try rename(io, folder, "b", "c");
+    try std.testing.expectEqual(.other, textFileIn(io, folder, "b"));
+    try rename(io, folder, "c", "b2");
+    try directory.dir.writeFile(io, .{ .sub_path = "b2.txt", .data = "mine" });
+    try delete(io, folder, "b2");
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "b2.wav", .{}));
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, "b2.txt", &read));
+    try std.testing.expectError(error.FileNotFound, delete(io, folder, "b2"));
+    // Its own transcript goes with it.
+    try directory.dir.writeFile(io, .{ .sub_path = "d.wav", .data = &sound });
+    try directory.dir.writeFile(io, .{ .sub_path = "d.txt", .data = transcripts.sample });
+    try delete(io, folder, "d");
+    try std.testing.expectEqual(.none, textFileIn(io, folder, "d"));
+}
+
+test "a typed name loses its ending, and one that can't be a file is refused" {
+    try std.testing.expectEqualStrings("Talk", cleanName("  Talk.WAV "));
+    try std.testing.expectEqualStrings("", cleanName(" .wav"));
+    try std.testing.expectEqual(null, nameProblem("会议 1"));
+    for ([_][]const u8{ "", ".hidden", "a/b", &@as([max_new_name + 1]u8, @splat('x')) }) |name| try std.testing.expect(nameProblem(name) != null);
+}
+
+test "a quiet recording is played louder, a loud one as it is, and silence doesn't roar" {
+    var bars: [outline_bars]u8 = @splat(0);
+    try std.testing.expectApproxEqAbs(7.94, gainOf(&bars), 0.01);
+    bars[50] = level(32768);
+    try std.testing.expectEqual(1, gainOf(&bars));
+    // -13 dBFS, 12 dB below the target.
+    bars[50] = level(7336);
+    try std.testing.expectApproxEqAbs(3.98, gainOf(&bars), 0.1);
 }

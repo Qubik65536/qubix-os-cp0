@@ -30,16 +30,41 @@ const need: []const kit.caps.Item = &.{
     .power,
 };
 const hardware_off = "Real hardware is off here. QUBIX_GPS can name a file to play.";
+const port_in_use = "Another app reads the GPS. Quit it in the App Switcher, and try again.";
 const port_missing = "Put enable_uart=1 in /boot/firmware/config.txt and restart.";
 
+/// The port or file that QUBIX_GPS names, if it does.
+var chosen: ?[]const u8 = null;
 var power: kit.caps.Power = .{};
 var problem_buffer: [200]u8 = undefined;
 var fix_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 var drafts_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
+/// Whether the kernel writes its messages to a serial port. `device` is the name behind the link
+/// /dev/serial0, which the firmware puts into the command line in place of "serial0".
+fn isConsole(command_line: []const u8, device: []const u8) bool {
+    const option = "console=";
+    var words = std.mem.tokenizeAny(u8, command_line, " \n");
+    while (words.next()) |word| {
+        if (!std.mem.startsWith(u8, word, option)) continue;
+        const name = std.mem.sliceTo(word[option.len..], ',');
+        if (std.mem.eql(u8, name, "serial0") or std.mem.eql(u8, name, device)) return true;
+    }
+    return false;
+}
+
+fn portIsConsole(io: std.Io) bool {
+    var words: [4096]u8 = undefined;
+    const command_line = std.Io.Dir.cwd().readFile(io, "/proc/cmdline", &words) catch return false;
+    var target: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = std.Io.Dir.cwd().readLink(io, default_port, &target) catch 0;
+    return isConsole(command_line, if (length > 0) std.Io.Dir.path.basename(target[0..length]) else "ttyS0");
+}
+
 /// The settings of a port that only listens. By default a serial port is set up for a person at
-/// a terminal: it echoes what arrives, so every sentence would go back to the receiver. The
-/// speed stays as the system has set it.
+/// a terminal: it echoes what arrives, so every sentence would go back to the receiver. Every
+/// byte is taken as it comes, and a read waits for one byte, whatever another program had set.
+/// The speed stays as the system has set it.
 fn listening(settings: std.posix.termios) std.posix.termios {
     var quiet = settings;
     quiet.lflag.ECHO = false;
@@ -47,8 +72,9 @@ fn listening(settings: std.posix.termios) std.posix.termios {
     quiet.lflag.ICANON = false;
     quiet.lflag.ISIG = false;
     quiet.lflag.IEXTEN = false;
-    quiet.iflag.IXON = false;
-    quiet.iflag.IXOFF = false;
+    quiet.iflag = .{};
+    quiet.cc[@backingInt(std.posix.V.MIN)] = 1;
+    quiet.cc[@backingInt(std.posix.V.TIME)] = 0;
     return quiet;
 }
 
@@ -77,14 +103,25 @@ fn listeningFast(settings: std.posix.termios) std.posix.termios {
     return fast;
 }
 
-/// Powers a receiver and opens the port that it sends on.
-fn openPort(io: std.Io) !std.Io.File {
+/// Opens a port for this program alone. Two that read one port each get only some of the bytes, so
+/// a second GPS app would spoil a recording.
+fn claim(io: std.Io, path: []const u8) !std.Io.File {
+    return std.Io.Dir.cwd().openFile(io, path, .{ .lock = .exclusive, .lock_nonblocking = true });
+}
+
+/// Opens the port of the receiver and powers it. The port comes first, so that nothing changes
+/// while another app uses it.
+fn openPort(io: std.Io) anyerror!std.Io.File {
     if (builtin.os.tag != .linux) return error.Unsupported;
+    const port = try claim(io, default_port);
+    errdefer port.close(io);
+    // Before the receiver starts, so that nothing goes back to it. What it sent until its power was
+    // steady is thrown away.
+    const settings = listeningFast(try std.posix.tcgetattr(port.handle));
+    try std.posix.tcsetattr(port.handle, .NOW, settings);
     power.on(io, need);
     if (power.problem() != null) return error.NoPower;
-    const port = try std.Io.Dir.cwd().openFile(io, default_port, .{});
-    errdefer port.close(io);
-    try std.posix.tcsetattr(port.handle, .FLUSH, listeningFast(try std.posix.tcgetattr(port.handle)));
+    try std.posix.tcsetattr(port.handle, .FLUSH, settings);
     return port;
 }
 
@@ -93,31 +130,52 @@ fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
     std.log.info("no GPS on {s}: {t}", .{ default_port, err });
     return switch (err) {
         error.Unsupported => null,
+        error.WouldBlock, error.DeviceBusy => port_in_use,
         error.NoPower => std.fmt.bufPrint(&problem_buffer, "The receiver has no power. {s}", .{power.problem().?}) catch null,
         else => kit.caps.deviceProblem(io, default_port, port_missing, &problem_buffer),
     };
 }
+
+/// The names of the sentences that have come, each once, for `--check`.
+const Names = struct {
+    seen: [16][6]u8 = undefined,
+    count: usize = 0,
+
+    /// Whether a sentence, such as "$GNGGA,...", is the first with its name.
+    fn isNew(self: *Names, sentence: []const u8) bool {
+        if (sentence.len < 6 or self.count == self.seen.len) return false;
+        const name = sentence[0..6];
+        for (self.seen[0..self.count]) |*known| if (std.mem.eql(u8, known, name)) return false;
+        self.seen[self.count] = name.*;
+        self.count += 1;
+        return true;
+    }
+};
 
 /// Reads for a few seconds. It says which sentences came, not where the device is.
 fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     const out: kit.caps.Check = .init(io);
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "off in the emulator and with QUBIX_HARDWARE=none", .{});
     out.node("port", default_port);
-    var words: [1024]u8 = undefined;
-    const kernel = std.Io.Dir.cwd().readFile(io, "/proc/cmdline", &words) catch "";
-    const has_console = std.mem.indexOf(u8, kernel, "console=serial0") != null or std.mem.indexOf(u8, kernel, "console=ttyS0") != null;
-    out.line("console", "{s}", .{if (has_console) "the kernel writes to this port, see console= in /boot/firmware/cmdline.txt" else "not on this port"});
+    out.line("console", "{s}", .{if (portIsConsole(io)) "the kernel writes to this port, see console= in /boot/firmware/cmdline.txt" else "not on this port"});
     const opened = openPort(io);
     defer power.off();
-    out.powered(&power);
-    const port = opened catch |err| return out.line("open", "{t}", .{err});
+    // Without the port, the power wasn't touched.
+    if (power.helper.state != .idle) out.powered(&power);
+    const port = opened catch |err| return switch (err) {
+        error.WouldBlock, error.DeviceBusy => out.line("open", "another app uses the port, so quit it first", .{}),
+        else => out.line("open", "{t}", .{err}),
+    };
     defer port.close(io);
     var bytes: usize = 0;
     var valid: usize = 0;
+    var damaged: usize = 0;
+    var names: Names = .{};
     var reading: nmea.Reading = .{};
     var pending: [1024]u8 = undefined;
     var length: usize = 0;
-    for (0..50) |_| {
+    const start = std.Io.Clock.awake.now(io);
+    while (start.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 5000) {
         if (length == pending.len) length = 0;
         const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(100), .clock = .awake } };
         const result = io.operateTimeout(.{ .file_read_streaming = .{ .file = port, .data = &.{pending[length..]} } }, timeout) catch continue;
@@ -126,17 +184,21 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
         length += count;
         while (std.mem.indexOfScalar(u8, pending[0..length], '\n')) |end| {
             const sentence = std.mem.trim(u8, pending[0..end], " \r");
-            const kind = nmea.apply(sentence, &reading);
-            if (kind != .invalid) {
+            if (nmea.apply(sentence, &reading) != .invalid) {
                 valid += 1;
-                if (valid <= 5) out.line("sentence", "{s}", .{sentence[0..@min(6, sentence.len)]});
-            }
+                if (names.isNew(sentence)) out.line("sentence", "{s}", .{sentence[0..6]});
+            } else if (valid > 0) damaged += 1; // the first line was cut in two
             std.mem.copyForwards(u8, &pending, pending[end + 1 .. length]);
             length -= end + 1;
         }
     }
-    out.line("data", "{d} bytes in 5 s, {d} sentences", .{ bytes, valid });
-    out.line("satellites", "{d} in view, {s}", .{ reading.inView() orelse 0, if (reading.has_fix) "with a fix" else "no fix yet" });
+    out.line("data", "{d} bytes in 5 s, {d} sentences, {d} damaged", .{ bytes, valid, damaged });
+    const fix = if (!reading.has_fix) "no fix yet" else switch (reading.dimensions orelse 0) {
+        2 => "with a 2D fix",
+        3 => "with a 3D fix",
+        else => "with a fix",
+    };
+    out.line("satellites", "{d} in view, {d} used, {s}", .{ reading.inView() orelse 0, reading.used orelse 0, fix });
 }
 
 fn keepPower(keeper: *kit.helper.Keeper) void {
@@ -155,6 +217,26 @@ fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
     return .{ .device = port };
 }
 
+/// Opens the receiver for the screen, or says why there is none.
+fn connect(app: *Gps) void {
+    if (chosen) |path| {
+        app.source = openSource(app.io, path) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ path, err });
+            return;
+        };
+        return;
+    }
+    // Off first, so that a receiver that hangs starts anew.
+    power.offAndWait(app.io);
+    const port = openPort(app.io) catch |err| {
+        app.problem = problemOf(app.io, err);
+        return;
+    };
+    app.source = .{ .device = port };
+    app.port = default_port;
+    app.is_console = portIsConsole(app.io);
+}
+
 pub fn main(init: std.process.Init) !void {
     if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
     if (try kit.caps.Check.isAsked(init)) return check(init.io, init.environ_map);
@@ -164,17 +246,11 @@ pub fn main(init: std.process.Init) !void {
     gps.drafts = kit.paths.state(init.environ_map, "gps", &drafts_path) orelse "";
     gps.recoverDrafts();
     defer gps.close();
-    if (init.environ_map.get("QUBIX_GPS")) |path| {
-        gps.source = openSource(init.io, path) catch |err| blk: {
-            std.log.info("can't read {s}: {t}", .{ path, err });
-            break :blk .none;
-        };
-    } else if (!kit.hardware.mayUse(init.environ_map)) {
-        gps.problem = hardware_off;
-    } else if (openPort(init.io)) |port| {
-        gps.source = .{ .device = port };
-        gps.port = default_port;
-    } else |err| gps.problem = problemOf(init.io, err);
+    chosen = init.environ_map.get("QUBIX_GPS");
+    if (chosen != null or kit.hardware.mayUse(init.environ_map)) {
+        gps.connect = connect;
+        connect(&gps);
+    } else gps.problem = hardware_off;
     try kit.run(init, &gps);
 }
 
@@ -182,10 +258,12 @@ test "a port that listens echoes nothing and takes no byte as a command" {
     if (!has_termios) return error.SkipZigTest;
     var settings = std.mem.zeroes(std.posix.termios);
     settings.lflag = .{ .ECHO = true, .ECHONL = true, .ICANON = true, .ISIG = true, .IEXTEN = true };
-    settings.iflag = .{ .IXON = true, .IXOFF = true, .ICRNL = true };
+    settings.iflag = .{ .IXON = true, .IXOFF = true, .ICRNL = true, .BRKINT = true, .ISTRIP = true };
+    settings.cc[@backingInt(std.posix.V.MIN)] = 255;
     const quiet = listening(settings);
     try std.testing.expectEqual(@TypeOf(quiet.lflag){}, quiet.lflag);
-    try std.testing.expect(!quiet.iflag.IXON and !quiet.iflag.IXOFF);
+    try std.testing.expectEqual(@TypeOf(quiet.iflag){}, quiet.iflag);
+    try std.testing.expectEqual(1, quiet.cc[@backingInt(std.posix.V.MIN)]);
     try std.testing.expectEqual(settings.cflag, quiet.cflag);
 }
 
@@ -195,6 +273,44 @@ test "the port of the receiver runs at 115200 bits a second, 8N1" {
     if (builtin.os.tag == .linux) {
         try std.testing.expectEqual(0x18B2, @as(u32, @bitCast(fast.cflag)));
     } else try std.testing.expectEqual(.B115200, fast.ispeed);
+}
+
+test "the console of the kernel is found on the port" {
+    try std.testing.expect(isConsole("console=serial0,115200 console=tty1 root=/dev/x\n", "ttyS0"));
+    try std.testing.expect(isConsole("root=/dev/x console=ttyAMA0,115200", "ttyAMA0"));
+    try std.testing.expect(isConsole("console=ttyS0\n", "ttyS0"));
+    for ([_][]const u8{ "", "console=tty1 root=/dev/x", "console=ttyS01", "console=ttyAMA10,115200", "noconsole=ttyS0" }) |line| {
+        try std.testing.expect(!isConsole(line, "ttyS0"));
+    }
+}
+
+test "a port that is read can't be claimed a second time" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "port", .data = "" });
+    var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = buffer[0..try directory.dir.realPathFile(io, "port", &buffer)];
+    const first = try claim(io, path);
+    try std.testing.expectError(error.WouldBlock, claim(io, path));
+    try std.testing.expectEqualStrings(port_in_use, problemOf(io, error.WouldBlock).?);
+    first.close(io);
+    (try claim(io, path)).close(io);
+}
+
+test "--check names each kind of sentence once" {
+    var names: Names = .{};
+    try std.testing.expect(names.isNew("$GNGGA,120000.00"));
+    try std.testing.expect(names.isNew("$GNRMC,120000.00"));
+    try std.testing.expect(!names.isNew("$GNGGA,120001.00"));
+    try std.testing.expect(!names.isNew("$GN"));
+    // However many there are, it ends.
+    for (0..40) |number| {
+        var name: [6]u8 = undefined;
+        _ = names.isNew(try std.fmt.bufPrint(&name, "$GP{d:0>3}", .{number}));
+    }
+    try std.testing.expectEqual(names.seen.len, names.count);
 }
 
 test {

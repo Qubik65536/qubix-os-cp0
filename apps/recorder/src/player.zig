@@ -4,37 +4,103 @@
 //! reads only files, so there the rest of the recording is copied to a hidden clip,
 //! .playing.wav. QUBIX_AUDIO_OUT names one of them, or "none" for silence. Without a player the
 //! position still moves, silently, and the screen says why.
+//!
+//! The samples can be louder than in the file and come faster, at the same pitch: see stretch.zig.
+//! The file itself never changes.
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const recordings = @import("recordings.zig");
+const stretching = @import("stretch.zig");
 
 const Dir = std.Io.Dir;
 const wav = kit.wav;
 const clip_name = ".playing.wav";
 
-/// Copies the samples of a recording from a time on into the clip file.
-fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64) !void {
-    var file_name: [recordings.max_name + 8]u8 = undefined;
-    const wav_name = try std.fmt.bufPrint(&file_name, "{s}.wav", .{name});
-    const info = recordings.readInfo(io, folder, wav_name) orelse return error.NotWav;
-    const source = try folder.openFile(io, wav_name, .{});
-    defer source.close(io);
-    const frame_size = 2 * @as(usize, info.channels);
-    const first: usize = @intCast(@min(from_ms * info.rate / 1000, info.frames()));
-    const size = (info.frames() - first) * frame_size;
+/// How a recording is played.
+pub const Manner = struct {
+    /// 100 is as it was spoken, and 200 twice as fast.
+    percent: u32 = 100,
+    /// What each sample is multiplied by.
+    gain: f32 = 1,
+};
+
+/// The samples to play, made from a recording's file: mono, louder and faster as asked.
+const Source = struct {
+    io: std.Io,
+    file: std.Io.File,
+    info: wav.Info,
+    gain: f32,
+    /// The next frame at normal speed.
+    frame: usize,
+    stretch: ?stretching.Stretch,
+
+    fn open(io: std.Io, folder: Dir, name: []const u8, from_ms: u64, manner: Manner) !Source {
+        var file_name: [recordings.max_name + 8]u8 = undefined;
+        const wav_name = try std.fmt.bufPrint(&file_name, "{s}.wav", .{name});
+        const info = recordings.readInfo(io, folder, wav_name) orelse return error.NotWav;
+        const first: usize = @intCast(@min(from_ms * info.rate / 1000, info.frames()));
+        return .{
+            .io = io,
+            .file = try folder.openFile(io, wav_name, .{}),
+            .info = info,
+            .gain = manner.gain,
+            .frame = first,
+            .stretch = if (manner.percent == 100) null else .init(info.rate, manner.percent, first),
+        };
+    }
+
+    fn close(self: *Source) void {
+        self.file.close(self.io);
+    }
+
+    /// Samples from a frame on. Silence follows the end, also of a file cut short while it plays.
+    pub fn read(self: *const Source, first: usize, out: []i16) void {
+        const frame_size = 2 * @as(usize, self.info.channels);
+        const frames = self.info.frames();
+        var bytes: [4096]u8 = undefined;
+        var done: usize = 0;
+        while (done < out.len) {
+            const count = @min(out.len - done, bytes.len / frame_size);
+            const wanted = bytes[0 .. count * frame_size];
+            const inside = @min(count, frames -| (first + done)) * frame_size;
+            const got = self.file.readPositionalAll(self.io, wanted[0..inside], self.info.data_start + (first + done) * frame_size) catch 0;
+            @memset(wanted[got..], 0);
+            const piece: wav.Info = .{ .rate = self.info.rate, .channels = self.info.channels, .data_start = 0, .data_size = wanted.len };
+            for (out[done..][0..count], 0..) |*sample, index| {
+                const louder = @as(f32, @floatFromInt(piece.sample(wanted, index))) * self.gain;
+                sample.* = @intFromFloat(std.math.clamp(@round(louder), -32768, 32767));
+            }
+            done += count;
+        }
+    }
+
+    /// The next samples to play, or none after the end.
+    fn next(self: *Source, out: *[stretching.max_hop]i16) []const i16 {
+        if (self.stretch) |*stretch| return out[0..stretch.next(self, self.info.frames(), out)];
+        const count = @min(out.len, self.info.frames() - self.frame);
+        self.read(self.frame, out[0..count]);
+        self.frame += count;
+        return out[0..count];
+    }
+};
+
+/// Writes what is to be played from a time on into the clip file.
+fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64, manner: Manner) !void {
+    var source: Source = try .open(io, folder, name, from_ms, manner);
+    defer source.close();
     const clip = try folder.createFile(io, clip_name, .{});
     defer clip.close(io);
-    try clip.writePositionalAll(io, &wav.headerOf(info.rate, info.channels, @intCast(size)), 0);
-    var chunk: [32768]u8 = undefined;
-    var done: usize = 0;
-    while (done < size) {
-        const want = @min(chunk.len, size - done);
-        const got = try source.readPositionalAll(io, chunk[0..want], info.data_start + first * frame_size + done);
-        if (got == 0) break;
-        try clip.writePositionalAll(io, chunk[0..got], wav.header_size + done);
-        done += got;
+    var samples: [stretching.max_hop]i16 = undefined;
+    var bytes: [2 * stretching.max_hop]u8 = undefined;
+    var size: usize = 0;
+    while (true) {
+        const piece = source.next(&samples);
+        if (piece.len == 0) break;
+        try clip.writePositionalAll(io, wav.encode(piece, &bytes), wav.header_size + size);
+        size += 2 * piece.len;
     }
+    try clip.writePositionalAll(io, &wav.header(source.info.rate, @intCast(size)), 0);
 }
 
 pub const Player = struct {
@@ -42,10 +108,12 @@ pub const Player = struct {
     /// The folder of the clip being played.
     folder_buffer: [Dir.max_path_bytes]u8 = undefined,
     folder_len: usize = 0,
-    /// The recording that is streamed, and the next frame of it to hand over.
-    file: ?std.Io.File = null,
-    info: wav.Info = undefined,
-    frame: usize = 0,
+    /// The recording that is streamed.
+    source: ?Source = null,
+    /// Every sample has gone to the player, which still plays the last ones.
+    all_sent: bool = false,
+    /// For the next play.
+    manner: Manner = .{},
     /// Why there is no sound, for the screen.
     problem: ?[]const u8 = null,
 
@@ -59,8 +127,8 @@ pub const Player = struct {
     }
 
     fn closeFile(self: *Player) void {
-        if (self.file) |file| file.close(self.output.io);
-        self.file = null;
+        if (self.source) |*source| source.close();
+        self.source = null;
     }
 
     /// Ends the program and removes the clip.
@@ -76,20 +144,16 @@ pub const Player = struct {
 
     /// Opens a recording to be streamed from a time.
     fn openFile(self: *Player, folder: Dir, name: []const u8, from_ms: u64) !void {
-        var file_name: [recordings.max_name + 8]u8 = undefined;
-        const wav_name = try std.fmt.bufPrint(&file_name, "{s}.wav", .{name});
-        self.info = recordings.readInfo(self.output.io, folder, wav_name) orelse return error.NotWav;
-        self.file = try folder.openFile(self.output.io, wav_name, .{});
-        self.frame = @intCast(@min(from_ms * self.info.rate / 1000, self.info.frames()));
+        self.source = try .open(self.output.io, folder, name, from_ms, self.manner);
+        self.all_sent = false;
     }
 
     /// Hands a streaming player what its pipe has room for. The app calls this on each tick.
     pub fn feed(self: *Player) void {
-        const file = self.file orelse return;
+        const source = if (self.source) |*playing| playing else return;
         const command = if (self.output.command) |*running| running else return;
-        var bytes: [4096]u8 = undefined;
         // Room for one page at least, so a write of half a page never waits.
-        var samples: [1024]i16 = undefined;
+        var samples: [stretching.max_hop]i16 = undefined;
         while (true) {
             switch (command.room()) {
                 .full => return,
@@ -100,24 +164,17 @@ pub const Player = struct {
                     return self.closeFile();
                 },
             }
-            const count = @min(samples.len, self.info.frames() - self.frame);
             // The pipe stays open: its other end tells whether the player still runs.
-            if (count == 0) return;
-            const frame_size = 2 * @as(usize, self.info.channels);
-            const wanted = bytes[0 .. count * frame_size];
-            const got = file.readPositionalAll(self.output.io, wanted, self.info.data_start + self.frame * frame_size) catch 0;
-            // A file cut short while it plays: silence for the rest.
-            @memset(wanted[got..], 0);
-            const piece: wav.Info = .{ .rate = self.info.rate, .channels = self.info.channels, .data_start = 0, .data_size = wanted.len };
-            for (samples[0..count], 0..) |*sample, index| sample.* = piece.sample(wanted, index);
-            self.output.write(samples[0..count]);
-            self.frame += count;
+            if (self.all_sent) return;
+            const piece = source.next(&samples);
+            self.all_sent = piece.len == 0;
+            self.output.write(piece);
         }
     }
 
     /// The recording has ended: the player plays what it still has, lets go of the sound and ends.
     pub fn finish(self: *Player) void {
-        if (self.file == null) return;
+        if (self.source == null) return;
         self.closeFile();
         if (self.output.command) |*command| command.closeInput();
     }
@@ -135,13 +192,13 @@ pub const Player = struct {
             self.problem = "The recording can't be read.";
             return;
         };
-        self.output.rate = self.info.rate;
+        self.output.rate = self.source.?.info.rate;
         self.output.open();
         self.problem = self.output.problem;
         if (self.output.kind() == .stream) return self.feed();
         self.closeFile();
         if (self.output.kind() != .clip) return;
-        writeClip(io, folder, name, from_ms) catch {
+        writeClip(io, folder, name, from_ms, self.manner) catch {
             self.problem = "The clip to play can't be saved.";
             return;
         };
@@ -183,7 +240,7 @@ test "a recording is streamed from the time asked for, and the player gets all o
     var length: usize = 0;
     for (0..2000) |_| {
         player.feed();
-        if (player.frame == player.info.frames()) player.finish();
+        if (player.all_sent) player.finish();
         length += player.output.command.?.read(heard[length..]) catch break;
         io.sleep(.fromMilliseconds(1), .awake) catch {};
     }
@@ -201,7 +258,7 @@ test "a player that reads nothing never stops the screen, and one that ends says
     var stuck = try startScript(&directory, "sleep 20");
     // This would wait for the 20 seconds if it wrote into a full pipe.
     for (0..5) |_| stuck.feed();
-    try std.testing.expect(stuck.frame < stuck.info.frames());
+    try std.testing.expect(!stuck.all_sent);
     try std.testing.expectEqual(null, stuck.problem);
     stuck.stop();
     // As aplay does when the sound device is busy.
@@ -229,7 +286,7 @@ test "the clip starts at the time asked for" {
     try take.append(&samples);
     var name: [recordings.max_name]u8 = undefined;
     _ = try take.save(&name);
-    try writeClip(io, directory.dir, "count", 1500);
+    try writeClip(io, directory.dir, "count", 1500, .{});
     const info = recordings.readInfo(io, directory.dir, clip_name).?;
     try std.testing.expectEqual(recordings.rate / 2, info.frames());
     var first: [2]u8 = undefined;
@@ -238,8 +295,19 @@ test "the clip starts at the time asked for" {
     _ = try clip.readPositionalAll(io, &first, info.data_start);
     try std.testing.expectEqual(24, std.mem.readInt(i16, &first, .little));
     // Past the end, the clip is empty but valid.
-    try writeClip(io, directory.dir, "count", 60_000);
+    try writeClip(io, directory.dir, "count", 60_000, .{});
     try std.testing.expectEqual(0, recordings.readInfo(io, directory.dir, clip_name).?.frames());
+    // Twice as fast takes half as long, and louder stops at full scale.
+    try writeClip(io, directory.dir, "count", 0, .{ .percent = 200, .gain = 2000 });
+    const faster = recordings.readInfo(io, directory.dir, clip_name).?;
+    try std.testing.expectEqual(recordings.rate, faster.frames());
+    var last: [2]u8 = undefined;
+    const loud = try directory.dir.openFile(io, clip_name, .{});
+    defer loud.close(io);
+    _ = try loud.readPositionalAll(io, &last, faster.data_start + faster.data_size - 2 * 400);
+    try std.testing.expectEqual(32767, std.mem.readInt(i16, &last, .little));
+    // The recording is as it was.
+    try std.testing.expectEqual(2 * recordings.rate, recordings.readInfo(io, directory.dir, "count.wav").?.frames());
 }
 
 test "none plays silently, and a missing player says so" {

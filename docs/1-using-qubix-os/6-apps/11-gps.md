@@ -11,9 +11,9 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 | Key | What It Does |
 | --- | --- |
-| **Enter** | Start recording, or stop and save. After a failed save, try again. |
+| **Enter** | Start recording, or stop and save. After a failed save, or without a receiver, try again. |
 | **D** | Discard a track that couldn't be saved. GPS asks first. |
-| **Z C** | Turn the page: motion, position or trip. |
+| **Z C** | Turn the page: motion, position, trip or receiver. |
 | **Esc** | Stop and save a recording. Otherwise, leave GPS. |
 
 ## How To
@@ -22,10 +22,18 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 1. Turn the device off. Plug in the LoRa cap with its antenna, or connect a GPS unit to the Grove port. Use only one of them.
 2. Turn the device on and open GPS. It turns the power of the receiver on by itself.
-3. Go outside, or to a window. Wait until `Fix` stands at the top: the position is known now.
+3. Go outside, or to a window. Wait until `3D Fix` or `Fix` stands at the top: the position is known now. With `2D Fix` it is known too, but
+   the altitude can be far off.
 4. Press **C** for the position.
 
 `Sat 8/12` means that 12 satellites are in view and 8 of them are used.
+
+### See How Good the Fix Is
+
+Press **Z** on the first page for the receiver. PDOP, HDOP and VDOP say how well the satellites are spread over the sky, and lower is better. HDOP is
+for the position, VDOP for the altitude, and PDOP for both. Below 2 is good, and above 5 is poor. Wait, or go where you see more of the sky.
+
+`Damaged` counts the lines of the receiver that couldn't be read. When it keeps rising, the cap or the cable doesn't sit firmly.
 
 ### Record a Way
 
@@ -47,14 +55,18 @@ it away: that is often your home.
 | --- | --- |
 | `Waiting for a Fix` | The receiver works, but doesn't know the position yet. Go outside. |
 | `The GPS says nothing.` or `No data. Is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
-| `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. |
+| `The GPS can't be read.` | A GPS unit has to send at 115200 baud. Use only the cap or only the unit. |
+| `The port isn't free.` | Run `sudo raspi-config` in Terminal. In Interface Options, Serial Port, say no to the login shell and yes to the hardware. Then restart. |
+| `Another app reads the GPS.` | Quit the other app in the App Switcher, such as the official GPS app. Then press **Enter** in GPS. |
+| `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. Then press **Enter** in GPS. |
 | `There is no GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
 | `There are no points to save.` | There was no fix while you recorded. |
 | `Not saved.` and a reason | The track is still there, and `Unsaved` stands at the top. Make room or repair the folder `~/tracks`, and press **Enter**. |
 | `A track waits.` and a reason | A track of an earlier run still can't be saved. Remove the reason and open GPS again. |
 | `This track can't be kept.` | There is no room for it anywhere. Choose **Keep**, make room, and press **Enter**. |
 
-`/usr/lib/qubix/qubix-gps --check` in Terminal listens for five seconds and says what it finds, without your position.
+`/usr/lib/qubix/qubix-gps --check` in Terminal listens for five seconds and says what it finds, without your position. Quit GPS
+first, as only one program can read the receiver.
 
 ## Good to Know
 

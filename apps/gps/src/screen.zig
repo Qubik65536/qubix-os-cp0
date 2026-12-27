@@ -1,5 +1,5 @@
 //! The GPS screen: the recording state above, the trail and its distance on the left, and one of
-//! three pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
+//! four pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
 //! A recording that stops, by Enter or Esc, is saved as a GPX file in ~/tracks. Esc while
 //! recording stays on the screen, so its notification shows; the next Esc quits.
 //!
@@ -16,12 +16,14 @@ const Page = enum {
     motion,
     position,
     trip,
+    receiver,
 
     fn title(self: Page) []const u8 {
         return switch (self) {
             .motion => "GPS / Motion",
             .position => "GPS / Position",
             .trip => "GPS / Trip",
+            .receiver => "GPS / Receiver",
         };
     }
 };
@@ -39,6 +41,10 @@ pub const Source = union(enum) {
 /// another speed, and what it last said no longer holds.
 const silent_after_ms = 5000;
 const silent_text = "No data. Is it on?";
+
+/// A port without a receiver may give a few stray bytes. A receiver sends hundreds each second,
+/// so more than this without a sentence is something that can't be read.
+const stray_bytes = 64;
 
 /// The most reads from a device in one tick. A tick's worth of sentences takes far fewer.
 const max_reads = 64;
@@ -90,6 +96,11 @@ fn writeMetres(metres: ?f64, buffer: []u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.0} m", .{metres orelse return "--"}) catch unreachable;
 }
 
+/// PDOP, HDOP and VDOP: how well the satellites are spread, and lower is better.
+fn writeSpread(value: ?f64, buffer: []u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{d:.1}", .{value orelse return "--"}) catch unreachable;
+}
+
 fn writeAngle(value: f64, positive: u8, negative: u8, buffer: []u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.5}{c}", .{ @abs(value), if (value < 0) negative else positive }) catch unreachable;
 }
@@ -109,10 +120,20 @@ pub const Gps = struct {
     source: Source = .none,
     /// Why there is no receiver, for the screen, when more is known than that.
     problem: ?[]const u8 = null,
+    /// Opens the receiver and sets the source or the problem. Enter calls it again when there is
+    /// no receiver. Null where no receiver is looked for.
+    connect: ?*const fn (gps: *Gps) void = null,
     /// The port that is read, for the message when nothing arrives on it.
     port: []const u8 = "",
+    /// The system writes its own messages to the port.
+    is_console: bool = false,
     /// A sentence has arrived from the device.
     was_heard: bool = false,
+    /// Bytes from the device, whether they can be read or not.
+    received: usize = 0,
+    /// Sentences that could be read, and lines after the first of them that couldn't.
+    sentences: u32 = 0,
+    damaged: u32 = 0,
     reading: nmea.Reading = .{},
     track: Track = .{},
     recording: bool = false,
@@ -161,18 +182,24 @@ pub const Gps = struct {
         } });
     }
 
-    /// One sentence. GGA ends a second, so the point goes into the track then.
+    /// One sentence. The point goes into the track once both RMC and GGA of its moment are there.
     fn take(self: *Gps, line: []const u8) void {
+        if (std.mem.trim(u8, line, " \r").len == 0) return;
         const kind = nmea.apply(line, &self.reading);
-        if (kind != .invalid) {
-            self.silent_ms = 0;
-            self.was_heard = true;
+        if (kind == .invalid) {
+            // The first line was cut in two when the port was opened, and is no damage.
+            if (self.was_heard) self.damaged +|= 1;
+            return;
         }
-        if (kind != .gga) return;
+        self.silent_ms = 0;
+        self.was_heard = true;
+        self.sentences +|= 1;
+        if (kind != .rmc and kind != .gga) return;
+        const reading = self.reading;
+        if (!reading.has_fix and self.recording) self.track.lose();
+        if (!reading.isWhole()) return;
         self.keepFix();
         if (!self.recording) return;
-        const reading = self.reading;
-        if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
         const time = reading.time orelse .{ 0, 0, 0 };
         const seconds = @as(f64, @floatFromInt(time[0])) * 3600 + @as(f64, @floatFromInt(time[1])) * 60 + @as(f64, @floatFromInt(time[2]));
         const utc_s: ?i64 = if (reading.date != null and reading.time != null) gpx.utcSeconds(reading.date.?, reading.time.?) else null;
@@ -210,6 +237,7 @@ pub const Gps = struct {
             const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = file, .data = &.{self.pending[self.pending_len..]} } }, timeout) catch return;
             const length = result.file_read_streaming catch return;
             if (length == 0) return;
+            self.received +|= length;
             self.pending_len += length;
             while (std.mem.indexOfScalar(u8, self.pending[0..self.pending_len], '\n')) |end| {
                 self.take(self.pending[0..end]);
@@ -226,6 +254,24 @@ pub const Gps = struct {
     /// Nothing has come from the port since the app opened it, so there may be no receiver.
     fn hearsNothing(self: *const Gps) bool {
         return self.port.len > 0 and self.isSilent() and !self.was_heard and !self.recording and !self.unsaved;
+    }
+
+    /// Nothing has a receiver, so Enter looks for one instead of recording.
+    fn needsReceiver(self: *const Gps) bool {
+        return self.source == .none or self.hearsNothing();
+    }
+
+    /// Looks for the receiver again, such as once its power is on.
+    fn tryAgain(self: *Gps) void {
+        const connect = self.connect orelse return;
+        if (self.source == .device) self.source.device.close(self.io);
+        self.source = .none;
+        self.problem = null;
+        self.reading = .{};
+        self.received = 0;
+        self.pending_len = 0;
+        self.silent_ms = 0;
+        connect(self);
     }
 
     /// One tick of a device: what it sent, or the end of the fix once it has been silent.
@@ -347,6 +393,10 @@ pub const Gps = struct {
             self.ask(true);
             return .none;
         }
+        if (event.is(.enter) and self.needsReceiver()) {
+            if (!event.repeat) self.tryAgain();
+            return .none;
+        }
         // Held, Enter would start and stop again and again, and save a file each time.
         if (event.is(.enter) and !event.repeat) {
             if (self.recording) self.stopRecording() else if (self.unsaved) self.save() else self.startRecording();
@@ -355,8 +405,9 @@ pub const Gps = struct {
         const left = event.is(.left) or (event.key == .character and event.key.character == 'z');
         const right = event.is(.right) or (event.key == .character and event.key.character == 'c');
         const pages = std.enums.values(Page).len;
-        if (left) self.page = @fromBackingInt(@intCast((@backingInt(self.page) + pages - 1) % pages));
-        if (right) self.page = @fromBackingInt(@intCast((@backingInt(self.page) + 1) % pages));
+        const page: usize = @backingInt(self.page);
+        if (left) self.page = @fromBackingInt(@intCast((page + pages - 1) % pages));
+        if (right) self.page = @fromBackingInt(@intCast((page + 1) % pages));
         return .none;
     }
 
@@ -389,6 +440,15 @@ pub const Gps = struct {
         return ui.print("{d:0>2}:{d:0>2}", .{ seconds / 60, seconds % 60 });
     }
 
+    /// A fix with only two dimensions has no height that can be relied on.
+    fn fixName(self: *const Gps) []const u8 {
+        return switch (self.reading.dimensions orelse 0) {
+            2 => "2D Fix",
+            3 => "3D Fix",
+            else => "Fix",
+        };
+    }
+
     /// The recording state, elapsed time, fix and satellites, on one line above the rest.
     fn statusRow(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
         const fix = self.reading.has_fix;
@@ -398,7 +458,7 @@ pub const Gps = struct {
         return ui.row().gap(.large).paddingX(.small).children(.{
             ui.text(state).width(state_width).color(if (self.recording or self.unsaved) .highlight else .text),
             ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
-            ui.text(if (fix) "Fix" else if (self.isSilent()) "No Data" else "No Fix").color(if (fix) .name else .highlight),
+            ui.text(if (fix) self.fixName() else if (self.isSilent()) "No Data" else "No Fix").color(if (fix) .name else .highlight),
             ui.spacer(),
             ui.text(satellites),
         });
@@ -422,7 +482,7 @@ pub const Gps = struct {
                 .{ "Lon", if (reading.longitude) |value| writeAngle(value, 'E', 'W', &buffers[1]) else "--" },
                 .{ "Alt", writeMetres(reading.altitude, &buffers[2]) },
                 .{ "Course", if (reading.course) |course| std.fmt.bufPrint(&buffers[3], "{d:.0} deg", .{course}) catch unreachable else "--" },
-                .{ "HDOP", if (reading.hdop) |hdop| std.fmt.bufPrint(&buffers[4], "{d:.1}", .{hdop}) catch unreachable else "--" },
+                .{ "HDOP", writeSpread(reading.hdop, &buffers[4]) },
                 .{ "UTC", if (reading.time) |time| std.fmt.bufPrint(&buffers[5], "{d:0>2}:{d:0>2}:{d:0>2}", .{ time[0], time[1], time[2] }) catch unreachable else "--" },
             },
             .trip => .{
@@ -432,6 +492,14 @@ pub const Gps = struct {
                 .{ "Loss", writeMetres(if (track.count > 0) track.loss else null, &buffers[3]) },
                 .{ "Points", std.fmt.bufPrint(&buffers[4], "{d}", .{track.count}) catch unreachable },
                 .{ "Gaps", std.fmt.bufPrint(&buffers[5], "{d}", .{track.gaps}) catch unreachable },
+            },
+            .receiver => .{
+                .{ "PDOP", writeSpread(reading.pdop, &buffers[0]) },
+                .{ "HDOP", writeSpread(reading.hdop, &buffers[1]) },
+                .{ "VDOP", writeSpread(reading.vdop, &buffers[2]) },
+                .{ "Date", if (reading.date) |date| (kit.Date{ .year = date[0], .month = @intCast(date[1]), .day = @intCast(date[2]) }).print(buffers[3][0..12]) else "--" },
+                .{ "Sentences", std.fmt.bufPrint(&buffers[4], "{d}", .{self.sentences}) catch unreachable },
+                .{ "Damaged", std.fmt.bufPrint(&buffers[5], "{d}", .{self.damaged}) catch unreachable },
             },
         };
         // The buffers end with this call: the values the frame shows are copies.
@@ -447,16 +515,21 @@ pub const Gps = struct {
         return column;
     }
 
+    /// What is wrong with a port that gives no sentence, and what to do.
+    fn silence(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
+        if (self.is_console) return ui.emptyState("The port isn't free.", .{ .detail = ui.print("The system writes to {s}. Turn off the login shell of the serial port in sudo raspi-config, but keep the port on.", .{self.port}) });
+        if (self.received > stray_bytes) return ui.emptyState("The GPS can't be read.", .{ .detail = ui.print("What comes from {s} is no GPS data. A GPS unit has to send at 115200 baud. Use it or the LoRa cap, not both.", .{self.port}) });
+        return ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing comes from {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) });
+    }
+
     pub fn view(self: *const Gps, ui: *kit.Ui) void {
         ui.title(self.page.title());
         if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
-        if (self.source == .none) {
+        if (self.needsReceiver()) {
+            if (self.connect != null) ui.hint("Ent", "Try Again");
             ui.hint("Esc", "Back");
+            if (self.source != .none) return ui.add(self.silence(ui));
             return ui.add(ui.emptyState("There is no GPS.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }));
-        }
-        if (self.hearsNothing()) {
-            ui.hint("Esc", "Back");
-            return ui.add(ui.emptyState("The GPS says nothing.", .{ .detail = ui.print("Nothing comes from {s}. Turn the device off to plug in the LoRa cap, or use a GPS unit in the Grove port, not both.", .{self.port}) }));
         }
         if (self.question) |*question| {
             ui.confirmation(question);
@@ -550,6 +623,17 @@ var test_gps: Gps = undefined;
 
 fn press(gps: *Gps, key: @FieldType(kit.KeyEvent, "key")) void {
     _ = gps.handleKey(.{ .key = key, .down = true });
+}
+
+fn noticeOf(gps: *const Gps) []const u8 {
+    return if (gps.notice_left_ms > 0) gps.notice[0..gps.notice_len] else "";
+}
+
+fn renderBoth(gps: *const Gps) void {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        gps.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
 }
 
 test "a recorded walk has its distance, gap and statistics" {
@@ -652,6 +736,121 @@ test "a receiver that falls silent loses its fix, and the track gets a gap" {
     try std.testing.expectEqual(2, gps.track.count);
 }
 
+/// A folder with a file in place of the serial port, and what the receiver sent in it.
+const Port = struct {
+    directory: std.testing.TmpDir,
+    name: [8]u8 = undefined,
+    count: u8 = 0,
+
+    fn start(self: *Port, gps: *Gps, text: []const u8) !void {
+        self.* = .{ .directory = std.testing.tmpDir(.{}) };
+        gps.* = .{ .io = std.testing.io, .port = "/dev/serial0", .connect = connectTest };
+        try self.send(gps, text);
+    }
+
+    /// Puts what comes next in place of what was read.
+    fn send(self: *Port, gps: *Gps, text: []const u8) !void {
+        self.end(gps);
+        self.count += 1;
+        const name = try std.fmt.bufPrint(&self.name, "port-{d}", .{self.count});
+        try self.directory.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = text });
+        gps.source = .{ .device = try self.directory.dir.openFile(std.testing.io, name, .{}) };
+    }
+
+    fn end(_: *Port, gps: *Gps) void {
+        if (gps.source == .device) gps.source.device.close(std.testing.io);
+        gps.source = .none;
+    }
+};
+
+var test_connections: usize = 0;
+
+/// The receiver is there at the second try.
+fn connectTest(gps: *Gps) void {
+    test_connections += 1;
+    if (test_connections < 2) gps.problem = "The receiver has no power." else gps.source = .{ .replay = .{ .text = sample } };
+}
+
+test "a receiver that sends GGA before RMC gives points of one moment" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    var port: Port = undefined;
+    try port.start(gps, "$GPGGA,120000.00,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,*5D\r\n" ++
+        "$GPRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A*52\r\n" ++
+        "$GPGGA,120002.00,0000.0066,N,00000.0073,E,1,08,0.9,120.1,M,0.0,M,,*5A\r\n" ++
+        "$GPRMC,120002.00,A,0000.0066,N,00000.0073,E,2.68,65.3,191226,,,A*58\r\n");
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.recording = true;
+    gps.tick(250);
+    try std.testing.expectEqual(2, gps.track.count);
+    const last = gps.track.fixes[1];
+    try std.testing.expectEqual(120.1, last.altitude.?);
+    try std.testing.expectApproxEqAbs(0.0066 / 60.0, last.latitude, 1e-12);
+    try std.testing.expectEqual(gpx.utcSeconds(.{ 2026, 12, 19 }, .{ 12, 0, 2 }), last.utc_s.?);
+    // The fix is lost before a third point, and the second one stays.
+    try port.send(gps, "$GPRMC,120100.00,V,,,,,,,191226,,,N*70\r\n");
+    gps.tick(250);
+    try std.testing.expectEqual(2, gps.track.count);
+    try std.testing.expectEqual(1, gps.track.gaps);
+}
+
+test "lines that can't be read are counted after the first good one" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    var port: Port = undefined;
+    try port.start(gps, "08,0.9,120.0*00\r\n\r\n$GPGSV,1,1,12*7A\r\n$GPGSV,1,1,12*7B\r\n$GPGSV,1,1,12*7A\r\n");
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.tick(250);
+    try std.testing.expectEqual(2, gps.sentences);
+    try std.testing.expectEqual(1, gps.damaged);
+    gps.page = .receiver;
+    renderBoth(gps);
+}
+
+test "data that can't be read isn't silence, and a few stray bytes are" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    var port: Port = undefined;
+    try port.start(gps, "\x00\xFF");
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.tick(silent_after_ms);
+    try std.testing.expect(gps.hearsNothing() and gps.received <= stray_bytes);
+    renderBoth(gps);
+    var noise: [400]u8 = @splat(0xF8);
+    noise[100] = '\n';
+    try port.send(gps, &noise);
+    gps.tick(250);
+    try std.testing.expect(gps.hearsNothing() and gps.received > stray_bytes);
+    renderBoth(gps);
+    gps.is_console = true;
+    renderBoth(gps);
+}
+
+test "Enter looks for a missing receiver again, and records nothing" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const gps = &test_gps;
+    test_connections = 0;
+    var port: Port = undefined;
+    try port.start(gps, "");
+    defer port.directory.cleanup();
+    defer port.end(gps);
+    gps.tick(silent_after_ms);
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.source == .none and !gps.recording);
+    try std.testing.expectEqualStrings("The receiver has no power.", gps.problem.?);
+    renderBoth(gps);
+    // Held, it tries only once.
+    _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    try std.testing.expectEqual(1, test_connections);
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.source == .replay and gps.problem == null and !gps.recording);
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(gps.recording);
+}
+
 test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     const io = std.testing.io;
     var home = std.testing.tmpDir(.{});
@@ -686,17 +885,6 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     try std.testing.expect(!gps.recording);
     try std.testing.expect(gps.notice_left_ms > 0);
     try std.testing.expectEqualStrings("Not saved. There is no home folder.", gps.notice[0..gps.notice_len]);
-}
-
-fn noticeOf(gps: *const Gps) []const u8 {
-    return if (gps.notice_left_ms > 0) gps.notice[0..gps.notice_len] else "";
-}
-
-fn renderBoth(gps: *const Gps) void {
-    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
-        const theme = name.load();
-        gps.render(&test_canvas, .{ .theme = &theme, .status = .{} });
-    }
 }
 
 /// GPS in a home folder where ~/tracks is a file, so that no track can be saved.
@@ -895,7 +1083,7 @@ test "pages turn both ways, and every screen renders in both themes" {
     }
     var pages: Gps = .{ .io = std.testing.io };
     press(&pages, .{ .character = 'z' });
-    try std.testing.expectEqual(Page.trip, pages.page);
+    try std.testing.expectEqual(Page.receiver, pages.page);
     press(&pages, .{ .character = 'c' });
     try std.testing.expectEqual(Page.motion, pages.page);
     try std.testing.expectEqual(null, pages.tickInterval());

@@ -1,6 +1,7 @@
 //! The ST25R3916 NFC chip of the CC1101 cap, as a reader of NFC-A tags of type 2, such as NTAG213,
-//! and as a tag of type 4 that a phone reads. The reader was tried with a cap. The tag was not yet:
-//! the tests stand in for the chip and the phone.
+//! and as a tag of type 4 that a phone reads. Of other cards, also FeliCa ones, it finds the kind and
+//! the ID. The reader was tried with a cap. The tag and FeliCa were not yet: the tests stand in for
+//! the chip, the cards and the phone.
 //!
 //! The chip is on SPI0 with chip select 2, GPIO22, which needs an overlay (see `need`), in SPI
 //! mode 1. It frames the bits, adds and checks the CRC and keeps the times. The driver puts a
@@ -117,6 +118,28 @@ const other_field_near = 0x40;
 const answer_to_request = [2]u8{ 0x04, 0x00 };
 const select_acknowledge = 0x20;
 
+/// How the chip talks to tags of a technology: its mode, its bit rate, the filters and gain of the
+/// receiver, and the two registers of the correlator in the second bank.
+const Profile = struct {
+    mode: u8,
+    bit_rate: u8,
+    receiver: [4]u8,
+    correlator: [2]u8,
+
+    fn of(technology: Technology) Profile {
+        return switch (technology) {
+            .nfc_a => .{ .mode = 0x08, .bit_rate = 0x00, .receiver = .{ 0x08, 0x2D, 0xD8, 0x22 }, .correlator = .{ 0x47, 0x00 } },
+            .nfc_f => .{ .mode = 0x1C, .bit_rate = 0x11, .receiver = .{ 0x13, 0x3D, 0x00, 0x00 }, .correlator = .{ 0x54, 0x00 } },
+        };
+    }
+};
+
+/// Asks the FeliCa cards of every system for their ID, each in one of four time slots. The chip puts
+/// the length before it.
+const felica_request = [5]u8{ 0x00, 0xFF, 0xFF, 0x00, 0x03 };
+/// The answer: its length, a 1, the ID of eight bytes, and eight more that say what the card can do.
+const felica_answer_len = 18;
+
 /// In `iso14443a`: a bit-wise anticollision frame.
 const anticollision = 0x01;
 /// In `iso14443a`: don't check the parity, as a tag's four-bit answer has none.
@@ -152,6 +175,8 @@ const timer_steps_per_ms = 212;
 const acknowledge = 0x0A;
 /// Looks without the tag before it counts as gone, as a hand moves it.
 const misses_allowed = 2;
+/// Looks in a row at which answers collided before there is more than one tag. Noise can do it once.
+const collisions_needed = 2;
 
 /// How often the driver looks at the chip while it is a tag. A phone turns its field on 5 ms before
 /// its first call, and after the call it wants its first answer within 5 ms.
@@ -192,15 +217,43 @@ const Uid = struct {
     bytes: [10]u8 = undefined,
     len: usize = 0,
 
-    fn slice(self: *const Uid) []const u8 {
+    pub fn slice(self: *const Uid) []const u8 {
         return self.bytes[0..self.len];
     }
 };
 
-const Tag = struct {
+/// The kinds of tags and cards, as far as their first answers tell.
+pub const Kind = enum {
+    /// NTAG and MIFARE Ultralight, the only ones that NFC reads and writes.
+    type2,
+    classic_mini,
+    classic_1k,
+    classic_4k,
+    /// It runs programs, as bank cards and phones do.
+    iso14443_4,
+    felica,
+    other,
+};
+
+/// How a tag talks. NFC-F is the one of FeliCa.
+const Technology = enum { nfc_a, nfc_f };
+
+pub const Tag = struct {
     uid: Uid = .{},
-    /// What the tag can do: 0 is type 2.
+    /// What a tag of NFC-A can do: 0 is type 2.
     sak: u8 = 0,
+    technology: Technology = .nfc_a,
+
+    pub fn kind(self: *const Tag) Kind {
+        if (self.technology == .nfc_f) return .felica;
+        return switch (self.sak) {
+            0x00 => .type2,
+            0x09 => .classic_mini,
+            0x08, 0x28, 0x88 => .classic_1k,
+            0x18, 0x38 => .classic_4k,
+            else => if (self.sak & 0x20 != 0) .iso14443_4 else .other,
+        };
+    }
 };
 
 pub const Change = enum { arrived, left };
@@ -235,6 +288,12 @@ fn DeviceOn(comptime Bus: type) type {
         supply: u8 = 0,
         tag: ?Tag = null,
         misses: u8 = 0,
+        /// What the chip is set up for.
+        technology: Technology = .nfc_a,
+        /// The next look without a tag of NFC-A is also for a FeliCa card.
+        is_felica_next: bool = false,
+        /// Looks in a row at which several tags answered at once.
+        collisions: u8 = 0,
         listener: Listener = .{},
 
         fn readRegisters(self: *Self, first: Register, out: []u8) !void {
@@ -297,6 +356,18 @@ fn DeviceOn(comptime Bus: type) type {
             return error.NotFound;
         }
 
+        /// Sets the chip up for tags of a technology. The field stays as it is, so a card doesn't have
+        /// to start anew.
+        fn use(self: *Self, technology: Technology) !void {
+            const profile: Profile = .of(technology);
+            try self.command(.stop_all);
+            try self.writeRegisters(.mode, &.{profile.mode});
+            try self.writeRegisters(.bit_rate, &.{profile.bit_rate});
+            try self.writeRegisters(.receiver, &profile.receiver);
+            for (profile.correlator, 0x0C..) |value, address| try self.writeSecond(@intCast(address), value);
+            self.technology = technology;
+        }
+
         /// Starts the chip and its crystal, with the field off.
         pub fn start(self: *Self) !void {
             try self.command(.stop_all);
@@ -321,11 +392,9 @@ fn DeviceOn(comptime Bus: type) type {
             self.supply = try self.read1(.supply);
             try self.command(.adjust_regulators);
             self.bus.sleep(5000);
-            // NFC-A at 106 kbit/s, and the receiver's filters and gain for it.
-            try self.writeRegisters(.mode, &.{0x08});
-            try self.writeRegisters(.bit_rate, &.{0x00});
-            try self.writeRegisters(.receiver, &.{ 0x08, 0x2D, 0xD8, 0x22 });
-            for ([_][2]u8{ .{ 0x0C, 0x47 }, .{ 0x0D, 0x00 }, .{ 0x30, 0x40 }, .{ 0x31, 0x03 }, .{ 0x32, 0x40 }, .{ 0x33, 0x03 } }) |pair| {
+            try self.use(.nfc_a);
+            // The shape of the field where its modulation begins and ends.
+            for ([_][2]u8{ .{ 0x30, 0x40 }, .{ 0x31, 0x03 }, .{ 0x32, 0x40 }, .{ 0x33, 0x03 } }) |pair| {
                 try self.writeSecond(pair[0], pair[1]);
             }
         }
@@ -344,7 +413,7 @@ fn DeviceOn(comptime Bus: type) type {
             try self.writeRegisters(.operation_control, &.{control | operation.receiver});
         }
 
-        const Frame = enum { short, anticollision, standard, write };
+        const Frame = enum { short, anticollision, standard, write, felica };
 
         /// Sends a frame and reads the answer. None when nothing answers in time.
         fn transceive(self: *Self, frame: Frame, sent: []const u8, out: []u8, longest_ms: u16) !?[]u8 {
@@ -356,10 +425,10 @@ fn DeviceOn(comptime Bus: type) type {
             try self.writeRegisters(.iso14443a, &.{switch (frame) {
                 .anticollision => anticollision,
                 .write => no_parity_check,
-                .short, .standard => 0,
+                .short, .standard, .felica => 0,
             }});
-            // Only the answers to standard frames end with a CRC.
-            try self.writeRegisters(.auxiliary, &.{if (frame == .standard) 0 else no_crc_check});
+            // Only the answers to these frames end with a CRC.
+            try self.writeRegisters(.auxiliary, &.{if (frame == .standard or frame == .felica) 0 else no_crc_check});
             _ = try self.interrupts();
             try self.command(.clear_fifo);
             if (sent.len > 0) {
@@ -374,7 +443,7 @@ fn DeviceOn(comptime Bus: type) type {
             try self.command(switch (frame) {
                 .short => .transmit_wupa,
                 .anticollision => .transmit_without_crc,
-                .standard, .write => .transmit_with_crc,
+                .standard, .write, .felica => .transmit_with_crc,
             });
             // The four bits that answer a write can count as a broken byte. They say themselves
             // whether it worked, and the page is read back later.
@@ -382,11 +451,15 @@ fn DeviceOn(comptime Bus: type) type {
             const seen = try self.waitFor(interrupt.receive_end | interrupt.collision | interrupt.no_response | errors, longest_ms + 3);
             if (seen & interrupt.collision != 0) return error.Collision;
             if (seen & errors != 0) return error.BadAnswer;
-            if (seen & interrupt.receive_end == 0) return null;
+            if (seen & interrupt.receive_end == 0) {
+                // The chip may not say when a FeliCa answer ends. Then it is in the FIFO all the same.
+                if (frame != .felica or seen & interrupt.no_response != 0) return null;
+            }
             var status: [2]u8 = undefined;
             try self.readRegisters(.fifo_status, &status);
             const waiting = @as(usize, status[0]) | @as(usize, status[1] & 0xC0) << 2;
             const count = @min(waiting, out.len);
+            if (frame == .felica and count < out.len) return null;
             if (count == 0) return error.BadAnswer;
             var bytes: [20]u8 = @splat(0);
             bytes[0] = read_fifo;
@@ -420,6 +493,48 @@ fn DeviceOn(comptime Bus: type) type {
             return error.BadAnswer;
         }
 
+        /// The ID of a FeliCa card, once the chip is set up for them.
+        fn pollFelica(self: *Self) !?Tag {
+            var buffer: [felica_answer_len]u8 = undefined;
+            // The last slot begins 6 ms after the request.
+            const answer = try self.transceive(.felica, &felica_request, &buffer, 10) orelse return null;
+            if (answer[0] < felica_answer_len or answer[1] != 0x01) return error.BadAnswer;
+            var tag: Tag = .{ .technology = .nfc_f };
+            tag.uid.len = 8;
+            @memcpy(tag.uid.bytes[0..8], answer[2..10]);
+            return tag;
+        }
+
+        /// Looks for any tag. One of NFC-A comes first, as it may have a message. A phone can be both.
+        fn find(self: *Self) !?Tag {
+            if (self.technology != .nfc_a) try self.use(.nfc_a);
+            if (try self.select()) |tag| return tag;
+            defer self.is_felica_next = !self.is_felica_next;
+            if (!self.is_felica_next) return null;
+            try self.use(.nfc_f);
+            return self.pollFelica();
+        }
+
+        /// The tag that answers now. An answer that got lost is no error, as the next look asks again.
+        fn look(self: *Self) ?Tag {
+            const found = if (self.tag) |*tag| switch (tag.technology) {
+                .nfc_a => self.select(),
+                .nfc_f => self.pollFelica(),
+            } else self.find();
+            const tag = found catch |err| {
+                std.log.debug("nfc: {t}", .{err});
+                self.collisions = if (err == error.Collision) self.collisions +| 1 else 0;
+                return null;
+            };
+            self.collisions = 0;
+            return tag;
+        }
+
+        /// Several tags are in the field, and none was picked: nobody could tell which one it is.
+        pub fn hasSeveral(self: *const Self) bool {
+            return self.tag == null and self.collisions >= collisions_needed;
+        }
+
         /// Reads four pages.
         fn readPages(self: *Self, first: u8, out: *[16]u8) !void {
             const answer = try self.transceive(.standard, &.{ 0x30, first }, out, 8) orelse return error.TagLost;
@@ -428,22 +543,41 @@ fn DeviceOn(comptime Bus: type) type {
 
         /// Whether the tag from before is still the one that is selected.
         fn isStillThere(self: *Self, tag: *const Tag) bool {
-            if (tag.sak != 0 or tag.uid.len != 7) return false;
+            if (tag.kind() != .type2 or tag.uid.len != 7) return false;
             var pages: [16]u8 = undefined;
             self.readPages(0, &pages) catch return false;
             return std.mem.eql(u8, pages[0..3], tag.uid.bytes[0..3]) and std.mem.eql(u8, pages[4..8], tag.uid.bytes[3..7]);
         }
 
-        /// A tag that arrived or left since the last call. None while the device is a tag itself.
-        pub fn update(self: *Self) ?Change {
+        /// Whether the chip still has its field on and the settings of a reader.
+        fn isReader(self: *Self) !bool {
+            const wanted = operation.oscillator | operation.receiver | operation.transmitter;
+            if (try self.read1(.operation_control) & wanted != wanted) return false;
+            return try self.read1(.mode) == Profile.of(self.technology).mode;
+        }
+
+        /// The chip forgets its settings when its power fails for a moment, such as when the cap is
+        /// moved. It would never find a tag again, so it is started anew.
+        fn keepReader(self: *Self) !void {
+            // A single look can be disturbed, as the display is on the same bus.
+            for (0..3) |_| {
+                if (self.isReader() catch false) return;
+                self.bus.sleep(1000);
+            }
+            std.log.info("nfc: the chip lost its settings and starts again", .{});
+            try self.turnOn();
+        }
+
+        /// A tag that arrived or left since the last call. None while the device is a tag itself. After
+        /// an error the chip is off, until turnOn.
+        pub fn update(self: *Self) !?Change {
             if (self.listener.is_on) return null;
             if (self.tag) |*tag| {
                 if (self.isStillThere(tag)) {
                     self.misses = 0;
                     return null;
                 }
-                const found = self.select() catch null;
-                if (found) |other| {
+                if (self.look()) |other| {
                     if (std.mem.eql(u8, other.uid.slice(), tag.uid.slice())) {
                         self.misses = 0;
                         return null;
@@ -456,12 +590,12 @@ fn DeviceOn(comptime Bus: type) type {
                 self.tag = null;
                 return .left;
             }
-            const found = self.select() catch |err| {
-                std.log.debug("nfc: {t}", .{err});
+            const found = self.look() orelse {
+                try self.keepReader();
                 return null;
-            } orelse return null;
+            };
             self.tag = found;
-            std.log.info("nfc: a tag with an ID of {d} bytes, SAK 0x{X:0>2}", .{ found.uid.len, found.sak });
+            std.log.info("nfc: {t} with an ID of {d} bytes, SAK 0x{X:0>2}", .{ found.kind(), found.uid.len, found.sak });
             return .arrived;
         }
 
@@ -469,7 +603,7 @@ fn DeviceOn(comptime Bus: type) type {
         /// the lock bits after it.
         pub fn read(self: *Self, out: []u8) ![]u8 {
             const tag = if (self.tag) |*here| here else return error.TagLost;
-            if (tag.sak != 0) return error.Unreadable;
+            if (tag.kind() != .type2) return error.Unreadable;
             // Another tag of the same kind may have taken its place.
             if (!self.isStillThere(tag)) {
                 const again = try self.select() orelse return error.TagLost;
@@ -490,7 +624,8 @@ fn DeviceOn(comptime Bus: type) type {
         /// Writes a page of the tag that is selected. One that took its place isn't, and so
         /// doesn't answer.
         pub fn writePage(self: *Self, page: usize, bytes: [type2.page_size]u8) !void {
-            if (self.tag == null) return error.TagLost;
+            const tag = if (self.tag) |*here| here else return error.TagLost;
+            if (tag.kind() != .type2) return error.Refused;
             var answer: [1]u8 = undefined;
             const got = self.transceive(.write, &.{ 0xA2, @intCast(page), bytes[0], bytes[1], bytes[2], bytes[3] }, &answer, 12) catch return error.TagLost;
             if ((got orelse return error.TagLost)[0] & 0x0F != acknowledge) return error.Refused;
@@ -673,11 +808,14 @@ fn DeviceOn(comptime Bus: type) type {
             self.writeRegisters(.operation_control, &.{0}) catch {};
             self.tag = null;
             self.misses = 0;
+            self.collisions = 0;
         }
 
         /// Starts the chip again after turnOff, with its field on.
         pub fn turnOn(self: *Self) !void {
             errdefer self.turnOff();
+            // Without the cap every register can read as anything, also as another reader's field.
+            if (!isSt25r3916(try self.read1(.identity))) return error.NotFound;
             try self.start();
             try self.turnFieldOn();
         }
@@ -714,6 +852,14 @@ pub const FakeChip = struct {
     state: enum { idle, ready, half, selected } = .idle,
     writes: usize = 0,
     has_other_field: bool = false,
+    /// A second tag answers at the same time.
+    has_second_tag: bool = false,
+    /// A FeliCa card: its ID, and what it can do.
+    felica: ?[16]u8 = null,
+    /// The chip doesn't say that the answer of the FeliCa card has ended.
+    loses_end: bool = false,
+    /// The cap is off, and the bus reads zeros.
+    is_unplugged: bool = false,
     /// How many writes the tag takes until it has moved away.
     writes_left: ?usize = null,
     /// What the chip says of itself as a tag.
@@ -799,12 +945,25 @@ pub const FakeChip = struct {
         self.seen |= interrupt.no_response;
     }
 
+    /// What a FeliCa card says to a chip that has all the settings for it.
+    fn answerFelica(self: *FakeChip, sent: []const u8) void {
+        const card = self.felica orelse return self.silence();
+        const profile: Profile = .of(.nfc_f);
+        const is_set_up = self.register(.bit_rate).* == profile.bit_rate and
+            std.mem.eql(u8, self.registers[@backingInt(Register.receiver)..][0..4], &profile.receiver) and
+            std.mem.eql(u8, self.second[0x0C..0x0E], &profile.correlator);
+        if (!is_set_up or !std.mem.eql(u8, sent, &felica_request)) return self.silence();
+        self.answer(&([_]u8{ felica_answer_len, 0x01 } ++ card), true);
+        if (self.loses_end) self.seen &= ~interrupt.receive_end;
+    }
+
     fn transmit(self: *FakeChip, which: Command) void {
         const both = operation.receiver | operation.transmitter;
-        const memory = self.memory orelse return self.silence();
-        if (self.writes_left == 0) return self.silence();
         if (self.register(.operation_control).* & both != both) return self.silence();
         const sent = self.fifo[0..self.fifo_len];
+        if (self.register(.mode).* == Profile.of(.nfc_f).mode) return self.answerFelica(sent);
+        const memory = self.memory orelse return self.silence();
+        if (self.writes_left == 0) return self.silence();
         if (which == .transmit_wupa) {
             if (self.state != .idle) return self.silence();
             self.state = .ready;
@@ -813,6 +972,10 @@ pub const FakeChip = struct {
         if (sent.len >= 2 and (sent[0] == 0x93 or sent[0] == 0x95)) {
             const is_first = sent[0] == 0x93;
             const part: [4]u8 = if (is_first) .{ 0x88, self.uid[0], self.uid[1], self.uid[2] } else self.uid[3..7].*;
+            if (sent[1] == 0x20 and self.has_second_tag) {
+                self.seen |= interrupt.collision;
+                return;
+            }
             if (sent[1] == 0x20) return self.answer(&.{ part[0], part[1], part[2], part[3], part[0] ^ part[1] ^ part[2] ^ part[3] }, false);
             self.state = if (is_first) .half else .selected;
             return self.answer(&.{if (is_first) 0x04 else self.sak}, true);
@@ -890,6 +1053,7 @@ pub const FakeChip = struct {
             const first = bytes[0];
             const rest = bytes[1..];
             if (chip.is_broken) return error.Broken;
+            if (chip.is_unplugged) return @memset(bytes, 0);
             if (first == readCommand(@backingInt(Register.interrupts))) chip.movePhone();
             if (first == load_identity) {
                 chip.identity = rest[0..15].*;
@@ -932,11 +1096,11 @@ test "commands and the identity check" {
 test "a tag is found, read whole, written and lost" {
     var chip: FakeChip = .{};
     var device = try startFake(&chip);
-    try std.testing.expectEqual(null, device.update());
+    try std.testing.expectEqual(null, try device.update());
     var buffer: [type2.max_bytes]u8 = undefined;
     chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
-    try std.testing.expectEqual(Change.arrived, device.update().?);
-    try std.testing.expectEqual(null, device.update());
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+    try std.testing.expectEqual(null, try device.update());
     try std.testing.expectEqualSlices(u8, &chip.uid, device.tag.?.uid.slice());
     var out: [type2.max_bytes]u8 = undefined;
     const memory = try device.read(&out);
@@ -947,11 +1111,11 @@ test "a tag is found, read whole, written and lost" {
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4 }, chip.memory.?[20..24]);
     try std.testing.expectError(error.Refused, device.writePage(200, .{ 1, 2, 3, 4 }));
     // After a refusal the tag has to be called again, which the next look does.
-    try std.testing.expectEqual(null, device.update());
+    try std.testing.expectEqual(null, try device.update());
     _ = try device.read(&out);
     chip.memory = null;
-    for (0..misses_allowed) |_| try std.testing.expectEqual(null, device.update());
-    try std.testing.expectEqual(Change.left, device.update().?);
+    for (0..misses_allowed) |_| try std.testing.expectEqual(null, try device.update());
+    try std.testing.expectEqual(Change.left, (try device.update()).?);
     try std.testing.expectError(error.TagLost, device.read(&out));
 }
 
@@ -963,7 +1127,7 @@ test "a tag with reserved bytes in its data area is read to its end" {
     @memcpy(tag[0..3], chip.uid[0..3]);
     @memcpy(tag[4..8], chip.uid[3..7]);
     chip.memory = tag;
-    try std.testing.expectEqual(Change.arrived, device.update().?);
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
     var out: [type2.max_bytes]u8 = undefined;
     // The size in its CC alone would end eight bytes before.
     try std.testing.expectEqualSlices(u8, tag, try device.read(&out));
@@ -974,7 +1138,7 @@ test "a tag that takes the place of another gets nothing meant for it" {
     var device = try startFake(&chip);
     var buffer: [type2.max_bytes]u8 = undefined;
     chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
-    try std.testing.expectEqual(Change.arrived, device.update().?);
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
     chip.uid[6] = 0x77;
     chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
     chip.state = .idle;
@@ -982,8 +1146,8 @@ test "a tag that takes the place of another gets nothing meant for it" {
     try std.testing.expectEqual(0, chip.writes);
     var out: [type2.max_bytes]u8 = undefined;
     try std.testing.expectError(error.TagLost, device.read(&out));
-    try std.testing.expectEqual(Change.left, device.update().?);
-    try std.testing.expectEqual(Change.arrived, device.update().?);
+    try std.testing.expectEqual(Change.left, (try device.update()).?);
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
     try std.testing.expectEqualSlices(u8, &chip.uid, device.tag.?.uid.slice());
 }
 
@@ -992,8 +1156,8 @@ test "a tag of another type arrives but can't be read, and another field is resp
     var device = try startFake(&chip);
     var buffer: [type2.max_bytes]u8 = undefined;
     chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
-    try std.testing.expectEqual(Change.arrived, device.update().?);
-    try std.testing.expectEqual(null, device.update());
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+    try std.testing.expectEqual(null, try device.update());
     var out: [type2.max_bytes]u8 = undefined;
     try std.testing.expectError(error.Unreadable, device.read(&out));
     device.turnOff();
@@ -1017,6 +1181,97 @@ const ThreadBus = struct {
 
 const test_card_id = [4]u8{ 0x08, 0x11, 0x22, 0x33 };
 
+test "a card of another kind is named and read no further, and only a FeliCa card needs its own look" {
+    // Its first answers as they come from the air: the SAK of NFC-A, or the answer of a FeliCa card.
+    for ([_]struct { u8, Kind }{
+        .{ 0x00, .type2 },      .{ 0x09, .classic_mini }, .{ 0x08, .classic_1k }, .{ 0x88, .classic_1k },
+        .{ 0x18, .classic_4k }, .{ 0x20, .iso14443_4 },   .{ 0x60, .iso14443_4 }, .{ 0x10, .other },
+    }) |case| {
+        const sak, const kind = case;
+        const tag: Tag = .{ .sak = sak };
+        try std.testing.expectEqual(kind, tag.kind());
+    }
+    const card = [16]u8{ 0x01, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0, 0, 0, 0, 0, 0, 0, 0 };
+    for ([_]bool{ false, true }) |loses_end| {
+        var chip: FakeChip = .{ .felica = card, .loses_end = loses_end };
+        var device = try startFake(&chip);
+        try std.testing.expectEqual(null, try device.update());
+        try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+        try std.testing.expectEqual(Kind.felica, device.tag.?.kind());
+        try std.testing.expectEqualSlices(u8, card[0..8], device.tag.?.uid.slice());
+        // It stays, isn't read or written, and the field stayed on.
+        for (0..5) |_| try std.testing.expectEqual(null, try device.update());
+        var out: [type2.max_bytes]u8 = undefined;
+        try std.testing.expectError(error.Unreadable, device.read(&out));
+        try std.testing.expectError(error.Refused, device.writePage(4, .{ 1, 2, 3, 4 }));
+        try std.testing.expect(chip.hasField());
+        // It leaves, and the tag that comes next is read.
+        chip.felica = null;
+        var buffer: [type2.max_bytes]u8 = undefined;
+        chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+        for (0..misses_allowed) |_| try std.testing.expectEqual(null, try device.update());
+        try std.testing.expectEqual(Change.left, (try device.update()).?);
+        try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+        try std.testing.expectEqual(Kind.type2, device.tag.?.kind());
+        _ = try device.read(&out);
+    }
+}
+
+test "two tags at once are said, and neither is picked" {
+    var chip: FakeChip = .{ .has_second_tag = true };
+    var device = try startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+    try std.testing.expectEqual(null, try device.update());
+    // Once can be noise.
+    try std.testing.expect(!device.hasSeveral());
+    try std.testing.expectEqual(null, try device.update());
+    try std.testing.expect(device.hasSeveral());
+    try std.testing.expectError(error.TagLost, device.writePage(4, .{ 1, 2, 3, 4 }));
+    chip.has_second_tag = false;
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+    try std.testing.expect(!device.hasSeveral());
+    // One that comes to the tag that was picked changes nothing.
+    chip.has_second_tag = true;
+    for (0..5) |_| try std.testing.expectEqual(null, try device.update());
+    try std.testing.expectEqualSlices(u8, &chip.uid, device.tag.?.uid.slice());
+}
+
+test "a chip that lost its settings starts again, and one that is gone is said" {
+    var chip: FakeChip = .{};
+    var device = try startFake(&chip);
+    var buffer: [type2.max_bytes]u8 = undefined;
+    // While nothing is here, and while the chip is set up for FeliCa.
+    for (1..3) |looks| {
+        for (0..looks) |_| try std.testing.expectEqual(null, try device.update());
+        chip.registers = @splat(0);
+        chip.second = @splat(0);
+        try std.testing.expect(!chip.hasField());
+        try std.testing.expectEqual(null, try device.update());
+        try std.testing.expect(chip.hasField());
+    }
+    chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+    // While a tag is here, it leaves and is found again.
+    chip.registers = @splat(0);
+    chip.state = .idle;
+    for (0..misses_allowed) |_| try std.testing.expectEqual(null, try device.update());
+    try std.testing.expectEqual(Change.left, (try device.update()).?);
+    try std.testing.expectEqual(null, try device.update());
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+    // The cap comes off, and is back.
+    chip.is_unplugged = true;
+    for (0..misses_allowed) |_| try std.testing.expectEqual(null, try device.update());
+    try std.testing.expectEqual(Change.left, (try device.update()).?);
+    try std.testing.expectError(error.NotFound, device.update());
+    try std.testing.expectError(error.NotFound, device.turnOn());
+    chip.is_unplugged = false;
+    chip.registers = @splat(0);
+    chip.state = .idle;
+    try device.turnOn();
+    try std.testing.expectEqual(Change.arrived, (try device.update()).?);
+}
+
 test "a phone reads the message from the chip, also with lost and repeated frames" {
     var message: [868]u8 = undefined;
     for (&message, 0..) |*byte, index| byte.* = @truncate(index * 13);
@@ -1038,7 +1293,7 @@ test "a phone reads the message from the chip, also with lost and repeated frame
         // The ID, then the first answers as the chip keeps them.
         try std.testing.expectEqualSlices(u8, &test_card_id, chip.identity[0..4]);
         try std.testing.expectEqualSlices(u8, &.{ 0x04, 0x00, 0x20, 0x20, 0x20 }, chip.identity[10..15]);
-        try std.testing.expectEqual(null, device.update());
+        try std.testing.expectEqual(null, try device.update());
         const event = for (0..50) |_| {
             try std.testing.expect(!chip.hasField());
             if (device.cardEvent()) |event| break event;
@@ -1054,7 +1309,7 @@ test "a phone reads the message from the chip, also with lost and repeated frame
         try std.testing.expect(chip.hasField());
         var buffer: [type2.max_bytes]u8 = undefined;
         chip.memory = type2.blank(.ntag213, chip.uid, &buffer);
-        try std.testing.expectEqual(Change.arrived, device.update().?);
+        try std.testing.expectEqual(Change.arrived, (try device.update()).?);
     }
 }
 

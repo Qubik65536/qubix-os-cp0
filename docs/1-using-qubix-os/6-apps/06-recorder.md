@@ -12,11 +12,15 @@ said; this is called **Timed Notes**.
 | Key | What It Does |
 | --- | --- |
 | **R** or **Space** | Start recording, or stop and save. |
-| **Enter** | Play or pause. |
+| **Enter** | Play or pause. While it records, pause the recording or go on with it. |
 | **Z C** | Go 5 seconds back or forward. |
-| **F X** | Choose a line of text, to play from there. |
-| **B** | Open the list of recordings. There F X choose, Enter opens and Esc goes back. |
+| **F X** | Choose a sentence, to play from there. |
+| **S** | Play 1.5 times as fast, twice as fast, or as it was spoken. |
 | **T** | Turn the speech into text. |
+| **Ctrl + C** | Copy the text. |
+| **N** | Give the recording a name. |
+| **D** | Delete the recording. |
+| **B** | Open the list of recordings. There F X choose, Enter opens, N and D work too, and Esc goes back. |
 | **Esc** | Leave Recorder. |
 
 ## How To
@@ -28,6 +32,8 @@ said; this is called **Timed Notes**.
 
 You can use other apps while it records. Hold Esc to go Home.
 
+For a break press **Enter**. `Paused` shows, and the microphone is off. Enter goes on in the same recording.
+
 To throw a recording away, press **Esc** while it records. A question comes, and it goes on recording meanwhile. **Keep** is
 selected. Press Esc a second time to discard it. Holding Esc doesn't.
 
@@ -35,37 +41,110 @@ selected. Press Esc a second time to discard it. Holding Esc doesn't.
 
 1. Recorder opens with your newest recording. For another one press **B**, choose it and press **Enter**.
 2. Press **Enter** to play and to pause.
+3. Press **S** to play faster. Voices stay as high as they are.
+
+A quiet recording is played louder. The file stays as it is.
+
+### Name or Delete a Recording
+
+- Press **N**, type a name and press **Enter**. The text of the recording gets the new name too.
+- Press **D**, choose **Delete** with **C** and press **Enter**. The recording and its text are gone for good.
+
+### Read the Text
+
+- The chosen sentence shows all of its words. While it plays, the choice follows the sound.
+- **Ctrl + C** copies the whole text without the times, to paste it in another app such as Editor.
+- The text is also in a file beside the recording, with the time of each sentence.
 
 ### Turn Speech into Text
 
-This needs a program and a model that don't come with Qubix OS. These steps are for people who know the command line:
+Recorder uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp), a program that other people made. It doesn't come with Qubix OS. It
+needs a network only to be installed. After that everything happens on the device, and your sound is never sent anywhere.
 
-1. Install `whisper-cli`, the program of the whisper.cpp project.
-2. Make the folder `~/.local/share/whisper`, and put the model `ggml-base.en.bin` in it, or the smaller
-   `ggml-tiny.en.bin`. Both understand English.
-3. Record something. The text comes by itself afterwards. For an older recording press **T**.
+Install it in Terminal:
 
-Everything happens on the device. Esc cancels the work, and you can listen meanwhile.
+1. Get a library that it needs. The download has about 0.1 MB.
+
+   ```sh
+   sudo apt install libgomp1
+   ```
+
+2. Get the program, version b5907 for 64-bit ARM. The download has 4.6 MB, and 11 MB on the card.
+
+   ```sh
+   mkdir -p ~/.local/share/whisper
+   cd ~/.local/share/whisper
+   curl -LO https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz
+   echo "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef  whisper-bin-ubuntu-arm64.tar.gz" | sha256sum -c
+   tar -xzf whisper-bin-ubuntu-arm64.tar.gz --strip-components=1
+   ```
+
+   `sha256sum` compares the file with the one that these steps were written for. It has to say `OK`.
+
+3. Get a **model**, the file with what the program has learned. This one understands English and has 78 MB.
+
+   ```sh
+   curl -LO https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+   echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c
+   ```
+
+Then record something. The text comes by itself afterwards. For an older recording press **T**.
+
+- **The first sentences** appear while the rest is still being written, and `Text 42%` says how far it is.
+- **Esc** stops the work and keeps the text so far. **T** goes on from there.
+- **You can listen** and use other apps meanwhile. When you leave Recorder the work stops, and its text is kept.
+
+### Choose a Model
+
+These files are in the [same place](https://huggingface.co/ggerganov/whisper.cpp/tree/main). A larger model makes fewer mistakes, but takes longer and
+needs more memory. If you have several, Recorder takes the best one that fits in the free memory.
+
+| Model | Languages | Size | Memory |
+| --- | --- | --- | --- |
+| `ggml-tiny.en-q5_1.bin` | English | 32 MB | About 230 MB |
+| `ggml-tiny.en.bin` | English | 78 MB | About 280 MB |
+| `ggml-tiny-q5_1.bin` | 99 Languages | 32 MB | About 230 MB |
+| `ggml-tiny.bin` | 99 Languages | 78 MB | About 280 MB |
+| `ggml-base.en-q5_1.bin` | English | 60 MB | About 310 MB |
+| `ggml-base-q5_1.bin` | 99 Languages | 60 MB | About 310 MB |
+| `ggml-base.en.bin` | English | 148 MB | About 400 MB |
+| `ggml-base.bin` | 99 Languages | 148 MB | About 400 MB |
+
+The memory is an estimate for five minutes of speech at a time, and a short recording needs less. The device has 512 MB for everything, so `base` may be too large for it.
+**On the device, `ggml-tiny.en.bin` takes about as long as the recording:** 65 seconds for one minute. The others weren't measured. The program and the models have the MIT licence, which allows any use.
+
+### Use Another Language
+
+1. Get a model without `.en` in its name.
+2. The program finds out by itself what is spoken. To name the language, add a line with its code to `~/.config/qubix/settings.conf`, such as
+   `speech-language de` for German, and open Recorder again.
 
 ## If It Doesn't Work
 
 | What You See | What to Do |
 | --- | --- |
-| `There is no speech-to-text program.` | `whisper-cli` is missing. Recording works without it. |
-| `There is no speech model.` | Put a model in the folder above. |
+| `There is no speech-to-text program.` | `whisper-cli` is missing. Recording works without it. Do steps 1 and 2 above. |
+| `There is no speech model.` | Put a model in the folder above. For another language than English it is one without `.en`. |
+| `Memory is short for this model.` | Close other apps, or take a smaller model. **T** a second time tries anyway. |
+| `The speech program was stopped.` | The memory was probably full. Do the same. What was written so far is kept. |
+| `The speech model can't be read.` | The download was probably cut short. Do step 3 again. |
+| `The transcription failed.` | Run `~/.local/share/whisper/whisper-cli --help` in Terminal. If it names `libgomp.so.1`, do step 1. |
 | `There is no speech in this recording.` | Speak nearer to the microphone. |
+| `Another text has this name.` | A file of yours has the name that the text would get. Rename the recording with **N**, then press **T**. |
 | `The card is full: the take was saved.` | Recording has stopped, and what you had is saved. Delete files you don't need. |
 | `Recorder can't write to ~/recordings.` | Your user has to be able to write in this folder. |
 
 ## Good to Know
 
-- **Files:** Recordings are WAV files in `~/recordings`. Delete them in [Files](01-files.md).
+- **Files:** Recordings are WAV files in `~/recordings`.
 - **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
 - **If the device turns off** while it records, the next start of Recorder saves what is there. It leaves
   unfinished files of other programs alone.
+- **Your own corrections** in the text file stay. Before **T** writes a finished text again, Recorder asks.
 
 ## Not Yet
 
-Turning real speech into text hasn't been tried yet.
+- Turning speech into text was only tried with a computer's voice, which is clearer than a person at a microphone.
+- Pausing, faster playing and louder playing haven't been tried with the real microphone and speaker.
 
 **Next:** [Store](07-store.md) · **Back:** [The Apps](README.md)

@@ -2,8 +2,8 @@
 //! sends a few texts on a schedule, talks for a moment now and then, and acknowledges texts. What
 //! it is told it says back, so that one person can hear what the codec and the link do to a voice.
 //!
-//! It is always in the channel that the app uses, as if it did what the user does. In the public one it only
-//! writes, since that has no voice.
+//! It is always in the channel that the app uses, and has Talk open when the app has, as if it did what the user does. It
+//! writes nothing while Talk pauses the texts.
 //!
 //! peer.speech is what it says by itself: 19 packets of a made-up voice, an impulse train through
 //! three formants, coded with `c2enc 1300`.
@@ -31,7 +31,7 @@ const script = [_]struct { wait_ms: u32, step: Step }{
 
 const speech = @embedFile("peer.speech");
 /// More than a turn of the app has.
-const max_packets = 48;
+const max_packets = 200;
 /// It answers so long after a turn has ended.
 const answer_ms = 800;
 
@@ -116,7 +116,7 @@ pub const Peer = struct {
         self.talk(now_ms);
         if (now_ms < self.next_ms) return;
         switch (script[self.step].step) {
-            .text => |text| if (self.link.sendText(self.link.current, text, now_ms)) |_| {
+            .text => |text| if (self.link.talk_is_open and self.link.bothOpenTalk(self.link.current)) {} else if (self.link.sendText(self.link.current, text, now_ms)) |_| {
                 self.sent += 1;
             } else |_| {},
             // Not over someone, nor over its own answer.

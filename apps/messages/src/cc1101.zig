@@ -67,14 +67,74 @@ const settings = [_][2]u8{
     .{ 0x06, parts.max_size }, // PKTLEN: the longest packet
     .{ 0x07, 0x64 }, // PKTCTRL1: needs 12 good bits of preamble, and adds the signal and the check to a packet
     .{ 0x08, 0x05 }, // PKTCTRL0: the length comes first, and a checksum last
-    .{ 0x10, 0xD6 }, // MDMCFG4: hears 81 kHz. The official app has 58, which leaves little room for crystals that are off
-    .{ 0x11, 0x83 }, // MDMCFG3: 2.4 kbit/s
-    .{ 0x12, 0x02 }, // MDMCFG2: 2-FSK, and all 16 bits of the mark have to be right
     .{ 0x13, 0x42 }, // MDMCFG1: 8 bytes of preamble. The official app sends 2, and a longer one is easier to hear
-    .{ 0x15, 0x40 }, // DEVIATN: 25.4 kHz to each side
     .{ 0x17, 0x3C }, // MCSM1: goes on listening after a packet, and is idle after sending one
     .{ 0x18, 0x14 }, // MCSM0: calibrates each time it leaves idle
 };
+
+const texts_settings = [_][2]u8{
+    .{ 0x10, 0xD6 }, // MDMCFG4: hears 81 kHz. The official app has 58, which leaves little room for crystals that are off
+    .{ 0x11, 0x83 }, // MDMCFG3: 2.4 kbit/s
+    .{ 0x12, 0x02 }, // MDMCFG2: 2-FSK, and all 16 bits of the mark have to be right
+    .{ 0x15, 0x40 }, // DEVIATN: 25.4 kHz to each side
+};
+
+/// For speech: what TI's SmartRF Studio 7 sets for 38.4 kbit/s and the best sensitivity, but with the mark of the texts.
+/// TI has it for 868 MHz. Its datasheet has the same deviation, filter and sensitivity at 433 MHz.
+const speech_settings = [_][2]u8{
+    .{ 0x03, 0x47 }, // FIFOTHR: for the filter below 325 kHz
+    .{ 0x0B, 0x06 }, // FSCTRL1
+    .{ 0x10, 0xCA }, // MDMCFG4: hears 100 kHz
+    .{ 0x11, 0x83 }, // MDMCFG3: 38.4 kbit/s
+    .{ 0x12, 0x12 }, // MDMCFG2: GFSK
+    .{ 0x15, 0x35 }, // DEVIATN: 20.6 kHz to each side
+    .{ 0x19, 0x16 }, // FOCCFG: follows a crystal that is off
+    .{ 0x1A, 0x6C }, // BSCFG
+    .{ 0x1B, 0x43 }, // AGCCTRL2 to AGCCTRL0
+    .{ 0x1C, 0x40 },
+    .{ 0x1D, 0x91 },
+    .{ 0x21, 0x56 }, // FREND1
+    .{ 0x23, 0xE9 }, // FSCAL3 to FSCAL0
+    .{ 0x24, 0x2A },
+    .{ 0x25, 0x00 },
+    .{ 0x26, 0x1F },
+    .{ 0x2C, 0x81 }, // TEST2 to TEST0
+    .{ 0x2D, 0x35 },
+    .{ 0x2E, 0x09 },
+};
+
+/// For speech in North America: 100 kbit/s in a signal that is wide enough to be strong. TI's design note DN006 has the rate, the
+/// deviation and the filter, and says to take the rest from its settings for 250 kbit/s.
+const wide_speech_settings = [_][2]u8{
+    .{ 0x03, 0x07 }, // FIFOTHR
+    .{ 0x0B, 0x0C }, // FSCTRL1
+    .{ 0x10, 0x2B }, // MDMCFG4: hears 541 kHz
+    .{ 0x11, 0xF8 }, // MDMCFG3: 100 kbit/s
+    .{ 0x12, 0x02 }, // MDMCFG2: 2-FSK
+    .{ 0x15, 0x66 }, // DEVIATN: 177.7 kHz to each side
+    .{ 0x19, 0x1D }, // FOCCFG
+    .{ 0x1A, 0x1C }, // BSCFG
+    .{ 0x1B, 0xC7 }, // AGCCTRL2 to AGCCTRL0
+    .{ 0x1C, 0x00 },
+    .{ 0x1D, 0xB0 },
+    .{ 0x21, 0xB6 }, // FREND1
+    .{ 0x23, 0xEA }, // FSCAL3 to FSCAL0
+    .{ 0x24, 0x2A },
+    .{ 0x25, 0x00 },
+    .{ 0x26, 0x1F },
+    .{ 0x2C, 0x88 }, // TEST2 to TEST0
+    .{ 0x2D, 0x31 },
+    .{ 0x2E, 0x09 },
+};
+
+/// What a speed needs besides `settings`.
+fn settingsOf(speed: airtime.Fsk.Speed) []const [2]u8 {
+    return switch (speed) {
+        .texts => &texts_settings,
+        .speech => &speech_settings,
+        .wide_speech => &wide_speech_settings,
+    };
+}
 
 /// The strongest signal on the channel that isn't someone else's, in dBm.
 const busy_dbm = -80;
@@ -95,6 +155,7 @@ const Step = struct { value: u8, dbm: f64 };
 /// limits.zig checks them. A power that isn't there gets the weakest of them.
 fn stepOf(power_dbm: i8) Step {
     return switch (power_dbm) {
+        9 => .{ .value = 0xC0, .dbm = 9.4 }, // At 915 MHz. It is the strongest there is.
         8 => .{ .value = 0xC6, .dbm = 7.8 }, // At 433 MHz.
         6 => .{ .value = 0xCB, .dbm = 6.1 }, // At 433 MHz.
         else => .{ .value = 0x36, .dbm = -7.9 }, // At 915 MHz.
@@ -126,6 +187,8 @@ pub const Traffic = struct {
     coming_since_ms: u64 = 0,
     /// The chip went back to idle after every part of the last packet.
     was_sent: bool = false,
+    /// How strong the last packet came in, in dBm. Of one in parts it is the last part.
+    signal_dbm: ?i16 = null,
     collector: parts.Collector = .{},
 
     fn strobe(chip: anytype, command: Strobe) !void {
@@ -158,12 +221,12 @@ pub const Traffic = struct {
         return if (last & 0x80 != 0) null else last;
     }
 
-    /// Resets nothing: that is for `Device.open`, which also knows how long to wait.
+    /// Expects a chip that was reset, since each speed writes only what it needs. That is for `Device`, which knows how long to wait.
     pub fn start(self: *Traffic, chip: anytype) !void {
         // It must not go on with some of the settings.
         errdefer strobe(chip, .idle) catch {};
         try strobe(chip, .idle);
-        for (settings) |setting| try write(chip, setting[0], &.{setting[1]});
+        for ([_][]const [2]u8{ &settings, settingsOf(self.plan.modem.sub_ghz.speed) }) |list| for (list) |setting| try write(chip, setting[0], &.{setting[1]});
         try write(chip, register.gdo2, &.{if (self.plan.frequency_hz < 650_000_000) 0x2F else 0x6F});
         const word = frequencyWord(self.plan.frequency_hz);
         try write(chip, register.frequency, &.{ @truncate(word >> 16), @truncate(word >> 8), @truncate(word) });
@@ -269,6 +332,7 @@ pub const Traffic = struct {
         bytes[0] = register.fifo | read_flag | burst_flag;
         try chip.exchange(bytes[0 .. 1 + whole]);
         if (bytes[whole] & 0x80 == 0) return null;
+        self.signal_dbm = dbmOf(bytes[whole - 1]);
         @memcpy(buffer[0 .. whole - 2], bytes[1 .. whole - 1]);
         return buffer[0 .. whole - 2];
     }
@@ -301,7 +365,7 @@ pub const Device = struct {
         _ = std.os.linux.nanosleep(&time, null);
     }
 
-    /// Resets the chip and sets it up, also after something went wrong.
+    /// Resets the chip and sets it up, also after something went wrong, and for another plan.
     fn begin(self: *Device, plan: airtime.Plan, found: *Found) !void {
         try Traffic.strobe(self.spi, .reset);
         sleepMs(10);
@@ -309,7 +373,8 @@ pub const Device = struct {
         // The part number is 0. Any other chip here answers something else.
         const part = try Traffic.status(self.spi, register.part);
         if (part != 0 or (found.version != 0x14 and found.version != 0x04)) return error.NoRadio;
-        try self.tune(plan);
+        self.traffic = .{ .plan = plan, .id = self.traffic.id };
+        try self.traffic.start(self.spi);
     }
 
     /// The radio on `spi`, which stays the caller's when this fails.
@@ -324,15 +389,18 @@ pub const Device = struct {
         return Traffic.signal(self.spi);
     }
 
-    /// Changes to the frequency and the power of another region.
+    pub fn lastSignal(self: *const Device) ?i16 {
+        return self.traffic.signal_dbm;
+    }
+
+    /// Changes to another region, or between texts and speech.
     pub fn tune(self: *Device, plan: airtime.Plan) !void {
-        self.traffic = .{ .plan = plan, .id = self.traffic.id };
-        try self.traffic.start(self.spi);
+        var found: Found = .{};
+        try self.begin(plan, &found);
     }
 
     pub fn restart(self: *Device, plan: airtime.Plan) !void {
-        var found: Found = .{};
-        try self.begin(plan, &found);
+        try self.tune(plan);
     }
 
     pub fn wasSent(self: *const Device) bool {
@@ -453,26 +521,33 @@ const FakeChip = struct {
     }
 };
 
-fn testTraffic(chip: *FakeChip, region: airtime.Region) !Traffic {
-    var traffic: Traffic = .{ .plan = region.plan(.sub_ghz, .private) };
+fn testTrafficFor(chip: *FakeChip, region: airtime.Region, use: airtime.Use) !Traffic {
+    var traffic: Traffic = .{ .plan = region.plan(.sub_ghz, use) };
     try traffic.start(chip);
     return traffic;
 }
 
-test "the airtime counts with the speed that the registers give" {
-    var exponent: u5 = 0;
-    var mantissa: f64 = 0;
-    for (settings) |setting| switch (setting[0]) {
-        0x10 => exponent = @intCast(setting[1] & 0x0F),
-        0x11 => mantissa = @floatFromInt(setting[1]),
-        else => {},
-    };
-    // The formula of the datasheet, in its chapter on the data rate.
-    const rate = (256 + mantissa) * @as(f64, @floatFromInt(@as(u32, 1) << exponent)) * crystal_hz / (1 << 28);
-    // 60 bytes on the air: see airtime.zig.
-    const exact = 480 / rate * 1e6;
-    const counted: f64 = @floatFromInt((airtime.Fsk{}).timeOnAirUs(40));
-    try std.testing.expect(counted > exact and counted < exact * 1.0002);
+fn testTraffic(chip: *FakeChip, region: airtime.Region) !Traffic {
+    return testTrafficFor(chip, region, .private);
+}
+
+test "the airtime and the deviation are those that the registers give" {
+    for (std.enums.values(airtime.Fsk.Speed)) |speed| {
+        var chip: FakeChip = .{};
+        var traffic: Traffic = .{ .plan = .{ .frequency_hz = 915_000_000, .modem = .{ .sub_ghz = .{ .speed = speed } }, .power_dbm = -8 } };
+        try traffic.start(&chip);
+        // The formulas of the datasheet, in its chapters on the data rate and on the modulation.
+        const exponent: u5 = @intCast(chip.registers[0x10] & 0x0F);
+        const mantissa: f64 = @floatFromInt(chip.registers[0x11]);
+        const rate = (256 + mantissa) * @as(f64, @floatFromInt(@as(u32, 1) << exponent)) * crystal_hz / (1 << 28);
+        try std.testing.expectApproxEqRel(@as(f64, @floatFromInt(speed.bitsPerS())), rate, 0.001);
+        // 60 bytes on the air: see airtime.zig.
+        const exact = 480 / rate * 1e6;
+        const counted: f64 = @floatFromInt((airtime.Fsk{ .speed = speed }).timeOnAirUs(40));
+        try std.testing.expect(counted > exact and counted < exact * 1.0004);
+        const deviation = @as(f64, @floatFromInt((8 + @as(u32, chip.registers[0x15] & 7)) << @as(u5, @intCast(chip.registers[0x15] >> 4)))) * crystal_hz / (1 << 17);
+        try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(speed.deviationHz())), deviation, 1);
+    }
 }
 
 test "each region has its frequency, filter and power" {
@@ -488,6 +563,11 @@ test "each region has its frequency, filter and power" {
         try std.testing.expectEqual(case[3], chip.registers[register.power]);
         try std.testing.expectEqual(state_receive, chip.state);
     }
+    // Speech stays on the frequency, and is strong in North America.
+    var chip: FakeChip = .{};
+    _ = try testTrafficFor(&chip, .north_america, .talk);
+    try std.testing.expectEqualSlices(u8, &.{ 0x23, 0x31, 0x3B }, chip.registers[register.frequency..][0..3]);
+    try std.testing.expectEqual(0xC0, chip.registers[register.power]);
 }
 
 test "a short packet goes out whole, and the radio listens again" {
@@ -504,6 +584,8 @@ test "a short packet goes out whole, and the radio listens again" {
     try std.testing.expect(!try traffic.channelBusy(&chip));
     chip.hear("Thanks", true);
     try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 1300, &buffer).?);
+    // 0xD4 is -44 half decibels, and the chip says 74 too much.
+    try std.testing.expectEqual(-96, traffic.signal_dbm);
     try std.testing.expectEqual(null, traffic.receive(&chip, 1300, &buffer));
     chip.signal = 0x10;
     try std.testing.expect(try traffic.channelBusy(&chip));
@@ -527,7 +609,7 @@ test "a setup that fails at any step is an error, and leaves the chip idle" {
         break;
     }
     // Idle, the settings with the filter, the frequency and the power, and the way to listening.
-    try std.testing.expectEqual(1 + settings.len + 3 + 3, steps);
+    try std.testing.expectEqual(1 + settings.len + texts_settings.len + 3 + 3, steps);
 }
 
 test "a long packet goes from one radio to another in parts" {
@@ -556,6 +638,37 @@ test "a long packet goes from one radio to another in parts" {
         try std.testing.expect(sender.was_sent);
         try std.testing.expectEqualSlices(u8, packet[0..length], heard.?);
         try std.testing.expectEqual(state_receive, chips[0].state);
+    }
+}
+
+test "speech goes out in time, with a radio that is looked at every 20 ms" {
+    for ([_]airtime.Region{ .north_america, .europe }) |region| {
+        var chips: [2]FakeChip = .{ .{}, .{} };
+        var sender = try testTrafficFor(&chips[0], region, .talk);
+        var receiver = try testTrafficFor(&chips[1], region, .talk);
+        var packet: [frame.voice_size + @import("channel.zig").overhead]u8 = @splat('x');
+        packet[0..2].* = .{ frame.magic, frame.locked_version << 4 };
+        var buffer: [frame.max_packet]u8 = undefined;
+        var heard: usize = 0;
+        var on_air: usize = 0;
+        var now: u64 = 0;
+        // Ten packets, one every 160 ms. The receiver looks 10 ms after the sender.
+        for (0..10) |index| {
+            try std.testing.expect(!sender.transmitting(&chips[0], now));
+            try sender.send(&chips[0], &packet, now);
+            const end = (index + 1) * @import("codec.zig").packet_ms;
+            while (now < end) : (now += 10) {
+                if (chips[0].count > on_air) {
+                    on_air = chips[0].count;
+                    chips[1].hear(chips[0].sent[1..chips[0].sent_len], true);
+                    chips[0].state = state_idle;
+                }
+                if (now % 20 == 0) {
+                    _ = sender.transmitting(&chips[0], now);
+                } else if (receiver.receive(&chips[1], now, &buffer) != null) heard += 1;
+            }
+        }
+        try std.testing.expectEqual(10, heard);
     }
 }
 

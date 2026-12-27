@@ -1,5 +1,6 @@
 //! NMEA sentences, the text a GPS receiver writes each second: RMC for time, position, speed
-//! and course, GGA for the fix, satellites in use, HDOP and altitude, GSV for satellites in view.
+//! and course, GGA for the fix, satellites in use, HDOP and altitude, GSA for a fix with or
+//! without height, PDOP and VDOP, GSV for satellites in view.
 
 const std = @import("std");
 
@@ -19,8 +20,15 @@ pub const Reading = struct {
     speed_kmh: ?f64 = null,
     course: ?f64 = null,
     altitude: ?f64 = null,
+    /// 3 for a fix with a height, 2 for one without, or null when GSA hasn't said so.
+    dimensions: ?u8 = null,
+    pdop: ?f64 = null,
     hdop: ?f64 = null,
+    vdop: ?f64 = null,
     used: ?u8 = null,
+    /// The times that the last RMC and the last GGA with a fix give, as they write them.
+    rmc_at: ?f64 = null,
+    gga_at: ?f64 = null,
     /// Satellites in view by talker, since each satellite system sends its own GSV.
     views: [talkers.len + 1]?u8 = @splat(null),
 
@@ -33,6 +41,12 @@ pub const Reading = struct {
         return sum;
     }
 
+    /// Whether the position and the altitude are of the same moment. Some receivers send GGA
+    /// before RMC and others after it, so between the two they are a second apart.
+    pub fn isWhole(self: *const Reading) bool {
+        return self.has_fix and self.rmc_at != null and self.rmc_at == self.gga_at;
+    }
+
     /// Clears the live values, as when the fix is lost.
     fn loseFix(self: *Reading) void {
         self.has_fix = false;
@@ -41,11 +55,15 @@ pub const Reading = struct {
         self.speed_kmh = null;
         self.course = null;
         self.altitude = null;
+        self.dimensions = null;
+        self.pdop = null;
         self.hdop = null;
+        self.vdop = null;
+        self.gga_at = null;
     }
 };
 
-pub const Kind = enum { rmc, gga, gsv, other, invalid };
+pub const Kind = enum { rmc, gga, gsa, gsv, other, invalid };
 
 /// Whether the two hex digits after * match the XOR of the characters between $ and *. A
 /// sentence without them was cut short, and its last number may be a wrong one.
@@ -105,8 +123,10 @@ fn parseDate(text: []const u8) ?[3]u16 {
 
 /// Applies one sentence to the reading and says which it was.
 pub fn apply(raw: []const u8, reading: *Reading) Kind {
-    const line = std.mem.trim(u8, raw, " \r\n");
-    if (line.len < 7 or line[0] != '$' or !checksumHolds(line)) return .invalid;
+    // When the end of a line is lost, the next sentence follows on the same one.
+    const start = std.mem.lastIndexOfScalar(u8, raw, '$') orelse return .invalid;
+    const line = std.mem.trim(u8, raw[start..], " \r\n");
+    if (line.len < 7 or !checksumHolds(line)) return .invalid;
     const end = std.mem.lastIndexOfScalar(u8, line, '*') orelse line.len;
     var fields: [20][]const u8 = undefined;
     var count: usize = 0;
@@ -126,13 +146,17 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
     if (std.mem.eql(u8, name, "RMC")) {
         reading.time = parseTime(field(all, 1)) orelse reading.time;
         reading.date = parseDate(field(all, 9)) orelse reading.date;
-        if (!std.mem.eql(u8, field(all, 2), "A")) {
+        reading.rmc_at = number(field(all, 1));
+        const latitude = parseCoordinate(field(all, 3), field(all, 4));
+        const longitude = parseCoordinate(field(all, 5), field(all, 6));
+        // A fix without a position is none, whatever the sentence says.
+        if (!std.mem.eql(u8, field(all, 2), "A") or latitude == null or longitude == null) {
             reading.loseFix();
             return .rmc;
         }
         reading.has_fix = true;
-        reading.latitude = parseCoordinate(field(all, 3), field(all, 4));
-        reading.longitude = parseCoordinate(field(all, 5), field(all, 6));
+        reading.latitude = latitude;
+        reading.longitude = longitude;
         reading.speed_kmh = if (number(field(all, 7))) |knots| knots * 1.852 else null;
         reading.course = number(field(all, 8));
         return .rmc;
@@ -143,9 +167,20 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
             reading.loseFix();
             return .gga;
         }
+        reading.gga_at = number(field(all, 1));
         reading.hdop = number(field(all, 8));
         reading.altitude = number(field(all, 9));
         return .gga;
+    }
+    if (std.mem.eql(u8, name, "GSA")) {
+        // Each satellite system sends its own, and one without a satellite in use may say that
+        // there is no fix. RMC and GGA say that for all of them.
+        const dimensions = std.fmt.parseInt(u8, field(all, 2), 10) catch return .gsa;
+        if (dimensions != 2 and dimensions != 3) return .gsa;
+        reading.dimensions = dimensions;
+        reading.pdop = number(field(all, 15)) orelse reading.pdop;
+        reading.vdop = number(field(all, 17)) orelse reading.vdop;
+        return .gsa;
     }
     if (std.mem.eql(u8, name, "GSV")) {
         const place = for (talkers, 0..) |talker, index| {
@@ -221,6 +256,62 @@ test "numbers that no reading has are left out" {
     try std.testing.expectEqual(null, reading.altitude);
 }
 
+test "GSA says whether the fix has a height, and how well the satellites are spread" {
+    var buffer: [128]u8 = undefined;
+    var reading: Reading = .{};
+    _ = apply(sentence("GNRMC,120000.000,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A", &buffer), &reading);
+    try std.testing.expectEqual(Kind.gsa, apply(sentence("GNGSA,A,3,10,18,31,,,,,,,,,,2.1,0.9,1.9,1", &buffer), &reading));
+    // A system without a satellite in use changes nothing.
+    for ([_][]const u8{ "GNGSA,A,1,,,,,,,,,,,,,99.9,99.9,99.9,2", "GNGSA,A,3,,,,,,,,,,,,,,,,4", "GNGSA,A,,", "GNGSA" }) |body| {
+        try std.testing.expectEqual(Kind.gsa, apply(sentence(body, &buffer), &reading));
+    }
+    try std.testing.expectEqual(3, reading.dimensions.?);
+    try std.testing.expectEqual(2.1, reading.pdop.?);
+    try std.testing.expectEqual(1.9, reading.vdop.?);
+    try std.testing.expect(reading.has_fix);
+    _ = apply(sentence("BDGSA,A,2,06,07,11,,,,,,,,,,6.3,3.1,5.4", &buffer), &reading);
+    try std.testing.expectEqual(2, reading.dimensions.?);
+    // GSA doesn't give a fix, and a lost one takes its values along.
+    _ = apply(sentence("GNGGA,120001.000,,,,,0,00,99.9,,,,,,", &buffer), &reading);
+    try std.testing.expect(!reading.has_fix and reading.dimensions == null and reading.pdop == null and reading.vdop == null);
+    _ = apply(sentence("GNGSA,A,3,10,18,31,,,,,,,,,,2.1,0.9,1.9,1", &buffer), &reading);
+    try std.testing.expect(!reading.has_fix);
+}
+
+test "a fix without a position is none" {
+    var buffer: [128]u8 = undefined;
+    for ([_][]const u8{ "GNRMC,120000.00,A,,,,,2.62,60.0,191226,,,A", "GNRMC,120000.00,A,0000.0060,N,,,2.62,60.0,191226,,,A" }) |body| {
+        var reading: Reading = .{ .has_fix = true, .latitude = 1, .longitude = 1, .speed_kmh = 5 };
+        try std.testing.expectEqual(Kind.rmc, apply(sentence(body, &buffer), &reading));
+        try std.testing.expect(!reading.has_fix and reading.latitude == null and reading.speed_kmh == null);
+    }
+}
+
+test "a sentence after the start of a lost one still counts" {
+    var reading: Reading = .{};
+    try std.testing.expectEqual(Kind.gsv, apply("$GNGGA,1200$GPGSV,1,1,12*7A\r", &reading));
+    try std.testing.expectEqual(12, reading.inView().?);
+    try std.testing.expectEqual(Kind.invalid, apply("$GPGSV,1,1,12*7A$GNGG", &reading));
+}
+
+test "the position and the altitude belong together in either order" {
+    var buffer: [128]u8 = undefined;
+    var reading: Reading = .{};
+    const steps = [_]struct { []const u8, bool }{
+        .{ "GNGGA,120000.000,0000.0060,N,00000.0060,E,1,08,0.9,120.0,M,0.0,M,,", false },
+        .{ "GNRMC,120000.000,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A", true },
+        .{ "GNGGA,120001.000,0000.0063,N,00000.0067,E,1,08,0.9,121.0,M,0.0,M,,", false },
+        .{ "GNRMC,120001.000,A,0000.0063,N,00000.0067,E,2.65,62.7,191226,,,A", true },
+        .{ "GNRMC,120002.000,A,0000.0066,N,00000.0073,E,2.68,65.3,191226,,,A", false },
+        .{ "GNGGA,120002.000,0000.0066,N,00000.0073,E,1,08,0.9,122.0,M,0.0,M,,", true },
+        .{ "GNRMC,120003.000,V,,,,,,,191226,,,N", false },
+    };
+    for (steps) |step| {
+        _ = apply(sentence(step[0], &buffer), &reading);
+        try std.testing.expectEqual(step[1], reading.isWhole());
+    }
+}
+
 test "satellites in view are the sum of every system" {
     var buffer: [128]u8 = undefined;
     var reading: Reading = .{};
@@ -240,7 +331,7 @@ test "random lines never crash" {
     const random = prng.random();
     var line: [80]u8 = undefined;
     var reading: Reading = .{};
-    const pieces = [_][]const u8{ "$GPRMC", "$GNGGA", "$GPGSV", ",", "A", "V", "N", "E", "1", "08", "4807.038", "*52", "..", "" };
+    const pieces = [_][]const u8{ "$GPRMC", "$GNGGA", "$GNGSA", "$GPGSV", ",", "A", "V", "N", "E", "1", "08", "4807.038", "*52", "..", "" };
     for (0..20000) |_| {
         var length: usize = 0;
         for (0..random.uintLessThan(usize, 16)) |_| {

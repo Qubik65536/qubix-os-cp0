@@ -166,6 +166,9 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not. |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click. |
 | Loudness of the Sound | The codec's gains for playing and for recording are at 0 dB, and its amplifier for the microphone at 24 dB. PipeWire's only output is `alsa_output.platform-sound.stereo-fallback`. So nothing made quiet speech louder on its way. Read, not listened to (Dec 23, 2026). |
+| LoRa Cap | The SX1262 answers on `/dev/spidev0.1` with status 0x2A and no errors. The registers 0x0740 and 0x0741 (sync word), 0x08AC (gain of the receiver, 0x96 for the high one) and 0x08D8 (clamp of the amplifier) give back what was written. In a room it hears about -105 to -95 dBm at 912.5 and 915.0 MHz. It says TxDone 63 ms after the order to send 56 ms of LoRa. After the program the power and reset pins are as before (Dec 26, 2026). |
+| GPS of the LoRa Cap | It sends `$GNRMC`, `$GNVTG`, `$GNGGA`, `$GNGSA`, `$GNGLL`, `$GNZDA`, `$GPTXT` and a `GSV` for each of five systems, about 73 sentences in 5 seconds. None was damaged. Right after its power is on, only `$GPTXT` comes. There was no fix in the room (Dec 26, 2026). |
+| Speech to Text | `whisper-cli` b5907 with `ggml-tiny.en.bin` took 65 seconds for one minute of clear speech, on all four cores with the lowest priority, and 150 MB of memory at most. Each word was right. The speech was made by a computer (Dec 26, 2026). |
 | Headphone Jack | It is an input device of its own, whose name ends with `Headphones`. The switch `SW_HEADPHONE_INSERT` says whether a plug is in, and a user in the group `input` can read it. Read without a plug. With one it is to check, with the [Hardware Tests](6-hardware-tests.md#5-messages) (Dec 23, 2026). |
 | Camera | It is an IMX219, mounted upside down, and `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor. |
 | Battery Gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles. |
@@ -248,7 +251,7 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 
 - Measure the level of the microphone with speech. A quiet room gives about -57 dBFS. Find out how headphones are detected, and how sound from another device over Bluetooth is routed. Pull out headphones while it plays, and change back to a song on the device.
 - Measure the delay of `pacat` through [audio.zig](../../kit/audio.zig), which the kit puts at 60 ms.
-- Check in [Recorder](4-apps/13-recorder.md) how long writing down speech takes, its highest memory, and how right the times are, for short and long clips. Try playback after cancelling it.
+- Check in [Recorder](4-apps/13-recorder.md) how right the text is with speech from the microphone, and how long a clip of ten minutes takes. Try playback after cancelling it.
 - Try [Scope](4-apps/14-scope.md) with silence, tones of 440 and 446 Hz, and an input that clips. Changing the view while it is frozen must keep the same samples.
 - Compare the preview of [Camera](4-apps/12-camera.md) with the saved photo after zooming and panning. Try it on a Lite, which has no camera.
 
@@ -261,7 +264,7 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 **Programs and Memory**
 
 - Check whether `tailscale ping` and `tailscale switch` need operator rights. The stock image has no Tailscale.
-- Find out how long `whisper-cli` takes, and whether `rustc` and `cargo` fit in the memory. A Rust REPL, a prompt that runs each line, doesn't: in an arm64 container evcxr used about 526 MB at the start and 600 MB soon after, and the device has 512 MB. So Rust has none.
+- Find out whether `rustc` and `cargo` fit in the memory. A Rust REPL, a prompt that runs each line, doesn't: in an arm64 container evcxr used about 526 MB at the start and 600 MB soon after, and the device has 512 MB. So Rust has none.
 - Measure the memory of Go's prompt, `yaegi -i` from the release downloads. On x86-64 it used about 69 MB after `import "fmt"`. The arm64 binary is 43 MB, static and stripped.
 - Try to build OCaml apps for the device. It probably needs a Linux container.
 - Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works around a bug in this family of chips. Put it back before a release, and check whether C++ and Zig programs need it too.

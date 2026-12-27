@@ -1,8 +1,8 @@
 //! The SX1262 radio on the LoRa cap: its commands, and a small driver over Linux's spidev and
 //! GPIO character device, without a C library.
 //!
-//! UNTESTED with a cap. The commands follow the SX1261/2 datasheet and the tests check them as
-//! bytes. The radio is on SPI0 with chip select 1 (/dev/spidev0.1), its reset on GPIO26 and
+//! The commands follow the SX1261/2 datasheet and the tests check them as bytes. With a real cap the
+//! setup, its reading back, listening and one packet worked; nobody measured what left the antenna. The radio is on SPI0 with chip select 1 (/dev/spidev0.1), its reset on GPIO26 and
 //! BUSY on GPIO22 of /dev/gpiochip0, which are pins 1 and 5 of the header. The cap's antenna
 //! hangs on a switch that a small chip on the I2C bus turns on. The older cap for 868 MHz has
 //! neither, so without that chip the driver goes on.
@@ -168,6 +168,12 @@ pub const commands = struct {
         return .of(&.{ 0x17, 0, 0, 0 });
     }
 
+    /// Three bytes about the last packet, after a status byte: its strength, how far it was above the noise, and the strength of
+    /// its signal without the noise.
+    pub fn getPacketStatus() Command {
+        return .of(&.{ 0x14, 0, 0, 0, 0 });
+    }
+
     /// The signal strength now, as -value / 2 dBm, after a status byte.
     pub fn getRssiInst() Command {
         return .of(&.{ 0x15, 0, 0 });
@@ -215,6 +221,11 @@ pub const commands = struct {
 /// Registers that the datasheet corrects in chapter 15.
 const modulation_register = 0x0889;
 const clamp_register = 0x08D8;
+/// How much the receiver amplifies (section 9.6). The higher gain hears weaker signals, and takes 0.7 mA more.
+const gain_register = 0x08AC;
+const high_gain = 0x96;
+/// Where the sync word is, in two halves.
+const sync_register = 0x0740;
 
 /// What ends up in the interrupt flags: a packet came or went, or one is coming in.
 const watched = irq.tx_done | irq.rx_done | irq.preamble_detected | irq.header_valid | irq.crc_error | irq.header_error | irq.timeout;
@@ -291,6 +302,8 @@ pub const Traffic = struct {
     hearing_since_ms: ?u64 = null,
     /// The chip said that the last packet is gone.
     was_sent: bool = false,
+    /// How strong the last packet came in, in dBm. Null when the chip didn't say.
+    signal_dbm: ?i16 = null,
 
     fn longestMs(self: *const Traffic) u64 {
         return self.settings.timeOnAirUs(frame.max_packet) / 1000 + 50;
@@ -306,6 +319,7 @@ pub const Traffic = struct {
         // antenna doesn't match well.
         const clamp = (try chip.command(commands.readRegister(clamp_register)))[4];
         _ = try chip.command(commands.writeRegister(clamp_register, clamp | 0x1E));
+        _ = try chip.command(commands.writeRegister(gain_register, high_gain));
         try self.listen(chip);
     }
 
@@ -382,6 +396,7 @@ pub const Traffic = struct {
         @memcpy(out[0..3], header.slice());
         var in: [3 + frame.max_packet]u8 = undefined;
         chip.transfer(out[0 .. 3 + length], in[0 .. 3 + length]) catch return null;
+        self.signal_dbm = if (chip.command(commands.getPacketStatus())) |status| -@as(i16, status[4]) >> 1 else |_| null;
         @memcpy(buffer[0..length], in[3..][0..length]);
         return buffer[0..length];
     }
@@ -391,6 +406,23 @@ pub const Traffic = struct {
 fn signalOf(chip: anytype) !i16 {
     return -@as(i16, (try chip.command(commands.getRssiInst()))[2]) >> 1;
 }
+
+/// Registers as the chip has them after the setup, for `--check`: a chip that only seems to take commands has others.
+pub const Registers = struct {
+    sync_word: u8,
+    has_high_gain: bool,
+    has_clamp: bool,
+
+    fn read(chip: anytype) !Registers {
+        const first = (try chip.command(commands.readRegister(sync_register)))[4];
+        const second = (try chip.command(commands.readRegister(sync_register + 1)))[4];
+        return .{
+            .sync_word = first & 0xF0 | second >> 4,
+            .has_high_gain = (try chip.command(commands.readRegister(gain_register)))[4] == high_gain,
+            .has_clamp = (try chip.command(commands.readRegister(clamp_register)))[4] & 0x1E == 0x1E,
+        };
+    }
+};
 
 /// Linux's struct gpio_v2_line_config: flags for every line, and up to ten exceptions.
 pub const GpioLineConfig = extern struct {
@@ -573,6 +605,14 @@ const LinuxDevice = struct {
         return signalOf(self);
     }
 
+    pub fn registers(self: *const LinuxDevice) !Registers {
+        return .read(self);
+    }
+
+    pub fn lastSignal(self: *const LinuxDevice) ?i16 {
+        return self.traffic.signal_dbm;
+    }
+
     /// Changes to another region, or between the public channel and the private ones.
     pub fn tune(self: *LinuxDevice, plan: airtime.Plan) !void {
         try self.traffic.start(self, plan);
@@ -622,6 +662,14 @@ const NoDevice = struct {
 
     pub fn signal(_: *const NoDevice) !i16 {
         return error.Unsupported;
+    }
+
+    pub fn registers(_: *const NoDevice) !Registers {
+        return error.Unsupported;
+    }
+
+    pub fn lastSignal(_: *const NoDevice) ?i16 {
+        return null;
     }
 
     pub fn tune(_: *NoDevice, _: airtime.Plan) !void {
@@ -756,7 +804,8 @@ const FakeChip = struct {
     flags: u16 = 0,
     buffer: [256]u8 = @splat(0),
     payload: u8 = 0,
-    registers: [2]u8 = .{ 0x04, 0x00 },
+    /// Those with an address in `known`, as after a reset.
+    registers: [known.len]u8 = .{ 0x04, 0x00, 0x94, 0x14, 0x24 },
     signal_dbm: i16 = -110,
     received: u8 = 0,
     is_broken: bool = false,
@@ -764,8 +813,10 @@ const FakeChip = struct {
     fails_in: ?usize = null,
     sent: usize = 0,
 
+    const known = [_]u16{ modulation_register, clamp_register, gain_register, sync_register, sync_register + 1 };
+
     fn register(self: *FakeChip, high: u8, low: u8) *u8 {
-        return &self.registers[@intFromBool((@as(u16, high) << 8 | low) == clamp_register)];
+        return &self.registers[std.mem.indexOfScalar(u16, &known, @as(u16, high) << 8 | low).?];
     }
 
     fn command(self: *FakeChip, asked: Command) ![16]u8 {
@@ -790,10 +841,11 @@ const FakeChip = struct {
             0x02 => self.flags &= ~((@as(u16, bytes[1]) << 8) | bytes[2]),
             0x12 => answer[2..4].* = .{ @truncate(self.flags >> 8), @truncate(self.flags) },
             0x13 => answer[2..4].* = .{ self.received, 0 },
+            0x14 => answer[2..5].* = .{ 0xFF, 0x00, @intCast(-self.signal_dbm * 2) },
             0x15 => answer[2] = @intCast(-self.signal_dbm * 2),
             0x1D => answer[4] = self.register(bytes[1], bytes[2]).*,
-            0x0D => if (bytes.len == 4) {
-                self.register(bytes[1], bytes[2]).* = bytes[3];
+            0x0D => for (bytes[3..], 0..) |byte, index| {
+                self.register(bytes[1], bytes[2] + @as(u8, @intCast(index))).* = byte;
             },
             else => {},
         }
@@ -837,7 +889,18 @@ test "a packet goes out, and the radio listens again when it is gone" {
         try std.testing.expectEqual(255, chip.payload);
         chip.hear("Thanks");
         try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 1050, &buffer).?);
+        try std.testing.expectEqual(-110, traffic.signal_dbm);
         try std.testing.expectEqual(null, traffic.receive(&chip, 1060, &buffer));
+    }
+}
+
+test "the registers that are read back are those of the plan, and a chip that took nothing has others" {
+    for ([_]airtime.Use{ .public, .private }, [_]u8{ 0x34, 0x12 }) |use, word| {
+        var chip: FakeChip = .{};
+        try std.testing.expect(!std.meta.eql(Registers{ .sync_word = word, .has_high_gain = true, .has_clamp = true }, try Registers.read(&chip)));
+        var traffic: Traffic = .{};
+        try traffic.start(&chip, airtime.Region.europe.plan(.lora, use));
+        try std.testing.expectEqual(Registers{ .sync_word = word, .has_high_gain = true, .has_clamp = true }, try Registers.read(&chip));
     }
 }
 
@@ -894,6 +957,6 @@ test "a setup that fails at any step is an error, and leaves the chip in standby
         };
         break;
     }
-    // The sequence, the clamp and the way to listening.
-    try std.testing.expectEqual(setupSequence(plan).len + 2 + 3, steps);
+    // The sequence, the clamp, the gain and the way to listening.
+    try std.testing.expectEqual(setupSequence(plan).len + 2 + 1 + 3, steps);
 }

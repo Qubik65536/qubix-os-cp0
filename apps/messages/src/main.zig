@@ -281,6 +281,12 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
             out.line("antenna", "{s}", .{if (lora_found.has_antenna_switch) "its switch is on" else "no switch answers at 0x43, as on the older cap"});
             out.line("chip", "SX1262, status 0x{X:0>2}", .{lora_found.status});
             out.line("errors", "0x{X:0>4}, 0x0000 is well", .{lora_found.errors});
+            // Read back, since a chip that only seems to take commands answers something else.
+            if (radio.lora.registers()) |found| out.line("registers", "sync word 0x{X:0>2}, gain {s}, clamp {s}", .{
+                found.sync_word,
+                if (found.has_high_gain) "high" else "not set",
+                if (found.has_clamp) "set" else "not set",
+            }) else |err| out.line("registers", "{t}", .{err});
         },
         .sub_ghz => out.line("chip", "CC1101, version 0x{X:0>2}", .{sub_ghz_found.version}),
     }
@@ -400,7 +406,7 @@ test "the check says whether an official app fits Public, and what it may do the
     var buffer: [400]u8 = undefined;
     for ([_][]const u8{ version, "1.0.2-m5stack1", "1.0.2~rc1" }) |old| {
         const words = describeOfficial(&buffer, .lora, old, .north_america);
-        try std.testing.expect(std.mem.indexOf(u8, words, "has no setting that fits Public, so they can't hear each other. Update it to 1.0.3 or newer. In North America set it to US. They should only read") != null);
+        try std.testing.expect(std.mem.indexOf(u8, words, "has no setting that fits Public, so they can't hear each other. Update it to 1.0.3 or newer. In North America set it to US. With it, only read") != null);
     }
     try std.testing.expectEqualStrings("LoRa 1.0.5 is new enough for Public. In Europe set it to EU_868. Both of you can write.", describeOfficial(&buffer, .lora, "1.0.5", .europe));
     try std.testing.expectEqualStrings("SubG Chat 1.0.2-m5stack1 is new enough for Public. In Europe set it to 433.920 MHz and 5 dBm. It answers by itself, so set it before the cap is on: see the guide.", describeOfficial(&buffer, .sub_ghz, "1.0.2-m5stack1", .europe));

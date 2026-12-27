@@ -25,7 +25,8 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 }
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input:
-/// it records three seconds of a tone, saves them, plays them and opens the list.
+/// it records three seconds of a tone with a pause between, saves them, plays them faster, gives
+/// them a name and opens the list.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
     // In a fresh folder each time, which is its home too, so that its recordings don't pile up.
@@ -38,8 +39,9 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_WHISPER", "qubix-no-whisper");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     const ticks = "tick 500\ntick 500\ntick 500\ntick 500\ntick 500\ntick 500\n";
-    run.setStdIn(.{ .bytes = "key down r\nkey up r\n" ++ ticks ++ "key down space\nkey up space\n" ++
-        "key down enter\ntick 500\ntick 500\nkey down enter\nkey down c\nkey down b\nkey down enter\n" ++
+    run.setStdIn(.{ .bytes = "key down r\nkey up r\n" ++ ticks[0..27] ++ "key down enter\ntick 500\nkey down enter\n" ++ ticks[27..] ++ "key down space\nkey up space\n" ++
+        "key down enter\ntick 500\nkey down s\ntick 500\nkey down enter\nkey down c\n" ++
+        "key down n\nkey up n\nkey down x\nkey up x\nkey down enter\nkey up enter\nkey down b\nkey down enter\n" ++
         "key down r\nkey up r\ntick 500\nkey down esc\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
