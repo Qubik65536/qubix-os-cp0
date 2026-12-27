@@ -390,6 +390,16 @@ GPS doesn't use SPI, so it works beside Messages.
 The driver of the LoRa cap speaks with the **SX1262** over SPI at 2 MHz. Reset is GPIO26 and BUSY is GPIO22. It listens all the time. To send, it goes to standby, writes the
 packet into the chip, starts, and listens again as soon as the chip says that the packet is gone.
 
+**The antenna switch** of the cap hangs on pin P0 of a PI4IOE5V6408 at 0x43 on `/dev/i2c-1`, a chip with eight pins of its own. The driver changes only the bits of P0, in the registers for the level, the direction and the high impedance, and reads them back before it touches the radio. It does so again
+when the radio is set up anew or changes its settings. There are two cases without a switch that is on:
+
+| What Answers at 0x43 | What It Means |
+| --- | --- |
+| Nothing, or Another Chip, for Half a Second | It is the older cap, which has no switch. The radio works. |
+| This Chip, but P0 Can't Be Read Back as On | The radio doesn't open, and nothing is sent. Without the antenna its power would have nowhere to go. |
+
+When `/dev/i2c-1` can't be opened, nobody knows which of the two it is, so the radio doesn't open either. When the app ends or the radio doesn't start, P0 goes back to what it was, because the cap keeps its 5 V while GPS runs. After a crash the switch stays on until the cap has no power. The next start finds it on, and that does no harm.
+
 The channel is busy while the chip hears the start of a packet, or a signal louder than -80 dBm. The chip checks each packet with a CRC of its own.
 
 The receiver runs with its **high gain**, which costs 0.7 mA. By the datasheet it hears signals that are 3 to 4 dB weaker. After the setup `--check` reads the sync word, the gain and the clamp of the amplifier back from the chip, because a chip that isn't there would also seem to take commands.
@@ -507,6 +517,7 @@ The first lines of [main.zig](src/main.zig) show the values.
 - **Speech of a channel that the user leaves** ends at once, with all that waits for the codec and the player. Back in the channel, the same turn goes on with its next packet.
 - **A chip that doesn't finish** a packet is set to listen again after its time, and the text counts as not sent.
 - **A chip that doesn't answer** stops everything that sends, as [above](#texts).
+- **An antenna switch that doesn't turn on** opens no radio, in the app, in `--check` and in the relay. `--check` shows its registers before and after.
 - **An unknown region** in `QUBIX_LORA_REGION` opens no radio, in the app and in `--check`. Without any region `--check` does look for the cap, and only receives.
 - **A record of the airtime that can't be written** stops sending in a region with a limit.
 

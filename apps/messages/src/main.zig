@@ -58,6 +58,8 @@ var sub_ghz_found: cc1101.Found = .{};
 var problem_buffer: [200]u8 = undefined;
 
 const no_cap_in_emulator = "QUBIX_LORA_SIM=peer tries Messages without a cap.";
+const antenna_failed = "The antenna switch of the LoRa Cap didn't turn on. Turn the device off, push the cap on firmly, and start again.";
+const i2c_path = (sx1262.Wiring{}).i2c;
 const no_simulation = "The simulated radio can't use its folder. See QUBIX_LORA_SIM.";
 const unknown_radio = "QUBIX_MESSAGES_RADIO is lora or sub-ghz. With another word no radio is used.";
 /// For the screen of the app and of a game, which have no room for all words.
@@ -237,6 +239,8 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror, wanted: ?airtime.Kind)
         // Only who asks for one radio can have the other cap.
         error.OtherCap => otherCap(wanted.?),
         error.PinTaken => "Restart the device. An app such as NFC has left GPIO22 or GPIO26 in use.",
+        error.AntennaSwitch => antenna_failed,
+        error.NoBus => kit.caps.deviceProblem(io, i2c_path, "Put dtparam=i2c_arm=on in /boot/firmware/config.txt and restart.", &problem_buffer),
         error.GpioUnavailable => kit.caps.deviceProblem(io, "/dev/gpiochip0", "", &problem_buffer),
         else => kit.caps.deviceProblem(io, path, kit.caps.spi_missing, &problem_buffer),
     };
@@ -251,6 +255,7 @@ fn titleOf(err: anyerror, problem: ?[]const u8, wanted: ?airtime.Kind) []const u
         error.PinTaken => "The cap is busy.",
         error.OtherCap => if (wanted == .sub_ghz) "This is the LoRa Cap." else "This is the CC1101 Cap.",
         error.NoPower => "The cap has no power.",
+        error.AntennaSwitch => "The antenna is off.",
         else => screen.no_radio_title,
     };
 }
@@ -299,9 +304,26 @@ fn checkOfficial(io: std.Io, out: kit.caps.Check, region: ?airtime.Region) void 
     }
 }
 
+/// Level, direction and high impedance of the pins of the switch. Only the lowest bit is ours, so the others must be the same.
+fn describeSwitch(buffer: []u8, found: *const sx1262.antenna.Switch) []const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    for ([_]?sx1262.antenna.State{ found.before, found.now }, [_][]const u8{ "Its registers were ", ", and are " }) |state, words| {
+        writer.writeAll(words) catch {};
+        if (state) |bytes| writer.print("{X:0>2} {X:0>2} {X:0>2}", .{ bytes[0], bytes[1], bytes[2] }) catch {} else writer.writeAll("unknown") catch {};
+    }
+    writer.writeByte('.') catch {};
+    return writer.buffered();
+}
+
 /// What answered in place of the radio, and what to do.
 fn checkMissing(io: std.Io, out: kit.caps.Check, path: []const u8, err: anyerror, wanted: ?airtime.Kind) void {
-    if (err == error.InUse) return out.line("chip", "{s}", .{kit.caps.in_use});
+    var buffer: [100]u8 = undefined;
+    switch (err) {
+        error.InUse => return out.line("chip", "{s}", .{kit.caps.in_use}),
+        error.AntennaSwitch => return out.line("antenna", "{s} {s}", .{ antenna_failed, describeSwitch(&buffer, &lora_found.antenna) }),
+        error.NoBus => return out.line("antenna", "{s} can't be used, so nobody knows whether the cap has a switch and which way it is set", .{i2c_path}),
+        else => {},
+    }
     // When the user asks for Sub-GHz, the LoRa chip isn't asked, so it has no status.
     if (wanted == .sub_ghz)
         out.line("chip", "{t}: version 0x{X:0>2}, 0x14 or 0x04 is a CC1101", .{ err, sub_ghz_found.version })
@@ -337,7 +359,8 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
     if (!kit.hardware.mayUse(environment)) return out.line("hardware", "not used in an emulator, or with QUBIX_HARDWARE=none", .{});
     out.node("node", path);
     out.node("pins", "/dev/gpiochip0");
-    out.node("i2c", "/dev/i2c-1");
+    out.node("i2c", i2c_path);
+    var switch_buffer: [100]u8 = undefined;
     const opened = openRadio(io, environment, path, wanted, region);
     defer power.off();
     out.powered(&power);
@@ -346,7 +369,10 @@ fn check(io: std.Io, out: kit.caps.Check, environment: *const std.process.Enviro
     switch (radio) {
         .simulated => {},
         .lora => {
-            out.line("antenna", "{s}", .{if (lora_found.has_antenna_switch) "its switch is on" else "no switch answers at 0x43, as on the older cap"});
+            if (lora_found.antenna.is_there)
+                out.line("antenna", "its switch is on. {s}", .{describeSwitch(&switch_buffer, &lora_found.antenna)})
+            else
+                out.line("antenna", "no switch answers at 0x43, as on the older cap", .{});
             out.line("chip", "SX1262, status 0x{X:0>2}", .{lora_found.status});
             out.line("errors", "0x{X:0>4}, 0x0000 is well", .{lora_found.errors});
             // Read back, since a chip that only seems to take commands answers something else.
@@ -572,6 +598,16 @@ test "a missing CC1101 is the LoRa cap only when that was found since the start"
     try std.testing.expectEqual(error.OtherCap, missingSubGhz(.{ .cap = .lora, .is_now = true }));
     try std.testing.expectEqual(error.NoRadio, missingSubGhz(.{ .cap = .lora, .is_now = false }));
     for ([_]kit.cap_record.Cap{ .cc1101, .none }) |cap| try std.testing.expectEqual(error.NoRadio, missingSubGhz(.{ .cap = cap, .is_now = true }));
+}
+
+test "an antenna that stays off is said, and the check shows the registers of its switch" {
+    defer messages = .{};
+    messages = .{ .problem = antenna_failed, .problem_title = titleOf(error.AntennaSwitch, antenna_failed, null) };
+    try std.testing.expectEqualStrings("The antenna is off.", messages.problem_title);
+    try std.testing.expect(messages.fits());
+    var buffer: [100]u8 = undefined;
+    try std.testing.expectEqualStrings("Its registers were 80 80 7F, and are 81 81 7E.", describeSwitch(&buffer, &.{ .is_there = true, .now = .{ 0x81, 0x81, 0x7E }, .before = .{ 0x80, 0x80, 0x7F } }));
+    try std.testing.expectEqualStrings("Its registers were unknown, and are unknown.", describeSwitch(&buffer, &.{ .is_there = true }));
 }
 
 test "a radio of the environment that isn't known is an error, and no radio is looked for" {

@@ -5,7 +5,8 @@
 //! setup, its reading back, listening and one packet worked; nobody measured what left the antenna. The radio is on SPI0 with chip select 1 (/dev/spidev0.1), its reset on GPIO26 and
 //! BUSY on GPIO22 of /dev/gpiochip0, which are pins 1 and 5 of the header. The cap's antenna
 //! hangs on a switch that a small chip on the I2C bus turns on. The older cap for 868 MHz has
-//! neither, so without that chip the driver goes on.
+//! neither, so without that chip the driver goes on. A chip that is there and doesn't turn the switch on is a
+//! failure: the radio would send without an antenna.
 //!
 //! It listens all the time, except while it sends. After a packet the chip rests in standby until
 //! `receive` or `transmitting` looks at it, so the app looks often while a packet goes out.
@@ -260,22 +261,105 @@ fn isStandby(status: u8) bool {
     return status & 0x71 == 0x20;
 }
 
-/// The cap's antenna switch hangs on pin P0 of a PI4IOE5V6408, an I/O expander on the I2C bus.
+/// The cap's antenna switch hangs on pin P0 of a PI4IOE5V6408, an I/O expander on the I2C bus. The other pins of that chip
+/// aren't ours, so their bits stay as they are.
 pub const antenna = struct {
     const address = 0x43;
     const identity_register = 0x01;
     /// The maker, in bits 7 to 5 of the identity.
     const maker = 0b101;
-    /// The level first, then the direction, so that the pin never drives low. Then only P0
-    /// drives; the other pins stay off.
-    const writes = [_][2]u8{ .{ 0x05, 0x01 }, .{ 0x03, 0x01 }, .{ 0x07, 0xFE } };
+    /// The bit of P0 in each register.
+    const pin = 0x01;
+    /// The level first, then the direction, so that the pin never drives low. At last it leaves its high impedance.
+    const steps = [_]struct { register: u8, on: u8 }{
+        .{ .register = 0x05, .on = pin },
+        .{ .register = 0x03, .on = pin },
+        .{ .register = 0x07, .on = 0 },
+    };
+    /// The registers of `steps`.
+    pub const State = [steps.len]u8;
 
-    /// Turns the switch on. False when no such chip answers, as on the older cap.
-    fn turnOn(bus: anytype) !bool {
-        const identity = bus.read(identity_register) catch return false;
-        if (identity >> 5 != maker) return false;
-        for (writes) |pair| try bus.write(pair);
+    /// The chip starts later than the power.
+    const attempts = 10;
+
+    fn read(bus: anytype) !State {
+        var state: State = undefined;
+        for (steps, &state) |step, *value| value.* = try bus.read(step.register);
+        return state;
+    }
+
+    fn isOn(state: State) bool {
+        for (steps, state) |step, value| if (value & pin != step.on) return false;
         return true;
+    }
+
+    /// A register with our bit from another value.
+    fn withPin(value: u8, from: u8) u8 {
+        return (value & ~@as(u8, pin)) | (from & pin);
+    }
+
+    pub const Switch = struct {
+        /// The chip has said once what it is. From then on silence is a failure, and not the older cap.
+        is_there: bool = false,
+        /// How it was before the first change. After a program that crashed that can be on already, and then it stays on.
+        before: ?State = null,
+        /// What was read back last.
+        now: ?State = null,
+
+        /// Tries once. False when there is no such chip, as on the older cap.
+        fn tryOnce(self: *Switch, bus: anytype) !bool {
+            const identity = bus.read(identity_register) catch |err| return if (self.is_there) err else false;
+            if (identity >> 5 != maker) return if (self.is_there) error.AntennaSwitch else false;
+            self.is_there = true;
+            const found = try read(bus);
+            // A second try finds what the first one has changed.
+            if (self.before == null) self.before = found;
+            for (steps, found) |step, value| {
+                const wanted = withPin(value, step.on);
+                if (wanted != value) try bus.write(.{ step.register, wanted });
+            }
+            self.now = null;
+            self.now = try read(bus);
+            return if (isOn(self.now.?)) true else error.AntennaSwitch;
+        }
+
+        /// Turns it on if there is one, and fails when that can't be read back.
+        fn turnOn(self: *Switch, bus: anytype) error{AntennaSwitch}!void {
+            for (0..attempts) |_| {
+                if (self.tryOnce(bus) catch false) return;
+                bus.pause();
+            }
+            if (self.is_there) return error.AntennaSwitch;
+        }
+
+        fn tryBack(before: State, bus: anytype) !void {
+            // The other way round, so that the pin doesn't drive its old level.
+            var index: usize = steps.len;
+            while (index > 0) {
+                index -= 1;
+                const value = try bus.read(steps[index].register);
+                const wanted = withPin(value, before[index]);
+                if (wanted != value) try bus.write(.{ steps[index].register, wanted });
+            }
+        }
+
+        /// Leaves P0 as it was, since the cap may keep its power for GPS. A chip without power has nothing to put back, and
+        /// nobody waits long for it.
+        fn putBack(self: *Switch, bus: anytype) void {
+            const before = self.before orelse return;
+            self.before = null;
+            for (0..2) |_| {
+                if (tryBack(before, bus)) return else |err| if (@as(anyerror, err) == error.BusHangs) return;
+            }
+        }
+    };
+
+    /// Turns the switch on, and only then sets up the radio. When one of the two fails, the switch is as it was.
+    fn openWith(self: *Switch, bus: anytype, radio: anytype, plan: airtime.Plan, found: *Found) !void {
+        errdefer self.putBack(bus);
+        defer found.antenna = self.*;
+        try self.turnOn(bus);
+        try radio.begin(plan, found);
     }
 };
 
@@ -465,10 +549,15 @@ const spi_speed_hz = 2_000_000;
 pub const Found = struct {
     /// GetStatus after the reset: 0x2X is an SX1262 in standby.
     status: u8 = 0,
-    has_antenna_switch: bool = false,
+    antenna: antenna.Switch = .{},
     /// GetDeviceErrors after the setup: 0 is well.
     errors: u16 = 0,
 };
+
+fn sleepUs(microseconds: u32) void {
+    const time: std.os.linux.timespec = .{ .sec = 0, .nsec = @as(isize, microseconds) * 1000 };
+    _ = std.os.linux.nanosleep(&time, null);
+}
 
 /// The expander on Linux's I2C.
 const Expander = struct {
@@ -476,6 +565,12 @@ const Expander = struct {
 
     const linux = std.os.linux;
     const set_address = 0x0703;
+
+    /// A bus that hangs takes a second for each try.
+    fn check(result: usize, wanted: usize) !void {
+        if (linux.errno(result) == .TIMEDOUT) return error.BusHangs;
+        if (result != wanted) return error.NoAnswer;
+    }
 
     fn open(path: [:0]const u8) !Expander {
         const opened = linux.open(path, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
@@ -486,14 +581,22 @@ const Expander = struct {
         return .{ .fd = fd };
     }
 
+    fn close(self: Expander) void {
+        _ = linux.close(self.fd);
+    }
+
+    fn pause(_: Expander) void {
+        sleepUs(50_000);
+    }
+
     fn write(self: Expander, pair: [2]u8) !void {
-        if (linux.write(self.fd, &pair, 2) != 2) return error.NoAnswer;
+        try check(linux.write(self.fd, &pair, 2), 2);
     }
 
     fn read(self: Expander, register: u8) !u8 {
         var byte = [_]u8{register};
-        if (linux.write(self.fd, &byte, 1) != 1) return error.NoAnswer;
-        if (linux.read(self.fd, &byte, 1) != 1) return error.NoAnswer;
+        try check(linux.write(self.fd, &byte, 1), 1);
+        try check(linux.read(self.fd, &byte, 1), 1);
         return byte[0];
     }
 };
@@ -502,7 +605,9 @@ const LinuxDevice = struct {
     spi: kit.spi.Device,
     reset: i32,
     busy: i32,
-    traffic: Traffic,
+    expander: Expander,
+    antenna_switch: antenna.Switch = .{},
+    traffic: Traffic = .{},
 
     const linux = std.os.linux;
     const IOCTL = linux.IOCTL;
@@ -511,11 +616,6 @@ const LinuxDevice = struct {
 
     fn failed(result: usize) bool {
         return linux.errno(result) != .SUCCESS;
-    }
-
-    fn sleepUs(microseconds: u32) void {
-        const time: linux.timespec = .{ .sec = 0, .nsec = @as(isize, microseconds) * 1000 };
-        _ = linux.nanosleep(&time, null);
     }
 
     fn requestLine(chip: i32, offset: u32, flags: u64, name: []const u8) !i32 {
@@ -560,23 +660,16 @@ const LinuxDevice = struct {
         return answer;
     }
 
-    /// Tries for a while: the chip of the switch starts later than the power.
-    fn turnAntennaOn(path: [:0]const u8) bool {
-        const expander = Expander.open(path) catch return false;
-        defer _ = linux.close(expander.fd);
-        for (0..10) |_| {
-            if (antenna.turnOn(expander) catch false) return true;
-            sleepUs(50_000);
-        }
-        return false;
-    }
-
-    /// Resets the chip and sets it up, also after something went wrong.
-    fn begin(self: *LinuxDevice, plan: airtime.Plan, found: *Found) !void {
+    fn pulseReset(self: *const LinuxDevice) void {
         setLine(self.reset, false);
         sleepUs(20_000);
         setLine(self.reset, true);
         sleepUs(10_000);
+    }
+
+    /// Resets the chip and sets it up, also after something went wrong.
+    fn begin(self: *LinuxDevice, plan: airtime.Plan, found: *Found) !void {
+        self.pulseReset();
         found.status = (try self.command(commands.getStatus()))[1];
         if (!isStandby(found.status)) return error.NoRadio;
         try self.traffic.start(self, plan);
@@ -594,11 +687,13 @@ const LinuxDevice = struct {
         errdefer _ = linux.close(reset);
         const busy = try requestLine(chip, wiring.busy, gpio_input, "qubix-lora-busy");
         errdefer _ = linux.close(busy);
+        // Without the bus nobody knows whether the cap has a switch, and which way it is set.
+        const expander = try Expander.open(wiring.i2c);
+        errdefer expander.close();
 
-        var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .traffic = .{} };
+        var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .expander = expander };
         device.spi.speed_hz = spi_speed_hz;
-        found.has_antenna_switch = turnAntennaOn(wiring.i2c);
-        try device.begin(plan, found);
+        try antenna.openWith(&device.antenna_switch, expander, &device, plan, found);
         return device;
     }
 
@@ -616,10 +711,13 @@ const LinuxDevice = struct {
 
     /// Changes to another region, or between the public channel and the private ones.
     pub fn tune(self: *LinuxDevice, plan: airtime.Plan) !void {
+        // A cap that lost its power for a moment has lost the switch with it.
+        if (self.antenna_switch.is_there) try self.antenna_switch.turnOn(self.expander);
         try self.traffic.start(self, plan);
     }
 
     pub fn restart(self: *LinuxDevice, plan: airtime.Plan) !void {
+        try self.antenna_switch.turnOn(self.expander);
         var found: Found = .{};
         try self.begin(plan, &found);
     }
@@ -630,8 +728,12 @@ const LinuxDevice = struct {
 
     /// Leaves the radio asleep. Linux keeps the reset pin driven, until the helper of the power puts it back.
     pub fn close(self: *LinuxDevice) void {
-        _ = self.command(commands.setStandby()) catch {};
-        _ = self.command(commands.setSleep()) catch {};
+        // The chip must not send into a switch that is off.
+        if (self.command(commands.setStandby())) |_| {
+            _ = self.command(commands.setSleep()) catch {};
+        } else |_| self.pulseReset();
+        self.antenna_switch.putBack(self.expander);
+        self.expander.close();
         self.spi.close();
         _ = linux.close(self.busy);
         _ = linux.close(self.reset);
@@ -754,29 +856,209 @@ test "the crystal's error is cleared before the calibration, which would keep it
     try std.testing.expect(order[0] < order[1] and order[1] < order[2]);
 }
 
-test "the antenna switch is turned on without a low level first, and only on its chip" {
-    const FakeExpander = struct {
-        identity: ?u8,
-        written: [4][2]u8 = undefined,
-        count: usize = 0,
+/// Stands in for the I2C bus with the chip of the switch, as after a reset: every pin is an input in high impedance.
+const FakeBus = struct {
+    registers: [16]u8 = blk: {
+        var registers: [16]u8 = @splat(0);
+        registers[antenna.identity_register] = 0xA2;
+        registers[0x07] = 0xFF;
+        break :blk registers;
+    },
+    /// Nothing answers for so many tries, as before the chip has started.
+    silent_for: usize = 0,
+    is_silent: bool = false,
+    hangs: bool = false,
+    /// It fails at this access, counted from now.
+    fails_in: ?usize = null,
+    /// A register that can't be written, or that forgets what was written.
+    refuses: ?u8 = null,
+    forgets: ?u8 = null,
+    written: [40][2]u8 = undefined,
+    count: usize = 0,
+    accesses: usize = 0,
+    pauses: usize = 0,
 
-        fn read(self: *@This(), _: u8) !u8 {
-            return self.identity orelse error.NoAnswer;
-        }
-
-        fn write(self: *@This(), pair: [2]u8) !void {
-            self.written[self.count] = pair;
-            self.count += 1;
-        }
-    };
-    var expander: FakeExpander = .{ .identity = 0xA2 };
-    try std.testing.expect(try antenna.turnOn(&expander));
-    try std.testing.expectEqualSlices([2]u8, &.{ .{ 0x05, 0x01 }, .{ 0x03, 0x01 }, .{ 0x07, 0xFE } }, expander.written[0..expander.count]);
-    for ([_]?u8{ null, 0x00, 0xFF }) |identity| {
-        expander = .{ .identity = identity };
-        try std.testing.expect(!try antenna.turnOn(&expander));
-        try std.testing.expectEqual(0, expander.count);
+    fn with(level: u8, direction: u8, high_impedance: u8) FakeBus {
+        var bus: FakeBus = .{};
+        bus.registers[0x05] = level;
+        bus.registers[0x03] = direction;
+        bus.registers[0x07] = high_impedance;
+        return bus;
     }
+
+    fn answer(self: *FakeBus) !void {
+        self.accesses += 1;
+        if (self.hangs) return error.BusHangs;
+        if (self.is_silent or self.pauses < self.silent_for) return error.NoAnswer;
+        if (self.fails_in) |*left| {
+            if (left.* == 0) {
+                self.fails_in = null;
+                return error.NoAnswer;
+            }
+            left.* -= 1;
+        }
+    }
+
+    fn read(self: *FakeBus, register: u8) !u8 {
+        try self.answer();
+        return self.registers[register];
+    }
+
+    fn write(self: *FakeBus, pair: [2]u8) !void {
+        try self.answer();
+        if (self.refuses == pair[0]) return error.NoAnswer;
+        self.written[self.count] = pair;
+        self.count += 1;
+        if (self.forgets != pair[0]) self.registers[pair[0]] = pair[1];
+    }
+
+    fn pause(self: *FakeBus) void {
+        self.pauses += 1;
+    }
+
+    fn expect(self: *const FakeBus, level: u8, direction: u8, high_impedance: u8) !void {
+        try std.testing.expectEqual([3]u8{ level, direction, high_impedance }, [3]u8{ self.registers[0x05], self.registers[0x03], self.registers[0x07] });
+    }
+};
+
+/// The part of the driver that comes after the switch.
+const FakeRadio = struct {
+    bus: *const FakeBus,
+    failure: ?anyerror = null,
+    starts: usize = 0,
+
+    fn begin(self: *FakeRadio, _: airtime.Plan, _: *Found) !void {
+        self.starts += 1;
+        // The switch comes first, if there is one.
+        if (self.bus.registers[antenna.identity_register] == 0xA2 and !self.bus.is_silent) {
+            try std.testing.expect(antenna.isOn(.{ self.bus.registers[0x05], self.bus.registers[0x03], self.bus.registers[0x07] }));
+        }
+        if (self.failure) |failure| return failure;
+    }
+};
+
+test "the antenna switch is turned on without a low level first, and the other pins stay as they are" {
+    var bus: FakeBus = .with(0x80, 0x80, 0x7F);
+    var radio: FakeRadio = .{ .bus = &bus };
+    var one: antenna.Switch = .{};
+    var found: Found = .{};
+    try antenna.openWith(&one, &bus, &radio, .{}, &found);
+    try std.testing.expectEqual(1, radio.starts);
+    try std.testing.expectEqualSlices([2]u8, &.{ .{ 0x05, 0x81 }, .{ 0x03, 0x81 }, .{ 0x07, 0x7E } }, bus.written[0..bus.count]);
+    try std.testing.expectEqual(antenna.State{ 0x81, 0x81, 0x7E }, found.antenna.now.?);
+    try std.testing.expectEqual(antenna.State{ 0x80, 0x80, 0x7F }, found.antenna.before.?);
+    // Another pin changes meanwhile, and the cap keeps its power for GPS. Only P0 goes back, and never drives its old level.
+    bus.registers[0x05] |= 0x10;
+    bus.count = 0;
+    one.putBack(&bus);
+    try std.testing.expectEqualSlices([2]u8, &.{ .{ 0x07, 0x7F }, .{ 0x03, 0x80 }, .{ 0x05, 0x90 } }, bus.written[0..bus.count]);
+    one.putBack(&bus);
+    try std.testing.expectEqual(3, bus.count);
+    // The next program finds the same as this one.
+    var next: antenna.Switch = .{};
+    try antenna.openWith(&next, &bus, &radio, .{}, &found);
+    try std.testing.expectEqual(antenna.State{ 0x90, 0x80, 0x7F }, next.before.?);
+}
+
+test "a switch that a crashed program left on works, and stays on" {
+    var bus: FakeBus = .with(0x01, 0x01, 0xFE);
+    var radio: FakeRadio = .{ .bus = &bus };
+    var one: antenna.Switch = .{};
+    var found: Found = .{};
+    try antenna.openWith(&one, &bus, &radio, .{}, &found);
+    one.putBack(&bus);
+    try std.testing.expectEqual(0, bus.count);
+    try bus.expect(0x01, 0x01, 0xFE);
+}
+
+test "the older cap has no switch, and its radio works all the same" {
+    for ([_]?u8{ null, 0x00, 0xFF }) |identity| {
+        var bus: FakeBus = .{ .is_silent = identity == null };
+        bus.registers[antenna.identity_register] = identity orelse 0;
+        var radio: FakeRadio = .{ .bus = &bus };
+        var one: antenna.Switch = .{};
+        var found: Found = .{};
+        try antenna.openWith(&one, &bus, &radio, .{}, &found);
+        try std.testing.expect(radio.starts == 1 and !found.antenna.is_there and bus.pauses == antenna.attempts);
+        one.putBack(&bus);
+        try std.testing.expectEqual(0, bus.count);
+    }
+}
+
+test "a switch that starts late, or misses one access, is on in the end, and goes back to what it was at first" {
+    var late: FakeBus = .{ .silent_for = 6 };
+    var radio: FakeRadio = .{ .bus = &late };
+    var one: antenna.Switch = .{};
+    var found: Found = .{};
+    try antenna.openWith(&one, &late, &radio, .{}, &found);
+    try late.expect(0x01, 0x01, 0xFE);
+    // Who it is, the three registers, their three changes, and the three once more.
+    for (0..10) |step| {
+        var bus: FakeBus = .with(0x80, 0x80, 0x7F);
+        bus.fails_in = step;
+        radio = .{ .bus = &bus };
+        one = .{};
+        try antenna.openWith(&one, &bus, &radio, .{}, &found);
+        try std.testing.expectEqual(1, bus.pauses);
+        try bus.expect(0x81, 0x81, 0x7E);
+        one.putBack(&bus);
+        try bus.expect(0x80, 0x80, 0x7F);
+        // One miss while it goes back doesn't matter either.
+        bus.fails_in = null;
+        try antenna.openWith(&one, &bus, &radio, .{}, &found);
+        bus.fails_in = step % 6;
+        one.putBack(&bus);
+        try bus.expect(0x80, 0x80, 0x7F);
+    }
+}
+
+test "a switch that is there but doesn't turn on stops the start, and is as it was" {
+    for ([_]u8{ 0x05, 0x03, 0x07 }) |register| for ([_]bool{ true, false }) |refuses| {
+        var bus: FakeBus = .with(0x80, 0x80, 0x7F);
+        if (refuses) bus.refuses = register else bus.forgets = register;
+        var radio: FakeRadio = .{ .bus = &bus };
+        var one: antenna.Switch = .{};
+        var found: Found = .{};
+        try std.testing.expectError(error.AntennaSwitch, antenna.openWith(&one, &bus, &radio, .{}, &found));
+        try std.testing.expect(radio.starts == 0 and found.antenna.is_there and bus.pauses == antenna.attempts);
+        try bus.expect(0x80, 0x80, 0x7F);
+    };
+    // It says what it is, and then nothing more. That isn't the older cap.
+    var bus: FakeBus = .{};
+    var one: antenna.Switch = .{};
+    try std.testing.expect(try one.tryOnce(&bus));
+    bus.is_silent = true;
+    try std.testing.expectError(error.AntennaSwitch, one.turnOn(&bus));
+}
+
+test "when the radio doesn't start the switch goes back too" {
+    var bus: FakeBus = .with(0x00, 0x00, 0xFF);
+    var radio: FakeRadio = .{ .bus = &bus, .failure = error.NoRadio };
+    var one: antenna.Switch = .{};
+    var found: Found = .{};
+    try std.testing.expectError(error.NoRadio, antenna.openWith(&one, &bus, &radio, .{}, &found));
+    try std.testing.expect(radio.starts == 1 and found.antenna.is_there);
+    try bus.expect(0x00, 0x00, 0xFF);
+}
+
+test "a cap without power doesn't hold up the end, and a restart turns the switch on again" {
+    for ([_]bool{ false, true }) |hangs| {
+        var bus: FakeBus = .{};
+        var one: antenna.Switch = .{};
+        try one.turnOn(&bus);
+        bus.accesses = 0;
+        if (hangs) bus.hangs = true else bus.is_silent = true;
+        one.putBack(&bus);
+        try std.testing.expectEqual(@as(usize, if (hangs) 1 else 2), bus.accesses);
+        try std.testing.expectEqual(0, bus.pauses);
+    }
+    var bus: FakeBus = .with(0x80, 0x80, 0x7F);
+    var one: antenna.Switch = .{};
+    try one.turnOn(&bus);
+    // The power was off for a moment, and the chip has forgotten everything.
+    bus = .{};
+    try one.turnOn(&bus);
+    try bus.expect(0x01, 0x01, 0xFE);
 }
 
 test "only an SX1262 in standby counts as the radio" {
