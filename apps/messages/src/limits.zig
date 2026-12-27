@@ -129,7 +129,7 @@ fn ruleOf(region: airtime.Region, kind: airtime.Kind, use: airtime.Use) Rule {
             .high_hz = 434.79e6,
             .eirp = dbm(25),
         } else .{
-            // Special condition 23 also limits what falls below 915 MHz, to -49 dBm in 100 kHz. Public is 4 MHz away from that.
+            // Special condition 23 also limits what falls below 915 MHz and above 928 MHz. A test at the end estimates both.
             .source = "General User Radio Licence for Short Range Devices, licence 296531, 915 to 928 MHz: 0 dBW",
             .low_hz = 915e6,
             .high_hz = 928e6,
@@ -254,13 +254,28 @@ test "in North America 22 dBm stay out of private channels because of the eighth
     try std.testing.expect(22 + margin_db - average_below_db < 8);
 }
 
-test "in New Zealand Public stays below the limit for what falls outside of the band" {
-    // The noise of the SX1262 4 MHz beside its frequency, in 1 Hz and against the signal, between the -120 dB at 1 MHz and the
-    // -135 dB at 10 MHz of its datasheet (table 3-7).
-    const noise_db = -120 - 15 * std.math.log10(4.0);
-    const plan = airtime.Region.new_zealand.plan(.lora, .public);
-    try std.testing.expectEqual(919_000_000, plan.frequency_hz);
-    try std.testing.expect(powerOf(plan) + margin_db + antennaDbi(.lora) + noise_db + 10 * std.math.log10(100e3) < -49);
+/// The noise of the SX1262 so many MHz beside its frequency, in 1 Hz and against the signal, between the -120 dB at 1 MHz and the
+/// -135 dB at 10 MHz of its datasheet (table 3-7).
+fn noiseDb(offset_mhz: f64) f64 {
+    return -120 - 15 * std.math.log10(offset_mhz);
+}
+
+test "in New Zealand both signals of LoRa stay below the limits for what falls outside of the band, by the datasheet" {
+    // Special condition 23 has two parts, each for what is in any 100 kHz: up to -49 dBm EIRP from 800 to 915 MHz, and up to
+    // -33 dBm EIRP from 928 to 1,000 MHz. Only the noise at each edge is estimated here. Nobody has measured the cap there,
+    // and for the harmonics and everything farther away the standard of the radio has other limits.
+    for (std.enums.values(airtime.Use), [_]u32{ 919_000_000, 921_500_000, 921_500_000 }) |use, frequency_hz| {
+        const plan = airtime.Region.new_zealand.plan(.lora, use);
+        errdefer std.debug.print("{t}\n", .{use});
+        try std.testing.expectEqual(frequency_hz, plan.frequency_hz);
+        const width = widthOf(plan);
+        const middle_mhz = @as(f64, @floatFromInt(plan.frequency_hz)) / 1e6;
+        const reach_mhz = (width.signal / 2 + width.drift) / 1e6;
+        const eirp = powerOf(plan) + margin_db + antennaDbi(.lora);
+        const in_100khz = 10 * std.math.log10(100e3);
+        try std.testing.expect(eirp + noiseDb(middle_mhz - reach_mhz - 915) + in_100khz < -49);
+        try std.testing.expect(eirp + noiseDb(928 - middle_mhz - reach_mhz) + in_100khz < -33);
+    }
 }
 
 test "868.0 MHz, the only frequency of the first official apps, lies in no single band in Europe" {

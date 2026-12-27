@@ -257,7 +257,7 @@ nobody has measured: the antenna on this cap, and the step from a laboratory's s
 | EU | The Same, Entries 47 and 48 | 865 to 868 MHz, and 868 to 868.6 MHz: 25 mW ERP, for 1 % of an hour. Messages doesn't use them. |
 | EU | ETSI EN 300 220-2 V3.3.1, Clause 4.2.3 and Table 4 | A channel lies completely inside one band. |
 | Australia | [LIPD Class Licence 2025](https://www.legislation.gov.au/F2025L01047/asmade/2025-09-05/text/original/pdf), items 6 and 19, and clause 43 | 915 to 928 MHz: 1 W for a transmitter with digital modulation, however narrow, with a peak of 25 mW at most in any 3 kHz. 433.05 to 434.79 MHz: 25 mW. |
-| New Zealand | General User Radio Licence for Short Range Devices, Licence 296531 in the [Register of Radio Frequencies](https://rrf.rsm.govt.nz/) | 915 to 928 MHz: 1 W, and at most -49 dBm in any 100 kHz below 915 MHz. 433.05 to 434.79 MHz: 25 mW. |
+| New Zealand | General User Radio Licence for Short Range Devices, Licence 296531 in the [Register of Radio Frequencies](https://rrf.rsm.govt.nz/) | 915 to 928 MHz: 1 W. Special condition 23 adds what may fall outside, as EIRP in any 100 kHz: at most -49 dBm from 800 to 915 MHz, and -33 dBm from 928 to 1,000 MHz. Beyond that, other standards apply. 433.05 to 434.79 MHz: 25 mW. |
 
 #### What the Certificates Cover
 
@@ -348,7 +348,8 @@ The calculation comes from datasheets and from the settings of the chips. We mea
 | Australia | Private, LoRa | The most power in any 3 kHz, with the antenna. It could allow about 3 dB more too. |
 | | Public, LoRa | The most power in any 3 kHz, with the antenna. It could allow more. |
 | | Sub-GHz | The power with the antenna. |
-| New Zealand | LoRa | The power with the antenna, and what falls below 915 MHz. |
+| New Zealand | Public, LoRa | At 919.0 MHz with 125 kHz: the power with the antenna, and the EIRP in any 100 kHz on both sides, from 800 to 915 MHz (at most -49 dBm) and from 928 to 1,000 MHz (at most -33 dBm). |
+| | Private and Speech, LoRa | The same at 921.5 MHz with 500 kHz. A test in [limits.zig](src/limits.zig) estimates only the noise of the chip at the two edges, from a few points in its datasheet. |
 
 #### The Signals
 
