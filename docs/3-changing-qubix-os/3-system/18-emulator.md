@@ -11,6 +11,8 @@ Source: [emulator](../../../emulator/src).
 - Everything else is in the [side panel](#the-side-panel).
 - A clicked Shift, Ctrl, Alt, Fn or Sym counts for the next key of your keyboard too, and for a clicked one. Fn with a letter that has nothing on the Fn
   layer, such as R, reaches the app as Fn with R, as on the device.
+- A key is down as long as the mouse or your keyboard holds it, so the app hears one press and one release when both do. It comes up wherever you
+  let go of the button, also outside the window, and when another window gets the keyboard.
 - It runs on macOS, Linux and Windows. [The ./qubix Command](../../2-making-apps/06-qubix-command.md#try-qubix-os-in-the-emulator) says how to start it, and
   [Build and Test](../1-build-and-test.md#desktop-builds) how to build it by hand.
 - The [browser catalogue](#browser-catalogue) shows the same screens without any program.

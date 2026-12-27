@@ -101,6 +101,12 @@ impl HeldKeys {
             KeyState::Up => self.0.remove(name),
         }
     }
+
+    /// The names of the keys that are down for the app.
+    #[cfg(unix)]
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        self.0.iter()
+    }
 }
 
 /// The lines for an app that aren't written yet.

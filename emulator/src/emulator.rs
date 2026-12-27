@@ -125,7 +125,8 @@ pub struct Emulator {
     /// The modifiers that the app was told of last.
     sent_modifiers: StickyModifiers,
     /// Keys that are down, with the names they were sent as: by index for the mouse, by key for
-    /// the keyboard of the host.
+    /// the keyboard of the host. A key that both hold has the same name in both, so that the app
+    /// hears one press and one release.
     pressed_by_mouse: HashMap<usize, String>,
     pressed_by_host: HashMap<String, String>,
 
@@ -190,6 +191,7 @@ impl Emulator {
         cx.observe_window_activation(window, |emulator, window, cx| {
             // What comes up in another window never gets here.
             if !window.is_window_active() {
+                emulator.release_keys(cx);
                 emulator.release_host_keys(cx);
             }
         })
@@ -347,6 +349,9 @@ impl Emulator {
         }
         self.sent_modifiers = StickyModifiers::default();
         self.send_modifiers();
+        // This app has heard of no key. One that went down while it wasn't there has to go down again.
+        self.pressed_by_mouse.clear();
+        self.pressed_by_host.clear();
         cx.notify();
     }
 
@@ -454,12 +459,37 @@ impl Emulator {
 
     // Keyboard
 
+    /// The names of the keys that are down, whoever holds them.
+    fn held_names(&self) -> impl Iterator<Item = &String> {
+        self.pressed_by_mouse.values().chain(self.pressed_by_host.values())
+    }
+
+    /// Tells the app that a key goes down, unless the mouse or the other keyboard holds it already. Returns the name that
+    /// the app knows it by, which can have other modifiers.
+    fn hold(&mut self, name: String) -> String {
+        let key = |name: &str| keyboard::without_modifiers(name).to_lowercase();
+        if let Some(held) = self.held_names().find(|held| key(held) == key(&name)) {
+            return held.clone();
+        }
+        self.send_key(&name, KeyState::Down);
+        name
+    }
+
+    /// Tells the app that a key comes up, unless something else still holds it.
+    fn let_go(&mut self, name: &str) {
+        if !self.held_names().any(|held| held == name) {
+            self.send_key(name, KeyState::Up);
+        }
+    }
+
     fn press_key(&mut self, index: usize, cx: &mut Context<Self>) {
+        // The mouse holds one key at a time, so the one before has come up, even if nobody said so.
+        self.release_keys(cx);
         match self.keys[index].action {
             KeyAction::Modify(modifier) => self.modifiers.toggle(modifier),
             action => {
                 if let Some(name) = keyboard::key_name(action, self.modifiers.with(self.host_modifiers)) {
-                    self.send_key(&name, KeyState::Down);
+                    let name = self.hold(name);
                     self.pressed_by_mouse.insert(index, name);
                 }
                 self.modifiers = StickyModifiers::default();
@@ -473,16 +503,16 @@ impl Emulator {
     fn release_keys(&mut self, cx: &mut Context<Self>) {
         let names: Vec<String> = self.pressed_by_mouse.drain().map(|(_, name)| name).collect();
         for name in names {
-            self.send_key(&name, KeyState::Up);
+            self.let_go(&name);
             cx.notify();
         }
     }
 
     /// Releases every key held on the computer.
     fn release_host_keys(&mut self, cx: &mut Context<Self>) {
-        let names: Vec<String> = self.pressed_by_host.drain().map(|(_, name)| name).collect();
+        let names: HashSet<String> = self.pressed_by_host.drain().map(|(_, name)| name).collect();
         for name in names {
-            self.send_key(&name, KeyState::Up);
+            self.let_go(&name);
         }
         self.host_modifiers = StickyModifiers::default();
         self.send_modifiers();
@@ -509,19 +539,24 @@ impl Emulator {
         if modifiers.platform {
             return;
         }
+        // A held key repeats under the name it went down with. The app hears no repeat of a key that it doesn't know to be
+        // down, such as one that is held since the app before.
+        if event.is_held {
+            if let Some(name) = self.pressed_by_host.get(&stroke.key).cloned() {
+                self.send_key(&name, KeyState::Repeat);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.has_quit() || self.has_failed() {
             // The display says that a key starts the program again.
             self.restart(cx);
             cx.stop_propagation();
             return;
         }
-        // A held key repeats under the name it went down with.
-        if event.is_held
-            && let Some(name) = self.pressed_by_host.get(&stroke.key).cloned()
-        {
-            self.send_key(&name, KeyState::Repeat);
-            cx.stop_propagation();
-            return;
+        // A new press says that the last one of this key has ended.
+        if let Some(name) = self.pressed_by_host.remove(&stroke.key) {
+            self.let_go(&name);
         }
         let typed = stroke.key_char.as_deref();
         let host = StickyModifiers {
@@ -531,7 +566,7 @@ impl Emulator {
             ..StickyModifiers::default()
         };
         if let Some(name) = keyboard::from_both(&self.keys, &stroke.key, typed, host, self.modifiers) {
-            self.send_key(&name, KeyState::Down);
+            let name = self.hold(name);
             self.pressed_by_host.insert(stroke.key.clone(), name);
             // A clicked modifier is for one key, whichever keyboard that is on.
             self.modifiers = StickyModifiers::default();
@@ -542,13 +577,31 @@ impl Emulator {
     }
 
     fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(name) = self.pressed_by_host.remove(&event.keystroke.key) {
-            self.send_key(&name, KeyState::Up);
-            cx.notify();
+        let key = &event.keystroke.key;
+        let is_character = |key: &str| key.chars().count() == 1;
+        // The computer names a key after its character. When Shift comes up first, the key that went down as ! comes up as 1,
+        // or as another one on another keyboard. So a character that nobody holds ends all that Shift can change.
+        let released: Vec<String> = if self.pressed_by_host.contains_key(key) {
+            vec![key.clone()]
+        } else if is_character(key) {
+            let changes = |key: &&String| is_character(key) && !key.chars().all(char::is_alphabetic);
+            self.pressed_by_host.keys().filter(changes).cloned().collect()
+        } else {
+            vec![]
+        };
+        for key in released {
+            if let Some(name) = self.pressed_by_host.remove(&key) {
+                self.let_go(&name);
+                cx.notify();
+            }
         }
     }
 
-    fn on_modifiers_changed(&mut self, event: &ModifiersChangedEvent, _: &mut Window, _: &mut Context<Self>) {
+    fn on_modifiers_changed(&mut self, event: &ModifiersChangedEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // macOS doesn't say which keys come up while Command is down.
+        if event.modifiers.platform {
+            self.release_host_keys(cx);
+        }
         // Without Fn: that of a computer has other keys on its layer.
         self.host_modifiers = StickyModifiers {
             shift: event.modifiers.shift,
@@ -679,7 +732,13 @@ impl Render for Emulator {
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
-            .on_mouse_up(MouseButton::Left, cx.listener(|emulator, _, _, cx| emulator.release_keys(cx)))
+            // Before anything in the window can stop the event, and also when the pointer has left the window.
+            .capture_any_mouse_up(cx.listener(|emulator, event: &MouseUpEvent, _, cx| {
+                if event.button == MouseButton::Left {
+                    emulator.release_keys(cx);
+                }
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|emulator, _, _, cx| emulator.release_keys(cx)))
             .child(self.render_skin(cx))
             .when(self.panel_open, |this| this.child(self.render_panel(window, cx)))
     }
@@ -769,6 +828,159 @@ mod tests {
             .read_with(cx, |emulator, _| assert_eq!(emulator.pressed_by_mouse.values().collect::<Vec<_>>(), ["enter"]));
         cx.simulate_mouse_up(point(px(5.0), px(300.0)), MouseButton::Left, Modifiers::default());
         emulator.read_with(cx, |emulator, _| assert!(emulator.pressed_by_mouse.is_empty()));
+    }
+
+    /// The emulator with a program that writes down what it hears.
+    #[cfg(unix)]
+    fn open_listener<'a>(
+        name: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<Emulator>, std::path::PathBuf, &'a mut VisualTestContext) {
+        use std::os::unix::fs::PermissionsExt;
+        cx.update(gpui_kit::init);
+        let folder = test_files::folder(name);
+        let program = folder.join("app.sh");
+        std::fs::write(&program, "#!/bin/sh\nexec cat >> \"${0%.sh}.heard\"\n").expect("a program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("it can run");
+        let (emulator, cx) = cx.add_window_view(|window, cx| Emulator::new(program, true, window, cx));
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        (emulator, folder.join("app.heard"), cx)
+    }
+
+    /// Whether the program has heard exactly these events of keys. A last line tells when it has heard all.
+    #[cfg(unix)]
+    fn assert_heard(emulator: &Entity<Emulator>, heard: &std::path::Path, wanted: &[&str], cx: &mut VisualTestContext) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let end = format!("end {}", COUNT.fetch_add(1, Ordering::Relaxed));
+        emulator.update(cx, |emulator, _| emulator.send(&end));
+        let mut text = String::new();
+        for _ in 0..500 {
+            text = std::fs::read_to_string(heard).unwrap_or_default();
+            if text.contains(&format!("{end}\n")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let keys: Vec<&str> = text.lines().filter_map(|line| line.strip_prefix("key ")).collect();
+        assert_eq!(keys, wanted);
+    }
+
+    #[cfg(unix)]
+    fn host_event(name: &'static str, is_held: bool, cx: &mut VisualTestContext) {
+        let keystroke = Keystroke::parse(name).expect("a key");
+        cx.simulate_event(KeyDownEvent { keystroke, is_held, prefer_character_input: false });
+    }
+
+    #[cfg(unix)]
+    fn host_release(name: &'static str, cx: &mut VisualTestContext) {
+        cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse(name).expect("a key") });
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn the_mouse_releases_a_key_outside_the_window_and_when_the_window_loses_the_keyboard(cx: &mut TestAppContext) {
+        let (emulator, heard, cx) = open_listener("mouse-release", cx);
+        let place = centre_of(&emulator, "enter", cx);
+        let outside = point(px(-5.0), px(-20.0));
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        // Another button changes nothing.
+        cx.simulate_mouse_up(outside, MouseButton::Right, Modifiers::default());
+        assert_heard(&emulator, &heard, &["down enter"], cx);
+        cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
+        assert_heard(&emulator, &heard, &["down enter", "up enter"], cx);
+        // Over the panel too.
+        let button = cx.debug_bounds("Charging").expect("the button is in the panel");
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(button.center(), MouseButton::Left, Modifiers::default());
+        let twice = ["down enter", "up enter", "down enter", "up enter"];
+        assert_heard(&emulator, &heard, &twice, cx);
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        cx.deactivate_window();
+        let thrice = [&twice[..], &twice[..2]].concat();
+        assert_heard(&emulator, &heard, &thrice, cx);
+        cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
+        assert_heard(&emulator, &heard, &thrice, cx);
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn a_key_with_two_holders_goes_down_with_the_first_and_up_with_the_last(cx: &mut TestAppContext) {
+        let (emulator, heard, cx) = open_listener("two-holders", cx);
+        let place = centre_of(&emulator, "a", cx);
+        host_event("a", false, cx);
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(place, MouseButton::Left, Modifiers::default());
+        host_event("a", true, cx);
+        assert_heard(&emulator, &heard, &["down a", "repeat a"], cx);
+        host_release("a", cx);
+        let mut wanted = vec!["down a", "repeat a", "up a"];
+        assert_heard(&emulator, &heard, &wanted, cx);
+        // The other way round, and with a modifier that only one of them has.
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        host_event("shift-a", false, cx);
+        host_event("shift-a", true, cx);
+        cx.simulate_mouse_up(place, MouseButton::Left, Modifiers::default());
+        wanted.extend(["down a", "repeat a"]);
+        assert_heard(&emulator, &heard, &wanted, cx);
+        host_release("a", cx);
+        wanted.push("up a");
+        assert_heard(&emulator, &heard, &wanted, cx);
+        // Both let go at once.
+        host_event("a", false, cx);
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        cx.deactivate_window();
+        wanted.extend(["down a", "up a"]);
+        assert_heard(&emulator, &heard, &wanted, cx);
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn a_host_key_comes_up_when_shift_or_command_hides_its_release(cx: &mut TestAppContext) {
+        let (emulator, heard, cx) = open_listener("hidden-release", cx);
+        // Shift came up before the 1. The A stays.
+        host_event("a", false, cx);
+        host_event("!", false, cx);
+        host_release("1", cx);
+        let mut wanted = vec!["down a", "down !", "up !"];
+        assert_heard(&emulator, &heard, &wanted, cx);
+        cx.simulate_modifiers_change(Modifiers::command());
+        wanted.push("up a");
+        assert_heard(&emulator, &heard, &wanted, cx);
+        host_event("a", false, cx);
+        host_event("a", false, cx);
+        host_release("a", cx);
+        wanted.extend(["down a", "up a", "down a", "up a"]);
+        assert_heard(&emulator, &heard, &wanted, cx);
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn the_next_program_hears_nothing_of_a_key_that_is_held_since_the_last_one(cx: &mut TestAppContext) {
+        let (emulator, heard, cx) = open_listener("held-over", cx);
+        host_event("a", false, cx);
+        assert_heard(&emulator, &heard, &["down a"], cx);
+        emulator.update(cx, |emulator, cx| emulator.restart(cx));
+        // It goes down while no program runs too.
+        host_event("b", false, cx);
+        eventually(&emulator, cx, "the next one starts", |emulator| emulator.app.is_some());
+        std::fs::remove_file(&heard).expect("the lines");
+        emulator.update(cx, |emulator, cx| {
+            emulator.app = None;
+            emulator.restart(cx);
+        });
+        for name in ["a", "b"] {
+            host_event(name, true, cx);
+        }
+        let place = centre_of(&emulator, "b", cx);
+        cx.simulate_mouse_down(place, MouseButton::Left, Modifiers::default());
+        for name in ["a", "b"] {
+            host_release(name, cx);
+        }
+        assert_heard(&emulator, &heard, &["down b"], cx);
+        cx.simulate_mouse_up(place, MouseButton::Left, Modifiers::default());
+        assert_heard(&emulator, &heard, &["down b", "up b"], cx);
     }
 
     #[gpui_kit::test]

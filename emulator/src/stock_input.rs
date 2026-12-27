@@ -178,6 +178,12 @@ impl StockInput {
         if !self.held.takes(name, state, self.owed.is_empty()) {
             return;
         }
+        // A keyboard sends a code once, also when two keys need it, such as Shift for A and B.
+        let others: Vec<u16> =
+            self.held.names().filter(|held| *held != name).filter_map(|held| self::codes(held)).flatten().collect();
+        if state != KeyState::Repeat {
+            codes.retain(|code| !others.contains(code));
+        }
         match state {
             KeyState::Down => {}
             // Linux repeats the key alone, while its modifiers stay down.
@@ -236,6 +242,26 @@ mod tests {
                 assert!(codes(name).is_some(), "no code for {name}");
             }
         }
+    }
+
+    #[test]
+    fn a_code_that_two_keys_need_goes_down_once_and_up_with_the_last() {
+        use std::io::Read;
+        let path = crate::test_files::root().join("shared.input");
+        let mut input = StockInput::create(path).expect("a pipe");
+        for name in ["shift+a", "shift+b", "1"] {
+            input.send_key(name, KeyState::Down);
+        }
+        // This one needs nothing that isn't down.
+        input.send_key("shift+!", KeyState::Down);
+        for name in ["shift+a", "1", "shift+!", "shift+b"] {
+            input.send_key(name, KeyState::Up);
+        }
+        let mut buffer = [0; 24 * 64];
+        let count = input.pipe.read(&mut buffer).expect("the events");
+        let events: Vec<(u8, u8)> =
+            buffer[..count].chunks(24).filter(|event| event[16] == 1).map(|event| (event[18], event[20])).collect();
+        assert_eq!(events, [(42, 1), (30, 1), (48, 1), (2, 1), (30, 0), (2, 0), (48, 0), (42, 0)]);
     }
 
     #[test]
