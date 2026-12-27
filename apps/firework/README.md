@@ -48,29 +48,105 @@ The city is drawn once for each palette, and after that only copied.
 
 ### Colours
 
-A palette has six colours for shells, and a shell takes two of them. In the palette Qubix about two of three automatic shells take the colours of Qubix OS instead: one of them, both, or light stars of one with trails of the other. Both are fixed at the top
-of `palette.rs`. The stars of slate blue are a lighter step of its hue, and their trails are the blue itself.
+A palette has six colours for shells. `Show::colours` takes two different ones, each with the same chance. Some patterns also have gold or white stars.
 
-### The Show
+**In the palette Qubix** 65 of 100 shells take the colours of Qubix OS instead (`QUBIX_SHELLS`), also those from the boat and those of a finale. `Show::qubix_colours` chooses one of six ways, each with the same chance. So each has about 11 of 100 shells:
 
-| Part | What Happens |
-| --- | --- |
-| Figures | One rocket, a pair, an answer of two, a fan of five or a row of five rises, and then a rest follows. |
-| Pace | A rest is 3.4 s long when the show is calm, and 0.75 s when it is wild. A larger figure has a longer rest. |
-| Finale | It comes every 60 to 85 s, and has 31 rockets in about nine seconds. |
-| Grand Finale | It comes at midnight on New Year, even with the automatic show off. It has 66 rockets, and the new year stands in the sky at its beginning and its end. |
+| First Colour | Second Colour | Trails |
+| --- | --- | --- |
+| Slate Blue | Slate Blue | Slate Blue |
+| Orange | Orange | Orange |
+| Slate Blue | Orange | As Each Star |
+| Orange | Slate Blue | As Each Star |
+| Slate Blue | Slate Blue | Orange |
+| Light Orange | Light Orange | Slate Blue |
+
+In such a shell the second colour takes the place of gold and white. Only the first moment of a star and short sparks stay white. The colours are fixed at the top of `palette.rs`. The stars of slate blue are a lighter step of its hue, and
+their trails are the blue itself. All rockets of one figure share one choice, so the colours come in groups. A test watches ten minutes of six shows, and in each at least half of the shells must have the two colours.
 
 ### The Year and Midnight
 
 The greeting names the coming year in December, and the current year in any other month. When the device says a year before 2026, it doesn't know the date, and the greeting has no year.
 `QUBIX_SEASONAL_DATE=2026-12-31` gives another date, and the time stays that of the device. A date that no calendar has counts as none, and the log says so.
 
-The state of the device has no seconds. So in the last minute of the year the app asks the clock of the device too, and counts only when both agree on the minute. The rockets rise in the last second, and burst at midnight. If the app was
-paused or behind another one then, the grand finale comes when it is back.
+The state of the device has no seconds. So in the last minute of the year the app asks the clock of the device too, and counts only when both agree on the minute. The rockets rise in the last second, and the year bursts 1.1 s later, just after midnight. If the app was
+paused or behind another one then, the grand finale comes when it is back. An app that is started after midnight has none.
+
+## How the Show Is Made
+
+Firework has no levels and no opponent. The show is never the same twice: its random numbers begin from the clock, and [show.rs](src/show.rs) chooses each figure at random when the one before has had its time. Only the city, its lights and the stars of the night are the same each
+time, as `scene.rs` always begins with the same seed.
+
+### Figures
+
+`Show::direct` chooses the next figure by these weights, and `Show::figure` lines up its rockets. The screen is 320 pixels wide, and a beat depends on the pace:
+
+| Figure | Of 100 | Rockets | Where and When | Beats Until the Next |
+| --- | --- | --- | --- | --- |
+| One | 46 | 1 | It rises between 50 and 270. | 1 |
+| Pair | 18 | 2 of a Kind | They rise at once, 52 to 100 pixels left and right of the middle. | 1.5 |
+| Answer | 18 | 2 Kinds | The second one rises 0.45 s later, 60 pixels to the right, and bursts higher. Its two colours are swapped. | 1.5 |
+| Row | 10 | 5 of a Kind | They rise every 60 pixels, 0.22 s apart, from the left or from the right. | 2 |
+| Fan | 8 | 5 | They rise from one place and spread like a hand. | 2 |
+
+In 15 of 100 cases one more beat follows, so that the sky is dark now and then. The beats count from the first rocket of a figure.
+
+**The pattern** is one of the ten, each with the same chance. When it is the one from before, the next one in the list takes its place, so two choices in a row differ. This holds for rockets from the boat too, when you don't choose a pattern. Only a fan always has crossettes and rings, because five
+large bursts would be one. Most bursts have a random **height**, from line 52 to line 84 of the screen. The greeting is above.
+
+### Patterns
+
+`patterns::burst` in [patterns.rs](src/patterns.rs) makes the stars of a shell. Its size varies from 0.9 to 1.12 of the usual one.
+
+| Pattern | Stars | Form |
+| --- | --- | --- |
+| Peony | 120 and 26 | A Ball with a Core, Which Changes Its Colour |
+| Chrysanthemum | 84 | A Wider Ball with Long Trails |
+| Willow | 62 | A Ball That Hangs for 3 to 4.2 s and Falls |
+| Ring | 56 and 44 | A Tilted Circle with a Ball Inside |
+| Palm | 45 | Nine Leaves of Five Stars |
+| Crossette | 13 | Eight Stars Outside and Five Inside, Each of Which Splits into Four |
+| Crackle | 96 | A Ball, Each Star of Which Breaks into Four Sparks |
+| Strobe | 104 and 40 | A Ball That Flashes, with a Short Ball Inside |
+| Heart | 60 | A Heart |
+| Two Stages | 84, and 76 Later | A Ball, and after 0.7 s a Second One from Its Middle |
+
+`ball` spreads the stars evenly over a ball with the golden angle, and turns each ball at random. The year of the grand finale is made of the dots of its digits.
+
+### Density
+
+The pace changes only the length of a beat, and not the figures or the finales. The last column was measured over 20 hours of the show at each pace, with its finales (Dec 27, 2026):
+
+| Pace | A Beat | Rockets a Minute |
+| --- | --- | --- |
+| Calm | 3.4 s | 42 |
+| Gentle, at First | 2.3 s | 52 |
+| Lively | 1.6 s | 65 |
+| Festive | 1.1 s | 84 |
+| Wild | 0.75 s | 113 |
+
+At most 28 rockets are in the air at once (`MAX_ROCKETS`). More are left out, also from the boat.
+
+### Finales
+
+60 to 85 s after the last rocket of a finale, or after the start, the next one is due. It begins when the figure before it has had its time. Measured from beginning to beginning, that is about every 82 s. `Show::line_up_finale` has the same plan each time, with random patterns and colours:
+
+| Second | What Rises |
+| --- | --- |
+| 0 | A Row |
+| 1.7 to 4.2 | A Pair and a Single Rocket in Turn, Five Figures in All |
+| 5.1 | A Fan |
+| 6 to 7.8 | Ten Single Rockets, One Every 0.2 s |
+| 8.6 | Three Willows over the Whole Sky |
+
+These are 31 rockets. The show goes on 5 s after the last. When you turn the automatic show off, what was lined up is dropped, and the time to the next finale stands still.
+
+**The grand finale** comes only at midnight on New Year, even with the automatic show off. `Show::grand_finale` puts 66 rockets into 27 s: the new year in the sky with a willow on each side, a finale from second 3.8, another one from second 14, and
+the year once more, alone and with its two colours swapped.
 
 ## How Fast It Is
 
-These times are from Dec 26, 2026, in release mode on a laptop. On the device the show takes about 30% of one of the four processor cores. A tick has 33 ms.
+These times are from Dec 26, 2026, in release mode on a laptop. A tick has 33 ms. [Tested](../../docs/3-changing-qubix-os/4-apps/23-games.md#tested) says what the show takes on the device.
 
 | Sky | Particles | Two Steps | One Drawing | Slowest of 100 Drawings |
 | --- | --- | --- | --- | --- |
