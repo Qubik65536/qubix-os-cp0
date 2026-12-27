@@ -220,6 +220,11 @@ pub const Channels = struct {
         return if (self.job) |*job| job.isRunning() else false;
     }
 
+    /// Ends the programs that run. Nobody would stop them after the app.
+    pub fn close(self: *Channels) void {
+        for ([_]*?Job{ &self.job, &self.bands_job }) |slot| if (slot.*) |*job| job.cancel();
+    }
+
     /// Takes the scan's output once it is there. Returns true when something changed.
     pub fn poll(self: *Channels, interface: []const u8) bool {
         const has_bands = self.takeBands();
@@ -507,6 +512,39 @@ test "a band without a radio isn't an empty band" {
     try expectCaption("Networks Per Channel", channels);
     channels.band = .ghz_2_4;
     try std.testing.expect(!channels.isDeaf());
+}
+
+test "the programs of a scan end with the app" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [512]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var text: [700]u8 = undefined;
+    // One that ends well leaves a file, and so does one that nobody stopped.
+    try directory.dir.writeFile(io, .{
+        .sub_path = "iw",
+        .data = try std.fmt.bufPrint(&text, "#!/bin/sh\ntouch '{s}/started-'$1\nsleep 1\ntouch '{s}/ended-'$1\n", .{ folder, folder }),
+        .flags = .{ .permissions = .executable_file },
+    });
+    var path: [600]u8 = undefined;
+    const channels = &test_channels;
+    channels.* = .{ .iw = try std.fmt.bufPrint(&path, "{s}/iw", .{folder}) };
+    channels.startScan(io, "wlan0");
+    for ([_][]const u8{ "started-phy", "started-dev" }) |name| {
+        for (0..2000) |_| {
+            directory.dir.access(io, name, .{}) catch {
+                try io.sleep(.fromMilliseconds(5), .awake);
+                continue;
+            };
+            break;
+        } else return error.TestUnexpectedResult;
+    }
+    channels.close();
+    try std.testing.expect(!channels.isBusy());
+    try io.sleep(.fromMilliseconds(1300), .awake);
+    for ([_][]const u8{ "ended-phy", "ended-dev" }) |name| try std.testing.expectError(error.FileNotFound, directory.dir.access(io, name, .{}));
 }
 
 test "without leave to use the Wi-Fi no program runs" {

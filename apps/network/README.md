@@ -42,6 +42,8 @@ A scan runs in the background every 30 seconds, and every 10 while the chart is 
 | `nmcli -t -f IN-USE,CHAN,FREQ,SIGNAL device wifi list ifname wlan0` | It works for every user, and gives the signal in percent. |
 | `iw dev wlan0 scan dump` | It gives what the kernel kept of an earlier scan. This can be the connected network alone, so the chart says `Cached.` |
 
+These programs end with the app.
+
 With the first scan `iw phy` runs once. It lists the frequencies of the radios and sends nothing. A band whose frequencies are missing or all `disabled` can't be received here.
 
 The name of the first Wi-Fi interface takes the place of `wlan0`.

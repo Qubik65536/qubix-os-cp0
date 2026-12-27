@@ -13,6 +13,7 @@ pub fn main(init: std.process.Init) !void {
     // Reading the addresses is harmless, but a scan uses the radio of the computer.
     network.wifi.may_scan = kit.hardware.mayUse(environment);
     network.refresh();
+    defer network.wifi.close();
     try kit.run(init, &network);
 }
 
