@@ -50,6 +50,7 @@ generator makes 9999 boards for each of four tiers: Easy, Normal, Hard and Exper
 | Enter goes on when the board is done, and starts over before that. | One key is enough to keep playing. |
 | The menu is behind M, and the key bar shows it. | Esc still leaves the game at once. |
 | At the end the bar shows your steps and the fewest that are possible, called par. | It gives a reason to try once more. |
+| The work for one board is counted, not timed. | A slow device stops at the same place as a fast computer, so a code means the same board on both. |
 | The work for one board has a limit. After it, one of 16 good ones takes its place. | On the device a board of the tier Expert takes about 0.05 s, and the slowest one of 60 took 0.2 s. |
 | After a finished board, the next one opens the next time. | You don't have to play one again to go on. |
 
@@ -60,13 +61,13 @@ no tier lets a trivial board through, and that the tiers get harder.
 
 [Source](../../../apps/key-lab). It lights the key that you type and shows its ASCII code as a number and as eight bits: `X` is
 88, or `01011000`. A letter counts as the capital that is printed on its key, with Shift or without, so that each key has one
-number. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
+number. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself. It is no game: it has no levels, no opponent and nothing random.
 [Its README](../../../apps/key-lab/README.md) explains the code.
 
 ### Snake
 
-[Source](../../../apps/snake). You steer a growing snake over a field of 26 by 11 tiles. It is written in Rust, and draws every pixel of the field itself.
-[Its README](../../../apps/snake/README.md) explains the code, the speeds and the settings file.
+[Source](../../../apps/snake). You steer a growing snake over a field of 26 by 11 tiles. There is no computer player, and only the food and the stars are random. It is written in Rust, and draws every pixel of the field itself.
+[Its README](../../../apps/snake/README.md) explains the code, the fields, the speeds and the settings file.
 
 | Choice | Why |
 | --- | --- |
@@ -76,6 +77,8 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 | Two turns can wait. A third one, or one straight back, is ignored. | A quick turn around works within one step, and turning straight back by mistake never ends the game. |
 | The snake waits 0.45 s before it goes, and a turn ends the wait. | You see where it starts, and who is ready isn't held up. |
 | After a full field the snake starts small again, and the points go on. | A good game has no end that you didn't cause. The field stays, as the best score is for it. |
+| The three fields are made by hand, and at least two ways lead from every free tile. | Food in a dead end would be a trap. |
+| A star stays for 45 steps. | From one corner of the open field to the other it takes 35. |
 | The snake stops for 80 ms before a crash. | A turn that comes a moment late still counts. |
 | Holding the direction hurries. | A long way to the food isn't boring. Space stays for the pause. |
 | The star loses a point with each step, not with time. | It is as fair at Slow as at Fast, and a hurry costs nothing. |
@@ -149,7 +152,7 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 ### Christmas Tree
 
 [Source](../../../apps/christmas-tree). It shows a turning tree of glowing particles, with lights, snow and shooting stars.
-[Its README](../../../apps/christmas-tree/README.md) explains the code, which is written in Rust, and the settings file.
+[Its README](../../../apps/christmas-tree/README.md) explains the code, which is written in Rust, how the scene is made, and the settings file.
 
 | Key | What It Does |
 | --- | --- |
@@ -162,6 +165,7 @@ From stage 31 on, where the limits are reached, it drove 300 stages more at each
 | Choice | Why |
 | --- | --- |
 | Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme. | The scene is artwork, like a photo. |
+| Its random numbers begin with the same one each time. | The tree looks the same whenever you open it. |
 | Home shows it only where its program was built, and from Dec 10 to Jan 5. | A build without Rust leaves it out. Out of season it would take a place on Home for nothing. |
 | The year is the current one, but until Jan 5 it is the one before. | On Jan 2 the tree still stands for the last Christmas. Without a date there is no year, as a wrong one is worse than none. |
 
@@ -170,7 +174,7 @@ What you choose is kept for the next time, except a pause. When it can't be save
 ### Firework
 
 [Source](../../../apps/firework). It shows fireworks over a city by the water, as an automatic show and from a boat that you
-steer. [Its README](../../../apps/firework/README.md) explains the code, which is written in Rust, the settings file, and how fast
+steer. [Its README](../../../apps/firework/README.md) explains the code, which is written in Rust, how the show is made, the settings file, and how fast
 it is.
 
 | Key | What It Does |
@@ -186,7 +190,9 @@ it is.
 | F and X, Fn+H and Esc work as in Christmas Tree, and Z and C move left and right. | Whoever knows one of the two knows the other. F gives more, and X gives less. |
 | Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
-| The palette Qubix is the default. About two of three automatic rockets are slate blue `#56728B`, orange `#FF7E30`, both in one, or light cores of one with trails of the other. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
+| The palette Qubix is the default. Of 100 rockets 65 are slate blue `#56728B`, orange `#FF7E30`, both in one, or light cores of one with trails of the other. Yours are too. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
+| It is 65 and not just over half. | A row of five has one colour, and still most rockets of every few minutes must be Qubix. |
+| A fan has only small bursts. | Five large ones would look like one. |
 | The stars of slate blue are a lighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |
 | The boat with its lantern marks the launch place. | A mark that belongs to the picture needs no explanation. |
 | The greeting names the coming year only in December. | In any other month people would think that the date is wrong. |
