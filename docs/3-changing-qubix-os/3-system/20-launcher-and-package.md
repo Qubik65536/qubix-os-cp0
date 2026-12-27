@@ -86,6 +86,9 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 | `triggers` | It asks dpkg to run `postinst` again after a package changed something in `/usr/lib/firmware`. This is a *file trigger*. Only the copy of the settings is written again then. |
 | `prerm` | It makes the stock launcher the default again, for every user who is logged in, and stops Qubix OS. |
 
+When a start of Qubix OS is refused, `qubix launcher open qubix` deletes the second file again if it has made it. `prerm`, `postinst` and `postrm` leave all
+sessions alone when dpkg works on a system in another folder (`DPKG_ROOT`), as for an image.
+
 Stopping a launcher ends everything that it started, which may be the command itself. So the change runs as a service of its own.
 For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
 

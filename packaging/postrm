@@ -15,7 +15,9 @@ if [ "$1" = remove ]; then
       rmdir "${ours%/*}" 2>/dev/null && rmdir "${ours%/brcm/*}" 2>/dev/null || true
     fi
   fi
-  for folder in "$root"/run/user/*; do
+  # The sessions here aren't those of a system in another folder.
+  if [ -n "$root" ]; then exit 0; fi
+  for folder in /run/user/*; do
     uid=${folder##*/}
     if [ "$uid" = '*' ] || [ "$uid" -lt 1000 ] || [ ! -S "$folder/bus" ]; then continue; fi
     session() { runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user "$@"; }

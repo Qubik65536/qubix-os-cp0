@@ -1,6 +1,8 @@
 #!/bin/sh
 # Before removing: the stock launcher gets the screen and the next start back.
 set -e
+# While a system in another folder is made or changed, the sessions here aren't those of that system.
+if [ -n "${DPKG_ROOT:-}" ]; then exit 0; fi
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
   for folder in /run/user/*; do
     uid=${folder##*/}

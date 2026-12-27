@@ -1456,6 +1456,36 @@ esac|} );
       ignore (is "the screen comes back all the same" [ session; returns ] 1 (asked ~saves:false [ "set"; "stock"; "--now" ]));
       Unix.putenv "HOME" home)
 
+(* The scripts of the package ask the sessions of this system only when it is this system that changes. *)
+let maintainers () =
+  if not Sys.win32 then
+    with_stand_ins "dpkg" [ ("runuser", {|echo "$*" >>"$FAKE/asked"|}); ("id", "echo ada"); ("getent", "echo ada:x:1000:1000::/home/ada:/bin/sh") ] (fun ~at ~put ~run ->
+        let socket = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        Files.make_folder (at [ "run"; "1000" ]);
+        (* The whole path may be too long for a socket. *)
+        let here = Sys.getcwd () in
+        Sys.chdir (at [ "run"; "1000" ]);
+        Unix.bind socket (Unix.ADDR_UNIX "bus");
+        Sys.chdir here;
+        let asked root (name, argument) =
+          put [ "asked" ] "";
+          put [ "run"; "1000"; "qubix-launcher" ] "";
+          (* No system may be touched, neither its sessions nor its firmware. *)
+          put [ name ] (Commands.replace_all [ ("/run/user", at [ "run" ]); ("/usr/lib/firmware", at [ "firmware" ]) ] (Files.read (Filename.concat (repository ()) ("packaging/" ^ name))));
+          Unix.putenv "DPKG_ROOT" root;
+          let _, status = run (at [ name ]) [ argument ] in
+          Unix.putenv "DPKG_ROOT" "";
+          check (name ^ " ends well") (status = 0);
+          (Files.read (at [ "asked" ]) <> "", Sys.file_exists (at [ "run"; "1000"; "qubix-launcher" ]))
+        in
+        Files.make_folder (at [ "root" ]);
+        List.iter
+          (fun ((name, _) as script) ->
+            check (name ^ " on the device") (asked "" script = (true, name <> "prerm"));
+            check (name ^ " for another system") (asked (at [ "root" ]) script = (false, true)))
+          [ ("prerm", "remove"); ("postrm", "remove"); ("postinst", "configure") ];
+        Unix.close socket)
+
 (* What compare reads from an app, with scripts in place of apps, and what it leaves behind. *)
 let comparing () =
   let program answer = Printf.sprintf "cp \"$FAKE/frame\" \"$QUBIX_FRAMEBUFFER\"\necho $$ >\"$FAKE/process\"\nwhile read -r line; do [ \"$line\" != sync ] || { %s; }; done" answer in
@@ -1719,6 +1749,7 @@ let () =
   if not Sys.win32 then light_pin ();
   if not Sys.win32 then dark_when_off ();
   if not Sys.win32 then launchers ();
+  if not Sys.win32 then maintainers ();
   if not Sys.win32 then comparing ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin

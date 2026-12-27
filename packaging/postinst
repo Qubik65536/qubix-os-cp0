@@ -4,8 +4,9 @@
 set -e
 root=${DPKG_ROOT:-}
 
-if [ "$1" != triggered ]; then
-  for folder in "$root"/run/user/*; do
+# The sessions here aren't those of a system in another folder.
+if [ "$1" != triggered ] && [ -z "$root" ]; then
+  for folder in /run/user/*; do
     uid=${folder##*/}
     [ "$uid" != '*' ] && [ -S "$folder/bus" ] || continue
     runuser -u "$(id -nu "$uid")" -- env XDG_RUNTIME_DIR="$folder" systemctl --user daemon-reload || true
