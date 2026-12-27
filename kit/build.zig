@@ -20,6 +20,94 @@ pub inline fn taps(comptime keys: []const u8) []const u8 {
     }
 }
 
+/// What the Rust compiler answers in the folder of an app, which can choose a version of its own. It is empty without a compiler.
+fn askRust(b: *std.Build, arguments: []const []const u8) []const u8 {
+    const command = std.mem.concat(b.allocator, []const u8, &.{ &.{"rustc"}, arguments }) catch @panic("out of memory");
+    return switch (b.runFallible(command, .{ .cwd = .{ .dir = b.root.root_dir.handle }, .stderr_behavior = .ignore })) {
+        .success => |answer| std.mem.trim(u8, answer, "\r\n"),
+        else => "",
+    };
+}
+
+/// The rest of the line that starts with a name, such as host in the answer to rustc -vV.
+fn valueOf(answer: []const u8, name: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeAny(u8, answer, "\r\n");
+    while (lines.next()) |line| if (std.mem.cutPrefix(u8, line, name)) |value| return value;
+    return null;
+}
+
+/// Adds a flag for rustc to those of the caller.
+fn addRustFlag(run: *std.Build.Step.Run, flag: []const u8) void {
+    const b = run.step.owner;
+    const environment = run.getEnvMap();
+    // Cargo reads only the first of these that is there. The last one adds to the flags of cargo's configuration files.
+    // Flags for one target in such a file go before it: then those count, and this one doesn't.
+    const name = for ([_][]const u8{ "CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS" }) |name| {
+        if (environment.get(name) != null) break name;
+    } else "CARGO_BUILD_RUSTFLAGS";
+    const is_encoded = std.mem.eql(u8, name, "CARGO_ENCODED_RUSTFLAGS");
+    // Spaces separate the flags of the other two, so a flag with a space in it can't be there.
+    if (!is_encoded and std.mem.findAny(u8, flag, &std.ascii.whitespace) != null) return;
+    const flags = environment.get(name) orelse "";
+    const separator = if (flags.len == 0) "" else if (is_encoded) "\x1f" else " ";
+    run.setEnvironmentVariable(name, b.fmt("{s}{s}{s}", .{ flags, separator, flag }));
+}
+
+/// Rust writes the paths of source files into a program, for its messages about a panic. This takes the folders of this computer
+/// out of them, so that a program doesn't tell who built it and where. A message then has apps/snake/src/rules.rs:12:5.
+fn shortenPaths(run: *std.Build.Step.Run, kit_folder: []const u8, about_rust: []const u8) void {
+    const b = run.step.owner;
+    if (std.fs.path.dirname(kit_folder)) |above| addRustFlag(run, b.fmt("--remap-path-prefix={s}=", .{above}));
+    // With its source installed, Rust names its own files by their place here, and otherwise by its revision.
+    const revision = valueOf(about_rust, "commit-hash: ") orelse return;
+    const rust_folder = askRust(b, &.{ "--print", "sysroot" });
+    if (rust_folder.len == 0 or std.mem.eql(u8, revision, "unknown")) return;
+    addRustFlag(run, b.fmt("--remap-path-prefix={s}=/rustc/{s}", .{ b.pathJoin(&.{ rust_folder, "lib/rustlib/src/rust" }), revision }));
+}
+
+/// The folder of the kit that the build.zig.zon of an app names, in full.
+fn folderOf(kit: *std.Build.Dependency) []const u8 {
+    const b = kit.builder;
+    return b.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch @panic("the kit's folder can't be read");
+}
+
+/// Runs cargo in the folder of an app. QUBIX_KIT names the kit that build.zig.zon gives, so that the qubix crate stops the build when
+/// Cargo.toml takes it from another kit.
+pub fn cargo(b: *std.Build, kit: *std.Build.Dependency, arguments: []const []const u8) *std.Build.Step.Run {
+    // Zig keeps a build's environment with the build, and would run cargo with an old one later.
+    b.graph.poisonCache();
+    const run = b.addSystemCommand(&.{"cargo"});
+    run.addArgs(arguments);
+    run.setCwd(b.path("."));
+    run.setEnvironmentVariable("QUBIX_KIT", folderOf(kit));
+    // Cargo knows when its output is up to date, so let it decide each time.
+    run.has_side_effects = true;
+    return run;
+}
+
+pub const RustLibraryOptions = struct {
+    /// The name of the library in Cargo.toml, with underscores for hyphens.
+    name: []const u8,
+    /// What Rust calls the target. Null is this computer.
+    target: ?[]const u8 = null,
+    /// The folder of cargo's output, from the folder of the app.
+    output: []const u8 = "target",
+};
+
+/// Builds the Rust code of an app, and links it into the app's program. Cargo is told where its output goes and for which target, as
+/// the settings of the user can name others. Zig would then link what an earlier build left behind.
+pub fn linkRustLibrary(b: *std.Build, kit: *std.Build.Dependency, program: *std.Build.Step.Compile, options: RustLibraryOptions) void {
+    const about_rust = askRust(b, &.{"-vV"});
+    // Without a compiler cargo fails at any name, and says what is missing.
+    const triple = options.target orelse valueOf(about_rust, "host: ") orelse "unknown";
+    const run = cargo(b, kit, &.{ "build", "--release", "--quiet", "--target", triple, "--target-dir", options.output });
+    shortenPaths(run, folderOf(kit), about_rust);
+    program.root_module.addObjectFile(b.path(b.fmt("{s}/{s}/release/lib{s}.a", .{ options.output, triple, options.name })));
+    program.step.dependOn(&run.step);
+    // Rust's standard library unwinds with libunwind, which Zig links together with libc++. On macOS the system provides it.
+    if (program.root_module.resolved_target.?.result.os.tag == .linux) program.root_module.link_libcpp = true;
+}
+
 /// The tests of c_app.zig, with the header translated for a target.
 fn addInterfaceTests(b: *std.Build, kit: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const header = b.addTranslateC(.{ .root_source_file = b.path("include/qubix.h"), .target = target, .optimize = optimize });

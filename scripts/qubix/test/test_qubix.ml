@@ -2577,6 +2577,68 @@ exec /bin/mv "$@"|} );
       is "remove again" "Rime-ice isn't installed." (ice [ "remove" ]);
       Unix.putenv "XDG_DATA_HOME" "")
 
+(* The kit's build calls cargo for an app in Rust, here a stand-in that writes what it was told into the library. The library
+   that Zig would link has to be the one of this build, whatever the settings of the user say, and those have to stay. *)
+let rust_libraries () =
+  let root = repository () in
+  List.iter
+    (fun folder ->
+      let text = Files.read (Filename.concat root (folder ^ "/build.zig")) in
+      check (folder ^ " links its Rust code as the kit does") (Str_find.contains text "linkRustLibrary(b, kit, " && not (Str_find.contains text "\"cargo\"")))
+    [ "templates/rust"; "templates/starter/rust"; "apps/arcade"; "apps/christmas-tree" ];
+  let build =
+    {|const std = @import("std");
+pub fn build(b: *std.Build) void {
+    const program = b.addExecutable(.{ .name = "app", .root_module = b.createModule(.{ .root_source_file = b.path("build.zig"), .target = b.graph.host }) });
+    @import("kit").linkRustLibrary(b, b.dependency("kit", .{}), program, .{ .name = "app", .target = b.option([]const u8, "rust", "The target") });
+    const library = b.addInstallFile(program.root_module.link_objects.items[0].static_path, "library");
+    for (program.step.dependencies.items) |step| library.step.dependOn(step);
+    b.getInstallStep().dependOn(&library.step);
+}
+|}
+  in
+  let cargo =
+    {|folder=${CARGO_TARGET_DIR:-target} target=$CARGO_BUILD_TARGET
+while [ $# -gt 0 ]; do
+  case $1 in --target-dir) folder=$2 ;; --target) target=$2 ;; esac
+  shift
+done
+mkdir -p "$folder/$target/release"
+echo "$SOURCE $CARGO_ENCODED_RUSTFLAGS|$RUSTFLAGS|$CARGO_BUILD_RUSTFLAGS" >"$folder/$target/release/libapp.a"|}
+  in
+  let rustc = {|case $1 in -vV) printf 'host: here\ncommit-hash: 12ab\n' ;; *) echo /opt/rust ;; esac|} in
+  let own_path = Sys.getenv "PATH" in
+  with_stand_ins "rust" [ ("cargo", cargo); ("rustc", rustc) ] (fun ~at ~put ~run:_ ->
+      Unix.putenv "PATH" (at [ "path" ] ^ ":" ^ own_path);
+      check "an app in Rust" (Result.is_ok (Commands.create ~root ~cwd:(at []) ~language:"rust" ~catalogue:false "./app"));
+      put [ "app"; "build.zig" ] build;
+      let library arguments environment =
+        let unset = List.concat_map (fun name -> [ "-u"; name ]) [ "CARGO_TARGET_DIR"; "CARGO_BUILD_TARGET"; "CARGO_ENCODED_RUSTFLAGS"; "RUSTFLAGS"; "CARGO_BUILD_RUSTFLAGS" ] in
+        let command = Filename.quote_command "env" ~stdout:(at [ "said" ]) ~stderr:(at [ "said" ]) (unset @ environment @ [ "zig"; "build" ] @ arguments) in
+        let status = Sys.command ("cd " ^ Filename.quote (at [ "app" ]) ^ " && " ^ command) in
+        check ("zig build: " ^ Files.read (at [ "said" ])) (status = 0);
+        let text = String.trim (Files.read (at [ "app"; "zig-out"; "library" ])) in
+        Sys.remove (at [ "app"; "zig-out"; "library" ]);
+        text
+      in
+      let elsewhere = [ "CARGO_TARGET_DIR=" ^ at [ "elsewhere" ]; "CARGO_BUILD_TARGET=other" ] in
+      List.iter
+        (fun arguments ->
+          check "the first library" (String.starts_with ~prefix:"first " (library arguments [ "SOURCE=first" ]));
+          check "never the library of an earlier build" (String.starts_with ~prefix:"second " (library arguments ("SOURCE=second" :: elsewhere))))
+        [ []; [ "-Drust=device" ] ];
+      (* A flag with a space can be only in the encoded list. *)
+      let flag folder = if String.contains folder ' ' then "" else " --remap-path-prefix=" ^ folder ^ "=" in
+      let short = flag root ^ " --remap-path-prefix=/opt/rust/lib/rustlib/src/rust=/rustc/12ab" in
+      let without_space = String.sub short 1 (String.length short - 1) in
+      let is label expected environment = check ("flags for rustc: " ^ label) (library [] ("SOURCE=a" :: environment) = "a " ^ expected) in
+      is "none of the user" ("||" ^ without_space) [];
+      is "RUSTFLAGS" ("|--cfg mine" ^ short ^ "|") [ "RUSTFLAGS=--cfg mine" ];
+      is "of cargo's settings" ("||--cfg mine" ^ short) [ "CARGO_BUILD_RUSTFLAGS=--cfg mine" ];
+      is "encoded"
+        (Printf.sprintf "--cfg\x1fmine\x1f--remap-path-prefix=%s=\x1f--remap-path-prefix=/opt/rust/lib/rustlib/src/rust=/rustc/12ab|--cfg other|" root)
+        [ "CARGO_ENCODED_RUSTFLAGS=--cfg\x1fmine"; "RUSTFLAGS=--cfg other" ])
+
 let () =
   (* As in the command itself: an app that has ended is a result. *)
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
@@ -2616,6 +2678,7 @@ let () =
   if not Sys.win32 then launchers ();
   if not Sys.win32 then service ();
   if not Sys.win32 then maintainers ();
+  if not Sys.win32 then rust_libraries ();
   if not Sys.win32 then comparing ();
   if not Sys.win32 then mirroring ();
   (* The stand-ins are shell scripts. *)

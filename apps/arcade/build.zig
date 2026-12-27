@@ -4,6 +4,8 @@
 //!     zig build test      the tests of the parts that the games share
 
 const std = @import("std");
+const cargo = @import("kit").cargo;
+const linkRustLibrary = @import("kit").linkRustLibrary;
 
 /// The revision of the kit's C interface that the games are written for.
 const interface = 5;
@@ -17,22 +19,6 @@ pub const Game = struct {
     keys: []const u8,
 };
 
-/// The folder of the kit that build.zig.zon names, in full.
-fn kitFolder(b: *std.Build, kit: *std.Build.Dependency) []const u8 {
-    return kit.builder.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch @panic("the kit's folder can't be read");
-}
-
-/// Runs cargo in the folder of the game. QUBIX_KIT names the kit that build.zig.zon gives, so that the
-/// qubix crate stops the build when Cargo.toml takes it from another kit.
-fn cargoRun(b: *std.Build, kit: *std.Build.Dependency, arguments: []const []const u8) *std.Build.Step.Run {
-    const run = b.addSystemCommand(arguments);
-    run.setCwd(b.path("."));
-    run.setEnvironmentVariable("QUBIX_KIT", kitFolder(b, kit));
-    // Cargo knows when the library is up to date, so let it decide each time.
-    run.has_side_effects = true;
-    return run;
-}
-
 /// The name of the Rust library of a game: hyphens are underscores.
 fn libraryName(b: *std.Build, name: []const u8) []const u8 {
     return std.mem.replaceOwned(u8, b.allocator, name, "-", "_") catch @panic("out of memory");
@@ -40,10 +26,7 @@ fn libraryName(b: *std.Build, name: []const u8) []const u8 {
 
 fn addProgram(b: *std.Build, game: Game, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rust_target: ?[]const u8) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = interface });
-    const rust = cargoRun(b, kit, &.{ "cargo", "build", "--release", "--quiet" });
-    if (rust_target) |triple| rust.addArgs(&.{ "--target", triple });
     const name = libraryName(b, game.name);
-    const folder = if (rust_target) |triple| b.fmt("../arcade/target/{s}/release", .{triple}) else "../arcade/target/release";
     const root = b.createModule(.{
         .root_source_file = kit.path("c_app.zig"),
         .target = target,
@@ -51,12 +34,9 @@ fn addProgram(b: *std.Build, game: Game, target: std.Build.ResolvedTarget, optim
         .imports = &.{.{ .name = "kit", .module = kit.module("kit") }},
         .link_libc = true,
     });
-    root.addObjectFile(b.path(b.fmt("{s}/lib{s}.a", .{ folder, name })));
-    // Rust's standard library unwinds with libunwind, which Zig links together with libc++. On
-    // macOS the system provides it.
-    if (rust_target != null or target.result.os.tag == .linux) root.link_libcpp = true;
     const program = b.addExecutable(.{ .name = name, .root_module = root });
-    program.step.dependOn(&rust.step);
+    // All games share one folder, so that Cargo builds the kit and arcade once.
+    linkRustLibrary(b, kit, program, .{ .name = name, .target = rust_target, .output = "../arcade/target" });
     return program;
 }
 
@@ -90,7 +70,7 @@ pub fn addGame(b: *std.Build, game: Game) void {
     b.step("device", "Build for the CardputerZero").dependOn(&install_device.step);
 
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = interface });
-    const unit_tests = cargoRun(b, kit, &.{ "cargo", "test", "--quiet" });
+    const unit_tests = cargo(b, kit, &.{ "test", "--quiet" });
     const test_step = b.step("test", "Run cargo test, then start the game without a screen and press keys");
     test_step.dependOn(&unit_tests.step);
     test_step.dependOn(&addSmokeTest(b, program, game.keys).step);
@@ -98,5 +78,5 @@ pub fn addGame(b: *std.Build, game: Game) void {
 
 pub fn build(b: *std.Build) void {
     const kit = b.dependency("kit", .{ .interface = interface });
-    b.step("test", "Run the tests of the parts that the games share").dependOn(&cargoRun(b, kit, &.{ "cargo", "test", "--quiet" }).step);
+    b.step("test", "Run the tests of the parts that the games share").dependOn(&cargo(b, kit, &.{ "test", "--quiet" }).step);
 }
