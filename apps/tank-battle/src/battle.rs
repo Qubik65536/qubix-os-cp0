@@ -152,6 +152,13 @@ struct Player {
     wait: u16,
 }
 
+impl Player {
+    /// The waves have no end, so the points stay at the largest number instead of starting over.
+    fn add(&mut self, points: u32) {
+        self.score = self.score.saturating_add(points);
+    }
+}
+
 /// What a tank does in a step. A tank of the computer can also turn without driving.
 #[derive(Clone, Copy, Debug, Default)]
 struct Command {
@@ -243,6 +250,11 @@ impl Battle {
     /// The points of the waves, or of the duel.
     pub fn score(&self, player: usize) -> u32 {
         self.players[player].score
+    }
+
+    /// The points of both players together, as they count for the best score of the waves.
+    pub fn total(&self) -> u32 {
+        self.score(0).saturating_add(self.score(1))
     }
 
     /// The tanks that a player has left, with the one on the field.
@@ -505,14 +517,14 @@ impl Battle {
         if of_player {
             self.players[slot].wait = WAIT;
             if self.setup.mode == Mode::Duel {
-                self.players[1 - slot].score += 1;
+                self.players[1 - slot].add(1);
             } else {
                 self.players[slot].lives = self.players[slot].lives.saturating_sub(1);
             }
             self.say(What::PlayerDown { player: slot as u8 }, x, y);
         } else {
             if by < FIRST_ENEMY {
-                self.players[by].score += tank.kind.points();
+                self.players[by].add(tank.kind.points());
             }
             if tank.carries {
                 self.drop_pickup();

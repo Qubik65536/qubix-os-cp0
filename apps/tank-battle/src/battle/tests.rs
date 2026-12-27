@@ -518,6 +518,40 @@ fn a_new_wave_is_larger_and_puts_the_bricks_back() {
 }
 
 #[test]
+fn the_waves_go_on_at_the_largest_numbers() {
+    for wave in [19, 9_266, u32::MAX / 8, u32::MAX - 2, u32::MAX] {
+        for mode in [Mode::Waves, Mode::Coop] {
+            let mut battle = battle(mode, 0, 5);
+            battle.step(NOTHING);
+            battle.wave = wave;
+            battle.players[0].score = u32::MAX - 60;
+            battle.players[1].score = u32::MAX - 60;
+            for _ in 0..3 {
+                let before = battle.wave;
+                // All tanks of the wave are destroyed.
+                battle.to_come = 0;
+                battle.tanks[FIRST_ENEMY..].fill(None);
+                battle.step(NOTHING);
+                assert!(battle.events().iter().any(|event| event.what == What::WaveCleared));
+                let mut most = 0;
+                for _ in 0..600 {
+                    battle.step([simple_player(&battle, 0), simple_player(&battle, 1)]);
+                    check(&battle);
+                    most = most.max(battle.enemies_left());
+                    battle.base = BASE_ARMOUR;
+                    battle.players.iter_mut().for_each(|player| player.lives = player.lives.max(1));
+                }
+                assert!(battle.wave > before || before == u32::MAX);
+                // As many tanks come as in wave 20, and they still arrive.
+                assert_eq!(most, if mode == Mode::Coop { 30 } else { 20 });
+                assert!(battle.tanks[FIRST_ENEMY..].iter().flatten().count() > 0 && battle.outcome().is_none());
+            }
+            assert_eq!((battle.score(0), battle.total()), (u32::MAX, u32::MAX));
+        }
+    }
+}
+
+#[test]
 fn pickups_do_what_they_say() {
     let with = |mode: Mode, kind: PickupKind| {
         let mut battle = empty(mode);

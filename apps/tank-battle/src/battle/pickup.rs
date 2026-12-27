@@ -106,7 +106,7 @@ impl Battle {
             }
         }
         if !is_duel {
-            self.players[player].score += POINTS;
+            self.players[player].add(POINTS);
         }
     }
 

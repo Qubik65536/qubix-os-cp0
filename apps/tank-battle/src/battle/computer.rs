@@ -95,7 +95,7 @@ impl Battle {
 
     /// Chooses the way for the next moment.
     fn plan(&mut self, slot: usize, tank: &mut Tank) {
-        if tank.hunt == 0 && self.random.chance((2 + 8 * self.wave).min(85)) {
+        if tank.hunt == 0 && self.random.chance(self.wave.saturating_mul(8).saturating_add(2).min(85)) {
             tank.hunt = self.random.between(3, 8) as u16 * STEPS_PER_SECOND as u16;
         }
         if tank.hunt > 0 {
@@ -115,7 +115,7 @@ impl Battle {
     /// The chance in percent to fire in this step.
     fn urge(&self, sight: Sight, is_stuck: bool) -> u32 {
         match sight {
-            Sight::Player | Sight::Base => (8 + 4 * self.wave).min(40),
+            Sight::Player | Sight::Base => self.wave.saturating_mul(4).saturating_add(8).min(40),
             Sight::Brick if is_stuck => 20,
             Sight::Brick => 3,
             Sight::Nothing => 1,

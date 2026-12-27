@@ -21,10 +21,12 @@ const MOST_LIVES: u8 = 5;
 /// Each third wave gives a life.
 const LIFE_WAVES: u32 = 3;
 const WAVE_POINTS: u32 = 100;
+/// From this wave on nothing gets harder any more, however many still come.
+const HARDEST: u32 = 20;
 
 /// How many tanks a wave has.
 fn tanks_in(wave: u32, is_coop: bool) -> u8 {
-    let alone = (3 + 2 * wave).min(20);
+    let alone = (3 + 2 * wave.min(HARDEST)).min(20);
     (if is_coop { alone + alone / 2 } else { alone }) as u8
 }
 
@@ -41,7 +43,7 @@ fn at_once(wave: u32, is_coop: bool) -> usize {
 impl Battle {
     /// The kind of the next tank: harder ones come sooner and more often with each wave.
     fn next_kind(&mut self) -> Kind {
-        let wave = self.wave;
+        let wave = self.wave.min(HARDEST);
         let scouts = (10 + 5 * wave).min(30);
         let heavies = if wave < 2 { 0 } else { (5 * wave).min(25) };
         let sharpshooters = if wave < 3 { 0 } else { (5 * wave - 5).min(25) };
@@ -77,7 +79,7 @@ impl Battle {
 
     fn begin_wave(&mut self) {
         let is_coop = self.setup.mode == Mode::Coop;
-        self.wave += 1;
+        self.wave = self.wave.saturating_add(1);
         self.to_come = tanks_in(self.wave, is_coop);
         self.until_next = FIRST_PAUSE;
         if self.wave > 1 {
@@ -91,7 +93,7 @@ impl Battle {
         for player in 0..FIRST_ENEMY {
             let is_playing = self.players[player].lives > 0;
             if is_playing {
-                self.players[player].score += WAVE_POINTS * self.wave;
+                self.players[player].add(WAVE_POINTS.saturating_mul(self.wave));
                 if self.wave.is_multiple_of(LIFE_WAVES) {
                     self.players[player].lives = (self.players[player].lives + 1).min(MOST_LIVES);
                 }

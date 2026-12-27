@@ -115,6 +115,13 @@ pub mod tests {
         let again = load();
         assert_eq!((again.map, again.best(4), again.best(1), again.best(0)), (4, 700, 50, 0));
         assert_eq!(again.sound_label(), "Sound Off");
+        // The largest score is kept as well, and a file of the first version of the game has the same lines.
+        fs::write(&path, "# The choices.\nbest-river 4294967290\nmap river\nsound off\n").unwrap();
+        let mut old = load();
+        let river = old.map;
+        assert_eq!((old.best(river), old.sound_label()), (4_294_967_290, "Sound Off"));
+        assert!(old.keep_score(river, u32::MAX) && !old.keep_score(river, u32::MAX));
+        assert_eq!(load().best(river), u32::MAX);
         fs::write(&path, "map nowhere\nbest-river many\nsound\n").unwrap();
         let broken = load();
         assert_eq!((broken.map, broken.best(1), broken.sound_label()), (0, 0, "Sound On"));

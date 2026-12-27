@@ -245,7 +245,7 @@ impl Match {
         vec![
             (reason.to_string(), theme.highlight),
             (format!("Wave {}", battle.wave()), theme.text),
-            (format!("Score {}", battle.score(0) + battle.score(1)), theme.name),
+            (format!("Score {}", battle.total()), theme.name),
         ]
     }
 

@@ -352,7 +352,8 @@ pub fn write_panel(canvas: &mut Canvas, battle: &Battle, theme: &Theme) {
         middle(canvas, 110, &format!("To {DUEL_POINTS}"), theme.text);
     } else {
         middle(canvas, 4, "Wave", theme.text);
-        middle(canvas, COUNT_ROW, &battle.wave().to_string(), theme.highlight);
+        // Six digits fill the panel.
+        middle(canvas, COUNT_ROW, &battle.wave().min(999_999).to_string(), theme.highlight);
     }
     let players = if battle.setup().mode == Mode::Waves { 1 } else { 2 };
     for (player, row) in PLAYER_ROWS.into_iter().enumerate().take(players) {
