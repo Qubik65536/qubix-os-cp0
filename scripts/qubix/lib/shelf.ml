@@ -120,7 +120,7 @@ let files_in folder =
         |> List.filter (fun name -> not (List.mem name Files.skipped || name = ".git"))
         |> List.concat_map (fun name -> list (if relative = "" then name else relative ^ "/" ^ name))
     | File -> [ relative ]
-    | Link | Nothing -> []
+    | Link | Other | Nothing -> []
   in
   list ""
 

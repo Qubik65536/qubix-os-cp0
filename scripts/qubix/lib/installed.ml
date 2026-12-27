@@ -53,11 +53,10 @@ let damage path =
   else
     match Files.kind program with
     | Nothing -> Some "Its program is missing."
-    | Folder | Link -> Some "Something else is in the place of its program."
+    | Folder | Link | Other -> Some "Something else is in the place of its program."
     | File ->
         let found = Unix.lstat program in
-        if found.st_kind <> Unix.S_REG then Some "Something else is in the place of its program."
-        else if found.st_size = 0 then Some "Its program is empty."
+        if found.st_size = 0 then Some "Its program is empty."
         else if (not Sys.win32) && found.st_perm land 0o100 = 0 then Some "Its program may not be run."
         else None
 
@@ -72,16 +71,17 @@ let place_at path name =
     | Files.Nothing -> Free
     | Link -> Linked
     | File -> Foreign "It is a file."
+    | Other -> Foreign "It isn't a folder."
     | Folder -> (
         let conf = Filename.concat path "app.conf" in
         match Files.kind conf with
         | File -> (
-            match App.value (Files.read conf) "name" with
+            match App.name_in conf with
             | Some found when found = name -> ( match damage path with None -> App | Some why -> Damaged why)
             | Some found -> Foreign (Printf.sprintf "Its app.conf names %s." found)
             | None -> Foreign "Its app.conf has no name.")
         | Link -> Foreign "Its app.conf is a link to another file."
-        | Nothing | Folder -> Foreign "It has no app.conf.")
+        | Nothing | Folder | Other -> Foreign "It has no app.conf.")
   with Sys_error _ | Unix.Unix_error _ -> Foreign "It can't be read."
 
 let place name = place_at (Filename.concat (folder ()) name) name

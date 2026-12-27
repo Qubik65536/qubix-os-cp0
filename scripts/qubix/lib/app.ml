@@ -42,13 +42,25 @@ let parse_conf text =
 (* Home and the Store read no more of an app.conf. A longer one may lose its name there, or a line such as background. *)
 let max_conf = 2048
 
-let check_size text =
-  if String.length text <= max_conf then Ok text
-  else Error (Printf.sprintf "app.conf has %d bytes, and Qubix OS reads %d at most. Make it shorter." (String.length text) max_conf)
+let check_length length =
+  if length <= max_conf then Ok ()
+  else Error (Printf.sprintf "app.conf has %d bytes, and Qubix OS reads %d at most. Make it shorter." length max_conf)
+
+let check_size text = Result.map (fun () -> text) (check_length (String.length text))
+
+(* The name in an app.conf, also in one that is too long. Of that one the start counts, without the line that is cut, as half
+   a name may be the name of another app. *)
+let name_in path =
+  let text = Files.read_start ~most:(max_conf + 1) path in
+  let whole = if String.length text <= max_conf then String.length text else Option.value (String.rindex_opt text '\n') ~default:0 in
+  value (String.sub text 0 whole) "name"
 
 let read_conf folder =
   let path = Filename.concat folder "app.conf" in
-  if Sys.file_exists path then Result.bind (check_size (Files.read path)) parse_conf
+  if Sys.file_exists path then
+    let found = Unix.stat path in
+    if found.st_kind <> Unix.S_REG then Error (path ^ " isn't a regular file.")
+    else Result.bind (check_length found.st_size) (fun () -> parse_conf (Files.read path))
   else if Sys.file_exists folder then Error (folder ^ " has no app.conf.")
   else Error ("There is no app in " ^ folder ^ ".")
 

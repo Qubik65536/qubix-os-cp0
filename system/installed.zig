@@ -99,6 +99,14 @@ fn byName(_: void, a: App, b: App) bool {
     return std.mem.lessThan(u8, a.name, b.name);
 }
 
+/// The icon of the app in a folder, or null without a readable one.
+fn readIcon(io: std.Io, folder: std.Io.Dir, buffer: []u8) ?kit.IconBitmap {
+    // Reading a pipe would wait for ever.
+    const stat = folder.statFile(io, "icon.txt", .{}) catch return null;
+    if (stat.kind != .file) return null;
+    return kit.IconBitmap.parse(folder.readFile(io, "icon.txt", buffer) catch return null) catch null;
+}
+
 fn indexOf(list: []const App, name: []const u8) ?usize {
     for (list, 0..) |*app, index| if (std.mem.eql(u8, app.name, name)) return index;
     return null;
@@ -127,8 +135,10 @@ pub const Installed = struct {
         if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
         const own_title = try self.strings.keep(gpa, kit.utf8.cut(valueIn(conf, "title") orelse "", apps.max_name));
         const program = try self.strings.keep(gpa, try std.fs.path.join(scratch, &.{ path, program_name }));
-        const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
-        return .{ .name = name, .own_title = own_title, .bitmap = icon, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
+        // conf lies in the buffer, which the icon takes next.
+        var app: App = .{ .name = name, .own_title = own_title, .program = program, .background = runsInBackground(conf), .keeps_screen_on = keepsScreenOn(conf) };
+        app.bitmap = readIcon(io, folder, &buffer);
+        return app;
     }
 
     /// Adds an installed app, unless the system comes with an app of that name. That one runs
@@ -380,6 +390,43 @@ test "an app that isn't complete is left out" {
     installed.findBundled(sample.arena.allocator(), io, null);
     sample.load(&installed);
     try expectNames(&installed, &.{"whole"});
+}
+
+/// Makes a pipe that nobody writes into, so opening it to read would wait for ever.
+fn makePipe(sample: *Sample, path: []const u8) !void {
+    const full = try std.fs.path.join(sample.arena.allocator(), &.{ sample.environment.get("QUBIX_APPS").?, path });
+    var child = std.process.spawn(std.testing.io, .{ .argv = &.{ "mkfifo", full } }) catch return error.SkipZigTest;
+    _ = try child.wait(std.testing.io);
+}
+
+test "a pipe in the place of a file of an app holds nothing up" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    for ([_][]const u8{ "conf", "icon", "program" }) |name| try sample.install(name, "");
+    try sample.directory.dir.deleteFile(std.testing.io, "conf/app.conf");
+    try sample.directory.dir.deleteFile(std.testing.io, "program/" ++ program_name);
+    for ([_][]const u8{ "conf/app.conf", "icon/icon.txt", "program/" ++ program_name }) |path| try makePipe(&sample, path);
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    // An app without its own picture is still complete.
+    try expectNames(&installed, &.{"icon"});
+    try std.testing.expectEqual(null, installed.all()[apps.bundled.len].bitmap);
+}
+
+test "an app with an icon keeps what its app.conf asks for" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    try sample.install("logger", "background = yes\nkeep-screen-on = yes\n");
+    try sample.write("logger/icon.txt", .{}, @embedFile("snake-icon"));
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    const app = installed.all()[apps.bundled.len];
+    try std.testing.expect(app.bitmap != null and app.background and app.keeps_screen_on);
 }
 
 test "without a home folder no app is installed" {

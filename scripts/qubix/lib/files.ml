@@ -1,6 +1,18 @@
 (* Files and folders: reading, writing, copying a template and relative paths. *)
 
-let read path = In_channel.with_open_bin path In_channel.input_all
+(* Opening a pipe waits for whoever writes into it, so this waits for nobody and takes only a regular file. *)
+let with_file path act =
+  In_channel.with_open_gen [ Open_rdonly; Open_binary; Open_nonblock ] 0 path (fun channel ->
+      if (Unix.fstat (Unix.descr_of_in_channel channel)).st_kind <> Unix.S_REG then raise (Sys_error (path ^ ": Not a regular file"));
+      act channel)
+
+let read path = with_file path In_channel.input_all
+
+(* The first bytes of a file, [most] of them or all that it has. *)
+let read_start ~most path =
+  with_file path (fun channel ->
+      let length = min most (Int64.to_int (In_channel.length channel)) in
+      Option.value (In_channel.really_input_string channel length) ~default:"")
 
 (* Flushed here, as closing the file would keep quiet about a full disk. *)
 let write path text =
@@ -8,14 +20,15 @@ let write path text =
       Out_channel.output_string channel text;
       Out_channel.flush channel)
 
-type kind = Nothing | File | Folder | Link
+type kind = Nothing | File | Folder | Link | Other
 
-(* What is at a path itself: a symbolic link isn't followed. *)
+(* What is at a path itself: a symbolic link isn't followed. Other is a pipe, a socket or a device. *)
 let kind path =
   match (Unix.lstat path).st_kind with
   | Unix.S_LNK -> Link
   | Unix.S_DIR -> Folder
-  | _ -> File
+  | Unix.S_REG -> File
+  | _ -> Other
   | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> Nothing
 
 let rec make_folder path =
@@ -46,7 +59,7 @@ let copy_tree ~source ~destination ~change =
 let rec remove path =
   match kind path with
   | Nothing -> ()
-  | File | Link -> Sys.remove path
+  | File | Link | Other -> Sys.remove path
   | Folder ->
       Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
       Sys.rmdir path

@@ -36,6 +36,18 @@ let long_conf () =
   in
   check "an app.conf of 2048 bytes" (Result.is_ok (read 2048));
   check "one byte more" (read 2049 = Error "app.conf has 2049 bytes, and Qubix OS reads 2048 at most. Make it shorter.");
+  (* The name still counts for a damaged app, but not half of one in the line that is cut. *)
+  let conf = Filename.concat folder "app.conf" in
+  check "its name" (App.name_in conf = Some "tree");
+  let cut = "name = pet" in
+  Files.write conf ("#" ^ String.make (App.max_conf - String.length cut - 1) 'x' ^ "\n" ^ cut ^ "-rock\n");
+  check "half a name" (App.name_in conf = None);
+  if not Sys.win32 then begin
+    Sys.remove conf;
+    Unix.mkfifo conf 0o644;
+    check "a pipe is never waited for" (App.read_conf folder = Error (conf ^ " isn't a regular file."));
+    check "nor in a list" (match Files.read conf with _ -> false | exception Sys_error _ -> true)
+  end;
   check "none goes into a package"
     (Result.is_error (Shelf.pack ~into:(Filename.concat folder "store") ~name:"tree" ~conf:(String.make 2049 '#') ~icon:"" ~program:"" ~licences:"")
     && not (Sys.file_exists (Filename.concat folder "store")));
@@ -720,7 +732,7 @@ let guide () =
       "adb isn't on this computer's PATH."; "There is no device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
       "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
       "OCaml apps have no build for the device yet."; "There is no app in "; " has no app.conf."; " isn't a valid name."; " already exists.";
-      "There is no folder for installed apps, "; " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
+      "There is no folder for installed apps, "; " isn't a regular file."; " isn't on ADB any more, "; "The test copy didn't start."; "Another program keeps the screen: "; "The test copy still runs after 20 seconds and keeps the screen.";
     ]
 
 let device () =
@@ -1237,6 +1249,7 @@ let emulator_apps () =
     @ if Sys.win32 then [] else
       [
         ("a link in its place", fun into -> without_program into; Unix.symlink (at [ "apps"; "tree"; Installed.program ]) (Filename.concat into Installed.program));
+        ("a pipe in its place", fun into -> without_program into; Unix.mkfifo (Filename.concat into Installed.program) 0o755);
         ("a program that may not run", fun into -> Unix.chmod (Filename.concat into Installed.program) 0o644);
       ]
   in
@@ -1291,6 +1304,14 @@ let emulator_apps () =
   is "a file" "It is a file." (install "file" "one");
   check "they are all there" (List.for_all (fun path -> Files.read (at path) = "mine") [ [ "apps"; "notes"; "notes.txt" ]; [ "apps"; "file" ] ]);
   if not Sys.win32 then begin
+    Files.make_folder (at [ "apps"; "pipe" ]);
+    Unix.mkfifo (at [ "apps"; "pipe"; "app.conf" ]) 0o644;
+    check "a pipe holds no list up" (not (List.mem "pipe" (snd (Installed.apps ()))));
+    is "a folder with a pipe" "It has no app.conf." (Installed.remove "pipe");
+    Files.remove (at [ "apps"; "pipe" ]);
+    Unix.mkfifo (at [ "apps"; "pipe" ]) 0o644;
+    is "a pipe itself" "It isn't a folder." (install "pipe" "one");
+    Files.remove (at [ "apps"; "pipe" ]);
     put [ "work"; "app.conf" ] "name = linked\n";
     let link () = Unix.symlink (at [ "work" ]) (at [ "apps"; "linked" ]) in
     let work_stays label = check label (Files.read (at [ "work"; "notes.txt" ]) = "mine" && Sys.file_exists (at [ "work"; "app.conf" ])) in

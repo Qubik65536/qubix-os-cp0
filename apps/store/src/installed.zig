@@ -252,6 +252,14 @@ pub const Folders = struct {
         try (try self.occupantIn(parent, name)).expect(seen);
     }
 
+    /// The icon of the app in a folder, or null without a readable one.
+    fn readIcon(io: std.Io, folder: std.Io.Dir, buffer: []u8) ?kit.IconBitmap {
+        // Reading a pipe would wait for ever.
+        const stat = folder.statFile(io, "icon.txt", .{}) catch return null;
+        if (stat.kind != .file) return null;
+        return kit.IconBitmap.parse(folder.readFile(io, "icon.txt", buffer) catch return null) catch null;
+    }
+
     fn readApp(io: std.Io, folder: std.Io.Dir, name: []const u8) !App {
         var buffer: [package.max_conf + 1]u8 = undefined;
         const found = try Reading.of(io, folder, &buffer);
@@ -261,9 +269,7 @@ pub const Folders = struct {
         if (package.confValue(found.conf, "version")) |version| {
             if (versions.isValid(version)) app.version.set(version);
         }
-        if (folder.readFile(io, "icon.txt", &buffer)) |text| {
-            app.icon = kit.IconBitmap.parse(text) catch null;
-        } else |_| {}
+        app.icon = readIcon(io, folder, &buffer);
         return app;
     }
 
@@ -544,6 +550,24 @@ test "the apps folder is read by name, with versions and without stray folders" 
     try std.testing.expectEqualStrings("Christmas Tree", installed.apps[0].title.get());
     try std.testing.expectEqualStrings("", installed.apps[0].version.get());
     try std.testing.expectEqualStrings("1.2.0", installed.apps[1].version.get());
+}
+
+test "a pipe in the place of an icon holds nothing up" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try testInstall(io, directory.dir, "apps/wave-log", "1.2.0");
+    var path: [1024]u8 = undefined;
+    const folders = try testFolders(&directory, &path);
+    var buffer: [1100]u8 = undefined;
+    const pipe = try std.fmt.bufPrint(&buffer, "{s}/{s}/wave-log/icon.txt", .{ folders.parent, folders.apps });
+    var child = std.process.spawn(io, .{ .argv = &.{ "mkfifo", pipe } }) catch return error.SkipZigTest;
+    _ = try child.wait(io);
+    var installed: Installed = .{};
+    try folders.load(&installed);
+    try std.testing.expectEqual(1, installed.count);
+    try std.testing.expectEqual(null, installed.apps[0].icon);
 }
 
 test "commit replaces an app, and remove takes it out, leaving no work behind" {

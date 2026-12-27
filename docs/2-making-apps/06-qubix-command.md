@@ -486,6 +486,7 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
 | `There is no app in ….` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
 | `… has no app.conf.` | The folder isn't an app. Make one with `./qubix new`. |
+| `… isn't a regular file.` | Something else, such as a pipe, has the name `app.conf`. Move it away, and write the file again. |
 | `There is no folder for installed apps, …` | `HOME` is empty, not set, or no whole path. Set it to your home folder, or name another folder with `QUBIX_APPS`. Nothing has changed. |
 | `… isn't a valid name.` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
 | `Qubix OS uses the name … itself` | Choose another name for the app. With `app.conf:` in front, change the name in that file. |
