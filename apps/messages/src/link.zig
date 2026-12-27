@@ -513,7 +513,14 @@ pub const Link = struct {
     }
 
     fn handle(self: *Link, bytes: []const u8, now_ms: u64) void {
-        if (!channels.isLocked(bytes)) return self.handlePublic(public.decode(self.kind, bytes) orelse return, now_ms);
+        // Over LoRa only the official apps' format is heard on the settings of Public, and a text there may begin like a locked
+        // packet. Over Sub-GHz their packets have a start of their own.
+        const is_public = self.tuned == self.useOf(channels.open_id);
+        if ((is_public and self.kind == .lora) or !channels.isLocked(bytes)) {
+            // Whatever else is heard on other settings isn't a text of Public.
+            if (!is_public) return;
+            return self.handlePublic(public.decode(self.kind, bytes) orelse return, now_ms);
+        }
         // Nothing outside the lock says which channel it is, so every key is tried.
         for (self.joined[0..self.joined_count]) |*joined| if (self.unlock(joined.id(), &joined.key, bytes, now_ms)) return;
         _ = self.unlock(channels.open_id, &channels.open_voice_key, bytes, now_ms);
@@ -1327,6 +1334,50 @@ test "over Sub-GHz Public hears the official app and is heard by it, in every re
         }
         try std.testing.expect(texts > 0);
         try std.testing.expectEqual(1, TestPair.count(link, .received));
+    }
+}
+
+test "a text in Public arrives whatever it starts with, in every region and over both radios" {
+    const marked = "Q where are we meeting today? " ++ @as([public.max_text - 30]u8, @splat('x'));
+    for (std.enums.values(airtime.Region)) |region| for (std.enums.values(airtime.Kind)) |kind| {
+        test_pair = .{};
+        test_pair.setUpWith(kind, .{}, 27);
+        try test_pair.setRegion(region);
+        for ([_]bool{ false, true }) |was_private| {
+            // After the private channel too, whose packets start with these two characters.
+            if (was_private) {
+                test_pair.use(home);
+                _ = try test_pair.links[0].sendText(home, "Q in private, longer than any packet of old", test_pair.now);
+                test_pair.run(5000);
+                try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .received));
+            }
+            test_pair.use(open);
+            for ([_][]const u8{ "", if (region.needsCallSign(kind)) "W1ABC" else "Q Ada" }) |name| for ([_]usize{ 29, 30, 56, 116 }) |length| for (0..2) |side| {
+                const link = &test_pair.links[side];
+                const other = &test_pair.links[1 - side];
+                link.name.set(name);
+                if (length > link.textLimit(open) or (name.len == 0 and region.needsCallSign(kind))) continue;
+                errdefer std.debug.print("{t}, {t}, '{s}', {d} bytes\n", .{ region, kind, name, length });
+                while (other.nextEvent()) |_| {}
+                _ = try link.sendText(open, marked[0..length], test_pair.now);
+                test_pair.run(10_000);
+                const received = other.nextEvent().?.received;
+                try std.testing.expectEqual(open, received.channel);
+                try std.testing.expectEqualStrings(marked[0..length], received.text());
+                try std.testing.expectEqualStrings(name, received.name.get());
+                try std.testing.expectEqual(0, TestPair.count(other, .received));
+            };
+        }
+    };
+}
+
+test "over LoRa nothing that comes in on the settings of private channels shows in Public" {
+    test_pair = .{};
+    test_pair.setUp(.{}, 28);
+    for ([_][]const u8{ "Hello", "\x83AdaHello", "Q where are we meeting today? Here." }) |bytes| {
+        try test_pair.radios[0].send(bytes, test_pair.now);
+        test_pair.run(1000);
+        try std.testing.expectEqual(null, test_pair.links[1].nextEvent());
     }
 }
 
