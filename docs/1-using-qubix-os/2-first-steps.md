@@ -93,7 +93,8 @@ countdown comes again.
 
 While the box is there, holding Esc still goes Home and holding Tab still locks. Fn+Tab, Alt+F4 and the orange keys for sound and light work too.
 
-`--%` at the top means that the battery doesn't answer. Qubix OS then gives no new warning and doesn't turn the device off by itself. A box that was open stays, with the last charge that was
+`--%` at the top means that the battery doesn't answer. Qubix OS then gives no new warning and doesn't turn the device off by itself. A countdown stops too, but that doesn't mean that the battery is
+better: connect the charger. When the battery answers again with 3% or less, the countdown starts over. A box that was open stays, with the last charge that was
 known. [Troubleshooting](7-troubleshooting.md) says what to do.
 
 ## When Qubix Asks for Your Password

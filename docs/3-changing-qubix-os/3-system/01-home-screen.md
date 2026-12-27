@@ -40,8 +40,8 @@ Six tiles fit on a page. The pages go round: after the last comes the first. A h
 | Games | Trace, Bank Shot, Key Lab, Snake, Tank Battle, Road Fighter |
 | Demos | Catalogue |
 
-The Catalogue and the last three games are there only if they were built. Then come the apps that you installed, the newest last, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. This is the first order, and you can change
-all of it.
+The Catalogue and the last three games are there only if they were built. Then come the apps that you installed, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. An app that Home finds for the first time comes after those that it
+knows. When it finds several at once, as at the first start, they come in order of name, as nothing says which came first. This is the first order, and you can change all of it.
 
 | The Games | More Pages Than Dots |
 | --- | --- |

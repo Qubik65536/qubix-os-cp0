@@ -101,7 +101,8 @@ the memory card and unmounts it. While `apt` or `dpkg` installs packages, a ques
 | Opposite sides of the cube have the same colour. | You never see both, so three colours of the theme are enough. |
 | The charges and the 15 seconds are those of the stock launcher. | The owner chose them (Dec 24, 2026). The device then behaves the same with both launchers. |
 | Qubix OS turns an empty device off by itself. | Turn Off lets the apps save and closes the card. An empty battery cuts the power without either. |
-| Only the charger or a better charge stops the count, and no key does. | There is nothing to gain: the power would go soon anyway. |
+| No key stops the count. | There is nothing to gain: the power would go soon anyway. |
+| The charger, a charge above 3%, or a battery that doesn't answer stops it. | Nothing turns off on a guess. A silent battery isn't a better one: the next low charge that is read starts a new count, with all its seconds. |
 | The battery is asked once more at the end of the count. | What the system knows is up to 5 seconds old. The charger may have come. |
 | The reminder takes the keys. | It comes once, and nobody can miss it. |
 | The count is in the title bar, over the title and the clock. | The app still has the keys, so all that they act on has to stay visible: a question of Settings, the menu of Power or the text to save. A box in the middle is easier to notice, but Enter behind it could choose Restart unseen. To hold such questions back instead would need every app to help, and would delay a wanted answer. |
