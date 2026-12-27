@@ -3,6 +3,7 @@
 //! The stock system tells an app the path of the pipe in CARDPUTER_INPUT. The pipe carries the
 //! records that a keyboard device of Linux produces, with the key codes of a US keyboard.
 
+use std::collections::VecDeque;
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
+use crate::app_process::HeldKeys;
 use crate::keyboard::KeyState;
 
 const LEFT_CTRL: u16 = 29;
@@ -125,6 +127,9 @@ fn record(kind: u16, code: u16, value: i32) -> [u8; 24] {
 pub struct StockInput {
     path: PathBuf,
     pipe: File,
+    held: HeldKeys,
+    /// Releases that found the pipe full. There is at most one for each key that is down.
+    owed: VecDeque<Vec<u8>>,
 }
 
 impl StockInput {
@@ -142,15 +147,37 @@ impl StockInput {
             .custom_flags(libc::O_NONBLOCK)
             .open(&path)
             .context("can't open the pipe for key events")?;
-        Ok(Self { path, pipe })
+        Ok(Self { path, pipe, held: HeldKeys::default(), owed: VecDeque::new() })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    /// Whether the pipe took the records. It takes all of them or none, as they are few.
+    fn write(&mut self, records: &[u8]) -> bool {
+        self.pipe.write(records).is_ok()
+    }
+
+    /// Writes the releases that are owed, as far as there is room.
+    pub fn flush(&mut self) {
+        while let Some(records) = self.owed.pop_front() {
+            if !self.write(&records) {
+                self.owed.push_front(records);
+                return;
+            }
+        }
+    }
+
+    /// Sends a key event. A full pipe drops a press, but never the release of a key that an app has
+    /// heard of.
     pub fn send_key(&mut self, name: &str, state: KeyState) {
         let Some(mut codes) = codes(name) else { return };
+        self.flush();
+        // Nothing overtakes a release.
+        if !self.held.takes(name, state, self.owed.is_empty()) {
+            return;
+        }
         match state {
             KeyState::Down => {}
             // Linux repeats the key alone, while its modifiers stay down.
@@ -162,8 +189,13 @@ impl StockInput {
             records.extend(record(KEY_EVENT, code, state.value()));
             records.extend(record(END_OF_REPORT, 0, 0));
         }
-        // A full pipe drops the event.
-        let _ = self.pipe.write(&records);
+        let is_written = self.owed.is_empty() && self.write(&records);
+        match state {
+            KeyState::Up if !is_written => self.owed.push_back(records),
+            // The app hears nothing of this key, so nothing of its release either.
+            KeyState::Down if !is_written => _ = self.held.takes(name, KeyState::Up, true),
+            _ => {}
+        }
     }
 }
 
@@ -203,6 +235,34 @@ mod tests {
                 assert!(codes(name).is_some(), "no code for {name}");
             }
         }
+    }
+
+    #[test]
+    fn a_full_pipe_drops_presses_and_keeps_releases() {
+        use std::io::Read;
+        let path = std::env::temp_dir().join(format!("qubix-test-owed-{}.input", std::process::id()));
+        let mut input = StockInput::create(path).expect("a pipe");
+        input.send_key("a", KeyState::Down);
+        for _ in 0..5000 {
+            input.send_key("a", KeyState::Repeat);
+        }
+        input.send_key("b", KeyState::Down);
+        input.send_key("a", KeyState::Up);
+        input.send_key("b", KeyState::Up);
+        let mut heard = Vec::new();
+        let mut buffer = [0; 24 * 128];
+        while !input.owed.is_empty() || heard.is_empty() {
+            let count = input.pipe.read(&mut buffer).expect("the pipe is full");
+            heard.extend_from_slice(&buffer[..count]);
+            input.flush();
+        }
+        while let Ok(count) = input.pipe.read(&mut buffer) {
+            heard.extend_from_slice(&buffer[..count]);
+        }
+        let (press, release) = (record(KEY_EVENT, 30, 1), record(KEY_EVENT, 30, 0));
+        assert_eq!(heard[..24], press);
+        assert_eq!(heard[heard.len() - 48..heard.len() - 24], release);
+        assert!(!heard.chunks(24).any(|event| event[18] == 48), "b was heard");
     }
 
     #[test]

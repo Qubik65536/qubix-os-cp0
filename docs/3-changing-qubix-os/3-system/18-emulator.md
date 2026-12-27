@@ -58,7 +58,10 @@ the capacity and the charge cycles are examples too, and only the current change
 
 When you choose another app or close the window, the emulator asks the app to end, as Qubix OS does: its input ends, and it can save its work. The
 panel says **Ending**, and the window stays usable. An app that needs longer than 6 seconds is stopped. In Qubix OS the apps that are kept open end the
-same way first.
+same way first. The time counts from the moment you choose, also when the app reads nothing any more.
+
+An app that hangs or is busy doesn't hold up the window. What you send waits in a queue, and a thread writes it. When 256 lines wait, the emulator drops
+new presses and repeats, and keeps only the last value of each state. It never drops the release of a key whose press it has sent.
 
 ### On Windows
 
@@ -95,6 +98,7 @@ It shows you whether an app looks right and behaves right. It **can't** show you
 | It looks like the device alone, with no window frame. | That is the best way to judge how something will feel. |
 | The panel has the font, the brackets and the colours of the system. | It reads the theme files of the kit, so it always matches the display. |
 | Typed characters are hidden at first. | They may be a password, and a picture of the panel would show it. |
+| The frame and the pipe of the keys lie in a new folder that only you can open. It goes when the app ends, and when it can't start. | They show what is on the screen, and other people may use the same computer. |
 | An app gets time to end. | A draft in the Editor is saved at that moment, as on the device. |
 | The panel lists what Home shows. | An app of the build runs with the same program there and here. |
 | The skins are vector graphics. | They are sharp at any zoom. |

@@ -9,14 +9,16 @@
 //!
 //! An app ends as on the device: it hears that it leaves the front, its input ends, and it is
 //! stopped only when it takes too long. A thread waits for that, so that the window doesn't.
+//! Another thread writes the input, as an app that is busy or hangs reads none of it.
 
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::{HashSet, VecDeque};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -77,12 +79,171 @@ impl Frame {
     }
 }
 
+/// The lines that wait for an app that doesn't read. Beyond this many, only what an app can't do
+/// without is added.
+const MAX_WAITING: usize = 256;
+
+/// The keys that an app was told are down. An app that hears of a press has to hear of its release
+/// too, or the key would stay down for it.
+#[derive(Default)]
+pub struct HeldKeys(HashSet<String>);
+
+impl HeldKeys {
+    /// Whether the event goes to the app. When there is no room, only a release does, and one whose
+    /// press didn't go through never does.
+    pub fn takes(&mut self, name: &str, state: KeyState, has_room: bool) -> bool {
+        match state {
+            KeyState::Down if has_room => {
+                self.0.insert(name.to_string());
+                true
+            }
+            KeyState::Down => false,
+            KeyState::Repeat => has_room && self.0.contains(name),
+            KeyState::Up => self.0.remove(name),
+        }
+    }
+}
+
+/// The lines for an app that aren't written yet.
+#[derive(Default)]
+struct Waiting {
+    lines: VecDeque<String>,
+    held: HeldKeys,
+    /// No more lines come, or the app takes no more.
+    is_closed: bool,
+}
+
+impl Waiting {
+    fn add_key(&mut self, name: &str, state: KeyState) {
+        let line = format!("key {} {name}", state.word());
+        // An app that is slow would go on repeating long after the release.
+        if state == KeyState::Repeat && self.lines.back() == Some(&line) {
+            return;
+        }
+        if self.held.takes(name, state, self.lines.len() < MAX_WAITING) {
+            self.lines.push_back(line);
+        }
+    }
+
+    /// Adds a line about the state of the device. When there is no room, it takes the place of an
+    /// older one of its kind, so the app hears the last state of everything.
+    fn add_state(&mut self, line: &str) {
+        if self.lines.len() >= MAX_WAITING {
+            let kind = |line: &str| line.split(' ').next().map(str::to_string);
+            self.lines.retain(|older| kind(older) != kind(line));
+        }
+        self.lines.push_back(line.to_string());
+    }
+}
+
+/// The standard input of an app. A thread writes it, so nothing here waits for the app.
+struct Input {
+    shared: Arc<(Mutex<Waiting>, Condvar)>,
+}
+
+impl Input {
+    fn new(mut pipe: ChildStdin) -> Self {
+        let shared: Arc<(Mutex<Waiting>, Condvar)> = Arc::default();
+        let queue = shared.clone();
+        thread::spawn(move || {
+            let (waiting, has_news) = &*queue;
+            loop {
+                let next = {
+                    let mut waiting = Self::lock(waiting);
+                    while waiting.lines.is_empty() && !waiting.is_closed {
+                        waiting = has_news.wait(waiting).unwrap_or_else(PoisonError::into_inner);
+                    }
+                    waiting.lines.pop_front()
+                };
+                // The pipe closes at the end of this thread, which ends the app's input.
+                let Some(line) = next else { return };
+                if writeln!(pipe, "{line}").is_err() {
+                    let mut waiting = Self::lock(waiting);
+                    waiting.is_closed = true;
+                    waiting.lines.clear();
+                    return;
+                }
+            }
+        });
+        Self { shared }
+    }
+
+    fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
+        waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Waiting)) {
+        let mut waiting = Self::lock(&self.shared.0);
+        if !waiting.is_closed {
+            change(&mut waiting);
+        }
+        self.shared.1.notify_one();
+    }
+}
+
+impl Drop for Input {
+    /// The input ends after the lines that wait.
+    fn drop(&mut self) {
+        self.change(|waiting| waiting.is_closed = true);
+    }
+}
+
+/// The files of one start of an app, in a new folder that only this user can open. They show what is
+/// on the screen, which can be personal. They go with this.
+struct Files {
+    folder: PathBuf,
+}
+
+impl Files {
+    fn create() -> io::Result<Self> {
+        // Several emulators can run at once, and each can restart its app.
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        #[cfg_attr(not(unix), expect(unused_mut))]
+        let mut builder = DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        loop {
+            let number = COUNT.fetch_add(1, Ordering::Relaxed);
+            let folder = std::env::temp_dir().join(format!("qubix-{}-{number}", std::process::id()));
+            match builder.create(&folder) {
+                // It may be left from a crash, or be somebody else's.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                created => return created.map(|()| Self { folder }),
+            }
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.join(name)
+    }
+
+    /// Makes the framebuffer. Apps for the stock system expect a file that already has the size of a
+    /// frame.
+    fn create_framebuffer(&self) -> io::Result<PathBuf> {
+        let path = self.path("framebuffer");
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&path)?.set_len(Frame::size(1) as u64)?;
+        Ok(path)
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
 /// What an app has until it ends.
 struct Running {
     child: Child,
     framebuffer: PathBuf,
     #[cfg(unix)]
     stock_input: StockInput,
+    /// Last, so that the folder goes after what is in it.
+    _files: Files,
 }
 
 impl Running {
@@ -98,14 +259,13 @@ impl Running {
             }
             thread::sleep(END_POLL);
         }
-        let _ = fs::remove_file(&self.framebuffer);
     }
 }
 
 pub struct AppProcess {
     /// Always there, until the app is dropped.
     running: Option<Running>,
-    input: Option<ChildStdin>,
+    input: Option<Input>,
     log: Receiver<String>,
     has_exited: bool,
     has_ended: Arc<AtomicBool>,
@@ -117,18 +277,16 @@ impl AppProcess {
         Self::spawn_command(Command::new(path)).with_context(|| format!("can't start {}", path.display()))
     }
 
-    pub fn spawn_command(mut command: Command) -> Result<Self> {
-        // Several emulators can run at once, and each can restart its app.
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let framebuffer = std::env::temp_dir().join(format!("qubix-{}-{number}.framebuffer", std::process::id()));
-        // Apps for the stock system expect a file that already has the size of a frame.
-        File::create(&framebuffer)
-            .and_then(|file| file.set_len(Frame::size(1) as u64))
-            .context("can't create the framebuffer file")?;
+    pub fn spawn_command(command: Command) -> Result<Self> {
+        let files = Files::create().context("can't create a folder for the framebuffer")?;
+        Self::spawn_with(command, files)
+    }
+
+    fn spawn_with(mut command: Command, files: Files) -> Result<Self> {
+        let framebuffer = files.create_framebuffer().context("can't create the framebuffer file")?;
         #[cfg(unix)]
         let stock_input = {
-            let input = StockInput::create(framebuffer.with_extension("input"))?;
+            let input = StockInput::create(files.path("input"))?;
             command
                 .env("CARDPUTER_FB", &framebuffer)
                 .env("CARDPUTER_FB_SIZE", format!("{WIDTH}x{HEIGHT}"))
@@ -152,12 +310,13 @@ impl AppProcess {
                 }
             });
         }
-        let input = child.stdin.take();
+        let input = child.stdin.take().map(Input::new);
         let running = Running {
             child,
             framebuffer,
             #[cfg(unix)]
             stock_input,
+            _files: files,
         };
         Ok(Self { running: Some(running), input, log, has_exited: false, has_ended: Arc::default() })
     }
@@ -171,18 +330,19 @@ impl AppProcess {
         self.has_ended.clone()
     }
 
-    /// Sends one event. Events to an app that has exited are dropped.
+    /// Sends one event about the state of the device, without waiting for the app. Events to an app that
+    /// has exited are dropped.
     pub fn send(&mut self, event: &str) {
-        if let Some(input) = &mut self.input
-            && writeln!(input, "{event}").is_err()
-        {
-            self.input = None;
+        if let Some(input) = &self.input {
+            input.change(|waiting| waiting.add_state(event));
         }
     }
 
     /// Sends a key event through both interfaces. The app reads only one of them.
     pub fn send_key(&mut self, name: &str, state: KeyState) {
-        self.send(&format!("key {} {name}", state.word()));
+        if let Some(input) = &self.input {
+            input.change(|waiting| waiting.add_key(name, state));
+        }
         #[cfg(unix)]
         if let Some(running) = &mut self.running {
             running.stock_input.send_key(name, state);
@@ -203,6 +363,11 @@ impl AppProcess {
 
     /// New log lines, including one when the app exits.
     pub fn read_log(&mut self) -> Vec<String> {
+        // The emulator asks for these all the time, so a release that found no room goes out here.
+        #[cfg(unix)]
+        if let Some(running) = &mut self.running {
+            running.stock_input.flush();
+        }
         let mut lines: Vec<String> = self.log.try_iter().collect();
         if !self.has_exited
             && let Some(running) = &mut self.running
@@ -218,7 +383,8 @@ impl AppProcess {
 impl Drop for AppProcess {
     /// Asks the app to end, and leaves the waiting to a thread.
     fn drop(&mut self) {
-        // Editor writes its draft when it leaves the front.
+        // Editor writes its draft when it leaves the front. The time for that starts now, also when the
+        // app reads nothing.
         self.send("focus off");
         self.input = None;
         let Some(running) = self.running.take() else { return };
@@ -377,7 +543,60 @@ mod tests {
         let framebuffer = app.running().framebuffer.clone();
         assert!(framebuffer.exists());
         drop(app);
-        assert!(eventually(|| !framebuffer.exists()));
+        assert!(eventually(|| !framebuffer.parent().expect("a folder").exists()));
+    }
+
+    #[test]
+    fn each_start_has_files_of_its_own_and_leaves_none() {
+        let first = Files::create().expect("a folder");
+        let second = Files::create().expect("a folder");
+        assert_ne!(first.folder, second.folder);
+        let framebuffer = first.create_framebuffer().expect("a framebuffer");
+        assert_eq!(fs::metadata(&framebuffer).expect("a file").len(), Frame::size(1) as u64);
+        // It never takes a file that is there.
+        assert!(first.create_framebuffer().is_err());
+        #[cfg(unix)]
+        for (path, mode) in [(&first.folder, 0o700), (&framebuffer, 0o600)] {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(path).expect("it is there").permissions().mode() & 0o777, mode);
+        }
+        let folders = [first.folder.clone(), second.folder.clone()];
+        drop((first, second));
+        assert!(folders.iter().all(|folder| !folder.exists()));
+    }
+
+    #[test]
+    fn a_start_that_fails_leaves_no_files() {
+        let files = Files::create().expect("a folder");
+        let folder = files.folder.clone();
+        assert!(AppProcess::spawn_with(Command::new("/no/such/app"), files).is_err());
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn a_full_queue_keeps_every_release_and_the_last_state() {
+        let mut waiting = Waiting::default();
+        waiting.add_key("a", KeyState::Down);
+        for _ in 0..5000 {
+            waiting.add_key("a", KeyState::Repeat);
+        }
+        assert_eq!(waiting.lines, ["key down a", "key repeat a"]);
+        for number in 0..MAX_WAITING {
+            waiting.add_key("b", if number % 2 == 0 { KeyState::Down } else { KeyState::Up });
+        }
+        waiting.add_key("c", KeyState::Down);
+        waiting.add_key("c", KeyState::Up);
+        waiting.add_key("a", KeyState::Repeat);
+        waiting.add_key("a", KeyState::Up);
+        for percent in 0..100 {
+            waiting.add_state(&format!("battery {percent}"));
+            waiting.add_state(&format!("clock 14:{percent}"));
+        }
+        assert!(waiting.lines.len() < MAX_WAITING + 10);
+        assert!(!waiting.lines.iter().any(|line| line.ends_with(" c")));
+        let end: Vec<&String> = waiting.lines.iter().rev().take(3).collect();
+        assert_eq!(end, ["clock 14:99", "battery 99", "key up a"]);
+        assert_eq!(waiting.lines.iter().filter(|line| line.starts_with("battery")).count(), 1);
     }
 
     /// A script in place of an app, in a folder of its own.
@@ -461,6 +680,51 @@ mod tests {
             fs::remove_dir_all(&home).expect("the folder goes");
             assert!(kept, "no draft, paused: {is_paused}");
         }
+    }
+
+    /// Changes the state so often that no pipe holds it all, and gives the longest time that one took.
+    #[cfg(unix)]
+    fn flood(app: &mut AppProcess) -> Duration {
+        let mut longest = Duration::ZERO;
+        app.send_key("a", KeyState::Down);
+        for number in 0..20_000 {
+            let start = Instant::now();
+            app.send_key("a", KeyState::Repeat);
+            app.send(&format!("uptime {number}"));
+            longest = longest.max(start.elapsed());
+        }
+        app.send_key("a", KeyState::Up);
+        longest
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_app_that_reads_late_holds_up_nothing_and_hears_the_release() {
+        let (mut app, folder) = spawn_script("late", "sleep 1; cat > heard");
+        let has_ended = app.end_flag();
+        assert!(flood(&mut app) < Duration::from_millis(500), "the window waited");
+        thread::sleep(Duration::from_millis(1200));
+        drop(app);
+        assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
+        let heard = fs::read_to_string(folder.join("heard")).expect("what it heard");
+        fs::remove_dir_all(folder).expect("the folder goes");
+        let end: Vec<&str> = heard.lines().rev().take(3).collect();
+        assert_eq!(end, ["focus off", "key up a", "uptime 19999"]);
+        assert!(heard.starts_with("key down a\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_app_that_never_reads_is_stopped_in_time() {
+        let (mut app, folder) = spawn_script("deaf", "exec sleep 60");
+        assert!(flood(&mut app) < Duration::from_millis(500), "the window waited");
+        let has_ended = app.end_flag();
+        let start = Instant::now();
+        drop(app);
+        assert!(start.elapsed() < Duration::from_millis(200), "the window waited");
+        assert!(eventually(|| has_ended.load(Ordering::SeqCst)));
+        assert!(start.elapsed() >= GRACE && start.elapsed() < GRACE * 2);
+        fs::remove_dir_all(folder).expect("the folder goes");
     }
 
     #[cfg(unix)]

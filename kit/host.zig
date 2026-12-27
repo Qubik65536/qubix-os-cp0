@@ -20,7 +20,12 @@ pub const Emulator = struct {
     fn open(io: std.Io, path: []const u8) !Emulator {
         return .{
             // Created if missing, so that a test can run an app without the emulator.
-            .framebuffer = try std.Io.Dir.cwd().createFile(io, path, .{ .read = true, .truncate = false }),
+            // It shows what is on the screen, so nobody else may read it.
+            .framebuffer = try std.Io.Dir.cwd().createFile(io, path, .{
+                .read = true,
+                .truncate = false,
+                .permissions = if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file,
+            }),
             .input = .{ .file = std.Io.File.stdin() },
         };
     }
