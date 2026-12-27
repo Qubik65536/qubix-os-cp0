@@ -151,8 +151,9 @@ The phone can only read. It gets a random ID, never that of a tag that you read.
 - **Whose tag:** Read and copy only tags that are yours or that are there for everyone.
 - **Behind other apps:** NFC looks for tags only while you see it. Behind another app its radio field is off, and a write or Share by Tap stops.
 - **Limits:** A message has up to 868 bytes, about 850 letters or 280 Chinese characters. A small tag holds less, and NFC says so.
-- **Tags for albums:** A tag can stand for an album. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
-  number, tag ID, and the folder of the album. For example, `01 04:00:00:00:00:00:06 Night Shift`.
+- **Tags for albums:** An NTAG tag can stand for an album, also a blank one. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
+  number, tag ID, and the folder of the album. For example, `01 04:00:00:00:00:00:06 Night Shift`. **Tab** shows the ID of a tag.
+  Type its seven bytes with a colon in place of each space.
 
 ## Not Yet
 

@@ -46,7 +46,8 @@ The chip forgets its settings when its power fails for a moment. So after each l
 The app looks for a tag every 250 ms: it wakes all tags, finds the ID of one, and checks that the tag is of **type 2**, such as NTAG213, 215 and 216. When none answers, every second look also asks for a FeliCa card. The field stays on
 for that, and only the mode, the bit rate and the receiver change. Of a card that isn't of type 2 the app shows only the kind and the ID.
 
-When two tags answer at once, their bits collide. The app doesn't pick one of them. After two such looks it asks for a single tag. A second tag that comes to one that was found already doesn't disturb it.
+When two tags answer at once, their bits collide. The app doesn't pick one of them. After two such looks for the same kind of tag, NFC-A or FeliCa, it asks for a single tag.
+FeliCa cards answer in one of four time slots by chance. When two of them don't collide, the app takes the first one. A second tag that comes to one that was found already doesn't disturb it.
 
 The memory of a tag of type 2
 has pages of 4 bytes. Pages 0 to 2 have the ID and the locks, page 3 says how large the tag is, and the content starts at page 4. The app reads only the pages in use, four at a time. A
@@ -102,8 +103,8 @@ The device's own field is off all the time. The phone's field carries both direc
 
 ### Links and Music Cards
 
-After a question the app runs `xdg-open <address>` without a shell, for `http` and `https` only. A **music card** is any tag whose ID has a line in `cards.txt`, such as
-`01 04:00:00:00:00:00:06 Night Shift`. Then the screen shows the album folder of that name and counts its songs.
+After a question the app runs `xdg-open <address>` without a shell, for `http` and `https` only. A **music card** is a tag of type 2 that NFC can read and whose ID has a line in `cards.txt`, such as
+`01 04:00:00:00:00:00:06 Night Shift`. The ID there has all seven bytes, with a colon between two of them, where the screen has a space. A FeliCa card, or a tag that can't be read, is never one. Then the screen shows the album folder of that name and counts its songs.
 
 ## Files and Settings
 

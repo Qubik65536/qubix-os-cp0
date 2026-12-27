@@ -21,7 +21,7 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
   A read-only tag, one that is too small and one with reserved memory among its data stay as they are.
 - **Share by Tap** makes the device a tag that a phone reads, called **card emulation**. It ends after one read, 30 seconds or Esc, and says if it can't be sure that the phone has everything.
 - The ID of a tag is shown, but never written or shared.
-- **A music card** is a tag that `cards.txt` in `~/Music` links to an album. The screen shows the album and says how to play it: `Play It in Music`.
+- **A music card** is a tag that NFC can read, such as an NTAG213, and that `cards.txt` in `~/Music` links to an album. The screen shows the album and says how to play it: `Play It in Music`.
   S shares its title as text.
 
 ## Decisions
@@ -43,7 +43,7 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
 | After a write and after Esc, NFC reads the tag and compares every byte before it says `verified` or `unchanged`. | A tag can confirm a page and still keep something else. |
 | A card that can't be read shows its kind and its ID. This also holds for FeliCa cards, which use another radio technology. | `This tag can't be read.` alone didn't tell a wrong card from one that was held badly, and a FeliCa card showed nothing at all. |
 | A tag of NFC-A comes before a FeliCa card, which gets every second look. | Only the first kind can have a message that NFC reads. A phone may answer as both. |
-| When several tags answer at once, NFC reads none, and asks for a single one. | It could pick one, but nobody would know which one it reads or writes. |
+| When several tags answer at once, NFC reads none, and asks for a single one. FeliCa cards count for themselves. | It could pick one, but nobody would know which one it reads or writes. |
 | A chip that lost its settings is started again without a question. | The power of a cap can fail for a moment. NFC then waited for a tag that it could never find. |
 | A tag with lock bytes or reserved bytes inside its data area is read, but not written. The same goes for a control block that makes no sense. | A wrong byte there can lock a tag for good. The common NTAG tags have these bytes behind the data area. |
 | After a write to the tag that shows, Read shows what is on it now. A write to another tag, or one that failed, changes nothing in Read. | Read is about the tag that you read last. After a failed write NFC doesn't know the new content for certain. |
@@ -67,7 +67,7 @@ NFC reads tags, makes and edits messages, and shares them. [Source](../../../app
 | Its ID is random, 4 bytes long and starts with `08`. | The standard keeps that for random IDs. The device must not pass for a tag that you read. |
 | It ends after one complete read. A phone that leaves too soon can try again until the time is up. | Nobody else should read it unnoticed. |
 | It says `Read once.` only when the phone went on after the end. If the phone left right then, NFC says `The phone may have it. Check there.`, and an edit counts as not shared. | The last answer can be lost on its way, and the chip only knows that it was sent. |
-| The link between a card and an album stays on the device. | The card can be any tag. |
+| The link between a card and an album stays on the device. | The tag needs no content of its own, so a blank one will do. |
 | The field of the reader is on only while you see NFC. It goes off before another app has the screen, and at the end. | Linux pauses NFC behind other apps, and the chip would keep its field on: it takes power, and phones notice it. |
 | A write whose last page or check gets no answer is `The result is unknown.`. The same tag, held again, is read and settles it. | The last page makes the message count. The tag may have taken it although its answer was lost, so neither written nor empty would be true. |
 | A write stops when you leave. Its pages aren't put back. | The system waits only a moment. The message of the tag is still empty, so nothing half written can be read. |

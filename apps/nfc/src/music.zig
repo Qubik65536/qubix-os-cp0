@@ -1,5 +1,5 @@
 //! Music cards: a card's tag ID linked to an album of the local music library. The links and
-//! the audio stay on the device; the card itself can be any tag.
+//! the audio stay on the device. The card can be any tag that NFC reads, also a blank one.
 //!
 //! The library is a folder of album folders. Its file cards.txt has one line per card: the
 //! card's number, its tag ID and the album's folder, such as

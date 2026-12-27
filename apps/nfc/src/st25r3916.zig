@@ -292,8 +292,9 @@ fn DeviceOn(comptime Bus: type) type {
         technology: Technology = .nfc_a,
         /// The next look without a tag of NFC-A is also for a FeliCa card.
         is_felica_next: bool = false,
-        /// Looks in a row at which several tags answered at once.
-        collisions: u8 = 0,
+        /// Looks in a row at which several tags of a technology answered at once. Each technology has
+        /// its own count, as a look for the one says nothing about the other.
+        collisions: std.EnumArray(Technology, u8) = .initFill(0),
         listener: Listener = .{},
 
         fn readRegisters(self: *Self, first: Register, out: []u8) !void {
@@ -498,41 +499,49 @@ fn DeviceOn(comptime Bus: type) type {
             var buffer: [felica_answer_len]u8 = undefined;
             // The last slot begins 6 ms after the request.
             const answer = try self.transceive(.felica, &felica_request, &buffer, 10) orelse return null;
-            if (answer[0] < felica_answer_len or answer[1] != 0x01) return error.BadAnswer;
+            // The request asks for nothing more, so any other length is a broken answer.
+            if (answer[0] != felica_answer_len or answer[1] != 0x01) return error.BadAnswer;
             var tag: Tag = .{ .technology = .nfc_f };
             tag.uid.len = 8;
             @memcpy(tag.uid.bytes[0..8], answer[2..10]);
             return tag;
         }
 
+        /// The tag of one technology that answers now. It counts the looks at which several did.
+        fn ask(self: *Self, technology: Technology) !?Tag {
+            const found = switch (technology) {
+                .nfc_a => self.select(),
+                .nfc_f => self.pollFelica(),
+            };
+            const count = self.collisions.getPtr(technology);
+            count.* = if (found) |_| 0 else |err| if (err == error.Collision) count.* +| 1 else 0;
+            return found;
+        }
+
         /// Looks for any tag. One of NFC-A comes first, as it may have a message. A phone can be both.
         fn find(self: *Self) !?Tag {
             if (self.technology != .nfc_a) try self.use(.nfc_a);
-            if (try self.select()) |tag| return tag;
+            if (try self.ask(.nfc_a)) |tag| return tag;
             defer self.is_felica_next = !self.is_felica_next;
             if (!self.is_felica_next) return null;
             try self.use(.nfc_f);
-            return self.pollFelica();
+            return self.ask(.nfc_f);
         }
 
         /// The tag that answers now. An answer that got lost is no error, as the next look asks again.
         fn look(self: *Self) ?Tag {
-            const found = if (self.tag) |*tag| switch (tag.technology) {
-                .nfc_a => self.select(),
-                .nfc_f => self.pollFelica(),
-            } else self.find();
+            const found = if (self.tag) |*tag| self.ask(tag.technology) else self.find();
             const tag = found catch |err| {
                 std.log.debug("nfc: {t}", .{err});
-                self.collisions = if (err == error.Collision) self.collisions +| 1 else 0;
                 return null;
             };
-            self.collisions = 0;
+            if (tag != null) self.collisions = .initFill(0);
             return tag;
         }
 
         /// Several tags are in the field, and none was picked: nobody could tell which one it is.
         pub fn hasSeveral(self: *const Self) bool {
-            return self.tag == null and self.collisions >= collisions_needed;
+            return self.tag == null and std.mem.max(u8, &self.collisions.values) >= collisions_needed;
         }
 
         /// Reads four pages.
@@ -808,7 +817,7 @@ fn DeviceOn(comptime Bus: type) type {
             self.writeRegisters(.operation_control, &.{0}) catch {};
             self.tag = null;
             self.misses = 0;
-            self.collisions = 0;
+            self.collisions = .initFill(0);
         }
 
         /// Starts the chip again after turnOff, with its field on.
@@ -856,6 +865,10 @@ pub const FakeChip = struct {
     has_second_tag: bool = false,
     /// A FeliCa card: its ID, and what it can do.
     felica: ?[16]u8 = null,
+    /// The length that its answer says it has.
+    felica_len: u8 = felica_answer_len,
+    /// A second FeliCa card answers in the same time slot.
+    has_second_felica: bool = false,
     /// The chip doesn't say that the answer of the FeliCa card has ended.
     loses_end: bool = false,
     /// The cap is off, and the bus reads zeros.
@@ -953,7 +966,11 @@ pub const FakeChip = struct {
             std.mem.eql(u8, self.registers[@backingInt(Register.receiver)..][0..4], &profile.receiver) and
             std.mem.eql(u8, self.second[0x0C..0x0E], &profile.correlator);
         if (!is_set_up or !std.mem.eql(u8, sent, &felica_request)) return self.silence();
-        self.answer(&([_]u8{ felica_answer_len, 0x01 } ++ card), true);
+        if (self.has_second_felica) {
+            self.seen |= interrupt.collision;
+            return;
+        }
+        self.answer(&([_]u8{ self.felica_len, 0x01 } ++ card), true);
         if (self.loses_end) self.seen &= ~interrupt.receive_end;
     }
 
@@ -1235,6 +1252,39 @@ test "two tags at once are said, and neither is picked" {
     chip.has_second_tag = true;
     for (0..5) |_| try std.testing.expectEqual(null, try device.update());
     try std.testing.expectEqualSlices(u8, &chip.uid, device.tag.?.uid.slice());
+}
+
+test "two FeliCa cards at once are said too, and a broken answer is no card" {
+    const card = [16]u8{ 0x01, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0, 0, 0, 0, 0, 0, 0, 0 };
+    var chip: FakeChip = .{ .felica = card, .has_second_felica = true };
+    var device = try startFake(&chip);
+    // Every second look is for them, and once can be noise.
+    for (0..3) |_| {
+        try std.testing.expectEqual(null, try device.update());
+        try std.testing.expect(!device.hasSeveral());
+    }
+    for (0..5) |_| {
+        try std.testing.expectEqual(null, try device.update());
+        try std.testing.expect(device.hasSeveral());
+    }
+    // Both go, and the advice with them. Then one comes alone.
+    chip.felica = null;
+    for (0..2) |_| try std.testing.expectEqual(null, try device.update());
+    try std.testing.expect(!device.hasSeveral());
+    chip.felica = card;
+    chip.has_second_felica = false;
+    // An answer that names more or fewer bytes than were asked for.
+    for ([_]u8{ 0, 17, 19, 25, 255 }) |length| {
+        chip.felica_len = length;
+        for (0..4) |_| try std.testing.expectEqual(null, try device.update());
+    }
+    chip.felica_len = felica_answer_len;
+    const arrived = for (0..2) |_| {
+        if (try device.update()) |change| break change;
+    } else null;
+    try std.testing.expectEqual(Change.arrived, arrived.?);
+    try std.testing.expectEqual(Kind.felica, device.tag.?.kind());
+    try std.testing.expect(!device.hasSeveral());
 }
 
 test "a chip that lost its settings starts again, and one that is gone is said" {
