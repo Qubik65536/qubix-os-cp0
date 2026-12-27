@@ -1163,6 +1163,7 @@ extern "C" {
     fn qubix_ui_paint(paint: PaintFunction, data: *mut c_void) -> i32;
     fn qubix_limit_reached(limit: u32, capacity: usize);
     fn qubix_use_view(view: Option<extern "C" fn(context: *const Context)>);
+    fn qubix_at_end(end: Option<extern "C" fn()>);
     fn qubix_element_child(parent: i32, child: i32) -> i32;
     fn qubix_element_gap(element: i32, space: i32) -> i32;
     fn qubix_element_padding(element: i32, top: i32, right: i32, bottom: i32, left: i32) -> i32;
@@ -2056,6 +2057,12 @@ extern "C" fn view_frame(context: *const Context) {
 pub fn use_view(view: fn(&mut Ui)) {
     *VIEW.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(view);
     unsafe { qubix_use_view(Some(view_frame)) }
+}
+
+/// Calls end once when the app ends, before the kit's own end. app! does this to drop the root.
+#[doc(hidden)]
+pub fn at_end(end: extern "C" fn()) {
+    unsafe { qubix_at_end(Some(end)) }
 }
 
 impl<'frame> Ui<'frame> {
@@ -3110,6 +3117,20 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_use_view(view: Option<extern "C" fn(*const Context)>) {
         VIEW.set(view);
+    }
+
+    thread_local! {
+        static END: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
+    }
+
+    /// Ends the app as the kit does, and says whether the app wanted to hear of it.
+    pub fn end_app() -> bool {
+        END.take().map(|end| end()).is_some()
+    }
+
+    #[no_mangle]
+    extern "C" fn qubix_at_end(end: Option<extern "C" fn()>) {
+        END.set(end);
     }
     #[no_mangle]
     extern "C" fn qubix_ui_paint(paint: PaintFunction, data: *mut c_void) -> i32 {

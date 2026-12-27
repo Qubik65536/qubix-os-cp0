@@ -201,6 +201,12 @@ bool qubix_app_tick(uint32_t elapsed_ms);  /* true quits, as when the work the a
  * ticks go on. The release of a key held then goes elsewhere, so end here what it started. */
 void qubix_app_focused(bool on);
 
+/* Calls end once when the app ends: after it quits, and when the device or the emulator asks it to. No
+ * qubix_app_ function is called after that. End your threads and the programs you started here. After
+ * it the kit stops ignoring SIGPIPE, and a thread that still writes to a program which has gone would
+ * end the app with that signal. Set it in qubix_app_start. NULL is nothing to do. */
+void qubix_at_end(void (*end)(void));
+
 /* The measures of the screen and of the kit's components, as kit/ui has them, so that an app's
  * own parts line up with theirs. */
 enum {

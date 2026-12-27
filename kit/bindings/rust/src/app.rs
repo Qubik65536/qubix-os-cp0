@@ -1493,7 +1493,8 @@ pub unsafe fn render_root<R: Render>(root: &mut R, canvas: *mut RawCanvas, conte
 
 /// Registers the root of the app, a Page with a Default value, with the kit: it exports the
 /// six functions the kit calls, keeps the root between them, and turns Back or Quit at the
-/// root into the end of the app. Use it once, at the app's entry point, never in a screen
+/// root into the end of the app. The kit then drops the root, also when the device asks the app to end, so its Drop
+/// ends the threads and the programs that it started. Use it once, at the app's entry point, never in a screen
 /// that another app may open.
 ///
 /// ```ignore
@@ -1519,18 +1520,27 @@ macro_rules! render_app {
 macro_rules! __register {
     ($root:ty, $role:path, $render:path) => {
         thread_local! {
-            static QUBIX_ROOT: ::std::cell::RefCell<$root> =
-                ::std::cell::RefCell::new(<$root as ::std::default::Default>::default());
+            /// The root until the app ends.
+            static QUBIX_ROOT: ::std::cell::RefCell<::std::option::Option<$root>> =
+                ::std::cell::RefCell::new(::std::option::Option::Some(<$root as ::std::default::Default>::default()));
         }
 
         #[no_mangle]
         pub extern "C" fn qubix_app_start() {
+            extern "C" fn end() {
+                // Not while it is borrowed: a Drop may take its time.
+                let root = QUBIX_ROOT.with_borrow_mut(::std::option::Option::take);
+                ::std::mem::drop(root);
+            }
             QUBIX_ROOT.with(|_| {});
+            $crate::at_end(end);
         }
 
         #[no_mangle]
         pub extern "C" fn qubix_app_handle_key(key: $crate::Key) -> bool {
-            QUBIX_ROOT.with_borrow_mut(|root| $crate::quits(<$root as $role>::handle_key(root, &key)))
+            QUBIX_ROOT.with_borrow_mut(|root| {
+                root.as_mut().is_some_and(|root| $crate::quits(<$root as $role>::handle_key(root, &key)))
+            })
         }
 
         /// # Safety
@@ -1538,22 +1548,34 @@ macro_rules! __register {
         /// The kit passes a canvas and a context that stay valid for this call.
         #[no_mangle]
         pub unsafe extern "C" fn qubix_app_render(canvas: *mut $crate::RawCanvas, context: *const $crate::Context) {
-            QUBIX_ROOT.with_borrow_mut(|root| unsafe { $render(root, canvas, context) });
+            QUBIX_ROOT.with_borrow_mut(|root| {
+                if let ::std::option::Option::Some(root) = root {
+                    unsafe { $render(root, canvas, context) }
+                }
+            });
         }
 
         #[no_mangle]
         pub extern "C" fn qubix_app_tick_interval() -> i32 {
-            QUBIX_ROOT.with_borrow(|root| $crate::interval(<$root as $role>::tick_interval(root)))
+            QUBIX_ROOT.with_borrow(|root| {
+                $crate::interval(root.as_ref().and_then(|root| <$root as $role>::tick_interval(root)))
+            })
         }
 
         #[no_mangle]
         pub extern "C" fn qubix_app_tick(elapsed_ms: u32) -> bool {
-            QUBIX_ROOT.with_borrow_mut(|root| $crate::quits(<$root as $role>::tick(root, elapsed_ms)))
+            QUBIX_ROOT.with_borrow_mut(|root| {
+                root.as_mut().is_some_and(|root| $crate::quits(<$root as $role>::tick(root, elapsed_ms)))
+            })
         }
 
         #[no_mangle]
         pub extern "C" fn qubix_app_focused(on: bool) {
-            QUBIX_ROOT.with_borrow_mut(|root| <$root as $role>::focused(root, on));
+            QUBIX_ROOT.with_borrow_mut(|root| {
+                if let ::std::option::Option::Some(root) = root {
+                    <$root as $role>::focused(root, on);
+                }
+            });
         }
     };
 }
@@ -1868,6 +1890,8 @@ mod registration {
         counter: Counter,
         left_ms: u32,
         away: bool,
+        /// Something that the app holds until its end.
+        held: std::rc::Rc<()>,
     }
 
     impl Page for Timed {
@@ -1924,5 +1948,19 @@ mod registration {
         qubix_app_focused(true);
         assert!(!qubix_app_tick(100));
         assert!(qubix_app_tick(200));
+    }
+
+    #[test]
+    fn the_root_is_dropped_when_the_app_ends_and_not_made_again() {
+        qubix_app_start();
+        let held = QUBIX_ROOT.with_borrow(|root| std::rc::Rc::downgrade(&root.as_ref().unwrap().held));
+        assert!(held.upgrade().is_some());
+        assert!(crate::stand_ins::end_app(), "the kit was told of the end");
+        assert!(held.upgrade().is_none());
+        // Whatever comes now finds nobody.
+        qubix_app_focused(false);
+        assert!(!qubix_app_handle_key(Key::named(key::ESC)));
+        assert_eq!(qubix_app_tick_interval(), -1);
+        assert!(QUBIX_ROOT.with_borrow(Option::is_none));
     }
 }

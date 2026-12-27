@@ -92,6 +92,8 @@ var frame: kit.Context = undefined;
 var view: ?*const fn (context: *const Context) callconv(.c) void = null;
 /// The Ui of the frame being built, between qubix_ui_begin and qubix_ui_end.
 var screen: ?kit.Ui = null;
+/// What the app does before the kit's own end.
+var at_end: ?*const fn () callconv(.c) void = null;
 
 fn color(value: Color) kit.Color {
     return .{ .r = value.r, .g = value.g, .b = value.b };
@@ -629,6 +631,17 @@ fn labelsOf(strings: [*]const String, count: usize, labels: *[max_labels][]const
 
 export fn qubix_use_view(function: ?*const fn (context: *const Context) callconv(.c) void) void {
     view = function;
+}
+
+export fn qubix_at_end(function: ?*const fn () callconv(.c) void) void {
+    at_end = function;
+}
+
+/// Lets the app end what it runs. Only once, as it has nothing left then.
+fn endApp() void {
+    const end = at_end orelse return;
+    at_end = null;
+    end();
 }
 
 export fn qubix_ui_begin(canvas: *kit.Canvas) void {
@@ -1463,6 +1476,8 @@ pub fn main(init: std.process.Init) !void {
     environment = init.environ_map;
     zone = .load(init.io, init.environ_map);
     kit.example.load(init.io, init.environ_map);
+    // After this, Zig no longer ignores SIGPIPE. A thread of the app that still writes to a program would end the app then.
+    defer endApp();
     qubix_app_start();
     var app: App = .{};
     try kit.run(init, &app);
@@ -1534,6 +1549,22 @@ test "an image larger than the screen through the C interface reads only what is
     qubix_image(canvas, .{ .x = kit.width - 1, .y = kit.height - 1, .w = 32_000, .h = 24_000 }, &.{ 10, 20, 30 });
     try std.testing.expectEqual(kit.Color{ .r = 10, .g = 20, .b = 30 }, canvas.pixels[kit.width * kit.height - 1]);
     try std.testing.expectEqual(kit.Color{ .r = 0, .g = 0, .b = 0 }, canvas.pixels[0]);
+}
+
+test "an app hears of its end once" {
+    const Ending = struct {
+        var count: u32 = 0;
+
+        fn end() callconv(.c) void {
+            count += 1;
+        }
+    };
+    endApp();
+    qubix_at_end(Ending.end);
+    try std.testing.expectEqual(0, Ending.count);
+    endApp();
+    endApp();
+    try std.testing.expectEqual(1, Ending.count);
 }
 
 test "a key keeps its modifiers and its repeat through the C interface" {
@@ -1697,6 +1728,7 @@ test "the structs, revision and callbacks of the header are those the kit reads"
             .{ c.qubix_app_tick, qubix_app_tick },
             .{ c.qubix_app_focused, qubix_app_focused },
             .{ c.qubix_use_view, qubix_use_view },
+            .{ c.qubix_at_end, qubix_at_end },
             .{ c.qubix_ui_screen, qubix_ui_screen },
         }) |pair| if (!sameSignature(@TypeOf(pair[0]), @TypeOf(pair[1]))) @compileError("a callback differs from the header");
         if (c.QUBIX_INTERFACE != interface) @compileError("QUBIX_INTERFACE is not the revision of c_app.zig");

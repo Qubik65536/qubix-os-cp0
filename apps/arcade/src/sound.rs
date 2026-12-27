@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::place;
@@ -19,7 +19,7 @@ const RATE: u32 = 22_050;
 const CHUNK: usize = (RATE / 50) as usize;
 /// The player ends after so many chunks of silence, a second and a half.
 const QUIET_CHUNKS: u32 = 75;
-/// A player that was killed is gone after a moment. Nobody waits longer for it.
+/// A player that was killed is gone after a moment, and so is the thread that wrote to it. Nobody waits longer for each.
 const LONGEST_STOP: Duration = Duration::from_millis(200);
 /// How loud all sounds are at most, of 1. They go along with a game and don't startle.
 const LOUDEST: f32 = 0.22;
@@ -299,6 +299,7 @@ pub struct Sound {
     pub is_on: bool,
     sender: Option<Sender<Vec<Note>>>,
     player: Player,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Sound {
@@ -310,17 +311,17 @@ impl Sound {
     fn through(players: Vec<Vec<String>>, is_on: bool) -> Sound {
         let player = Player::default();
         if players.is_empty() {
-            return Sound { is_on, sender: None, player };
+            return Sound { is_on, sender: None, player, thread: None };
         }
         let (sender, receiver) = channel();
         let own = player.clone();
-        let thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players, own));
-        Sound { is_on, sender: thread.is_ok().then_some(sender), player }
+        let thread = thread::Builder::new().name("sound".into()).spawn(move || play_all(receiver, players, own)).ok();
+        Sound { is_on, sender: thread.is_some().then_some(sender), player, thread }
     }
 
     /// No sound at all, for a test.
     pub fn silent() -> Sound {
-        Sound { is_on: true, sender: None, player: Player::default() }
+        Sound { is_on: true, sender: None, player: Player::default(), thread: None }
     }
 
     /// Starts a sound beside those that play already.
@@ -330,10 +331,21 @@ impl Sound {
         }
     }
 
-    /// Ends the player at once. A game calls this before it quits, as nothing else is sure to run after that.
+    /// Ends the player at once, and then the thread that writes to it. A game calls this before it quits. When something
+    /// else ends the game, the kit drops the game, and this happens too. A thread that still wrote after that would end
+    /// the game with SIGPIPE.
     pub fn stop(&mut self) {
         self.sender = None;
         self.player.stop();
+        let Some(thread) = self.thread.take() else { return };
+        let start = Instant::now();
+        while !thread.is_finished() && start.elapsed() < LONGEST_STOP {
+            thread::sleep(Duration::from_millis(2));
+        }
+        // It can hang only when the player has left its input to another program. That one reads it, so there is no signal.
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -401,8 +413,15 @@ mod tests {
     fn the_end_of_the_game_ends_the_player_at_once_also_one_that_hangs() {
         let folder = std::env::temp_dir().join(format!("qubix-arcade-sound-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        // One takes the sound and then doesn't end, one never reads, and one has ended already.
-        for (name, last) in [("takes", "exec cat"), ("hangs", "exec sleep 60"), ("ended", "exit 0")] {
+        // One takes the sound and then doesn't end, one never reads, one has ended already, and one leaves its input to
+        // a program that never reads.
+        let players = [
+            ("takes", "exec cat"),
+            ("hangs", "exec sleep 60"),
+            ("ended", "exit 0"),
+            ("leaves", "sleep 3 <&0 >/dev/null 2>&1 & exec sleep 60"),
+        ];
+        for (name, last) in players {
             let file = folder.join(name);
             let script = format!("echo $$ > {0}.new; mv {0}.new {0}; {last}", file.display());
             let mut sound = Sound::through(vec![vec!["/bin/sh".into(), "-c".into(), script]], true);
@@ -416,7 +435,10 @@ mod tests {
             let process = std::fs::read_to_string(&file).unwrap();
             let stopping = Instant::now();
             sound.stop();
-            assert!(stopping.elapsed() < Duration::from_millis(250), "{name}: {:?}", stopping.elapsed());
+            assert!(stopping.elapsed() < Duration::from_millis(500), "{name}: {:?}", stopping.elapsed());
+            // The thread had the other one.
+            let is_alone = std::sync::Arc::strong_count(&sound.player.0) == 1;
+            assert_eq!(is_alone, name != "leaves", "{name}");
             let is_there = std::process::Command::new("/bin/kill").args(["-0", process.trim()]).output().unwrap();
             assert!(!is_there.status.success(), "{name} is still there");
             sound.play(&[BEEP]);

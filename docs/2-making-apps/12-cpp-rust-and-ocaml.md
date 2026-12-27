@@ -118,6 +118,9 @@ impl Page for Counter {
 Options are structs that end in `..Default::default()`. Name a new source file in the `mod.rs`
 beside it.
 
+When the app ends, the kit drops the screen that you gave it, also when the device asks the app to
+end. If your app starts threads or programs, end them in its `Drop`, and wait for the threads.
+
 ## C++
 
 A view returns a struct with named fields. Methods return the element, so calls chain:
@@ -141,6 +144,9 @@ qubix::Screen Counter::view(qubix::Builder &b) const {
 The answer of a question that is selected first is the field `default_choice`. Without it the app
 doesn't compile. Add a new source file to the lists at the top of `build.zig`. Zig compiles the C++,
 so you need no other compiler.
+
+If your app starts threads or programs, end them in a function that you give to `qubix_at_end`. The
+kit calls it once when the app ends. [qubix.h](../../kit/include/qubix.h) explains it.
 
 ## OCaml
 

@@ -221,6 +221,7 @@ void qubix_field_draw(qubix_canvas *, int32_t, qubix_rect, const char *, size_t)
 size_t qubix_field_hints(int32_t, qubix_hint *, size_t) { return 0; }
 
 void qubix_use_view(void (*view)(const qubix_context *)) { stand_ins::view = view; }
+void qubix_at_end(void (*)(void)) {}
 void qubix_ui_begin(qubix_canvas *) {
     stand_ins::next_element = 0;
     stand_ins::forget();
