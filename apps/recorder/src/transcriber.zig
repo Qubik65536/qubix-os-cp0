@@ -1,6 +1,6 @@
-//! Writes down a recording, however long it is: a piece of up to five minutes at a time, so that
-//! whisper-cli needs the same memory for a talk as for a note. A piece ends where it is quiet, not
-//! inside a word. After each piece the text so far is saved, and what has come of the piece itself
+//! Writes down a recording, however long it is: a piece of about five minutes at a time, so that
+//! whisper-cli needs the same memory for a talk as for a note. A piece ends where it is quietest,
+//! which is seldom inside a word, and a short rest goes with the last one. After each piece the text so far is saved, and what has come of the piece itself
 //! when the work is stopped. So nothing is lost, and the work can be continued from there.
 //!
 //! A text that changed meanwhile isn't replaced: the new one then gets a name of its own. One that

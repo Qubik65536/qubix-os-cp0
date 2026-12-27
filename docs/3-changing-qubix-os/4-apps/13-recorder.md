@@ -38,7 +38,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | The transcript is whisper.cpp's work, and the user installs it. | It is free, works offline, and is one program and one file. It is too large to come with the system. |
 | The app takes the best model that fits in the free memory, and says so when none does. A second T tries anyway. | Linux would otherwise end a program in the middle of the work. The numbers are estimates, so the user decides. |
 | The speech program has the lowest priority, and is the first to be ended when the memory is full. | The screen, the sound and other apps matter more than a text that can be written again. |
-| The text is saved after every piece of up to 5 minutes. | A flat battery costs minutes, not the work of an hour. |
+| The text is saved after every piece of about 5 minutes. | A flat battery costs minutes, not the work of an hour. |
 | A finished text is replaced only after a question, and only by a whole one with words. | The user may have corrected it. |
 | A text is replaced only while it is exactly the version that the user saw. If another one is there, the new text gets a number after its name, and the screen says so. | Another app may write in the same folder, and neither text can be made again for sure. |
 | What the user wrote between the sentences stays when T goes on. | The new sentences only follow it. |
@@ -49,6 +49,7 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | A recording gets its name only when it is whole. One that a crash cut short is recovered at the next start. | You never see half a file. |
 | Only a file with the name and the header of a take is recovered. | Someone may keep unfinished files of other programs in this folder. |
 | A take that is being recorded has a lock, and a second Recorder leaves it alone. | It isn't a take that a crash cut short. The lock ends with its program. |
+| Recordings of the official app aren't shown. The guide says how to copy them. | They are in another folder and another format, 32-bit float at 48 kHz. |
 
 ## How It Works
 

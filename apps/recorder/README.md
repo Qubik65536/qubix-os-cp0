@@ -58,8 +58,8 @@ whisper-cli -m MODEL -f - -of /dev/null -np -bs 1 -l auto
 - **`-l`** names the language or lets the program find it. A model for English alone gets no `-l`.
 - **On Linux** the program gets the lowest priority, 19, and the highest value of `oom_score_adj`, 1000: when the memory is full, Linux ends it first.
 
-**Pieces.** A recording goes to the program in pieces of up to 5 minutes, as it holds all its sound in memory. A piece ends in the quietest 300 ms of its last 15 seconds, so that no
-word is cut. The program starts again for each piece and loads the model again.
+**Pieces.** A recording goes to the program in pieces of up to 5 minutes, as it holds all its sound in memory. A rest of up to 30 seconds goes with the last piece, which then has up to 5 minutes and 30 seconds. A piece ends in the quietest 300 ms of its last 15 seconds,
+so that a word is seldom cut. The program starts again for each piece and loads the model again.
 
 **Sentences.** The program prints timed segments, such as `[00:00:03.000 --> 00:00:06.000]  Bring the spare battery.` The app joins them and splits the text again at `.`, `?` and `!` and at their
 Chinese forms. Without one it splits at a space after 120 bytes, and at 160 bytes in any case. The time of
@@ -85,7 +85,8 @@ One transcript is made at a time. Starting another one stops the first, whose te
 **The memory** that a model needs is estimated: its size, and 200 MB for tiny or 250 MB for base, after the table of whisper.cpp. Free is what `MemAvailable` and `SwapFree` in `/proc/meminfo` say. With `ggml-tiny.en.bin`
 the program took 150 MB for one minute on the device, and 270 MB for a piece of five minutes in a container.
 
-**The language** is the line `speech-language` in the same file, such as `de`. Models with `.en` are then left out, unless it is `en`.
+**The language** is the line `speech-language` in the same file, such as `de`. Models with `.en` are then left out of the search, unless it is `en`. A model that you name yourself, the first two of the list, is taken in any case: one with `.en` gets no language and
+takes everything for English.
 
 The [user guide](../../docs/1-using-qubix-os/6-apps/06-recorder.md#turn-speech-into-text) says where to get the program and the models. The app never downloads one.
 
@@ -114,6 +115,7 @@ Recording, playing and the transcript go on. Only the drawing stops.
 | A transcript has up to 1,024 sentences and 48 KB of text, about an hour of speech. | The memory for it is fixed. The work then ends, a message says so, and the file says how far it goes. |
 | The first 64 KB of the program's output for a piece count. | The memory for it is fixed. Five minutes of speech are about 10 KB. With more, the text counts as cut short. |
 | The program has 5 seconds to end after it has closed its output. | Then it is stopped, as nothing more can come of it. |
+| WAV files with 16-bit PCM are shown, with one or two channels. | [kit/wav.zig](../../kit/wav.zig) reads no other format. The guide says how to [convert those of the official app](../../docs/1-using-qubix-os/6-apps/06-recorder.md#bring-recordings-from-the-official-app). |
 | A new name has up to 200 bytes. | A file name has up to 255, and an ending and a number may follow. |
 
 ## When Something Fails

@@ -110,7 +110,7 @@ needs more memory. If you have several, Recorder takes the best one that fits in
 | `ggml-base.en.bin` | English | 148 MB | About 400 MB |
 | `ggml-base.bin` | 99 Languages | 148 MB | About 400 MB |
 
-The memory is an estimate for five minutes of speech at a time, and a short recording needs less. The device has 512 MB for everything, so `base` may be too large for it.
+The memory is an estimate for five minutes of speech at a time, and a short recording needs less. The last part can have half a minute more. The device has 512 MB for everything, so `base` may be too large for it.
 **On the device, `ggml-tiny.en.bin` takes about as long as the recording:** 65 seconds for one minute. The others weren't measured. The program and the models have the MIT licence, which allows any use.
 
 ### Use Another Language
@@ -118,6 +118,22 @@ The memory is an estimate for five minutes of speech at a time, and a short reco
 1. Get a model without `.en` in its name.
 2. The program finds out by itself what is spoken. To name the language, add a line with its code to `~/.config/qubix/settings.conf`, such as
    `speech-language de` for German, and open Recorder again.
+
+Recorder then leaves out the models with `.en`. It doesn't do so when you chose the model yourself with a `speech-model` line: a model with `.en` takes everything for English.
+
+### Bring Recordings from the Official App
+
+The official app has its own folder, `~/Recordings` with a capital R. Its files have another format, 32-bit float at 48 kHz, which Recorder doesn't read. These lines in Terminal copy them into the folder of
+Recorder as 16-bit files at 16 kHz:
+
+```sh
+sudo apt install ffmpeg
+mkdir -p ~/recordings
+cd ~/Recordings
+for file in *.wav; do ffmpeg -nostdin -n -i "$file" -ac 1 -ar 16000 -c:a pcm_s16le ~/recordings/"$file"; done
+```
+
+The originals stay as they are. `-n` leaves out a file whose name is already taken. Then open Recorder again.
 
 ## If It Doesn't Work
 
