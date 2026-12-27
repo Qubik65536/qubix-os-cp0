@@ -28,7 +28,7 @@ const KEYS: [(&str, &str); 6] = [
 const ROUND_KEYS: [(&str, &str); 5] = [
     ("FXZC", "Add an order, up to six."),
     ("Spc", "Fire with the last order."),
-    ("S", "Add a moment to stand still."),
+    ("E", "Add a moment to stand still."),
     ("Bksp", "Take the last order back."),
     ("Ent", "Send the plan."),
 ];

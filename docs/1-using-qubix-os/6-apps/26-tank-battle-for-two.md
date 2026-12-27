@@ -56,9 +56,9 @@ Plan six orders. Each takes half a second. Squares on the field show where your 
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Add an order to drive. |
+| **W A S D** or **F X Z C** | Add an order to drive. |
 | **Space** | Fire with the last order. |
-| **S** | Add an order to stand still. |
+| **E** | Add an order to stand still. |
 | **Backspace**, Shown as `del` | Take the last order back. |
 | **Enter** | Send the plan. You don't have to use all six. |
 

@@ -14,18 +14,24 @@ pub enum Direction {
 impl Direction {
     pub const ALL: [Direction; 4] = [Direction::Up, Direction::Right, Direction::Down, Direction::Left];
 
-    /// F, X, Z and C, on which the arrows are printed, or the arrows that Fn makes of them.
+    /// F, X, Z and C, on which the arrows are printed, or the arrows that Fn makes of them. W, A, S and D do the same:
+    /// they are at the edge of the keyboard, where the left thumb lies when both hands hold the device.
     pub fn of(key: &Key) -> Option<Direction> {
         if key.ctrl || key.alt {
             return None;
         }
         match (key.character().map(|character| character.to_ascii_lowercase()), key.named) {
-            (Some('f'), _) | (None, key::UP) => Some(Direction::Up),
-            (Some('c'), _) | (None, key::RIGHT) => Some(Direction::Right),
-            (Some('x'), _) | (None, key::DOWN) => Some(Direction::Down),
-            (Some('z'), _) | (None, key::LEFT) => Some(Direction::Left),
+            (Some('f' | 'w'), _) | (None, key::UP) => Some(Direction::Up),
+            (Some('c' | 'd'), _) | (None, key::RIGHT) => Some(Direction::Right),
+            (Some('x' | 's'), _) | (None, key::DOWN) => Some(Direction::Down),
+            (Some('z' | 'a'), _) | (None, key::LEFT) => Some(Direction::Left),
             _ => None,
         }
+    }
+
+    /// Whether the key is one of W, A, S and D. Someone may slide from one group to the other without a stop.
+    fn is_at_the_edge(key: &Key) -> bool {
+        key.character().is_some_and(|letter| matches!(letter.to_ascii_lowercase(), 'w' | 'a' | 's' | 'd'))
     }
 
     pub fn opposite(self) -> Direction {
@@ -38,10 +44,10 @@ impl Direction {
     }
 }
 
-/// The directions that are down, the last one pressed first.
+/// The directions that are down, the last one pressed first, and whether each comes from W, A, S and D.
 #[derive(Clone, Default, Debug)]
 pub struct Held {
-    order: Vec<Direction>,
+    order: Vec<(Direction, bool)>,
 }
 
 impl Held {
@@ -50,22 +56,23 @@ impl Held {
         // Letting go counts with Ctrl or Alt too, or the key would stay down.
         let plain = Key { ctrl: false, alt: false, ..*key };
         let Some(direction) = Direction::of(if key.down { key } else { &plain }) else { return false };
-        if !key.down {
-            self.order.retain(|held| *held != direction);
-        } else if !key.repeat {
-            self.order.retain(|held| *held != direction);
-            self.order.insert(0, direction);
+        let pressed = (direction, Direction::is_at_the_edge(key));
+        if !key.down || !key.repeat {
+            self.order.retain(|held| *held != pressed);
+        }
+        if key.down && !key.repeat {
+            self.order.insert(0, pressed);
         }
         true
     }
 
     /// The direction pressed last among those still down.
     pub fn direction(&self) -> Option<Direction> {
-        self.order.first().copied()
+        self.order.first().map(|(direction, _)| *direction)
     }
 
     pub fn is_down(&self, direction: Direction) -> bool {
-        self.order.contains(&direction)
+        self.order.iter().any(|(held, _)| *held == direction)
     }
 
     /// Lets go of all, as when the game leaves the front and won't hear of the release.
@@ -91,6 +98,21 @@ mod tests {
         assert!(!held.handle(&Key::typed('q')));
         held.clear();
         assert_eq!(held.direction(), None);
+    }
+
+    #[test]
+    fn both_groups_of_keys_steer_and_one_can_follow_the_other() {
+        for (edge, arrow) in [('w', 'f'), ('a', 'z'), ('s', 'x'), ('D', 'c')] {
+            let direction = Direction::of(&Key::typed(arrow));
+            assert!(direction.is_some() && Direction::of(&Key::typed(edge)) == direction);
+            let mut held = Held::default();
+            held.handle(&Key::typed(arrow));
+            held.handle(&Key::typed(edge));
+            held.handle(&Key { down: false, ..Key::typed(arrow) });
+            assert_eq!(held.direction(), direction);
+            held.handle(&Key { down: false, ..Key::typed(edge) });
+            assert_eq!(held.direction(), None);
+        }
     }
 
     #[test]

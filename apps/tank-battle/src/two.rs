@@ -122,7 +122,7 @@ impl Match {
             _ if key.repeat => false,
             key::SPACE => rounds.toggle_fire(),
             key::ENTER => rounds.commit(),
-            _ if key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'s')) => {
+            _ if key.character().is_some_and(|letter| letter.eq_ignore_ascii_case(&'e')) => {
                 rounds.add(Order::default())
             }
             _ => false,
@@ -526,7 +526,7 @@ mod tests {
                 Key::typed('c'),
                 Key::named(key::SPACE),
                 Key::typed('f'),
-                Key::typed('s'),
+                Key::typed('e'),
                 Key::typed('x'),
                 Key::named(key::BACKSPACE),
             ];
