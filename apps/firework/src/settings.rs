@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! automatic on
-//! palette festival
+//! palette qubix
 //! show lively
 //! sound off
 //! ```
@@ -88,6 +88,15 @@ mod tests {
         assert_eq!(read("words", b"palette plaid\nshow 99\nautomatic perhaps\nsound\n\n= = =\n"), usual);
         assert_eq!(read("bytes", &[0xFF, 0xFE, 0, b'\n', 0x80]), usual);
         let half = read("half", b"# mine\r\npalette = ICE\r\nshow WILD\nsound on\nsound\nautomatic off");
-        assert_eq!(half, Settings { palette: 3, pace: 4, automatic: false, sound: true });
+        assert_eq!(half, Settings { palette: 4, pace: 4, automatic: false, sound: true });
+    }
+
+    #[test]
+    fn the_first_start_has_the_qubix_palette_and_a_saved_choice_stays() {
+        assert_eq!(palette::name_of(Settings::default().palette), "Qubix");
+        for name in ["Festival", "Dusk", "Gold", "Ice", "Rose", "Mint", "Theme"] {
+            let saved = read(name, format!("palette {}\n", name.to_lowercase()).as_bytes());
+            assert_eq!(palette::name_of(saved.palette), name);
+        }
     }
 }

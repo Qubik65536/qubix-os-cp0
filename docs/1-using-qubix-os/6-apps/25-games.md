@@ -208,7 +208,7 @@ boat was. Home shows it from Dec 20 to Jan 20.
 | **Z C** | Move the boat left or right. |
 | **F X** | Make the show livelier or calmer. |
 | **A** | Turn the automatic show off or on. With it off, only you launch. |
-| **P** | Change the colours. |
+| **P** | Change the colours. At first they are Qubix: most rockets are slate blue, orange or both. |
 | **M** | Turn the sound on or off. It is off at first. |
 | **S** | Pause, or go on. A rocket also ends a pause. |
 | **Fn+H** | Show all keys, and then the patterns. |

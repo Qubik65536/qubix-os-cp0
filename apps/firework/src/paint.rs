@@ -5,7 +5,7 @@ use arcade::{Sprite, WIDTH};
 
 use crate::light::{Light, HORIZON};
 use crate::palette::{mix, Palette, Rgb};
-use crate::patterns::{EMBER, FLASH_SECONDS, WHITE};
+use crate::patterns::{trail_of, EMBER, FLASH_SECONDS, WHITE};
 use crate::scene::Scene;
 use crate::show::Show;
 
@@ -33,7 +33,8 @@ pub fn draw(light: &mut Light, scene: &mut Scene, show: &mut Show, palette: &Pal
         let strength = star.light();
         let color = seen(star.tone_now(), star.heat());
         if steps > 0 && star.trail > 0.0 {
-            light.trail((star.drawn_x, star.drawn_y), (star.x, star.y), color, strength.min(1.0) * star.trail);
+            let left = seen(star.trail_tone.unwrap_or(trail_of(star.tone_now())), star.heat());
+            light.trail((star.drawn_x, star.drawn_y), (star.x, star.y), left, strength.min(1.0) * star.trail);
         }
         (star.drawn_x, star.drawn_y) = (star.x, star.y);
         light.glow(star.x, star.y, color, strength * STAR_GLOW);

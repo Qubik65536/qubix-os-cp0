@@ -7,17 +7,54 @@ use arcade::Random;
 
 use crate::particles::{Look, Particle, Pool, Then, STEP};
 
-/// The colours that a shell may have are the first ones of a palette. After them come three with a job.
+/// The colours that a shell may have are the first ones of a palette. After them come three with a job, and then the
+/// two colours of Qubix, each with a lighter step for what has to glow.
 pub const SHELL_TONES: u8 = 6;
 pub const GOLD: u8 = 6;
 pub const WHITE: u8 = 7;
 pub const EMBER: u8 = 8;
-pub const TONES: usize = 9;
+pub const BLUE: u8 = 9;
+pub const LIGHT_BLUE: u8 = 10;
+pub const ORANGE: u8 = 11;
+pub const LIGHT_ORANGE: u8 = 12;
+pub const TONES: usize = 13;
 
+/// How strong a trail of another colour is at least, so that both colours show.
+const LEAST_TRAIL: f32 = 0.6;
 /// More flashes at once than these are left out.
 const MAX_FLASHES: usize = 32;
 /// A flash is over after so many seconds.
 pub const FLASH_SECONDS: f32 = 0.55;
+
+/// The colours of one shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colours {
+    pub first: u8,
+    pub second: u8,
+    /// All its stars leave a trail of this colour, in place of their own.
+    pub trail: Option<u8>,
+}
+
+impl Colours {
+    /// The same shell with the other colour first.
+    pub fn swapped(self) -> Colours {
+        Colours { first: self.second, second: self.first, ..self }
+    }
+
+    /// Whether it has the two colours of Qubix and no other.
+    pub fn is_qubix(self) -> bool {
+        self.first >= BLUE
+    }
+}
+
+/// The colour of the trail of a star. The light steps leave the colour that they are a step of.
+pub fn trail_of(tone: u8) -> u8 {
+    match tone {
+        LIGHT_BLUE => BLUE,
+        LIGHT_ORANGE => ORANGE,
+        _ => tone,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pattern {
@@ -167,9 +204,13 @@ pub fn burst(
     effects: &mut Effects,
     pattern: Pattern,
     at: (f32, f32),
-    (tone, later): (u8, u8),
+    colours: Colours,
 ) {
     let (x, y) = at;
+    let (tone, later) = (colours.first, colours.second);
+    // Some patterns are gold or white in every palette, but not when the shell has the colours of Qubix.
+    let (gold, white) = if colours.is_qubix() { (later, later) } else { (GOLD, WHITE) };
+    let before = pool.len();
     let size = random.range(0.9, 1.12);
     let mut power = 1.0;
     let mut flash_tone = tone;
@@ -194,11 +235,12 @@ pub fn burst(
         Pattern::Willow => {
             let flight = Flight { reach: 38.0 * size, drag: 2.2, gravity: 40.0, life: (3.0, 4.2) };
             ball(random, 62, |random, direction, near| {
-                let star = flight.star(random, at, (direction.0, direction.1 * 0.8 - 0.25), GOLD);
+                let star = flight.star(random, at, (direction.0, direction.1 * 0.8 - 0.25), gold);
                 let trail = 0.75 + 0.25 * near;
-                pool.add(Particle { bright: 1.0, trail, look: Look::Glitter, ..star });
+                let later = if colours.is_qubix() { tone } else { gold };
+                pool.add(Particle { later, turn: 0.4, bright: 1.0, trail, look: Look::Glitter, ..star });
             });
-            (power, flash_tone) = (0.8, GOLD);
+            (power, flash_tone) = (0.8, gold);
         }
         Pattern::Ring => {
             let flight = Flight { reach: 44.0 * size, drag: 2.8, gravity: 12.0, life: (1.4, 1.7) };
@@ -227,11 +269,11 @@ pub fn burst(
                     let near = 1.0 - leaf as f32 * 0.075;
                     let wide = angle + (leaf as f32 - 2.0) * 0.028;
                     let direction = (wide.cos() * push * near, wide.sin() * push * near);
-                    let star = flight.star(random, at, direction, if leaf == 0 { tone } else { GOLD });
+                    let star = flight.star(random, at, direction, if leaf == 0 { tone } else { gold });
                     pool.add(Particle { trail: 0.95, bright: if leaf == 0 { 1.5 } else { 0.9 }, ..star });
                 }
             }
-            flash_tone = GOLD;
+            flash_tone = gold;
         }
         Pattern::Crossette => {
             let flight = Flight { reach: 46.0 * size, drag: 1.7, gravity: 14.0, life: (0.8, 0.9) };
@@ -248,7 +290,7 @@ pub fn burst(
         Pattern::Crackle => {
             let flight = Flight { reach: 40.0 * size, drag: 2.6, gravity: 16.0, life: (0.8, 2.0) };
             ball(random, 96, |random, direction, _| {
-                let star = flight.star(random, at, direction, GOLD);
+                let star = flight.star(random, at, direction, gold);
                 pool.add(Particle { bright: 0.7, trail: 0.35, then: Then::Crackle, ..star });
             });
             power = 0.7;
@@ -256,7 +298,7 @@ pub fn burst(
         Pattern::Strobe => {
             let flight = Flight { reach: 44.0 * size, drag: 2.8, gravity: 9.0, life: (2.4, 3.6) };
             ball(random, 104, |random, direction, _| {
-                let star = flight.star(random, at, direction, WHITE);
+                let star = flight.star(random, at, direction, white);
                 pool.add(Particle { look: Look::Strobe, ..star });
             });
             let shell = Flight { reach: 28.0 * size, life: (0.7, 0.9), ..flight };
@@ -302,6 +344,12 @@ pub fn burst(
             power = 1.6;
         }
     }
+    if let Some(trail) = colours.trail {
+        for star in pool.iter_mut().skip(before) {
+            star.trail_tone = Some(trail);
+            star.trail = star.trail.max(LEAST_TRAIL);
+        }
+    }
     effects.burst(x, y, flash_tone, power);
 }
 
@@ -317,7 +365,7 @@ fn next_stage(pool: &mut Pool, random: &mut Random, effects: &mut Effects, last:
             for arm in 0..4 {
                 let (sine, cosine) = (angle + arm as f32 * PI / 2.0).sin_cos();
                 let star = flight.star(random, at, (cosine, sine), last.later);
-                pool.add(Particle { bright: 1.3, trail: 0.8, ..star });
+                pool.add(Particle { bright: 1.3, trail: 0.8, trail_tone: last.trail_tone, ..star });
             }
             pool.add(Particle { bright: 1.8, ..Particle::new(last.x, last.y, 0.0, 0.0, 0.08, WHITE) });
             effects.crackles += 1;
@@ -336,7 +384,9 @@ fn next_stage(pool: &mut Pool, random: &mut Random, effects: &mut Effects, last:
             let flight = Flight { reach: 31.0, drag: 3.0, gravity: 14.0, life: (1.1, 1.5) };
             ball(random, 76, |random, direction, near| {
                 let star = flight.star(random, at, direction, last.tone);
-                pool.add(Particle { bright: 0.95 + 0.4 * near, trail: 0.35, look: Look::Glitter, ..star });
+                let trail = if last.trail_tone.is_some() { LEAST_TRAIL } else { 0.35 };
+                let star = Particle { trail, trail_tone: last.trail_tone, ..star };
+                pool.add(Particle { bright: 0.95 + 0.4 * near, look: Look::Glitter, ..star });
             });
             effects.burst(last.x, last.y, last.tone, 0.9);
         }
@@ -356,14 +406,17 @@ pub fn step(pool: &mut Pool, random: &mut Random, effects: &mut Effects) {
 
 #[cfg(test)]
 mod tests {
-    use super::{burst, step, Effects, Pattern, FLASH_SECONDS, SHELL_TONES, TONES};
-    use crate::particles::{Pool, MAX_PARTICLES, STEP};
-    use arcade::Random;
+    use super::*;
+    use crate::particles::MAX_PARTICLES;
+
+    fn colours(first: u8, second: u8) -> Colours {
+        Colours { first, second, trail: None }
+    }
 
     /// The particles of a pattern at each step until the last one is out, and what it did.
     fn play(pattern: Pattern) -> (Vec<usize>, Effects) {
         let (mut pool, mut random, mut effects) = (Pool::new(), Random::new(5), Effects::new());
-        burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 50.0), (0, 3));
+        burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 50.0), colours(0, 3));
         let mut counts = vec![pool.len()];
         while !pool.is_empty() {
             step(&mut pool, &mut random, &mut effects);
@@ -397,10 +450,36 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_in_the_two_colours_has_no_other_one() {
+        for pattern in Pattern::ALL {
+            for (first, second, trail) in
+                [(LIGHT_BLUE, LIGHT_BLUE, None), (ORANGE, LIGHT_BLUE, None), (LIGHT_BLUE, LIGHT_BLUE, Some(ORANGE))]
+            {
+                let (mut pool, mut random, mut effects) = (Pool::new(), Random::new(5), Effects::new());
+                burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 50.0), Colours { first, second, trail });
+                while !pool.is_empty() {
+                    for star in pool.iter() {
+                        // The sparks of a crackle are white in any shell.
+                        assert!(
+                            star.tone >= BLUE || star.tone == WHITE && star.life < 0.4,
+                            "{pattern:?} {}",
+                            star.tone
+                        );
+                        assert!(star.tone == WHITE || star.trail_tone == trail);
+                        assert!(trail.is_none() || star.tone == WHITE || star.trail >= LEAST_TRAIL);
+                    }
+                    step(&mut pool, &mut random, &mut effects);
+                }
+                assert!(effects.flashes.iter().all(|flash| flash.tone >= BLUE));
+            }
+        }
+    }
+
+    #[test]
     fn a_willow_hangs_and_falls_below_all_others() {
         let lowest = |pattern| {
             let (mut pool, mut random, mut effects) = (Pool::new(), Random::new(5), Effects::new());
-            burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 40.0), (0, 1));
+            burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 40.0), colours(0, 1));
             let mut lowest = 0.0f32;
             while !pool.is_empty() {
                 step(&mut pool, &mut random, &mut effects);
@@ -416,7 +495,7 @@ mod tests {
     fn a_heart_and_a_year_stand_upright() {
         let shape = |pattern| {
             let (mut pool, mut random, mut effects) = (Pool::new(), Random::new(5), Effects::new());
-            burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 60.0), (0, 1));
+            burst(&mut pool, &mut random, &mut effects, pattern, (160.0, 60.0), colours(0, 1));
             for _ in 0..60 {
                 step(&mut pool, &mut random, &mut effects);
             }
@@ -439,7 +518,7 @@ mod tests {
         let (mut pool, mut random, mut effects) = (Pool::new(), Random::new(8), Effects::new());
         let room = (pool.capacity(), effects.flashes.capacity());
         for number in 0..100 {
-            burst(&mut pool, &mut random, &mut effects, Pattern::ALL[number % 10], (160.0, 50.0), (1, 2));
+            burst(&mut pool, &mut random, &mut effects, Pattern::ALL[number % 10], (160.0, 50.0), colours(1, 2));
         }
         assert_eq!(pool.len(), MAX_PARTICLES);
         for _ in 0..600 {

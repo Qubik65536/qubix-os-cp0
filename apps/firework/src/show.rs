@@ -4,7 +4,8 @@
 use arcade::Random;
 
 use crate::particles::{Look, Particle, Pool, STEP};
-use crate::patterns::{self, Effects, Pattern, EMBER, SHELL_TONES};
+use crate::patterns::{self, Colours, Effects, Pattern};
+use crate::patterns::{BLUE, EMBER, LIGHT_BLUE, LIGHT_ORANGE, ORANGE, SHELL_TONES};
 
 /// How lively the show is, from calm to wild.
 pub const PACES: [&str; 5] = ["Calm", "Gentle", "Lively", "Festive", "Wild"];
@@ -30,6 +31,9 @@ const HEIGHTS: (f32, f32) = (52.0, 84.0);
 /// The time from one finale to the next, in seconds of the show, and the quiet after one.
 const FINALE_GAP: (f32, f32) = (60.0, 85.0);
 const AFTER_FINALE: f32 = 5.0;
+/// Of 100 shells, how many have the colours of Qubix in its palette. A little more than half are sure to be over half
+/// in every few minutes, though a sweep has five of one kind.
+const QUBIX_SHELLS: u32 = 65;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rocket {
@@ -40,7 +44,7 @@ pub struct Rocket {
     pub drawn_x: f32,
     pub drawn_y: f32,
     pub pattern: Pattern,
-    tones: (u8, u8),
+    colours: Colours,
 }
 
 /// A rocket that waits for its moment.
@@ -54,7 +58,7 @@ struct Cue {
     height: f32,
     from_boat: bool,
     pattern: Pattern,
-    tones: (u8, u8),
+    colours: Colours,
 }
 
 /// What the automatic show does in one go.
@@ -82,6 +86,8 @@ pub struct Show {
     finale: f32,
     /// Where the rockets of the user start.
     pub place: f32,
+    /// Most shells are slate blue, orange or both.
+    pub is_qubix: bool,
     last_pattern: Pattern,
 }
 
@@ -96,6 +102,7 @@ impl Show {
             next: 0.3,
             finale: 0.0,
             place: 160.0,
+            is_qubix: false,
             last_pattern: Pattern::Willow,
         };
         show.finale = show.random.range(FINALE_GAP.0, FINALE_GAP.1);
@@ -107,11 +114,28 @@ impl Show {
         self.pool.is_empty() && self.rockets.is_empty() && self.cues.is_empty() && self.effects.flashes.is_empty()
     }
 
-    /// Two different colours of a shell.
-    fn tones(&mut self) -> (u8, u8) {
+    /// One of the ways to use the two colours of Qubix: one of them, both in one shell, or light cores of one with
+    /// trails of the other.
+    fn qubix_colours(&mut self) -> Colours {
+        let (first, second, trail) = match self.random.below(6) {
+            0 => (LIGHT_BLUE, LIGHT_BLUE, None),
+            1 => (ORANGE, ORANGE, None),
+            2 => (LIGHT_BLUE, ORANGE, None),
+            3 => (ORANGE, LIGHT_BLUE, None),
+            4 => (LIGHT_BLUE, LIGHT_BLUE, Some(ORANGE)),
+            _ => (LIGHT_ORANGE, LIGHT_ORANGE, Some(BLUE)),
+        };
+        Colours { first, second, trail }
+    }
+
+    /// The colours of a shell: those of Qubix, or two different ones of the palette.
+    fn colours(&mut self) -> Colours {
+        if self.is_qubix && self.random.chance(QUBIX_SHELLS) {
+            return self.qubix_colours();
+        }
         let first = self.random.below(SHELL_TONES as u32) as u8;
         let second = (first + 1 + self.random.below(SHELL_TONES as u32 - 1) as u8) % SHELL_TONES;
-        (first, second)
+        Colours { first, second, trail: None }
     }
 
     /// Any pattern but the last one, so that two in a row differ.
@@ -125,10 +149,10 @@ impl Show {
         pattern
     }
 
-    fn cue(&mut self, wait: f32, x: f32, lean: f32, height: f32, pattern: Pattern, tones: (u8, u8)) {
+    fn cue(&mut self, wait: f32, x: f32, lean: f32, height: f32, pattern: Pattern, colours: Colours) {
         if self.cues.len() < MAX_CUES {
             let x = x.clamp(PLACES.0, PLACES.1);
-            self.cues.push(Cue { wait, x, lean, height, from_boat: false, pattern, tones });
+            self.cues.push(Cue { wait, x, lean, height, from_boat: false, pattern, colours });
         }
     }
 
@@ -148,7 +172,7 @@ impl Show {
             drawn_x: cue.x,
             drawn_y: y,
             pattern: cue.pattern,
-            tones: cue.tones,
+            colours: cue.colours,
         });
         self.effects.launches += 1;
     }
@@ -160,51 +184,51 @@ impl Show {
             return None;
         }
         let pattern = pattern.unwrap_or_else(|| self.pattern());
-        let tones = self.tones();
+        let colours = self.colours();
         let height = self.random.range(HEIGHTS.0, HEIGHTS.1 - 12.0);
         // It leans to the middle at the edges, so that the burst is all on the screen.
         let lean = (self.place.clamp(48.0, 272.0) - self.place) * 0.7 + self.random.range(-8.0, 8.0);
-        self.rise(Cue { wait: 0.0, x: self.place, lean, height, from_boat: true, pattern, tones });
+        self.rise(Cue { wait: 0.0, x: self.place, lean, height, from_boat: true, pattern, colours });
         Some(pattern)
     }
 
     fn figure(&mut self, figure: Figure, wait: f32) {
         let pattern = self.pattern();
-        let tones = self.tones();
+        let colours = self.colours();
         let height = self.random.range(HEIGHTS.0, HEIGHTS.1);
         match figure {
             Figure::Single => {
                 let (x, lean) = (self.random.range(50.0, 270.0), self.random.range(-14.0, 14.0));
-                self.cue(wait, x, lean, height, pattern, tones);
+                self.cue(wait, x, lean, height, pattern, colours);
             }
             Figure::Pair => {
                 let side = self.random.range(52.0, 100.0);
-                self.cue(wait, 160.0 - side, -6.0, height, pattern, tones);
-                self.cue(wait, 160.0 + side, 6.0, height, pattern, tones);
+                self.cue(wait, 160.0 - side, -6.0, height, pattern, colours);
+                self.cue(wait, 160.0 + side, 6.0, height, pattern, colours);
             }
             Figure::Fan => {
                 let x = self.random.range(110.0, 210.0);
                 for number in 0..5 {
                     let from_middle = number as f32 - 2.0;
                     let height = height.min(62.0) + 5.0 * from_middle * from_middle;
-                    let tones = if number % 2 == 0 { tones } else { (tones.1, tones.0) };
+                    let colours = if number % 2 == 0 { colours } else { colours.swapped() };
                     // Small ones, or five bursts would be one.
                     let pattern = [Pattern::Crossette, Pattern::Ring][(number % 2) as usize];
-                    self.cue(wait, x, from_middle * 44.0, height, pattern, tones);
+                    self.cue(wait, x, from_middle * 44.0, height, pattern, colours);
                 }
             }
             Figure::Sweep => {
                 let to_right = self.random.chance(50);
                 for number in 0..5 {
                     let along = if to_right { number } else { 4 - number } as f32;
-                    self.cue(wait + 0.22 * number as f32, 40.0 + 60.0 * along, 0.0, height, pattern, tones);
+                    self.cue(wait + 0.22 * number as f32, 40.0 + 60.0 * along, 0.0, height, pattern, colours);
                 }
             }
             Figure::Answer => {
                 let x = self.random.range(80.0, 240.0);
                 let other = self.pattern();
-                self.cue(wait, x - 30.0, -14.0, 80.0, pattern, tones);
-                self.cue(wait + 0.45, x + 30.0, 14.0, 54.0, other, (tones.1, tones.0));
+                self.cue(wait, x - 30.0, -14.0, 80.0, pattern, colours);
+                self.cue(wait + 0.45, x + 30.0, 14.0, 54.0, other, colours.swapped());
             }
         }
     }
@@ -223,8 +247,8 @@ impl Show {
         // It ends with gold that hangs over the whole sky.
         let end = start + 8.6;
         for (x, height) in [(70.0, 56.0), (160.0, 44.0), (250.0, 56.0)] {
-            let tones = self.tones();
-            self.cue(end, x, 0.0, height, Pattern::Willow, tones);
+            let colours = self.colours();
+            self.cue(end, x, 0.0, height, Pattern::Willow, colours);
         }
         end
     }
@@ -241,15 +265,15 @@ impl Show {
     pub fn grand_finale(&mut self, year: Option<u16>) {
         self.cues.clear();
         let opening = year.map_or(Pattern::Chrysanthemum, Pattern::Year);
-        let tones = self.tones();
-        self.cue(0.0, 160.0, 0.0, 62.0, opening, tones);
-        self.cue(0.0, 40.0, 0.0, 58.0, Pattern::Willow, tones);
-        self.cue(0.0, 280.0, 0.0, 58.0, Pattern::Willow, tones);
+        let colours = self.colours();
+        self.cue(0.0, 160.0, 0.0, 62.0, opening, colours);
+        self.cue(0.0, 40.0, 0.0, 58.0, Pattern::Willow, colours);
+        self.cue(0.0, 280.0, 0.0, 58.0, Pattern::Willow, colours);
         let second = self.line_up_finale(3.8);
         let third = self.line_up_finale(second + 1.6);
         // The year stands alone, after the gold has gone.
         let end = third + 4.6;
-        self.cue(end, 160.0, 0.0, 62.0, opening, (tones.1, tones.0));
+        self.cue(end, 160.0, 0.0, 62.0, opening, colours.swapped());
         self.next = end + AFTER_FINALE;
         self.finale = end + self.random.range(FINALE_GAP.0, FINALE_GAP.1);
     }
@@ -298,7 +322,7 @@ impl Show {
                 self.rockets.swap_remove(at);
                 let place = (rocket.x, rocket.y);
                 let (pool, random, effects) = (&mut self.pool, &mut self.random, &mut self.effects);
-                patterns::burst(pool, random, effects, rocket.pattern, place, rocket.tones);
+                patterns::burst(pool, random, effects, rocket.pattern, place, rocket.colours);
                 continue;
             }
             if self.random.chance(55) {
@@ -333,10 +357,8 @@ impl Show {
 
 #[cfg(test)]
 mod tests {
-    use super::{Show, HEIGHTS, MAX_CUES, MAX_ROCKETS, PACES, PLACES, STEP};
+    use super::*;
     use crate::particles::MAX_PARTICLES;
-    use crate::patterns::Pattern;
-    use arcade::Random;
 
     fn show(seed: u64) -> Show {
         Show::new(Random::new(seed))
@@ -439,6 +461,36 @@ mod tests {
         }
         assert_eq!(midnight.effects.launches as usize, lined_up);
         assert!((20.0..45.0).contains(&seconds), "{seconds} s");
+    }
+
+    #[test]
+    fn most_shells_of_the_qubix_palette_have_its_two_colours_and_the_rest_is_varied() {
+        for (pace, seed) in [(0, 1), (1, 2), (2, 3), (4, 4), (1, 5), (1, 6)] {
+            let mut show = show(seed);
+            show.is_qubix = true;
+            let mut before = 0;
+            let mut seen: Vec<crate::patterns::Colours> = Vec::new();
+            for _ in 0..steps(600.0) {
+                show.step(true, pace);
+                let risen = (show.effects.launches - before) as usize;
+                before = show.effects.launches;
+                let from = show.rockets.len().saturating_sub(risen);
+                seen.extend(show.rockets[from..].iter().map(|rocket| rocket.colours));
+            }
+            let own: Vec<_> = seen.iter().filter(|colours| colours.is_qubix()).collect();
+            assert!(own.len() * 2 >= seen.len(), "pace {pace}: {} of {}", own.len(), seen.len());
+            let tones = |colour: u8| own.iter().filter(|shell| shell.trail.is_none() && shell.first == colour).count();
+            assert!(tones(LIGHT_BLUE) > 5 && tones(ORANGE) > 5, "one colour, or both");
+            assert!(own.iter().any(|shell| shell.first == shell.second && shell.trail.is_none()));
+            assert!(own.iter().any(|shell| shell.first != shell.second));
+            assert!([BLUE, ORANGE].iter().all(|trail| own.iter().any(|shell| shell.trail == Some(*trail))));
+            for tone in 0..SHELL_TONES {
+                assert!(seen.iter().any(|shell| shell.first == tone), "no shell of colour {tone}");
+            }
+        }
+        // The other palettes keep to their own colours.
+        let mut other = show(1);
+        assert!((0..500).all(|_| !other.colours().is_qubix()));
     }
 
     #[test]

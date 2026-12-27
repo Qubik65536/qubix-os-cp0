@@ -46,6 +46,11 @@ A frame is drawn in this order:
 
 The city is drawn once for each palette, and after that only copied.
 
+### Colours
+
+A palette has six colours for shells, and a shell takes two of them. In the palette Qubix about two of three automatic shells take the colours of Qubix OS instead: one of them, both, or light stars of one with trails of the other. Both are fixed at the top
+of `palette.rs`. The stars of slate blue are a lighter step of its hue, and their trails are the blue itself.
+
 ### The Show
 
 | Part | What Happens |
@@ -80,12 +85,12 @@ The time until the kit has the picture on the screen is not in it. Measure again
 
 ```text
 automatic on
-palette festival
+palette qubix
 show gentle
 sound off
 ```
 
-- **`palette`** is `festival`, `dusk`, `gold`, `ice`, `rose`, `mint` or `theme`.
+- **`palette`** is `qubix`, `festival`, `dusk`, `gold`, `ice`, `rose`, `mint` or `theme`.
 - **`show`** is `calm`, `gentle`, `lively`, `festive` or `wild`.
 
 A pause and the place of the boat are not saved. A line that the app does not understand is skipped. If the file cannot be read or written, the notice about the change says `Not Saved`. A file that cannot be read stays as it is.

@@ -62,6 +62,8 @@ pub struct Particle {
     pub later: u8,
     /// The part of its life at which the colour changes.
     pub turn: f32,
+    /// The colour of its trail, when it isn't its own.
+    pub trail_tone: Option<u8>,
     /// So that not all of them sparkle together.
     pub phase: f32,
     pub look: Look,
@@ -87,6 +89,7 @@ impl Particle {
             tone,
             later: tone,
             turn: 1.0,
+            trail_tone: None,
             phase: 0.0,
             look: Look::Steady,
             then: Then::Nothing,
@@ -149,7 +152,6 @@ impl Pool {
         }
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.particles.len()
     }

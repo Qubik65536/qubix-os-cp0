@@ -6,7 +6,7 @@
 
 use qubix::{Color, Theme};
 
-use crate::patterns::{EMBER, GOLD, SHELL_TONES, TONES, WHITE};
+use crate::patterns::{BLUE, EMBER, GOLD, LIGHT_BLUE, LIGHT_ORANGE, ORANGE, SHELL_TONES, TONES, WHITE};
 
 /// Red, green and blue, from 0 to 255.
 pub type Rgb = [f32; 3];
@@ -14,7 +14,7 @@ pub type Rgb = [f32; 3];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Palette {
     pub name: &'static str,
-    /// Six colours of shells, then gold, white and the ember of a rocket.
+    /// Six colours of shells, then gold, white, the ember of a rocket and the colours of Qubix.
     pub tones: [Rgb; TONES],
     /// The night, above and at the horizon.
     pub night: Rgb,
@@ -51,14 +51,27 @@ pub fn color(rgb: Rgb) -> Color {
 const WARM_WHITE: u32 = 0xFFF2DC;
 const WARM_GOLD: u32 = 0xFFB648;
 const GLOWING: u32 = 0xFF9A50;
+/// The two colours of Qubix OS. They are fixed here, as the default palette shows them in every theme, and the roles of
+/// a theme may have others.
+const SLATE_BLUE: u32 = 0x56728B;
+const WARM_ORANGE: u32 = 0xFF7E30;
+/// The same slate blue as bright as it gets, because the blue itself is too dark for a star.
+const BRIGHT_BLUE: u32 = 0x9ED1FF;
+const BRIGHT_ORANGE: u32 = 0xFFB484;
 
 /// The night, the horizon, the hills, the city and the water, from above to below.
 const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene: [u32; 5]) -> Palette {
     let [a, b, c, d, e, f] = shells;
     let [night, horizon, hills, city, water] = scene;
+    let mut tones = [hex(a); TONES];
+    [tones[1], tones[2], tones[3], tones[4], tones[5]] = [hex(b), hex(c), hex(d), hex(e), hex(f)];
+    (tones[GOLD as usize], tones[WHITE as usize], tones[EMBER as usize]) =
+        (hex(WARM_GOLD), hex(WARM_WHITE), hex(GLOWING));
+    (tones[BLUE as usize], tones[LIGHT_BLUE as usize]) = (hex(SLATE_BLUE), hex(BRIGHT_BLUE));
+    (tones[ORANGE as usize], tones[LIGHT_ORANGE as usize]) = (hex(WARM_ORANGE), hex(BRIGHT_ORANGE));
     Palette {
         name,
-        tones: [hex(a), hex(b), hex(c), hex(d), hex(e), hex(f), hex(WARM_GOLD), hex(WARM_WHITE), hex(GLOWING)],
+        tones,
         night: hex(night),
         horizon: hex(horizon),
         star: hex(0xDDE6FF),
@@ -70,8 +83,18 @@ const fn fixed(name: &'static str, shells: [u32; 6], greeting: (u32, u32), scene
     }
 }
 
+/// The name of the palette that the app starts with.
+const QUBIX: &str = "Qubix";
+
 /// The palettes with fixed colours, in the order in which P goes through them.
-const FIXED: [Palette; 6] = [
+const FIXED: [Palette; 7] = [
+    // Most of its shells have the two colours of Qubix (see show.rs), and these are for the others.
+    fixed(
+        QUBIX,
+        [0xFF4848, 0xFFC040, 0x4CE874, 0x40D8E0, 0xC070FF, 0xFF74B8],
+        (BRIGHT_BLUE, WARM_ORANGE),
+        [0x000408, 0x101828, 0x081018, 0x000408, 0x000810],
+    ),
     fixed(
         "Festival",
         [0xFF4848, 0xFFC040, 0x4CE874, 0x4C9CFF, 0xC070FF, 0xFF74B8],
@@ -81,7 +104,7 @@ const FIXED: [Palette; 6] = [
     // The slate blue and the orange of the system.
     fixed(
         "Dusk",
-        [0xFF7E30, 0x7EA8CC, 0xFFB070, 0x56728B, 0xFFD8B0, 0x9CC4E8],
+        [WARM_ORANGE, 0x7EA8CC, 0xFFB070, SLATE_BLUE, 0xFFD8B0, 0x9CC4E8],
         (0x9CC4E8, 0xFF9A58),
         [0x000408, 0x201820, 0x101418, 0x000408, 0x000810],
     ),
@@ -145,7 +168,12 @@ fn from_theme(theme: &Theme) -> Palette {
     }
 }
 
-/// Palette number `index`: 0 is Festival, and the last one is Theme.
+/// Whether most shells of palette `index` have the colours of Qubix.
+pub fn is_qubix(index: usize) -> bool {
+    name_of(index) == QUBIX
+}
+
+/// Palette number `index`: 0 is Qubix, and the last one is Theme.
 pub fn palette(index: usize, theme: &Theme) -> Palette {
     FIXED.get(index).copied().unwrap_or_else(|| from_theme(theme))
 }

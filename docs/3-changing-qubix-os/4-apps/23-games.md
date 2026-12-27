@@ -168,7 +168,7 @@ it is.
 | Space or Enter · 1 to 9 and 0 | Launch any pattern, or a certain one: Peony, Chrysanthemum, Willow, Ring, Palm, Crossette, Crackle, Strobe, Heart or Two Stages. |
 | Z C · F X | Move the boat, or make the show livelier or calmer. |
 | A · S | Turn the automatic show on or off, or pause. |
-| P · M | Show the next colours, or turn the sound on or off. The colours are Festival, Dusk, Gold, Ice, Rose, Mint and Theme. |
+| P · M | Show the next colours, or turn the sound on or off. The colours are Qubix, Festival, Dusk, Gold, Ice, Rose, Mint and Theme. |
 | Fn+H | Show every key with its value, then the patterns. Esc closes the list. |
 
 | Choice | Why |
@@ -176,6 +176,8 @@ it is.
 | F and X, Fn+H and Esc work as in Christmas Tree, and Z and C move left and right. | Whoever knows one of the two knows the other. F gives more, and X gives less. |
 | Space, Enter and the digits launch. In Christmas Tree they pause and change the colours. | To launch is what people come for, so it has the largest keys. The colours went to P, and the pause to S. |
 | Its colours are its own, not the theme's. Only **Theme** and the texts over the scene, except the greeting, follow the theme. | The scene is artwork, like a photo. |
+| The palette Qubix is the default. About two of three automatic rockets are slate blue `#56728B`, orange `#FF7E30`, both in one, or light cores of one with trails of the other. | These are the two colours of Qubix OS, in every theme. The others stay varied, so the sky doesn't get dull. |
+| The stars of slate blue are a lighter step of the same hue, and their trails are the colour itself. | The blue alone is too dark for a star at night. |
 | The boat with its lantern marks the launch place. | A mark that belongs to the picture needs no explanation. |
 | The greeting names the coming year only in December. | In any other month people would think that the date is wrong. |
 | The countdown shows only when the clock agrees with the status about the minute. | A wrong countdown is worse than none. |

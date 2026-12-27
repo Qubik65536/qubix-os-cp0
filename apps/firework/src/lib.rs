@@ -158,7 +158,7 @@ struct App {
     card: Option<Card>,
     notice: Notice,
     notice_until: f32,
-    /// What the system said in the last frame.
+    /// What the system said in the last frame, with the date that counts. None while nobody knows the date.
     status: Option<Status>,
     /// A date instead of that of the device.
     stand_in: Option<Date>,
@@ -174,8 +174,10 @@ impl App {
     fn new(store: Store, mut sound: Sound, random: Random) -> App {
         let settings = Settings::read(&store);
         sound.is_on = settings.sound;
+        let mut show = Show::new(random);
+        show.is_qubix = palette::is_qubix(settings.palette);
         App {
-            show: Show::new(random),
+            show,
             scene: Scene::new(),
             light: Light::new(),
             settings,
@@ -286,6 +288,7 @@ impl App {
             (Some('x'), _) | (None, key::DOWN) => self.change_pace(self.settings.pace.saturating_sub(1)),
             (Some('p'), _) => {
                 self.settings.palette = (self.settings.palette + 1) % palette::COUNT;
+                self.show.is_qubix = palette::is_qubix(self.settings.palette);
                 self.changed("Colour", self.palette_label());
             }
             (Some('a'), _) => {
@@ -594,7 +597,7 @@ mod tests {
         }
         assert_eq!(app.settings.pace, 0);
         press(&mut app, Key::typed('p'));
-        assert_eq!(app.notice, Notice::Changed("Colour", format!("Dusk 2/{}", palette::COUNT)));
+        assert_eq!(app.notice, Notice::Changed("Colour", format!("Festival 2/{}", palette::COUNT)));
         press(&mut app, Key::typed('A'));
         press(&mut app, Key::typed('m'));
         assert!(!app.settings.automatic && app.settings.sound && app.sound.is_on);
