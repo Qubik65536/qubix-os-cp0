@@ -5,7 +5,8 @@
 //! type and Ctrl+Space switches to Pinyin. Fn+F/X (up, down) move one result and Fn+L/M
 //! (Page Up, Page Down) three. The keys and the hints come from the same bindings.
 //!
-//! An app that is hidden from Home is found too, and Tab puts it there again.
+//! An app that is hidden from Home is found too, and Tab puts it there again. One for a time of the year has its tile only
+//! then, so only then Tab does so.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -46,7 +47,7 @@ pub const Guide = enum {
 /// A result: an app to open, a setting to open in Settings, or a guide.
 pub const Result = union(enum) {
     app: App,
-    /// An app that isn't on Home.
+    /// An app that isn't on Home, and that Tab puts there.
     hidden: App,
     setting: Setting,
     guide: Guide,
@@ -162,7 +163,8 @@ pub const Search = struct {
             for (layout.apps, 0..) |app, index| {
                 const position = positionIn(&app, self.query()) orelse continue;
                 if ((position == 0) != at_start) continue;
-                buffer[count] = if (layout.hidden.isSet(index)) .{ .hidden = app } else .{ .app = app };
+                // Outside of its season Tab would bring no tile, so nothing says that it would.
+                buffer[count] = if (layout.hidden.isSet(index) and layout.isInSeason(index)) .{ .hidden = app } else .{ .app = app };
                 count += 1;
             }
             for (std.enums.values(Setting)) |setting| {
@@ -309,6 +311,18 @@ test "tour and gui find the walkthrough again, which Home replays only through S
     search = .{};
     typeText(&search, "guide");
     try std.testing.expectEqual(Guide.keyboard, press(&search, .enter).?.guide);
+}
+
+test "a hidden app offers its Tab only in its season, as All Apps does" {
+    const list = apps.bundled ++ apps.optional;
+    var layout = Layout.arrange(&list, "hidden firework").layout;
+    var search: Search = .{};
+    typeText(&search, "firework");
+    for ([_][]const u8{ "2026-07-01", "2026-12-26", "2027-07-01" }, [_]bool{ false, true, false }) |date, is_in_season| {
+        layout.setDate(try .parse(date));
+        try std.testing.expectEqual(is_in_season, search.pick(&layout).? == .hidden);
+        try std.testing.expectEqualStrings("firework", search.pick(&layout).?.key());
+    }
 }
 
 test "an official app is found by its name, not by its id" {

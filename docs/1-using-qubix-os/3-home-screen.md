@@ -35,7 +35,7 @@ for its tile scrolls.
 Around New Year Home has one more page, the last one. **Christmas Tree** is there from Dec 10 to Jan 5, and **Firework** from Dec 20 to
 Jan 20. Then the page goes by itself. [All Apps](#all-apps) and Search have both apps all year.
 
-You can hide them, but they always stay on this page. If the page doesn't come, check the date in [Settings](5-settings.md).
+You can hide them, and show them again while the page is there. They always stay on this page. If the page doesn't come, check the date in [Settings](5-settings.md).
 
 ### Arrange Home
 
@@ -108,7 +108,7 @@ can't come back from here.
 3. Press **Enter** to open the result. Esc goes back.
 
 **Fn+F** and **Fn+X** move through the results, **Fn+L** and **Fn+M** by three. An app with the mark `Hidden` isn't on
-Home: **Tab** puts it there.
+Home: **Tab** puts it there. The two apps [of the seasonal page](#the-seasonal-page) have the mark only while it is there.
 
 ## Quick Controls
 
