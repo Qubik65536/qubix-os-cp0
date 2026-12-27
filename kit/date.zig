@@ -10,7 +10,7 @@ pub const Date = struct {
     month: u8 = 1,
     day: u8 = 1,
 
-    /// Parses 2026-12-18.
+    /// Parses 2026-12-18. A day that no calendar has, such as 2026-02-30, is an error.
     pub fn parse(text: []const u8) !Date {
         var parts = std.mem.splitScalar(u8, text, '-');
         const date: Date = .{
@@ -19,7 +19,8 @@ pub const Date = struct {
             .day = std.fmt.parseInt(u8, parts.next() orelse "", 10) catch return error.InvalidDate,
         };
         if (parts.next() != null or date.year < 1970 or date.year > 9999) return error.InvalidDate;
-        if (date.month < 1 or date.month > 12 or date.day < 1 or date.day > 31) return error.InvalidDate;
+        if (date.month < 1 or date.month > 12) return error.InvalidDate;
+        if (date.day < 1 or date.day > std.time.epoch.getDaysInMonth(date.year, @fromBackingInt(@intCast(date.month)))) return error.InvalidDate;
         return date;
     }
 
@@ -48,6 +49,13 @@ test "a date is parsed and written" {
     var buffer: [12]u8 = undefined;
     try std.testing.expectEqualStrings("Dec 18, 2026", date.print(&buffer));
     for ([_][]const u8{ "", "2026", "2026-13-01", "2026-00-01", "2026-12-32", "2026-12-18-1", "a-b-c" }) |text| {
+        try std.testing.expectError(error.InvalidDate, Date.parse(text));
+    }
+}
+
+test "a day that its month doesn't have is no date" {
+    for ([_][]const u8{ "2026-02-28", "2028-02-29", "2000-02-29", "2026-04-30", "2026-12-31" }) |text| _ = try Date.parse(text);
+    for ([_][]const u8{ "2026-02-29", "2026-02-30", "2028-02-30", "2100-02-29", "2026-04-31", "2026-06-31", "2026-09-31", "2026-11-31" }) |text| {
         try std.testing.expectError(error.InvalidDate, Date.parse(text));
     }
 }

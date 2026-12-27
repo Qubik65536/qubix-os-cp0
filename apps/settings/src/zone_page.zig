@@ -158,9 +158,12 @@ test "a wrong date or time is marked, and a right one is given as timedatectl ta
     page.open(.{ .year = 2026, .month = 2, .day = 7, .hour = 9, .minute = 5 });
     const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
     try std.testing.expectEqualStrings("2026-02-07 09:05:00", page.handleKey(enter).chosen);
-    page.form.control(.date).setText("2026-13-07");
-    try std.testing.expectEqual(.none, page.handleKey(enter));
-    try std.testing.expect(page.form.invalid.contains(.date));
+    for ([_][]const u8{ "2026-13-07", "2026-02-30", "2100-02-29" }) |date| {
+        page.open(.{ .year = 2026, .month = 2, .day = 7, .hour = 9, .minute = 5 });
+        page.form.control(.date).setText(date);
+        try std.testing.expectEqual(.none, page.handleKey(enter));
+        try std.testing.expect(page.form.invalid.contains(.date));
+    }
     page.form.control(.date).setText("2026-12-07");
     page.form.control(.time).setText("24:00");
     try std.testing.expectEqual(.none, page.handleKey(enter));

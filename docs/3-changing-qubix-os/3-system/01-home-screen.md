@@ -62,7 +62,7 @@ Two apps are for the turn of the year. They have a page of their own, after all 
 - **All Apps and Search** have both apps all year, and open them.
 - **The menu of these tiles** has no Move. Hide works, and lasts for every season until **Add to Home**, which All Apps offers only in season.
 - **A device that doesn't know the date** shows no seasonal page: its clock starts on Jan 1, 1970.
-- **`QUBIX_SEASONAL_DATE=2026-12-26`** gives another date for this page, for tests and to look at it at any time.
+- **`QUBIX_SEASONAL_DATE=2026-12-26`** gives another date for this page, for tests and to look at it at any time. A date that no calendar has, such as `2026-02-30`, counts as none.
 
 ### The Menu of a Tile
 
