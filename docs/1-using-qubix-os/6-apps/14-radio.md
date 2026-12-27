@@ -32,8 +32,15 @@ the pictures are invented.
 
 ### Set Up the Receiver
 
-You need an **RTL-SDR Blog V3**, a USB stick that only receives, and an antenna for the band that you want to hear. For FM that is a long one, such as a
-telescopic antenna. [Aircraft](13-aircraft.md) uses the same stick, with an antenna for 1090 MHz.
+You need a USB stick that receives radio, and an antenna for the band that you want to hear. [Aircraft](13-aircraft.md) uses the same stick. Buy one of these two. Neither can send. Amazon
+lists both in the United States and in Canada (Dec 2026), under these names:
+
+| Stick | With Antennas | Its Power |
+| --- | --- | --- |
+| **RTL-SDR Blog V3** | `with Dipole Antenna Kit`: The two long antennas are for FM, and the two short ones for Aircraft. | It typically takes 270 to 280 mA. |
+| **Nooelec NESDR SMArt v5** | `Bundle`: The telescopic antenna is for FM. | It takes 270 to 330 mA. |
+
+The sticks alone have no antenna. Both have a USB-A plug and the chip RTL2832U.
 
 1. Connect the device to the internet. Type this in [Terminal](21-terminal.md), and your password when it asks. It takes less
    than 1 MB.
@@ -47,9 +54,9 @@ telescopic antenna. [Aircraft](13-aircraft.md) uses the same stick, with an ante
 
 | About the Stick | What to Know |
 | --- | --- |
-| **Its Power** | It typically takes 270 to 280 mA, by its data sheet, and that is no upper limit. M5Stack doesn't say how much the port can give, and nobody has tried the stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
-| **Another Stick** | Others with a chip called RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. |
-| **One with USB-C** | One option is an adapter or a data cable from USB-C to USB-A, for the same port. Another is the left USB-C port, which is on the same USB hub inside the device. Nobody has tried either. A cable that only charges doesn't do. |
+| **Its Power** | The numbers above are from the data sheets. M5Stack doesn't say how much the port can give, and nobody has tried a stick on this device yet. If it drops out, put a USB hub with its own power supply between them. |
+| **Another Stick** | Others with the chip RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. |
+| **One with USB-C** | The RTL-SDR Blog V3 is also sold with a USB-C socket, marked `USB-C` in its name. It comes without a cable. Use a data cable from USB-A to USB-C for the left USB-A port, or one from USB-C to USB-C for the left USB-C port, which is on the same USB hub inside the device. Nobody has tried either. A cable that only charges doesn't do. |
 
 ### Find a Station
 

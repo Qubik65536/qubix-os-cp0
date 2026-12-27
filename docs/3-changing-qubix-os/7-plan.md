@@ -40,7 +40,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | The Switches of Settings for Wi-Fi, Bluetooth, Airplane Mode, ADB and 5 V | They can cut the connection to the device. |
 | Songs from the Music Folder, by Ear on the Speaker and with Headphones | The owner has to put songs there. |
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
-| [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a [USB receiver](5-hardware.md#caps), such as the RTL-SDR Blog V3. |
+| [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a [USB receiver](5-hardware.md#caps), such as the RTL-SDR Blog V3 or the Nooelec NESDR SMArt v5. |
 | [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they mostly ran with simulated hardware. NFC has read a real tag, but hasn't written one, and no phone has read the device. GPS reads the real receiver, but hasn't had a fix. Messages talks to the official apps in Public, but private channels and voice haven't been tried between two devices. Its LoRa radio now stops with a sentence when the chip or the antenna switch fails. That ran with simulated faults only. |
 | [Recorder](4-apps/13-recorder.md) with the Microphone: Pause, Faster Playing, and Speech to Text | Only made-up speech was written down. Someone has to talk and listen. |
 | [Changing between a Test Copy and a Launcher](6-hardware-tests.md#15-the-installed-package) | The new checks ran with stand-ins for the system. It stops the launcher that the owner uses. |

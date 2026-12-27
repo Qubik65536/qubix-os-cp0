@@ -26,7 +26,7 @@ the pictures are invented.
 
 ### Start
 
-You need an **RTL-SDR Blog V3**, a USB stick that only receives, and an antenna for 1090 MHz.
+You need an **RTL-SDR Blog V3** or a **Nooelec NESDR SMArt v5**, USB sticks that only receive, and an antenna for 1090 MHz. [Radio](14-radio.md#set-up-the-receiver) says what to buy.
 
 1. [Set up the receiver](14-radio.md#set-up-the-receiver). It is the same stick as for Radio, in the left USB-A port and with the side switch on **Host**. Nobody has tried it on this device yet.
    If it drops out, see [its power](14-radio.md#set-up-the-receiver).

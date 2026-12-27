@@ -101,15 +101,17 @@ See the [CC1101 cap ideas](7-plan.md#ideas).
 | --- | --- | --- |
 | LoRa Cap, `Cap-LoRa-1262` | Messages and Tank Battle over LoRa, and GPS | The Cap Connector, with the Device Turned Off |
 | CC1101 Cap, `Cap-CC1101` | Messages and Tank Battle over Sub-GHz, Listener, and NFC | The Same |
-| A USB Receiver with an RTL2832U, such as the RTL-SDR Blog V3 | Radio and Aircraft | The Left USB-A Port, with the Side Switch on Host |
+| A USB Receiver with an RTL2832U: RTL-SDR Blog V3 or Nooelec NESDR SMArt v5 | Radio and Aircraft | The Left USB-A Port, with the Side Switch on Host |
 
-The [RTL-SDR Blog V3](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) has an RTL2832U and a tuner, the R820T2. It only receives. The software side is in [Checked on a Device](#checked-on-a-device) under USB Receivers.
+The [RTL-SDR Blog V3](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) and the [Nooelec NESDR SMArt v5](https://nooelec.com/datasheets/100700) have an RTL2832U and a tuner, the R820T2 or the R860. They only receive. The software side is in [Checked on a Device](#checked-on-a-device) under USB Receivers.
 
 | About Its Connection | What Is Known | Mark |
 | --- | --- | --- |
 | The Current of the V3 | Its data sheet gives a typical draw of 270 to 280 mA. That isn't a limit. | Official, from the Maker of the Stick |
+| The Current of the NESDR SMArt v5 | Its data sheet gives 270 mA at least, 300 mA typically and 330 mA at most. | Official, from the Maker of the Stick |
+| Where They Are Sold | Amazon lists both in the United States and in Canada, alone and with antennas (Dec 27, 2026). The pages themselves couldn't be read by a program, so stock and prices weren't seen. | Checked in Search Results |
 | The Current of the USB Ports | M5Stack gives no number. Use a powered USB hub if the receiver stops or the device restarts. | To Check |
-| A Receiver with USB-C | In Host mode the left USB-C port is on the same USB hub as the USB-A port. An adapter to the USB-A port is another option. | Official for the Hub, To Check with a Receiver |
+| A Receiver with USB-C | The V3 is also sold with a USB-C socket in place of the plug, without a cable. In Host mode the left USB-C port is on the same USB hub as the USB-A port. An adapter to the USB-A port is another option. | Official for the Hub, To Check with a Receiver |
 
 ## Keyboard
 

@@ -62,7 +62,7 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Squelch** | It keeps the sound silent while a radio signal is weaker than a level that you set. |
 | **Sub-GHz** | It is radio below 1 GHz. In Qubix OS it means the simple radio of the CC1101 cap, for short texts and for listening. |
 | **Tag** | It is a sticker or card with a small NFC chip that keeps a text or a link. |
-| **USB Receiver** | It is a USB stick that receives radio, for Radio and Aircraft, such as the RTL-SDR Blog V3. It is also called an RTL-SDR. |
+| **USB Receiver** | It is a USB stick that receives radio, for Radio and Aircraft, such as the RTL-SDR Blog V3 or the Nooelec NESDR SMArt v5. It is also called an RTL-SDR. |
 | **Waterfall** | It is a picture of a radio band over time. Bright is strong, and the newest line is at the edge. |
 
 ## Making Apps
