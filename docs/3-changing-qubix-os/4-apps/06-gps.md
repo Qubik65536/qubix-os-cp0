@@ -44,6 +44,7 @@ GPS shows position, speed and satellites, and records tracks. [Source](../../../
 | When the clock of the receiver goes back, or jumps by more than 10 minutes, the track starts a new stretch and no time is added. A midnight without a date is the next day. | A receiver puts its clock right after the first fix. That isn't a day more, and the moving time, the stretches and the times in the file have to agree. |
 | The port gets back the settings that it had, also after a crash. A helper that waits for the end of the app does that. | Another program, or the login shell, may use the port afterwards with settings of its own. |
 | The draft of a running GPS is locked, and nobody else saves it. | Two copies of GPS can run at once. The second one took the draft of the first for that of a crash. |
+| Only an ordinary file with the name of a draft is one. Anything else is skipped, such as a named pipe or a link. | Opening a pipe waits for another program, and GPS would never show its first screen. |
 | GPS locks the port. | Two programs on one port each get only some of the bytes. That would spoil a recording without a word. The official app locks it too. A port in `QUBIX_GPS` is locked in the same way, and a file isn't, as many can read it. |
 | A console on the port is named only when no sentence comes. | GPS may work beside it, so it isn't refused. |
 | Enter tries again when there is no receiver. | GPS stays open in the background, so you can turn on the power in Settings and come back. |

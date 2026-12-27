@@ -240,6 +240,8 @@ pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[
     var entries = folder.iterate();
     while (entries.next(io) catch null) |entry| {
         if (count == names.len or wantedOf(entry.name) == null) continue;
+        // Something else with such a name needs no place.
+        if (entry.kind != .file and entry.kind != .unknown) continue;
         @memcpy(names[count][0..entry.name.len], entry.name);
         lengths[count] = entry.name.len;
         count += 1;
@@ -247,7 +249,7 @@ pub fn recover(io: std.Io, drafts: []const u8, home: []const u8, name_buffer: *[
     for (names[0..count], lengths[0..count]) |*buffer_of_name, length| {
         const name = buffer_of_name[0..length];
         const wanted = wantedOf(name).?;
-        const draft = folder.openFile(io, name, .{ .follow_symlinks = false }) catch continue;
+        const draft = kit.paths.openFile(io, folder, name, .{ .follow_symlinks = false }) catch continue;
         defer draft.close(io);
         const is_left = isLeft(io, folder, name, draft) catch |err| {
             result.problem = err;
@@ -473,6 +475,31 @@ test "a draft that another GPS still writes is no crash" {
     second.letGo(io);
     try std.testing.expectEqual(Recovered{ .saved = 1 }, recover(io, drafts, home_path, &name_buffer));
     try std.testing.expectEqual(Recovered{}, recover(io, drafts, home_path, &name_buffer));
+}
+
+test "a pipe with the name of a draft holds nothing up, and the drafts beside it are saved" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var drafts_buffer: [1100]u8 = undefined;
+    const drafts = try std.fmt.bufPrint(&drafts_buffer, "{s}/state", .{home_path});
+    try home.dir.createDirPath(io, "state");
+    // As many as one start saves drafts, so that they could take all the places.
+    var paths: [max_drafts][1200]u8 = undefined;
+    var names: [max_drafts][]const u8 = undefined;
+    for (&paths, &names, 0..) |*path, *name, number| name.* = try std.fmt.bufPrint(path, "{s}/track-20261219-12000{d}.gpx", .{ drafts, number });
+    var pipes: kit.paths.TestPipes = try .make(io, &names);
+    try home.dir.symLink(io, "track-20261219-120000.gpx", "state/track-20261219-125959.gpx", .{});
+    try home.dir.writeFile(io, .{ .sub_path = "state/track-20261219-130000.gpx", .data = "a track" });
+    var name_buffer: [48]u8 = undefined;
+    const recovered = recover(io, drafts, home_path, &name_buffer);
+    try pipes.expectNoWait();
+    try std.testing.expectEqual(Recovered{ .saved = 1 }, recovered);
+    try std.testing.expectEqualStrings("a track", try home.dir.readFile(io, "tracks/track-20261219-130000.gpx", &test_text));
+    try std.testing.expectEqual(.named_pipe, (try home.dir.statFile(io, "state/track-20261219-120000.gpx", .{})).kind);
 }
 
 test "a draft that can't be deleted isn't saved again at each start" {
