@@ -134,6 +134,88 @@ pub fn makeParent(io: std.Io, path: []const u8) !void {
     try std.Io.Dir.cwd().createDirPath(io, parent);
 }
 
+/// How `openFile` opens a file.
+pub const OpenOptions = struct {
+    mode: std.Io.Dir.OpenFileOptions.Mode = .read_only,
+    /// Without them, a link is no ordinary file.
+    follow_symlinks: bool = true,
+};
+
+/// Opens whatever has the name without waiting for it, and keeps only an ordinary file.
+fn openAtOnce(io: std.Io, folder: std.Io.Dir, path: []const u8, options: OpenOptions) !std.Io.File {
+    const file: std.Io.File = if (builtin.os.tag == .windows)
+        try folder.openFile(io, path, .{ .mode = options.mode, .allow_directory = false, .follow_symlinks = options.follow_symlinks })
+    else
+        .{
+            .handle = try std.posix.openat(folder.handle, path, .{
+                .ACCMODE = switch (options.mode) {
+                    .read_only => .RDONLY,
+                    .write_only => .WRONLY,
+                    .read_write => .RDWR,
+                },
+                // For an ordinary file it changes nothing.
+                .NONBLOCK = true,
+                .NOFOLLOW = !options.follow_symlinks,
+                .NOCTTY = true,
+                .CLOEXEC = true,
+            }, 0),
+            .flags = .{ .nonblocking = false },
+        };
+    errdefer file.close(io);
+    if ((try file.stat(io)).kind != .file) return error.NotAFile;
+    return file;
+}
+
+/// Opens an ordinary file that is there already. error.NotAFile says that the name belongs to something
+/// else. Use it for each file that an app finds in a folder of the user: a plain open of a named pipe
+/// waits until another program writes to it, which may never happen.
+pub fn openFile(io: std.Io, folder: std.Io.Dir, path: []const u8, options: OpenOptions) !std.Io.File {
+    // Only opening a pipe or a device can already disturb the program that uses it, so this looks first.
+    const named = try folder.statFile(io, path, .{ .follow_symlinks = options.follow_symlinks });
+    if (named.kind != .file) return error.NotAFile;
+    // Something else can have got the name since.
+    return openAtOnce(io, folder, path, options);
+}
+
+/// Reads an ordinary file into the buffer, as `openFile` opens it. A file that fills the buffer may be longer.
+pub fn readFile(io: std.Io, folder: std.Io.Dir, path: []const u8, buffer: []u8) ![]u8 {
+    const file = try openFile(io, folder, path, .{});
+    defer file.close(io);
+    return buffer[0..try file.readPositionalAll(io, buffer, 0)];
+}
+
+/// For the tests of the kit and of apps: named pipes to which no program writes. If an open does wait for
+/// one, it goes on after a while, so that the test fails and doesn't hang.
+pub const TestPipes = struct {
+    io: std.Io,
+    began: std.Io.Timestamp,
+    rescue: std.process.Child,
+
+    const longest_s = 10;
+    /// It writes nothing, but whoever waits for a pipe then finds its end.
+    const script = std.fmt.comptimePrint("sleep {d}; for round in 1 2 3 4 5 6 7 8 9; do for pipe; do exec 3<>\"$pipe\"; sleep 0.1; done; done", .{longest_s});
+
+    fn start(io: std.Io, command: []const []const u8, pipes: []const []const u8) !std.process.Child {
+        var argv: [16][]const u8 = undefined;
+        @memcpy(argv[0..command.len], command);
+        @memcpy(argv[command.len..][0..pipes.len], pipes);
+        return std.process.spawn(io, .{ .argv = argv[0 .. command.len + pipes.len], .stdin = .ignore, .stdout = .ignore, .stderr = .ignore });
+    }
+
+    pub fn make(io: std.Io, pipes: []const []const u8) !TestPipes {
+        if (builtin.os.tag == .windows) return error.SkipZigTest;
+        var maker = try start(io, &.{"mkfifo"}, pipes);
+        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, try maker.wait(io));
+        return .{ .io = io, .began = std.Io.Clock.awake.now(io), .rescue = try start(io, &.{ "sh", "-c", script, "sh" }, pipes) };
+    }
+
+    /// Fails when something has waited for a pipe.
+    pub fn expectNoWait(self: *TestPipes) !void {
+        self.rescue.kill(self.io);
+        try std.testing.expect(self.began.durationTo(std.Io.Clock.awake.now(self.io)).toSeconds() < longest_s);
+    }
+};
+
 const Permissions = std.Io.File.Permissions;
 /// Windows has no such rights: there a file takes those of its folder.
 const has_modes = @hasDecl(Permissions, "fromMode");
@@ -330,4 +412,38 @@ test "a save never gives other users more than they had" {
     try std.testing.expectEqual(0o600, permissionsFor(io, directory.dir, "link").toMode());
     try directory.dir.deleteFile(io, "secret");
     try std.testing.expectEqual(Permissions.default_file, permissionsFor(io, directory.dir, "link"));
+}
+
+test "only an ordinary file is opened, and a pipe is never waited for" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const folder = directory.dir;
+    var buffer: [16]u8 = undefined;
+    try folder.writeFile(io, .{ .sub_path = "notes", .data = "mine" });
+    try std.testing.expectEqualStrings("mine", try readFile(io, folder, "notes", &buffer));
+    try std.testing.expectEqualStrings("mi", try readFile(io, folder, "notes", buffer[0..2]));
+    try std.testing.expectError(error.FileNotFound, readFile(io, folder, "gone", &buffer));
+    try folder.createDirPath(io, "inside");
+    try std.testing.expectError(error.NotAFile, openFile(io, folder, "inside", .{}));
+    const file = try openFile(io, folder, "notes", .{ .mode = .read_write });
+    try file.writePositionalAll(io, "M", 0);
+    file.close(io);
+    try std.testing.expectEqualStrings("Mine", try readFile(io, folder, "notes", &buffer));
+    if (builtin.os.tag == .windows) return;
+    var path: [128]u8 = undefined;
+    var pipes: TestPipes = try .make(io, &.{try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/pipe", .{directory.sub_path})});
+    try folder.symLink(io, "pipe", "to-pipe", .{});
+    try folder.symLink(io, "notes", "to-notes", .{});
+    const problems = .{
+        openFile(io, folder, "pipe", .{}),
+        openFile(io, folder, "to-pipe", .{}),
+        // It got the name after the look.
+        openAtOnce(io, folder, "pipe", .{}),
+        openAtOnce(io, folder, "to-pipe", .{}),
+        openFile(io, folder, "to-notes", .{ .follow_symlinks = false }),
+    };
+    try pipes.expectNoWait();
+    inline for (problems) |problem| try std.testing.expectError(error.NotAFile, problem);
+    try std.testing.expectEqualStrings("Mine", try readFile(io, folder, "to-notes", &buffer));
 }

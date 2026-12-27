@@ -36,6 +36,9 @@ pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
 In another language, make the new file so that it fails when the name is taken, with the rights of the old one, and then rename it. The games do this in Rust, in
 [replace.rs](../../apps/arcade/src/replace.rs).
 
+**Open only ordinary files that you find in a folder.** Such a folder can also have a named pipe, and opening one waits until another program writes to it. `kit.paths.openFile` and
+`kit.paths.readFile` never wait. They fail with `error.NotAFile` for anything else than an ordinary file, also behind a link.
+
 **Keep a try away from your own files.** `QUBIX_HOME` replaces the home folder for your app and the others, and `QUBIX_APPS` the folder of installed
 apps:
 
