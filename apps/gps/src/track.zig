@@ -6,6 +6,9 @@
 const std = @import("std");
 
 pub const max_points = 4096;
+/// The most fixes between two kept ones, about a minute of them. Many short stretches fill the
+/// points without being thinned out, and without a limit nothing would be left of the next long one.
+const max_step = 64;
 /// Metres per degree of latitude.
 const metres_per_degree = 111_320.0;
 
@@ -31,7 +34,7 @@ pub const Track = struct {
     points: [max_points]Point = undefined,
     fixes: [max_points]Fix = undefined,
     count: usize = 0,
-    /// One fix in this many is kept. It doubles each time the points fill up.
+    /// One fix in this many is kept. It doubles each time the points fill up, up to a limit.
     step: usize = 1,
     /// Fixes since the last kept one.
     since_kept: usize = 0,
@@ -76,7 +79,7 @@ pub const Track = struct {
         self.count = kept;
         // The last kept point is now one old step further back.
         self.since_kept += self.step;
-        self.step *= 2;
+        self.step = @min(self.step * 2, max_step);
         return dropped_last_start;
     }
 
@@ -198,4 +201,34 @@ test "a long track is thinned to fit, keeps its segments, and still counts every
     // The points stay in order, and spread over the whole time.
     for (track.fixes[1..track.count], 0..) |fix, index| try std.testing.expect(fix.utc_s.? > track.fixes[index].utc_s.?);
     try std.testing.expectApproxEqAbs((fixes - 2) * 1.1132, track.distance, 1);
+}
+
+test "a track of countless short stretches keeps room for the next one" {
+    const track = try std.testing.allocator.create(Track);
+    defer std.testing.allocator.destroy(track);
+    track.* = .{};
+    // More than the interval could double for without a limit: a fix now and then, for 38 hours.
+    const stretches = 140_000;
+    for (0..stretches) |index| {
+        track.add(@as(f64, @floatFromInt(index % 1000)) * 0.00001, 0, null, null, @floatFromInt(index % 86_400), @intCast(index));
+        track.lose();
+    }
+    try std.testing.expect(track.count <= max_points and track.count > max_points / 4);
+    try std.testing.expectEqual(stretches, track.gaps);
+    try std.testing.expectEqual(0, track.distance);
+    try std.testing.expectEqual(stretches - 1, track.fixes[track.count - 1].utc_s.?);
+    for (track.points[0..track.count]) |point| try std.testing.expect(point.starts_segment);
+    // An hour with a fix each second still has its shape, and its first and last point.
+    const start = track.fixes[track.count - 1].utc_s.? + 1;
+    for (0..3600) |second| track.add(0.0001 * @as(f64, @floatFromInt(second)), 0, null, null, @floatFromInt(second), start + @as(i64, @intCast(second)));
+    try std.testing.expectEqual(start + 3599, track.fixes[track.count - 1].utc_s.?);
+    var kept: usize = 0;
+    var starts: usize = 0;
+    for (track.points[0..track.count], track.fixes[0..track.count]) |point, fix| {
+        if (fix.utc_s.? < start) continue;
+        kept += 1;
+        if (point.starts_segment) starts += 1;
+    }
+    try std.testing.expect(kept >= 3600 / max_step);
+    try std.testing.expectEqual(1, starts);
 }
