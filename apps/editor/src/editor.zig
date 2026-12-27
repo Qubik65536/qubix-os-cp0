@@ -94,6 +94,10 @@ pub const Document = struct {
     mark: ?usize = null,
     /// The buffer's count of changes when the draft last matched the text.
     drafted: u64 = 0,
+    /// The count of changes for which the user was told that no draft could be written.
+    told: ?u64 = null,
+    /// The draft that this document wrote, or that the question is about. No other is deleted.
+    draft: ?drafts.Kept = null,
     /// A draft newer than the file waits for the question to be answered.
     offer: bool = false,
     /// What the file had when it was last read or written here. Null when nobody looked, as for a
@@ -130,6 +134,8 @@ pub const Document = struct {
         self.left = 0;
         self.mark = null;
         self.offer = false;
+        self.told = null;
+        self.draft = null;
         self.disk = null;
     }
 
@@ -418,14 +424,21 @@ pub const Editor = struct {
     }
 
     /// Notes a draft newer than the file, to ask about. A draft with the same text as the
-    /// file has nothing to recover, and goes.
+    /// file has nothing to recover, and another Editor may still use it.
     fn findDraft(self: *Editor, opened: *Document) void {
         opened.drafted = opened.buffer.changes;
         const folder = self.draftFolder() orelse return;
         if (opened.refusal != null) return;
-        const draft = drafts.readNewer(self.io, folder, opened.path(), &large_buffer) orelse return;
-        if (std.mem.eql(u8, draft.bytes, opened.bytes())) return drafts.remove(self.io, folder, opened.path());
-        opened.offer = true;
+        opened.draft = drafts.findNewer(self.io, folder, opened.path(), opened.bytes(), &large_buffer);
+        opened.offer = opened.draft != null;
+    }
+
+    /// Deletes the document's own draft, or the one that the user discarded. It lies under the
+    /// path that the document had when it was written.
+    fn removeDraft(self: *Editor, target: *Document, path: []const u8) void {
+        const folder = self.draftFolder() orelse return;
+        if (target.draft) |kept| drafts.remove(self.io, folder, path, kept);
+        target.draft = null;
     }
 
     /// Opens a file in a new tab. A file that doesn't exist yet opens empty, and the first save
@@ -489,28 +502,32 @@ pub const Editor = struct {
     }
 
     /// Writes the draft of each document that changed since its last one, and deletes the
-    /// draft of one that is saved again, such as after undo.
+    /// draft of one that is saved again, such as after undo. What fails is tried again.
     fn writeDrafts(self: *Editor) void {
         const folder = self.draftFolder() orelse return;
         for (self.documents[0..self.count]) |*each| {
             if (each.refusal != null or each.offer or each.drafted == each.buffer.changes) continue;
-            each.drafted = each.buffer.changes;
             if (!each.isModified()) {
-                drafts.remove(self.io, folder, each.path());
+                self.removeDraft(each, each.path());
+                each.drafted = each.buffer.changes;
                 continue;
             }
-            drafts.write(self.io, folder, each.path(), each.bytes(), each.disk) catch |err| {
-                self.say("No draft is kept: {s}.", .{files.describeError(err)}, true);
+            each.draft = drafts.write(self.io, folder, each.path(), each.bytes(), each.disk, each.draft) catch |err| {
+                // It is tried again, and said once for each change.
+                self.draft_wait_ms = draft_delay_ms;
+                if (each.told != each.buffer.changes) self.say("No draft is kept: {s}.", .{files.describeError(err)}, true);
+                each.told = each.buffer.changes;
+                continue;
             };
+            each.drafted = each.buffer.changes;
         }
     }
 
     /// Before quitting: the drafts of documents that are saved, or whose changes were
-    /// discarded, go. Those still waiting for an answer stay.
+    /// discarded, go. Those still waiting for an answer stay, and so do those of other Editors.
     fn leave(self: *Editor) void {
-        const folder = self.draftFolder() orelse return;
         for (self.documents[0..self.count]) |*each| {
-            if (each.refusal == null and !each.offer) drafts.remove(self.io, folder, each.path());
+            if (each.refusal == null and !each.offer) self.removeDraft(each, each.path());
         }
     }
 
@@ -518,7 +535,7 @@ pub const Editor = struct {
     /// old one stays whole.
     fn keepUnsaved(self: *Editor, target: *Document) void {
         const folder = self.draftFolder() orelse return;
-        drafts.write(self.io, folder, target.path(), target.bytes(), target.disk) catch return;
+        target.draft = drafts.write(self.io, folder, target.path(), target.bytes(), target.disk, target.draft) catch return;
         target.drafted = target.buffer.changes;
     }
 
@@ -557,7 +574,7 @@ pub const Editor = struct {
             return false;
         };
         saved.buffer.markSaved();
-        if (self.draftFolder()) |folder| drafts.remove(self.io, folder, saved.path());
+        self.removeDraft(saved, saved.path());
         saved.drafted = saved.buffer.changes;
         var name_buffer: [64]u8 = undefined;
         self.say("Saved {s}.", .{kit.fit(saved.name(), message_cells - "Saved .".len, .{}, &name_buffer)}, false);
@@ -586,7 +603,7 @@ pub const Editor = struct {
                 return false;
             };
             saved.buffer.markSaved();
-            if (self.draftFolder()) |folder| drafts.remove(self.io, folder, old);
+            self.removeDraft(saved, old);
             saved.drafted = saved.buffer.changes;
             var name_buffer: [64]u8 = undefined;
             self.say("Saved as {s}.", .{kit.fit(saved.name(), message_cells - "Saved as .".len, .{ .keep = .end }, &name_buffer)}, false);
@@ -1156,9 +1173,12 @@ pub const Editor = struct {
     /// to the first line that differs.
     fn recover(self: *Editor, target: *Document) void {
         const folder = self.draftFolder() orelse return;
-        const draft = drafts.readNewer(self.io, folder, target.path(), &large_buffer) orelse {
+        const offered = target.draft orelse return;
+        const draft = drafts.readNewer(self.io, folder, target.path(), offered.number, &large_buffer) orelse {
+            target.draft = null;
             return self.say("The draft is gone.", .{}, true);
         };
+        target.draft = draft.kept;
         const recovered_text = draft.bytes;
         const same = std.mem.findDiff(u8, target.bytes(), recovered_text) orelse recovered_text.len;
         target.mark = null;
@@ -1181,8 +1201,10 @@ pub const Editor = struct {
             self.recover(target);
         } else if (event.is(.esc)) {
             target.offer = false;
-            if (self.draftFolder()) |folder| drafts.remove(self.io, folder, target.path());
+            self.removeDraft(target, target.path());
             self.say("Discarded the draft.", .{}, false);
+            // Another Editor may have left one too.
+            self.findDraft(target);
         } else return;
         // The next question, if there is one.
         if (self.firstOffer()) |index| self.current = index;
@@ -2197,6 +2219,16 @@ fn startWithFile(editor: *Editor, directory: *const std.testing.TmpDir, content:
     return .{ file_path, draft_folder };
 }
 
+/// The full path of a test's file, after which its drafts are named.
+fn absoluteOf(file_path: []const u8) ![]const u8 {
+    const full = struct {
+        var buffer: [max_path]u8 = undefined;
+    };
+    var here: [max_path]u8 = undefined;
+    const length = try std.process.currentPath(std.testing.io, &here);
+    return std.fmt.bufPrint(&full.buffer, "{s}/{s}", .{ here[0..length], file_path });
+}
+
 /// The draft of a file as it is on the disk, newer or not.
 fn draftOf(draft_folder: []const u8, file_path: []const u8) ?[]const u8 {
     const found = struct {
@@ -2537,20 +2569,128 @@ test "Esc discards the draft; an older draft or one with the file's text isn't o
     try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
 
     // A file saved after the draft wins, and the draft stays for now.
-    try drafts.write(io, draft_folder, file_path, "older draft", null);
+    _ = try drafts.write(io, draft_folder, file_path, "older draft", null, null);
     try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "newer file" });
     recovered.init(io);
     recovered.keepDrafts(draft_folder);
     recovered.open(file_path);
     try std.testing.expectEqual(null, recovered.firstOffer());
 
-    // A draft with the file's text has nothing to recover, and goes.
-    try drafts.write(io, draft_folder, file_path, "newer file", null);
+    // A draft with the file's text has nothing to recover. It isn't this Editor's to delete.
+    _ = try drafts.write(io, draft_folder, file_path, "newer file", null, null);
     recovered.init(io);
     recovered.keepDrafts(draft_folder);
     recovered.open(file_path);
     try std.testing.expectEqual(null, recovered.firstOffer());
+    try std.testing.expectEqualStrings("newer file", draftOf(draft_folder, file_path).?);
+}
+
+test "the draft of a second Editor survives View, Esc, undo and a save of the first" {
+    const io = std.testing.io;
+    for ([_]enum { esc, undo, discard, save, after_draft }{ .esc, .undo, .discard, .save, .after_draft }) |first_does| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const first = &test_editor;
+        var paths: [2][256]u8 = undefined;
+        const file_path, const draft_folder = try startWithFile(first, &directory, "one\n", &paths);
+        const second = &recovered;
+        second.init(io);
+        second.keepDrafts(draft_folder);
+        second.open(file_path);
+        if (first_does == .after_draft) {
+            // The first has a draft of its own already.
+            _ = press(first, .enter);
+            typeKeys(first, "mine");
+            first.focused(false);
+        }
+        _ = press(second, .enter);
+        typeKeys(second, "word");
+        second.focused(false);
+        const kept = second.document().?.draft.?;
+        switch (first_does) {
+            .esc => try std.testing.expectEqual(kit.Action.quit, press(first, .esc)),
+            .undo => {
+                _ = press(first, .enter);
+                typeKeys(first, "a");
+                _ = pressCtrl(first, 'z');
+                first.tick(draft_delay_ms);
+            },
+            .discard => {
+                _ = press(first, .enter);
+                typeKeys(first, "a");
+                first.tick(draft_delay_ms);
+                _ = press(first, .esc);
+                _ = press(first, .esc);
+                try std.testing.expectEqual(kit.Action.quit, press(first, .esc));
+            },
+            .save, .after_draft => {
+                if (first_does == .save) _ = press(first, .enter);
+                typeKeys(first, "a");
+                _ = pressCtrl(first, 's');
+                try std.testing.expect(!first.anyModified());
+            },
+        }
+        var draft_path: [512]u8 = undefined;
+        const name = if (kept.number == 1) ".draft" else "-2.draft";
+        const path = try std.fmt.bufPrint(&draft_path, "{s}/{x:0>16}{s}", .{ draft_folder, std.hash.Wyhash.hash(0, try absoluteOf(file_path)), name });
+        const found = try std.Io.Dir.cwd().readFile(io, path, &large_buffer);
+        try std.testing.expect(std.mem.endsWith(u8, found, "\nwordone\n"));
+        // A third start offers it while the file is as it was.
+        if (first_does == .save or first_does == .after_draft) continue;
+        first.init(io);
+        first.keepDrafts(draft_folder);
+        first.open(file_path);
+        try std.testing.expect(first.document().?.offer);
+        _ = press(first, .enter);
+        try std.testing.expectEqualStrings("wordone\n", first.document().?.bytes());
+    }
+}
+
+test "discarding deletes the draft that was offered, and not a newer one" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const second = &recovered;
+    var paths: [2][256]u8 = undefined;
+    const file_path, const draft_folder = try startWithFile(second, &directory, "one\n", &paths);
+    _ = press(second, .enter);
+    typeKeys(second, "word");
+    second.focused(false);
+    const first = &test_editor;
+    first.init(std.testing.io);
+    first.keepDrafts(draft_folder);
+    first.open(file_path);
+    typeKeys(second, "s");
+    second.focused(false);
+    _ = press(first, .esc);
+    try std.testing.expectEqualStrings("wordsone\n", draftOf(draft_folder, file_path).?);
+    // The newer one brings its own question.
+    try std.testing.expect(first.document().?.offer);
+    _ = press(first, .esc);
+    try std.testing.expect(!first.document().?.offer);
     try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
+}
+
+test "a draft that couldn't be written is tried again" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    const file_path, const draft_folder = try startWithFile(editor, &directory, "one\n", &paths);
+    _ = press(editor, .enter);
+    typeKeys(editor, "a");
+    files.simulated_room = 4;
+    defer files.simulated_room = null;
+    editor.tick(draft_delay_ms);
+    try std.testing.expectEqualStrings("No draft is kept: a full disk.", editor.message_buffer[0..editor.message_len]);
+    try std.testing.expectEqual(draft_delay_ms, editor.tickInterval().?);
+    // The next failure of the same change doesn't cover another message.
+    editor.message_len = 0;
+    editor.tick(draft_delay_ms);
+    try std.testing.expectEqual(0, editor.message_len);
+    files.simulated_room = null;
+    editor.focused(false);
+    try std.testing.expectEqualStrings("aone\n", draftOf(draft_folder, file_path).?);
+    try std.testing.expectEqual(null, editor.tickInterval());
 }
 
 test "quitting without saving discards the drafts" {

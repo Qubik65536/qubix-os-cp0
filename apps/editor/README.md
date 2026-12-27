@@ -47,6 +47,8 @@ To notice a change, Editor keeps the size and a **hash** of the file, a short nu
 
 A **draft** is a copy of unsaved work. It is written 3 seconds after the last change, and at once when Editor leaves the front. Its file starts with a header: the line `qubix editor draft`, the path of the document, and the time and size that the file had. It also has the size and the hash that Editor knew, so that saving a recovered draft still notices a change from before the crash. When the document is opened again, the draft is offered only if the file still has that time and size. Saving, discarding and quitting delete it.
 
+Two Editors can have the same file open, for example one that Files opened. Each keeps a draft of its own, up to nine for a file, and the names of the others end in `-2` to `-9`. An Editor notes the content of the draft that it wrote or asked about, and deletes or replaces only that version. The draft that was written last is offered first. If a draft can't be written, Editor says so and tries again every 3 seconds, and when it leaves the front.
+
 ### The Clipboard
 
 What is copied goes to the clipboard of all apps, a file that the kit manages, and into a buffer of Editor. The clipboard takes only UTF-8, up to 256 KB. What it refuses can still be pasted in Editor. For that case Editor keeps a hash of what the clipboard held at that moment. Once the hash differs, another app has copied something newer, and that is pasted.
@@ -59,7 +61,7 @@ The ending of the name, or a first line such as `#!/bin/sh`, chooses the languag
 
 | Path or Variable | What It Is |
 | --- | --- |
-| `~/.local/state/qubix/editor/<hash>.draft` | It is a draft. The name is a hash of the document's full path. |
+| `~/.local/state/qubix/editor/<hash>.draft` | It is a draft. The name is a hash of the document's full path. That of a second Editor is `<hash>-2.draft`. |
 | `$XDG_RUNTIME_DIR/qubix/clipboard` | It is the clipboard of all apps. |
 | `QUBIX_HOME` | It gives another home folder, also for the drafts. |
 | `XDG_STATE_HOME` | It gives another folder than `~/.local/state`. |

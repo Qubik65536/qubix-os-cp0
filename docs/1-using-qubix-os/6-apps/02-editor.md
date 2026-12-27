@@ -75,7 +75,7 @@ If the file was deleted, **Save It Again** writes it.
 | What You See | What to Do |
 | --- | --- |
 | Letters move the cursor. | You are in View. Press Enter. |
-| You see `Unsaved Draft of` and a name. | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
+| You see `Unsaved Draft of` and a name. | Editor closed before you saved, or a second Editor has the file open. **Enter** brings your text back, and Esc throws it away. |
 | `It is larger than 256 KiB.` | The file is too large for Editor. |
 | `It has NUL bytes, so it isn't text.` | Editor opens only text, not pictures or songs. |
 | `6 files are open already.` | Leave Editor and open the file again. |

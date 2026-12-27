@@ -17,6 +17,7 @@ pub fn describeError(err: anyerror) []const u8 {
         // Of the clipboard, which takes less than a file.
         error.InvalidUtf8 => "not UTF-8",
         error.TooLong => "too long",
+        error.TooManyDrafts => "too many of this file",
         error.NoFolder => "no home folder",
         error.ReadFailed => "a read error",
         else => @errorName(err),
@@ -50,7 +51,7 @@ pub const Content = union(enum) {
     missing,
     bytes: struct { size: u64, hash: u64 },
 
-    fn of(bytes: []const u8) Content {
+    pub fn of(bytes: []const u8) Content {
         return .{ .bytes = .{ .size = bytes.len, .hash = std.hash.Wyhash.hash(0, bytes) } };
     }
 
