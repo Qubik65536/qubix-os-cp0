@@ -2470,6 +2470,36 @@ test "in the amateur region Public asks for a call sign, keeps the draft and sen
     try std.testing.expectEqual(Status.sent, app.message(app.total - 1).status);
 }
 
+test "a text that waits keeps the name that was checked, whatever the name is by then" {
+    for ([_][]const u8{ "W1ABC", "Ada", "", "K2XYZ" }) |later| {
+        setUpPair(.{}, 0x9b22);
+        const app = &test_apps[0];
+        const other = &test_apps[1];
+        for (&test_apps) |*each| {
+            each.chooseRegion(.north_america_amateur);
+            each.openChannel(channels.open_id);
+        }
+        app.saved.chooseName("W1ABC");
+        app.channelsChanged();
+        runPair(100);
+        test_radios[0].faults.busy_percent = 100;
+        typeText(app, "Test");
+        _ = press(app, .{ .named = .enter });
+        runPair(500);
+        app.saved.chooseName(later);
+        app.channelsChanged();
+        runPair(1200);
+        try std.testing.expectEqual(1, app.link.?.pending());
+        test_radios[0].faults.busy_percent = 0;
+        runPair(10_000);
+        try std.testing.expectEqual(Status.sent, app.message(app.total - 1).status);
+        try std.testing.expectEqual(1, other.received_total);
+        try std.testing.expectEqualStrings("W1ABC", Messages.senderOf(other.message(0)));
+        // It costs what went out, with that name.
+        try std.testing.expectEqual(app.link.?.modemOf(channels.open_id).timeOnAirUs(public.textSize(.lora, "W1ABC", 4)), app.link.?.budget.used(app.now_ms));
+    }
+}
+
 test "every region can be chosen in the list, and what is said about it fits" {
     setUpPair(.{}, 0x9b21);
     const app = &test_apps[0];

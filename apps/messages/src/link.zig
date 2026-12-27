@@ -109,6 +109,8 @@ const Outgoing = struct {
     channel: channels.Id,
     /// Where the user was when they wrote it. It never goes out with the settings of another region.
     region: airtime.Region,
+    /// What the user was called then, which was checked. It goes out with this name, also when it is repeated.
+    name: kit.Text(public.max_name),
     sequence: u16,
     /// Its number in the public channel over Sub-GHz.
     token: public.Token,
@@ -294,9 +296,13 @@ pub const Link = struct {
         return if (id == channels.open_id) public.textLimit(self.kind, self.name.get()) else frame.max_text;
     }
 
-    pub fn textAirtimeUs(self: *const Link, id: channels.Id, length: usize) u64 {
-        const name = self.name.get();
+    fn namedAirtimeUs(self: *const Link, id: channels.Id, name: []const u8, length: usize) u64 {
         return self.modemOf(id).timeOnAirUs(if (id == channels.open_id) public.textSize(self.kind, name, length) else frame.textSize(name, length) + channels.overhead);
+    }
+
+    /// That of a text which is written now.
+    pub fn textAirtimeUs(self: *const Link, id: channels.Id, length: usize) u64 {
+        return self.namedAirtimeUs(id, self.name.get(), length);
     }
 
     /// It is the same in every channel.
@@ -444,7 +450,7 @@ pub const Link = struct {
         const sequence = self.next_sequence;
         self.next_sequence +%= 1;
         if (self.next_sequence == 0) self.next_sequence = 1;
-        slot.* = .{ .channel = id, .region = region, .sequence = sequence, .token = self.prng.random().intRangeAtMost(public.Token, 1, std.math.maxInt(public.Token)), .bytes = undefined, .len = text.len, .next_ms = now_ms };
+        slot.* = .{ .channel = id, .region = region, .name = self.name, .sequence = sequence, .token = self.prng.random().intRangeAtMost(public.Token, 1, std.math.maxInt(public.Token)), .bytes = undefined, .len = text.len, .next_ms = now_ms };
         @memcpy(slot.*.?.bytes[0..text.len], text);
         return sequence;
     }
@@ -639,15 +645,16 @@ pub const Link = struct {
             outgoing.next_ms = now_ms + 50 + self.pause();
             return;
         }
-        const cost = self.textAirtimeUs(outgoing.channel, outgoing.len);
+        const name = outgoing.name.get();
+        const cost = self.namedAirtimeUs(outgoing.channel, name, outgoing.len);
         if (!self.budget.allows(now_ms, cost)) return self.fail(slot, .airtime);
         var buffer: [frame.max_packet]u8 = undefined;
         const text = outgoing.bytes[0..outgoing.len];
         const bytes = if (outgoing.channel == channels.open_id)
-            public.encodeText(self.kind, outgoing.token, .{ .name = self.name.get(), .text = text }, buffer[0..public.max_packet])
+            public.encodeText(self.kind, outgoing.token, .{ .name = name, .text = text }, buffer[0..public.max_packet])
         else
             // Null when the user has left its channel meanwhile.
-            self.packetOf(outgoing.channel, .{ .text = .{ .sender = self.id, .sequence = outgoing.sequence, .name = self.name.get(), .text = text } }, &buffer) orelse return self.fail(slot, .changed);
+            self.packetOf(outgoing.channel, .{ .text = .{ .sender = self.id, .sequence = outgoing.sequence, .name = name, .text = text } }, &buffer) orelse return self.fail(slot, .changed);
         self.reserve(now_ms, cost) catch return self.fail(slot, .record);
         self.radio.send(bytes, now_ms) catch |err| switch (err) {
             error.Transmitting => return,
