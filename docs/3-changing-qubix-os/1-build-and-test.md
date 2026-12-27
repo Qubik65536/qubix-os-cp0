@@ -47,7 +47,8 @@ for one in OCaml. A name with a hyphen, such as `my-app`, has an underscore in i
 The four values of `-Doptimize` work for the system and for each app. They count for the code in Zig and C++. The Rust code of an app is always built for speed.
 
 The largest **render scale** says how sharp text can be on a monitor: up to 4 pixels for each pixel of the device. For arm64 Linux the build takes 1, because the CardputerZero is such a computer. **On
-another arm64 computer with Linux, add `-Dmax-scale=4`** to `zig build` and `zig build test` of the system. Without it the emulator shows only device pixels, and the tests fail.
+another arm64 computer with Linux, add `-Dmax-scale=4`** to `zig build` of the system. Without it the emulator shows only device pixels, and its test of the render scale fails.
+`zig build test` passes with any of the four scales, and always compares the pictures of the documents at 4.
 
 ### Where the Results Are
 

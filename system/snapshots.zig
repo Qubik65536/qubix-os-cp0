@@ -54,6 +54,10 @@ const outputs = [_]Output{
     .{ .folder = "docs/pictures", .scale = 4, .for_documents = true },
 };
 
+comptime {
+    for (outputs) |output| if (output.scale > kit.max_scale) @compileError("The pictures need a kit with -Dmax-scale=4. build.zig gives it to them.");
+}
+
 const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.

@@ -169,7 +169,7 @@ Every command in this guide starts in this folder.
 | ``There is no app to run. Build the system with `zig build`, or give the path of an app.`` | Run `zig build` in the folder of the repository first. |
 | `exec format error` | The program was built for the device. Start the one in `zig-out/bin` instead of `zig-out/device`. |
 | `error: no such step: device` | The app is in OCaml, which has no build for the device yet. |
-| `index out of bounds: index 108802, len 108800` | `zig build test` says this on arm64 Linux, and a test of the render scale fails in the emulator. Build and test the system with `-Dmax-scale=4`. |
+| `the_render_scale_changes_while_the_app_runs ... FAILED` | `cargo test` in `emulator/` says this on arm64 Linux. Build the system with `-Dmax-scale=4` first. |
 
 **The disk is full.** The folders `zig-out`, `.zig-cache` and `emulator/target` hold only what a
 build can make again. Delete them when you need the room. An app has its own `zig-out` and

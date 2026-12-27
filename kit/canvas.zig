@@ -298,13 +298,16 @@ test "drawing is clipped at every scale" {
 }
 
 test "an image fills one logical pixel per triple, clipped at the edge" {
-    test_canvas.setScale(2);
+    // A build for the device has no scale of 2.
+    const scale: usize = @min(2, max_scale);
+    test_canvas.setScale(scale);
     test_canvas.clear(.{ .r = 0, .g = 0, .b = 0 });
     const rgb = [_]u8{ 10, 20, 30, 40, 50, 60 };
     test_canvas.image(.{ .x = 319, .y = 0, .w = 2, .h = 1 }, &rgb);
     // Logical pixel 319 is real pixels 638 and 639 at scale 2; the second triple is off screen.
-    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[639]);
-    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[640 + 638]);
+    const stride = width * scale;
+    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[stride - 1]);
+    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[(scale - 1) * stride + 319 * scale]);
     test_canvas.image(.{ .x = 0, .y = 0, .w = 2, .h = 2 }, &rgb); // too few triples: nothing drawn
     // As many bytes as no i32 counts, and sides at the end of their type.
     for ([_][2]i32{ .{ 32_000, 24_000 }, .{ std.math.maxInt(i32), std.math.maxInt(i32) }, .{ -32_000, -24_000 }, .{ 0, 4 } }) |sides| {
@@ -386,18 +389,19 @@ test "a polygon is filled inside and smooth at its edge" {
 test "drawing outside the clip changes nothing, and the clip can be put back" {
     const black: Color = .{ .r = 0, .g = 0, .b = 0 };
     const white: Color = .{ .r = 255, .g = 255, .b = 255 };
-    test_canvas.setScale(2);
+    const scale: usize = @min(2, max_scale);
+    test_canvas.setScale(scale);
     test_canvas.clear(black);
     const before = test_canvas.setClip(.{ .x = 10, .y = 10, .w = 5, .h = 5 });
     test_canvas.fill(.{ .x = 0, .y = 0, .w = 320, .h = 170 }, white);
     test_canvas.fillPolygon(&.{ .{ 0, 0 }, .{ 320, 0 }, .{ 320, 170 }, .{ 0, 170 } }, white);
     _ = test_canvas.setClip(before);
     var inked: usize = 0;
-    for (test_canvas.pixels[0 .. test_canvas.frameSize() / 2]) |pixel| {
+    for (test_canvas.pixels[0 .. width * height * scale * scale]) |pixel| {
         if (pixel.r == 255) inked += 1;
     }
-    // Five by five logical pixels, each two by two real ones if the build has that scale.
-    try std.testing.expectEqual(5 * 5 * test_canvas.scale * test_canvas.scale, inked);
+    // Five by five logical pixels, each as many real ones as the scale says.
+    try std.testing.expectEqual(5 * 5 * scale * scale, inked);
     try std.testing.expectEqual(Rect{ .x = 0, .y = 0, .w = width, .h = height }, test_canvas.clip);
     // A clip past the edge is cut at it.
     _ = test_canvas.setClip(.{ .x = 300, .y = -5, .w = 100, .h = 10 });

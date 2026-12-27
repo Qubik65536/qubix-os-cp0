@@ -302,12 +302,15 @@ pub fn build(b: *std.Build) void {
     addRustApps(b, target, optimize, strip);
 
     // One program renders the snapshots: it either saves them or compares them. It renders the
-    // built-in apps' screens too, each imported by name.
+    // built-in apps' screens too, each imported by name. The pictures of the documents are at scale 4,
+    // so it has a kit of its own that can, whatever the target and max-scale leave to the system.
+    const pictures_kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .@"max-scale" = @as(u8, 4) }).module("kit");
+    const picture_imports = [_]std.Build.Module.Import{.{ .name = "kit", .module = pictures_kit }};
     const snapshot_root = b.createModule(.{
         .root_source_file = b.path("system/snapshots.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &imports,
+        .imports = &picture_imports,
     });
     addOptionalIcons(b, snapshot_root);
     for (snapshot_screens) |screen| {
@@ -316,7 +319,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path(path),
             .target = target,
             .optimize = optimize,
-            .imports = &imports,
+            .imports = &picture_imports,
             // Terminal and the language apps' REPL open a pseudoterminal through libc on macOS.
             .link_libc = if ((std.mem.eql(u8, name, "terminal") or std.mem.eql(u8, name, "languages")) and target.result.os.tag == .macos) true else null,
         }));
