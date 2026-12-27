@@ -26,9 +26,10 @@ the pictures are invented.
 
 ### Start
 
-You need a USB receiver with a chip called **RTL2832U**, and an antenna for 1090 MHz.
+You need an **RTL-SDR Blog V3**, a USB stick that only receives, and an antenna for 1090 MHz.
 
-1. [Set up the receiver](14-radio.md#set-up-the-receiver). It is the same one as for Radio.
+1. [Set up the receiver](14-radio.md#set-up-the-receiver). It is the same stick as for Radio, in the left USB-A port and with the side switch on **Host**. It takes up to 280 mA,
+   and nobody has tried it on this device yet.
 2. Open Aircraft. After some seconds the list fills.
 3. Press **P** and [set your place](12-satellites.md#set-your-place). The radar needs it for its middle.
 

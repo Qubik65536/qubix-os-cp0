@@ -14,6 +14,8 @@ Radio plays FM, narrow FM and AM from a USB receiver, and shows the band around 
 - The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger.
 - The emulator plays an invented band, and never starts a real receiver by itself.
 - When something is missing it shows the same messages as [Aircraft](19-aircraft.md), and tries again every 5 seconds.
+- The [stick](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) draws 270 to 280 mA by its data sheet. On the device, `udev` lets the group `plugdev` use the USB IDs
+  `0bda:2832` and `0bda:2838`, and the user is in that group. Linux loads its television driver `dvb_usb_rtl28xxu` for the stick, and `librtlsdr` of Debian detaches it.
 
 ## Decisions
 
@@ -39,6 +41,7 @@ These are all from Dec 22, 2026.
 | Airband opens at 118 MHz, and 121.5 MHz is called `Emergency Channel` wherever it shows, also with a name of your own. | It opened at 121.5 before. Aircraft in danger call there, and a choice in a list mustn't lead to it. |
 | The guide names the local rules before the steps for other bands. | In some countries receiving, using or passing on what isn't meant for everyone is forbidden. |
 | Stations are in `~/.config/qubix/radio.conf`. | Each has one line, which you can read and edit. With a mistake in it, or when it can't be read, the file is left alone, the screen says so, and changes last until the app quits. |
+| The screen and the guide name the RTL-SDR Blog V3. | It has the chips RTL2832U and R820T2, which `rtl_tcp` and `rtl_adsb` of `rtl-sdr` 2.0.2 know, and it only receives. Someone who has no stick needs one name to buy, not the name of a chip. That version knows the V4 with its R828D, too. |
 | It plays on behind other apps, and Space stops it. | A radio is for listening while you do something else. Space also frees the receiver and the processor. |
 | **When two apps want the receiver, the one that came to the front last has it.** | What you look at should work. Radio falls silent when Aircraft opens, and goes on by itself when Aircraft leaves the front. Both say so. |
 | High notes are lowered with 50 µs, or 75 µs in the Americas and South Korea. | Stations raise them so by region, called **emphasis**. The time zone says where you are, so there is nothing to set. |

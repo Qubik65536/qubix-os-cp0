@@ -32,7 +32,8 @@ the pictures are invented.
 
 ### Set Up the Receiver
 
-You need a USB receiver with a chip called **RTL2832U**, and an antenna. [Aircraft](13-aircraft.md) uses the same receiver.
+You need an **RTL-SDR Blog V3**, a USB stick that only receives, and an antenna for the band that you want to hear. For FM that is a long one, such as a
+telescopic antenna. [Aircraft](13-aircraft.md) uses the same stick, with an antenna for 1090 MHz.
 
 1. Connect the device to the internet. Type this in [Terminal](21-terminal.md), and your password when it asks. It takes less
    than 1 MB.
@@ -42,7 +43,13 @@ You need a USB receiver with a chip called **RTL2832U**, and an antenna. [Aircra
    ```
 
 2. Set the side switch to **Host**.
-3. Plug the receiver into the USB-A port, and the antenna into the receiver.
+3. Screw the antenna to the stick, and plug the stick into the left USB-A port.
+
+| About the Stick | What to Know |
+| --- | --- |
+| **Its Power** | It takes up to 280 mA, by its data sheet. Nobody has tried it on this device yet. If it drops out, put a USB hub with its own power supply between them. |
+| **Another Stick** | Others with a chip called RTL2832U should work too, also the RTL-SDR Blog V4. The software knows the V4 from version 2.0.2 on, which is the one that you install here. |
+| **One with USB-C** | It needs a data cable from USB-C to USB-A, for the same port. A cable that only charges doesn't do. |
 
 ### Find a Station
 
@@ -78,11 +85,11 @@ itself.
 | What You See | What to Do |
 | --- | --- |
 | `rtl-sdr isn't installed.` | Install it, as in step 1 above. |
-| `There is no USB receiver.` | Plug it into the USB-A port, and set the side switch to **Host**. It starts by itself. |
+| `There is no USB receiver.` | Plug it into the left USB-A port, and set the side switch to **Host**. It starts by itself. |
 | `The receiver may not be used.` | Type `sudo usermod -aG plugdev $USER` in Terminal, and restart the device. |
 | `The receiver is in use.` | Close the other program, or unplug the receiver and plug it in again. |
 | `Aircraft has the receiver.` | Only one app can use it: the one that you opened last. Close Aircraft. |
-| `The receiver is gone.` | See whether it is still plugged in. It starts again by itself. |
+| `The receiver is gone.` | See whether it is still plugged in. It starts again by itself. If this comes back, use a USB hub with its own power supply. |
 | `The receiver doesn't start.` | Type `rtl_test` in Terminal. It says more. |
 | `There is no strong station here.` | Use a better antenna, or go to a window. |
 | `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |

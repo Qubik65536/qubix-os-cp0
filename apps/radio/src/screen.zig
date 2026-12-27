@@ -16,6 +16,8 @@ const Element = kit.Element;
 const Hint = kit.widgets.Hint;
 const columns = chains.columns;
 
+/// What the antenna has to be for.
+pub const antenna_band = "your band";
 pub const tick_ms = 50;
 /// The most samples of one tick, so that a slow moment can't stop the keys: half a second.
 const max_blocks = 100;
@@ -681,7 +683,7 @@ pub const Radio = struct {
         if (self.notice_left_ms > 0) screen.notification = self.notice.get();
         const list: Hint = .{ .key = "Ent", .action = "List" };
         if (known != null and self.is_on) {
-            screen.body = b.emptyState(if (known == .taken) b.format("{s} has the receiver.", .{self.taker.get()}) else known.?.message(), .{ .detail = known.?.advice() });
+            screen.body = b.emptyState(if (known == .taken) b.format("{s} has the receiver.", .{self.taker.get()}) else known.?.message(), .{ .detail = known.?.advice(antenna_band) });
             screen.hints = kit.Hints.of(&.{ list, escape });
             return screen;
         }

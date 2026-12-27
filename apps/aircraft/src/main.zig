@@ -12,7 +12,8 @@
 const std = @import("std");
 const kit = @import("kit");
 const mode_s = @import("mode_s.zig");
-const Radar = @import("screen.zig").Radar;
+const screen = @import("screen.zig");
+const Radar = screen.Radar;
 
 // Too large for the stack.
 var radar: Radar = .{};
@@ -64,7 +65,7 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     }
     if (receiver.problem) |problem| {
         out.line("receiver", "{s}", .{problem.message()});
-        return out.line("to do", "{s}", .{problem.advice()});
+        return out.line("to do", "{s}", .{problem.advice(screen.band)});
     }
     out.line("receiver", "works", .{});
     out.line("data", "{d} lines in 10 s, {d} with a right checksum", .{ lines, messages });

@@ -76,7 +76,7 @@ fn check(io: std.Io, environment: *const std.process.Environ.Map) void {
     }
     if (tuner.receiver.problem) |problem| {
         out.line("receiver", "{s}", .{problem.message()});
-        return out.line("to do", "{s}", .{problem.advice()});
+        return out.line("to do", "{s}", .{problem.advice(screens.antenna_band)});
     }
     const first = first_ms orelse return out.line("receiver", "no samples in 15 s", .{});
     out.line("receiver", "works", .{});

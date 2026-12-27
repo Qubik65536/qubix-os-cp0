@@ -32,6 +32,8 @@ pub const Source = union(enum) {
 
 /// Lines of a file for each tick: 200 messages a second.
 const lines_a_tick = 20;
+/// What the antenna has to be for.
+pub const band = "1090 MHz";
 pub const tick_ms = 100;
 const notice_ms = 4000;
 
@@ -428,7 +430,7 @@ pub const Radar = struct {
             if (self.tab == .list or self.here() != null) return null;
             return b.emptyState("Where are you?", .{ .detail = b.format("{d} aircraft {s} heard. P sets the place in the middle of the radar, from GPS or typed by hand. The list works without it.", .{ self.traffic.count, if (self.traffic.count == 1) "is" else "are" }) });
         }
-        if (self.source == .receiver) if (self.source.receiver.problem) |problem| return b.emptyState(problem.message(), .{ .detail = problem.advice() });
+        if (self.source == .receiver) if (self.source.receiver.problem) |problem| return b.emptyState(problem.message(), .{ .detail = problem.advice(band) });
         if (self.tab == .radar and self.here() != null) return null;
         return b.emptyState("It listens on 1090 MHz.", .{ .detail = "Nothing is heard yet. An antenna at a window or outside hears aircraft up to a few hundred km away." });
     }

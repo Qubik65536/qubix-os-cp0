@@ -14,7 +14,7 @@ Aircraft shows the aircraft around you, from the messages that they send. [Sourc
 - It has room for 128 aircraft with their trails.
 - The emulator shows invented aircraft, and never starts a real receiver by itself.
 - When something is wrong, the screen says what and what to do: the package isn't installed, there is no receiver, no permission, another program has it, or it was
-  unplugged. The app tries again every 5 seconds, so plugging the receiver in is enough.
+  unplugged. Without a receiver it names [the stick to use](20-radio.md#decisions), the antenna, the port and the side switch. The app tries again every 5 seconds, so plugging the receiver in is enough.
 - When Radio had the receiver, Aircraft says `Radio lets go of the receiver.` and starts about a second later.
 
 ## Decisions

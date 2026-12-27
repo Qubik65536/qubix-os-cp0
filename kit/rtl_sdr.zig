@@ -62,15 +62,15 @@ pub const Problem = enum {
         };
     }
 
-    /// What to do.
-    pub fn advice(self: Problem) []const u8 {
+    /// What to do. The app names the band that its antenna is for, such as "1090 MHz".
+    pub fn advice(self: Problem, comptime band: []const u8) []const u8 {
         return switch (self) {
             .missing => "In Terminal: sudo apt install rtl-sdr. It takes under 1 MB.",
-            .no_receiver => "Plug one with an RTL2832U into the USB-A port, and set the switch on the side to Host. It starts by itself.",
+            .no_receiver => "Plug an RTL-SDR Blog V3 with an antenna for " ++ band ++ " into the left USB-A port, and set the side switch to Host.",
             .no_permission => "In Terminal: sudo usermod -aG plugdev $USER. Then restart the device.",
             .busy => "Close the other program that uses it. If there is none, unplug the receiver and plug it in again.",
             .taken => "The app that came to the front last has it. This one goes on when that one lets go.",
-            .lost => "Is it still plugged in? It starts again by itself.",
+            .lost => "Is it still plugged in? It starts again by itself. If it often drops out, use a powered USB hub.",
             .failed => "Run rtl_test in Terminal to see why. It is tried again every few seconds.",
         };
     }
