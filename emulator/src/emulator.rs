@@ -92,6 +92,8 @@ pub struct Emulator {
     pub shows_characters: bool,
     pub frame: Option<Frame>,
     image: Option<Arc<RenderImage>>,
+    /// Images of programs before this one, until the window releases them.
+    old_images: Vec<Arc<RenderImage>>,
     /// Monitor pixels for each pixel of the display in `image`.
     image_pixels: usize,
     /// The render scale that the app was asked for last.
@@ -153,6 +155,7 @@ impl Emulator {
             shows_characters: false,
             frame: None,
             image: None,
+            old_images: Vec::new(),
             image_pixels: 0,
             requested_scale: 1,
             sent_at: None,
@@ -288,6 +291,11 @@ impl Emulator {
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.choices = apps::find(app_process::find_system());
         let has_exited = self.has_quit();
+        // What is on the screen is of the program before. It isn't shown or saved under the name of the next one, which may
+        // take a moment to start, or never does.
+        self.frame = None;
+        self.image_pixels = 0;
+        self.old_images.extend(self.image.take());
         if let Some(app) = self.app.take() {
             self.pressed_by_mouse.clear();
             self.pressed_by_host.clear();
@@ -344,6 +352,9 @@ impl Emulator {
 
     /// Runs at every poll: follows the monitor, sends the time, and shows new frames.
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for image in self.old_images.drain(..) {
+            let _ = window.drop_image(image);
+        }
         if self.ending.as_ref().is_some_and(|has_ended| has_ended.load(Ordering::SeqCst)) {
             self.ending = None;
             self.start(cx);
@@ -420,6 +431,8 @@ impl Emulator {
 
     pub fn save_screenshot(&mut self, cx: &mut Context<Self>) {
         let Some(frame) = &self.frame else {
+            self.log(Source::Emulator, "There is no picture to save.");
+            cx.notify();
             return;
         };
         let screenshot = RgbaImage::from_fn(frame.width() as u32, frame.height() as u32, |x, y| {
@@ -481,6 +494,11 @@ impl Emulator {
         self.app.as_ref().is_some_and(|app| app.running_pid().is_none())
     }
 
+    /// Whether the program that was chosen couldn't start.
+    fn has_failed(&self) -> bool {
+        self.app.is_none() && !self.is_ending()
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let modifiers = stroke.modifiers;
@@ -491,7 +509,7 @@ impl Emulator {
         if modifiers.platform {
             return;
         }
-        if self.has_quit() {
+        if self.has_quit() || self.has_failed() {
             // The display says that a key starts the program again.
             self.restart(cx);
             cx.stop_propagation();
@@ -581,10 +599,15 @@ impl Emulator {
             )
     }
 
-    /// Covers the last frame, so that a program that has quit doesn't look frozen.
+    /// Covers the display when no program runs: one that has quit would look frozen.
     fn render_quit(&self, left: f32, top: f32) -> impl IntoElement + use<> {
         let palette = Palette::of_theme(self.theme);
         let name = self.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let (what, next) = if self.has_failed() {
+            (format!("{name} can't start."), "Press a key to try again.")
+        } else {
+            (format!("{name} has quit."), "Press a key to start it again.")
+        };
         div()
             .id("quit")
             .debug_selector(|| "quit".into())
@@ -601,8 +624,8 @@ impl Emulator {
             .bg(palette.background.opacity(0.85))
             .font_family(panel::FONT)
             .text_size(px(8.0 * self.zoom))
-            .child(div().text_color(palette.name).child(format!("{name} has quit.")))
-            .child(div().text_color(palette.text).child("Press a key to start it again."))
+            .child(div().text_color(palette.name).child(what))
+            .child(div().text_color(palette.text).child(next))
     }
 
     fn render_skin(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -628,7 +651,7 @@ impl Emulator {
                     .w(px(WIDTH as f32 * self.zoom))
                     .h(px(HEIGHT as f32 * self.zoom))
             }))
-            .when(self.has_quit(), |this| this.child(self.render_quit(left * scale, top * scale)))
+            .when(self.has_quit() || self.has_failed(), |this| this.child(self.render_quit(left * scale, top * scale)))
             .children(keys)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .on_mouse_down(MouseButton::Right, cx.listener(|emulator, _, window, cx| emulator.toggle_panel(window, cx)))
@@ -974,6 +997,62 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(order, "saved\nstarted\n");
+    }
+
+    /// Polls until this holds, for a while.
+    fn eventually(
+        emulator: &Entity<Emulator>,
+        cx: &mut VisualTestContext,
+        what: &str,
+        holds: impl Fn(&Emulator) -> bool,
+    ) {
+        for _ in 0..500 {
+            cx.executor().advance_clock(super::POLL_INTERVAL);
+            cx.run_until_parked();
+            if emulator.read_with(cx, |emulator, _| holds(emulator)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("{what}");
+    }
+
+    /// The screen of one program never shows, or is saved, under the name of another.
+    #[gpui_kit::test]
+    fn a_program_that_cannot_start_shows_no_screen_of_the_one_before(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        let shows = |emulator: &Emulator| emulator.frame.is_some() && emulator.image.is_some();
+        eventually(&emulator, cx, "the system shows", shows);
+        let system = emulator.read_with(cx, |emulator, _| emulator.path.clone());
+        let is_empty = |emulator: &Emulator| emulator.frame.is_none() && emulator.image.is_none();
+        let missing: std::path::PathBuf = "/no/such/app".into();
+        emulator.update(cx, |emulator, cx| {
+            emulator.switch_to(missing.clone(), cx);
+            // Also while the one before still ends.
+            assert!(emulator.is_ending() && is_empty(emulator));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("quit").is_none(), "nothing has failed yet");
+        eventually(&emulator, cx, "the start fails", Emulator::has_failed);
+        assert!(cx.debug_bounds("quit").is_some(), "the display says that it can't start");
+        emulator.update(cx, |emulator, cx| {
+            assert!(is_empty(emulator) && emulator.old_images.is_empty());
+            emulator.save_screenshot(cx);
+            assert_eq!(emulator.entries.last().expect("an event").text.as_ref(), "There is no picture to save.");
+        });
+        // A key tries again, and another choice works.
+        let tries =
+            |emulator: &Emulator| emulator.entries.iter().filter(|entry| entry.text.contains("can't start")).count();
+        host_key("a", cx);
+        emulator.read_with(cx, |emulator, _| assert_eq!(tries(emulator), 2));
+        emulator.update(cx, |emulator, cx| emulator.switch_to(system, cx));
+        eventually(&emulator, cx, "the system shows again", shows);
+        assert!(cx.debug_bounds("quit").is_none());
+        emulator.update(cx, |emulator, cx| {
+            emulator.restart(cx);
+            assert!(is_empty(emulator));
+        });
+        eventually(&emulator, cx, "the system shows after a restart", shows);
     }
 
     #[gpui_kit::test]

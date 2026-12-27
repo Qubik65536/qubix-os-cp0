@@ -33,7 +33,8 @@ A frame that comes more than half a second after the last event doesn't count, b
 waiting, because the emulator looks for a new frame about 60 times a second. It is measured on your computer and says nothing about the speed of the
 device.
 
-The panel also saves a picture of the screen, named after the time. A second one in the same second gets a number, such as `-2`.
+The panel also saves a picture of the screen, named after the time. A second one in the same second gets a number, such as `-2`. Without a picture of the
+chosen app there is nothing to save, and `Events` says so.
 
 ### Exact Charges
 
@@ -59,6 +60,9 @@ the capacity and the charge cycles are examples too, and only the current change
 When you choose another app or close the window, the emulator asks the app to end, as Qubix OS does: its input ends, and it can save its work. The
 panel says **Ending**, and the window stays usable. An app that needs longer than 6 seconds is stopped. In Qubix OS the apps that are kept open end the
 same way first. The time counts from the moment you choose, also when the app reads nothing any more.
+
+The picture of the app before goes at once, as it may show something personal. The display stays black until the next app draws. If that one can't start, the
+display says so, and a key tries again.
 
 An app that hangs or is busy doesn't hold up the window. What you send waits in a queue, and a thread writes it. When 256 lines wait, the emulator drops
 new presses and repeats, and keeps only the last value of each state. It never drops the release of a key whose press it has sent.
