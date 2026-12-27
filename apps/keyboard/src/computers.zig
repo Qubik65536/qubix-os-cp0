@@ -97,7 +97,7 @@ pub const Computers = struct {
     }
 
     /// The place of a computer: by its address, and by its name when one has no address.
-    fn find(self: *const Computers, address: ?Address, name: []const u8) ?usize {
+    pub fn find(self: *const Computers, address: ?Address, name: []const u8) ?usize {
         for (self.saved[0..self.count], 0..) |*computer, index| {
             if (computer.address) |*saved| {
                 if (address) |wanted| if (saved.is(wanted)) return index;

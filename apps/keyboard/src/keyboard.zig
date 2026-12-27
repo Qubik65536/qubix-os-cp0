@@ -107,6 +107,8 @@ pub const Keyboard = struct {
     editor: ?Editor = null,
     /// Why the last save of a file failed.
     save_problem: ?anyerror = null,
+    /// The list has a change that isn't in the file, as it couldn't be saved.
+    is_list_unsaved: bool = false,
     /// Which screen each key that is down belongs to: this one, or one that has gone.
     held_keys: kit.HeldKeys = .{},
     held_tap: ?HeldTap = null,
@@ -184,9 +186,25 @@ pub const Keyboard = struct {
         var buffer: [computers.max_file_size]u8 = undefined;
         file.write(self.computers.format(&buffer)) catch |err| {
             self.save_problem = err;
+            self.is_list_unsaved = true;
             return;
         };
         self.save_problem = null;
+        self.is_list_unsaved = false;
+    }
+
+    /// Takes the list from the file, where Settings may have forgotten a computer since. The selection stays on its computer. A change that
+    /// couldn't be saved is only here, so then the list stays.
+    fn refreshComputers(self: *Keyboard) void {
+        const selected: ?computers.Computer = switch (rowAt(self.selected)) {
+            .usb, .pair => null,
+            .saved => |index| if (index < self.computers.count) self.computers.saved[index] else null,
+        };
+        if (self.is_list_unsaved or !self.readComputers()) return;
+        if (selected) |*computer| if (self.computers.find(computer.address, computer.name())) |index| {
+            self.selected = self.rowCount() - self.computers.count + index;
+        };
+        self.selected = @min(self.selected, self.rowCount() - 1);
     }
 
     fn saveMacros(self: *Keyboard) void {
@@ -249,8 +267,17 @@ pub const Keyboard = struct {
         if (peer.name.len == 0 or saved.address == null or peer.address == null) return;
         if (!saved.address.?.is(peer.address.?) or std.mem.eql(u8, saved.name(), peer.name)) return;
         saved.label = computers.cleanName(peer.name);
-        self.saveComputers();
         self.changed();
+        if (self.is_list_unsaved) return self.saveComputers();
+        // Settings may have changed the list since the session began: only the name goes into the newest one. The session keeps its own,
+        // where it has its place.
+        const own = self.computers;
+        defer self.computers = own;
+        if (self.readComputers()) {
+            const place = self.computers.find(peer.address, "") orelse return;
+            self.computers.saved[place].label = computers.cleanName(peer.name);
+        }
+        self.saveComputers();
     }
 
     /// Ends the session or the wait: lets go of everything, then ends the connection.
@@ -261,6 +288,7 @@ pub const Keyboard = struct {
         self.dialog = null;
         self.editor = null;
         self.screen = .devices;
+        self.refreshComputers();
         self.notice = notice;
         self.changed();
     }
@@ -274,6 +302,7 @@ pub const Keyboard = struct {
         self.out.transport.end();
         self.editor = null;
         self.screen = .devices;
+        self.refreshComputers();
         self.notice = "The connection is lost.";
         self.changed();
     }
@@ -322,10 +351,14 @@ pub const Keyboard = struct {
     /// Takes a computer off the list, once its pairing is gone.
     fn finishForgetting(self: *Keyboard) void {
         const index = self.forgetting orelse return;
-        switch (self.out.transport.forgetting()) {
-            .busy => return,
+        const outcome = self.out.transport.forgetting();
+        if (outcome == .busy) return;
+        const gone = self.computers.saved[index];
+        self.refreshComputers();
+        switch (outcome) {
+            .busy => unreachable,
             .none, .done => {
-                self.computers.remove(index);
+                if (self.computers.find(gone.address, gone.name())) |place| self.computers.remove(place);
                 self.selected = @min(self.selected, self.rowCount() - 1);
                 self.saveComputers();
                 self.notice = "Forgotten";
@@ -513,9 +546,8 @@ pub const Keyboard = struct {
             self.session.clampSelection(&self.library);
             self.changed();
         }
-        if (self.screen != .devices or self.dialog != null or self.forgetting != null or self.save_problem != null) return;
-        if (!self.readComputers()) return;
-        self.selected = @min(self.selected, self.rowCount() - 1);
+        if (self.screen != .devices or self.dialog != null or self.forgetting != null) return;
+        self.refreshComputers();
         self.changed();
     }
 
@@ -1076,6 +1108,38 @@ test "a computer that Settings has forgotten is gone when Keyboard comes back" {
     try std.testing.expectEqual(1, app.computers.count);
     try std.testing.expectEqualStrings("Laptop", app.computers.saved[0].name());
     try std.testing.expect(app.selected < app.rowCount());
+}
+
+test "a computer that Settings has forgotten during a session doesn't come back" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &path_buffer);
+    var file_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&file_buffer, "{s}/keyboard.conf", .{path_buffer[0..length]});
+    // By Esc, by a lost connection, and with a change here that couldn't be saved.
+    for ([_]enum { left, lost, unsaved }{ .left, .lost, .unsaved }) |end| {
+        const app = startApp(0);
+        app.computers_file = .{ .io = io, .path = path };
+        _ = app.computers.add(null, "Laptop", .macos);
+        _ = app.computers.add(null, "Phone", .linux);
+        app.saveComputers();
+        connectByUsb(app);
+        app.focused(false);
+        try directory.dir.writeFile(io, .{ .sub_path = "keyboard.conf", .data = "usb linux\ncomputer linux Phone\n" });
+        app.focused(true);
+        app.is_list_unsaved = end == .unsaved;
+        app.selected = 3;
+        if (end == .lost) app.loseConnection() else _ = hit(app, "esc");
+        try std.testing.expectEqual(Screen.devices, app.screen);
+        try std.testing.expectEqual(@as(usize, if (end == .unsaved) 2 else 1), app.computers.count);
+        try std.testing.expectEqualStrings("Phone", app.computers.saved[app.selected - 2].name());
+        _ = hit(app, "s");
+        var text: [computers.max_file_size]u8 = undefined;
+        const saved = try directory.dir.readFile(io, "keyboard.conf", &text);
+        try std.testing.expectEqual(end == .unsaved, std.mem.indexOf(u8, saved, "Laptop") != null);
+    }
 }
 
 test "D forgets a saved computer after a question" {

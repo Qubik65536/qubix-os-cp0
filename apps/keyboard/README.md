@@ -106,6 +106,9 @@ HID service, `0x1812`. All three reports are in it, with the IDs 1, 2 and 3.
 - A file that is missing is an empty one. When the macros or the computers are there but can't be read, or are longer than the app reads, the screen says so and nothing is saved over
   them. Changes last until the app quits. When Keyboard comes to the front, it tries again and takes what the file has.
 - After a crash of the app BlueZ removes the service. The next start finds the state file and puts the settings back.
+- When BlueZ refuses to put a setting back, the app tries it four times in all. After that the file stays for the next start.
+- The driver for USB gadgets has ten seconds to load. The helper changes nothing before that, and ends at once when the app has gone.
+- Settings can forget a computer during a session. The list is read again before Devices shows it, unless it has a change that couldn't be saved. A new name of a computer goes into the newest list, and never brings back a computer.
 
 ## Run and Test
 
