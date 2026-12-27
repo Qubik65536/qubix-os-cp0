@@ -53,8 +53,23 @@ pub const Expected = struct {
     version: []const u8,
 };
 
+/// The names of an app's program. Windows takes the device's program too, which only runs there.
+const program_names = if (builtin.os.tag == .windows) [_][]const u8{ "app.exe", "app" } else [_][]const u8{"app"};
+
+/// What lies where an app has its program, or null when nothing does. No link is followed, as what it leads to is no part of the app.
+pub fn programIn(io: std.Io, folder: std.Io.Dir) !?std.Io.File.Stat {
+    for (program_names) |name| return folder.statFile(io, name, .{ .follow_symlinks = false }) catch |err| if (err == error.FileNotFound) continue else return err;
+    return null;
+}
+
+/// Whether Home can start that program: a file that isn't empty and may be run. Home and ./qubix ask the same.
+pub fn canStart(program: std.Io.File.Stat) bool {
+    if (program.kind != .file or program.size == 0) return false;
+    return !std.Io.File.Permissions.has_executable_bit or program.permissions.toMode() & 0o100 != 0;
+}
+
 /// Whether the unpacked folder is that app: its app.conf names it and its version, and it has
-/// a program that can run. Windows takes the device's program too, which only runs there.
+/// a program that can run.
 fn check(io: std.Io, folder: std.Io.Dir, expected: Expected) !void {
     // One more, to notice a longer one.
     var buffer: [max_conf + 1]u8 = undefined;
@@ -62,9 +77,7 @@ fn check(io: std.Io, folder: std.Io.Dir, expected: Expected) !void {
     if (conf.len > max_conf) return error.LongConf;
     if (!std.mem.eql(u8, confValue(conf, "name") orelse "", expected.name)) return error.WrongApp;
     if (!std.mem.eql(u8, confValue(conf, "version") orelse "", expected.version)) return error.WrongVersion;
-    const program = folder.statFile(io, "app", .{}) catch folder.statFile(io, "app.exe", .{}) catch return error.NoProgram;
-    if (program.kind != .file) return error.NoProgram;
-    if (std.Io.File.Permissions.has_executable_bit and program.permissions.toMode() & 0o100 == 0) return error.NoProgram;
+    if (!canStart(try programIn(io, folder) orelse return error.NoProgram)) return error.NoProgram;
 }
 
 /// Writes one file of the archive. A failed write gives its own reason, such as a full disk.
@@ -219,15 +232,19 @@ test "a hard link, a file listed twice and a program that can't run are refused"
         _ = try std.fmt.bufPrint(header[148..156], "{o:0>6}\x00 ", .{sum});
         try std.testing.expectError(error.BrokenPackage, unpackBytes(io, bytes, directory.dir, expected));
     }
-    if (!std.Io.File.Permissions.has_executable_bit) return;
-    var directory = std.testing.tmpDir(.{});
-    defer directory.cleanup();
-    var out: std.Io.Writer = .fixed(&test_archive);
-    var archive: std.tar.Writer = .{ .underlying_writer = &out };
-    try archive.writeFileBytes("app.conf", "name = pocket-timer\nversion = 1.1.0\n", .{ .mode = 0o644 });
-    try archive.writeFileBytes("app", "#!/bin/sh\n", .{ .mode = 0o644 });
-    try archive.finishPedantically();
-    try std.testing.expectError(error.NoProgram, unpackBytes(io, out.buffered(), directory.dir, expected));
+    // An empty program, and one that may not be run.
+    for ([_]struct { []const u8, u32 }{ .{ "", 0o755 }, .{ "#!/bin/sh\n", 0o644 } }) |case| {
+        const program, const mode = case;
+        if (mode == 0o644 and !std.Io.File.Permissions.has_executable_bit) continue;
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var out: std.Io.Writer = .fixed(&test_archive);
+        var archive: std.tar.Writer = .{ .underlying_writer = &out };
+        try archive.writeFileBytes("app.conf", "name = pocket-timer\nversion = 1.1.0\n", .{ .mode = 0o644 });
+        try archive.writeFileBytes("app", program, .{ .mode = mode });
+        try archive.finishPedantically();
+        try std.testing.expectError(error.NoProgram, unpackBytes(io, out.buffered(), directory.dir, expected));
+    }
 }
 
 test "a write that fails gives its reason" {

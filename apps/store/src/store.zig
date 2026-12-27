@@ -73,6 +73,9 @@ const Origin = enum {
 /// An app that a search found. An official one is an index into its catalogue.
 const Result = union(Origin) { official: usize, qubix: Item };
 
+/// The app that a row of the results had.
+const SelectedResult = struct { origin: Origin, name: Text(kit.debian.max_name) };
+
 fn isFindKey(event: kit.KeyEvent) bool {
     return event.is(.space) or (event.key == .character and event.key.character == ' ');
 }
@@ -92,7 +95,7 @@ const Details = struct {
     scroll: pages.Scroll = .{},
     confirming: bool = false,
     /// The app that the question is about. Nothing else with its name is removed.
-    seen: ?installed_apps.Seen = null,
+    seen: installed_apps.Seen = undefined,
     /// The question before removing, while confirming. Remove starts selected.
     question: kit.Confirmation = undefined,
     /// The question's text, with the app's title: the question shows it from here.
@@ -133,6 +136,8 @@ pub const Store = struct {
     index_transfer: sources.Transfer = .{},
     catalogue: Catalogue = .{},
     installed: Installed = .{},
+    /// Why the apps folder couldn't be read the last time. The apps from before stay known.
+    read_problem: ?anyerror = null,
     lists: Lists = .{},
     screen: Screen = .list,
     tab: Tab = .browse,
@@ -192,13 +197,33 @@ pub const Store = struct {
         };
     }
 
+    /// The name of an app that a search found.
+    fn resultName(self: *const Store, found: Result) []const u8 {
+        return switch (found) {
+            .official => |index| self.official.?.shelf.entries()[index].package,
+            .qubix => |item| self.apps().name(item),
+        };
+    }
+
+    /// The app selected in the results. A new list of apps can move it to another row.
+    fn selectedResult(self: *const Store) ?SelectedResult {
+        if (self.result_count == 0) return null;
+        const found = self.results[self.result_selection.selected];
+        return .{ .origin = found, .name = .init(self.resultName(found)) };
+    }
+
     /// Finds apps by name or share code in both catalogues and the apps folder. The best matches
     /// come first.
-    fn search(self: *Store) void {
+    fn search(self: *Store, kept: ?SelectedResult) void {
         const query = std.mem.trim(u8, self.query.text(), " ");
         self.result_count = 0;
         if (query.len > 0) for (0..lists.rank_count) |rank| self.addMatches(query, @intCast(rank));
         self.result_selection.clamp(self.result_count);
+        if (kept) |app| for (self.results[0..self.result_count], 0..) |found, index| {
+            if (found != app.origin or !std.mem.eql(u8, self.resultName(found), app.name.get())) continue;
+            self.result_selection.selected = index;
+            self.result_selection.clamp(self.result_count);
+        };
         if (self.screen != .find or !std.ascii.eqlIgnoreCase(query, example_code)) return;
         for (self.results[0..@min(self.result_count, visible_rows)]) |found| switch (found) {
             .qubix => |item| if (std.mem.eql(u8, self.apps().title(item), example_title)) self.reachExample(),
@@ -206,12 +231,33 @@ pub const Store = struct {
         };
     }
 
-    /// Reads the apps folder again and rebuilds the lists, keeping each selection in range.
+    /// Reads the apps folder again and rebuilds the lists. The selected apps stay selected, wherever they are now.
     fn refresh(self: *Store) void {
-        if (self.folders) |folders| folders.load(&self.installed) else self.installed.count = 0;
+        var names: [tab_count]Text(catalogues.max_name) = @splat(.{});
+        for (&names, self.selections, std.enums.values(Tab)) |*name, selection, tab| {
+            const items = self.lists.of(tab);
+            if (selection.selected < items.len) name.set(self.apps().name(items[selection.selected]));
+        }
+        const kept = self.selectedResult();
+        self.read_problem = null;
+        if (self.folders) |folders| folders.load(&self.installed) catch |err| {
+            std.log.info("can't read the apps folder: {t}", .{err});
+            self.read_problem = err;
+        } else self.installed.count = 0;
         self.lists = .build(self.apps());
-        for (&self.selections, std.enums.values(Tab)) |*selection, tab| selection.clamp(self.lists.of(tab).len);
-        self.search();
+        for (&self.selections, names, std.enums.values(Tab)) |*selection, name, tab| {
+            const items = self.lists.of(tab);
+            for (items, 0..) |item, index| if (std.mem.eql(u8, self.apps().name(item), name.get())) {
+                selection.selected = index;
+            };
+            selection.clamp(items.len);
+        }
+        self.search(kept);
+    }
+
+    /// What a tab shows. What is installed is unknown while the apps folder can't be read.
+    fn itemsOf(self: *const Store, tab: Tab) []const Item {
+        return if (tab != .browse and self.read_problem != null) &.{} else self.lists.of(tab);
     }
 
     fn failLoading(self: *Store, problem: anyerror) void {
@@ -223,7 +269,10 @@ pub const Store = struct {
     fn useIndex(self: *Store, text: []const u8) void {
         self.catalogue = Catalogue.parse(text) catch |err| return self.failLoading(err);
         self.loading = .ready;
+        const before = self.selections;
         self.refresh();
+        // The apps of the catalogue come first now, so a list at its top stays there.
+        for (&self.selections, before) |*selection, state| if (state.selected == 0) selection.reset();
     }
 
     /// Opens the store and reads the apps folder. A catalogue on the web arrives in the
@@ -273,8 +322,21 @@ pub const Store = struct {
         if (self.official) |*official| official.close();
     }
 
+    /// Takes the question back when it is about an app that is no longer there.
+    fn checkQuestion(self: *Store) void {
+        const seen = if (self.installed.find(self.details.name.get())) |index| self.installed.apps[index].seen else null;
+        if (std.meta.eql(seen, @as(?installed_apps.Seen, self.details.seen))) return;
+        self.details.confirming = false;
+        self.report(if (seen == null) error.NotInstalled else error.Changed);
+    }
+
     /// The Store has left the front or is back.
     pub fn focused(self: *Store, on: bool) void {
+        // Another program may have changed the apps meanwhile. A job reads them when it ends.
+        if (on and !self.job.isBusy()) {
+            self.refresh();
+            if (self.screen == .details and self.details.confirming) self.checkQuestion();
+        }
         const official = if (self.official) |*official| official else return;
         if (on) official.returned() else official.password.leave();
     }
@@ -306,7 +368,7 @@ pub const Store = struct {
         if (state.query) |query| {
             self.screen = .find;
             self.query.setText(query);
-            self.search();
+            self.search(null);
         }
         const name = state.details orelse return;
         const item = self.apps().named(name) orelse return;
@@ -340,7 +402,7 @@ pub const Store = struct {
 
     fn report(self: *Store, problem: anyerror) void {
         self.details.message.set(reasons.describe(problem));
-        self.details.note.set(nothing_changed);
+        self.details.note.set(if (problem == error.Changed) "Look at it, then choose again." else nothing_changed);
         // Which folder it is: only the user knows what is in it.
         if (problem == error.FolderInTheWay) if (self.folders) |folders| self.details.note.print("{s}/{s}", .{ folders.apps, self.details.name.get() });
         self.details.is_problem = true;
@@ -356,7 +418,6 @@ pub const Store = struct {
                 } else self.details.message.print("Installed {s}.", .{job.version.get()});
                 self.details.note = .{};
                 self.details.is_problem = false;
-                self.refresh();
             },
             .failed => self.report(job.problem orelse error.Unknown),
             .cancelled => {
@@ -368,27 +429,29 @@ pub const Store = struct {
         }
         self.outcome = job.phase;
         job.phase = .idle;
+        self.refresh();
     }
 
-    /// Installs or updates the app on screen.
+    /// Installs, updates or repairs the app on screen. Only what the page shows now is replaced.
     fn act(self: *Store) void {
         const item = self.detailsItem() orelse return;
         const status = self.apps().status(item);
         const entry = self.apps().catalogueEntry(item) orelse return;
         if (status == .installed) return;
         self.details.message = .{};
-        self.job.begin(self.io, self.folders, self.source, entry, if (status == .update) .update else .install);
+        const seen = if (item.app) |app| self.installed.apps[app].seen else null;
+        self.job.begin(self.io, self.folders, self.source, entry, if (status == .update) .update else .install, seen);
         self.settle();
     }
 
     fn remove(self: *Store) void {
         const folders = self.folders orelse return self.report(error.NoAppsFolder);
-        folders.remove(self.details.name.get(), self.details.seen) catch |err| {
+        const is_back = folders.remove(self.details.name.get(), self.details.seen) catch |err| {
             self.report(err);
             return self.refresh();
         };
         self.details.message.set("Removed.");
-        self.details.note = .{};
+        self.details.note.set(if (is_back) "The version before it is back." else "");
         self.details.is_problem = false;
         self.refresh();
     }
@@ -396,7 +459,7 @@ pub const Store = struct {
     fn handleListKey(self: *Store, event: kit.KeyEvent) kit.Action {
         if (isFindKey(event)) {
             self.query = .init(max_query);
-            self.search();
+            self.search(null);
             self.screen = .find;
             return .none;
         }
@@ -412,10 +475,10 @@ pub const Store = struct {
             }
             return .none;
         }
-        const items = self.lists.of(self.tab);
+        const shown = self.itemsOf(self.tab);
         const selection = &self.selections[@backingInt(self.tab)];
         if (pageStep(event, visible_rows)) |step| {
-            _ = selection.moveBy(step, items.len);
+            _ = selection.moveBy(step, shown.len);
             return .none;
         }
         var chosen: kit.TabsState = .{ .selected = @backingInt(self.tab) };
@@ -423,9 +486,9 @@ pub const Store = struct {
             self.tab = @fromBackingInt(@intCast(chosen.selected));
             return .none;
         }
-        switch (selection.handleKey(event, items.len) orelse return .none) {
+        switch (selection.handleKey(event, shown.len) orelse return .none) {
             .select => {},
-            .confirm => |index| self.openDetails(items[index]),
+            .confirm => |index| self.openDetails(shown[index]),
             .cancel => return .quit,
         }
         return .none;
@@ -437,7 +500,7 @@ pub const Store = struct {
         switch (self.query.handleKey(event)) {
             .changed => {
                 self.result_selection.reset();
-                return self.search();
+                return self.search(null);
             },
             .used => return,
             .ignored => {},
@@ -478,7 +541,8 @@ pub const Store = struct {
             // The question is about what is there now.
             self.refresh();
             const item = self.detailsItem() orelse return self.report(error.NotInstalled);
-            self.details.seen = self.installed.apps[item.app orelse return self.report(error.NotInstalled)].seen;
+            if (self.read_problem) |problem| return self.report(problem);
+            self.details.seen = self.installed.apps[item.app orelse return self.report(error.NotInstalled)].seen orelse return self.report(error.NotInstalled);
             // The text has room for the longest title.
             const question = std.fmt.bufPrint(&self.details.question_text, "Remove {s}? Its folder and files go too.", .{self.apps().title(item)}) catch unreachable;
             self.details.question = .init(.{ .message = question, .confirm_label = "Remove", .cancel_label = "Keep", .default_choice = .confirm });
@@ -585,7 +649,8 @@ pub const Store = struct {
         }
         const was_asking = self.isAsking();
         // A new catalogue has other indexes, which the results use.
-        if (self.official) |*official| if (official.tick(elapsed_ms)) self.search();
+        const kept = if (self.screen == .list) null else self.selectedResult();
+        if (self.official) |*official| if (official.tick(elapsed_ms)) self.search(kept);
         // A key that is down stays with what was there before.
         if (was_asking != self.isAsking()) _ = self.held.handOver();
     }
@@ -596,7 +661,7 @@ pub const Store = struct {
         var labels: [tab_count][]const u8 = undefined;
         for (&labels, std.enums.values(Tab)) |*label, tab| label.* = tab.label();
         var counts: [tab_count]usize = @splat(0);
-        counts[@backingInt(Tab.updates)] = self.lists.of(.updates).len;
+        counts[@backingInt(Tab.updates)] = self.itemsOf(.updates).len;
         return ui.tabs(&.{ .selected = @backingInt(self.tab) }, &labels, .{ .counts = &counts });
     }
 
@@ -615,12 +680,12 @@ pub const Store = struct {
         };
     }
 
-    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, state: kit.ListState) *kit.ui.Element {
-        const first = state.first(items.len);
-        const shown = items[first..@min(first + visible_rows, items.len)];
+    fn rows(self: *const Store, ui: *kit.Ui, all: []const Item, state: kit.ListState) *kit.ui.Element {
+        const first = state.first(all.len);
+        const shown = all[first..@min(first + visible_rows, all.len)];
         var rows_: [visible_rows]kit.ui.ListItem = undefined;
         for (rows_[0..shown.len], shown, first..) |*row, item, index| row.* = self.itemRow(ui, item, index == state.selected);
-        return ui.listWindow(&state, rows_[0..shown.len], items.len, .{ .scroll_bar = true });
+        return ui.listWindow(&state, rows_[0..shown.len], all.len, .{ .scroll_bar = true });
     }
 
     /// The results in view, each with its catalogue in the colour of its status.
@@ -640,6 +705,7 @@ pub const Store = struct {
     }
 
     fn emptyMessage(self: *const Store) [2][]const u8 {
+        if (self.tab != .browse) if (self.read_problem) |problem| return .{ official_screen.unknown_apps, reasons.describeReading(problem) };
         return switch (self.tab) {
             .browse => switch (self.loading) {
                 .none => .{ "No store is set.", "Set QUBIX_STORE or store-url." },
@@ -653,11 +719,11 @@ pub const Store = struct {
     }
 
     fn listScreen(self: *const Store, ui: *kit.Ui) void {
-        const items = self.lists.of(self.tab);
+        const shown = self.itemsOf(self.tab);
         const message = self.emptyMessage();
         ui.add(.{
             self.tabs(ui),
-            if (items.len == 0) ui.emptyState(message[0], .{ .detail = message[1] }) else self.rows(ui, items, self.selections[@backingInt(self.tab)]),
+            if (shown.len == 0) ui.emptyState(message[0], .{ .detail = message[1] }) else self.rows(ui, shown, self.selections[@backingInt(self.tab)]),
         });
     }
 
@@ -694,6 +760,7 @@ pub const Store = struct {
             .install => ui.print("Version {s}", .{apps_.catalogueEntry(item).?.version}),
             .update => ui.print("{s}, Update to {s}", .{ current, apps_.catalogueEntry(item).?.version }),
             .installed => if (current.len > 0) ui.print("Version {s}, Installed", .{current}) else "Installed",
+            .damaged => if (current.len > 0) ui.print("Version {s}, Damaged", .{current}) else "Damaged",
         };
     }
 
@@ -709,7 +776,11 @@ pub const Store = struct {
         var out: std.Io.Writer = .fixed(&page.text);
         // Whoever runs the catalogue also vouches for its checksums.
         if (self.namedPlace()) |from| out.print("From {s}", .{from}) catch {};
-        if (self.detailsItem()) |item| if (self.apps().catalogueEntry(item)) |listed| out.print("{s}{s}", .{ if (out.end > 0) "\n" else "", listed.summary }) catch {};
+        if (self.detailsItem()) |item| {
+            const listed = self.apps().catalogueEntry(item);
+            if (self.apps().status(item) == .damaged) out.print("{s}Home can't start it. {s}", .{ if (out.end > 0) "\n" else "", if (listed == null) "Remove it, or install it again." else "Installing it again repairs it." }) catch {};
+            if (listed) |entry| out.print("{s}{s}", .{ if (out.end > 0) "\n" else "", entry.summary }) catch {};
+        }
         page.wrap(out.end);
     }
 
@@ -753,6 +824,10 @@ pub const Store = struct {
             .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
             .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
             .installed => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            .damaged => if (item.entry == null)
+                &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } }
+            else
+                &.{ .{ .key = "Ent", .action = "Repair" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 
@@ -761,7 +836,7 @@ pub const Store = struct {
         if (self.isOfficialApp()) return self.official.?.detailsHints();
         return switch (self.screen) {
             // An empty list has nothing to open.
-            .list => if (self.lists.of(self.tab).len == 0)
+            .list => if (self.itemsOf(self.tab).len == 0)
                 &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Spc", .action = "Find" }, .{ .key = "Esc", .action = "Back" } }
             else
                 &.{ .{ .key = "Z/C", .action = "Tab" }, .{ .key = "Ent", .action = "Open" }, .{ .key = "Spc", .action = "Find" } },
@@ -776,7 +851,7 @@ pub const Store = struct {
         if (self.screen == .list and self.origin == .official) return self.official.?.listHelp(ui);
         if (self.isOfficialApp()) return self.official.?.detailsHelp(ui);
         const count = switch (self.screen) {
-            .list => self.lists.of(self.tab).len,
+            .list => self.itemsOf(self.tab).len,
             .find => self.result_count,
             .details => {
                 var page: Page = .{};
@@ -878,7 +953,7 @@ fn renderBoth(store: *const Store) void {
 /// What the apps folder holds, read again from the disk.
 fn onDisk(store: *const Store) Installed {
     var installed: Installed = .{};
-    store.folders.?.load(&installed);
+    store.folders.?.load(&installed) catch unreachable;
     return installed;
 }
 
@@ -1012,6 +1087,123 @@ test "removing takes only the app that the question was about" {
     _ = press(store, .{ .character = 'd' });
     try std.testing.expect(!store.details.confirming);
     try std.testing.expectEqualStrings("It isn't installed.", store.details.message.get());
+}
+
+test "an app that came while the download ran stays, and the page shows it" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    // The page offers to install Field Notes, or to update Pocket Timer.
+    for ([_][]const u8{ "field-notes", "pocket-timer" }) |name| {
+        store.screen = .list;
+        store.openDetails(store.apps().named(name).?);
+        _ = press(store, .{ .named = .enter });
+        store.tick(tick_ms);
+        try std.testing.expect(store.job.isBusy());
+        // Meanwhile ./qubix puts another version there.
+        var path: [64]u8 = undefined;
+        const folder = try std.fmt.bufPrint(&path, "apps/{s}", .{name});
+        try directory.dir.deleteTree(io, folder);
+        try installed_apps.testInstall(io, directory.dir, folder, "9.0");
+        try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&path, "apps/{s}/personal.md", .{name}), .data = "mine" });
+        finishJob(store);
+        try std.testing.expectEqual(jobs.Phase.failed, store.outcome);
+        try std.testing.expectEqualStrings("It has changed, so it stays.", store.details.message.get());
+        try std.testing.expectEqualStrings("Look at it, then choose again.", store.details.note.get());
+        _ = try directory.dir.statFile(io, path[0 .. "apps/".len + name.len + "/personal.md".len], .{});
+        try std.testing.expectEqualStrings("9.0", store.apps().installedVersion(store.detailsItem().?).?);
+        try std.testing.expect(try workIsEmpty(&directory));
+        renderBoth(store);
+    }
+}
+
+test "a damaged app says so, and Enter repairs it or D removes it" {
+    if (!std.Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    try directory.dir.writeFile(io, .{ .sub_path = "apps/pocket-timer/app", .data = "" });
+    try installed_apps.testInstall(io, directory.dir, "apps/my-own", "1.0");
+    try directory.dir.deleteFile(io, "apps/my-own/app");
+    store.focused(true);
+    // It isn't an update, as nothing works there.
+    try std.testing.expectEqual(0, store.lists.of(.updates).len);
+    try std.testing.expectEqual(4, store.lists.of(.installed).len);
+    store.tab = .installed;
+    renderBoth(store);
+    store.openDetails(store.apps().named("pocket-timer").?);
+    try std.testing.expectEqual(lists.Status.damaged, store.apps().status(store.detailsItem().?));
+    try std.testing.expectEqualStrings("Repair", store.hints()[0].action);
+    renderBoth(store);
+    _ = press(store, .{ .named = .enter });
+    finishJob(store);
+    try std.testing.expectEqualStrings("Installed 1.1.0.", store.details.message.get());
+    try std.testing.expectEqual(lists.Status.installed, store.apps().status(store.detailsItem().?));
+
+    // One that no catalogue has can only go.
+    store.screen = .list;
+    store.openDetails(store.apps().named("my-own").?);
+    try std.testing.expectEqualStrings("Remove", store.hints()[0].action);
+    renderBoth(store);
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(!store.job.isBusy());
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Removed.", store.details.message.get());
+    try std.testing.expectEqual(3, onDisk(store).count);
+}
+
+test "the apps folder is read again when the Store is back, and the selection stays on its app" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    store.tab = .installed;
+    const selection = &store.selections[@backingInt(Tab.installed)];
+    _ = press(store, .{ .named = .down });
+    const name = "pocket-timer";
+    try std.testing.expectEqualStrings(name, store.apps().name(store.itemsOf(.installed)[selection.selected]));
+    try installed_apps.testInstall(io, directory.dir, "apps/field-notes", "1.0.0");
+    store.focused(false);
+    store.focused(true);
+    try std.testing.expectEqual(4, store.itemsOf(.installed).len);
+    try std.testing.expectEqualStrings(name, store.apps().name(store.itemsOf(.installed)[selection.selected]));
+    // It goes away while the question about it shows.
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(store.details.confirming);
+    store.focused(true);
+    try std.testing.expect(store.details.confirming);
+    try directory.dir.rename("apps/" ++ name, directory.dir, "aside", io);
+    store.focused(true);
+    try std.testing.expect(!store.details.confirming);
+    try std.testing.expectEqualStrings("It isn't installed.", store.details.message.get());
+    try directory.dir.rename("aside", directory.dir, "apps/" ++ name, io);
+    _ = press(store, .{ .named = .esc });
+    store.focused(true);
+
+    // A file in place of the folder isn't a folder without apps.
+    try directory.dir.rename("apps", directory.dir, "aside", io);
+    try directory.dir.writeFile(io, .{ .sub_path = "apps", .data = "" });
+    store.focused(true);
+    for ([_]Tab{ .installed, .updates }) |tab| {
+        store.tab = tab;
+        try std.testing.expectEqual(0, store.itemsOf(tab).len);
+        try std.testing.expectEqualStrings(official_screen.unknown_apps, store.emptyMessage()[0]);
+        try std.testing.expectEqualStrings("The apps folder is a file.", store.emptyMessage()[1]);
+        _ = press(store, .{ .named = .enter });
+        try std.testing.expectEqual(Screen.list, store.screen);
+        renderBoth(store);
+    }
+    // Readable again, everything is as before.
+    try directory.dir.deleteFile(io, "apps");
+    try directory.dir.rename("aside", directory.dir, "apps", io);
+    store.focused(true);
+    try std.testing.expectEqual(4, store.itemsOf(.installed).len);
 }
 
 test "an app doesn't take the place of a folder that isn't it" {
@@ -1358,6 +1550,13 @@ fn waitForOfficial(store: *Store) !void {
     return error.TestTimedOut;
 }
 
+/// D in the details of an official app, until the question shows.
+fn pressRemove(store: *Store) !void {
+    _ = press(store, .{ .character = 'd' });
+    try waitForOfficial(store);
+    try std.testing.expect(store.official.?.details.confirming);
+}
+
 test "the official catalogue shows first, and Tab changes to the other for the next start too" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const store = try openOfficial("");
@@ -1458,13 +1657,17 @@ test "an official app is updated, removed and installed, and the lists follow dp
     try std.testing.expectEqual(1, official.shelf.of(.installed).len);
     renderBoth(store);
 
-    // Keep, then Remove.
+    // Keep, then Remove. apt says first what would go.
     _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(official.job.canCancel());
+    renderBoth(store);
+    try waitForOfficial(store);
     try std.testing.expect(official.details.confirming);
+    try std.testing.expectEqualStrings("Remove pocket-dice? The package is pocket-dice.", official.details.question.message);
     renderBoth(store);
     _ = press(store, .{ .named = .esc });
     try std.testing.expect(!official.details.confirming);
-    _ = press(store, .{ .character = 'd' });
+    try pressRemove(store);
     _ = press(store, .{ .named = .enter });
     try waitForOfficial(store);
     try std.testing.expectEqualStrings("Removed.", official.details.message.get());
@@ -1480,6 +1683,198 @@ test "an official app is updated, removed and installed, and the lists follow dp
     try std.testing.expectEqualStrings("install\nremove", fake.read("ran", &buffer));
     _ = press(store, .{ .named = .esc });
     try std.testing.expectEqual(Screen.list, store.screen);
+}
+
+test "the question names what goes with a package, and only that goes" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // Locked, so that the plan can change before the question is answered and while sudo asks.
+    const store = try openOfficial(locked_apt);
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const io = std.testing.io;
+    const dir = fake.directory.dir;
+    const details = &store.official.?.details;
+    var buffer: [512]u8 = undefined;
+    const root = fake.root[0..fake.root_length];
+    try dir.createDirPath(io, "info");
+    try dir.createDirPath(io, "share/applications");
+    try dir.writeFile(io, .{ .sub_path = "share/applications/one.desktop", .data = "[Desktop Entry]\nName[fr]=Autre\nName = Pocket Dice\n" });
+    try dir.writeFile(io, .{ .sub_path = "share/applications/two.desktop", .data = "[Desktop Entry]\nName=Dice Table\n" });
+    try dir.writeFile(io, .{ .sub_path = "info/pocket-dice.list", .data = try std.fmt.bufPrint(&buffer, "/.\n{0s}/share/applications/one.desktop\n{0s}/share/applications/two.desktop\n", .{root}) });
+    try dir.writeFile(io, .{ .sub_path = "plan", .data = "Remv maze [1.0]\nRemv pocket-dice [1.1-9]\n" });
+    _ = press(store, .{ .named = .enter });
+    try pressRemove(store);
+    try std.testing.expectEqualStrings("Remove pocket-dice? The package is pocket-dice. It has 2 apps: Pocket Dice, Dice Table. 1 more package goes with it: maze.", details.question.message);
+    renderBoth(store);
+    // One more package needs it by now.
+    try dir.writeFile(io, .{ .sub_path = "plan", .data = "Remv notes [2.0]\nRemv maze [1.0]\nRemv pocket-dice [1.1-9]\n" });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(details.confirming and !store.isAsking());
+    try std.testing.expectEqualStrings("It has changed. Remove pocket-dice? The package is pocket-dice. It has 2 apps: Pocket Dice, Dice Table. 2 more packages go with it: notes, maze.", details.question.message);
+    renderBoth(store);
+    // Another version of one, while sudo asks for the password.
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(store.isAsking());
+    try dir.writeFile(io, .{ .sub_path = "plan", .data = "Remv notes [2.1]\nRemv maze [1.0]\nRemv pocket-dice [1.1-9]\n" });
+    typeText(store, "sample");
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(details.confirming and !store.isAsking());
+    try std.testing.expectEqualStrings("", fake.read("ran", &buffer));
+    try std.testing.expectEqual(0, try fake.workFiles());
+    // The same in another order is the same.
+    try dir.writeFile(io, .{ .sub_path = "plan", .data = "Remv maze [1.0]\nRemv notes [2.1]\nRemv pocket-dice [1.1-9]\n" });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expectEqualStrings("Removed.", details.message.get());
+    try std.testing.expectEqualStrings("remove", fake.read("ran", &buffer));
+}
+
+test "a package that apt wouldn't remove, or that is gone, asks nothing" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("touch ran");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const io = std.testing.io;
+    const official = &store.official.?;
+    _ = press(store, .{ .named = .enter });
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "plan", .data = "" });
+    _ = press(store, .{ .character = 'd' });
+    try waitForOfficial(store);
+    try std.testing.expect(!official.details.confirming);
+    try std.testing.expectEqualStrings("apt wouldn't remove it.", official.details.message.get());
+    // Another program removes it while the question shows.
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "plan", .data = "Remv pocket-dice [1.1-9]\n" });
+    try pressRemove(store);
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "status", .data = "" });
+    store.focused(true);
+    try waitForOfficial(store);
+    try std.testing.expect(!official.details.confirming);
+    try std.testing.expectEqualStrings("It isn't installed.", official.details.message.get());
+    try std.testing.expectError(error.FileNotFound, fake.directory.dir.statFile(io, "ran", .{}));
+}
+
+test "an install starts only while the installed version is the one that showed" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("touch ran");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const official = &store.official.?;
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .named = .enter });
+    // Another program updates it during the download, to a version that the catalogue doesn't have.
+    try fake.directory.dir.writeFile(std.testing.io, .{ .sub_path = "status", .data = "Package: pocket-dice\nStatus: install ok installed\nVersion: 1.3\n" });
+    try waitForOfficial(store);
+    try std.testing.expectEqualStrings("It has changed, so it stays.", official.details.message.get());
+    try std.testing.expectError(error.FileNotFound, fake.directory.dir.statFile(std.testing.io, "ran", .{}));
+    // The page shows it.
+    try std.testing.expectEqualStrings("1.3", official.shelf.installedVersion(official.detailsIndex().?).?);
+    try std.testing.expectEqual(0, official.shelf.of(.updates).len);
+    renderBoth(store);
+}
+
+test "what another program installed shows when the Store is back, and an unreadable list says so" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("touch ran");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const io = std.testing.io;
+    const dir = fake.directory.dir;
+    const shelf = &store.official.?.shelf;
+    const both = "Package: pocket-dice\nStatus: install ok installed\nVersion: 1.1-9\n\nPackage: radio\nStatus: install ok installed\nVersion: 1.0\n\n";
+    shelf.tab = .installed;
+    try dir.writeFile(io, .{ .sub_path = "status", .data = both });
+    store.focused(false);
+    store.focused(true);
+    try waitForOfficial(store);
+    try std.testing.expectEqual(2, shelf.of(.installed).len);
+    // Radio stays selected when an app comes before it.
+    _ = press(store, .{ .named = .down });
+    try dir.writeFile(io, .{ .sub_path = "status", .data = both ++ "Package: maze\nStatus: install ok installed\nVersion: 1.0\n" });
+    store.focused(true);
+    try waitForOfficial(store);
+    try std.testing.expectEqual(3, shelf.of(.installed).len);
+    try std.testing.expectEqualStrings("radio", shelf.entries()[shelf.of(.installed)[shelf.selection().selected]].package);
+
+    // A folder there can't be read as a list.
+    try dir.deleteFile(io, "status");
+    try dir.createDirPath(io, "status");
+    store.focused(true);
+    try waitForOfficial(store);
+    for ([_]Tab{ .installed, .updates }) |tab| {
+        shelf.tab = tab;
+        try std.testing.expectEqualStrings(official_screen.unknown_apps, store.official.?.emptyMessage()[0]);
+        renderBoth(store);
+    }
+    // Nothing is installed or removed then.
+    shelf.tab = .browse;
+    _ = press(store, .{ .named = .enter });
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .enter }, .{ .character = 'd' } }) |key| {
+        store.official.?.details.message = .{};
+        _ = press(store, key);
+        try std.testing.expectEqualStrings(official_screen.unknown_apps, store.official.?.details.message.get());
+        try std.testing.expect(!store.official.?.job.isBusy());
+    }
+    renderBoth(store);
+    _ = press(store, .{ .named = .esc });
+    // Readable again, the same app is still selected.
+    try dir.deleteDir(io, "status");
+    try dir.writeFile(io, .{ .sub_path = "status", .data = both });
+    shelf.tab = .installed;
+    store.focused(true);
+    try waitForOfficial(store);
+    try std.testing.expectEqual(2, shelf.of(.installed).len);
+    try std.testing.expectEqualStrings("radio", shelf.entries()[shelf.of(.installed)[shelf.selection().selected]].package);
+}
+
+/// Whether the box of a question reaches the last row of the screen, so that a part of it is cut off.
+fn boxReachesEdge(store: *const Store) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    const place = 2 * ((kit.height - 1) * kit.width + kit.width / 2);
+    const Frame = struct {
+        var bytes: [2 * kit.width * kit.height]u8 = undefined;
+    };
+    store.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    test_canvas.encodeRgb565(&Frame.bytes);
+    const last = Frame.bytes[place..][0..2].*;
+    test_canvas.clear(theme.tile);
+    test_canvas.encodeRgb565(&Frame.bytes);
+    return std.mem.eql(u8, &last, Frame.bytes[0..2]);
+}
+
+test "the longest question about an official app fits the screen" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const official = &store.official.?;
+    _ = press(store, .{ .named = .enter });
+    // The names are as long as they can be.
+    const long = "a-package-that-has-the-longest-name-that-any-of-them-could-have-";
+    const index = official.detailsIndex().?;
+    const entry: *official_catalogue.Entry = @constCast(&official.shelf.entries()[index]);
+    entry.title = long ++ long[0..32];
+    entry.package = long;
+    const catalogue = official.shelf.catalogue.?;
+    try catalogue.by_package.put(catalogue.arena.allocator(), long, @intCast(index));
+    official.details.package.set(long);
+    official.job.saw_change = true;
+    for ([_]usize{ 0, 1, 12 }) |count| for ([_]usize{ 1, 12 }) |apps| {
+        var names: apt.Names = .{ .count = count };
+        for (&names.list) |*name| name.set(long);
+        official.job.plan = .{ .packages = names, .apps = .{ .count = apps, .list = names.list } };
+        official.ask();
+        try std.testing.expect(official.details.confirming);
+        try std.testing.expect(!boxReachesEdge(store));
+        renderBoth(store);
+    };
 }
 
 /// As sudo does for apt: it refuses until the right password was given.
@@ -1539,7 +1934,7 @@ test "without the password nothing changes, and the details say why" {
     try std.testing.expect(!details.is_problem);
     try std.testing.expectEqual(0, try fake.workFiles());
     renderBoth(store);
-    _ = press(store, .{ .character = 'd' });
+    try pressRemove(store);
     _ = press(store, .{ .named = .enter });
     try waitForOfficial(store);
     try std.testing.expect(store.isAsking());
@@ -1555,7 +1950,7 @@ test "without the password nothing changes, and the details say why" {
     try std.testing.expect(details.is_problem);
     try std.testing.expectEqual(1, store.official.?.shelf.of(.updates).len);
     // The Store quits while it asks.
-    _ = press(store, .{ .character = 'd' });
+    try pressRemove(store);
     _ = press(store, .{ .named = .enter });
     try waitForOfficial(store);
     typeText(store, "sam");

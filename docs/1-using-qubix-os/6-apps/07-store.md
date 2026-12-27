@@ -48,7 +48,19 @@ meanwhile.
 1. Open the page of the app and press **D**.
 2. A question comes, and **Remove** is selected already. **Enter** removes the app, and Esc keeps it.
 
+For an official app, Store first asks the system what would go, which takes a few seconds. The question names the package. It also names the other apps in
+that package, and other packages that go with it because they need it. If you want to keep one of them, press Esc.
+
 You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
+
+### A Damaged App
+
+An app of Qubix's own kind is **damaged** when Home can't start it, for example after the battery ran out while it was copied. Home leaves it out. Store shows it under
+**Installed** with the word `Damaged`.
+
+1. Press **Tab** until the title is `Store / Qubix`, then **C** for **Installed**. Open the page of the app.
+2. Press **Enter** to repair it. Store installs it again. This works when the app is in the catalogue. Otherwise install it again the way you did before.
+3. Or press **D** to remove it. Its folder and files go too. If Store still has the version from before, that one comes back.
 
 ## If It Doesn't Work
 
@@ -61,7 +73,11 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 | `The address must start with https.` | The catalogue or the package has an address that anyone on the way could change. Nothing was installed. Ask the people behind the catalogue. |
 | `That folder isn't this app. Rename it.` | A folder with the name of the app is in `~/.local/share/qubix/apps`, but it holds something else. Store leaves it alone. Rename the folder in [Files](01-files.md), then try again. |
 | `Its app.conf is over 2,048 bytes.` | The package has a mistake. Nothing was installed. Tell the maker of the app. |
-| `It has changed, so it stays.` | The app was installed anew while the question showed. Nothing was removed. Press **D** again if you still want to remove it. |
+| `It has changed, so it stays.` | Something else installed, updated or removed the app after its page or the question showed it. Store did nothing. The page shows what is there now, so choose again. |
+| `It has changed. Remove ...?` | Other packages would go now than the first question said. Nothing was removed. Read the new question. |
+| `Another package would have to go.` | The app can't be installed beside another package. Store never removes one for that. Remove it yourself first if you don't need it. |
+| `apt wouldn't remove it.` | The system doesn't know the package as installed any more. Look at the page again. |
+| `Can't read the installed apps.` | Store doesn't know what is installed, so it installs and removes nothing. Leave Store and come back to try again. If it stays, start the device again. |
 | `Another Store is changing apps.` | Wait until the other Store has ended, then try again. |
 | `Too many old copies of it wait.` | Old copies of the app are in `~/.local/share/qubix/.qubix-store`, and Store doesn't know where they belong. Look at them, delete those you don't need, then try again. |
 | `The disk is full.` | Delete files you don't need. |
@@ -70,6 +86,7 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 ## Good to Know
 
 - **It opens** on the official catalogue the first time, and later on the one you had last.
+- **When you come back** to Store, it looks again at what is installed. The same app stays selected.
 - **Whom you trust:** Store compares each download with the checksum in the catalogue. That finds a damaged file. It doesn't say who made the app
   or that it is safe. The people behind the catalogue wrote both, so only use a catalogue that you trust.
 - **Another catalogue:** Store shows where it is from in the title and on the page of each app, and never calls it official.

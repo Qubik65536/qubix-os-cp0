@@ -38,3 +38,14 @@ pub fn describeLoading(problem: anyerror) []const u8 {
         else => describe(problem),
     };
 }
+
+/// The same for the list of what is installed.
+pub fn describeReading(problem: anyerror) []const u8 {
+    return switch (problem) {
+        error.NotDir => "The apps folder is a file.",
+        error.IsDir => "It isn't a file.",
+        error.StreamTooLong => "It is too large.",
+        error.AccessDenied, error.PermissionDenied => "Reading it isn't allowed.",
+        else => describe(problem),
+    };
+}

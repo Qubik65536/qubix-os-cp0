@@ -38,37 +38,42 @@ The comment at the top of [catalogue.zig](src/catalogue.zig) describes the index
 
 1. If the apps folder has a folder of that name without an `app.conf` of the same name, it is somebody else's. The Store stops there, before the download. The package goes into `.qubix-store`, a folder beside the apps folder.
 2. Its size and SHA-256 must match the index.
-3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home leaves out an app with more, and the program must be executable.
+3. It is unpacked there. Links, devices and paths with `..` are refused. The `app.conf` inside must have the name and version of the index and at most 2,048 bytes, as Home leaves out an app with more, and the program must be a file that isn't empty and may be run.
 4. A rename moves the folder into the apps folder. An old version moves out first, and comes back if the new one cannot move in.
 
-Removing an app first moves its folder into `.qubix-store` and then deletes it. When the question opens, the Store keeps the inodes of the folder and of its `app.conf`, and the time and a hash of `app.conf`. It compares them right before the move and again after it. If they differ, the app was installed anew, and it stays. Links inside are deleted and never followed, and a `.qubix-store` that is a link itself is refused.
+Removing an app first moves its folder into `.qubix-store` and then deletes it.
+
+For each app the Store keeps **which one it saw**: the inode of the folder, the inode, size and time of the `app.conf` and of the program, and a hash of the `app.conf`. An install or update carries what the page showed, which can be a free place, and a removal what the question was about. The Store compares it before the download, right before the move and again after it. If it differs, everything stays and the page shows what is there now. Links inside are deleted and never followed, and a `.qubix-store` that is a link itself is refused.
 
 `.qubix-store` serves every apps folder with the same parent. These rules keep one from harming another:
 
 - One Store at a time works there. It holds a **lock** on the folder, which the kernel removes when the program ends. Another Store then changes nothing and says so.
 - An app that moves out is called `old-<name>`, and the file `old-<name>.for` has the name of the apps folder that it came from. If that name is taken, a number follows, such as `old-<name>-2`.
-- After an interruption, `old-<name>` goes back to that apps folder if the app is missing there, and is deleted if the new version is there. Without its `.for`, or with that of another apps folder, it stays.
+- After an interruption, `old-<name>` goes back to that apps folder if the app is missing there, and is deleted if a [complete](../../docs/3-changing-qubix-os/3-system/15-how-apps-run.md#where-installed-apps-are) app is there. It waits while the app there is damaged. It is deleted once a new version is in place, and goes back when the damaged one is removed. Without its `.for`, or with that of another apps folder, it stays.
 - Downloads, `unpack-<name>` and `gone-<name>` are deleted. Home moves an app that it removes to `removed-<name>`. It holds the same lock, but an older Qubix OS took none, so that one is deleted only after ten minutes. Anything else stays.
 
 ### The Official Catalogue
 
 The registry is downloaded, read by a second task, and kept in a file, so the next start shows it at once. When it is older than an hour it is downloaded again. The addresses in `shelf.zig` are tried in turn. Characters that the fonts do not have are replaced or left out.
 
-What is installed comes from `/var/lib/dpkg/status`, the list of Debian's package manager. Versions are compared by Debian's rules, with an epoch before `:` and a revision after `-`.
+What is installed comes from `/var/lib/dpkg/status`, the list of Debian's package manager. Versions are compared by Debian's rules, with an epoch before `:` and a revision after `-`. It is read again each time the Store comes to the front. A missing file means that nothing is installed. When it can't be read, the tabs say so, and nothing is installed or removed.
 
 An install goes through these steps:
 
 1. The free space must be twice the size of the package and 16 MB more.
 2. The package is downloaded, and its size and SHA-256 are checked.
 3. `dpkg-deb -f <file> Package` must give the name that the registry has.
-4. This command runs:
+4. The installed version must still be the one that the page showed, or none.
+5. This command runs. `--no-remove` makes `apt` stop when another package would have to go:
 
 ```sh
-sudo -n LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install -y \
+sudo -n LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove \
     -o Dpkg::Options::=--force-confold -o APT::Status-Fd=1 <file>
 ```
 
-`sudo -n` never asks. If it wants a password, the prompt of the kit asks and the command runs again. `Status-Fd` makes `apt` report its progress in lines that the Store reads from a log file. `apt` has a process group of its own and holds a **lock** on the log, a mark that the kernel removes when it ends. So it goes on when the Store closes, and the next start deletes only the files of jobs without a lock. Removing uses `apt-get remove -y <name>` in the same way.
+`sudo -n` never asks. If it wants a password, the prompt of the kit asks and the command runs again. `Status-Fd` makes `apt` report its progress in lines that the Store reads from a log file. `apt` has a process group of its own and holds a **lock** on the log, a mark that the kernel removes when it ends. So it goes on when the Store closes, and the next start deletes only the files of jobs without a lock.
+
+Removing uses `apt-get remove -y <name>` in the same way, but that also removes the packages that need this one. So `LC_ALL=C apt-get -s remove <name>` says first what would go. The question names that, with the desktop entries that dpkg lists for the package. The same runs again right before `apt`, also after the password. When a package, a version or an entry differs, nothing goes and the question comes again.
 
 ## Files and Settings
 

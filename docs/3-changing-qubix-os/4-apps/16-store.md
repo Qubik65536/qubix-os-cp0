@@ -23,6 +23,8 @@ The apps in these pictures are invented.
   in the background, from a second address if need be. If that fails, the old list stays and a notice says how old it is.
 - **Before it asks for the password,** the Store looks for free space, downloads the package, and checks its size, its checksum, and that it is
   the package that the catalogue names.
+- **What is installed** is read again each time the Store comes to the front, however new the catalogue is. A list that can't be read says so and isn't empty.
+- **A damaged app** in the apps folder has the mark `Damaged`. It isn't [complete](../3-system/15-how-apps-run.md#where-installed-apps-are), so Home leaves it out. Enter installs it again if the catalogue has it, and D removes it.
 - A package of Qubix's catalogue with an unsafe path, a link, no program that can run, or an `app.conf` of more than 2,048 bytes is refused.
 - On a computer, and in the emulator also on Linux, the Store only shows the official catalogue. It starts neither `sudo` nor `apt`.
 - **Another catalogue** than the built-in ones has its address in the title and on the page of each app. A result of the search says `Custom` in place of `Official`.
@@ -42,7 +44,10 @@ The apps in these pictures are invented.
 | The Store shows the address of any catalogue that was named by a setting. | A setting can come from anywhere, and the word official is a promise. |
 | The guide says that the checksum only shows a damaged file. | Nobody signs the apps, and the user should know whom they trust. |
 | A folder that isn't the app of its name is never moved or deleted. The Store says so before the download. Deleting follows no links. | It is somebody's own work, and there is no way back. |
-| Removing takes only the app that was there when the question opened. If it was installed anew, it stays. | You agreed to remove what you saw. |
+| Installing, updating and removing touch only what the page or the question showed. If it was installed anew, or a free place isn't free any more, nothing happens and the page shows what is there now. | You agreed to what you saw. |
+| Installing and updating never remove another package. `apt` stops instead. | Nobody asked you about that package. |
+| The question about an official app names its package, the other apps in it, and the packages that go with it. When that differs at the moment of removing, it asks again. | You should know all that you lose. |
+| A damaged app never replaces an old version that waits. That one goes only once a complete app is in place, and comes back when the damaged one is removed. | It may be the last version that works. |
 | After an interruption, an old version goes back only to the apps folder that it came from. One of unknown origin stays. | A copy too many does no harm, but a wrong or lost app does. |
 | Only one Store at a time changes the apps folder. | Otherwise one would clear away the download of the other. |
 | **Remove** is selected in the question before an app is removed. | Esc keeps the app. |
@@ -64,7 +69,7 @@ The [README of the app](../../../apps/store/README.md) says how it works: the tw
 
 - It was tested **headless**, without a screen, with folders that aren't apps and with links in the apps folder, with a stand-in for `apt` and a local web server, and with the real `apt` in a container with Debian.
 - **On the device, on Dec 22, 2026,** these were tested: the password prompt, Esc, a wrong password, installing and removing.
-- Updating an official app **hasn't been tried there**.
+- Updating an official app **hasn't been tried there**. Nor has a package whose removal takes others along, which was tested with stand-ins for `apt` and `dpkg` only.
 
 ## Ideas
 

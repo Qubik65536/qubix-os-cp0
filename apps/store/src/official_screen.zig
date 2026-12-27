@@ -27,6 +27,15 @@ const tab_count = std.meta.fieldNames(Tab).len;
 const tick_ms = 50;
 /// How long the notice stays that the list could not be refreshed.
 const notice_ms = 4000;
+/// Characters of the names of what goes that the question has room for.
+const names_room = 36;
+/// Characters of the title and of the package that it has room for.
+const question_title_room = 28;
+const package_room = 36;
+/// A longer question may not fit the screen, so its names get less room.
+const question_room = 200;
+/// What the lists and the details say while nobody knows what is installed.
+pub const unknown_apps = "Can't read the installed apps.";
 
 fn isLetter(event: kit.KeyEvent, letter: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == letter;
@@ -74,6 +83,40 @@ fn describe(out: *std.Io.Writer, shelf: *const shelves.Shelf, entry: *const offi
     if (entry.description.len > 0) try out.print("\n\n{s}", .{entry.description});
 }
 
+/// Room for the longest question, whose names are cut.
+const max_question = 480;
+
+/// Writes the names of what goes, as many as fit, and says when there are more.
+fn printNames(out: *std.Io.Writer, names: *const apt.Names, room: usize) !void {
+    var used: usize = 0;
+    var shown: usize = 0;
+    for (names.list[0..@min(names.count, names.list.len)]) |*name| {
+        // The first one is cut rather than left out.
+        if (shown > 0 and used + name.length + 2 > room) break;
+        try out.print("{s}{s}", .{ if (shown > 0) ", " else "", kit.utf8.cut(name.get(), room) });
+        used += (if (shown > 0) @as(usize, 2) else 0) + name.length;
+        shown += 1;
+    }
+    if (shown < names.count) try out.print(" and {d} more", .{names.count - shown});
+}
+
+/// Writes the question before removing. `room` is that for the names of each kind.
+fn writeQuestion(buffer: *[max_question]u8, opening: []const u8, title: []const u8, package: []const u8, plan: *const apt.Plan, room: usize) []const u8 {
+    var out: std.Io.Writer = .fixed(buffer);
+    out.print("{s}Remove {s}? The package is {s}.", .{ opening, title, package }) catch unreachable;
+    if (plan.apps.count > 1) {
+        out.print(" It has {d} apps: ", .{plan.apps.count}) catch unreachable;
+        printNames(&out, &plan.apps, room) catch unreachable;
+        out.writeByte('.') catch unreachable;
+    }
+    if (plan.packages.count > 0) {
+        out.print(" {d} more {s} with it: ", .{ plan.packages.count, if (plan.packages.count == 1) "package goes" else "packages go" }) catch unreachable;
+        printNames(&out, &plan.packages, room) catch unreachable;
+        out.writeByte('.') catch unreachable;
+    }
+    return out.buffered();
+}
+
 /// The app on the details screen, and what happened to it.
 const Details = struct {
     package: Text(debian.max_name) = .{},
@@ -82,7 +125,9 @@ const Details = struct {
     confirming: bool = false,
     /// The question before removing, while confirming. Remove starts selected.
     question: kit.Confirmation = undefined,
-    question_text: [160]u8 = undefined,
+    question_text: [max_question]u8 = undefined,
+    /// What goes with it, as the question says.
+    plan: apt.Plan = .{},
     /// How the last action ended, and a second line about it.
     message: Text(48) = .{},
     note: Text(160) = .{},
@@ -114,6 +159,7 @@ pub const Official = struct {
 
     pub fn start(self: *Official, io: std.Io, options: Options) void {
         self.* = .{ .io = io, .options = options };
+        self.options.tools.dpkg_status = options.shelf.dpkg_status;
         // What an earlier start left, such as a download that the battery cut short.
         if (options.work_folder) |path| apt.sweepAt(io, path);
         self.shelf.start(io, options.shelf);
@@ -131,7 +177,7 @@ pub const Official = struct {
     }
 
     /// The app on the details screen, or null when a new catalogue no longer has it.
-    fn detailsIndex(self: *const Official) ?usize {
+    pub fn detailsIndex(self: *const Official) ?usize {
         return (self.shelf.catalogue orelse return null).find(self.details.package.get());
     }
 
@@ -178,9 +224,29 @@ pub const Official = struct {
             },
             .failed => self.say(job.message.get(), job.note.get(), true),
             .cancelled => self.say("Cancelled.", "Nothing changed.", false),
+            .planned => self.ask(),
             else => return,
         }
         job.phase = .idle;
+    }
+
+    /// Asks before removing, now that it is known what goes. The job saw a change when an earlier question said something else.
+    pub fn ask(self: *Official) void {
+        const details = &self.details;
+        const index = self.detailsIndex() orelse return;
+        if (self.shelf.status(index) == .install) return self.say(reasons.describe(error.NotInstalled), "", true);
+        details.plan = self.job.plan;
+        const plan = &details.plan;
+        var name: [160]u8 = undefined;
+        // The title of the screen has the whole name.
+        var package: [160]u8 = undefined;
+        const title = kit.fit(self.entryOf(index).title, question_title_room, .{}, &name);
+        const package_name = kit.fit(details.package.get(), package_room, .{}, &package);
+        const opening = if (self.job.saw_change) "It has changed. " else "";
+        var question = writeQuestion(&details.question_text, opening, title, package_name, plan, names_room);
+        if (question.len > question_room) question = writeQuestion(&details.question_text, opening, title, package_name, plan, names_room / 2);
+        details.question = .init(.{ .message = question, .confirm_label = "Remove", .cancel_label = "Keep", .default_choice = .confirm });
+        details.confirming = true;
     }
 
     /// Asks for the password once sudo wants it for apt.
@@ -213,7 +279,7 @@ pub const Official = struct {
     fn followJob(self: *Official) void {
         if (self.job.phase == .locked and !self.password.isOpen()) self.askPassword(null);
         if (self.job.isBusy() or self.job.phase == .idle) return;
-        if (!self.settling and self.job.has_run) {
+        if (!self.settling and (self.job.has_run or self.job.saw_change)) {
             self.shelf.rescan();
             self.settling = true;
         }
@@ -223,6 +289,16 @@ pub const Official = struct {
     /// The Store is back in front, perhaps after days, or with a network it didn't have.
     pub fn returned(self: *Official) void {
         self.shelf.refresh();
+        // Another program may have installed or removed something, however new the catalogue is. After apt it is read anyway.
+        if (self.job.phase != .running) self.shelf.rescan();
+    }
+
+    /// Takes the question back when its app is gone.
+    fn checkQuestion(self: *Official) void {
+        if (!self.details.confirming or self.shelf.unknown() != null) return;
+        if (self.detailsIndex()) |index| if (self.shelf.status(index) != .install) return;
+        self.details.confirming = false;
+        self.say(reasons.describe(error.NotInstalled), "", true);
     }
 
     /// Time has passed. Returns true when the lists may have changed.
@@ -232,6 +308,7 @@ pub const Official = struct {
         if (event == .changed) {
             // Its text may have changed too.
             if (self.detailsIndex()) |index| self.setPage(index);
+            self.checkQuestion();
         }
         if (event == .failed and self.shelf.catalogue != null) self.notice_left_ms = notice_ms;
         if (self.password.tick(elapsed_ms) == .allowed) self.job.unlock();
@@ -240,24 +317,31 @@ pub const Official = struct {
         return event == .changed;
     }
 
-    /// Installs or updates the app on screen.
+    /// Whether nobody knows what is installed. Then nothing is installed or removed, and the list is read again.
+    fn isUnknown(self: *Official) bool {
+        const problem = self.shelf.unknown() orelse return false;
+        self.say(unknown_apps, reasons.describeReading(problem), true);
+        self.shelf.rescan();
+        return true;
+    }
+
+    /// Installs or updates the app on screen, while the installed version is the one that shows.
     fn act(self: *Official) void {
         const index = self.detailsIndex() orelse return;
+        if (self.isUnknown()) return;
         const status = self.shelf.status(index);
         if (status == .installed) return;
-        self.job.begin(self.io, self.options.tools, self.options.work_folder, self.entryOf(index), if (status == .update) .update else .install);
+        self.job.begin(self.io, self.options.tools, self.options.work_folder, self.entryOf(index), if (status == .update) .update else .install, self.shelf.installedVersion(index));
         self.followJob();
     }
 
+    /// Finds out first what would go with the app. Then the question names it.
     fn askToRemove(self: *Official) void {
         const index = self.detailsIndex() orelse return;
-        if (self.shelf.status(index) == .install) return;
-        const details = &self.details;
-        // The text has room for the longest title.
-        const question = std.fmt.bufPrint(&details.question_text, "Remove {s} from this device?", .{self.entryOf(index).title}) catch unreachable;
-        details.question = .init(.{ .message = question, .confirm_label = "Remove", .cancel_label = "Keep", .default_choice = .confirm });
-        details.confirming = true;
+        if (self.isUnknown() or self.shelf.status(index) == .install) return;
         self.say("", "", false);
+        self.job.beginLook(self.io, self.options.tools, self.details.package.get());
+        self.followJob();
     }
 
     /// Enter gives the selected answer, Esc keeps the app.
@@ -267,7 +351,7 @@ pub const Official = struct {
             .cancelled => self.details.confirming = false,
             .confirmed => {
                 self.details.confirming = false;
-                self.job.beginRemove(self.io, self.options.tools, self.options.work_folder, self.details.package.get());
+                self.job.beginRemove(self.io, self.options.tools, self.options.work_folder, self.details.package.get(), self.details.plan);
                 self.followJob();
             },
         }
@@ -393,8 +477,9 @@ pub const Official = struct {
         return ui.listWindow(state, rows_[0..shown.len], items.len, .{ .scroll_bar = true });
     }
 
-    fn emptyMessage(self: *const Official) [2][]const u8 {
+    pub fn emptyMessage(self: *const Official) [2][]const u8 {
         const shelf = &self.shelf;
+        if (shelf.tab != .browse) if (shelf.unknown()) |problem| return .{ unknown_apps, reasons.describeReading(problem) };
         if (shelf.catalogue == null) {
             if (shelf.isBusy()) return .{ "Loading the Catalogue...", "" };
             return .{ "Can't read the catalogue.", reasons.describeLoading(shelf.problem orelse error.FileNotFound) };
@@ -428,6 +513,7 @@ pub const Official = struct {
 
     fn versionLine(self: *const Official, ui: *kit.Ui, index: usize) []const u8 {
         const listed = self.entryOf(index).version;
+        if (self.shelf.unknown() != null) return ui.print("Version {s}", .{listed});
         const current = self.shelf.installedVersion(index) orelse return ui.print("Version {s}", .{listed});
         return if (self.shelf.status(index) == .update) ui.print("{s}, Update to {s}", .{ current, listed }) else ui.print("Version {s}, Installed", .{current});
     }
@@ -438,7 +524,7 @@ pub const Official = struct {
         if (self.isWorking()) {
             const caption = switch (self.job.phase) {
                 .downloading => ui.print("Downloading {d}%", .{percent}),
-                .checking => "Checking the Package",
+                .looking, .checking => if (self.job.kind == .remove) "Checking What Goes with It" else "Checking the Package",
                 .locked => "Waiting for Your Password",
                 .running => ui.print("{s} {d}%. It can't stop now.", .{ if (self.job.progress.is_fetching) "Fetched" else if (self.job.kind == .remove) "Removed" else "Installed", percent }),
                 else => "Finishing",
@@ -495,7 +581,8 @@ pub const Official = struct {
         return switch (self.shelf.status(index)) {
             .install => &.{ .{ .key = "Ent", .action = "Install" }, .{ .key = "Esc", .action = "Back" } },
             .update => &.{ .{ .key = "Ent", .action = "Update" }, .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
-            .installed => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
+            // Only Qubix's own apps are looked at for damage. dpkg keeps the packages whole.
+            .installed, .damaged => &.{ .{ .key = "D", .action = "Remove" }, .{ .key = "Esc", .action = "Back" } },
         };
     }
 

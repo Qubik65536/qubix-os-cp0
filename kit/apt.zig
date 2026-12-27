@@ -71,9 +71,13 @@ pub const Arguments = struct {
 /// apt reports its progress on its standard output, which sudo leaves open.
 const status_option = [_][]const u8{ "-o", "APT::Status-Fd=1" };
 
-/// Installs a package file, or updates to it, and keeps the settings files that the user changed.
+/// Nobody was asked about another package. So apt stops when one would have to go, by what it finds at that moment.
+const keeps_others = "--no-remove";
+
+/// Installs a package file, or updates to it, and what it needs. It keeps the settings files that the user changed, and every other
+/// package.
 pub fn installArguments(apt: []const []const u8, path: []const u8) Arguments {
-    return .init(&.{ apt, &.{ "install", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{path} });
+    return .init(&.{ apt, &.{ "install", "-y", keeps_others, "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{path} });
 }
 
 /// Fetches the lists of packages again. Without this option apt says that all is well when it could
@@ -82,17 +86,18 @@ pub fn updateArguments(apt: []const []const u8) Arguments {
     return .init(&.{ apt, &.{ "update", "-o", "APT::Update::Error-Mode=any" }, &status_option });
 }
 
-/// Installs the newer versions of what is installed, and keeps the settings files that the user changed.
+/// Installs the newer versions of what is installed. It keeps the settings files that the user changed, and every package.
 pub fn upgradeArguments(apt: []const []const u8) Arguments {
-    return .init(&.{ apt, &.{ "upgrade", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option });
+    return .init(&.{ apt, &.{ "upgrade", "-y", keeps_others, "-o", "Dpkg::Options::=--force-confold" }, &status_option });
 }
 
-/// Installs the newer version of one package that is installed, and what that needs.
+/// Installs the newer version of one package that is installed, and what that needs. It keeps every other package.
 pub fn upgradeOneArguments(apt: []const []const u8, name: []const u8) Arguments {
-    return .init(&.{ apt, &.{ "install", "--only-upgrade", "-y", "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{name} });
+    return .init(&.{ apt, &.{ "install", "--only-upgrade", "-y", keeps_others, "-o", "Dpkg::Options::=--force-confold" }, &status_option, &.{name} });
 }
 
-/// Removes an installed package. Its settings files stay.
+/// Removes an installed package. Its settings files stay. Packages that need it go too, and apt has no option against that: ask it
+/// with -s right before, and compare.
 pub fn removeArguments(apt: []const []const u8, name: []const u8) Arguments {
     return .init(&.{ apt, &.{ "remove", "-y" }, &status_option, &.{name} });
 }
@@ -139,6 +144,7 @@ pub fn reasonIn(log: []const u8) anyerror {
     if (hasAny(log, &.{"dpkg was interrupted"})) return error.AptInterrupted;
     if (hasAny(log, &.{"does not match system"})) return error.WrongArchitecture;
     if (hasAny(log, &.{ "Failed to fetch", "Unable to fetch", "index files failed to download", "Temporary failure resolving", "Could not resolve", "Could not connect" })) return error.CantFetch;
+    if (hasAny(log, &.{"remove is disabled"})) return error.OthersInTheWay;
     if (hasAny(log, &.{ "unmet dependencies", "held broken packages", "Unable to correct problems", "dependency problems" })) return error.BrokenDependencies;
     return error.AptFailed;
 }
@@ -171,6 +177,7 @@ pub fn describe(problem: anyerror) ?Reason {
         error.WrongArchitecture => .{ .message = "The package isn't for this device." },
         error.CantFetch => .{ .message = "Can't fetch the packages it needs.", .note = "Check the network, then try again." },
         error.BrokenDependencies => .{ .message = "Packages it needs can't be installed.", .note = "apt can't find them, or they clash." },
+        error.OthersInTheWay => .{ .message = "Another package would have to go." },
         error.AptFailed => .{ .message = "apt failed.", .note = "" },
         else => null,
     };
@@ -265,9 +272,15 @@ const testing = std.testing;
 
 test "the commands are lists of arguments, with root in one place" {
     const install = installArguments(&program, "/work/job-1.deb");
-    const expected = [_][]const u8{ "sudo", "-n", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "/work/job-1.deb" };
+    const expected = [_][]const u8{ "sudo", "-n", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-remove", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "/work/job-1.deb" };
     try testing.expectEqual(expected.len, install.count);
     for (expected, install.slice()) |left, right| try testing.expectEqualStrings(left, right);
+    // Nothing that installs may remove a package on the way. apt refuses instead.
+    for ([_]Arguments{ install, upgradeArguments(&program), upgradeOneArguments(&program, "pocket-dice") }) |arguments| {
+        for (arguments.slice()) |argument| {
+            if (std.mem.eql(u8, argument, "--no-remove")) break;
+        } else return error.TestUnexpectedResult;
+    }
     const remove = removeArguments(&program, "pocket-dice");
     try testing.expectEqualStrings("remove", remove.slice()[5]);
     try testing.expectEqualStrings("pocket-dice", remove.slice()[remove.count - 1]);
@@ -320,13 +333,14 @@ test "apt's errors in plain words" {
         .{ "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", error.CantFetch },
         .{ "The following packages have unmet dependencies:\n dice : Depends: libdice1 but it is not installable\nE: Unable to correct problems, you have held broken packages.\n", error.BrokenDependencies },
         .{ "dpkg: error processing archive x.deb (--unpack):\n package architecture (arm64) does not match system (armhf)\n", error.WrongArchitecture },
+        .{ "The following packages will be REMOVED:\n  viewer\nE: Packages need to be removed but remove is disabled.\n", error.OthersInTheWay },
         .{ "E: Something new\n", error.AptFailed },
         .{ "", error.AptFailed },
     };
     for (cases) |case| {
         try testing.expectEqual(case[1], reasonIn(case[0]));
     }
-    for ([_]anyerror{ error.NoApt, error.NoRoot, error.AptBusy, error.NoSpaceLeft, error.AccessDenied, error.AptInterrupted, error.WrongArchitecture, error.CantFetch, error.BrokenDependencies, error.AptFailed }) |problem| {
+    for ([_]anyerror{ error.NoApt, error.NoRoot, error.AptBusy, error.NoSpaceLeft, error.AccessDenied, error.AptInterrupted, error.WrongArchitecture, error.CantFetch, error.BrokenDependencies, error.OthersInTheWay, error.AptFailed }) |problem| {
         const reason = describe(problem).?;
         // A line across the screen.
         try testing.expect(reason.message.len <= 38 and reason.note.len <= 38);

@@ -30,19 +30,22 @@ pub const Status = enum {
     install,
     installed,
     update,
+    /// It is in the apps folder, and Home can't start it.
+    damaged,
 
     pub fn label(self: Status) []const u8 {
         return switch (self) {
             .install => "Install",
             .installed => "Installed",
             .update => "Update",
+            .damaged => "Damaged",
         };
     }
 
     /// The colour that marks it in a list.
     pub fn color(self: Status) kit.Role {
         return switch (self) {
-            .update => .highlight,
+            .update, .damaged => .highlight,
             .install => .name,
             .installed => .text,
         };
@@ -62,6 +65,7 @@ pub const View = struct {
 
     pub fn status(self: View, item: Item) Status {
         const app = item.app orelse return .install;
+        if (self.installed.apps[app].is_damaged) return .damaged;
         const entry = item.entry orelse return .installed;
         const current = self.installed.apps[app].version.get();
         // An app with no version, as ./qubix installs it, is never replaced by surprise.
@@ -203,6 +207,17 @@ test "the lists and the count of updates agree with the apps folder" {
     try std.testing.expectEqual(Status.install, view.status(lists.of(.browse)[0]));
     try std.testing.expectEqual(Status.installed, view.status(lists.of(.browse)[2]));
     try std.testing.expectEqual(Status.installed, view.status(lists.of(.installed)[2]));
+}
+
+test "a damaged app is neither installed nor an update" {
+    const catalogue = try Catalogue.parse(test_index);
+    var installed = testInstalled(&.{ .{ "pocket-timer", "1.0.0" }, .{ "christmas-tree", "" } });
+    for (installed.apps[0..2]) |*app| app.is_damaged = true;
+    const view: View = .{ .catalogue = &catalogue, .installed = &installed };
+    const lists: Lists = .build(view);
+    try std.testing.expectEqual(0, lists.of(.updates).len);
+    try std.testing.expectEqual(2, lists.of(.installed).len);
+    for (lists.of(.installed)) |item| try std.testing.expectEqual(Status.damaged, view.status(item));
 }
 
 test "a share code ranks first, then a name that starts with the query" {

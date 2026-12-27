@@ -47,6 +47,8 @@ pub const Options = struct {
 const Versions = struct {
     arena: std.heap.ArenaAllocator = .init(gpa),
     list: []const ?[]const u8 = &.{},
+    /// Why dpkg's list couldn't be read. Nothing is known then, which isn't the same as nothing installed.
+    problem: ?anyerror = null,
 
     /// Without a dpkg, as on a computer, nothing is installed.
     fn read(io: std.Io, path: []const u8, catalogue: *const Catalogue) !Versions {
@@ -58,6 +60,7 @@ const Versions = struct {
         versions.list = list;
         const status = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_status)) catch |err| {
             std.log.info("can't read {s}: {t}", .{ path, err });
+            if (err != error.FileNotFound) versions.problem = err;
             return versions;
         };
         defer gpa.free(status);
@@ -237,7 +240,14 @@ pub const Shelf = struct {
         return if (debian.isNewer(self.entries()[index].version, current)) .update else .installed;
     }
 
+    /// Why it isn't known what is installed, or null when it is.
+    pub fn unknown(self: *const Shelf) ?anyerror {
+        return if (self.catalogue == null) null else self.versions.problem;
+    }
+
+    /// The apps of a tab. Nobody knows those of the last two while dpkg's list can't be read.
     pub fn of(self: *const Shelf, tab: Tab) []const u16 {
+        if (tab != .browse and self.versions.problem != null) return &.{};
         const indexes = &self.shown[@backingInt(tab)];
         return indexes.list[0..indexes.count];
     }
@@ -265,6 +275,28 @@ pub const Shelf = struct {
             if (current == .update) self.shown[@backingInt(Tab.updates)].add(index);
         }
         for (&self.selections, &self.shown) |*state, *indexes| state.clamp(indexes.count);
+    }
+
+    /// Takes what is installed now, for the same catalogue. The selected apps stay selected, wherever they are now. When it
+    /// couldn't be read, the versions from before stay for the next time.
+    fn follow(self: *Shelf, new: Versions) void {
+        var versions = new;
+        if (versions.problem) |problem| {
+            versions.deinit();
+            self.versions.problem = problem;
+            return;
+        }
+        var selected: [tab_count]?u16 = @splat(null);
+        for (&selected, self.shown, self.selections) |*index, indexes, state| {
+            if (state.selected < indexes.count) index.* = indexes.list[state.selected];
+        }
+        self.versions.deinit();
+        self.versions = versions;
+        self.rebuild();
+        for (selected, std.enums.values(Tab), &self.selections) |index, tab, *state| {
+            state.selected = std.mem.indexOfScalar(u16, self.of(tab), index orelse continue) orelse continue;
+            state.clamp(self.of(tab).len);
+        }
     }
 
     /// Shows the apps of a category, from its first.
@@ -372,7 +404,7 @@ pub const Shelf = struct {
         _ = self.download();
     }
 
-    /// Reads what is installed again, after apt changed it.
+    /// Reads what is installed again, after apt changed it, or another program may have.
     pub fn rescan(self: *Shelf) void {
         self.wants_installed = self.catalogue != null;
     }
@@ -389,11 +421,7 @@ pub const Shelf = struct {
         if (work == .download) self.freeBuffer();
         if (task.result) {
             self.problem = null;
-            if (task.catalogue) |new| self.adopt(new, task.versions, task.fetched) else {
-                self.versions.deinit();
-                self.versions = task.versions;
-                self.rebuild();
-            }
+            if (task.catalogue) |new| self.adopt(new, task.versions, task.fetched) else self.follow(task.versions);
             if (work == .file) self.refresh();
             return .changed;
         } else |err| switch (work) {

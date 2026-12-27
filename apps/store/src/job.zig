@@ -40,6 +40,8 @@ pub const Job = struct {
     received: u64 = 0,
     hasher: package.Sha256 = .init(.{}),
     folders: ?Folders = null,
+    /// The app that the page showed in the apps folder, or null for a free place. Nothing else is replaced.
+    seen: ?installed_apps.Seen = null,
     parent: ?std.Io.Dir = null,
     /// The work folder is this job's from the download until the app has moved in.
     work: ?installed_apps.Work = null,
@@ -95,7 +97,7 @@ pub const Job = struct {
     fn open(self: *Job, source: sources.Source, entry: *const catalogues.Entry) !void {
         const folders = self.folders orelse return error.NoAppsFolder;
         self.work = try folders.prepare();
-        try folders.checkFree(self.name.get());
+        try folders.check(self.name.get(), self.seen);
         self.parent = try folders.openParent();
         var path_buffer: [160]u8 = undefined;
         const download_path = installed_apps.downloadPath(self.name.get(), &path_buffer);
@@ -112,8 +114,8 @@ pub const Job = struct {
         }
     }
 
-    /// Starts installing or updating an app from the catalogue.
-    pub fn begin(self: *Job, io: std.Io, folders: ?Folders, source: sources.Source, entry: *const catalogues.Entry, kind: Kind) void {
+    /// Starts installing or updating an app from the catalogue, in place of what the page showed.
+    pub fn begin(self: *Job, io: std.Io, folders: ?Folders, source: sources.Source, entry: *const catalogues.Entry, kind: Kind, seen: ?installed_apps.Seen) void {
         if (self.isBusy()) return;
         self.* = .{
             .io = io,
@@ -124,6 +126,7 @@ pub const Job = struct {
             .size = entry.size,
             .sha256 = entry.sha256,
             .folders = folders,
+            .seen = seen,
         };
         self.open(source, entry) catch |err| self.fail(err);
     }
@@ -162,7 +165,7 @@ pub const Job = struct {
         var buffer: [4096]u8 = undefined;
         var reader = self.to.?.reader(self.io, &buffer);
         try package.unpack(self.io, &reader.interface, folder, .{ .name = self.name.get(), .version = self.version.get() });
-        try self.folders.?.commit(self.work.?, self.name.get());
+        try self.folders.?.commit(self.work.?, self.name.get(), self.seen);
     }
 
     /// One step. The app calls it on each tick while the job is busy.

@@ -33,13 +33,29 @@ const removal_ns = 10 * std.time.ns_per_min;
 /// The name of an entry in the work folder.
 const Entry = Text(old_start.len + catalogues.max_name + "-9".len + place_ending.len);
 
+/// What a file of an app was when the Store read it.
+const Part = struct {
+    inode: std.Io.File.INode,
+    size: u64,
+    modified: i96,
+
+    fn of(stat: std.Io.File.Stat) Part {
+        return .{ .inode = stat.inode, .size = stat.size, .modified = stat.mtime.nanoseconds };
+    }
+};
+
 /// Which app a folder had when the Store read it. An app that was installed anew differs, also when
 /// it has the same version.
 pub const Seen = struct {
     folder: std.Io.File.INode,
-    conf: std.Io.File.INode,
-    modified: i96,
-    hash: u64,
+    conf: Part,
+    conf_hash: u64,
+    /// Null when nothing lies where the program should be.
+    program: ?Part,
+
+    fn isSame(self: Seen, other: Seen) bool {
+        return std.meta.eql(self, other);
+    }
 };
 
 pub const App = struct {
@@ -49,6 +65,8 @@ pub const App = struct {
     /// Empty when its app.conf doesn't say, as for an app that ./qubix installed.
     version: Text(versions.max_length) = .{},
     icon: ?kit.IconBitmap = null,
+    /// Home can't start it: its app.conf is too long, or it has no program that runs.
+    is_damaged: bool = false,
     /// Null for a picture, which has no folder.
     seen: ?Seen = null,
 };
@@ -105,12 +123,23 @@ fn exists(io: std.Io, folder: std.Io.Dir, name: []const u8) bool {
 }
 
 /// What has the name of an app in the apps folder.
-const Occupant = enum {
+const Occupant = union(enum) {
     nothing,
     /// The app, which the Store may replace and delete.
-    app,
+    app: Seen,
+    /// The app, but Home can't start it. It never counts as a newer version of one that works.
+    damaged: Seen,
     /// Someone's own folder, a link or a file. The Store leaves it alone.
     other,
+
+    /// Fails unless it is what the user saw: this app, or null for a free place.
+    fn expect(self: Occupant, seen: ?Seen) !void {
+        switch (self) {
+            .nothing => if (seen != null) return error.Changed,
+            .app, .damaged => |found| if (!found.isSame(seen orelse return error.Changed)) return error.Changed,
+            .other => return error.FolderInTheWay,
+        }
+    }
 };
 
 /// Whether an app.conf is that of the app with this name.
@@ -118,33 +147,43 @@ fn isOf(conf: []const u8, name: []const u8) bool {
     return std.mem.eql(u8, package.confValue(conf, "name") orelse return false, name);
 }
 
-/// An app.conf as Home reads it, but without a line that is cut. A link isn't followed, as the folder
-/// would then be someone's own.
-fn readConf(io: std.Io, folder: std.Io.Dir, buffer: *[package.max_conf + 1]u8) !struct { text: []const u8, seen: Seen } {
-    const stat = try folder.statFile(io, "app.conf", .{ .follow_symlinks = false });
-    if (stat.kind != .file) return error.NoAppConf;
-    const all = try folder.readFile(io, "app.conf", buffer);
-    const text = if (all.len <= package.max_conf) all else all[0 .. std.mem.findScalarLast(u8, all, '\n') orelse 0];
-    return .{ .text = text, .seen = .{
-        .folder = (try folder.stat(io)).inode,
-        .conf = stat.inode,
-        .modified = stat.mtime.nanoseconds,
-        .hash = std.hash.Wyhash.hash(0, all),
-    } };
-}
+/// An app in its folder.
+const Reading = struct {
+    /// Its app.conf. The line that is cut is left out of one that is too long.
+    conf: []const u8,
+    is_damaged: bool,
+    seen: Seen,
+
+    /// No link is followed, as the folder would then be someone's own.
+    fn of(io: std.Io, folder: std.Io.Dir, buffer: *[package.max_conf + 1]u8) !Reading {
+        const stat = try folder.statFile(io, "app.conf", .{ .follow_symlinks = false });
+        if (stat.kind != .file) return error.NoAppConf;
+        const all = try folder.readFile(io, "app.conf", buffer);
+        const is_long = all.len > package.max_conf;
+        const program = try package.programIn(io, folder);
+        return .{
+            .conf = if (is_long) all[0 .. std.mem.findScalarLast(u8, all, '\n') orelse 0] else all,
+            .is_damaged = is_long or program == null or !package.canStart(program.?),
+            .seen = .{
+                .folder = (try folder.stat(io)).inode,
+                .conf = .of(stat),
+                .conf_hash = std.hash.Wyhash.hash(0, all),
+                .program = if (program) |found| .of(found) else null,
+            },
+        };
+    }
+};
 
 /// What has the name of an app at a path. No link is followed, so a link to an app is someone's own.
-/// Fails with error.Changed when it is that app, but not the one that was seen.
-fn occupantAt(io: std.Io, parent: std.Io.Dir, path: []const u8, name: []const u8, seen: ?Seen) !Occupant {
+fn occupantAt(io: std.Io, parent: std.Io.Dir, path: []const u8, name: []const u8) !Occupant {
     const found = parent.statFile(io, path, .{ .follow_symlinks = false }) catch |err| return if (err == error.FileNotFound) .nothing else err;
     if (found.kind != .directory) return .other;
     var folder = try parent.openDir(io, path, .{ .follow_symlinks = false });
     defer folder.close(io);
     var buffer: [package.max_conf + 1]u8 = undefined;
-    const conf = readConf(io, folder, &buffer) catch return .other;
-    if (!isOf(conf.text, name)) return .other;
-    if (seen) |known| if (!std.meta.eql(known, conf.seen)) return error.Changed;
-    return .app;
+    const found_app = Reading.of(io, folder, &buffer) catch return .other;
+    if (!isOf(found_app.conf, name)) return .other;
+    return if (found_app.is_damaged) .{ .damaged = found_app.seen } else .{ .app = found_app.seen };
 }
 
 /// The work folder while one Store holds it. What an interruption left there is then nobody's.
@@ -203,23 +242,23 @@ pub const Folders = struct {
     /// What has the name of an app now.
     fn occupantIn(self: Folders, parent: std.Io.Dir, name: []const u8) !Occupant {
         var path: [max_path]u8 = undefined;
-        return occupantAt(self.io, parent, self.appPath(name, &path), name, null);
+        return occupantAt(self.io, parent, self.appPath(name, &path), name);
     }
 
-    /// Fails when an app can't go into the apps folder, because something else has its name.
-    pub fn checkFree(self: Folders, name: []const u8) !void {
+    /// Fails unless an app's place in the apps folder is as the user saw it: with this app, or null for a free one.
+    pub fn check(self: Folders, name: []const u8, seen: ?Seen) !void {
         var parent = try self.openParent();
         defer parent.close(self.io);
-        if (try self.occupantIn(parent, name) == .other) return error.FolderInTheWay;
+        try (try self.occupantIn(parent, name)).expect(seen);
     }
 
     fn readApp(io: std.Io, folder: std.Io.Dir, name: []const u8) !App {
         var buffer: [package.max_conf + 1]u8 = undefined;
-        const conf = try readConf(io, folder, &buffer);
-        if (!isOf(conf.text, name)) return error.WrongApp;
+        const found = try Reading.of(io, folder, &buffer);
+        if (!isOf(found.conf, name)) return error.WrongApp;
         var title: [catalogues.max_title]u8 = undefined;
-        var app: App = .{ .name = .init(name), .title = .init(titleIn(conf.text) orelse kit.appTitle(name, &title)), .seen = conf.seen };
-        if (package.confValue(conf.text, "version")) |version| {
+        var app: App = .{ .name = .init(name), .title = .init(titleIn(found.conf) orelse kit.appTitle(name, &title)), .is_damaged = found.is_damaged, .seen = found.seen };
+        if (package.confValue(found.conf, "version")) |version| {
             if (versions.isValid(version)) app.version.set(version);
         }
         if (folder.readFile(io, "icon.txt", &buffer)) |text| {
@@ -229,23 +268,30 @@ pub const Folders = struct {
     }
 
     /// Reads the apps folder, by name. Folders without the app.conf of an app of that name are
-    /// left out: the Store neither replaces nor removes them.
-    pub fn load(self: Folders, installed: *Installed) void {
-        installed.count = 0;
-        var parent = self.openParent() catch return;
-        defer parent.close(self.io);
-        var folder = parent.openDir(self.io, self.apps, .{ .iterate = true }) catch return;
-        defer folder.close(self.io);
-        var entries = folder.iterate();
-        while (entries.next(self.io) catch null) |entry| {
-            if (entry.kind != .directory or !catalogues.isValidName(entry.name)) continue;
-            if (installed.count == max_installed) break;
-            var app_folder = folder.openDir(self.io, entry.name, .{}) catch continue;
-            defer app_folder.close(self.io);
-            installed.apps[installed.count] = readApp(self.io, app_folder, entry.name) catch continue;
-            installed.count += 1;
+    /// left out: the Store neither replaces nor removes them. A folder that isn't there has no apps. One
+    /// that can't be read is an error, and leaves the list as it was.
+    pub fn load(self: Folders, installed: *Installed) !void {
+        var found: Installed = .{};
+        read: {
+            var parent = self.openParent() catch |err| if (err == error.FileNotFound) break :read else return err;
+            defer parent.close(self.io);
+            var folder = parent.openDir(self.io, self.apps, .{ .iterate = true }) catch |err| if (err == error.FileNotFound) break :read else return err;
+            defer folder.close(self.io);
+            var entries = folder.iterate();
+            while (try entries.next(self.io)) |entry| {
+                if (entry.kind != .directory or !catalogues.isValidName(entry.name)) continue;
+                if (found.count == max_installed) break;
+                var app_folder = folder.openDir(self.io, entry.name, .{}) catch |err| {
+                    std.log.info("can't read {s}: {t}", .{ entry.name, err });
+                    continue;
+                };
+                defer app_folder.close(self.io);
+                found.apps[found.count] = readApp(self.io, app_folder, entry.name) catch continue;
+                found.count += 1;
+            }
         }
-        std.mem.sort(App, installed.apps[0..installed.count], {}, byName);
+        std.mem.sort(App, found.apps[0..found.count], {}, byName);
+        installed.* = found;
     }
 
     /// Holds the work folder, or fails with error.StoreIsBusy when another Store has it.
@@ -270,16 +316,18 @@ pub const Folders = struct {
         work.delete(placeEntry(old).get());
     }
 
+    /// Whether what has moved into the work folder is what the user saw.
+    fn checkMoved(self: Folders, work: Work, old: []const u8, name: []const u8, seen: ?Seen) !void {
+        try (try occupantAt(self.io, work.dir, old, name)).expect(seen);
+    }
+
     /// Moves the app out of the apps folder, and says before from where. Returns its name in the work
-    /// folder, or null when there was none. What isn't the app, or not the one that was seen, stays.
+    /// folder, or null when the place was free. What isn't as the user saw it stays.
     fn moveOut(self: Folders, parent: std.Io.Dir, work: Work, name: []const u8, seen: ?Seen) !?Entry {
         var buffer: [max_path]u8 = undefined;
         const app = self.appPath(name, &buffer);
-        switch (try occupantAt(self.io, parent, app, name, seen)) {
-            .nothing => return null,
-            .other => return error.FolderInTheWay,
-            .app => {},
-        }
+        try (try occupantAt(self.io, parent, app, name)).expect(seen);
+        if (seen == null) return null;
         // An old copy that waits for another apps folder keeps its name.
         const old = for (1..max_old + 1) |number| {
             const entry = oldEntry(name, number);
@@ -295,20 +343,19 @@ pub const Folders = struct {
         }
         parent.rename(app, work.dir, old.get(), self.io) catch |err| {
             work.delete(place.get());
-            return if (err == error.FileNotFound) null else err;
+            return if (err == error.FileNotFound) error.Changed else err;
         };
         // Something else can have taken the name right before the rename.
-        const moved = occupantAt(self.io, work.dir, old.get(), name, seen) catch |err| {
+        self.checkMoved(work, old.get(), name, seen) catch |err| {
             self.putBack(parent, work, old.get(), name);
             return err;
         };
-        if (moved == .app) return old;
-        self.putBack(parent, work, old.get(), name);
-        return error.FolderInTheWay;
+        return old;
     }
 
     /// Finishes with an old copy that an interruption left. It goes back to the apps folder that it
-    /// came from if the app is missing there. Without a word on where that is, it stays.
+    /// came from if the app is missing there. It waits while the app there is damaged, as it may be
+    /// the last one that works. Without a word on where it came from, it stays.
     fn settleOld(self: Folders, parent: std.Io.Dir, work: Work, old: []const u8) !void {
         var place_buffer: [256]u8 = undefined;
         const place = work.placeOf(old, &place_buffer) orelse return error.UnknownPlace;
@@ -317,18 +364,28 @@ pub const Folders = struct {
         const conf = conf: {
             var folder = try work.dir.openDir(self.io, old, .{ .follow_symlinks = false });
             defer folder.close(self.io);
-            break :conf try readConf(self.io, folder, &conf_buffer);
+            break :conf (try Reading.of(self.io, folder, &conf_buffer)).conf;
         };
-        const name = package.confValue(conf.text, "name") orelse return error.WrongApp;
+        const name = package.confValue(conf, "name") orelse return error.WrongApp;
         if (!catalogues.isValidName(name) or !std.mem.startsWith(u8, old[old_start.len..], name)) return error.WrongApp;
         switch (try self.occupantIn(parent, name)) {
             // The new one had moved in before the interruption.
             .app => work.discard(old, name),
+            .damaged => return error.DamagedApp,
             .other => return error.FolderInTheWay,
             .nothing => {
                 parent.createDirPath(self.io, self.apps) catch {};
                 self.putBack(parent, work, old, name);
             },
+        }
+    }
+
+    /// The same for every old copy of one app.
+    fn settleOldOnes(self: Folders, parent: std.Io.Dir, work: Work, name: []const u8) void {
+        for (1..max_old + 1) |number| {
+            const old = oldEntry(name, number);
+            if (!exists(self.io, work.dir, old.get())) continue;
+            self.settleOld(parent, work, old.get()) catch |err| std.log.info("{s} stays: {t}", .{ old.get(), err });
         }
     }
 
@@ -388,39 +445,45 @@ pub const Folders = struct {
         return work;
     }
 
-    /// Moves an unpacked app into the apps folder, in place of the one there. The old one moves
-    /// out first, and comes back if the new one can't move in. A folder that isn't the app stays.
-    pub fn commit(self: Folders, work: Work, name: []const u8) !void {
+    /// Moves an unpacked app into the apps folder, in place of the one that the user saw there, or null for a
+    /// free place. The old one moves out first, and comes back if the new one can't move in. Whatever else is
+    /// there now stays.
+    pub fn commit(self: Folders, work: Work, name: []const u8, seen: ?Seen) !void {
         var parent = try self.openParent();
         defer parent.close(self.io);
         try parent.createDirPath(self.io, self.apps);
         // It looks at the folder again, as the download took a while.
-        const old = try self.moveOut(parent, work, name, null);
+        const old = try self.moveOut(parent, work, name, seen);
         var app_buffer: [max_path]u8 = undefined;
         var new_buffer: [max_path]u8 = undefined;
         parent.rename(unpackPath(name, &new_buffer), parent, self.appPath(name, &app_buffer), self.io) catch |err| {
             if (old) |entry| self.putBack(parent, work, entry.get(), name);
-            return err;
+            return if (err == error.DirNotEmpty or err == error.PathAlreadyExists) error.Changed else err;
         };
         if (old) |entry| work.discard(entry.get(), name);
+        // One that waited behind a damaged app has no use now.
+        self.settleOldOnes(parent, work, name);
     }
 
     /// Moves the app that the user saw out of the apps folder, then deletes it. A folder that isn't the
-    /// app stays, and so does the app when it was installed anew meanwhile.
-    pub fn remove(self: Folders, name: []const u8, seen: ?Seen) !void {
+    /// app stays, and so does the app when it was installed anew meanwhile. Returns whether the version
+    /// before a damaged app is back.
+    pub fn remove(self: Folders, name: []const u8, seen: Seen) !bool {
         if (!catalogues.isValidName(name)) return error.BadName;
         var parent = try self.openParent();
         defer parent.close(self.io);
-        switch (try self.occupantIn(parent, name)) {
-            .nothing => return error.NotInstalled,
-            .other => return error.FolderInTheWay,
-            .app => {},
-        }
+        const found = try self.occupantIn(parent, name);
+        if (found == .nothing) return error.NotInstalled;
+        try found.expect(seen);
         try parent.createDirPath(self.io, work_name);
         const work = try self.hold(parent);
         defer work.close();
-        const old = try self.moveOut(parent, work, name, seen) orelse return error.NotInstalled;
+        // An old copy of an app that works must not come back.
+        self.settleOldOnes(parent, work, name);
+        const old = (try self.moveOut(parent, work, name, seen)).?;
         work.discard(old.get(), name);
+        self.settleOldOnes(parent, work, name);
+        return (self.occupantIn(parent, name) catch .nothing) == .app;
     }
 };
 
@@ -437,7 +500,18 @@ pub fn testInstall(io: std.Io, folder: std.Io.Dir, path: []const u8, version: ?[
     else
         try std.fmt.bufPrint(&buffer, "name = {s}\n", .{name});
     try app.writeFile(io, .{ .sub_path = "app.conf", .data = conf });
-    try app.writeFile(io, .{ .sub_path = "app", .data = "" });
+    try app.writeFile(io, .{ .sub_path = "app", .data = "#!/bin/sh\n", .flags = .{ .permissions = .executable_file } });
+}
+
+/// Which app the Store sees in the apps folder, or null for a free place.
+fn testSeen(folders: Folders, name: []const u8) !?Seen {
+    var installed: Installed = .{};
+    try folders.load(&installed);
+    return installed.apps[installed.find(name) orelse return null].seen;
+}
+
+fn testRemove(folders: Folders, name: []const u8) !bool {
+    return folders.remove(name, (try testSeen(folders, name)) orelse return error.NotInstalled);
 }
 
 /// An old copy as an interrupted update of an apps folder leaves it.
@@ -464,7 +538,7 @@ test "the apps folder is read by name, with versions and without stray folders" 
     var path: [1024]u8 = undefined;
     const folders = try testFolders(&directory, &path);
     var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqual(2, installed.count);
     try std.testing.expectEqualStrings("christmas-tree", installed.apps[0].name.get());
     try std.testing.expectEqualStrings("Christmas Tree", installed.apps[0].title.get());
@@ -483,15 +557,16 @@ test "commit replaces an app, and remove takes it out, leaving no work behind" {
         defer work.close();
         try testInstall(io, directory.dir, "apps/pocket-timer", "1.0.0");
         try testInstall(io, directory.dir, ".qubix-store/unpack-pocket-timer", "1.1.0");
-        try folders.commit(work, "pocket-timer");
+        try folders.commit(work, "pocket-timer", try testSeen(folders, "pocket-timer"));
     }
     var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqualStrings("1.1.0", installed.apps[0].version.get());
-    try folders.remove("pocket-timer", null);
-    folders.load(&installed);
+    const seen = installed.apps[0].seen.?;
+    try std.testing.expect(!try folders.remove("pocket-timer", seen));
+    try folders.load(&installed);
     try std.testing.expectEqual(0, installed.count);
-    try std.testing.expectError(error.NotInstalled, folders.remove("pocket-timer", null));
+    try std.testing.expectError(error.NotInstalled, folders.remove("pocket-timer", seen));
     var work = try directory.dir.openDir(io, ".qubix-store", .{ .iterate = true });
     defer work.close(io);
     var entries = work.iterate();
@@ -513,24 +588,26 @@ test "a folder that isn't the app is neither moved nor deleted" {
     try testInstall(io, directory.dir, "linked", "1.0.0");
     try directory.dir.symLink(io, "../linked", "apps/linked", .{ .is_directory = true });
     try directory.dir.writeFile(io, .{ .sub_path = "apps/file", .data = "" });
+    try testInstall(io, directory.dir, "apps/wave-log", "1.0.0");
+    const seen = (try testSeen(folders, "wave-log")).?;
     var buffer: [64]u8 = undefined;
     for ([_][]const u8{ "project", "renamed", "linked", "file" }) |name| {
-        try std.testing.expectError(error.FolderInTheWay, folders.checkFree(name));
+        try std.testing.expectError(error.FolderInTheWay, folders.check(name, null));
         {
             const work = try folders.prepare();
             defer work.close();
             try testInstall(io, directory.dir, try std.fmt.bufPrint(&buffer, ".qubix-store/unpack-{s}", .{name}), "2.0.0");
-            try std.testing.expectError(error.FolderInTheWay, folders.commit(work, name));
+            try std.testing.expectError(error.FolderInTheWay, folders.commit(work, name, null));
         }
-        try std.testing.expectError(error.FolderInTheWay, folders.remove(name, null));
+        try std.testing.expectError(error.FolderInTheWay, folders.remove(name, seen));
         _ = try directory.dir.statFile(io, try std.fmt.bufPrint(&buffer, "apps/{s}", .{name}), .{ .follow_symlinks = false });
     }
     try std.testing.expectEqualStrings("years of work", try directory.dir.readFile(io, "apps/project/thesis.txt", &buffer));
     _ = try directory.dir.statFile(io, "linked/app", .{});
     var installed: Installed = .{};
-    folders.load(&installed);
-    try std.testing.expectEqual(0, installed.count);
-    try folders.checkFree("nothing-here");
+    try folders.load(&installed);
+    try std.testing.expectEqual(1, installed.count);
+    try folders.check("nothing-here", null);
 }
 
 test "removing an app follows no link, and an interrupted removal ends at the next start" {
@@ -544,13 +621,13 @@ test "removing an app follows no link, and an interrupted removal ends at the ne
     try directory.dir.writeFile(io, .{ .sub_path = "pictures/cat.txt", .data = "" });
     try testInstall(io, directory.dir, "apps/wave-log", "1.0.0");
     try directory.dir.symLink(io, "../../pictures", "apps/wave-log/pictures", .{ .is_directory = true });
-    try folders.remove("wave-log", null);
+    try std.testing.expect(!try testRemove(folders, "wave-log"));
     _ = try directory.dir.statFile(io, "pictures/cat.txt", .{});
     // Half of an app that was being deleted has no app.conf any more, and must not come back.
     try directory.dir.createDirPath(io, ".qubix-store/gone-wave-log");
     try directory.dir.writeFile(io, .{ .sub_path = ".qubix-store/gone-wave-log/app", .data = "" });
     folders.recover();
-    try folders.checkFree("wave-log");
+    try folders.check("wave-log", null);
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".qubix-store/gone-wave-log", .{}));
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "apps/wave-log", .{}));
     // A work folder that is a link is not used, as everything in it would be deleted.
@@ -585,7 +662,7 @@ test "an app moved out by an interrupted update comes back" {
     try directory.dir.writeFile(io, .{ .sub_path = ".qubix-store/pocket-timer.tar", .data = "part" });
     folders.recover();
     var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqualStrings("1.0.0", installed.apps[0].version.get());
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".qubix-store/pocket-timer.tar", .{}));
 }
@@ -601,10 +678,14 @@ test "an app that can't come back yet is kept" {
     try directory.dir.writeFile(io, .{ .sub_path = "apps", .data = "" });
     folders.recover();
     _ = try directory.dir.statFile(io, ".qubix-store/old-pocket-timer/app", .{});
+    var installed: Installed = .{};
+    // It isn't a folder without apps, so the list from before stays.
+    installed.count = 3;
+    try std.testing.expectError(error.NotDir, folders.load(&installed));
+    try std.testing.expectEqual(3, installed.count);
     try directory.dir.deleteFile(io, "apps");
     folders.recover();
-    var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqual(1, installed.count);
 }
 
@@ -636,14 +717,14 @@ test "an old copy goes back only to the apps folder that it came from" {
         const work = try other.prepare();
         defer work.close();
         try testInstall(io, dir, ".qubix-store/unpack-pocket-timer", "2.0.0");
-        try other.commit(work, "pocket-timer");
+        try other.commit(work, "pocket-timer", try testSeen(other, "pocket-timer"));
     }
-    try other.remove("pocket-timer", null);
+    try std.testing.expect(!try testRemove(other, "pocket-timer"));
     _ = try dir.statFile(io, ".qubix-store/old-pocket-timer/app", .{});
 
     folders.recover();
     var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqual(1, installed.count);
     try std.testing.expectEqualStrings("1.0.0", installed.apps[0].version.get());
     _ = try dir.statFile(io, ".qubix-store/old-wave-log/app", .{});
@@ -668,7 +749,7 @@ test "a second old copy goes back under the name of its app" {
         defer parent.close(io);
         const work = try folders.prepare();
         defer work.close();
-        const old = (try folders.moveOut(parent, work, "pocket-timer", null)).?;
+        const old = (try folders.moveOut(parent, work, "pocket-timer", try testSeen(folders, "pocket-timer"))).?;
         try std.testing.expectEqualStrings("old-pocket-timer-2", old.get());
     }
     try std.testing.expectError(error.FileNotFound, dir.statFile(io, "apps/pocket-timer", .{}));
@@ -692,9 +773,9 @@ test "the work of another Store is never swept" {
     try testInstall(io, dir, ".qubix-store/unpack-pocket-timer", "1.1.0");
     folders.recover();
     try std.testing.expectError(error.StoreIsBusy, folders.prepare());
-    try std.testing.expectError(error.StoreIsBusy, folders.remove("wave-log", null));
+    try std.testing.expectError(error.StoreIsBusy, testRemove(folders, "wave-log"));
     _ = try dir.statFile(io, "apps/wave-log/app", .{});
-    try other.commit(work, "pocket-timer");
+    try other.commit(work, "pocket-timer", null);
     _ = try dir.statFile(io, ".qubix-store/pocket-timer.tar", .{});
     work.close();
     // An older Home works there without a lock, so what it moved in just now stays. So does what nobody knows.
@@ -704,7 +785,7 @@ test "the work of another Store is never swept" {
     try std.testing.expectError(error.FileNotFound, dir.statFile(io, ".qubix-store/pocket-timer.tar", .{}));
     _ = try dir.statFile(io, ".qubix-store/removed-wave-log/app", .{});
     _ = try dir.statFile(io, ".qubix-store/notes", .{});
-    try folders.remove("wave-log", null);
+    try std.testing.expect(!try testRemove(folders, "wave-log"));
 }
 
 test "only the app that was seen is removed" {
@@ -716,9 +797,7 @@ test "only the app that was seen is removed" {
     var path: [1024]u8 = undefined;
     const folders = try testFolders(&directory, &path);
     try testInstall(io, dir, "apps/wave-log", "1.0.0");
-    var installed: Installed = .{};
-    folders.load(&installed);
-    const seen = installed.apps[0].seen;
+    const seen = (try testSeen(folders, "wave-log")).?;
     // Installed anew, with the same version.
     try dir.rename("apps/wave-log", dir, "first", io);
     try testInstall(io, dir, "apps/wave-log", "1.0.0");
@@ -734,11 +813,101 @@ test "only the app that was seen is removed" {
     _ = try dir.statFile(io, "apps/wave-log/personal.md", .{});
     try dir.deleteTree(io, "apps/wave-log");
     try dir.rename("first", dir, "apps/wave-log", io);
-    try folders.remove("wave-log", seen);
-    try folders.checkFree("wave-log");
+    try std.testing.expect(!try folders.remove("wave-log", seen));
+    try folders.check("wave-log", null);
 }
 
-test "an app.conf that is too long is read without the line that is cut" {
+test "only what was seen is replaced, and a free place must still be free" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const dir = directory.dir;
+    var path: [1024]u8 = undefined;
+    const folders = try testFolders(&directory, &path);
+    try testInstall(io, dir, "apps/wave-log", "1.0.0");
+    const seen = (try testSeen(folders, "wave-log")).?;
+    const work = try folders.prepare();
+    defer work.close();
+    try testInstall(io, dir, ".qubix-store/unpack-wave-log", "2.0.0");
+    // The page showed a free place.
+    try std.testing.expectError(error.Changed, folders.commit(work, "wave-log", null));
+    // Another program got in place, in the same folder.
+    try dir.writeFile(io, .{ .sub_path = "apps/wave-log/app", .data = "#!/bin/sh\necho mine\n" });
+    try std.testing.expectError(error.Changed, folders.commit(work, "wave-log", seen));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("#!/bin/sh\necho mine\n", try dir.readFile(io, "apps/wave-log/app", &buffer));
+    // The app is gone.
+    try dir.deleteTree(io, "apps/wave-log");
+    try std.testing.expectError(error.Changed, folders.commit(work, "wave-log", seen));
+    try std.testing.expectEqual(null, try testSeen(folders, "wave-log"));
+    try folders.commit(work, "wave-log", null);
+    try folders.check("wave-log", (try testSeen(folders, "wave-log")).?);
+}
+
+test "a damaged app shows as damaged, and the version before it waits until a new one works" {
+    if (!std.Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
+    const io = std.testing.io;
+    const Damage = enum { no_program, empty_program, program_may_not_run, program_is_folder, program_is_link, long_conf };
+    for (std.enums.values(Damage)) |damage| for ([_]bool{ true, false }) |repairs| {
+        errdefer std.debug.print("{t}, {}\n", .{ damage, repairs });
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const dir = directory.dir;
+        var path: [1024]u8 = undefined;
+        const folders = try testFolders(&directory, &path);
+        try testOld(io, dir, "old-wave-log", "apps");
+        try testInstall(io, dir, "apps/wave-log", "2.0.0");
+        if (damage != .long_conf) try dir.deleteFile(io, "apps/wave-log/app");
+        switch (damage) {
+            .no_program => {},
+            .empty_program => try dir.writeFile(io, .{ .sub_path = "apps/wave-log/app", .data = "", .flags = .{ .permissions = .executable_file } }),
+            .program_may_not_run => try dir.writeFile(io, .{ .sub_path = "apps/wave-log/app", .data = "#!/bin/sh\n" }),
+            .program_is_folder => try dir.createDirPath(io, "apps/wave-log/app"),
+            .program_is_link => try dir.symLink(io, "/bin/sh", "apps/wave-log/app", .{}),
+            .long_conf => {
+                const conf: [package.max_conf + 1]u8 = @splat('x');
+                try dir.writeFile(io, .{ .sub_path = "apps/wave-log/app.conf", .data = "name = wave-log\nversion = 2.0.0\n# " ++ conf });
+            },
+        }
+        folders.recover();
+        _ = try dir.statFile(io, ".qubix-store/old-wave-log/app", .{});
+        var installed: Installed = .{};
+        try folders.load(&installed);
+        try std.testing.expectEqual(1, installed.count);
+        try std.testing.expect(installed.apps[0].is_damaged);
+        try std.testing.expectEqualStrings("2.0.0", installed.apps[0].version.get());
+        if (repairs) {
+            const work = try folders.prepare();
+            defer work.close();
+            _ = try dir.statFile(io, ".qubix-store/old-wave-log/app", .{});
+            try testInstall(io, dir, ".qubix-store/unpack-wave-log", "2.0.0");
+            try folders.commit(work, "wave-log", installed.apps[0].seen);
+        } else try std.testing.expect(try folders.remove("wave-log", installed.apps[0].seen.?));
+        try folders.load(&installed);
+        try std.testing.expectEqual(1, installed.count);
+        try std.testing.expect(!installed.apps[0].is_damaged);
+        try std.testing.expectEqualStrings(if (repairs) "2.0.0" else "1.0.0", installed.apps[0].version.get());
+        // Nothing waits any more, so removing the app that works is the end of it.
+        try std.testing.expectError(error.FileNotFound, dir.statFile(io, ".qubix-store/old-wave-log", .{}));
+        try std.testing.expect(!try testRemove(folders, "wave-log"));
+    };
+}
+
+test "a version before an app that works doesn't come back when that one is removed" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [1024]u8 = undefined;
+    const folders = try testFolders(&directory, &path);
+    try testOld(io, directory.dir, "old-wave-log", "apps");
+    try testInstall(io, directory.dir, "apps/wave-log", "2.0.0");
+    try std.testing.expect(!try testRemove(folders, "wave-log"));
+    folders.recover();
+    try std.testing.expectEqual(null, try testSeen(folders, "wave-log"));
+}
+
+test "an app.conf that is too long is read without the line that is cut, and the app is damaged" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -750,7 +919,8 @@ test "an app.conf that is too long is read without the line that is cut" {
     const comment: [package.max_conf - start.len - version.len + 3]u8 = @splat('x');
     try directory.dir.writeFile(io, .{ .sub_path = "apps/wave-log/app.conf", .data = start ++ comment ++ version });
     var installed: Installed = .{};
-    folders.load(&installed);
+    try folders.load(&installed);
     try std.testing.expectEqual(1, installed.count);
+    try std.testing.expect(installed.apps[0].is_damaged);
     try std.testing.expectEqualStrings("", installed.apps[0].version.get());
 }
