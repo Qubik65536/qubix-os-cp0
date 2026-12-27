@@ -419,7 +419,8 @@ mod tests {
             ("takes", "exec cat"),
             ("hangs", "exec sleep 60"),
             ("ended", "exit 0"),
-            ("leaves", "sleep 3 <&0 >/dev/null 2>&1 & exec sleep 60"),
+            // Some shells give a program behind them an empty input, so this one has it under another number.
+            ("leaves", "exec 3<&0; sleep 3 >/dev/null 2>&1 & exec sleep 60"),
         ];
         for (name, last) in players {
             let file = folder.join(name);
