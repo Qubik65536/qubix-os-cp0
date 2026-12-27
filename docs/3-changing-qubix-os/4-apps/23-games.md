@@ -87,25 +87,31 @@ number. Space replays the last eight keys. It shows only keys that are typed in 
 ### Road Fighter
 
 [Source](../../../apps/road-fighter). You race up a road that runs from top to bottom between the instruments, through traffic, and catch fuel cars before the tank is empty. It is written in Rust. There are six stages, City, Coast, Forest, Desert,
-Snow and Night, which begin again and get harder, and three levels of difficulty. [Its README](../../../apps/road-fighter/README.md) explains the code, the file that it keeps, and how to change a stage.
+Snow and Night. After them the road goes on without an end, made from these lands and random numbers. There are three levels of difficulty. [Its README](../../../apps/road-fighter/README.md) explains the code, the file that it keeps, and how to change a stage.
 
 | Choice | Why |
 | --- | --- |
+| There are two ways to drive. With Auto Gas, the default, the car accelerates by itself and Space brakes. With Thumb Gas, Space is the gas and Enter the brake. | Two thumbs hold the device. The left one steers, so the right one has the speed, and nobody holds three keys with one hand. |
+| A key that goes down and up between two steps counts for one step, in the order of the keys. | A quick tap always steers. |
+| A key that starts a race or ends a pause doesn't drive until it is pressed again. After the end, Enter does nothing for 0.6 s. | A thumb that is still down must not brake or start the next race. |
 | The road runs from top to bottom in the middle, and the instruments are at its sides. | The screen is wide and low, so the sides are free, and the eyes stay on the road. |
 | Signs at the top show what comes in each lane. | At 400 km/h only half a second of road is in the picture. |
 | A group of cars and hazards blocks two lanes at most, and the road has three or more. | Every race is fair: a crash is never forced. The rule is checked before each move of a car. |
 | A car blinks for 0.8 s before it changes lanes, and never moves into the player. | You can see it and react. |
 | A push makes the car slide, and steering against it catches it. | A mistake costs something, and skill saves you. |
 | Fuel is the only clock. Speed costs fuel, but it brings you to the next fuel car sooner. | To drive fast is fun and pays off, and a careful driver also gets far. |
+| The stages get harder for five rounds, up to limits. The thirst has a ceiling too, and the fuel cars come closer together, from 1800 pixels apart to 900. | A good driver can go on for ever, and a bad one still runs dry. |
+| The order of the lands and the stages of later rounds come from the random numbers of the race. | The same six stages again would be dull. |
 | With an empty tank the car rolls on, and fuel still saves it. | The last seconds are exciting, and the end is never sudden. |
 | The snow has half the grip. | Each stage plays differently, and doesn't only look different. |
 | All colours are mixes of the theme. Sand takes its warmer strong colour, and water the cooler one. | The game follows the theme, and a desert looks warm in each. |
 | There is no hum of the engine. | Short notes can't make a good one, and it would soon be a nuisance. |
 | The race pauses when it leaves the front, and waits until you go on. | Nobody loses a race to a message. |
 
-The best score of each level, the level and the sound are kept in `~/.config/qubix/road-fighter.conf`.
+The best score of each level, the level, the way to drive and the sound are kept in `~/.config/qubix/road-fighter.conf`.
 
-**Tested:** The tests search for a way through all traffic in every stage at every level, and a simple driver gets through more than six stages at Easy for each of twelve seeds. The game was run without a screen in both themes.
+**Tested:** The tests search for a way through all traffic in every stage at every level, also in the later ones, and a simple driver gets through more than six stages at Easy for each of twelve seeds, with the gas always on too.
+From stage 31 on, where the limits are reached, it drove 300 stages more at each level, for each of three seeds (Dec 27, 2026). A driver who catches no fuel car runs dry within three stages at every level. The game was run without a screen in both themes.
 
 ### Tank Battle
 

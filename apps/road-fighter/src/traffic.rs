@@ -428,7 +428,7 @@ impl Traffic {
         if y >= self.next_fuel {
             let lane = self.any_lane();
             if self.add(Thing::new(Kind::Fuel, y, lane, 205.0), road) {
-                self.next_fuel = y + self.random.range(1500.0, 2100.0);
+                self.next_fuel = y + stage.fuel_every * self.random.range(5.0 / 6.0, 7.0 / 6.0);
             }
         }
         if y >= self.next_hazard {
@@ -460,6 +460,15 @@ impl Traffic {
         }
         self.things.retain(|thing| thing.y < player.y + GONE && thing.top() > player.y - 60.0);
         self.appear(player, speed, seconds, road, stage, room);
+    }
+
+    /// Counts from a point further on, as the road does.
+    pub fn move_back(&mut self, by: f32) {
+        for thing in &mut self.things {
+            thing.y -= by;
+        }
+        self.next_hazard -= by;
+        self.next_fuel -= by;
     }
 
     /// How far a lane is free ahead of a place, for a car that comes back after a crash.

@@ -3,8 +3,7 @@
 
 use arcade::Random;
 
-use crate::race::{Event, Motion, Race, STEP};
-use crate::stage::Stage;
+use crate::race::{Event, Motion, Race, LAP, STEP};
 
 const MOST_PUFFS: usize = 60;
 const MOST_MARKS: usize = 220;
@@ -43,8 +42,13 @@ pub struct Points {
 pub enum Message {
     None,
     Text(&'static str),
-    /// The name of the stage that begins, and its number.
-    Stage(usize),
+    /// The number of the stage that begins, and its name.
+    Stage(usize, &'static str),
+}
+
+/// The number of a stage as the player reads it. There is no room for a higher one.
+pub fn shown_stage(stage: usize) -> usize {
+    stage.min(9998) + 1
 }
 
 pub struct Effects {
@@ -89,7 +93,7 @@ impl Effects {
         match self.message() {
             Message::None => None,
             Message::Text(text) => Some(text.to_string()),
-            Message::Stage(stage) => Some(format!("Stage {}: {}", stage + 1, Stage::number(*stage).name)),
+            Message::Stage(stage, name) => Some(format!("Stage {}: {name}", shown_stage(*stage))),
         }
     }
 
@@ -139,11 +143,16 @@ impl Effects {
             Event::Skid => (0..5).for_each(|_| self.puff(Look::Spark, x, y, 70.0)),
             Event::Checkpoint(points) => {
                 self.earn(points);
-                self.say(Message::Stage(race.stage));
+                self.say(Message::Stage(race.stage, race.here().name));
             }
-            Event::Go => self.say(Message::Stage(race.stage)),
+            Event::Go => self.say(Message::Stage(race.stage, race.here().name)),
             Event::LowFuel => self.say(Message::Text("Low Fuel")),
             Event::Empty => self.say(Message::Text("Out of Fuel")),
+            Event::Lap => {
+                let by = LAP as f32;
+                self.puffs.iter_mut().for_each(|puff| puff.y -= by);
+                self.marks.iter_mut().for_each(|mark| mark.1 -= by);
+            }
             _ => {}
         }
     }
@@ -212,7 +221,7 @@ mod tests {
         race.stage = 7;
         race.events = vec![Event::Checkpoint(100)];
         effects.step(&race, false);
-        assert_eq!(effects.text().as_deref(), Some("Stage 8: Coast"));
+        assert_eq!(effects.text(), Some(format!("Stage 8: {}", race.here().name)));
         race.events = vec![Event::Passed(50, false)];
         effects.step(&race, false);
         assert!(effects.points.iter().all(|points| points.value == 100), "only what is close shows its points");

@@ -5,10 +5,12 @@ use arcade::{mix, scaled, Picture, HEIGHT, WIDTH};
 use qubix::{cap_height, text_width, Canvas, Color, Font, Rect, Theme};
 
 use crate::art;
+use crate::controls::Driving;
+use crate::effects::shown_stage;
 use crate::race::{top_speed, Phase, Race, CAR_LENGTH, FULL, LOW};
 use crate::road::{WORLD_LEFT, WORLD_RIGHT};
 use crate::scene::{turned, Inks, Paint, BOTTOM, CAR_ROW, TOP};
-use crate::stage::{Stage, LEVELS};
+use crate::stage::LEVELS;
 
 /// The text of an instrument begins here, 8 characters wide.
 const LEFT: i32 = 2;
@@ -17,11 +19,14 @@ const WIDE: i32 = 63;
 const SPEED_STEPS: i32 = 13;
 const FUEL_STEPS: i32 = 12;
 /// The road at the start.
-const BAND_TOP: i32 = 66;
-const BAND_HEIGHT: i32 = 38;
-const BOXES_TOP: i32 = 111;
+const BAND_TOP: i32 = 58;
+const BAND_HEIGHT: i32 = 36;
+/// The two ways to drive, in the columns of the levels below them.
+const DRIVING_TOP: i32 = 99;
+const DRIVING_HEIGHT: i32 = 17;
+const BOXES_TOP: i32 = 118;
 const BOX_WIDTH: i32 = 100;
-const BOX_HEIGHT: i32 = 38;
+const BOX_HEIGHT: i32 = 33;
 
 /// The middle of the card over the race.
 pub struct Card {
@@ -115,6 +120,22 @@ pub fn draw_instruments(picture: &mut Picture, race: &Race, theme: &Theme, inks:
     }
 }
 
+/// Beside the road there is room for 8 characters, so a high number gets a shorter word.
+pub fn stage_label(stage: usize) -> String {
+    match shown_stage(stage) {
+        shown @ ..=99 => format!("Stage {shown}"),
+        shown => format!("St. {shown}"),
+    }
+}
+
+/// It fits into 8 characters too, and gives up the hundreds of metres for that when it is long.
+pub fn distance(metres: u32) -> String {
+    match metres / 1000 {
+        kilometres @ ..=999 => format!("{kilometres}.{} km", metres % 1000 / 100),
+        kilometres => format!("{} km", kilometres.min(99_999)),
+    }
+}
+
 /// The texts of the instruments. `best` is the best score of this level before the race.
 pub fn write_instruments(canvas: &mut Canvas, race: &Race, theme: &Theme, best: u32) {
     let small = |canvas: &mut Canvas, x: i32, y: i32, text: &str, color: Color| canvas.text(x, TOP + y, text, color);
@@ -127,17 +148,13 @@ pub fn write_instruments(canvas: &mut Canvas, race: &Race, theme: &Theme, best: 
     let color = if is_blinking(race) { theme.highlight } else { theme.text };
     small(canvas, LEFT, 74, label, color);
     small(canvas, LEFT, 105, "In a Row", theme.disabled);
-    small(canvas, RIGHT, 5, &format!("Stage {}", race.stage + 1), theme.text);
-    small(canvas, RIGHT, 20, Stage::number(race.stage).name, theme.name);
+    small(canvas, RIGHT, 5, &stage_label(race.stage), theme.text);
+    small(canvas, RIGHT, 20, race.here().name, theme.name);
     small(canvas, RIGHT, 51, &distance(race.metres()), theme.text);
     small(canvas, RIGHT, 74, "Score", theme.text);
     small(canvas, RIGHT, 87, &race.score.to_string(), theme.highlight);
     small(canvas, RIGHT, 105, "Best", theme.text);
     small(canvas, RIGHT, 118, &best.max(race.score).to_string(), theme.name);
-}
-
-pub fn distance(metres: u32) -> String {
-    format!("{}.{} km", metres / 1000, metres % 1000 / 100)
 }
 
 /// The points that rise beside the car, and the message below it.
@@ -216,8 +233,24 @@ fn draw_name(picture: &mut Picture, inks: &Inks) {
     }
 }
 
-/// The picture of the start: the name, a road with cars that race to the right, and a box for each level.
-pub fn draw_start(picture: &mut Picture, theme: &Theme, inks: &Inks, level: usize) {
+fn box_left(index: usize) -> i32 {
+    let gap = 5;
+    let all = LEVELS.len() as i32 * (BOX_WIDTH + gap) - gap;
+    (WIDTH - all) / 2 + index as i32 * (BOX_WIDTH + gap)
+}
+
+/// A box for a choice, in one of the three columns.
+fn draw_box(picture: &mut Picture, theme: &Theme, column: usize, (y, height): (i32, i32), is_chosen: bool) {
+    let x = box_left(column);
+    picture.fill(x, y, BOX_WIDTH, height, if is_chosen { theme.highlight } else { theme.tile });
+    let inner = if is_chosen { 2 } else { 1 };
+    let fill = if is_chosen { mix(theme.tile, theme.highlight, 40) } else { theme.background };
+    picture.fill(x + inner, y + inner, BOX_WIDTH - 2 * inner, height - 2 * inner, fill);
+}
+
+/// The picture of the start: the name, a road with cars that race to the right, and a box for each way to drive and for
+/// each level.
+pub fn draw_start(picture: &mut Picture, theme: &Theme, inks: &Inks, level: usize, driving: Driving) {
     picture.fill(0, 0, WIDTH, HEIGHT, theme.background);
     draw_name(picture, inks);
     let road = mix(inks.dark, inks.tile, 190);
@@ -233,9 +266,9 @@ pub fn draw_start(picture: &mut Picture, theme: &Theme, inks: &Inks, level: usiz
     let turn = std::f32::consts::FRAC_PI_2;
     let cars = [
         (&art::TRUCK, 34, 9, Paint::traffic(inks, 1)),
-        (&art::CAR, 106, 28, Paint::traffic(inks, 0)),
+        (&art::CAR, 106, 27, Paint::traffic(inks, 0)),
         (&art::PLAYER, 196, 11, Paint::player(inks)),
-        (&art::WEAVER, 262, 28, Paint::traffic(inks, 2)),
+        (&art::WEAVER, 262, 27, Paint::traffic(inks, 2)),
         (&art::SMALL, 302, 9, Paint::traffic(inks, 3)),
     ];
     for (sprite, x, down, paint) in cars {
@@ -256,29 +289,31 @@ pub fn draw_start(picture: &mut Picture, theme: &Theme, inks: &Inks, level: usiz
             picture.blend(end - step - (start - 40) / 8, BAND_TOP + 11 + row, inks.player, part as u8);
         }
     }
+    for (index, choice) in Driving::ALL.into_iter().enumerate() {
+        draw_box(picture, theme, index + 1, (DRIVING_TOP, DRIVING_HEIGHT), choice == driving);
+    }
     for index in 0..LEVELS.len() {
-        let x = box_left(index);
-        let is_chosen = index == level;
-        picture.fill(x, BOXES_TOP, BOX_WIDTH, BOX_HEIGHT, if is_chosen { theme.highlight } else { theme.tile });
-        let inner = if is_chosen { 2 } else { 1 };
-        let fill = if is_chosen { mix(theme.tile, theme.highlight, 40) } else { theme.background };
-        picture.fill(x + inner, BOXES_TOP + inner, BOX_WIDTH - 2 * inner, BOX_HEIGHT - 2 * inner, fill);
+        draw_box(picture, theme, index, (BOXES_TOP, BOX_HEIGHT), index == level);
     }
 }
 
-fn box_left(index: usize) -> i32 {
-    let gap = 5;
-    let all = LEVELS.len() as i32 * (BOX_WIDTH + gap) - gap;
-    (WIDTH - all) / 2 + index as i32 * (BOX_WIDTH + gap)
-}
-
-/// The names of the levels and their best scores.
-pub fn write_start(canvas: &mut Canvas, theme: &Theme, level: usize, bests: [u32; LEVELS.len()]) {
+/// The two ways to drive with the keys that choose one, the names of the levels and their best scores.
+pub fn write_start(canvas: &mut Canvas, theme: &Theme, level: usize, driving: Driving, bests: [u32; LEVELS.len()]) {
+    const CHANGE: &str = "W/S";
+    let left = box_left(0);
+    let width = text_width(CHANGE) + 6;
+    canvas.fill(Rect::new(left, DRIVING_TOP, width, DRIVING_HEIGHT), theme.main);
+    canvas.text(left + 3, DRIVING_TOP + 4, CHANGE, theme.text_on_main);
+    canvas.text(left + width + 6, DRIVING_TOP + 4, "Driving", theme.text);
+    for (index, choice) in Driving::ALL.into_iter().enumerate() {
+        let color = if choice == driving { theme.name } else { theme.text };
+        text_in_middle(canvas, box_left(index + 1) + BOX_WIDTH / 2, DRIVING_TOP + 4, choice.name(), color);
+    }
     for (index, best) in bests.into_iter().enumerate() {
         let middle = box_left(index) + BOX_WIDTH / 2;
         let (name, score) = if index == level { (theme.name, theme.highlight) } else { (theme.text, theme.disabled) };
-        text_in_middle(canvas, middle, BOXES_TOP + 7, LEVELS[index].name, name);
+        text_in_middle(canvas, middle, BOXES_TOP + 5, LEVELS[index].name, name);
         let text = if best == 0 { "No Score".to_string() } else { best.to_string() };
-        text_in_middle(canvas, middle, BOXES_TOP + 22, &text, score);
+        text_in_middle(canvas, middle, BOXES_TOP + 19, &text, score);
     }
 }

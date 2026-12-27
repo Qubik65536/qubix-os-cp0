@@ -134,6 +134,13 @@ impl Road {
         }
     }
 
+    /// Counts from a point further on, so that the numbers stay small.
+    pub fn move_back(&mut self, by: f32) {
+        for section in &mut self.sections {
+            section.start -= by;
+        }
+    }
+
     pub fn at(&self, y: f32) -> Shape {
         let section = self.sections.iter().rev().find(|section| section.start <= y).unwrap_or(&self.sections[0]);
         Shape::between(section.from, section.to, ((y - section.start) / section.length).clamp(0.0, 1.0))

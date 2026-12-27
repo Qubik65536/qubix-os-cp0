@@ -141,15 +141,25 @@ Race up the road through the traffic, and catch the fuel cars before your tank i
 
 | Key | What It Does |
 | --- | --- |
-| **F** · **X** | Accelerate, or brake, while you hold it. |
-| **Z C** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
+| **A D** or **Z C** | Steer while you hold it. At the start they choose Easy, Normal or Hard. |
+| **W S** or **F X** | At the start they choose how you drive. In a race they accelerate and brake. |
 | **Enter** | Start a race. |
-| **P** or **Space** | Pause, or go on. |
+| **P** | Pause, or go on. |
 | **M** | Turn the sound on or off. |
 | **Fn+H** | Show all keys. |
 | **Esc** | Pause. Press it again to leave the race, and once more to leave the game. |
 
-**The road** goes through City, Coast, Forest, Desert, Snow and Night. Each stage is a bit harder, and in the snow the car slides. After Night they begin again, with more traffic, more thirst and a higher top speed. A checkpoint gives fuel.
+**There are two ways to drive.** In both, the left thumb steers and the right thumb has the speed. The bar below the race shows the keys. The game remembers your choice, and the best scores are the same for both.
+
+| Driving | What the Right Thumb Does |
+| --- | --- |
+| **Auto Gas** | The car accelerates by itself. Hold **Space** to brake. |
+| **Thumb Gas** | Hold **Space** to accelerate, and **Enter** to brake. |
+
+**The road** goes through City, Coast, Forest, Desert, Snow and Night. Each stage is a bit harder, and in the snow the car slides. A checkpoint gives fuel.
+
+**After Night the road goes on without an end.** The lands come in another order each time, with other bends and traffic. For five rounds of six stages there is more traffic, more thirst and a higher top speed. Then it gets no harder, so who catches the
+fuel cars can go on as long as they like. In these later stages the fuel cars come closer together.
 
 **Fuel** falls all the time, and faster at high speed. A car that blinks and carries a can is a fuel car: drive into it. Each one that you catch without missing one is worth more points, up to five in a row. When the gauge says `Low Fuel`,
 look for the next one. With an empty tank the car still rolls a little, and a fuel car or a checkpoint saves it.

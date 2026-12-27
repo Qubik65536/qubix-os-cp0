@@ -4,6 +4,7 @@
 //! screen nor a key.
 
 mod art;
+mod controls;
 #[cfg(test)]
 mod driver;
 mod effects;
@@ -14,12 +15,13 @@ mod scene;
 mod stage;
 mod traffic;
 
-use arcade::{Direction, Held, Note, Picture, Random, Sound, Store, Wave, HEIGHT, WIDTH};
+use arcade::{Direction, Note, Picture, Random, Sound, Store, Wave, HEIGHT, WIDTH};
 use qubix::{cap_height, key, text_width, Action, Canvas, Context, Font, Hint, Key, Rect, Render, Theme};
 
+use controls::{Controls, Driving};
 use effects::{Effects, Message};
 use panel::Card;
-use race::{Event, Input, Phase, Race, STEP_MS};
+use race::{Event, Phase, Race, STEP_MS};
 use scene::{Inks, Scene};
 use stage::LEVELS;
 
@@ -28,6 +30,8 @@ const TITLE: &str = "Road Fighter";
 const TICK_MS: u32 = 33;
 /// After a longer pause the race goes on where it was, and doesn't jump.
 const MOST_MS: u32 = 100;
+/// Enter starts the next race only so long after the end, because it may still be on its way to the brake.
+const CALM_MS: u32 = 600;
 /// The sounds. All are short, and none repeats by itself.
 const PASS: [Note; 1] = [Note::new(Wave::Noise, 5200.0, 1500.0, 130, 0.3)];
 const SKID: [Note; 2] =
@@ -57,17 +61,8 @@ const OVER: [Note; 3] = [
     Note::new(Wave::Triangle, 262.0, 247.0, 340, 0.5),
 ];
 
-const PAUSE_CARD: Card = Card { x: 86, y: 52, width: 148, height: 62 };
+const PAUSE_CARD: Card = Card { x: 76, y: 38, width: 168, height: 92 };
 const OVER_CARD: Card = Card { x: 72, y: 30, width: 176, height: 106 };
-
-const KEYS: [(&str, &str); 6] = [
-    ("F", "Accelerate while you hold it."),
-    ("X", "Brake while you hold it."),
-    ("Z/C", "Steer left or right."),
-    ("P", "Pause, or go on. So does Space."),
-    ("M", "Turn the sound on or off."),
-    ("Esc", "Pause, then leave the race."),
-];
 
 /// The notes of an event, if it has a sound.
 fn notes(event: Event) -> Option<&'static [Note]> {
@@ -83,7 +78,7 @@ fn notes(event: Event) -> Option<&'static [Note]> {
         Event::Checkpoint(_) => &CHECKPOINT,
         Event::LowFuel => &LOW_FUEL,
         Event::Over => &OVER,
-        Event::Passed(_, false) | Event::Missed | Event::Empty => return None,
+        Event::Passed(_, false) | Event::Missed | Event::Empty | Event::Lap => return None,
     })
 }
 
@@ -108,9 +103,11 @@ struct App {
     has_card: bool,
     race: Race,
     effects: Effects,
-    held: Held,
+    controls: Controls,
     /// Milliseconds that no step was made for yet.
     rest: u32,
+    /// Milliseconds after the end until Enter starts a race.
+    calm: u32,
     is_new_best: bool,
     /// The best score before this race.
     best_before: u32,
@@ -121,6 +118,7 @@ struct App {
 impl App {
     fn new(store: Store, sound: Sound, random: Random) -> App {
         let level = store.text("level").and_then(|name| LEVELS.iter().position(|level| level.key == name)).unwrap_or(0);
+        let controls = Controls::new(Driving::load(&store));
         App {
             store,
             is_saved: true,
@@ -131,8 +129,9 @@ impl App {
             has_card: false,
             race: Race::new(1, &LEVELS[level]),
             effects: Effects::new(1),
-            held: Held::default(),
+            controls,
             rest: 0,
+            calm: 0,
             is_new_best: false,
             best_before: 0,
             scene: Scene::new(),
@@ -151,6 +150,8 @@ impl App {
         self.best_before = self.store.number(level.best_key);
         self.is_new_best = false;
         self.rest = 0;
+        // What is still down belongs to the start screen, and drives nothing until it goes down again.
+        self.controls.clear();
         self.page = Page::Race;
     }
 
@@ -166,6 +167,12 @@ impl App {
     fn change_level(&mut self, by: i32) {
         self.level = (self.level as i32 + by).rem_euclid(LEVELS.len() as i32) as usize;
         self.store.set("level", LEVELS[self.level].key);
+        self.save();
+    }
+
+    fn change_driving(&mut self) {
+        self.controls.driving = self.controls.driving.other();
+        self.controls.driving.keep(&mut self.store);
         self.save();
     }
 
@@ -191,20 +198,12 @@ impl App {
     fn resume(&mut self) {
         self.page = Page::Race;
         self.rest = 0;
+        self.controls.forget();
     }
 
     /// Whether the race goes on now.
     fn is_running(&self) -> bool {
         self.page == Page::Race && !self.has_card
-    }
-
-    fn input(&self) -> Input {
-        let is_down = |direction| self.held.is_down(direction);
-        Input {
-            gas: is_down(Direction::Up),
-            brake: is_down(Direction::Down),
-            steer: is_down(Direction::Right) as i32 - is_down(Direction::Left) as i32,
-        }
     }
 
     /// Esc closes what is open, one thing at a time.
@@ -239,19 +238,18 @@ impl App {
             (Some('m'), _) => self.change_sound(),
             _ if self.has_card => {}
             (None, key::ENTER) => match self.page {
+                Page::Over if self.calm > 0 => {}
                 Page::Start | Page::Over => self.start(),
                 Page::Paused => self.resume(),
                 Page::Race => {}
             },
-            (Some('p'), _) | (None, key::SPACE) => match self.page {
-                Page::Race => self.pause(),
-                Page::Paused => self.resume(),
-                Page::Start | Page::Over => {}
-            },
+            (Some('p'), _) if self.page == Page::Race => self.pause(),
+            (Some('p'), _) | (None, key::SPACE) if self.page == Page::Paused => self.resume(),
             _ if self.page == Page::Start => match Direction::of(key) {
                 Some(Direction::Left) => self.change_level(-1),
                 Some(Direction::Right) => self.change_level(1),
-                _ => {}
+                Some(Direction::Up | Direction::Down) => self.change_driving(),
+                None => {}
             },
             _ => {}
         }
@@ -259,7 +257,7 @@ impl App {
     }
 
     fn step(&mut self) {
-        let input = self.input();
+        let input = self.controls.next();
         self.race.step(input);
         for event in &self.race.events {
             if let Some(notes) = notes(*event) {
@@ -270,11 +268,15 @@ impl App {
         self.race.events.clear();
         if self.race.phase == Phase::Over {
             self.keep_score();
+            self.calm = CALM_MS;
             self.page = Page::Over;
         }
     }
 
     fn update(&mut self, elapsed_ms: u32) {
+        if self.page == Page::Over {
+            self.calm = self.calm.saturating_sub(elapsed_ms);
+        }
         if !self.is_running() {
             return;
         }
@@ -289,7 +291,7 @@ impl App {
     fn draw_keys(&mut self, canvas: &mut Canvas, theme: &Theme) {
         canvas.clear(theme.background);
         canvas.title_bar(TITLE);
-        for (row, (key, action)) in KEYS.iter().enumerate() {
+        for (row, (key, action)) in self.controls.driving.keys().iter().enumerate() {
             let y = 28 + row as i32 * 20;
             let (width, height) = (32, cap_height(Font::Mono) + 5);
             canvas.fill(Rect::new(10, y, width, height), theme.main);
@@ -300,14 +302,15 @@ impl App {
     }
 
     fn draw_start(&mut self, canvas: &mut Canvas, theme: &Theme, inks: &Inks) {
-        panel::draw_start(&mut self.picture, theme, inks, self.level);
+        panel::draw_start(&mut self.picture, theme, inks, self.level, self.controls.driving);
         self.picture.show(canvas);
-        panel::write_start(canvas, theme, self.level, LEVELS.each_ref().map(|level| self.store.number(level.best_key)));
+        let bests = LEVELS.each_ref().map(|level| self.store.number(level.best_key));
+        panel::write_start(canvas, theme, self.level, self.controls.driving, bests);
         canvas.title_bar(if self.is_saved { TITLE } else { "Road Fighter  Not Saved" });
         let sound = if self.sound.is_on { "Mute" } else { "Sound" };
         let hints = [
             Hint { key: "Ent", action: "Race" },
-            Hint { key: "Z/C", action: "Level" },
+            Hint { key: "A/D", action: "Level" },
             Hint { key: "M", action: sound },
             Hint { key: "Fn+H", action: "Keys" },
         ];
@@ -315,12 +318,22 @@ impl App {
     }
 
     fn write_pause(&self, canvas: &mut Canvas, theme: &Theme) {
-        let middle = PAUSE_CARD.x + PAUSE_CARD.width / 2;
-        panel::text_in_middle(canvas, middle, PAUSE_CARD.y + 10, "Paused", theme.highlight);
         let sound = if self.sound.is_on { "Sound On" } else { "Sound Off" };
         let sound = if self.is_saved { sound } else { "Not Saved" };
-        panel::text_in_middle(canvas, middle, PAUSE_CARD.y + 27, self.race.level.name, theme.text);
-        panel::text_in_middle(canvas, middle, PAUSE_CARD.y + 42, sound, theme.text);
+        let driving = self.controls.driving;
+        let chosen = format!("{}, {}", self.race.level.name, driving.name());
+        let [steer, speed] = driving.summary();
+        let rows = [
+            (10, "Paused", theme.highlight),
+            (27, chosen.as_str(), theme.text),
+            (41, sound, theme.text),
+            (59, steer, theme.name),
+            (73, speed, theme.name),
+        ];
+        let middle = PAUSE_CARD.x + PAUSE_CARD.width / 2;
+        for (down, text, color) in rows {
+            panel::text_in_middle(canvas, middle, PAUSE_CARD.y + down, text, color);
+        }
     }
 
     fn write_end(&self, canvas: &mut Canvas, theme: &Theme) {
@@ -360,7 +373,7 @@ impl App {
             Page::Paused => {
                 self.write_pause(canvas, theme);
                 &[
-                    Hint { key: "Spc", action: "Go On" },
+                    Hint { key: "P", action: "Go On" },
                     Hint { key: "M", action: "Sound" },
                     Hint { key: "Esc", action: "Leave" },
                 ]
@@ -372,12 +385,7 @@ impl App {
             _ => {
                 let text = self.effects.text();
                 panel::write_over_race(canvas, &self.race, &self.effects.points, text.as_deref(), theme);
-                &[
-                    Hint { key: "F", action: "Speed" },
-                    Hint { key: "X", action: "Brake" },
-                    Hint { key: "Z/C", action: "Steer" },
-                    Hint { key: "P", action: "Pause" },
-                ]
+                self.controls.driving.hints()
             }
         };
         canvas.title_bar(TITLE);
@@ -388,8 +396,10 @@ impl App {
 impl Default for App {
     /// The game as it was left, with the choices from its file.
     fn default() -> App {
-        let store =
-            Store::load("road-fighter.conf", "What Road Fighter keeps: the level, the sound and the best scores.");
+        let store = Store::load(
+            "road-fighter.conf",
+            "What Road Fighter keeps: the level, the driving, the sound and the best scores.",
+        );
         let sound = Sound::open(store.switch("sound", true));
         App::new(store, sound, Random::from_clock())
     }
@@ -397,7 +407,7 @@ impl Default for App {
 
 impl Render for App {
     fn handle_key(&mut self, key: &Key) -> Action {
-        self.held.handle(key);
+        self.controls.handle(key, self.is_running());
         // A held key acts once, and one with Ctrl or Alt does nothing.
         if !key.down || key.repeat || key.ctrl || key.alt {
             return Action::Stay;
@@ -418,7 +428,7 @@ impl Render for App {
     }
 
     fn tick_interval(&self) -> Option<u32> {
-        self.is_running().then_some(TICK_MS)
+        (self.is_running() || (self.page == Page::Over && self.calm > 0)).then_some(TICK_MS)
     }
 
     fn tick(&mut self, elapsed_ms: u32) -> Action {
@@ -430,7 +440,7 @@ impl Render for App {
         if !on {
             self.pause();
             // Nobody tells the game about a key that comes up behind another app.
-            self.held.clear();
+            self.controls.clear();
         }
     }
 }
@@ -442,7 +452,7 @@ const _: () = assert!(HEIGHT > OVER_CARD.y + OVER_CARD.height && WIDTH > OVER_CA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::race::Motion;
+    use crate::race::{Input, Motion};
     use crate::stage::{Hazard, STAGES};
     use crate::traffic::{Kind, Thing, Turn};
     use qubix::Color;
@@ -504,33 +514,109 @@ mod tests {
         }
     }
 
-    /// A race that runs, past its lights.
-    fn racing() -> App {
+    /// A race that runs, past its lights, with the gas by itself or on the thumb.
+    fn racing_with(driving: Driving) -> App {
         let mut app = app();
+        app.controls.driving = driving;
         press(&mut app, Key::named(key::ENTER));
         for _ in 0..60 {
             app.tick(TICK_MS);
         }
+        release(&mut app, Key::named(key::ENTER));
         assert_eq!(app.race.phase, Phase::Running);
         app
     }
 
+    fn racing() -> App {
+        racing_with(Driving::Auto)
+    }
+
     #[test]
     fn keys_count_while_they_are_held() {
-        let mut app = racing();
+        let mut app = racing_with(Driving::Thumb);
         press(&mut app, Key::typed('f'));
         press(&mut app, Key { shift: true, ..Key::typed('C') });
-        assert_eq!(app.input(), Input { gas: true, brake: false, steer: 1 });
+        assert_eq!(app.controls.held(), Input { gas: true, brake: false, steer: 1 });
         press(&mut app, Key { repeat: true, ..Key::typed('f') });
         press(&mut app, Key::typed('z'));
-        assert_eq!(app.input().steer, 0, "left and right together steer nowhere");
+        assert_eq!(app.controls.held().steer, 0, "left and right together steer nowhere");
         release(&mut app, Key::typed('c'));
         // Ctrl went down in the meantime, and the key comes up all the same.
         release(&mut app, Key { ctrl: true, ..Key::typed('f') });
-        assert_eq!(app.input(), Input { gas: false, brake: false, steer: -1 });
+        assert_eq!(app.controls.held(), Input { gas: false, brake: false, steer: -1 });
         release(&mut app, Key::typed('z'));
         press(&mut app, Key::named(key::DOWN));
-        assert_eq!(app.input(), Input { gas: false, brake: true, steer: 0 });
+        assert_eq!(app.controls.held(), Input { gas: false, brake: true, steer: 0 });
+    }
+
+    #[test]
+    fn the_car_accelerates_by_itself_unless_the_thumb_has_the_gas() {
+        let fast = |app: &mut App| {
+            (0..30).for_each(|_| assert_eq!(app.tick(TICK_MS), Action::Stay));
+            app.race.speed
+        };
+        let space = Key::named(key::SPACE);
+        let mut auto = racing();
+        assert!(fast(&mut auto) > 100.0);
+        press(&mut auto, space);
+        assert!(fast(&mut auto) < 5.0 && auto.page == Page::Race, "Space brakes, and doesn't pause");
+        release(&mut auto, space);
+        assert!(fast(&mut auto) > 100.0);
+
+        let mut thumb = racing_with(Driving::Thumb);
+        assert_eq!(fast(&mut thumb), 0.0);
+        press(&mut thumb, space);
+        assert!(fast(&mut thumb) > 100.0 && thumb.page == Page::Race);
+        press(&mut thumb, Key::named(key::ENTER));
+        assert!(fast(&mut thumb) < 5.0);
+    }
+
+    #[test]
+    fn a_tap_between_two_pictures_steers_and_the_first_step_has_it() {
+        for driving in Driving::ALL {
+            for (letter, side) in [('a', -1.0), ('d', 1.0)] {
+                let mut app = racing_with(driving);
+                app.race.speed = 200.0;
+                app.rest = 0;
+                press(&mut app, Key::typed(letter));
+                release(&mut app, Key::typed(letter));
+                app.tick(STEP_MS);
+                assert!(app.race.drift * side > 1.0, "{driving:?} {letter}: {}", app.race.drift);
+                let drift = app.race.drift;
+                app.tick(STEP_MS);
+                assert!(app.race.drift.abs() < drift.abs(), "one step, and no more");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_that_started_a_race_or_ended_a_pause_drives_nothing() {
+        let quiet = Input::default();
+        let (space, enter) = (Key::named(key::SPACE), Key::named(key::ENTER));
+        let mut app = app();
+        press(&mut app, Key::typed('s'));
+        assert_eq!(app.controls.driving, Driving::Thumb);
+        press(&mut app, Key::typed('d'));
+        press(&mut app, enter);
+        assert_eq!((app.page, app.controls.held(), app.controls.next()), (Page::Race, quiet, quiet));
+        for goes_on in [space, enter] {
+            press(&mut app, Key::typed('p'));
+            assert_eq!(app.page, Page::Paused);
+            press(&mut app, goes_on);
+            assert_eq!((app.page, app.controls.held(), app.controls.next()), (Page::Race, quiet, quiet));
+            release(&mut app, goes_on);
+        }
+        // A thumb on its way to the brake doesn't start the next race.
+        app.race.phase = Phase::Rolling;
+        app.tick(TICK_MS);
+        assert_eq!(app.page, Page::Over);
+        press(&mut app, enter);
+        assert_eq!(app.page, Page::Over);
+        while app.tick_interval().is_some() {
+            app.tick(TICK_MS);
+        }
+        press(&mut app, enter);
+        assert_eq!(app.page, Page::Race);
     }
 
     #[test]
@@ -546,7 +632,7 @@ mod tests {
                 }
             }
             assert_eq!(before, (app.page, app.level, app.sound.is_on, app.has_card));
-            assert_eq!(app.input(), Input::default());
+            assert_eq!(app.controls.held(), Input { gas: true, ..Input::default() });
         }
     }
 
@@ -565,9 +651,10 @@ mod tests {
         // Nothing but the card closes, and the race goes on.
         assert_eq!(press(&mut app, Key::named(key::ESC)), Action::Stay);
         assert_eq!((app.page, app.tick_interval()), (Page::Race, Some(TICK_MS)));
-        press(&mut app, Key::typed('f'));
+        press(&mut app, Key::typed('x'));
+        assert!(app.controls.held().brake);
         app.focused(false);
-        assert_eq!((app.page, app.tick_interval(), app.input()), (Page::Paused, None, Input::default()));
+        assert_eq!((app.page, app.tick_interval(), app.controls.held().brake), (Page::Paused, None, false));
         app.focused(true);
         assert_eq!(app.page, Page::Paused, "it waits until the player is ready");
     }
@@ -616,6 +703,7 @@ mod tests {
         let mut app = open();
         press(&mut app, Key::typed('c'));
         press(&mut app, Key::typed('m'));
+        press(&mut app, Key::typed('w'));
         press(&mut app, Key::named(key::ENTER));
         app.race.score = 5000;
         finish(&mut app);
@@ -630,6 +718,7 @@ mod tests {
         assert!(!app.is_new_best && app.race.score < best);
         let mut again = open();
         assert_eq!((again.level, again.store.switch("sound", true)), (1, false));
+        assert_eq!(again.controls.driving, Driving::Thumb);
         assert_eq!((again.store.number("best-normal"), again.store.number("best-easy")), (best, 0));
         // To leave a race in the middle keeps its score too.
         press(&mut again, Key::typed('z'));
@@ -657,6 +746,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_choice_of_driving_stays_valid() {
+        let path = std::env::temp_dir().join(format!("qubix-road-fighter-old-{}.conf", std::process::id()));
+        std::fs::write(&path, "level hard\nsound off\nbest-hard 1234\n").unwrap();
+        let mut app = app_with(Store::at(Some(path.clone()), "The game."));
+        assert_eq!((app.level, app.controls.driving, app.store.number("best-hard")), (2, Driving::Auto, 1234));
+        press(&mut app, Key::typed('w'));
+        let again = app_with(Store::at(Some(path.clone()), "The game."));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!((again.level, again.controls.driving, again.store.number("best-hard")), (2, Driving::Thumb, 1234));
+    }
+
+    #[test]
     fn a_file_with_nonsense_gives_the_usual_choices() {
         let path = std::env::temp_dir().join(format!("qubix-road-fighter-broken-{}.conf", std::process::id()));
         std::fs::write(&path, "level impossible\nbest-easy many\nsound perhaps\n").unwrap();
@@ -669,7 +770,10 @@ mod tests {
     fn every_page_and_every_stage_is_drawn_in_both_themes() {
         let mut app = app();
         for _ in 0..LEVELS.len() {
-            render(&mut app);
+            for _ in 0..2 {
+                render(&mut app);
+                press(&mut app, Key::typed('s'));
+            }
             press(&mut app, Key::typed('c'));
         }
         press(&mut app, Key::named(key::ENTER));
@@ -716,9 +820,12 @@ mod tests {
             app.race.events.clear();
             app.race.motion = Motion::Drive;
         }
-        for key in [Key::typed('p'), Key::named(key::HELP)] {
-            press(&mut app, key);
-            render(&mut app);
+        for driving in Driving::ALL {
+            app.controls.driving = driving;
+            for key in [Key::typed('p'), Key::named(key::HELP), Key::named(key::HELP), Key::typed('p')] {
+                press(&mut app, key);
+                render(&mut app);
+            }
         }
     }
 
@@ -735,13 +842,23 @@ mod tests {
     #[test]
     fn every_text_fits() {
         // 40 characters are a line, and the keys leave less of it.
-        assert!(KEYS.iter().all(|(key, action)| text_width(key) <= 32 && 52 + text_width(action) <= WIDTH - 4));
+        for driving in Driving::ALL {
+            let fits = |(key, action): &(&str, &str)| text_width(key) <= 32 && 52 + text_width(action) <= WIDTH - 4;
+            assert!(driving.keys().iter().all(fits));
+            let bar: i32 = driving.hints().iter().map(|hint| text_width(hint.key) + text_width(hint.action) + 23).sum();
+            assert!(bar <= WIDTH, "{bar}");
+            assert!(driving.summary().iter().all(|line| text_width(line) <= PAUSE_CARD.width - 16));
+            assert!(LEVELS.iter().all(|level| level.name.len() + 2 + driving.name().len() <= 18));
+        }
         assert!(STAGES.iter().all(|stage| stage.name.len() <= 8), "a name fits beside the road");
         let mut effects = Effects::new(1);
-        for stage in [0, 7, 99] {
-            effects.say(Message::Stage(stage));
+        for stage in [0, 7, 99, 9998, usize::MAX] {
+            effects.say(Message::Stage(stage, "Forest"));
             assert!(effects.text().unwrap().len() <= 21);
+            assert!(panel::stage_label(stage).len() <= 8);
         }
+        assert_eq!((panel::stage_label(98), panel::stage_label(99)), ("Stage 99".to_string(), "St. 100".to_string()));
+        assert!([999_999, 1_000_000, u32::MAX].iter().all(|metres| panel::distance(*metres).len() <= 9));
         assert!("Sound Off, Not Saved".len() <= 21);
         assert!(panel::distance(999_949).len() <= 8);
         assert_eq!((panel::distance(0), panel::distance(12_345)), ("0.0 km".to_string(), "12.3 km".to_string()));
@@ -757,7 +874,7 @@ mod tests {
                 let mut key = if random.chance(25) {
                     Key::named(named[random.below(named.len() as u32) as usize])
                 } else {
-                    Key::typed(b"ffffxzczcpmqh1F"[random.below(15) as usize] as char)
+                    Key::typed(b"ffffxzczcpmqh1Fwasd"[random.below(19) as usize] as char)
                 };
                 key.down = random.chance(60);
                 key.repeat = key.down && random.chance(20);
@@ -766,7 +883,8 @@ mod tests {
                 press(&mut app, key);
                 app.focused(!random.chance(1));
                 app.tick(random.below(140));
-                assert_eq!(app.tick_interval().is_some(), app.page == Page::Race && !app.has_card);
+                let is_calming = app.page == Page::Over && app.calm > 0;
+                assert_eq!(app.tick_interval().is_some(), (app.page == Page::Race && !app.has_card) || is_calming);
                 assert!((0.0..=100.0).contains(&app.race.fuel) && app.level < LEVELS.len());
                 assert!(app.race.events.is_empty());
                 if step % 40 == 0 {

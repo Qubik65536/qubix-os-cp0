@@ -5,9 +5,9 @@ use qubix::{Color, Theme};
 
 use crate::art;
 use crate::effects::{Effects, Look};
-use crate::race::{Motion, Phase, Race, CAR_LENGTH, CAR_WIDTH, READY};
+use crate::race::{Motion, Phase, Race, CAR_LENGTH, CAR_WIDTH, LAP, READY};
 use crate::road::{RAIL, RUMBLE, SHOULDER, WORLD_LEFT, WORLD_RIGHT};
-use crate::stage::{Hazard, Land, Stage};
+use crate::stage::{Hazard, Land};
 use crate::traffic::{Kind, Thing, Turn, PIXELS};
 
 /// The rows between the bars of the kit.
@@ -19,6 +19,9 @@ pub const CAR_ROW: i32 = 124;
 const GRAIN: i32 = 64;
 /// Between two things beside the road.
 const PLOT: i32 = 24;
+/// The waves and the bends of the shore, for each pixel along the road. Both repeat after a lap too.
+const WAVES: f32 = 2002.0 * std::f32::consts::TAU / LAP as f32;
+const SHORE: f32 = 467.0 * std::f32::consts::TAU / LAP as f32;
 
 /// The colours that everything is mixed from.
 #[derive(Clone, Copy)]
@@ -351,7 +354,7 @@ impl Scene {
     /// The sea left of the road, with waves that roll in.
     fn sea(&self, ground: &Ground, x: i32, y: i32, shore: i32, time: f32) -> Color {
         let from_shore = shore - x;
-        let wave = (y as f32 * 0.09 + time * 1.4).sin() * 2.0;
+        let wave = (y as f32 * WAVES + time * 1.4).sin() * 2.0;
         let phase = (from_shore as f32 + wave + time * 5.0).rem_euclid(15.0);
         if from_shore as f32 <= 2.0 + wave {
             ground.foam
@@ -371,7 +374,7 @@ impl Scene {
         let shoulder = SHOULDER as i32;
         let rail = RAIL as i32;
         let (land_left, land_right) = (left - shoulder - rail, right + shoulder + rail);
-        let shore = land_left - 15 - ((y as f32 * 0.021).sin() * 4.0) as i32;
+        let shore = land_left - 15 - ((y as f32 * SHORE).sin() * 4.0) as i32;
         for x in WORLD_LEFT..land_left {
             let color = if ground.land == Land::Coast && x <= shore {
                 self.sea(ground, x, y, shore, race.time)
@@ -417,7 +420,7 @@ impl Scene {
         let last = (base + CAR_ROW - BOTTOM).div_euclid(PLOT) - 1;
         for plot in (last..=first).rev() {
             for is_left in [true, false] {
-                let mut random = Random::new((plot + 1000) as u64 * 2 + is_left as u64);
+                let mut random = Random::new((plot.rem_euclid(LAP / PLOT) + 1000) as u64 * 2 + is_left as u64);
                 let y = plot * PLOT;
                 let ground = ground_at(race, grounds, y);
                 let Some(object) = Object::choose(&mut random, ground.land, is_left, plot & 1 == 0) else { continue };
@@ -773,8 +776,8 @@ impl Scene {
     /// Draws the whole world between the instruments.
     pub fn draw(&self, picture: &mut Picture, race: &Race, effects: &Effects, inks: &Inks) {
         let base = race.place.y.floor() as i32;
-        let grounds = [race.stage.saturating_sub(1), race.stage, race.stage + 1]
-            .map(|stage| Ground::new(inks, Stage::number(stage).land));
+        let grounds = [race.stage.saturating_sub(1), race.stage, race.stage.saturating_add(1)]
+            .map(|stage| Ground::new(inks, race.stages.number(stage).land));
         for row in TOP..BOTTOM {
             let y = base + CAR_ROW - row;
             self.row(picture, race, ground_at(race, &grounds, y), row, y);
@@ -819,5 +822,5 @@ impl Scene {
 
 /// The look of the land at a place along the road.
 fn ground_at<'a>(race: &Race, grounds: &'a [Ground; 3], y: i32) -> &'a Ground {
-    &grounds[(race.stage_at(y as f32) + 1 - race.stage).min(2)]
+    &grounds[(race.stage_at(y as f32).saturating_add(1) - race.stage).min(2)]
 }

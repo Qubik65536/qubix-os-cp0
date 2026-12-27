@@ -4,7 +4,7 @@
 use arcade::Random;
 
 use crate::road::{Road, Shape, RUMBLE, SHOULDER};
-use crate::stage::{round, Hazard, Level, Stage};
+use crate::stage::{round, Hazard, Level, Stage, Stages};
 use crate::traffic::{do_touch, space_beside, Kind, Place, Traffic, PIXELS};
 
 /// The race goes on in steps of this length.
@@ -25,8 +25,15 @@ const TOP_LIMIT: f32 = 450.0;
 const GRASS: f32 = 110.0;
 /// Pixels a second to the side, when the car is fast enough to steer fully.
 const SIDEWAYS: f32 = 128.0;
-/// How much more fuel a second takes with every round.
+/// How much more fuel a second takes with every round, up to the limit of the level.
 const THIRSTIER: f32 = 0.22;
+/// More points than this have no room beside the road.
+const MOST_SCORE: u32 = 99_999_999;
+/// After so many pixels the places along the road count from 0 again, so that they stay exact in a race that goes on for
+/// hours. Every pattern of the ground repeats within this length, so nobody sees it.
+pub const LAP: i32 = 139_776;
+/// The time does the same, in seconds.
+const HOUR: f32 = 3600.0;
 /// How long the three lights take.
 pub const READY: f32 = 1.5;
 /// How long a skid gives to catch it, and for how long to steer against it.
@@ -92,10 +99,13 @@ pub enum Event {
     LowFuel,
     Empty,
     Over,
+    /// All places along the road are smaller by LAP from now on.
+    Lap,
 }
 
 pub struct Race {
     pub level: &'static Level,
+    pub stages: Stages,
     pub road: Road,
     pub traffic: Traffic,
     random: Random,
@@ -111,6 +121,8 @@ pub struct Race {
     pub fuel: f32,
     pub safe: f32,
     pub score: u32,
+    /// How often the places along the road began at 0 again.
+    laps: u32,
     /// Metres that are in the score already.
     counted: u32,
     pub stage: usize,
@@ -122,10 +134,6 @@ pub struct Race {
     warned: u8,
     pub time: f32,
     pub events: Vec<Event>,
-}
-
-fn stage_pixels(stage: usize) -> f32 {
-    Stage::number(stage).length / METRES
 }
 
 /// How fast the car goes at most in a stage.
@@ -145,8 +153,11 @@ impl Race {
         let road = Road::new(random.bits().into());
         let traffic = Traffic::new(random.bits().into());
         let place = Place { x: road.at(0.0).lane_x(0.0), y: 0.0 };
+        let stages = Stages::new(seed);
+        let first = stages.number(0);
         let mut race = Race {
             level,
+            stages,
             road,
             traffic,
             random,
@@ -159,22 +170,28 @@ impl Race {
             fuel: FULL,
             safe: 0.0,
             score: 0,
+            laps: 0,
             counted: 0,
             stage: 0,
             stage_start: 0.0,
-            stage_end: stage_pixels(0),
+            stage_end: first.length / METRES,
             in_a_row: 0,
             warned: 0,
             time: 0.0,
             events: Vec::with_capacity(16),
         };
         race.make_road();
-        race.traffic.begin(&race.road, Stage::number(0));
+        race.traffic.begin(&race.road, &first);
         race
     }
 
     pub fn metres(&self) -> u32 {
-        (self.place.y * METRES) as u32
+        ((self.laps as f64 * LAP as f64 + self.place.y as f64) * METRES as f64) as u32
+    }
+
+    /// The stage that the car is in.
+    pub fn here(&self) -> Stage {
+        self.stages.number(self.stage)
     }
 
     /// How much of the stage is behind the car, from 0 to 1.
@@ -185,7 +202,7 @@ impl Race {
     /// The stage of a place that isn't far away.
     pub fn stage_at(&self, y: f32) -> usize {
         if y >= self.stage_end {
-            self.stage + 1
+            self.stage.saturating_add(1)
         } else if y < self.stage_start {
             self.stage.saturating_sub(1)
         } else {
@@ -201,14 +218,14 @@ impl Race {
     fn make_road(&mut self) {
         while self.road.end() < self.place.y + 1500.0 {
             let stage = self.stage_at(self.road.end());
-            self.road.extend(Stage::number(stage));
+            self.road.extend(&self.stages.number(stage));
         }
         self.road.forget(self.place.y - 100.0);
     }
 
     fn earn(&mut self, points: u32) -> u32 {
-        let points = points * self.level.worth / 100;
-        self.score = self.score.saturating_add(points);
+        let points = points.saturating_mul(self.level.worth) / 100;
+        self.score = self.score.saturating_add(points).min(MOST_SCORE);
         points
     }
 
@@ -294,7 +311,7 @@ impl Race {
 
     /// Lets the car follow the wheel, or slide.
     fn change_course(&mut self, input: Input) {
-        let grip = Stage::number(self.stage).grip;
+        let grip = self.here().grip;
         match self.motion {
             Motion::Drive => {
                 let wanted = input.steer as f32 * steering(self.speed);
@@ -350,7 +367,7 @@ impl Race {
         let thing = self.traffic.things[index];
         if thing.kind == Kind::Fuel {
             self.traffic.things.remove(index);
-            self.in_a_row += 1;
+            self.in_a_row = self.in_a_row.saturating_add(1);
             self.fill(self.level.fuel_car);
             let points = self.earn(500 * self.in_a_row.min(MOST_IN_A_ROW));
             self.events.push(Event::Fuel(points));
@@ -442,8 +459,9 @@ impl Race {
 
     fn use_fuel(&mut self) {
         let part = self.speed / TOP;
-        // Each round through all stages takes more, so that every race ends some day.
-        let thirst = self.level.thirst + THIRSTIER * round(self.stage) as f32;
+        // Each round takes more, but never more than the fuel cars bring. So a race goes on for as long as the player
+        // catches enough of them.
+        let thirst = (self.level.thirst + THIRSTIER * round(self.stage) as f32).min(self.level.most_thirst);
         self.burn((thirst + 0.7 * part * part) * STEP);
         for (step, limit) in [(1, LOW), (2, VERY_LOW)] {
             if self.fuel < limit && self.warned < step {
@@ -457,13 +475,28 @@ impl Race {
         if self.place.y < self.stage_end {
             return;
         }
-        self.stage += 1;
+        self.stage = self.stage.saturating_add(1);
         self.stage_start = self.stage_end;
-        self.stage_end += stage_pixels(self.stage);
+        self.stage_end += self.here().length / METRES;
         let left = self.fuel as u32 * 10;
         self.fill(self.level.checkpoint);
-        let points = self.earn(1000 * (self.stage as u32).min(10) + left);
+        let points = self.earn(1000 * self.stage.min(10) as u32 + left);
         self.events.push(Event::Checkpoint(points));
+    }
+
+    /// Lets the places along the road begin at 0 again after a lap.
+    fn count_from_here(&mut self) {
+        let by = LAP as f32;
+        if self.place.y < by {
+            return;
+        }
+        self.place.y -= by;
+        self.stage_start -= by;
+        self.stage_end -= by;
+        self.road.move_back(by);
+        self.traffic.move_back(by);
+        self.laps = self.laps.saturating_add(1);
+        self.events.push(Event::Lap);
     }
 
     /// Goes on by one step of STEP_MS. It puts what happened into `events`, which the caller empties.
@@ -486,7 +519,7 @@ impl Race {
             }
             Phase::Running | Phase::Rolling => {}
         }
-        self.time += STEP;
+        self.time = (self.time + STEP) % HOUR;
         self.safe = (self.safe - STEP).max(0.0);
         if let Motion::Crash(time) = self.motion {
             self.motion = Motion::Crash(time + STEP);
@@ -506,14 +539,14 @@ impl Race {
             self.place,
             self.speed,
             &self.road,
-            Stage::number(self.stage_at(self.place.y + crate::traffic::AHEAD)),
+            &self.stages.number(self.stage_at(self.place.y + crate::traffic::AHEAD)),
             self.room(),
         );
         if !matches!(self.motion, Motion::Crash(_)) {
             self.meet();
         }
         let metres = self.metres();
-        self.earn(metres - self.counted);
+        self.earn(metres.saturating_sub(self.counted));
         self.counted = metres;
         self.pass_checkpoint();
         if self.phase == Phase::Running {
@@ -528,6 +561,7 @@ impl Race {
             self.speed = 0.0;
             self.events.push(Event::Over);
         }
+        self.count_from_here();
     }
 }
 
@@ -535,7 +569,7 @@ impl Race {
 pub mod tests {
     use super::*;
     use crate::road::LANE;
-    use crate::stage::{LEVELS, STAGES};
+    use crate::stage::{LEVELS, MOST_BEND, STAGES};
     use crate::traffic::Thing;
 
     const GAS: Input = Input { gas: true, brake: false, steer: 0 };
@@ -602,9 +636,9 @@ pub mod tests {
     fn steering_depends_on_the_speed_and_is_enough_for_every_bend() {
         assert!(steering(400.0) < steering(150.0) && steering(75.0) < steering(150.0));
         assert!((30.0..50.0).contains(&steering(0.0)));
-        for stage in &STAGES {
-            let bend = stage.bend * TOP_LIMIT * PIXELS;
-            assert!(steering(TOP_LIMIT) > 1.45 * bend, "{}: {bend}", stage.name);
+        for (name, bend) in STAGES.iter().map(|stage| (stage.name, stage.bend)).chain([("Later", MOST_BEND)]) {
+            let bend = bend * TOP_LIMIT * PIXELS;
+            assert!(steering(TOP_LIMIT) > 1.45 * bend, "{name}: {bend}");
         }
     }
 
@@ -771,8 +805,8 @@ pub mod tests {
     fn a_checkpoint_gives_fuel_and_points_and_the_next_stage() {
         let mut race = started(1);
         let mut names = Vec::new();
-        for _ in 0..8 {
-            names.push(Stage::number(race.stage).name);
+        for _ in 0..14 {
+            names.push(race.here().name);
             let (stage, score) = (race.stage, race.score);
             // Close before the end of the stage, on a road that is made all the way.
             race.place.y = race.stage_end - 5.0;
@@ -785,9 +819,49 @@ pub mod tests {
             alone(&mut race, 0.2, along);
             assert_eq!(race.stage, stage + 1);
             assert!((race.fuel - 70.0).abs() < 1.0, "{}", race.fuel);
-            assert!(race.score >= score + 1000 * (stage as u32 + 1) + 380);
+            assert!(race.score >= score + 1000 * (stage as u32 + 1).min(10) + 380);
             assert!(race.progress() < 0.01);
         }
-        assert_eq!(names, ["City", "Coast", "Forest", "Desert", "Snow", "Night", "City", "Coast"]);
+        assert_eq!(names[..6], ["City", "Coast", "Forest", "Desert", "Snow", "Night"]);
+        let next = &names[6..12];
+        assert!(names[..6].iter().all(|name| next.contains(name)) && *next != names[..6], "{next:?}");
+    }
+
+    #[test]
+    fn nothing_jumps_when_the_places_count_from_0_again() {
+        let mut race = started(3);
+        race.speed = 380.0;
+        race.place.y = LAP as f32 - 60.0;
+        race.stage_start = race.place.y - 100.0;
+        race.stage_end = race.place.y + 5000.0;
+        race.make_road();
+        race.place.x = race.road.at(race.place.y).lane_x(0.0);
+        race.counted = race.metres();
+        let mut is_new_lap = false;
+        for _ in 0..60 {
+            race.events.clear();
+            let before = (race.place.y, race.metres(), race.progress(), race.road.at(race.place.y + 80.0));
+            race.step(along(&race));
+            let lap = if race.events.contains(&Event::Lap) { LAP as f32 } else { 0.0 };
+            is_new_lap |= lap > 0.0;
+            assert!((0.0..4.0).contains(&(race.place.y + lap - before.0)));
+            assert!((0..=2).contains(&(race.metres() - before.1)) && race.progress() >= before.2);
+            let after = race.road.at(race.place.y + 80.0);
+            assert!((after.axis - before.3.axis).abs() < 1.5);
+        }
+        assert!(is_new_lap && race.place.y < 200.0 && race.metres() > 70_000);
+    }
+
+    #[test]
+    fn counters_stop_at_their_highest_number() {
+        let mut race = started(1);
+        (race.stage, race.in_a_row, race.score, race.laps) = (usize::MAX, u32::MAX, u32::MAX - 5, u32::MAX);
+        put(&mut race, Kind::Fuel, 0.0, 10.0);
+        race.step(GAS);
+        race.place.y = race.stage_end;
+        race.make_road();
+        race.step(GAS);
+        assert_eq!((race.stage, race.in_a_row, race.score), (usize::MAX, u32::MAX, MOST_SCORE));
+        assert_eq!(race.metres(), u32::MAX);
     }
 }
