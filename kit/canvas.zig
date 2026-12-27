@@ -180,14 +180,21 @@ pub const Canvas = struct {
     pub fn image(self: *Canvas, rect: Rect, rgb: []const u8) void {
         if (rgb.len < imageSize(rect) orelse return) return;
         const visible = rect.intersect(self.clip);
+        if (visible.w == 0 or visible.h == 0) return;
+        const scale = self.scale;
+        const stride = width * scale;
+        const columns: usize = @intCast(visible.w);
+        const left: usize = @intCast(@as(i64, visible.x) - rect.x);
         for (0..@intCast(visible.h)) |row| {
-            const y = visible.y + @as(i32, @intCast(row));
-            const line = @as(usize, @intCast(@as(i64, y) - rect.y)) * @as(usize, @intCast(rect.w));
-            for (0..@intCast(visible.w)) |column| {
-                const x = visible.x + @as(i32, @intCast(column));
-                const at = (line + @as(usize, @intCast(@as(i64, x) - rect.x))) * 3;
-                self.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, .{ .r = rgb[at], .g = rgb[at + 1], .b = rgb[at + 2] });
+            const line = (row + @as(usize, @intCast(@as(i64, visible.y) - rect.y))) * @as(usize, @intCast(rect.w));
+            const triples = rgb[(line + left) * 3 ..][0 .. columns * 3];
+            const start = (@as(usize, @intCast(visible.y)) + row) * scale * stride + @as(usize, @intCast(visible.x)) * scale;
+            const first = self.pixels[start..][0 .. columns * scale];
+            for (0..columns) |column| {
+                const triple = triples[column * 3 ..][0..3];
+                @memset(first[column * scale ..][0..scale], .{ .r = triple[0], .g = triple[1], .b = triple[2] });
             }
+            for (1..scale) |copy| @memcpy(self.pixels[start + copy * stride ..][0..first.len], first);
         }
     }
 
@@ -212,24 +219,38 @@ pub const Canvas = struct {
         const side: f32 = if (area > 0) 1 else -1;
 
         var y: i32 = @intFromFloat(@floor(@max(top, 0) * scale));
+        const from: i32 = @intFromFloat(@floor(@max(left, 0) * scale));
+        const to: i32 = @intFromFloat(@ceil(@min(right, width) * scale));
+        if (from >= to) return;
+        // The distance from the centre of a pixel to the nearest edge tells how much of the pixel is covered. A row takes one edge
+        // after the other: an edge has its length once then, and not again for each pixel.
+        const count: usize = @intCast(to - from);
+        var room: [width * max_scale]f32 = undefined;
+        const covered = room[0..count];
         while (y < @as(i32, @intFromFloat(@ceil(@min(bottom, height) * scale)))) : (y += 1) {
-            var x: i32 = @intFromFloat(@floor(@max(left, 0) * scale));
-            while (x < @as(i32, @intFromFloat(@ceil(@min(right, width) * scale)))) : (x += 1) {
-                // The distance from the centre of the pixel to the nearest edge tells how much of
-                // the pixel is covered.
-                const px = @as(f32, @floatFromInt(x)) + 0.5;
-                const py = @as(f32, @floatFromInt(y)) + 0.5;
-                var inside: f32 = 1;
-                for (corners, 0..) |corner, index| {
-                    const next = corners[(index + 1) % corners.len];
-                    const dx = (next[0] - corner[0]) * scale;
-                    const dy = (next[1] - corner[1]) * scale;
-                    const length = @sqrt(dx * dx + dy * dy);
-                    if (length == 0) continue;
-                    const distance = (dx * (py - corner[1] * scale) - dy * (px - corner[0] * scale)) / length * side;
-                    inside = @min(inside, distance + 0.5);
+            @memset(covered, 1);
+            const py = @as(f32, @floatFromInt(y)) + 0.5;
+            for (corners, 0..) |corner, index| {
+                const next = corners[(index + 1) % corners.len];
+                const dx = (next[0] - corner[0]) * scale;
+                const dy = (next[1] - corner[1]) * scale;
+                const length = @sqrt(dx * dx + dy * dy);
+                if (length == 0) continue;
+                const down = dx * (py - corner[1] * scale);
+                const corner_x = corner[0] * scale;
+                // Along a row the distance only grows, or only shrinks. So it goes from the end that is outside, or closest to it, up
+                // to the first pixel that this edge covers whole, as all behind it are.
+                const from_left = dy * side <= 0;
+                for (0..count) |step| {
+                    const column = if (from_left) step else count - 1 - step;
+                    const px = @as(f32, @floatFromInt(from + @as(i32, @intCast(column)))) + 0.5;
+                    const distance = (down - dy * (px - corner_x)) / length * side;
+                    if (distance >= 0.5) break;
+                    covered[column] = @min(covered[column], distance + 0.5);
                 }
-                if (inside > 0) self.blendPixel(x, y, color, @intFromFloat(@round(inside * 255)));
+            }
+            for (covered, 0..) |inside, column| {
+                if (inside > 0) self.blendPixel(from + @as(i32, @intCast(column)), y, color, @intFromFloat(@round(inside * 255)));
             }
         }
     }
@@ -297,6 +318,53 @@ test "an image fills one logical pixel per triple, clipped at the edge" {
     try std.testing.expectEqual(Color{ .r = 0, .g = 0, .b = 0 }, test_canvas.pixels[0]);
 }
 
+test "a polygon covers each pixel as its nearest edge says, at every place and scale" {
+    var random: std.Random.DefaultPrng = .init(7);
+    const roll = random.random();
+    for (0..400) |round| {
+        test_canvas.setScale(1 + round % max_scale);
+        const scale: f32 = @floatFromInt(test_canvas.scale);
+        test_canvas.clear(.{ .r = 0, .g = 0, .b = 0 });
+        // Three to nine corners on an ellipse in either direction, also beyond the edges of the canvas.
+        var room: [9][2]f32 = undefined;
+        const corners = room[0..roll.intRangeAtMost(usize, 3, room.len)];
+        const middle: [2]f32 = .{ roll.float(f32) * width, roll.float(f32) * height };
+        const radii: [2]f32 = .{ 1 + roll.float(f32) * 30, 1 + roll.float(f32) * 30 };
+        const turn: f32 = if (roll.boolean()) std.math.tau else -std.math.tau;
+        for (corners, 0..) |*corner, index| {
+            const angle = turn * @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(corners.len)) + middle[0];
+            corner.* = .{ middle[0] + radii[0] * @cos(angle), middle[1] + radii[1] * @sin(angle) };
+        }
+        test_canvas.fillPolygon(corners, .{ .r = 255, .g = 255, .b = 255 });
+        for (0..200) |_| {
+            const px = @floor(@min(@max(middle[0] + (roll.float(f32) - 0.5) * 3 * radii[0], 0), width - 1) * scale) + 0.5;
+            const py = @floor(@min(@max(middle[1] + (roll.float(f32) - 0.5) * 3 * radii[1], 0), height - 1) * scale) + 0.5;
+            var inside: f32 = 1;
+            // No pixel counts that is wholly beyond the outermost corners.
+            var least: [2]f32 = .{ width, height };
+            var most: [2]f32 = .{ 0, 0 };
+            for (corners, 0..) |corner, index| {
+                const next = corners[(index + 1) % corners.len];
+                const dx = (next[0] - corner[0]) * scale;
+                const dy = (next[1] - corner[1]) * scale;
+                const distance = (dx * (py - corner[1] * scale) - dy * (px - corner[0] * scale)) / @sqrt(dx * dx + dy * dy);
+                inside = @min(inside, (if (turn > 0) distance else -distance) + 0.5);
+                for (corner, &least, &most) |at, *low, *high| {
+                    low.* = @min(low.*, at);
+                    high.* = @max(high.*, at);
+                }
+            }
+            for ([_]f32{ px, py }, least, most) |centre, low, high| {
+                if (centre < @floor(low * scale) or centre > @ceil(high * scale)) inside = 0;
+            }
+            const alpha: u8 = @intFromFloat(@round(@max(inside, 0) * 255));
+            const at = @as(usize, @intFromFloat(py)) * width * test_canvas.scale + @as(usize, @intFromFloat(px));
+            try std.testing.expectEqual(blend(.{ .r = 0, .g = 0, .b = 0 }, .{ .r = 255, .g = 255, .b = 255 }, alpha), test_canvas.pixels[at]);
+        }
+    }
+    test_canvas.setScale(1);
+}
+
 test "a polygon is filled inside and smooth at its edge" {
     const black: Color = .{ .r = 0, .g = 0, .b = 0 };
     const white: Color = .{ .r = 255, .g = 255, .b = 255 };
@@ -325,11 +393,11 @@ test "drawing outside the clip changes nothing, and the clip can be put back" {
     test_canvas.fillPolygon(&.{ .{ 0, 0 }, .{ 320, 0 }, .{ 320, 170 }, .{ 0, 170 } }, white);
     _ = test_canvas.setClip(before);
     var inked: usize = 0;
-    for (test_canvas.pixels[0 .. width * height * 4]) |pixel| {
+    for (test_canvas.pixels[0 .. test_canvas.frameSize() / 2]) |pixel| {
         if (pixel.r == 255) inked += 1;
     }
-    // Five by five logical pixels, each two by two real ones.
-    try std.testing.expectEqual(5 * 5 * 4, inked);
+    // Five by five logical pixels, each two by two real ones if the build has that scale.
+    try std.testing.expectEqual(5 * 5 * test_canvas.scale * test_canvas.scale, inked);
     try std.testing.expectEqual(Rect{ .x = 0, .y = 0, .w = width, .h = height }, test_canvas.clip);
     // A clip past the edge is cut at it.
     _ = test_canvas.setClip(.{ .x = 300, .y = -5, .w = 100, .h = 10 });
