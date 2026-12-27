@@ -93,8 +93,18 @@ The [ST25R3916](https://www.st.com/en/nfc/st25r3916.html) also supports
 card emulation for NFC-A and NFC-F. In that mode a reader sees the device
 as a card.
 
-See [which apps need a cap](4-apps/README.md#all-apps) and the
-[CC1101 cap ideas](7-plan.md#ideas).
+See the [CC1101 cap ideas](7-plan.md#ideas).
+
+### What the Apps Need
+
+| Connect | For These Apps | Where |
+| --- | --- | --- |
+| LoRa Cap, `Cap-LoRa-1262` | Messages and Tank Battle over LoRa, and GPS | The Cap Connector, with the Device Turned Off |
+| CC1101 Cap, `Cap-CC1101` | Messages and Tank Battle over Sub-GHz, Listener, and NFC | The Same |
+| A USB Receiver with an RTL2832U, such as the RTL-SDR Blog V3 | Radio and Aircraft | The Left USB-A Port, with the Side Switch on Host |
+
+The [RTL-SDR Blog V3](https://www.rtl-sdr.com/wp-content/uploads/2018/02/RTL-SDR-Blog-V3-Datasheet.pdf) has an RTL2832U and a tuner, the R820T2. It only receives. Its data sheet gives 270 to 280 mA. We found no number of M5Stack for how much the USB-A port gives, so
+use a powered USB hub if the receiver stops or the device restarts. The software side is in [Checked on a Device](#checked-on-a-device) under USB Receivers.
 
 ## Keyboard
 
@@ -154,7 +164,7 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Volume | This works as the user, with `XDG_RUNTIME_DIR` set. `wpctl get-volume @DEFAULT_AUDIO_SINK@` prints `Volume: 0.60` or `Volume: 0.60 [MUTED]`, and `wpctl set-volume @DEFAULT_AUDIO_SINK@ 60%` and `wpctl set-mute @DEFAULT_AUDIO_SINK@ 0` change it (Dec 21, 2026). |
 | Battery | It is in `/sys/class/power_supply/bq27220-0`. |
 | 5 V Outputs | They are `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each. 0 is off, and 255 was read where it was on. Once EXT was on and Grove off. Both are off after a restart, without a cap. The group `gpio` may write them. Whether writing switches the 5 V is to check. |
-| User | The first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO. |
+| User | The first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout`, `plugdev` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO. |
 | Stock Launcher | It is a systemd user service of that user, and holds `/dev/fb0`. Stopping the service frees the display, and starting it brings the launcher back. It is `APPLaunch.service` of the package `applaunch` (0.6.111), with `Restart=always`. An update of the package turns it on and starts it. Its tiles are the files in `/usr/share/APPLaunch/applications`, with pictures of 80 to 100 pixels (Dec 22, 2026). |
 | Service Manager | It is systemd 257. The first user has a user session from the start, also without a login (`linger`). |
 | ADB and SSH | `adbd` runs as root and an SSH server runs. |
@@ -170,6 +180,7 @@ These facts were checked on one CardputerZero with the stock image, over ADB, on
 | Reset Pin of the LoRa Cap | Linux leaves GPIO26 as the last program had it. With the power off it was an input (`ip`), and after `qubix-messages --check` and after a relay of Tank Battle it stayed an output that is high (`op -- -- \| hi`). An output that was high before hides that. Now the helper of the power [puts the direction back](3-system/09-sound-light-and-radios.md#the-power-of-a-cap). That was tested with simulated files, and is to check on a device. |
 | GPS of the LoRa Cap | It sends `$GNRMC`, `$GNVTG`, `$GNGGA`, `$GNGSA`, `$GNGLL`, `$GNZDA`, `$GPTXT` and a `GSV` for each of five systems, about 73 sentences in 5 seconds. None was damaged. Right after its power is on, only `$GPTXT` comes. There was no fix in the room (Dec 26, 2026). |
 | Speech to Text | `whisper-cli` b5907 with `ggml-tiny.en.bin` took 65 seconds for one minute of clear speech, on all four cores with the lowest priority, and 150 MB of memory at most. Each word was right. The speech was made by a computer (Dec 26, 2026). |
+| USB Receivers | Linux is `6.18.39+rpt-rpi-v8`, and `rtl-sdr` and `librtlsdr0` are `2.0.2-2+b1`. The udev rule of the package gives the USB devices `0bda:2832` and `0bda:2838` to the group `plugdev`, so they need no root. Linux has a driver of its own for the same two, `dvb_usb_rtl28xxu`, and librtlsdr takes the receiver from it. No receiver was connected, so **reception wasn't tested** (Dec 27, 2026). |
 | Headphone Jack | It is an input device of its own, whose name ends with `Headphones`. The switch `SW_HEADPHONE_INSERT` says whether a plug is in, and a user in the group `input` can read it. Read without a plug. With one it is to check, with the [Hardware Tests](6-hardware-tests.md#5-messages) (Dec 23, 2026). |
 | Camera | It is an IMX219, mounted upside down, and `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second at `--framerate 15` and 25 a second at 30, for the same processor time for each frame. Without `--flush` the end of a frame waits for the next one, so frames come in pairs. One program at a time can use the sensor. |
 | Battery Gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles. |
@@ -258,8 +269,8 @@ The [Hardware Tests](6-hardware-tests.md) have the steps for the apps. This list
 
 **Receivers**
 
-- Try a USB receiver with an RTL2832U on the USB-A port, with the switch on Host. Check whether the port gives enough power (such receivers take about 300 mA), whether the user is in the group `plugdev` that Debian's udev rule for `rtl-sdr` names, whether the kernel's driver
-  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs.
+- Try a USB receiver with an RTL2832U on the USB-A port, with the switch on Host. Check whether the port gives enough power while Wi-Fi and the speaker work too, whether librtlsdr really takes the receiver from the kernel's driver
+  `dvb_usb_rtl28xxu`, and how much of the processor `rtl_adsb` needs.
 - Check for [Radio](4-apps/20-radio.md) whether 1.44 million samples a second arrive without loss, and what `rtl_tcp` and `qubix-radio` need.
 
 **Programs and Memory**
