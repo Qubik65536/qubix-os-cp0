@@ -3,9 +3,10 @@
 //! Recordings are mono 16-bit WAV files in ~/recordings (QUBIX_HOME, else HOME), named by the
 //! local time the take started: 2026-12-20-140712.wav. A transcript has the same name with
 //! .txt. A take is written to a hidden file, .2026-12-20-140712.wav.part, and renamed when it
-//! is saved, so a recording is never seen half-written. A part file left by a crash or a power
-//! cut becomes a recording the next time the app starts, if its name and its header are those of
-//! a take. Recorder leaves every other file as it is.
+//! is saved, so a recording is never seen half-written. Its lock says that it is still being
+//! written, and ends with the program. A part file left by a crash or a power cut becomes a
+//! recording the next time the app starts, if its name and its header are those of a take.
+//! Recorder leaves every other file as it is, and never replaces one that it doesn't know.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -96,6 +97,28 @@ pub fn readInfo(io: std.Io, folder: Dir, file_name: []const u8) ?wav.Info {
     return wav.parse(head[0..got], size) catch null;
 }
 
+/// What the .txt file with the name of a recording is.
+pub const TextFile = enum { none, transcript, other };
+
+/// Looks whether a recording has a transcript. A text of the user can have the same name.
+pub fn textFileOf(io: std.Io, folder: Dir, name: []const u8) TextFile {
+    var file_name: [max_name + 8]u8 = undefined;
+    const file = folder.openFile(io, std.fmt.bufPrint(&file_name, "{s}.txt", .{name}) catch return .none, .{}) catch |err|
+        return if (err == error.FileNotFound) .none else .other;
+    defer file.close(io);
+    // The first lines are enough to tell.
+    var start: [4096]u8 = undefined;
+    const got = file.readPositionalAll(io, &start, 0) catch return .other;
+    return if (transcripts.isTranscript(start[0..got])) .transcript else .other;
+}
+
+/// The same by the path of the folder.
+pub fn textFileIn(io: std.Io, folder_path: []const u8, name: []const u8) TextFile {
+    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch |err| return if (err == error.FileNotFound) .none else .other;
+    defer folder.close(io);
+    return textFileOf(io, folder, name);
+}
+
 /// The recordings in the folder, newest first.
 pub const List = struct {
     entries: [max_recordings]Entry = undefined,
@@ -120,9 +143,6 @@ pub const List = struct {
             var entry: Entry = .{ .duration_ms = info.durationMs(), .name_len = stem.len };
             @memcpy(entry.name_buffer[0..stem.len], stem);
             if (folder.statFile(io, name, .{})) |stat| entry.modified = stat.mtime.nanoseconds else |_| {}
-            var transcript_name: [max_name]u8 = undefined;
-            const text_name = std.fmt.bufPrint(&transcript_name, "{s}.txt", .{stem}) catch unreachable;
-            entry.has_transcript = if (folder.access(io, text_name, .{})) true else |_| false;
             var place = self.count;
             if (self.count == max_recordings) {
                 // Full: the new one takes the place of the oldest, or is older still.
@@ -135,6 +155,8 @@ pub const List = struct {
             self.entries[place] = entry;
         }
         std.mem.sort(Entry, self.entries[0..self.count], {}, newerFirst);
+        // Only for those that show, as it reads another file for each.
+        for (self.entries[0..self.count]) |*entry| entry.has_transcript = textFileOf(io, folder, entry.name()) == .transcript;
     }
 
     pub fn find(self: *const List, name: []const u8) ?usize {
@@ -143,18 +165,37 @@ pub const List = struct {
     }
 };
 
-/// A name not yet taken in the folder: the name itself, else with -2, -3 and so on.
-fn freeName(io: std.Io, folder: Dir, wanted: []const u8, buffer: *[max_name]u8) ![]const u8 {
-    var number: usize = 1;
-    while (number < 100) : (number += 1) {
-        const name = if (number == 1)
-            try std.fmt.bufPrint(buffer, "{s}", .{wanted})
-        else
-            try std.fmt.bufPrint(buffer, "{s}-{d}", .{ wanted, number });
+/// Whether no file has this name. One that can't be looked at is there.
+fn isAbsent(io: std.Io, folder: Dir, file_name: []const u8) bool {
+    _ = folder.statFile(io, file_name, .{ .follow_symlinks = false }) catch |err| return err == error.FileNotFound;
+    return false;
+}
+
+/// Gives a file another name, and never replaces one that is there.
+fn renameNew(io: std.Io, folder: Dir, from: []const u8, to: []const u8) !void {
+    folder.renamePreserve(from, folder, to, io) catch |err| {
+        if (err != error.OperationUnsupported) return err;
+        // The file system can't do both in one step.
+        if (!isAbsent(io, folder, to)) return error.PathAlreadyExists;
+        try folder.rename(from, folder, to, io);
+    };
+}
+
+/// The most names that are tried: the wanted one, and with -2 to -99.
+const max_tries = 99;
+
+/// The wanted name, or with a number from the second try on. Null when a recording or a text has it:
+/// a text alone would look like the transcript of a new recording.
+fn freeName(io: std.Io, folder: Dir, wanted: []const u8, number: usize, buffer: *[max_name]u8) !?[]const u8 {
+    const name = if (number == 1)
+        try std.fmt.bufPrint(buffer, "{s}", .{wanted})
+    else
+        try std.fmt.bufPrint(buffer, "{s}-{d}", .{ wanted, number });
+    for ([_][]const u8{ ".wav", ".txt" }) |ending| {
         var file_name: [max_name + 8]u8 = undefined;
-        folder.access(io, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}), .{}) catch return name;
+        if (!isAbsent(io, folder, try std.fmt.bufPrint(&file_name, "{s}{s}", .{ name, ending }))) return null;
     }
-    return error.PathAlreadyExists;
+    return name;
 }
 
 /// Writes the header of a part file with its real sizes, makes sure the file is on disk, and
@@ -166,20 +207,29 @@ fn completePart(io: std.Io, folder: Dir, file: std.Io.File, part_name: []const u
     if (size > wav.header_size + data_size) try file.setLength(io, wav.header_size + data_size);
     // On disk before the rename, so that a power cut can't leave an empty recording.
     try file.sync(io);
-    const name = try freeName(io, folder, wanted, buffer);
-    var file_name: [max_name + 8]u8 = undefined;
-    try folder.rename(part_name, folder, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}), io);
-    return name;
+    for (1..max_tries + 1) |number| {
+        const name = try freeName(io, folder, wanted, number, buffer) orelse continue;
+        var file_name: [max_name + 8]u8 = undefined;
+        renameNew(io, folder, part_name, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name})) catch |err| switch (err) {
+            // Another program took the name meanwhile.
+            error.PathAlreadyExists => continue,
+            else => return err,
+        };
+        return name;
+    }
+    return error.PathAlreadyExists;
 }
 
 const part_ending = ".wav.part";
+const time_name_length = "2026-12-20-140712".len;
 
 /// The name that a part file gets as a recording, such as 2026-12-20-140712. Null for a file that
 /// Recorder didn't name, as other programs call their unfinished files .part too.
 fn takeName(part_name: []const u8) ?[]const u8 {
-    if (part_name.len == 0 or part_name[0] != '.' or !std.mem.endsWith(u8, part_name, part_ending)) return null;
-    const name = part_name[1 .. part_name.len - part_ending.len];
-    if (name.len != "2026-12-20-140712".len or name[10] != '-') return null;
+    if (part_name.len != 1 + time_name_length + part_ending.len) return null;
+    if (part_name[0] != '.' or !std.mem.endsWith(u8, part_name, part_ending)) return null;
+    const name = part_name[1..][0..time_name_length];
+    if (name[10] != '-') return null;
     _ = kit.Date.parse(name[0..10]) catch return null;
     if (std.mem.indexOfNone(u8, name[11..], "0123456789") != null) return null;
     return name;
@@ -194,7 +244,8 @@ fn hasTakeHeader(io: std.Io, file: std.Io.File) bool {
     return std.mem.eql(u8, &head, &wav.header(rate, data_size));
 }
 
-/// Turns the part files that a crash left into recordings. Returns how many.
+/// Turns the part files that a crash left into recordings. Returns how many. A take that another
+/// Recorder still writes has a lock, and stays.
 pub fn recover(io: std.Io, folder_path: []const u8) usize {
     var folder = Dir.cwd().openDir(io, folder_path, .{ .iterate = true }) catch return 0;
     defer folder.close(io);
@@ -218,6 +269,11 @@ pub fn recover(io: std.Io, folder_path: []const u8) usize {
         if (stat.kind != .file) continue;
         const file = folder.openFile(io, part_name, .{ .mode = .read_write, .follow_symlinks = false }) catch continue;
         defer file.close(io);
+        if (!(file.tryLock(io, .exclusive) catch false)) continue;
+        // The Recorder that had the lock may have saved the take before it let go.
+        const locked = file.stat(io) catch continue;
+        const named = folder.statFile(io, part_name, .{ .follow_symlinks = false }) catch continue;
+        if (locked.inode != named.inode) continue;
         if (!hasTakeHeader(io, file)) continue;
         // A take that ended before its first sample holds nothing to keep.
         if ((file.length(io) catch continue) < wav.header_size + 2) {
@@ -271,6 +327,9 @@ pub const Take = struct {
             take.file.close(io);
             folder.deleteFile(io, part) catch {};
         }
+        // Before the header, without which nobody takes the file for one to recover. A file system
+        // without locks says so when the file is recovered too, and it then stays.
+        take.file.lock(io, .exclusive) catch {};
         try take.file.writePositionalAll(io, &wav.header(rate, 0), 0);
         return take;
     }
@@ -297,8 +356,9 @@ pub const Take = struct {
     }
 
     pub fn discard(self: *Take) void {
-        self.file.close(self.io);
+        // The lock goes last, so that no other Recorder saves the take meanwhile.
         self.folder.deleteFile(self.io, self.partName()) catch {};
+        self.file.close(self.io);
         self.folder.close(self.io);
     }
 };
@@ -359,28 +419,6 @@ pub fn gainOf(bars: *const [outline_bars]u8) f32 {
     return std.math.pow(f32, 10, std.math.clamp(target_db - peak_db, 0, max_gain_db) / 20);
 }
 
-/// What the .txt file with the name of a recording is.
-pub const TextFile = enum { none, transcript, other };
-
-/// Looks whether a recording has a transcript. A text of the user can have the same name.
-pub fn textFileOf(io: std.Io, folder: Dir, name: []const u8) TextFile {
-    var file_name: [max_name + 8]u8 = undefined;
-    const file = folder.openFile(io, std.fmt.bufPrint(&file_name, "{s}.txt", .{name}) catch return .none, .{}) catch |err|
-        return if (err == error.FileNotFound) .none else .other;
-    defer file.close(io);
-    // The first lines are enough to tell.
-    var start: [4096]u8 = undefined;
-    const got = file.readPositionalAll(io, &start, 0) catch return .other;
-    return if (transcripts.isTranscript(start[0..got])) .transcript else .other;
-}
-
-/// The same by the path of the folder.
-pub fn textFileIn(io: std.Io, folder_path: []const u8, name: []const u8) TextFile {
-    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return .none;
-    defer folder.close(io);
-    return textFileOf(io, folder, name);
-}
-
 /// The longest name that a user can give: room for the ending and for a number.
 pub const max_new_name = 200;
 
@@ -399,17 +437,12 @@ pub fn nameProblem(name: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Gives a file another name, and never replaces one that is there.
+/// Gives the file of a recording another name.
 fn renameFile(io: std.Io, folder: Dir, old: []const u8, new: []const u8, ending: []const u8) !void {
     var buffers: [2][max_name + 8]u8 = undefined;
     const from = try std.fmt.bufPrint(&buffers[0], "{s}{s}", .{ old, ending });
     const to = try std.fmt.bufPrint(&buffers[1], "{s}{s}", .{ new, ending });
-    folder.renamePreserve(from, folder, to, io) catch |err| {
-        if (err != error.OperationUnsupported) return err;
-        // The file system can't do both in one step.
-        if (folder.access(io, to, .{})) |_| return error.PathAlreadyExists else |_| {}
-        try folder.rename(from, folder, to, io);
-    };
+    try renameNew(io, folder, from, to);
 }
 
 /// Gives a recording and its transcript another name, both or neither.
@@ -608,7 +641,11 @@ test "a part file that isn't a take stays as it is" {
     const words: [90]u8 = @splat('w');
     const Other = struct { name: []const u8, data: []const u8 };
     for ([_]Other{
-        // Other names, whatever is in them.
+        // Other names, whatever is in them. The first is no more than the ending.
+        .{ .name = ".wav.part", .data = &take },
+        .{ .name = "..wav.part", .data = &take },
+        .{ .name = ".a.wav.part", .data = &take },
+        .{ .name = "x.wav.part", .data = &take },
         .{ .name = ".test.wav.part", .data = "short" },
         .{ .name = ".other.wav.part", .data = &words },
         .{ .name = ".meeting.wav.part", .data = &take },
@@ -654,6 +691,58 @@ test "a transcript is saved beside its recording and read back" {
     try std.testing.expect(loadTranscript(io, folder, "packing-list", &Static.copy, &Static.text));
     try std.testing.expectEqual(3, Static.copy.count);
     try std.testing.expect(!loadTranscript(io, folder, "other", &Static.copy, &Static.text));
+}
+
+test "a new take has the name of neither a recording nor a text" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712.txt", .data = "mine" });
+    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712-2.wav", .data = "kept" });
+    var take = try Take.begin(io, folder, "2026-12-20-140712");
+    try take.append(&.{ 1, 2, 3 });
+    var name: [max_name]u8 = undefined;
+    try std.testing.expectEqualStrings("2026-12-20-140712-3", try take.save(&name));
+    // The same after a crash.
+    const crashed = wav.header(rate, 0) ++ [2]u8{ 1, 0 };
+    try directory.dir.writeFile(io, .{ .sub_path = ".2026-12-20-140712.wav.part", .data = &crashed });
+    try std.testing.expectEqual(1, recover(io, folder));
+    try std.testing.expect(readInfo(io, directory.dir, "2026-12-20-140712-4.wav") != null);
+    var read: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("mine", try directory.dir.readFile(io, "2026-12-20-140712.txt", &read));
+    try std.testing.expectEqualStrings("kept", try directory.dir.readFile(io, "2026-12-20-140712-2.wav", &read));
+    // The list tells a text of the user from a transcript, as the notes do.
+    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712-3.txt", .data = "mine" });
+    try directory.dir.writeFile(io, .{ .sub_path = "2026-12-20-140712-4.txt", .data = transcripts.sample });
+    test_list.read(io, folder);
+    try std.testing.expect(!test_list.entries[test_list.find("2026-12-20-140712-3").?].has_transcript);
+    try std.testing.expect(test_list.entries[test_list.find("2026-12-20-140712-4").?].has_transcript);
+}
+
+test "a second Recorder leaves a take alone that is still being written" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    var take = try Take.begin(io, folder, "2026-12-20-140712");
+    // Before the first sample, and after some.
+    try std.testing.expectEqual(0, recover(io, folder));
+    try take.append(&.{ 1, 2, 3 });
+    try std.testing.expectEqual(0, recover(io, folder));
+    try take.append(&.{ 4, 5 });
+    var name: [max_name]u8 = undefined;
+    try std.testing.expectEqualStrings("2026-12-20-140712", try take.save(&name));
+    try std.testing.expectEqual(5, readInfo(io, directory.dir, "2026-12-20-140712.wav").?.frames());
+    // One that isn't finished before its Recorder ends is saved by the next.
+    var left = try Take.begin(io, folder, "2026-12-20-150000");
+    try left.append(&.{ 1, 2 });
+    try std.testing.expectEqual(0, recover(io, folder));
+    left.file.close(io);
+    left.folder.close(io);
+    try std.testing.expectEqual(1, recover(io, folder));
 }
 
 test "a recording and its transcript get a new name together, and nothing is replaced" {

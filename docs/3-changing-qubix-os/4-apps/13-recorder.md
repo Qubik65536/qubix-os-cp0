@@ -43,6 +43,8 @@ Recorder records notes from the microphone, and plays them back sentence by sent
 | The selected sentence shows all its words. Speech without a full stop is split after about 120 letters. | Text that can't be read is of no use, and the screen has 7 lines. |
 | A recording gets its name only when it is whole. One that a crash cut short is recovered at the next start. | You never see half a file. |
 | Only a file with the name and the header of a take is recovered. | Someone may keep unfinished files of other programs in this folder. |
+| A take that is being recorded has a lock, and a second Recorder leaves it alone. | It isn't a take that a crash cut short. The lock ends with its program. |
+| A new recording gets a name that neither a recording nor a text has. | A text that is left over would look like its transcript. |
 
 ## How It Works
 

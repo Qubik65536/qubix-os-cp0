@@ -139,7 +139,8 @@ The memory is an estimate for five minutes of speech at a time, and a short reco
 - **Files:** Recordings are WAV files in `~/recordings`.
 - **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
 - **If the device turns off** while it records, the next start of Recorder saves what is there. It leaves
-  unfinished files of other programs alone.
+  unfinished files of other programs alone, and a recording that a second Recorder is still making.
+- **A name is only used once.** If a recording or a text has the name already, a new recording gets a number after it.
 - **Your own corrections** in the text file stay. Before **T** writes a finished text again, Recorder asks.
 
 ## Not Yet
