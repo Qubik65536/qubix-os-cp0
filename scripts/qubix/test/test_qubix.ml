@@ -2086,6 +2086,19 @@ done|}
           check "which is the user's alone" ((Unix.stat (at [ "temporary"; name ])).st_perm = 0o700);
           Files.remove (at [ "temporary"; name ])
       | _ -> failwith "a difference");
+      (* What can't be compared is refused before anything of it is read, whichever comes first. *)
+      put [ "demos"; "app.conf" ] "name = demos\nlanguage = zig\n";
+      put [ "demos"; "src"; "demos"; "one.zig" ] "";
+      let refuses_all label arguments =
+        check label
+          (match Commands.compare ~root:(at []) ~cwd:(at []) ~only:[] ~fuzz:0 arguments with
+          | Error text -> Str_find.contains text (if List.length arguments < 2 then "needs two apps or more" else "needs apps of one kind")
+          | Ok _ | (exception Sys_error _) -> false)
+      in
+      refuses_all "a starter, then a catalogue" [ "./one"; "./demos" ];
+      refuses_all "a catalogue, then a starter" [ "./demos"; "./one" ];
+      refuses_all "one app" [ "./nothing" ];
+      refuses_all "no app" [];
       (* Each app has to draw, and what another one drew is no picture of its own. *)
       let refuses label ~name ~says =
         (match compare () with

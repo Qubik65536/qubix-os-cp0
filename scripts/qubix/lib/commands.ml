@@ -207,6 +207,7 @@ let test ~root ~cwd argument =
 let compare ~root ~cwd ~only ~fuzz arguments =
   (* A catalogue has its demos in src/demos; a starter has none and gets the Counter walk. *)
   let is_catalogue folder = Sys.file_exists (Filename.concat folder "src/demos") in
+  let* () = if List.length arguments < 2 then Error "./qubix compare needs two apps or more." else Ok () in
   let* folders =
     List.fold_left
       (fun result argument ->
@@ -216,13 +217,14 @@ let compare ~root ~cwd ~only ~fuzz arguments =
       (Ok []) arguments
   in
   let catalogue = List.exists is_catalogue folders in
+  let* () =
+    if catalogue && not (List.for_all is_catalogue folders) then Error "./qubix compare needs apps of one kind: catalogues of demos, or starters."
+    else Ok ()
+  in
   let names = if catalogue then Compare.demo_names (List.hd folders) else [] in
   let unknown = List.filter (fun name -> not (List.mem name names)) only in
   let* () =
-    if List.length arguments < 2 then Error "./qubix compare needs two apps or more."
-    else if catalogue && not (List.for_all is_catalogue folders) then
-      Error "./qubix compare needs apps of one kind: catalogues of demos, or starters."
-    else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none."
+    if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none."
     else if catalogue && names = [] then Error (Printf.sprintf "No demo with a name is in %s/src/demos." (List.hd folders))
     else if unknown <> [] then
       Error (Printf.sprintf "%s has no demo with the name %s." (List.hd arguments) (String.concat ", " unknown))
