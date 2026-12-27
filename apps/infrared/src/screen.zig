@@ -52,7 +52,7 @@ const example_first = "Sound";
 const example_second = "TV";
 const example_button = "Back";
 
-const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, edited, edit_not_saved, refused, no_transmitter, no_receiver, send_failed, file_error };
+const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, edited, edit_not_saved, refused, no_transmitter, no_receiver, send_failed, file_error, only_start, read_again, kept_both };
 
 /// The items of the menu, in their order.
 pub const MenuItem = enum {
@@ -135,8 +135,37 @@ fn buttonTile(ui: *kit.Ui, label: []const u8, detail: []const u8, is_selected: b
 // For the pictures of the documents.
 var example_port: Simulated = .{};
 
-// Too large to read or write on the stack: the remotes' file.
-var file_text: [1 << 20]u8 = undefined;
+/// The longest file of remotes that is read, twice what the most remotes need. One byte more tells that there is more.
+const longest_file = 1 << 20;
+// Too large to read or write on the stack: the remotes' file, and the remotes in it.
+var file_text: [longest_file + 1]u8 = undefined;
+var file_remotes: Remotes = .{};
+
+fn fingerprint(text: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, text);
+}
+
+/// The whole file, or null when there is none.
+fn readFile(io: std.Io, path: []const u8) !?[]const u8 {
+    const text = std.Io.Dir.cwd().readFile(io, path, &file_text) catch |err| return if (err == error.FileNotFound) null else err;
+    return if (text.len > longest_file) error.FileTooBig else text;
+}
+
+/// Writes a text beside a file, under the first free name such as infrared-2.conf, and gives that name.
+fn writeBeside(io: std.Io, path: []const u8, text: []const u8, buffer: []u8) ![]const u8 {
+    const dir = std.Io.Dir.cwd();
+    const end = std.fs.path.extension(path);
+    const permissions = (try dir.statFile(io, path, .{})).permissions;
+    for (2..100) |number| {
+        const beside = try std.fmt.bufPrint(buffer, "{s}-{d}{s}", .{ path[0 .. path.len - end.len], number, end });
+        const copy = dir.createFile(io, beside, .{ .exclusive = true, .permissions = permissions }) catch |err| if (err == error.PathAlreadyExists) continue else return err;
+        errdefer dir.deleteFile(io, beside) catch {};
+        defer copy.close(io);
+        try copy.writeStreamingAll(io, text);
+        return std.fs.path.basename(beside);
+    }
+    return error.NoFreeName;
+}
 
 const Hold = struct {
     command: Command,
@@ -151,8 +180,16 @@ pub const Infrared = struct {
     transmitter_problem: ?[]const u8 = null,
     receiver_problem: ?[]const u8 = null,
     remotes: Remotes = .{},
-    /// Where the remotes are kept. Null keeps changes in memory, as after a file with a mistake.
+    /// Where the remotes are kept. Null keeps changes in memory.
     path: ?[]const u8 = null,
+    /// The file has a mistake or can't be read. It is left alone, and changes stay in memory.
+    is_left_alone: bool = false,
+    /// The file as it was read or written last. Another one is somebody's change.
+    known: ?u64 = null,
+    /// Something here isn't in the file.
+    is_unsaved: bool = false,
+    /// Where a change is that didn't go into a file that somebody had changed.
+    beside: kit.Text(96) = .{},
     remote: usize = 0,
     /// The page shown of each remote.
     pages: [remotes.max_remotes]usize = @splat(0),
@@ -197,32 +234,85 @@ pub const Infrared = struct {
         return &self.current().buttons[self.page() * per_page + self.slot];
     }
 
-    /// Reads the remotes from the file, or starts with the examples. A file with a mistake is
-    /// left alone: changes then stay in memory, and the screen names the line.
-    pub fn load(self: *Infrared) void {
-        const path = self.path orelse return self.remotes.loadSample();
-        const text = std.Io.Dir.cwd().readFile(self.io, path, &file_text) catch |err| {
-            self.remotes.loadSample();
-            if (err == error.FileNotFound) return;
-            std.log.info("can't read {s}: {t}", .{ path, err });
-            self.path = null;
+    /// Takes the remotes from the file. One with a mistake is left alone, the screen names the line, and what is there stays.
+    fn adopt(self: *Infrared, text: []const u8) void {
+        self.known = fingerprint(text);
+        file_remotes.parse(text, &self.file_line) catch |err| {
+            std.log.info("line {d} of infrared.conf: {t}", .{ self.file_line, err });
+            self.is_left_alone = true;
             self.message = .file_error;
             return;
         };
-        self.remotes.parse(text, &self.file_line) catch |err| {
-            std.log.info("{s}, line {d}: {t}", .{ path, self.file_line, err });
-            self.remotes.loadSample();
-            self.path = null;
-            self.message = .file_error;
-        };
+        const shown = self.current().name;
+        self.remotes = file_remotes;
+        self.is_left_alone = false;
+        self.is_unsaved = false;
+        // The same remote, if it is still there.
+        for (self.remotes.list[0..self.remotes.count], 0..) |*other, index| {
+            if (self.remote < self.remotes.count and std.mem.eql(u8, self.current().name.slice(), shown.slice())) break;
+            if (std.mem.eql(u8, other.name.slice(), shown.slice())) self.remote = index;
+        }
+        self.remote = @min(self.remote, self.remotes.count - 1);
+        for (self.pages[0..self.remotes.count], self.remotes.list[0..self.remotes.count]) |*number, *other| number.* = @min(number.*, other.pages() - 1);
     }
 
-    /// Writes all remotes. The file is replaced in one step, so that a failed save leaves the old one whole.
+    /// Reads the remotes from the file, or starts with the examples.
+    pub fn load(self: *Infrared) void {
+        self.remotes.loadSample();
+        const path = self.path orelse return;
+        const text = readFile(self.io, path) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ path, err });
+            self.is_left_alone = true;
+            self.message = .file_error;
+            return;
+        };
+        self.adopt(text orelse return);
+    }
+
+    /// Reads the file again when somebody changed it, such as in Editor. Not over a change that isn't saved: the next save
+    /// keeps both. True when it did, so that a key doesn't act on a button that nobody has seen yet.
+    fn refresh(self: *Infrared) bool {
+        const path = self.path orelse return false;
+        if (self.is_unsaved) return false;
+        const text = (readFile(self.io, path) catch return false) orelse return false;
+        if (self.known == fingerprint(text)) return false;
+        self.hold = null;
+        self.message = .read_again;
+        self.adopt(text);
+        return true;
+    }
+
+    /// Writes all remotes. The file is replaced in one step, so that a failed save leaves the old one whole. One that somebody
+    /// changed since it was read is never written over: this change goes beside it, and theirs is read.
     fn save(self: *Infrared) !void {
         const path = self.path orelse return error.NoFile;
-        var writer: std.Io.Writer = .fixed(&file_text);
+        self.is_unsaved = true;
+        const now = try readFile(self.io, path);
+        const is_theirs = if (now) |text| self.known != fingerprint(text) else false;
+        if (now != null and !is_theirs and self.is_left_alone) return error.HasMistake;
+        var writer: std.Io.Writer = .fixed(file_text[0..longest_file]);
         try self.remotes.write(&writer);
+        if (is_theirs) {
+            var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+            const name = try writeBeside(self.io, path, writer.buffered(), &buffer);
+            self.beside.print("infrared.conf was changed elsewhere. Your change is in {s}.", .{name});
+            self.is_unsaved = false;
+            if (readFile(self.io, path) catch null) |text| self.adopt(text);
+            return error.KeptBoth;
+        }
         try kit.paths.replaceFile(self.io, path, writer.buffered());
+        self.known = fingerprint(writer.buffered());
+        self.is_left_alone = false;
+        self.is_unsaved = false;
+    }
+
+    /// Saves, and says how that went.
+    fn saveSaying(self: *Infrared, done: Message, not_saved: Message) void {
+        self.message = done;
+        self.save() catch |err| {
+            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
+            self.message = if (err == error.KeptBoth) .kept_both else not_saved;
+        };
     }
 
     fn transmit(self: *Infrared, frame: []const u32, carrier_hz: u32) bool {
@@ -307,12 +397,7 @@ pub const Infrared = struct {
         self.selected().command = self.captured.?;
         self.captured = null;
         self.mode = .browse;
-        self.save() catch |err| {
-            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
-            self.message = .not_saved;
-            return;
-        };
-        self.message = .saved;
+        self.saveSaying(.saved, .not_saved);
     }
 
     /// Esc while learning: the button keeps what it had.
@@ -354,12 +439,7 @@ pub const Infrared = struct {
         renaming.label.leave();
         renaming.name.leave();
         self.mode = .browse;
-        self.save() catch |err| {
-            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
-            self.message = .rename_not_saved;
-            return;
-        };
-        self.message = .renamed;
+        self.saveSaying(.renamed, .rename_not_saved);
     }
 
     /// The field gets every key first, its releases and Ctrl+Space too, so that a word being
@@ -406,12 +486,7 @@ pub const Infrared = struct {
     fn edited(self: *Infrared, note: []const u8) void {
         self.mode = .browse;
         self.edit_note = note;
-        self.save() catch |err| {
-            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
-            self.message = .edit_not_saved;
-            return;
-        };
-        self.message = .edited;
+        self.saveSaying(.edited, .edit_not_saved);
     }
 
     /// Back to the buttons, saying why nothing changed.
@@ -443,6 +518,8 @@ pub const Infrared = struct {
                 self.pages[index] = 0;
                 self.slot = 0;
                 self.edited("Remote Added");
+                // Then the remotes are those of somebody else, without the new one.
+                if (self.message == .kept_both) return;
                 // Its name field empty, so that typing names it; Esc keeps "Remote 3".
                 self.startRenaming();
                 self.renaming.field.selected = 1;
@@ -568,6 +645,10 @@ pub const Infrared = struct {
     }
 
     pub fn handleKey(self: *Infrared, event: kit.KeyEvent) kit.Action {
+        if (self.message == .kept_both) {
+            if (event.down and !event.repeat) self.message = .none;
+            return .none;
+        }
         if (self.mode == .renaming) {
             self.renamingKey(event);
             return .none;
@@ -619,11 +700,11 @@ pub const Infrared = struct {
             self.message = .none;
             self.watchExample();
         } else if (isLetter(event, 'l')) {
-            self.listen();
+            if (!self.refresh()) self.listen();
         } else if (isLetter(event, 'r')) {
-            self.startRenaming();
+            if (!self.refresh()) self.startRenaming();
         } else if (isLetter(event, 'm')) {
-            self.openMenu();
+            if (!self.refresh()) self.openMenu();
         } else if (directionOf(event)) |direction| {
             self.move(direction);
             self.message = .none;
@@ -636,6 +717,8 @@ pub const Infrared = struct {
     /// the next app, so its repeat codes end here.
     pub fn focused(self: *Infrared, on: bool) void {
         if (!on) self.hold = null;
+        // Not under a name, a question or a code that is being learned.
+        if (on and self.mode == .browse) _ = self.refresh();
     }
 
     pub fn tickInterval(self: *const Infrared) ?u32 {
@@ -683,7 +766,9 @@ pub const Infrared = struct {
                     "infrared.conf can't be read."
                 else
                     std.fmt.bufPrint(buffer, "Check line {d} of infrared.conf.", .{self.file_line}) catch "",
-                .none => if (shown.command == null)
+                .only_start => "Only the first 1 MiB is played.",
+                .read_again => "infrared.conf was read again.",
+                .none, .kept_both => if (shown.command == null)
                     (if (self.port.canLearn()) "It's empty. Press L to learn it." else "Empty, No Infrared Receiver")
                 else
                     (if (!self.port.canSend()) "No Infrared Transmitter" else if (self.isHeldBack(&shown.command.?)) "It's an example. L learns yours." else "Ready to Send"),
@@ -773,7 +858,10 @@ pub const Infrared = struct {
         const shown = &self.remotes.list[self.remote];
         ui.title(ui.print("Infrared / {s}", .{shown.name.slice()}));
         // The question has hints of its own.
-        if (self.mode != .allowing) ui.hints(switch (self.mode) {
+        if (self.message == .kept_both) {
+            ui.hint("Ent", "OK");
+            ui.dialog(self.beside.get(), &.{"OK"}, &.{});
+        } else if (self.mode != .allowing) ui.hints(switch (self.mode) {
             // An empty button sends nothing, so its hints teach renaming instead.
             // N for the next page has no room but is in the help: the line under the buttons
             // shows the page, and Z/C turn it at the edge.
@@ -1289,8 +1377,18 @@ test "without a device it says so, and a file with a mistake is left alone" {
     const broken = startSimulated(path);
     try std.testing.expectEqual(Message.file_error, broken.message);
     try std.testing.expectEqual(2, broken.file_line);
-    try std.testing.expectEqual(null, broken.path);
     renderBoth(broken);
+    // It is left alone until it is right, and a change stays in memory.
+    pickItem(broken, .new_page);
+    try std.testing.expectEqual(Message.edit_not_saved, broken.message);
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("remote TV\nbutton Power nec 10\n", try home.dir.readFile(io, "infrared.conf", &text));
+    // Without a change here it is read as soon as it is right.
+    const again = startSimulated(path);
+    try home.dir.writeFile(io, .{ .sub_path = "infrared.conf", .data = "remote Lamp\nbutton On nec 10 01\n" });
+    again.focused(true);
+    try std.testing.expectEqual(Message.read_again, again.message);
+    try std.testing.expectEqualStrings("On", again.selected().label.slice());
 }
 
 /// A file for the remotes in a new temporary folder.
@@ -1309,6 +1407,92 @@ fn pickItem(app: *Infrared, wanted: MenuItem) void {
 
 fn status(app: *const Infrared, buffer: []u8) []const u8 {
     return app.status(buffer);
+}
+
+test "what somebody else wrote into the file is read again, and never written over" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDir(io, "qubix", .default_dir);
+    var file_buffer: [1100]u8 = undefined;
+    const path = try tempFile(&home, &file_buffer);
+    try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = "remote One\nbutton A nec 20 01\nremote Old\nbutton B nec 20 02\n" });
+    var text: [4096]u8 = undefined;
+    const app = startSimulated(path);
+    _ = key(app, .{ .named = .tab }, true);
+    // Changed in Editor: the same remote shows, now in another place, and a page that is gone is left.
+    app.pages[1] = 3;
+    const theirs = "# mine\nremote Old\nbutton New nec 20 03\nremote One\nbutton A nec 20 01\n";
+    try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = theirs });
+    app.focused(true);
+    try std.testing.expectEqualStrings("Old", app.current().name.slice());
+    try std.testing.expectEqualStrings("New", app.selected().label.slice());
+    renderBoth(app);
+    app.focused(false);
+    try std.testing.expectEqualStrings(theirs, try home.dir.readFile(io, "qubix/infrared.conf", &text));
+    // Changed while it is in front: R shows the new buttons first.
+    try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = "remote Lamp\nbutton On nec 20 04\n" });
+    _ = letter(app, 'r');
+    try std.testing.expect(app.mode == .browse and app.message == .read_again);
+    try std.testing.expectEqualStrings("On", app.selected().label.slice());
+    // Changed under an open name, twice: both are kept.
+    for (2..4) |number| {
+        _ = letter(app, 'r');
+        typeText(app, "X");
+        var buffer: [64]u8 = undefined;
+        const others = try std.fmt.bufPrint(&buffer, "remote Lamp\nbutton On nec 20 0{d}\n", .{number});
+        try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = others });
+        _ = key(app, .{ .named = .enter }, true);
+        try std.testing.expectEqual(Message.kept_both, app.message);
+        renderBoth(app);
+        try std.testing.expectEqualStrings(others, try home.dir.readFile(io, "qubix/infrared.conf", &text));
+        var name: [32]u8 = undefined;
+        const copy = try home.dir.readFile(io, try std.fmt.bufPrint(&name, "qubix/infrared-{d}.conf", .{number}), &text);
+        try std.testing.expect(std.mem.indexOf(u8, copy, "button OnX nec 20") != null);
+        try std.testing.expectEqualStrings("On", app.selected().label.slice());
+        // The key that closes it sends nothing and doesn't leave.
+        _ = key(app, .{ .named = .enter }, true);
+        try std.testing.expect(app.message == .none and test_simulated.sends == 0);
+    }
+    // A new remote isn't named in the place of one of theirs.
+    _ = letter(app, 'm');
+    try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = "remote Fan\nbutton On nec 20 05\n" });
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expect(app.mode == .browse and app.message == .kept_both and app.remotes.count == 1);
+    _ = key(app, .{ .named = .esc }, true);
+    // Without somebody else it is written as ever.
+    pickItem(app, .new_page);
+    try std.testing.expectEqual(Message.edited, app.message);
+}
+
+test "a file that is too long isn't read in part, nor written over" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDir(io, "qubix", .default_dir);
+    var file_buffer: [1100]u8 = undefined;
+    const path = try tempFile(&home, &file_buffer);
+    const start = "remote One\n#";
+    const end = "\nremote New\n";
+    for ([_]usize{ longest_file, longest_file + 1 }) |length| {
+        const long = try std.testing.allocator.alloc(u8, length);
+        defer std.testing.allocator.free(long);
+        @memset(long, 'x');
+        @memcpy(long[0..start.len], start);
+        @memcpy(long[length - end.len ..], end);
+        try home.dir.writeFile(io, .{ .sub_path = "qubix/infrared.conf", .data = long });
+        const app = startSimulated(path);
+        if (length <= longest_file) {
+            try std.testing.expectEqualStrings("New", app.remotes.remote(1).name.slice());
+            continue;
+        }
+        try std.testing.expectEqual(Message.file_error, app.message);
+        app.focused(false);
+        app.focused(true);
+        pickItem(app, .new_page);
+        try std.testing.expectEqual(Message.edit_not_saved, app.message);
+        try std.testing.expectEqual(length, (try home.dir.statFile(io, "qubix/infrared.conf", .{})).size);
+    }
 }
 
 test "the menu adds a Fan remote and a third TV page and clears Mute, all kept in the file" {

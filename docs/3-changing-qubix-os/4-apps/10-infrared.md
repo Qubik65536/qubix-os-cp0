@@ -27,6 +27,7 @@ Infrared is a remote control that learns from other remotes. [Source](../../../a
 | A code of the examples is known by the code itself, not by a mark in the file. | A file that was saved with examples in it is recognised too, and so is a renamed button. |
 | Enter on an example asks, with **Cancel** selected. After **Send** it isn't asked again until the app starts anew. A learned button never asks. | The codes are invented, but a machine nearby may know one. Asking each time would be in the way when you try the app. |
 | The Enter that answers **Send** sends the code once. | It isn't held for repeats. |
+| A file that somebody else changed is read again, and never written over. A change that was made here at the same time goes into a file beside it. | You may edit the file, also while Infrared waits in the background. Neither change may get lost, and nobody can say which one is right. |
 | In the emulator nothing is sent or received without `QUBIX_HARDWARE=real`. | That computer may have a transmitter. |
 | A held Tab switches once, and an Enter held after learning doesn't send. | One press does one thing. |
 | The page key N has no hint, only a line in the help. | The bar has room for four keys, and Z C turn the page too. |

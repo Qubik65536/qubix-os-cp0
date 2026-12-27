@@ -19,13 +19,19 @@ const timings = @import("timings.zig");
 var infrared: screen.Infrared = undefined;
 var simulated: screen.Simulated = .{};
 var device: lirc.Device = .{};
-var recorded: [1 << 20]u8 = undefined;
+/// A recording up to its limit. One byte more tells that there is more.
+const longest_recording = 1 << 20;
+var recorded: [longest_recording + 1]u8 = undefined;
 var samples: [1 << 18]u32 = undefined;
 var path_buffer: [1024]u8 = undefined;
 
 fn openSimulation(io: std.Io, path: []const u8, log_path: ?[]const u8) !screen.Port {
-    const text = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    const all = try std.Io.Dir.cwd().readFile(io, path, &recorded);
+    const is_whole = all.len <= longest_recording;
+    // Without a number that isn't whole.
+    const text = if (is_whole) all else all[0 .. std.mem.lastIndexOfAny(u8, all[0..longest_recording], " \t\n") orelse 0];
     simulated = .{ .samples = try timings.parse(text, &samples), .log_path = log_path };
+    if (!is_whole) infrared.message = .only_start;
     return .{ .simulated = &simulated };
 }
 
@@ -95,7 +101,8 @@ pub fn main(init: std.process.Init) !void {
     if (try kit.relay.isAsked(init)) return relay(init);
     const environment = init.environ_map;
     const path = kit.paths.config(environment, "infrared.conf", &path_buffer);
-    infrared = .{ .io = init.io, .port = openPort(init.io, environment), .path = path };
+    infrared = .{ .io = init.io, .path = path };
+    infrared.port = openPort(init.io, environment);
     defer if (infrared.port == .lirc) device.close();
     if (infrared.port == .lirc) {
         if (device.transmitter == null) infrared.transmitter_problem = device.problem(lirc.transmitter_missing);
@@ -106,6 +113,29 @@ pub fn main(init: std.process.Init) !void {
     }
     infrared.load();
     try kit.run(init, &infrared);
+}
+
+test "a recording that is too long is played without its last piece, and the screen says so" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1100]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var path_text: [1200]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_text, "{s}/long.ir", .{folder});
+    for ([_]usize{ longest_recording, longest_recording + 1 }) |length| {
+        const text = try std.testing.allocator.alloc(u8, length);
+        defer std.testing.allocator.free(text);
+        @memset(text, ' ');
+        @memcpy(text[0.."+100".len], "+100");
+        @memcpy(text[length - "-200".len ..], "-200");
+        try directory.dir.writeFile(io, .{ .sub_path = "long.ir", .data = text });
+        infrared = .{ .io = io };
+        _ = try openSimulation(io, path, null);
+        const is_whole = length <= longest_recording;
+        try std.testing.expectEqual(@as(usize, if (is_whole) 2 else 1), simulated.samples.len);
+        try std.testing.expectEqual(!is_whole, infrared.message == .only_start);
+    }
 }
 
 test {

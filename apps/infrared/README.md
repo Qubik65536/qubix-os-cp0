@@ -74,9 +74,16 @@ The app starts with made-up remotes. A button that has one of their codes is an 
 
 A button without a command is empty, and `button -` is an empty place. Every change is saved at once: a new file is written and takes the place of the old one.
 
+You may edit the file while the app runs. The app compares it with what it read or wrote last:
+
+- **When it comes to the front,** and before L, R and M, it reads a changed file again. It then says so, and shows the new buttons before you change one.
+- **When you save** and the file was changed in the meantime, the app leaves it alone. Your change goes with all your remotes into `infrared-2.conf` beside it, or the next free number up to 99, and the app reads
+  the other file. The screen says so until you press a key.
+- **A file with a mistake,** one that can't be read and one over 1 MiB are never written. The app reads the file again once it is right.
+
 | Variable | What It Does |
 | --- | --- |
-| `QUBIX_IR_SIM` | It names a text file to learn from, in the format of `ir-ctl` or `mode2`. |
+| `QUBIX_IR_SIM` | It names a text file to learn from, in the format of `ir-ctl` or `mode2`. Of one over 1 MiB the app plays the beginning, and says so. With `--relay` it names a folder that stands in for the light between copies on one computer. Each copy has a file there with a lock, and those of copies that have ended aren't heard. |
 | `QUBIX_IR_SENT` | It names a file that gets what is sent. |
 | `QUBIX_HARDWARE` | `real` lets the app use the LIRC devices in the emulator, and `none` forbids it on the device. Without it only the device uses them. |
 
@@ -93,7 +100,7 @@ A button without a command is empty, and `button -` is an empty place. Every cha
 
 - Without a receiver or transmitter the line under the buttons says so, and Enter or L shows the command for the driver. `No Permission for /dev/lirc0` means that the
   user is not in the group `video`.
-- If `infrared.conf` has a mistake, the screen says `Check line 3 of infrared.conf.` The app then shows the examples, and never writes over the file.
+- If `infrared.conf` has a mistake, the screen says `Check line 3 of infrared.conf.` At a start it then shows the examples, and it never writes over the file.
 - Behind other apps Infrared is paused, and a held button ends when the app leaves the front.
 
 ## Run and Test

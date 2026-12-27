@@ -56,7 +56,10 @@ back: you need the old remote to learn it again.
 | `It's an example. L learns yours.` | The code of this button is invented. [Learn the button](#learn-a-button). |
 | `No Infrared Transmitter` or `No Infrared Receiver` | Infrared can't find that part. The check below says more. |
 | You see `No Permission for` and a name. | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
-| You see `Check line` and a number. | That line of `infrared.conf` has a mistake. Correct it in [Editor](02-editor.md). |
+| You see `Check line` and a number. | That line of `infrared.conf` has a mistake. Correct it in [Editor](02-editor.md), and go back to Infrared. |
+| `infrared.conf can't be read.` | Your remotes are still in the file, and Infrared changes nothing in it. Repair it, such as its permissions. A file over 1 MiB can't be read either. |
+| `infrared.conf was read again.` | The file was changed, such as in Editor. You now see what is in it. |
+| `infrared.conf was changed elsewhere.` and the name of another file | The file was changed while you changed something in Infrared. Both are kept: your remotes with your change are in the other file. Copy what you need into `infrared.conf` with [Editor](02-editor.md). |
 
 `/usr/lib/qubix/qubix-infrared --check` in Terminal says what it finds. Then press a button of a remote within five
 seconds.
@@ -65,7 +68,7 @@ seconds.
 
 - **Limits:** Infrared keeps six remotes, with four pages of six buttons each. A held button sends for up to 30 seconds.
 - **The transmitter and the receiver** are built in.
-- **File:** Your remotes are in `~/.config/qubix/infrared.conf`.
+- **File:** Your remotes are in `~/.config/qubix/infrared.conf`. You can change it in Editor, also while Infrared is open.
 
 ## Not Yet
 
