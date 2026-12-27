@@ -1245,7 +1245,8 @@ test "the time that a frame takes isn't added to the interval" {
     for (0..5) |_| {
         var slow: Slow = .{ .draw_ms = 30, .ends_after = 11 };
         try runSlow(&slow, "");
-        try std.testing.expect(slow.took_ms >= 390);
+        // The first tick may be late by less than an interval. The others keep their time all the same.
+        try std.testing.expect(slow.took_ms > 360);
         if (slow.took_ms < 550) return;
     }
     return error.TooSlow;
