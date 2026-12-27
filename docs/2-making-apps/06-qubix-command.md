@@ -28,8 +28,10 @@ need it. Only one of the two has the screen at a time.
 | A Rust App on the Device | `rustup target add aarch64-unknown-linux-gnu` |
 | The Commands for the Device | `adb` and a USB-C Data Cable |
 | `package` | `xz` |
+| `mirror` | `ffplay` for the Window, `ffmpeg` for a Recording |
 
-[Set Up Your Computer](01-set-up-your-computer.md#what-you-need) has the commands to install them.
+[Set Up Your Computer](01-set-up-your-computer.md#what-you-need) has the commands to install them, and
+[The Live Screen](#the-live-screen) those for `ffplay` and `ffmpeg`.
 
 Run `./qubix` in the folder of the repository. From another folder, give its path, such as
 `../qubix`. The first run builds the command itself, which takes a few seconds. Dune 3.17, as in
@@ -62,6 +64,8 @@ the right USB-C port, and check that `adb devices` lists it.
 | `./qubix log` | It shows the log of Qubix OS on the device. | Device |
 | `./qubix key <key>…` | It presses keys on the device. | Device |
 | `./qubix screenshot [<file>]` | It saves the device's screen as a PNG. | Device |
+| `./qubix mirror` | It shows the device's screen live in a window. | Device |
+| `./qubix mirror --record <file.mp4>` | It does the same, and records it as a video. | Device |
 | `./qubix`, `./qubix help` | It lists the commands. | Computer |
 
 - **`<app>`** is the name of a folder in `apps/`, such as `my-app`, or a path with a slash to a
@@ -314,6 +318,39 @@ nothing when all went well.
 - The keys go to the program on the screen. When Qubix OS doesn't run, the command refuses, unless
   you add `--any`.
 
+### The Live Screen
+
+`mirror` shows the screen of the device in a window on your computer, as it changes. It works over Qubix OS, the stock launcher and any app. The keys
+of your computer don't go to the device: use its own, or `./qubix key` in another terminal.
+
+```console
+$ ./qubix mirror --record home.mp4
+The screen of the device opens in a window. It is recorded to /home/ada/qubix-os/home.mp4. Close it or press Ctrl+C to end.
+The mirror has ended. Saved /home/ada/qubix-os/home.mp4.
+```
+
+| Option | What It Does |
+| --- | --- |
+| `--record home.mp4` | It also records a video, without sound. The name ends in `.mp4`. A file that is there already is never replaced. |
+| `--scale 4` | It sets the size of the window and of the video: each pixel of the device becomes a sharp square of this many pixels, from 1 to 8. Without it you get 3, which is 960 x 510. |
+| `--fps 15` | It sets how often the device looks for a new picture, from 1 to 60 times a second. Without it you get 30. |
+
+> [!IMPORTANT]
+> **A recording has all that is on the screen**, also a password that you make visible, messages and the names of networks. Look at the video
+> before you share it.
+
+**It needs FFmpeg,** a set of programs for video. `ffplay` shows the window, and `ffmpeg` makes the recording:
+
+```sh
+brew install ffmpeg        # macOS
+sudo apt install ffmpeg    # Debian and Ubuntu
+```
+
+A recording works without `ffplay` too, and there is no window then. End it with Ctrl+C.
+
+**To end it,** close the window, press Q in it, or press Ctrl+C in the terminal. A window that you pause with P ends after a few seconds too. When you pull the cable, it ends too, and what was recorded until then
+is saved. It changes nothing on the device: a small program there only reads the screen, is never stored as a file, and ends within a few seconds.
+
 ## Where Files Go
 
 **On your computer:**
@@ -326,6 +363,7 @@ nothing when all went well.
 | `~/.local/share/qubix/apps/<name>` | It has an app installed for the emulator: `app`, `app.conf` and `icon.txt`. |
 | `~/.local/share/qubix/.qubix-install` | It has an app while `install` puts it in place, and the version from before, with the name of its apps folder. |
 | The Temporary Folder | It has screenshots without a name, and the pictures of a failed `compare`. |
+| The Folder Where You Type `./qubix mirror` | It has the video of `--record`, unless its name has another folder. |
 
 **On the device,** an installed app is in `~/.local/share/qubix/apps/<name>`, as on your computer.
 
@@ -402,6 +440,10 @@ QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
 | `There is no device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
 | `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
 | `More than one device is on ADB: …` | Unplug the other one, such as a phone, or name the CardputerZero: `ANDROID_SERIAL=<serial> ./qubix push`. |
+| `ffplay isn't on this computer's PATH, …` | [Install FFmpeg](#the-live-screen). The same goes for `ffmpeg`. |
+| `The screen of the device has a layout that ./qubix mirror doesn't know: …` | The driver of the display gives its pixels in another way than that of the CardputerZero. Check that `ANDROID_SERIAL` names the right device. |
+| `The device can't send its screen: …` | Read what comes after it. The device needs `python3`, which its system has, and ADB a user who may read `/dev/fb0`. |
+| `The device sends nothing any more.` | The cable was pulled, or the device is off or restarts. Check `adb devices`, and run the command again. |
 | `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
 | `Qubix isn't on the device yet.` | [Install Qubix OS](#put-qubix-os-on-the-device), or send a test copy with `./qubix push`. |
 | `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |

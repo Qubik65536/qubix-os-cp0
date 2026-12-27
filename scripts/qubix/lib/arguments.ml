@@ -17,17 +17,18 @@ let parse ~command ?(flags = []) ?(valued = []) arguments =
   in
   go { flags = []; values = []; rest = [] } arguments
 
-let most_runs = 10_000
-
-(* The value of --fuzz, or 0 without one. *)
-let fuzz found =
-  match List.assoc_opt "--fuzz" found.values with
-  | None -> Ok 0
+(* The whole number after [option], from 1 to [most], or [default] without one. *)
+let number found option ~default ~most ~example =
+  match List.assoc_opt option found.values with
+  | None -> Ok default
   | Some text -> (
       let is_digits = text <> "" && String.for_all (fun digit -> digit >= '0' && digit <= '9') text in
       match if is_digits then int_of_string_opt text else None with
-      | Some runs when runs >= 1 && runs <= most_runs -> Ok runs
-      | _ -> Error (Printf.sprintf "--fuzz needs a whole number from 1 to %d, such as --fuzz 100." most_runs))
+      | Some number when number >= 1 && number <= most -> Ok number
+      | _ -> Error (Printf.sprintf "%s needs a whole number from 1 to %d, such as %s %d." option most option example))
+
+(* The value of --fuzz, or 0 without one. *)
+let fuzz found = number found "--fuzz" ~default:0 ~most:10_000 ~example:100
 
 (* The demos of --only, or none without it. *)
 let only found =

@@ -192,6 +192,11 @@ let command_line () =
   is "./qubix push takes one app at most, such as ./qubix push my-app." [ "push"; "a"; "b" ];
   is "./qubix stop takes nothing after it." [ "stop"; "now" ];
   is "./qubix screenshot takes one file at most, such as ./qubix screenshot home.png." [ "screenshot"; "a"; "b" ];
+  is "./qubix mirror takes only options, such as ./qubix mirror --record home.mp4." [ "mirror"; "home.mp4" ];
+  is "./qubix mirror has no option --size." [ "mirror"; "--size"; "4" ];
+  is "--record needs a value after it." [ "mirror"; "--record"; "--scale"; "2" ];
+  is "--scale needs a whole number from 1 to 8, such as --scale 4." [ "mirror"; "--scale"; "9" ];
+  is "--fps needs a whole number from 1 to 60, such as --fps 15." [ "mirror"; "--fps"; "0" ];
   is "./qubix key needs keys, such as h i enter." [ "key" ];
   is "There is no command instal. ./qubix help lists the commands." [ "instal"; "pet" ];
   is (App.bad_name "timer-") [ "new"; "zig"; "timer-" ];
@@ -1601,6 +1606,188 @@ done|}
       check "an app that can't start" (match compare () with Ok _ -> false | Error _ -> true | exception Unix.Unix_error _ -> true);
       Filename.set_temp_dir_name temporary)
 
+(* The live screen, with stand-ins for adb, ffplay, ffmpeg and the program on the device. As with a cable, the program there isn't
+   a child of adb and only hears that nobody reads any more. *)
+let mirror_programs =
+  let system = "PATH=\"$PATH:/usr/bin:/bin\"\n" in
+  [
+    ( "adb",
+      system
+      ^ {|echo $$ >"$FAKE/adb"
+case "$1" in
+devices) printf 'List of devices attached\none\tdevice\n' ;;
+exec-out) shift; rm -f "$FAKE/cable"; mkfifo "$FAKE/cable"
+  (exec sh -c "$*") >"$FAKE/cable" 2>&1 </dev/null &
+  echo $! >"$FAKE/device"
+  exec cat "$FAKE/cable" ;;
+esac|} );
+    ("python3", system ^ {|. "$FAKE/sends"|});
+    ("ffplay", system ^ {|echo $$ >"$FAKE/ffplay"; echo "$*" >"$FAKE/window"; . "$FAKE/plays"|});
+    ("ffmpeg", system ^ {|echo $$ >"$FAKE/ffmpeg"; echo "$*" >"$FAKE/recorder"; . "$FAKE/records"|});
+  ]
+
+let mirroring () =
+  let device = "320 170 0 640 16 0 0 11 5 0 5 6 0 0 5 0" in
+  let format = Mirror.parse_format in
+  let known = { Mirror.width = 320; height = 170; left = 0; row = 640; bytes = 2; pixels = "rgb565le" } in
+  check "the format of the device" (format (device ^ "\n") = Ok known);
+  check "padding and an offset" (format "4 2 3 16 16 0 0 11 5 0 5 6 0 0 5 0" = Ok { known with width = 4; height = 2; left = 6; row = 16 });
+  check "32 bits" (format "4 2 0 16 32 0 0 16 8 0 8 8 0 0 8 0" = Ok { Mirror.width = 4; height = 2; left = 0; row = 16; bytes = 4; pixels = "bgr0" });
+  let refuses says line = check ("a layout: " ^ line) (match format line with Error text -> Str_find.contains text says | Ok _ -> false) in
+  List.iter (refuses "has a layout that ./qubix mirror doesn't know")
+    [
+      "320 170 0 320 8 0 0 0 8 0 0 8 0 0 8 0"; "320 170 0 640 16 0 0 0 5 0 5 6 0 11 5 0"; "320 170 0 640 16 1 0 11 5 0 5 6 0 0 5 0";
+      "320 170 0 640 16 0 1 11 5 0 5 6 0 0 5 0"; "320 170 0 640 16 0 0 11 5 1 5 6 0 0 5 0"; "320 170 0 600 16 0 0 11 5 0 5 6 0 0 5 0";
+      "320 170 1 640 16 0 0 11 5 0 5 6 0 0 5 0"; "0 0 0 0 16 0 0 11 5 0 5 6 0 0 5 0"; "99999 170 0 199998 16 0 0 11 5 0 5 6 0 0 5 0";
+    ];
+  List.iter (refuses "in a way that ./qubix mirror doesn't know") [ ""; "320 170"; "a b"; device ^ " 7" ];
+  let padded = { known with width = 2; height = 2; left = 2; row = 8 } in
+  check "the picture of a frame" (Mirror.picture padded (Bytes.of_string "..abcd....efgh..") = Bytes.of_string "abcdefgh");
+  let missing records programs = Mirror.missing ~records ~has:(Fun.flip List.mem programs) in
+  let names program = function
+    | Some text ->
+        String.starts_with ~prefix:(program ^ " isn't on this computer's PATH") text
+        && List.for_all (Str_find.contains text) [ "brew install ffmpeg"; "sudo apt install ffmpeg" ]
+    | None -> false
+  in
+  check "nothing is missing" (missing false [ "ffplay" ] = None && missing true [ "ffplay"; "ffmpeg" ] = None);
+  check "no window" (names "ffplay" (missing false [ "ffmpeg" ]));
+  check "no recorder" (names "ffmpeg" (missing true [ "ffplay" ]));
+  check "a recording needs no window" (missing true [ "ffmpeg" ] = None);
+  (* The message of adb that opens a program has 4096 bytes on an older device. *)
+  check "the program is short" (String.length (Filename.quote Mirror.program) < 3900);
+
+  with_stand_ins "mirror" mirror_programs (fun ~at ~put ~run:_ ->
+      let path = Sys.getenv "PATH" in
+      Unix.putenv "PATH" (at [ "path" ]);
+      Unix.putenv "ANDROID_SERIAL" "";
+      Fun.protect ~finally:(fun () -> Unix.putenv "PATH" path) @@ fun () ->
+      let read name = Files.read (at [ name ]) in
+      let is_gone name =
+        let pid = int_of_string (String.trim (read name)) in
+        (* One that nobody has asked for its end yet, as in a container, still counts as a process. *)
+        let has_only_a_name () = match Files.read (Printf.sprintf "/proc/%d/stat" pid) with text -> Str_find.contains text ") Z" | exception Sys_error _ -> false in
+        match Unix.kill pid 0 with () -> has_only_a_name () | exception Unix.Unix_error _ -> true
+      in
+      let started = [ "device"; "adb"; "ffplay"; "ffmpeg" ] in
+      let nothing_stays label =
+        let deadline = Unix.gettimeofday () +. 4. in
+        let there () = List.filter (fun name -> Sys.file_exists (at [ name ]) && not (is_gone name)) started in
+        while there () <> [] && Unix.gettimeofday () < deadline do Unix.sleepf 0.02 done;
+        check (Printf.sprintf "%s: %s still runs" label (String.concat ", " (there ()))) (there () = [])
+      in
+      let begin_anew ?(sends = "") ?(plays = "exec cat >/dev/null") ?(records = "for file; do :; done; exec cat >\"${file#file:}\"") () =
+        List.iter (fun name -> Files.remove (at [ name ])) (started @ [ "window"; "recorder"; "shown"; "home.mp4" ]);
+        put [ "sends" ] sends;
+        put [ "plays" ] plays;
+        put [ "records" ] records
+      in
+      let mirror ?program ?record () = Mirror.run ?program ~cwd:(at []) ~record ~scale:3 ~fps:30 () in
+      let is label expected result =
+        let text = match result with Ok text -> "ok: " ^ text | Error text -> "error: " ^ text in
+        check (Printf.sprintf "%s: %S" label text) (List.for_all (Str_find.contains text) expected);
+        nothing_stays label
+      in
+      (* Rows of 8 bytes: one pixel before the picture of two, and one after it. Each frame comes in two parts. *)
+      let heading = "printf 'qubix-mirror 2 2 1 8 16 0 0 11 5 0 5 6 0 0 5 0\\n'\n" in
+      let frame = "printf '..abc' || exit; sleep 0.02; printf 'd....efgh..' || exit\n" in
+      let forever = heading ^ "while :; do " ^ frame ^ "done" in
+
+      begin_anew ~sends:forever ~plays:"head -c 16 >\"$FAKE/shown\"" ();
+      is "the window closes" [ "ok: The mirror has ended." ] (mirror ());
+      check "the picture without padding" (read "shown" = "abcdefghabcdefgh");
+      List.iter (fun part -> check ("ffplay gets " ^ part) (Str_find.contains (read "window") part))
+        [ "-pixel_format rgb565le"; "-video_size 2x2"; "scale=iw*3:ih*3:flags=neighbor"; "-autoexit" ];
+      check "nothing is recorded" (not (Sys.file_exists (at [ "ffmpeg" ])));
+
+      begin_anew ~sends:(heading ^ frame ^ frame ^ frame) ();
+      is "the device goes" [ "error: The device sends nothing any more."; "Saved " ^ at [ "home.mp4" ] ] (mirror ~record:"home.mp4" ());
+      check "the recording has all of it" (read "home.mp4" = "abcdefghabcdefghabcdefgh");
+      check "ffmpeg replaces no file" (Str_find.contains (read "recorder") " -n ");
+
+      begin_anew ~sends:(heading ^ frame) ();
+      put [ "home.mp4" ] "older";
+      is "a file that is there" [ "error: "; "home.mp4 is there already" ] (mirror ~record:"home.mp4" ());
+      check "it stays, and nothing starts" (read "home.mp4" = "older" && not (Sys.file_exists (at [ "device" ])));
+      is "another kind of file" [ "error: --record needs the name of a file that ends in .mp4" ] (mirror ~record:"home.mov" ());
+      is "no folder" [ "error: There is no folder " ] (mirror ~record:"nowhere/home.mp4" ());
+
+      begin_anew ~sends:"printf 'qubix-mirror 2 2 0 8 8 0 0 0 8 0 0 8 0 0 8 0\\n'; exec sleep 2" ();
+      is "an unknown layout" [ "error: The screen of the device has a layout" ] (mirror ~record:"home.mp4" ());
+      check "no program starts for it" (not (Sys.file_exists (at [ "ffplay" ]) || Sys.file_exists (at [ "ffmpeg" ])));
+      begin_anew ~sends:"echo 'sh: 1: python3: not found'; exit 127" ();
+      is "no python3 there" [ "error: The device can't send its screen: sh: 1: python3: not found" ] (mirror ());
+      begin_anew ();
+      is "no answer" [ "error: The device didn't send its screen." ] (mirror ());
+
+      begin_anew ~sends:forever ~records:"exit 1" ();
+      is "ffmpeg fails" [ "error: ffmpeg ended with an error."; "There is no whole recording" ] (mirror ~record:"home.mp4" ());
+      begin_anew ~sends:forever ~plays:"exit 1" ();
+      is "ffplay fails" [ "error: ffplay ended with an error." ] (mirror ());
+      let slowly = heading ^ "for _ in 1 2 3 4 5 6 7 8; do " ^ frame ^ "sleep 0.05; done" in
+      begin_anew ~sends:slowly ~plays:"exit 1" ();
+      is "ffplay fails, and the recording goes on" [ "error: The device sends nothing any more."; "Saved " ] (mirror ~record:"home.mp4" ());
+      check "to its end" (String.length (read "home.mp4") = 64);
+      Files.remove (at [ "path"; "ffplay" ]);
+      begin_anew ~sends:slowly ();
+      is "a recording without ffplay" [ "Saved " ] (mirror ~record:"home.mp4" ());
+
+      (* Ctrl+C reaches the command itself here, and a closed terminal also ffmpeg. *)
+      let ends_by label signal ~reaches_ffmpeg =
+        begin_anew ~sends:forever ();
+        let said = Unix.openfile (at [ "said" ]) [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC; Unix.O_CLOEXEC ] 0o600 in
+        let main = Filename.concat (Sys.getcwd ()) "../bin/main.exe" in
+        let environment = Array.append (Unix.environment ()) [| "QUBIX_CWD=" ^ at [] |] in
+        let pid = Unix.create_process_env main [| main; "mirror"; "--record"; "home.mp4" |] environment Unix.stdin said said in
+        Unix.close said;
+        let deadline = Unix.gettimeofday () +. 10. in
+        let size () = match Unix.stat (at [ "home.mp4" ]) with { st_size; _ } -> st_size | exception Unix.Unix_error _ -> 0 in
+        while size () < 24 && Unix.gettimeofday () < deadline do Unix.sleepf 0.02 done;
+        if reaches_ffmpeg then Unix.kill (int_of_string (String.trim (read "ffmpeg"))) signal;
+        Unix.kill pid signal;
+        let _, status = Unix.waitpid [] pid in
+        check (label ^ ": " ^ read "said") (status = Unix.WEXITED 0 && Str_find.contains (read "said") "The mirror has ended. Saved ");
+        nothing_stays label
+      in
+      ends_by "Ctrl+C" Sys.sigint ~reaches_ffmpeg:false;
+      ends_by "a closed terminal" Sys.sighup ~reaches_ffmpeg:true;
+
+      (* The real program, with a file for the screen and a stand-in for what Linux says about it. *)
+      Files.remove (at [ "path"; "python3" ]);
+      Unix.putenv "PATH" path;
+      if Mirror.is_on_path "python3" then begin
+        let described =
+          {|def ioctl(fb, number, buffer):
+    if number == 0x4600:
+        return struct.pack("40I", 2, 2, 3, 3, 1, 1, 16, 0, 11, 5, 0, 5, 6, 0, 0, 5, 0, *[0] * 23)
+    return struct.pack("16sLIIIIHHHI", b"stand-in", 0, 24, 0, 0, 2, 0, 0, 0, 8).ljust(80, b"\0")|}
+        in
+        let program =
+          Commands.replace_all [ ("from fcntl import ioctl", described); ("/dev/fb0", at [ "fb0" ]); ("5000", "300") ] Mirror.program
+        in
+        put [ "fb0" ] "--------..abcd....efgh..";
+        begin_anew ();
+        (* The screen stands still, and one frame comes each second. *)
+        put ~mode:0o755 [ "path"; "ffplay" ] "#!/bin/sh\necho $$ >\"$FAKE/ffplay\"; exec head -c 16 >\"$FAKE/shown\"\n";
+        let start = Unix.gettimeofday () in
+        is "the real program" [ "ok: The mirror has ended." ] (mirror ~program ());
+        let took = Unix.gettimeofday () -. start in
+        check "its frames" (read "shown" = "abcdefghabcdefgh");
+        check (Printf.sprintf "a still screen sends little: %g s" took) (took > 0.9);
+        Sys.remove (at [ "fb0" ]);
+        begin_anew ();
+        is "no screen there" [ "error: The device can't send its screen: "; "No such file" ] (mirror ~program ());
+        (* Nobody takes what it sends, and nobody says so, as after a pulled cable. *)
+        put [ "fb0" ] (String.make 24 '-');
+        let from, into = Unix.pipe ~cloexec:true () in
+        let much = Commands.replace_all [ ("size = row * v[1]", "size = 24; send(bytes(10**6))") ] program in
+        let child = Mirror.start [ "python3"; "-c"; much; "30" ] ~input:Unix.stdin ~output:into in
+        Unix.close into;
+        Mirror.finish child ~patience:10.;
+        check "it ends when nobody takes its frames" (child.status = Some (Unix.WEXITED 0));
+        Unix.close from
+      end)
+
 (* The display goes black and its light off before the device is off, and both stay for a restart. *)
 let dark_when_off () =
   with_stand_ins "dark" [] (fun ~at ~put ~run ->
@@ -1852,6 +2039,7 @@ let () =
   if not Sys.win32 then launchers ();
   if not Sys.win32 then maintainers ();
   if not Sys.win32 then comparing ();
+  if not Sys.win32 then mirroring ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then begin
     device_apps ();

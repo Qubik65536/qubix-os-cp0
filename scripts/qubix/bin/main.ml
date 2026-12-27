@@ -28,6 +28,8 @@ let usage =
                          esc:3200 to hold Esc for 3.2 s (--any to press them whatever runs).
   screenshot [<file>]    Save the device's screen as a PNG (in the temporary folder unless
                          a file is given).
+  mirror                 Show the device's screen live in a window (--record home.mp4 to record
+                         it too, --scale 4 for its size, --fps 15 for fewer pictures a second).
 
 <app> is a name in apps/, or a path to a folder anywhere else. The commands for the device
 reach it over ADB. docs/2-making-apps/06-qubix-command.md explains every command.|}
@@ -118,6 +120,12 @@ let run ~root ~cwd command arguments =
       | [] -> Qubix.Device.screenshot None |> Result.map print_endline
       | [ path ] -> Qubix.Device.screenshot (Some (if Filename.is_relative path then Filename.concat cwd path else path)) |> Result.map print_endline
       | _ -> needs "takes one file at most, such as ./qubix screenshot home.png.")
+  | "mirror" ->
+      let* found = parse ~valued:[ "--record"; "--scale"; "--fps" ] arguments in
+      let* scale = Qubix.Arguments.number found "--scale" ~default:3 ~most:8 ~example:4 in
+      let* fps = Qubix.Arguments.number found "--fps" ~default:30 ~most:60 ~example:15 in
+      if found.rest <> [] then needs "takes only options, such as ./qubix mirror --record home.mp4."
+      else Qubix.Mirror.run ~cwd ~record:(List.assoc_opt "--record" found.values) ~scale ~fps () |> Result.map print_endline
   | _ -> Error (Printf.sprintf "There is no command %s. ./qubix help lists the commands." command)
 
 let () =

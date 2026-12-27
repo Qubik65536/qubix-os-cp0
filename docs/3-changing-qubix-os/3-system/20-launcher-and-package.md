@@ -177,6 +177,15 @@ they don't depend on the version that the last push left there.
 file. Every program that reads the keyboard gets them as key presses, so a check needs nobody at the keys.
 [Check the Device from Your Computer](../../2-making-apps/06-qubix-command.md#check-the-device-from-your-computer) shows both.
 
+`./qubix mirror` starts one Python program on the device, as an argument of `adb exec-out`, so no file of it is ever there. It asks `/dev/fb0` for its format
+and the length of a row, says them in one line, and then sends each frame that has changed. [mirror.ml](../../../scripts/qubix/lib/mirror.ml) refuses a format
+that it doesn't know, takes the padding off the rows and gives the pictures to `ffplay` and `ffmpeg`.
+
+- When the picture stands still, one frame still comes each second. So the device finds out that nobody reads any more, and ends its program. It also ends when
+  a frame can't go out for 5 seconds, because ADB may not notice a pulled cable by itself.
+- `ffplay` is told of four times as many pictures a second as there are, so it shows each at once, and nothing piles up while its window opens.
+- `ffmpeg` notes when each picture comes, so a still screen lasts as long in the video as it did.
+
 ## Tested
 
 - **Automatically:** `dune test` runs the scripts of the package and of the device in a scratch folder, with stand-ins for the programs of the
