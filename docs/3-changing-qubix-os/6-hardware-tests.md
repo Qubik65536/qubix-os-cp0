@@ -796,7 +796,7 @@ somewhere, and not whether the processor has stopped. When only another light is
 | 3 | [Pair the two](../1-using-qubix-os/6-apps/26-tank-battle-for-two.md#pair-the-two-devices), and play a Duel over **Bluetooth**. Then walk ten metres apart. | It works as over the network. When the connection breaks, both say within ten seconds that the other player is gone. | |
 | 4 | Host over **LoRa or Sub-GHz**, and type the code on the other device. Play three rounds with the LoRa cap. | After both have pressed Enter, both show the same three seconds. Note how long you wait for a plan. | |
 | 5 | Type a wrong code on the guest. | It says that nobody has answered. The host still waits. | |
-| 6 | Do step 4 with the CC1101 cap on both. | It works too, but slower: up to 8 seconds between two plans in Europe, and 3 seconds elsewhere. | |
+| 6 | Do step 4 with the CC1101 cap on both. | It works too, but slower. A device sends its next plan at the earliest 8.2 seconds after the last one in Europe, and 3.3 seconds elsewhere. A busy channel and repeats add to that. What you see is something else, as you also plan and watch the round: note how long the game itself says that it waits. | |
 | 7 | Play three rounds over **Infrared**, half a metre apart. Then try one metre, two and three. | Both show the same rounds. Note the largest distance, and which side of the device has to point at the other one. | |
 | 8 | During a game over the radio, hold Esc for Home. Then open Messages and send a text in a private channel. | The other player reads that you have left. The text goes out, so the game has let go of the radio. | |
 
